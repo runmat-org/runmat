@@ -763,7 +763,6 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         let mut store_local_before_var_overwrite = |_stored_index: usize| {};
         let mut store_local_after_store = |_stored_offset: usize, _stored_value: &Value| {};
         let mut store_local_after_fallback_store = |_func_name: &str, _stored_offset: usize| {};
-        #[cfg(feature = "native-accel")]
         let executed_pc = *pc;
         let observe_output = match &bytecode.instructions[executed_pc] {
             Instr::EmitStackTop { label } => {
@@ -775,7 +774,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             }
             _ => false,
         } && context.runtime.stops_on_debugger_event(
-            runmat_runtime::debug_context::breakpoints::EventBreakpoint::UnsuppressedOutput,
+            &runmat_runtime::debug_context::breakpoints::EventBreakpoint::UnsuppressedOutput,
         );
         // The installed region supplies only request-local, instruction-scoped
         // host evidence. The ordinary dispatcher still owns execution and
@@ -808,6 +807,18 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             ) {
                 context.runtime = outer_runtime.clone().with_vm_fusion_host_route(Some(route));
             }
+        }
+        let warning_capture = context.runtime.fresh_debugger_warning_capture()?;
+        let warning_runtime = warning_capture.as_ref().map(|capture| {
+            context
+                .runtime
+                .clone()
+                .with_debugger_warning_capture(capture.clone())
+        });
+        #[cfg(not(feature = "native-accel"))]
+        let previous_warning_runtime = warning_runtime.as_ref().map(|_| context.runtime.clone());
+        if let Some(runtime) = &warning_runtime {
+            context.runtime = runtime.clone();
         }
         #[cfg(all(
             test,
@@ -947,9 +958,13 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
                 dispatch.as_mut(),
             );
             if let Some(exception) = active_catch {
-                catch_runtime
+                warning_runtime
+                    .as_ref()
+                    .unwrap_or(catch_runtime)
                     .scope_active_catch_unboxed_shared(Some(exception), observed_dispatch)
                     .await
+            } else if let Some(runtime) = &warning_runtime {
+                runtime.scope(observed_dispatch).await
             } else {
                 observed_dispatch.await
             }
@@ -957,6 +972,20 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         #[cfg(feature = "native-accel")]
         {
             context.runtime = outer_runtime;
+        }
+        #[cfg(not(feature = "native-accel"))]
+        if let Some(previous) = previous_warning_runtime {
+            context.runtime = previous;
+        }
+        if let Some(capture) = warning_capture {
+            for _ in 0..capture.count() {
+                crate::interpreter::statement_stop::pause_after_event(
+                    &context.runtime,
+                    bytecode,
+                    executed_pc,
+                )
+                .await?;
+            }
         }
         #[cfg(feature = "native-accel")]
         let dispatch_result = match dispatch_result {

@@ -51,6 +51,28 @@ fn append_row<'a>(
             saved.push(SavedBreakpoint::Event(EventBreakpoint::UnsuppressedOutput));
             return Ok(());
         }
+        if condition == "warning" {
+            let qualifiers = match field("identifier") {
+                Some(Value::Cell(values)) => values.data(),
+                None => &[][..],
+                _ => return Err(invalid("saved warning identifiers must be a cell vector")),
+            };
+            if qualifiers.is_empty() {
+                saved.push(SavedBreakpoint::Event(EventBreakpoint::Warning(None)));
+            } else {
+                for qualifier in qualifiers {
+                    let value = text_value(qualifier, "dbstop")?
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| {
+                            invalid("saved warning identifiers must be nonempty character text")
+                        })?;
+                    saved.push(SavedBreakpoint::Event(EventBreakpoint::Warning(Some(
+                        value.into(),
+                    ))));
+                }
+            }
+            return Ok(());
+        }
         if !condition.is_empty() {
             return Err(crate::build_runtime_error(
                 "dbstop: restoring event breakpoints is unavailable",

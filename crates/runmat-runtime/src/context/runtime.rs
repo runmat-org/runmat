@@ -169,6 +169,7 @@ pub struct RuntimeContext {
     debug_projection:
         super::poll_projection::PollProjection<crate::debug_context::DebugFrameProjection>,
     debugger_observation: bool,
+    debugger_warning_capture: Option<crate::debug_context::DebuggerWarningCapture>,
     output_projection: super::poll_projection::PollProjection<
         super::output_projection::InvocationOutputProjection,
     >,
@@ -367,6 +368,7 @@ impl RuntimeContext {
             source_catalog_view: None,
             debug_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             debugger_observation: true,
+            debugger_warning_capture: None,
             output_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             call_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             call_projection_lineage: Rc::new(()),
@@ -1889,6 +1891,41 @@ impl RuntimeContext {
     pub fn without_debugger_observation(mut self) -> Self {
         self.debugger_observation = false;
         self
+    }
+
+    pub fn fresh_debugger_warning_capture(
+        &self,
+    ) -> Result<Option<crate::debug_context::DebuggerWarningCapture>, crate::RuntimeError> {
+        if !self.debugger_observation || !self.state().debugger_warnings_enabled.get() {
+            return Ok(None);
+        }
+        crate::context::host_allocation::require_unbounded_workspace(
+            Some(self),
+            "debugger warning",
+            "warning breakpoint monitoring requires an unrestricted workspace",
+        )?;
+        Ok(Some(crate::debug_context::DebuggerWarningCapture::new()))
+    }
+
+    pub fn with_debugger_warning_capture(
+        mut self,
+        capture: crate::debug_context::DebuggerWarningCapture,
+    ) -> Self {
+        self.debugger_warning_capture = Some(capture);
+        self
+    }
+
+    fn without_debugger_warning_capture(mut self) -> Self {
+        self.debugger_warning_capture = None;
+        self
+    }
+
+    pub(crate) fn observe_debugger_warning(&self, identifier: &str) {
+        if let Some(capture) = &self.debugger_warning_capture {
+            if self.stops_on_debugger_warning(identifier) {
+                capture.record();
+            }
+        }
     }
 
     /// Install the native loader's read-only selection view for introspection.

@@ -9,6 +9,24 @@ use std::cell::RefCell;
 
 pub mod breakpoints;
 
+/// The output of one interpreter instruction's warning observation. The
+/// handle is local to the selected poll context so sibling tasks cannot
+/// consume or trigger another frame's warning break.
+#[derive(Clone)]
+pub struct DebuggerWarningCapture(std::rc::Rc<std::cell::Cell<usize>>);
+
+impl DebuggerWarningCapture {
+    pub fn count(&self) -> usize {
+        self.0.get()
+    }
+    pub(crate) fn new() -> Self {
+        Self(Default::default())
+    }
+    pub(crate) fn record(&self) {
+        self.0.set(self.0.get().saturating_add(1));
+    }
+}
+
 #[derive(Debug)]
 pub enum DebuggerCommand {
     Words(Vec<String>),

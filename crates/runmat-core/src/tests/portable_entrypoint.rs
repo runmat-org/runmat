@@ -920,6 +920,31 @@ fn portable_function_statement_stop_preserves_arguments_and_return_value() {
         let cleared = command_request(&mut session, "dbclear all;");
         assert!(!cleared.has_errors(), "{cleared:?}");
         assert!(!session.runtime_context().has_debugger_breakpoints());
+        drop(cleared);
+
+        let observed = prompts.clone();
+        prompts.store(0, std::sync::atomic::Ordering::Relaxed);
+        session.install_async_input_handler(move |request| {
+            observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            assert_eq!(request.prompt, "Paused at line 6\nK>> ");
+            async { Ok(crate::InputResponse::Line("dbcont".into())) }
+        });
+        let warning = command_request(
+            &mut session,
+            concat!(
+                "dbstop if warning RunMat:Fixture:Match;\n",
+                "warning('off','RunMat:Fixture:Match');\n",
+                "warning('RunMat:Fixture:Match','suppressed');\n",
+                "warning('RunMat:Fixture:Other','unmatched');\n",
+                "warning('on','RunMat:Fixture:Match');\n",
+                "warning('RunMat:Fixture:Match','pause once');\n",
+                "dbclear('if','warning');\n",
+                "warning('RunMat:Fixture:Match','cleared');\n",
+            ),
+        );
+        assert!(!warning.has_errors(), "{warning:?}");
+        assert_eq!(prompts.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert!(!session.runtime_context().has_debugger_breakpoints());
     }
 }
 

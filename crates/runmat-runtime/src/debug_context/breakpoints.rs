@@ -12,15 +12,24 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialOrd, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialOrd, PartialEq)]
 pub enum EventBreakpoint {
     UnsuppressedOutput,
+    Warning(Option<Arc<str>>),
 }
 
 impl EventBreakpoint {
-    pub fn label(self) -> &'static str {
+    pub fn label(&self) -> &'static str {
         match self {
             Self::UnsuppressedOutput => "unsuppressed output",
+            Self::Warning(_) => "warning",
+        }
+    }
+
+    pub fn identifier(&self) -> Option<&str> {
+        match self {
+            Self::Warning(identifier) => identifier.as_deref(),
+            Self::UnsuppressedOutput => None,
         }
     }
 }
@@ -305,23 +314,51 @@ impl RuntimeContext {
         !state.sources.is_empty() || !state.events.is_empty()
     }
 
-    pub fn stops_on_debugger_event(&self, event: EventBreakpoint) -> bool {
+    pub fn stops_on_debugger_event(&self, event: &EventBreakpoint) -> bool {
         self.observes_debugger_breakpoints()
             && self
                 .state()
                 .debugger_breakpoints
                 .borrow()
                 .events
-                .contains(&event)
+                .contains(event)
     }
 
-    pub fn set_event_breakpoint(&self, event: EventBreakpoint, enabled: bool) {
+    pub(crate) fn stops_on_debugger_warning(&self, identifier: &str) -> bool {
+        self.observes_debugger_breakpoints() && self.state().debugger_breakpoints.borrow().events.iter().any(|event| {
+            matches!(event, EventBreakpoint::Warning(filter) if filter.as_deref().is_none_or(|filter| filter == identifier))
+        })
+    }
+
+    pub fn set_event_breakpoint(
+        &self,
+        event: EventBreakpoint,
+        enabled: bool,
+    ) -> Result<(), RuntimeError> {
+        if enabled {
+            require_unbounded_workspace(
+                Some(self),
+                "debugger event",
+                "retained event breakpoints require an unrestricted workspace",
+            )?;
+        }
         let mut state = self.state().debugger_breakpoints.borrow_mut();
         if enabled {
             state.events.insert(event);
+        } else if matches!(event, EventBreakpoint::Warning(None)) {
+            state
+                .events
+                .retain(|event| !matches!(event, EventBreakpoint::Warning(_)));
         } else {
             state.events.remove(&event);
         }
+        self.state().debugger_warnings_enabled.set(
+            state
+                .events
+                .iter()
+                .any(|event| matches!(event, EventBreakpoint::Warning(_))),
+        );
+        Ok(())
     }
 
     pub fn event_breakpoints(&self) -> Vec<EventBreakpoint> {
@@ -331,7 +368,7 @@ impl RuntimeContext {
             .borrow()
             .events
             .iter()
-            .copied()
+            .cloned()
             .collect::<Vec<_>>();
         events.sort_unstable();
         events
@@ -341,5 +378,6 @@ impl RuntimeContext {
         let mut state = self.state().debugger_breakpoints.borrow_mut();
         state.sources.clear();
         state.events.clear();
+        self.state().debugger_warnings_enabled.set(false);
     }
 }

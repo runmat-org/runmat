@@ -18,6 +18,7 @@ impl RuntimeContext {
         let captured = self.background_callback_services(requires_source_evaluation, operation)?;
         Ok(self
             .clone()
+            .without_debugger_warning_capture()
             .without_profiler_parent()
             .with_cleanup_completion(None)
             .with_graphics_callback_mutation(None)
@@ -115,6 +116,8 @@ impl RuntimeContext {
             debug_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
+            debugger_observation: true,
+            debugger_warning_capture: None,
             output_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
@@ -186,6 +189,8 @@ impl RuntimeContext {
             source_selection,
             source_catalog_view,
             debug_projection,
+            debugger_observation,
+            debugger_warning_capture: _,
             output_projection,
             call_projection,
             call_projection_lineage,
@@ -272,6 +277,8 @@ impl RuntimeContext {
                     source_selection: source_selection.clone(),
                     source_catalog_view: source_catalog_view.clone(),
                     debug_projection: debug_projection.clone(),
+                    debugger_observation,
+                    debugger_warning_capture: None,
                     output_projection: output_projection.clone(),
                     call_projection: call_projection.clone(),
                     call_projection_lineage: call_projection_lineage.clone(),

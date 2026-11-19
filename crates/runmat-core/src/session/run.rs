@@ -121,7 +121,7 @@ impl RunMatSession {
                             for record in &saved {
                                 let item = match record {
                                     SavedBreakpoint::File(item) => item,
-                                    SavedBreakpoint::Event(event) => { events.push(*event); continue; }
+                                    SavedBreakpoint::Event(event) => { events.push(event.clone()); continue; }
                                 };
                                 let unit = match compiled.entry(item.file.as_str()) {
                                     std::collections::hash_map::Entry::Occupied(entry) => {
@@ -151,7 +151,7 @@ impl RunMatSession {
                                 sites.push((site, item.expression.as_deref()));
                             }
                             runtime.record_source_breakpoints(sites)?;
-                            for event in events { runtime.set_event_breakpoint(event, true); }
+                            for event in events { runtime.set_event_breakpoint(event, true)?; }
                             return Ok(());
                         }
                     };
@@ -165,10 +165,11 @@ impl RunMatSession {
                     if let DebugStopRequest::Event(event) = request {
                         let event = match event {
                             runmat_parser::debugger::DebugStopEvent::UnsuppressedOutput => EventBreakpoint::UnsuppressedOutput,
+                            runmat_parser::debugger::DebugStopEvent::Warning(identifier) => EventBreakpoint::Warning(identifier.map(Arc::from)),
                             _ => return Err(build_runtime_error("this event breakpoint is not available")
                                 .with_identifier("RunMat:dbstop:EventUnavailable").build()),
                         };
-                        runtime.set_event_breakpoint(event, event_enabled);
+                        runtime.set_event_breakpoint(event, event_enabled)?;
                         return Ok(());
                     }
                     let DebugStopRequest::File {

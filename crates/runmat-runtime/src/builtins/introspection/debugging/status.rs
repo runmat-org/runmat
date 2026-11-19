@@ -166,6 +166,12 @@ pub(super) async fn list(
                         .map(Value::Cell)
                         .map_err(list_error)
                 };
+                let identifier = match event.identifier() {
+                    Some(value) => CellArray::new(vec![character(value)?], 1, 1)
+                        .map(Value::Cell)
+                        .map_err(list_error)?,
+                    None => empty_cell()?,
+                };
                 rows.push(StructValue::from_fields_unbounded([
                     ("name".into(), character("")?),
                     ("file".into(), character("")?),
@@ -173,10 +179,16 @@ pub(super) async fn list(
                     ("anonymous".into(), empty_value()),
                     ("expression".into(), empty_cell()?),
                     ("cond".into(), character(event.label())?),
-                    ("identifier".into(), empty_cell()?),
+                    ("identifier".into(), identifier),
                 ]));
             } else {
-                record_console_line(ConsoleStream::Stdout, format!("Stop if {}.", event.label()))?;
+                let filter = event
+                    .identifier()
+                    .map_or_else(String::new, |identifier| format!(" {identifier}"));
+                record_console_line(
+                    ConsoleStream::Stdout,
+                    format!("Stop if {}{filter}.", event.label()),
+                )?;
             }
         }
     }

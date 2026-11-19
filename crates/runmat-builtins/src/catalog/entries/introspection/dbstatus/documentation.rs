@@ -14,7 +14,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "List or save breakpoints",
             paragraphs: &["Run `dbstatus` to print all file breakpoints, or `dbstatus file` to list only the selected file's breakpoints.",
                 "Add `-completenames` to show absolute paths and nested function names. `b = dbstatus('-completenames')` returns a column structure array you can pass to `dbstop(b)` later.",
-                "An empty registry returns a 0-by-1 structure array with the same fields as a populated result. An unfiltered list includes the configured unsuppressed-output stop."]
+                "An empty registry returns a 0-by-1 structure array with the same fields as a populated result. An unfiltered list includes configured warning and unsuppressed-output stops."]
         },
     ],
     examples: &[BuiltinExample {
