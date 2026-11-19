@@ -1355,3 +1355,106 @@ fn managed_clip_capacity_and_turn_cancellation_release_partial_storage() {
         }
     }
 }
+
+#[test]
+fn zoned_clip_refuses_a_new_ledger_after_its_planes_are_admitted() {
+    use crate::context::{
+        host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeContext,
+        RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    };
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use std::{
+        cell::Cell,
+        future::Future,
+        num::NonZeroU64,
+        rc::Rc,
+        task::{Context, Poll},
+    };
+    struct SelectedLedger {
+        original: ManagedHostEffectLedger,
+        other: ManagedHostEffectLedger,
+        switched: Cell<bool>,
+    }
+    impl SelectedLedger {
+        fn current(&self) -> &ManagedHostEffectLedger {
+            if self.switched.get() {
+                &self.other
+            } else {
+                &self.original
+            }
+        }
+    }
+    impl RuntimeParallelService for SelectedLedger {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let current = self.current().snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(current.free_bytes()),
+                epoch: current.epoch,
+                ..Default::default()
+            }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.current().clone())
+        }
+    }
+    fn yield_once() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        let mut yield_now = true;
+        Box::pin(std::future::poll_fn(move |cx| {
+            if std::mem::take(&mut yield_now) {
+                cx.waker().wake_by_ref();
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(()))
+            }
+        }))
+    }
+
+    let ordinary = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+    let input = block_on(crate::call_builtin_async_in_context(
+        &ordinary,
+        "datetime",
+        &[
+            Value::Tensor(Tensor::new(vec![-1., 2., 8.], vec![3, 1]).unwrap()),
+            Value::from("ConvertFrom"),
+            Value::from("posixtime"),
+            Value::from("TimeZone"),
+            Value::from("UTC"),
+        ],
+    ))
+    .unwrap();
+    let provider = Rc::new(SelectedLedger {
+        original: ManagedHostEffectLedger::new(1 << 20),
+        other: ManagedHostEffectLedger::new(1 << 20),
+        switched: Cell::new(false),
+    });
+    // Two shape-axis checks plus the first bounds-validation unit suspend
+    // after the original ledger admits both retained output planes.
+    let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(3).unwrap()),
+        yield_once,
+    );
+    let runtime = RuntimeContext::new(Rc::new(execution))
+        .with_service_ports(RuntimeServicePorts::default().with_parallel(provider.clone()));
+    let lower = Value::Num(f64::NEG_INFINITY);
+    let upper = Value::Num(f64::INFINITY);
+    let mut call = Box::pin(evaluate(Some(&runtime), input.value(), &lower, &upper));
+    let waker = futures::task::noop_waker();
+    let mut task = Context::from_waker(&waker);
+    assert!(matches!(call.as_mut().poll(&mut task), Poll::Pending));
+    assert!(provider.original.snapshot().live_claimed_bytes > 0);
+    provider.switched.set(true);
+    let error = match call.as_mut().poll(&mut task) {
+        Poll::Ready(Err(error)) => error,
+        _ => panic!("the original walk must not publish under the replacement ledger"),
+    };
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    drop(call);
+    assert_eq!(provider.original.snapshot().live_reserved_bytes, 0);
+    assert_eq!(provider.other.snapshot().live_reserved_bytes, 0);
+}

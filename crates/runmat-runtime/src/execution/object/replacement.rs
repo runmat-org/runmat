@@ -10,7 +10,7 @@ use runmat_value::{
 mod preparation;
 mod batch;
 mod dynamic;
-pub(crate) use batch::replace_properties;
+pub(crate) use batch::{replace_properties, replace_properties_captured};
 pub(crate) use dynamic::{add_dynamic_property, replace_dynamic_definition};
 mod copy;
 pub(crate) use copy::copy_generation;

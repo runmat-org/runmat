@@ -37,6 +37,18 @@ pub(super) fn admit<'a>(
     )
 }
 
+pub(super) fn admit_captured<'a>(
+    runtime: &RuntimeContext,
+    captured: &crate::context::host_allocation::CapturedHostAllocation,
+    source: &ObjectInstance,
+    shape: &Shape<'_>,
+    new_keys: impl Iterator<Item = &'a str>,
+    error: &impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
+) -> Result<HostAllocationReceipt, crate::RuntimeError> {
+    let plan = quote(source, shape, new_keys, ExtraMetadata::default(), error)?;
+    managed_receipt(captured.admit(runtime, plan), error)
+}
+
 pub(super) fn admit_with_metadata<'a>(
     runtime: &RuntimeContext,
     source: &ObjectInstance,
@@ -45,6 +57,17 @@ pub(super) fn admit_with_metadata<'a>(
     extra: ExtraMetadata,
     error: &impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
 ) -> Result<HostAllocationReceipt, crate::RuntimeError> {
+    let plan = quote(source, shape, new_keys, extra, error)?;
+    managed_receipt(HostAllocationReceipt::admit(Some(runtime), plan), error)
+}
+
+fn quote<'a>(
+    source: &ObjectInstance,
+    shape: &Shape<'_>,
+    new_keys: impl Iterator<Item = &'a str>,
+    extra: ExtraMetadata,
+    error: &impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
+) -> Result<HostAllocationPlan, crate::RuntimeError> {
     let quote = ExactObjectBuilder::replacement_quote(shape.properties, shape.dynamic)
         .map_err(|source| error("object replacement geometry is invalid", source.into()))?;
     let metadata = source.unclaimed_metadata_quote().map_err(|source| {
@@ -85,18 +108,22 @@ pub(super) fn admit_with_metadata<'a>(
         claims,
     )
     .map_err(|source| error("object replacement retained quote overflow", source))?;
-    HostAllocationReceipt::admit(
-        Some(runtime),
-        HostAllocationPlan::new(0, retained)
-            .map_err(|source| error("object replacement quote failed", source))?,
-    )
-    .map_err(|source| error("object replacement admission failed", source))?
-    .ok_or_else(|| {
-        error(
-            "object replacement has no managed owner",
-            HostAllocationError::MissingManagedOwner,
-        )
-    })
+    HostAllocationPlan::new(0, retained)
+        .map_err(|source| error("object replacement quote failed", source))
+}
+
+fn managed_receipt(
+    result: Result<Option<HostAllocationReceipt>, HostAllocationError>,
+    error: &impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
+) -> Result<HostAllocationReceipt, crate::RuntimeError> {
+    result
+        .map_err(|source| error("object replacement admission failed", source))?
+        .ok_or_else(|| {
+            error(
+                "object replacement has no managed owner",
+                HostAllocationError::MissingManagedOwner,
+            )
+        })
 }
 
 pub(super) fn prepare(
@@ -142,6 +169,25 @@ pub(super) fn publish(
     owner: &Option<HostAllocationCheckpoint>,
     error: &impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
 ) -> Result<(), crate::RuntimeError> {
+    let value = finish(runtime, builder, receipt, error)?;
+    if let Some(owner) = owner {
+        owner.check(runtime).map_err(|source| {
+            error(
+                "object property edit source authority changed before publication",
+                source,
+            )
+        })?;
+    }
+    *destination = value;
+    Ok(())
+}
+
+pub(super) fn finish(
+    runtime: &RuntimeContext,
+    builder: ExactObjectBuilder,
+    receipt: &HostAllocationReceipt,
+    error: &impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
+) -> Result<ObjectInstance, crate::RuntimeError> {
     receipt.checkpoint(runtime).map_err(|source| {
         error(
             "object replacement was cancelled before publication",
@@ -160,14 +206,5 @@ pub(super) fn publish(
             source,
         )
     })?;
-    if let Some(owner) = owner {
-        owner.check(runtime).map_err(|source| {
-            error(
-                "object property edit source authority changed before publication",
-                source,
-            )
-        })?;
-    }
-    *destination = value;
-    Ok(())
+    Ok(value)
 }

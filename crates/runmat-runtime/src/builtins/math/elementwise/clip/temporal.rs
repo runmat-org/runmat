@@ -1,4 +1,5 @@
 //! Clip borrowed canonical temporal components and retain receiver metadata.
+use super::allocation::{allocation as selection_error, ClipAllocation};
 use super::*;
 use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
@@ -60,17 +61,18 @@ pub(super) async fn evaluate(
     upper: &Value,
 ) -> BuiltinResult<RootedValue> {
     // All three objects remain live while selection cooperatively yields.
-    let x = RootedValue::in_optional_context(x.clone(), runtime)?;
-    let lower = RootedValue::in_optional_context(lower.clone(), runtime)?;
-    let upper = RootedValue::in_optional_context(upper.clone(), runtime)?;
+    let authority = ClipAllocation::capture(runtime)?;
+    let x = authority.root(x.clone())?;
+    let lower = authority.root(lower.clone())?;
+    let upper = authority.root(upper.clone())?;
     let Value::Object(object) = x.value() else {
         unreachable!("temporal dispatcher")
     };
     let datetime = object.is_class(standard::DATETIME);
     if let Some(zoned) = ZonedArray::from_object(object).map_err(invalid)? {
-        let fields = evaluate_zoned(runtime, zoned, lower.value(), upper.value()).await?;
+        let fields = evaluate_zoned(&authority, zoned, lower.value(), upper.value()).await?;
         return replace(
-            runtime,
+            &authority,
             object,
             fields.iter().map(|(name, value)| (*name, value)),
         );
@@ -78,36 +80,51 @@ pub(super) async fn evaluate(
     let payload = component(x.value(), datetime)?;
     let lower = bound(lower.value(), datetime)?;
     let upper = bound(upper.value(), datetime)?;
-    let result = numeric::evaluate(runtime, payload, lower.as_ref(), upper.as_ref()).await?;
-    let result = RootedValue::in_optional_context(result, runtime)?;
+    let result =
+        numeric::evaluate_captured(&authority, payload, lower.as_ref(), upper.as_ref()).await?;
+    let result = authority.root(result)?;
     let field = if datetime {
         runmat_builtins::DATETIME_SERIAL_PROPERTY
     } else {
         runmat_builtins::DURATION_DAYS_PROPERTY
     };
-    replace(runtime, object, std::iter::once((field, result.value())))
+    replace(&authority, object, std::iter::once((field, result.value())))
 }
 
 fn replace<'a>(
-    runtime: Option<&RuntimeContext>,
+    authority: &ClipAllocation<'_>,
     object: &ObjectInstance,
     fields: impl Iterator<Item = (&'a str, &'a Value)> + Clone,
 ) -> BuiltinResult<RootedValue> {
     let mut destination = object.clone();
     let allocation = |message: &'static str, cause: HostAllocationError| {
-        let mut error =
-            host_allocation_runtime_error(runtime, "RunMat:clip:AllocationFailed", message, cause);
-        error.gpu_gather_retry = crate::GpuGatherRetry::Never;
-        error
+        host_allocation_runtime_error(
+            authority.runtime,
+            "RunMat:clip:AllocationFailed",
+            message,
+            cause,
+        )
     };
-    crate::execution::object::replacement::replace_properties(
-        runtime,
-        &mut destination,
-        fields,
-        allocation,
-        invalid,
-    )?;
-    RootedValue::in_optional_context(Value::Object(destination), runtime)
+    match authority.context() {
+        Some((runtime, captured)) => {
+            crate::execution::object::replacement::replace_properties_captured(
+                runtime,
+                captured,
+                &mut destination,
+                fields,
+                allocation,
+                invalid,
+            )
+        }
+        None => crate::execution::object::replacement::replace_properties(
+            None,
+            &mut destination,
+            fields,
+            allocation,
+            invalid,
+        ),
+    }?;
+    authority.root(Value::Object(destination))
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -163,7 +180,7 @@ impl<'a> ZonedBound<'a> {
 }
 
 async fn evaluate_zoned(
-    runtime: Option<&RuntimeContext>,
+    authority: &ClipAllocation<'_>,
     x: ZonedArray<'_>,
     lower: &Value,
     upper: &Value,
@@ -180,7 +197,7 @@ async fn evaluate_zoned(
                 .ok_or(HostAllocationError::Overflow)
         });
     let output = numeric::evaluate_ordered(
-        runtime,
+        authority,
         [x.shape(), lower.shape(), upper.shape()],
         retained,
         (
@@ -191,8 +208,8 @@ async fn evaluate_zoned(
         |a, b| Some(a?.cmp(&b?)),
         |receipt| match receipt {
             Some(receipt) => {
-                let runtime = runtime.expect("managed zoned clip runtime");
-                let error = |cause| numeric::allocation(Some(runtime), cause);
+                let runtime = authority.runtime.expect("managed zoned clip runtime");
+                let error = |cause| selection_error(Some(runtime), cause);
                 let permit = receipt.output_permit(runtime).map_err(error)?;
                 ZonedArrayAllocation::exact(x.shape(), &permit).map_err(|cause| error(cause.into()))
             }
@@ -209,5 +226,7 @@ async fn evaluate_zoned(
         },
     )
     .await?;
-    output.finish(x.shape()).map_err(invalid)
+    let fields = output.finish(x.shape()).map_err(invalid)?;
+    authority.check(None)?;
+    Ok(fields)
 }

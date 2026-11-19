@@ -1,10 +1,10 @@
+use super::allocation::{allocation, ClipAllocation};
 use super::*;
 use crate::builtins::common::broadcast::{BroadcastPlan, PreparedBroadcastPlan};
 use crate::builtins::common::integer_conversion::IntegerClassExt;
 use crate::builtins::logical::rel::integer_comparison::compare_numeric_scalars_exact as compare;
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationPolicy,
-    HostAllocationReceipt, HostTypedWorkspace,
+    HostAllocationError, HostAllocationPlan, HostAllocationReceipt, HostTypedWorkspace,
 };
 use crate::context::RuntimeContext;
 use runmat_value::{
@@ -69,37 +69,6 @@ impl<'a> Input<'a> {
     }
 }
 
-pub(super) fn allocation(
-    runtime: Option<&RuntimeContext>,
-    cause: HostAllocationError,
-) -> RuntimeError {
-    let mut error = host_allocation_runtime_error(
-        runtime,
-        "RunMat:clip:AllocationFailed",
-        "clip: native selection admission failed",
-        cause,
-    );
-    error.gpu_gather_retry = crate::GpuGatherRetry::Never;
-    error
-}
-fn check(
-    runtime: Option<&RuntimeContext>,
-    receipt: Option<&HostAllocationReceipt>,
-) -> BuiltinResult<()> {
-    match receipt {
-        Some(receipt) => {
-            receipt.checkpoint(runtime.expect("managed receipt has its selected runtime"))
-        }
-        None => HostAllocationReceipt::policy(runtime).and_then(|policy| {
-            if policy == HostAllocationPolicy::Unbounded {
-                Ok(())
-            } else {
-                Err(HostAllocationError::StaleAuthority)
-            }
-        }),
-    }
-    .map_err(|cause| allocation(runtime, cause))
-}
 fn extent(shape: &[usize], axis: usize) -> usize {
     if shape.len() == 1 {
         if axis == 1 {
@@ -121,8 +90,19 @@ fn pair_extent(a: usize, b: usize) -> BuiltinResult<usize> {
     }
 }
 
+#[cfg(test)]
 pub(super) async fn evaluate(
     runtime: Option<&RuntimeContext>,
+    x: &Value,
+    lower: &Value,
+    upper: &Value,
+) -> BuiltinResult<Value> {
+    let authority = ClipAllocation::capture(runtime)?;
+    evaluate_captured(&authority, x, lower, upper).await
+}
+
+pub(super) async fn evaluate_captured(
+    owner: &ClipAllocation<'_>,
     x: &Value,
     lower: &Value,
     upper: &Value,
@@ -137,7 +117,7 @@ pub(super) async fn evaluate(
         }
     };
     let output = evaluate_ordered(
-        runtime,
+        owner,
         [x.shape(), lower.shape(), upper.shape()],
         retained,
         (
@@ -146,17 +126,19 @@ pub(super) async fn evaluate(
             |index| Ok(upper.at(index)),
         ),
         compare,
-        |receipt| Output::new(x, runtime, receipt),
+        |receipt| Output::new(x, owner, receipt),
         |output, index, chosen| output.set(index, cast(chosen, x.dtype())).map_err(invalid),
     )
     .await?;
-    output.finish(x, runtime)
+    let result = output.finish(x, owner.runtime)?;
+    owner.check(None)?;
+    Ok(result)
 }
 
 /// Share clipping's broadcast validation and admitted traversal between
 /// numeric values and domains with a compound exact element representation.
 pub(super) async fn evaluate_ordered<T: Copy, O>(
-    runtime: Option<&RuntimeContext>,
+    owner: &ClipAllocation<'_>,
     shapes: [&[usize]; 3],
     retained: Result<u64, HostAllocationError>,
     read: (
@@ -168,26 +150,13 @@ pub(super) async fn evaluate_ordered<T: Copy, O>(
     new_output: impl FnOnce(Option<&HostAllocationReceipt>) -> BuiltinResult<O>,
     mut set: impl FnMut(&mut O, usize, T) -> BuiltinResult<()>,
 ) -> BuiltinResult<O> {
+    let runtime = owner.runtime;
     let [x, lower, upper] = shapes;
     let rank = x.len().max(lower.len()).max(upper.len()).max(2);
     let error = |cause| allocation(runtime, cause);
-    let owner = HostAllocationReceipt::capture_owner(runtime).map_err(error)?;
-    let check_admission = || {
-        match &owner {
-            Some(owner) => owner.check(runtime.expect("captured owner has its runtime")),
-            None => HostAllocationReceipt::policy(runtime).and_then(|policy| {
-                if policy == HostAllocationPolicy::Unbounded {
-                    Ok(())
-                } else {
-                    Err(HostAllocationError::StaleAuthority)
-                }
-            }),
-        }
-        .map_err(error)
-    };
-    let mut admission_budget = runtime.map(RuntimeContext::cpu_cooperation);
+    let mut budget = owner.budget();
     for axis in 0..rank {
-        check_admission()?;
+        owner.check(None)?;
         let actual = extent(x, axis);
         for bound in [lower, upper] {
             if pair_extent(actual, extent(bound, axis))? != actual {
@@ -196,13 +165,7 @@ pub(super) async fn evaluate_ordered<T: Copy, O>(
                 ));
             }
         }
-        if let Some(budget) = &mut admission_budget {
-            budget
-                .checkpoint(1)
-                .await
-                .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-        }
-        check_admission()?;
+        cooperate(owner, None, &mut budget, 1).await?;
     }
     let retained = retained.map_err(error)?;
     let plan_bytes = PreparedBroadcastPlan::quoted_bytes(rank)
@@ -214,12 +177,8 @@ pub(super) async fn evaluate_ordered<T: Copy, O>(
                 .and_then(|metadata| bytes.checked_add(metadata))
         })
         .ok_or_else(|| error(HostAllocationError::Overflow))?;
-    let receipt = HostAllocationReceipt::admit(
-        runtime,
-        HostAllocationPlan::new(plan_bytes, retained).map_err(error)?,
-    )
-    .map_err(error)?;
-    check(runtime, receipt.as_ref())?;
+    let receipt = owner.admit(HostAllocationPlan::new(plan_bytes, retained).map_err(error)?)?;
+    owner.check(receipt.as_ref())?;
     let mut output = new_output(receipt.as_ref())?;
     let mut write = |index, chosen| set(&mut output, index, chosen);
     if let Some(receipt) = &receipt {
@@ -239,8 +198,9 @@ pub(super) async fn evaluate_ordered<T: Copy, O>(
         let mut hi =
             PreparedBroadcastPlan::prepare(receipt, runtime, x, upper, out_shape).map_err(error)?;
         select(
-            Some(runtime),
+            owner,
             Some(receipt),
+            &mut budget,
             read,
             &compare,
             bounds.iter(),
@@ -250,13 +210,14 @@ pub(super) async fn evaluate_ordered<T: Copy, O>(
         )
         .await?;
     } else {
-        check(runtime, None)?;
+        owner.check(None)?;
         let bounds = BroadcastPlan::new(lower, upper).map_err(invalid)?;
         let lo = BroadcastPlan::new(x, lower).map_err(invalid)?;
         let hi = BroadcastPlan::new(x, upper).map_err(invalid)?;
         select(
-            runtime,
+            owner,
             None,
+            &mut budget,
             read,
             &compare,
             bounds.iter(),
@@ -266,13 +227,14 @@ pub(super) async fn evaluate_ordered<T: Copy, O>(
         )
         .await?;
     }
-    check(runtime, receipt.as_ref())?;
+    owner.check(receipt.as_ref())?;
     Ok(output)
 }
 
 async fn select<T: Copy, I, J, K>(
-    runtime: Option<&RuntimeContext>,
+    owner: &ClipAllocation<'_>,
     receipt: Option<&HostAllocationReceipt>,
+    budget: &mut Option<crate::execution::CpuCooperationBudget>,
     read: (
         impl Fn(usize) -> BuiltinResult<T>,
         impl Fn(usize) -> BuiltinResult<T>,
@@ -290,13 +252,13 @@ where
     K: Iterator<Item = (usize, usize, usize)>,
 {
     let (x, lower, upper) = read;
-    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
-    let quantum = runtime.map_or(1024, |runtime| {
-        match runtime.execution().cpu_cooperation_policy() {
-            crate::execution::CpuCooperationPolicy::NeverYield => 1024,
-            crate::execution::CpuCooperationPolicy::WorkQuantum(value) => value.get().min(1024),
-        }
-    });
+    let quantum = |budget: &Option<crate::execution::CpuCooperationBudget>| {
+        budget
+            .as_ref()
+            .and_then(crate::execution::CpuCooperationBudget::remaining_until_turn)
+            .map_or(1024, |remaining| remaining.get().min(1024))
+    };
+    let mut limit = quantum(budget);
     let mut pending = 0;
     for (_, li, ui) in bounds {
         if !matches!(
@@ -308,9 +270,10 @@ where
             ));
         }
         pending += 1;
-        if pending == quantum {
-            cooperate(runtime, receipt, &mut budget, pending).await?;
+        if pending == limit {
+            cooperate(owner, receipt, budget, pending).await?;
             pending = 0;
+            limit = quantum(budget);
         }
     }
     for ((index, xi, li), (_, _, ui)) in lo.zip(hi) {
@@ -329,27 +292,28 @@ where
         };
         write(index, chosen)?;
         pending += 1;
-        if pending == quantum {
-            cooperate(runtime, receipt, &mut budget, pending).await?;
+        if pending == limit {
+            cooperate(owner, receipt, budget, pending).await?;
             pending = 0;
+            limit = quantum(budget);
         }
     }
-    cooperate(runtime, receipt, &mut budget, pending).await
+    cooperate(owner, receipt, budget, pending).await
 }
 async fn cooperate(
-    runtime: Option<&RuntimeContext>,
+    owner: &ClipAllocation<'_>,
     receipt: Option<&HostAllocationReceipt>,
     budget: &mut Option<crate::execution::CpuCooperationBudget>,
     work: u64,
 ) -> BuiltinResult<()> {
-    check(runtime, receipt)?;
+    owner.check(receipt)?;
     if let Some(budget) = budget {
         budget
             .checkpoint(work)
             .await
-            .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+            .map_err(|error| error.into_runtime_error_in_context(owner.runtime))?;
     }
-    check(runtime, receipt)
+    owner.check(receipt)
 }
 
 fn floating(value: NumericScalar) -> f64 {
@@ -396,14 +360,14 @@ enum Output {
 impl Output {
     fn new(
         x: Input<'_>,
-        runtime: Option<&RuntimeContext>,
+        owner: &ClipAllocation<'_>,
         receipt: Option<&HostAllocationReceipt>,
     ) -> BuiltinResult<Self> {
         if x.scalar() {
             return Ok(Self::Scalar(x.at(0)));
         }
         if let Some(receipt) = receipt {
-            let runtime = runtime.expect("managed output has its runtime");
+            let runtime = owner.runtime.expect("managed output has its runtime");
             match x.dtype() {
                 Some(dtype) => receipt
                     .exact_output_tensor(runtime, dtype, x.shape())
@@ -419,7 +383,7 @@ impl Output {
             }
             .map_err(|cause| allocation(Some(runtime), cause))
         } else {
-            check(runtime, None)?;
+            owner.check(None)?;
             Ok(match x.dtype() {
                 Some(dtype) => Self::Numeric(NumericStorage::zeros(dtype, x.len())),
                 None => Self::Logical(vec![0; x.len()]),

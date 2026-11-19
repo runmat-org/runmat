@@ -79,6 +79,9 @@ impl CapturedHostAllocation {
     pub(crate) fn cancellation_token(&self) -> CancellationToken {
         self.cancellation.clone()
     }
+    pub(crate) fn is_managed(&self) -> bool {
+        self.checkpoint.is_some()
+    }
     pub(crate) fn trace_scratch(&self) -> Option<super::HostTraceScratchPermit> {
         self.control_owner().map(super::HostTraceScratchPermit::new)
     }
