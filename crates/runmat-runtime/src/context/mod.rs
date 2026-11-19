@@ -191,9 +191,11 @@ pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
 pub use host_web::{
     ExternalWebLaunch, ExternalWebTarget, RuntimeWebViewerTab, SelectedWebDocument, WebFileLocation,
-    WebNavigation, WebViewerContent, WebViewerHandle, WebViewerHostPresentation, WebViewerOpened,
-    WebViewerOptions, WebViewerRequest, WebViewerTab,
+    WebCallOutputs, WebNavigation, WebViewerContent, WebViewerHandle, WebViewerHostPresentation,
+    WebViewerOpened, WebViewerOptions, WebViewerRequest, WebViewerTab,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use host_web::ExternalWebFile;
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;
 #[cfg(target_arch = "wasm32")]
 pub use local_tasks::BrowserLocalTaskSupervisor;

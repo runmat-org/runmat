@@ -124,7 +124,25 @@ pub fn capture_native_path(
             "native path capture requires an absolute effective working directory",
         ));
     }
-    let Some(grant) = provider.acquire_native_path(&absolute, intent)? else {
+    issue_native_path(provider, &absolute, intent)
+}
+
+/// Resolve a local file URL and request native access from the same captured
+/// provider. A virtual provider cannot grant access to a matching OS path.
+pub fn capture_native_file_url(
+    url: &url::Url,
+    intent: NativePathIntent,
+) -> io::Result<Option<CapturedNativePath>> {
+    let (provider, absolute) = crate::capture_provider_file_url(url)?;
+    issue_native_path(provider, &absolute, intent)
+}
+
+fn issue_native_path(
+    provider: Arc<dyn FsProvider>,
+    absolute: &Path,
+    intent: NativePathIntent,
+) -> io::Result<Option<CapturedNativePath>> {
+    let Some(grant) = provider.acquire_native_path(absolute, intent)? else {
         return Ok(None);
     };
     if grant.intent != intent {

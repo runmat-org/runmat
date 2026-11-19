@@ -5,8 +5,12 @@ use url::Url;
 
 mod navigation;
 mod document;
+mod invocation;
 mod viewer;
 pub use document::SelectedWebDocument;
+#[cfg(not(target_arch = "wasm32"))]
+pub use invocation::ExternalWebFile;
+pub use invocation::WebCallOutputs;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
 pub(super) use viewer::viewer_unavailable;
 pub use viewer::{

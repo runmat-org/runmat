@@ -104,7 +104,11 @@ impl RuntimeContext {
             )
         };
         require_workspace()?;
-        let host = self.service_ports().host().ok_or_else(viewer_unavailable)?;
+        let host = self
+            .service_ports()
+            .host()
+            .filter(|host| host.supports_web_viewer())
+            .ok_or_else(viewer_unavailable)?;
         let WebViewerHostPresentation {
             tab,
             current_address,
@@ -222,6 +226,9 @@ mod tests {
         ) -> RuntimeServiceFuture<Result<crate::interaction::InteractionResponse, RuntimeError>>
         {
             panic!("viewer must not fall back to console interaction")
+        }
+        fn supports_web_viewer(&self) -> bool {
+            true
         }
         fn present_web_viewer(
             &self,

@@ -56,7 +56,7 @@ pub use memory::MemoryFsProvider;
 pub use native::NativeFsProvider;
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_path::{
-    capture_native_path, CapturedNativePath, NativePathAuthority, NativePathGrant,
+    capture_native_file_url, capture_native_path, CapturedNativePath, NativePathAuthority, NativePathGrant,
     NativeProcessRevocation,
 };
 pub use native_path_intent::NativePathIntent;

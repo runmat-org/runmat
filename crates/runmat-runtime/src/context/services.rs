@@ -588,9 +588,28 @@ pub trait RuntimeHostService {
         Box::pin(async { Err(super::host_web::unavailable()) })
     }
 
+    /// Launch a local document in the native system browser using its
+    /// retained filesystem grant. The host checks the grant before launch.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn supports_external_web_file(&self) -> bool {
+        false
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn launch_external_web_file(
+        &self,
+        _file: Rc<super::ExternalWebFile>,
+    ) -> RuntimeServiceFuture<Result<super::ExternalWebLaunch, RuntimeError>> {
+        Box::pin(async { Err(super::host_web::unavailable()) })
+    }
+
     /// Present local content in the application's isolated HTML Viewer.
     /// Dropping an unaccepted request retires it. The reply identifies the
     /// actual tab the application used.
+    fn supports_web_viewer(&self) -> bool {
+        false
+    }
+
     fn present_web_viewer(
         &self,
         _request: super::WebViewerRequest,
