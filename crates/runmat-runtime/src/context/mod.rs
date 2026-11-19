@@ -92,6 +92,7 @@ pub use acceleration_policy::{
     current_acceleration_policy, RuntimeAccelerationPolicy, RuntimeProviderPreference,
 };
 mod selected_random;
+pub(crate) mod selected_file_input;
 mod user_path;
 pub(crate) use portable_host::{accepts_queued_interaction, check_active_host};
 pub use portable_host::{
@@ -189,7 +190,8 @@ pub use host_dialog::{
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
 pub use host_web::{
-    ExternalWebLaunch, ExternalWebTarget, WebFileLocation, WebNavigation, WebViewerOptions,
+    ExternalWebLaunch, ExternalWebTarget, SelectedWebDocument, WebFileLocation, WebNavigation,
+    WebViewerOptions,
 };
 pub(crate) use local_task_admission::LocalTaskCommandOrigin;
 #[cfg(target_arch = "wasm32")]

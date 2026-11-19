@@ -103,6 +103,64 @@ pub fn capture_provider_path(path: &Path) -> io::Result<(Arc<dyn FsProvider>, Pa
     Ok((provider, resolved))
 }
 
+/// Resolve a local file URL under the same selected provider that will read it.
+/// The URL has no authority to change the provider or select a network share.
+pub fn capture_provider_file_url(url: &url::Url) -> io::Result<(Arc<dyn FsProvider>, PathBuf)> {
+    let (provider, _) = snapshot_provider()?;
+    let path = local_file_url_path(url, provider.path_namespace())?;
+    Ok((provider, path))
+}
+
+fn local_file_url_path(url: &url::Url, namespace: FsPathNamespace) -> io::Result<PathBuf> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "invalid local file URL");
+    if url.scheme() != "file" || url.has_host() || !url.path().starts_with('/') {
+        return Err(invalid());
+    }
+    let mut decoded = Vec::new();
+    decoded
+        .try_reserve_exact(url.path().len())
+        .map_err(io::Error::other)?;
+    let mut bytes = url.path().bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let hex = |value: u8| char::from(value).to_digit(16).map(|digit| digit as u8);
+            let hi = bytes.next().and_then(hex).ok_or_else(invalid)?;
+            let lo = bytes.next().and_then(hex).ok_or_else(invalid)?;
+            let byte = hi * 16 + lo;
+            // A percent escape names a byte in one path component. Letting
+            // it produce a separator changes the provider's path geometry.
+            if matches!(byte, 0 | b'/' | b'\\') {
+                return Err(invalid());
+            }
+            decoded.push(byte);
+        } else {
+            decoded.push(byte);
+        }
+    }
+    let decoded = String::from_utf8(decoded).map_err(|_| invalid())?;
+    if decoded.starts_with("//") {
+        return Err(invalid());
+    }
+    #[cfg(windows)]
+    let path = if namespace == FsPathNamespace::NativeOs {
+        // Strip the URL root before a drive letter, never for a virtual path.
+        let drive = &decoded[1..];
+        if !matches!(drive.as_bytes(), [letter, b':', b'/', ..] if letter.is_ascii_alphabetic()) {
+            return Err(invalid());
+        }
+        PathBuf::from(drive)
+    } else {
+        PathBuf::from(decoded)
+    };
+    #[cfg(not(windows))]
+    let path = PathBuf::from(decoded);
+
+    if !namespace.is_absolute(&path) {
+        return Err(invalid());
+    }
+    Ok(path)
+}
+
 /// Capture one provider and only the CWD demanded by the known path set.
 /// Callers with a path materialized later must explicitly capture CWD then.
 pub fn capture_provider_for_paths(

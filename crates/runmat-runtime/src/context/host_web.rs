@@ -4,6 +4,8 @@ use crate::RuntimeError;
 use url::Url;
 
 mod navigation;
+mod document;
+pub use document::SelectedWebDocument;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
 
 /// An external address. Local paths and inline HTML use the viewer's
