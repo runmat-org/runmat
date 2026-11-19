@@ -104,10 +104,7 @@ pub(crate) async fn await_outputs(run_id: &str) -> Result<ProgramExecutionOutput
                 EncryptionPurpose::Result,
                 &ciphertext,
             )?;
-            let outputs: ProgramExecutionOutputs =
-                serde_json::from_slice(&plaintext).context("remote result payload is malformed")?;
-            outputs
-                .validate()
+            let outputs = ProgramExecutionOutputs::decode_terminal(&plaintext)
                 .context("remote result payload failed integrity validation")?;
             super::console::validate_requested_capture(
                 &outputs,
@@ -225,10 +222,7 @@ async fn print_terminal(
             .await?;
         let plaintext =
             super::crypto::open_run_object(&key, &run.id, EncryptionPurpose::Result, &ciphertext)?;
-        let outputs: ProgramExecutionOutputs =
-            serde_json::from_slice(&plaintext).context("remote result payload is malformed")?;
-        outputs
-            .validate()
+        let outputs = ProgramExecutionOutputs::decode_terminal(&plaintext)
             .context("remote result payload failed integrity validation")?;
         super::console::validate_requested_capture(&outputs, saved.console, saved.console_budget)?;
         if !json {

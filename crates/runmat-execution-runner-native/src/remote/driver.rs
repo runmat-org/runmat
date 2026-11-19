@@ -630,28 +630,6 @@ pub(super) async fn commit_response(
         .await;
     }
     let response = match response {
-        response @ ProgramExecutionResponse::GraphSuccess { .. } if console.is_none() => {
-            let plaintext = serde_json::to_vec(&response).map_err(protocol)?;
-            let result = store_encrypted(
-                control,
-                &config.authority,
-                run_key,
-                DriverArtifactKind::Result,
-                EncryptionPurpose::Result,
-                &plaintext,
-                None,
-            )
-            .await?;
-            return transition(
-                control,
-                config,
-                DriverRunTarget::Succeeded,
-                None,
-                Some(result),
-                None,
-            )
-            .await;
-        }
         ProgramExecutionResponse::SpmdSuccess { .. } => {
             return fail_with_diagnostic(
                 control,

@@ -539,6 +539,26 @@ impl ProgramExecutionOutputs {
         Ok(outputs)
     }
 
+    /// Decode the encrypted terminal artifact after the caller has verified
+    /// its run binding. Older no-console graph runs stored only the response.
+    /// Graph structure here does not grant a VM layout or source authority.
+    pub fn decode_terminal(bytes: &[u8]) -> ArtifactResult<Self> {
+        match serde_json::from_slice::<Self>(bytes) {
+            Ok(outputs) => {
+                outputs.validate()?;
+                Ok(outputs)
+            }
+            Err(envelope_error) => {
+                match serde_json::from_slice::<ProgramExecutionResponse>(bytes) {
+                    Ok(response @ ProgramExecutionResponse::GraphSuccess { .. }) => {
+                        Self::new(response, Vec::new())
+                    }
+                    _ => Err(ArtifactError::Encoding(envelope_error.to_string())),
+                }
+            }
+        }
+    }
+
     /// Encode original sources during their owner's synchronous visit. The
     /// borrowed inventory never survives a driver lock or copies its text.
     pub fn encode_with_console_source(
@@ -580,11 +600,7 @@ impl ProgramExecutionOutputs {
             )
             .with_delegated_root(
                 delegated_console_root,
-                matches!(
-                    &self.response,
-                    ProgramExecutionResponse::Success { .. }
-                        | ProgramExecutionResponse::ExternalizedSuccess { .. }
-                ),
+                requires_complete_root_console(&self.response),
             ),
             console_budget,
             delegated_console_root,
@@ -659,11 +675,7 @@ impl ProgramExecutionOutputs {
             self.console.as_deref(),
             &self.console_scopes,
             self.delegated_console_root,
-            matches!(
-                &self.response,
-                ProgramExecutionResponse::Success { .. }
-                    | ProgramExecutionResponse::ExternalizedSuccess { .. }
-            ),
+            requires_complete_root_console(&self.response),
         )
         .map_err(crate::error::contract_error)?;
         validate_console_batch(
@@ -723,10 +735,31 @@ impl ProgramExecutionOutputs {
                     ));
                 }
             }
-            ProgramExecutionResponse::GraphSuccess { .. }
-            | ProgramExecutionResponse::SpmdSuccess { .. } => {
+            ProgramExecutionResponse::GraphSuccess { graph } => {
+                if !self.objects.is_empty() {
+                    return Err(ArtifactError::Invalid(
+                        "inline graph result carries external objects".into(),
+                    ));
+                }
+                if graph.nodes.len() as u64 > ValueLimits::default().max_nodes {
+                    return Err(ArtifactError::Limit(
+                        "program output graph is too large".into(),
+                    ));
+                }
+                if graph.roots.len() > usize::from(u16::MAX)
+                    || graph
+                        .roots
+                        .iter()
+                        .any(|root| root.0 as usize >= graph.nodes.len())
+                {
+                    return Err(ArtifactError::Invalid(
+                        "program output graph has invalid roots".into(),
+                    ));
+                }
+            }
+            ProgramExecutionResponse::SpmdSuccess { .. } => {
                 return Err(ArtifactError::Invalid(
-                    "object-backed program outputs carry only direct value results".into(),
+                    "terminal program outputs do not carry per-rank SPMD results".into(),
                 ));
             }
         }
@@ -734,17 +767,24 @@ impl ProgramExecutionOutputs {
     }
 }
 
+fn requires_complete_root_console(response: &ProgramExecutionResponse) -> bool {
+    matches!(
+        response,
+        ProgramExecutionResponse::Success { .. }
+            | ProgramExecutionResponse::GraphSuccess { .. }
+            | ProgramExecutionResponse::ExternalizedSuccess { .. }
+    )
+}
+
 fn validate_root_completion(
     response: &ProgramExecutionResponse,
     root: Option<&runmat_execution::console::ConsoleTranscript>,
 ) -> ArtifactResult<()> {
-    if matches!(
-        response,
-        ProgramExecutionResponse::Success { .. }
-            | ProgramExecutionResponse::ExternalizedSuccess { .. }
-    ) && root.is_some_and(|root| {
-        root.completion() != runmat_execution::console::ConsoleCompletion::Complete
-    }) {
+    if requires_complete_root_console(response)
+        && root.is_some_and(|root| {
+            root.completion() != runmat_execution::console::ConsoleCompletion::Complete
+        })
+    {
         return Err(ArtifactError::Invalid(
             "successful program output carries an incomplete root console".into(),
         ));
@@ -959,6 +999,56 @@ mod tests {
 
     use super::*;
     use crate::ProgramExecutionInputs;
+
+    #[test]
+    fn terminal_graph_results_keep_inline_console_and_legacy_graphs() {
+        use runmat_execution::console::{ConsoleCapture, ConsoleLimits, ConsoleStream};
+        use runmat_execution::value::PayloadGraph;
+
+        let response = ProgramExecutionResponse::GraphSuccess {
+            graph: PayloadGraph {
+                roots: vec![],
+                nodes: vec![],
+            },
+        };
+        let legacy = serde_json::to_vec(&response).unwrap();
+        let bare = ProgramExecutionOutputs::decode_terminal(&legacy).unwrap();
+        assert_eq!(bare.response, response);
+        assert!(bare.root_console().is_none());
+
+        let limits = ConsoleLimits {
+            max_records: 4,
+            max_text_bytes: 64,
+        };
+        let mut capture = ConsoleCapture::new(limits).unwrap();
+        capture
+            .push_borrowed(ConsoleStream::Stdout, "graph completed\n")
+            .unwrap();
+        let budget = ProgramExecutionConsoleBudget::single(limits).unwrap();
+        let encoded = bare
+            .encode_with_retained_console(Some(&capture.finish(true)), &[], Some(budget), None)
+            .unwrap();
+        let decoded = ProgramExecutionOutputs::decode_terminal(&encoded).unwrap();
+        assert_eq!(decoded.response, response);
+        assert_eq!(
+            decoded.root_console().unwrap().records()[0].text.as_ref(),
+            "graph completed\n"
+        );
+        assert!(decoded.objects.is_empty());
+        assert_eq!(decoded.console_budget, Some(budget));
+        assert!(bare
+            .encode_with_retained_console(
+                Some(&ConsoleCapture::new(limits).unwrap().finish(false)),
+                &[],
+                Some(budget),
+                None,
+            )
+            .is_err());
+        assert!(ProgramExecutionOutputs::decode_terminal(
+            &serde_json::to_vec(&ProgramExecutionResponse::Success { outputs: vec![] }).unwrap()
+        )
+        .is_err());
+    }
 
     #[test]
     fn successful_outputs_require_complete_root_but_failure_keeps_prefix() {
