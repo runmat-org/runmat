@@ -68,10 +68,15 @@ async fn evaluate(
     check()?;
     numeric_inputs("tstat", &[&nu], NumericShapePolicy::Broadcast)?;
     let rest = crate::call::FunctionArgumentView::from_slice(&[]);
-    let mean_plan = NormalOutputPlan::inspect("tstat", &nu, rest)?;
-    let variance_plan = (count == 2)
-        .then(|| NormalOutputPlan::inspect("tstat", &nu, rest))
-        .transpose()?;
+    let (mean_plan, variance_plan) = {
+        let _selected = runtime.map(crate::context::RuntimeContext::enter);
+        let mean = NormalOutputPlan::inspect("tstat", &nu, rest)?;
+        let variance = (count == 2)
+            .then(|| NormalOutputPlan::inspect("tstat", &nu, rest))
+            .transpose()?;
+        (mean, variance)
+    };
+    check()?;
     let nu = admission::normal_value_to_tensor_in_context("tstat", "nu", nu, runtime).await?;
     check()?;
     let shape = nu.shape().to_vec();
@@ -99,17 +104,21 @@ async fn evaluate(
         check()?;
     }
     cooperation.completed(0).await?;
-    check()?;
+    let finish = |plan: NormalOutputPlan, shape, data| {
+        check()?;
+        let result = {
+            let _selected = runtime.map(crate::context::RuntimeContext::enter);
+            plan.finish("tstat", shape, data)
+        };
+        check()?;
+        result
+    };
     if let Some(variance_plan) = variance_plan {
-        let mean = mean_plan.finish("tstat", shape.clone(), means)?;
-        check()?;
-        let variance = variance_plan.finish("tstat", shape, variances)?;
-        check()?;
+        let mean = finish(mean_plan, shape.clone(), means)?;
+        let variance = finish(variance_plan, shape, variances)?;
         Ok(Value::output_list(vec![mean, variance]))
     } else {
-        let mean = mean_plan.finish("tstat", shape, means)?;
-        check()?;
-        Ok(mean)
+        finish(mean_plan, shape, means)
     }
 }
 
@@ -478,9 +487,11 @@ mod tests {
     fn resident_single_moments_return_through_the_input_owner() {
         use crate::builtins::common::test_support;
         use crate::context::{
-            host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
+            host_effect::ManagedHostEffectLedger, RuntimeAccelerationPolicy, RuntimeContext,
+            RuntimeProviderPreference, RuntimeServicePorts,
         };
         use crate::execution::RuntimeExecutionService;
+        use runmat_execution::identity::{AttemptId, ExecutionScopeId, PoolId, TaskId, WorkerId};
         use std::rc::Rc;
 
         test_support::with_test_provider(|provider| {
@@ -498,6 +509,17 @@ mod tests {
                 );
             let result = {
                 let _foreign = foreign.enter();
+                let _no_device = foreign.enter_execution_assignment(Some(
+                    runmat_execution::ProgramExecutionAssignment {
+                        scope_id: ExecutionScopeId::derive(&[b"tstat-foreign"]),
+                        pool_id: PoolId::derive(&[b"tstat-foreign"]),
+                        task_id: TaskId::derive(&[b"tstat-foreign"]),
+                        attempt_id: AttemptId::derive(&[b"tstat-foreign"]),
+                        worker_id: WorkerId::derive(&[b"tstat-foreign"]),
+                        backend: runmat_execution::PoolBackend::LocalProcesses,
+                        resources: Default::default(),
+                    },
+                ));
                 block_on(evaluate(Some(&runtime), Value::GpuTensor(source.clone())))
             };
             let Value::OutputList(values) = result.unwrap() else {
@@ -530,6 +552,22 @@ mod tests {
                     .materialize_f64(),
                 vec![3.0, 2.0]
             );
+
+            // Readback is allowed through the input's exact owner even when
+            // the selected Runtime is not allowed to allocate a GPU result.
+            let readback_only = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+                .with_acceleration_policy(RuntimeAccelerationPolicy {
+                    enabled: false,
+                    provider: RuntimeProviderPreference::Auto,
+                    automatic_offload: false,
+                    allow_host_fallback: false,
+                    calibrate: false,
+                });
+            let _foreign = runtime.enter();
+            let error = block_on(evaluate(Some(&readback_only), Value::GpuTensor(source)))
+                .expect_err("an ambient runtime cannot authorize selected GPU restoration");
+            assert!(error.to_string().contains("no acceleration provider owns"));
+            assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
         });
     }
 }
