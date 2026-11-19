@@ -127,9 +127,25 @@ class ScientificRoutingTests(unittest.TestCase):
         self.assertEqual(sum("--lib" in command for command in commands), 1)
         for command in commands:
             self.assertIn("--all-features", command)
+            self.assertIn("--locked", command)
             self.assertEqual({command[index + 1] for index, token in enumerate(command)
                               if token == "--package"}, set(members))
             self.assertLessEqual(command.count("--test"), 4)
+        # A runner with more headroom can group more roots without changing
+        # package features, selected targets, or scientific routing.
+        one_member = {"packages": metadata["packages"][:1]}
+        regular = runner.test_commands("language", True, one_member)
+        wider = runner.test_commands("language", True, one_member, root_batch_size=12)
+        self.assertLess(len(wider), len(regular))
+        wider_roots = [(flag, command[index + 1]) for command in wider
+                       for index, flag in enumerate(command) if flag in ("--test", "--example")]
+        self.assertEqual(Counter(wider_roots), Counter(roots))
+        for command in wider:
+            self.assertIn("--locked", command)
+            self.assertEqual({command[index + 1] for index, token in enumerate(command)
+                              if token == "--package"}, set(members))
+        with self.assertRaisesRegex(ValueError, "root batch size must be positive"):
+            runner.test_commands("language", True, one_member, root_batch_size=0)
 
     def test_unicode_child_output_survives_redirected_legacy_streams(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -214,6 +230,7 @@ class ScientificRoutingTests(unittest.TestCase):
         self.assertEqual(len(commands), len(runner.STANDALONE_BENCHMARK_SMOKES))
         for command in commands:
             self.assertNotIn("--skip", command)
+            self.assertIn("--locked", command)
             iterations, samples = command[command.index("--") + 1:]
             self.assertGreater(int(iterations), 0)
             self.assertLessEqual(int(iterations), 1000)

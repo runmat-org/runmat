@@ -21,6 +21,7 @@ import tempfile
 # continuations can exceed libtest's default 2-MiB stack. This is a per-thread
 # virtual-address reserve; operating systems commit pages as they are used.
 NATIVE_TEST_STACK_BYTES = 64 * 1024 * 1024
+DEFAULT_TEST_ROOT_BATCH_SIZE = 4
 
 
 def configure_output_streams() -> None:
@@ -178,7 +179,7 @@ def workspace_packages(repo_root: Path) -> set[str]:
 
 def workspace_metadata(repo_root: Path) -> dict:
     result = subprocess.run(
-        ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+        ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
         cwd=repo_root,
         check=True,
         capture_output=True,
@@ -225,7 +226,7 @@ def benchmark_commands(group: str) -> list[list[str]]:
     packages = [package for package in GROUPS[group]
                 if package not in PACKAGE_TEST_FEATURE_PROFILES]
     return [
-        ["cargo", "test", "--all-features",
+        ["cargo", "test", "--locked", "--all-features",
          *(argument for member in packages for argument in ("--package", member)),
          "--bench", target, "--", iterations, samples]
         for package, target, iterations, samples in STANDALONE_BENCHMARK_SMOKES
@@ -233,9 +234,12 @@ def benchmark_commands(group: str) -> list[list[str]]:
     ]
 
 
-def test_commands(group: str, include_extended: bool, metadata: dict | None = None) -> list[list[str]]:
+def test_commands(group: str, include_extended: bool, metadata: dict | None = None,
+                  root_batch_size: int = DEFAULT_TEST_ROOT_BATCH_SIZE) -> list[list[str]]:
+    if root_batch_size < 1:
+        raise ValueError("root batch size must be positive")
     packages = GROUPS[group]
-    common = ["cargo", "test", "--no-fail-fast"]
+    common = ["cargo", "test", "--locked", "--no-fail-fast"]
     ordinary = [package for package in packages if package not in PACKAGE_TEST_FEATURE_PROFILES]
     commands = [
         [*common, "--all-features", *(argument for package in ordinary for argument in ("--package", package))]
@@ -266,7 +270,7 @@ def test_commands(group: str, include_extended: bool, metadata: dict | None = No
             for name, roots in sorted(names.items()):
                 # Cargo selects a shared target name in every selected package.
                 # Keep those roots together while preserving the feature union.
-                if batch and count + roots > 4:
+                if batch and count + roots > root_batch_size:
                     selections.append(batch)
                     batch, count = [], 0
                 batch.extend((flag, name))
@@ -448,6 +452,10 @@ def main() -> int:
     parser.add_argument("--shard-index", type=int, default=0, help="zero-based whole-command shard")
     parser.add_argument("--shard-count", type=int, default=1, help="number of disjoint command shards")
     parser.add_argument(
+        "--root-batch-size", type=int, default=DEFAULT_TEST_ROOT_BATCH_SIZE,
+        help="target roots per integration-test or example command (shared names stay together)",
+    )
+    parser.add_argument(
         "--reclaim-completed-test-binaries", action="store_true",
         help="reclaim completed test executables and compact Windows dependency archives under disk pressure",
     )
@@ -468,6 +476,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.shard_count < 1 or not 0 <= args.shard_index < args.shard_count:
         parser.error("shard index must be in [0, shard count), with a positive count")
+    if args.root_batch_size < 1:
+        parser.error("root batch size must be positive")
     if not args.check and args.group is None:
         parser.error("group is required unless --check is used")
 
@@ -483,7 +493,7 @@ def main() -> int:
         reclaim_cached_root_binaries(Path(metadata["target_directory"]), metadata)
 
     failure = 0
-    commands = test_commands(args.group, args.include_extended, metadata)
+    commands = test_commands(args.group, args.include_extended, metadata, args.root_batch_size)
     if args.benchmark_smokes:
         commands.extend(benchmark_commands(args.group))
     commands = shard_commands(commands, args.shard_index, args.shard_count)
