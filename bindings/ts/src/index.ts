@@ -1351,6 +1351,10 @@ export interface RunMatSessionHandle {
   createFeaFieldScene?(runId: string, fieldId: string | null, shapeMode: "undeformed" | "true" | "exaggerated", exaggeration: number, showUndeformedOutline: boolean, view?: FeaFieldSceneView | null, replaceHandle?: number | null, legend?: FeaFieldLegendTerms | null): Promise<{ handle: number; deformationScale: number; exact?: boolean }>;
   importFigureSceneFromPath?(path: string): Promise<number | null>;
   currentFigureHandle?(): Promise<number>;
+  /** Select an already bound, same-worker surface. Does not bind a Figure or create a canvas. */
+  attachGraphicsSurface?(surfaceId: number): Promise<void>;
+  /** Retire the selected presentation/callback owner without destroying the canvas. */
+  detachGraphicsSurface?(): Promise<void>;
   dispose(): void;
   telemetryConsent(): boolean;
   memoryUsage(): Promise<MemoryUsage>;
@@ -1478,6 +1482,8 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   createFeaFieldScene?: (runId: string, fieldId: string | null, shapeMode: "undeformed" | "true" | "exaggerated", exaggeration: number, showUndeformedOutline: boolean, view?: FeaFieldSceneView | null, replaceHandle?: number | null, legend?: FeaFieldLegendTerms | null) => { handle: number; deformationScale: number; exact?: boolean } | Promise<{ handle: number; deformationScale: number; exact?: boolean }>;
   importFigureSceneFromPath?: (path: string) => number | null | Promise<number | null>;
   currentFigureHandle?: () => number;
+  attachGraphicsSurface?: (surfaceId: number) => void;
+  detachGraphicsSurface?: () => void;
   dispose?: () => void;
   telemetryConsent(): boolean;
   memoryUsage?: () => MemoryUsage;
@@ -3118,6 +3124,18 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose setInputHandler yet.");
     }
     this.native.setInputHandler(handler ? (request: InputRequest) => handler(request) : null);
+  }
+
+  async attachGraphicsSurface(surfaceId: number): Promise<void> {
+    this.ensureActive();
+    requireNativeFunction(this.native, "attachGraphicsSurface");
+    this.native.attachGraphicsSurface(surfaceId);
+  }
+
+  async detachGraphicsSurface(): Promise<void> {
+    this.ensureActive();
+    requireNativeFunction(this.native, "detachGraphicsSurface");
+    this.native.detachGraphicsSurface();
   }
 
   async setQuestionDialogHandler(handler: QuestionDialogHandler | null): Promise<void> {

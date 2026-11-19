@@ -31,7 +31,11 @@ pub struct FigureSnapshotEntry {
 }
 
 impl FigureSnapshotEntry {
-    #[cfg(any(all(feature = "gui", not(target_arch = "wasm32")), test))]
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(target_arch = "wasm32", feature = "plot-web"),
+        test
+    ))]
     pub(crate) fn retained_byte_upper_bound(&self) -> Option<usize> {
         Self::retained_byte_upper_bound_for_payload(self.figure.retained_snapshot_bytes()?)
     }
@@ -170,6 +174,11 @@ mod tests {
         assert_eq!(snapshot.scope, FigureSnapshotScope::SharedGlobalRegistry);
         assert_eq!(snapshot.entries.len(), 2);
         assert_eq!(snapshot.retained_bytes, expected_bytes);
+        assert_eq!(
+            snapshot.entries[0].retained_byte_upper_bound(),
+            Some(expected_bytes - std::mem::size_of::<FigureSnapshotEntry>()),
+            "one retained entry uses the same payload accounting as capture"
+        );
         assert!(FigureOwner::ptr_eq(
             &snapshot.entries[0].figure,
             &snapshot.entries[1].figure

@@ -78,7 +78,12 @@ its own canvas lifetime. Attachment retirement does not claim to destroy it.
 
 ## Remaining application integration
 
-These explicit exports are not wired into the normal SDK/Desktop presenter.
+The SDK session exposes explicit `attachGraphicsSurface(surfaceId)` and
+`detachGraphicsSurface()` passthroughs. A same-worker host creates a surface,
+binds it to the existing Figure, then attaches that surface to the session.
+Initialization does not attach a surface. The SDK forwards missing-export,
+unbound-surface, in-flight and retired-surface errors from the existing owner.
+These methods do not create a worker RPC or select the normal Desktop presenter.
 Figure property operations can use the selected same-worker service, and an
 explicit Immediate drawnow can flush staged plots/callbacks. Wasm execute does
 not yet call Core's host flush automatically at completion; its cancellation
@@ -106,6 +111,33 @@ current export/import API and numeric IDs do not issue that authority.
 The focused synthetic lifetime fixture checks original versus foreign Runtime,
 replacement with the same numeric surface ID, weak retirement and cancellation.
 It creates no GPU renderer and is not a browser presentation proof.
+
+The existing Wasm `app_axes_keep_their_class_parent_and_plot_policy_in_a_browser_session`
+fixture now creates a real canvas surface, refuses attachment before binding,
+and explicitly binds/attaches the originating UI Figure before its parent `Name`
+mutation. It preserves the existing axes, replacement and close assertions and
+executes visible presentation with `drawnow nocallbacks`. After detaching the
+language session owner, it selects the same real surface through a separate
+fixture-owned `WebGraphicsAttachment` to observe an actual `Presented` receipt,
+`Published` disposition and rendered pixels. This second observation uses the
+existing selected service and snapshot owner; it constructs no synthetic scene
+or acknowledgement and leaves callbacks deferred. The fixture then retires that
+owner and explicitly restores the session attachment for the original close
+checks. A canvas-compatible WebGPU adapter is required; absence fails this
+acceptance case rather than skipping its presentation assertions.
+
+Coordinator qualification commands (not run in this source lane):
+
+```sh
+# From crates/runmat-wasm; use the product Chrome wrapper/driver environment.
+wasm-pack test --chrome --headless . --features occt-wasm-host --test symptom_browser_regressions app_axes_keep_their_class_parent_and_plot_policy_in_a_browser_session
+# From bindings/ts; this checks passthrough behavior with a synthetic module.
+npm test -- src/index.spec.ts -t 'selects graphics only by explicit session attachment'
+```
+
+The Wasm fixture runs the browser renderer in the same JavaScript realm. It
+does not prove an application Worker-to-Window or view-worker queue bridge.
+The SDK unit fixture proves forwarding and refusals, not GPU presentation.
 
 Run the normal Runtime/Plot/Wasm compile gates, then an actual browser renderer
 fixture covering selected preflight, exact scene mutation, target rebinding,
