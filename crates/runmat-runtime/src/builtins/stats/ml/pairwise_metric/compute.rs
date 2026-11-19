@@ -334,7 +334,7 @@ mod tests {
     fn scaled_distance_reads_weight_rows_and_neuron_columns_without_transpose() {
         let weights = Tensor::new(vec![0.0, 3.0e200, 0.0, 4.0e200], vec![2, 2]).unwrap();
         let inputs = Tensor::new(vec![0.0, 0.0, 3.0e200, 4.0e200], vec![2, 2]).unwrap();
-        let distance = |row, column| {
+        let distance = |row: usize, column: usize| {
             scaled_lp_from_differences(2, 2.0, |feature| {
                 row_value(&weights, row, feature)
                     - tensor::tensor_value_f64(&inputs, 2 * column + feature)
