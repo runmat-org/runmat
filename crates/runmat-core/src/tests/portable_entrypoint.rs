@@ -453,7 +453,7 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
         ExecutableSource::new(
             "core-script-entrypoint-mismatch-test@1",
             "script_entrypoint_mismatch.m",
-            "% script fixture Ω\n\nanswer = localPlusOne(41);\nif answer\ndisp('after-stop');\nend\nfunction output = localPlusOne(input)\noutput = input + 1;\nend\n",
+            "% script fixture Ω\n\nanswer = localPlusOne(41);\nif answer\ndisp('after-stop');\nelse\ndisp('not reached');\nend\nfunction output = localPlusOne(input)\noutput = input + 1;\nend\n",
         ),
         None,
     ))
@@ -498,7 +498,7 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
     );
     assert!(
         bound
-            .selected_statement_site(bound.runtime(), target, at(7))
+            .selected_statement_site(bound.runtime(), target, at(9))
             .unwrap()
             .is_none(),
         "the selected script body must not fall into its local function"
@@ -599,6 +599,69 @@ fn portable_script_entrypoint_rejects_registry_and_layout_identity_mismatches() 
                 );
             }
         }
+    }
+    {
+        use futures::future::{join, select, Either};
+
+        let runtime = session.runtime_context().clone();
+        let take_console = || {
+            let _active = runtime.enter();
+            runmat_runtime::console::take_thread_buffer()
+        };
+        let assert_console = |expected: &[&str]| {
+            let output = take_console();
+            let messages: Vec<_> = output.iter().map(|entry| entry.text.trim()).collect();
+            assert_eq!(messages, expected);
+        };
+        let before = session.stats().total_executions;
+        let control = crate::InvocationControl::default();
+        drop(take_console());
+        for (line, hit) in [(5, true), (7, false), (100, false)] {
+            let (execution, reached) =
+                session.invoke_script_with_statement_stop(&unit, at(line), &control);
+            let execution = std::pin::pin!(execution);
+            if hit {
+                let Either::Left((Ok(paused), execution)) = block_on(select(reached, execution))
+                else {
+                    panic!("Core must hold the real compiled script before it writes");
+                };
+                assert_eq!(paused.line(), 5);
+                assert_console(&[]);
+                paused.resume().unwrap();
+                block_on(execution).expect("resume the original Core invocation");
+            } else {
+                let (terminal, event) = block_on(join(execution, reached));
+                terminal.expect("Core must report success for an unhit statement");
+                assert!(event.is_err());
+            }
+            assert_console(&["after-stop"]);
+        }
+
+        {
+            let (execution, reached) =
+                session.invoke_script_with_statement_stop(&unit, at(5), &control);
+            let execution = std::pin::pin!(execution);
+            let Either::Left((Ok(paused), execution)) = block_on(select(reached, execution)) else {
+                panic!("Core must publish the reached stop before quit");
+            };
+            paused.quit().unwrap();
+            let error =
+                block_on(execution).expect_err("quit must retire the original Core invocation");
+            assert!(
+                matches!(error, crate::RunError::Runtime(error) if error.failure_origin()
+                == runmat_runtime::runtime_error::RuntimeFailureOrigin::ExecutionControlCancellation)
+            );
+            assert_console(&[]);
+        }
+
+        block_on(session.invoke_executable(
+            &unit,
+            crate::ProcedureInvocation::entrypoint(),
+            &control,
+        ))
+        .expect("an ordinary invocation still runs without any retained pause");
+        assert_eq!(session.stats().total_executions, before + 5);
+        assert_console(&["after-stop"]);
     }
     let registry_payload = envelope
         .component(runmat_execution::ExecutableComponentKind::FunctionRegistry)

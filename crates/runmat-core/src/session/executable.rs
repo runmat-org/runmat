@@ -41,6 +41,11 @@ struct ProcedureCall {
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
 }
 
+struct ScriptStatementStopRequest {
+    line: runmat_vm::SelectedStatementLine,
+    reached: futures::channel::oneshot::Sender<runmat_vm::PausedScriptStatement>,
+}
+
 impl RunMatSession {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     pub(crate) fn set_native_tiering_config_for_testing(
@@ -354,7 +359,7 @@ impl RunMatSession {
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
         if !self.native_tiering_enabled {
             return self
-                .invoke_entrypoint_interpreted(unit, runtime, runtime_bytecode, 0)
+                .invoke_entrypoint_interpreted(unit, runtime, runtime_bytecode, 0, None)
                 .await;
         }
         let profile = self.generic_native_cache.representation_profile(&[]);
@@ -456,7 +461,7 @@ impl RunMatSession {
             None => {
                 self.stats.interpreter_fallback += 1;
                 (
-                    self.invoke_entrypoint_interpreted(unit, runtime, runtime_bytecode, 0)
+                    self.invoke_entrypoint_interpreted(unit, runtime, runtime_bytecode, 0, None)
                         .await,
                     BTreeMap::new(),
                     None,
@@ -682,7 +687,7 @@ impl RunMatSession {
         control: &'a crate::InvocationControl,
     ) -> impl std::future::Future<Output = CoveredInvocationResult> + 'a {
         let coverage = runmat_runtime::coverage::CoverageSession::start(&self.runtime_context);
-        let invocation = self.invoke_rooted_executable(unit, invocation, control);
+        let invocation = self.invoke_rooted_executable(unit, invocation, control, None);
         async move {
             let value = invocation.await?;
             let program_revision = unit.revision().program_revision.canonical_identity();
@@ -708,7 +713,32 @@ impl RunMatSession {
         // Acquire roots at construction, not at the future's first poll. An
         // embedding may retire its own roots as soon as this future owns the
         // arguments, or retain/drop that future without polling it.
-        self.invoke_rooted_executable(unit, invocation, control)
+        self.invoke_rooted_executable(unit, invocation, control, None)
+    }
+
+    /// Run this immutable script in this session with one requested pause.
+    ///
+    /// Drive the execution and reached receiver together. If the selected
+    /// statement is never reached, the receiver closes and execution returns
+    /// its usual result. Resuming or quitting affects only the original frame.
+    /// This entrypoint does not install a persistent debugger or a shell command.
+    pub fn invoke_script_with_statement_stop<'a>(
+        &'a mut self,
+        unit: &'a crate::ExecutableUnit,
+        line: runmat_vm::SelectedStatementLine,
+        control: &'a crate::InvocationControl,
+    ) -> (
+        impl std::future::Future<Output = InvocationResult> + 'a,
+        runmat_vm::ScriptStatementReached,
+    ) {
+        let (reached, observer) = futures::channel::oneshot::channel();
+        let execution = self.invoke_rooted_executable(
+            unit,
+            crate::ProcedureInvocation::entrypoint(),
+            control,
+            Some(ScriptStatementStopRequest { line, reached }),
+        );
+        (execution, observer)
     }
 
     fn admit_invocation_arguments(
@@ -726,6 +756,7 @@ impl RunMatSession {
         unit: &'a crate::ExecutableUnit,
         invocation: crate::ProcedureInvocation,
         control: &'a crate::InvocationControl,
+        statement_stop: Option<ScriptStatementStopRequest>,
     ) -> impl std::future::Future<Output = InvocationResult> + 'a {
         // Reentrant execution (including runtests) must not embed another
         // complete executable state in every caller's async frame. Pin that
@@ -749,14 +780,17 @@ impl RunMatSession {
                     {
                         let local_tasks = self.local_tasks.clone();
                         return local_tasks
-                            .participate_foreground(
-                                self.invoke_executable_with_cleanup(unit, invocation, control),
-                            )
+                            .participate_foreground(self.invoke_executable_with_cleanup(
+                                unit,
+                                invocation,
+                                control,
+                                statement_stop,
+                            ))
                             .await
                             .map_err(RunError::Runtime)?;
                     }
                     #[cfg(target_arch = "wasm32")]
-                    self.invoke_executable_with_cleanup(unit, invocation, control)
+                    self.invoke_executable_with_cleanup(unit, invocation, control, statement_stop)
                         .await
                 },
             )
@@ -777,6 +811,7 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         invocation: crate::executable::AdmittedProcedureInvocation,
         control: &crate::InvocationControl,
+        statement_stop: Option<ScriptStatementStopRequest>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let profiling_root = self.admit_command_profiling();
         let receipt = self
@@ -786,7 +821,7 @@ impl RunMatSession {
             .expect("admitted command");
         let result = runmat_execution::profiling::observe_command_future(
             receipt,
-            self.invoke_executable_and_cleanup(unit, invocation, control),
+            self.invoke_executable_and_cleanup(unit, invocation, control, statement_stop),
         )
         .await;
         if let Some(admission) = profiling_root {
@@ -801,10 +836,11 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         invocation: crate::executable::AdmittedProcedureInvocation,
         control: &crate::InvocationControl,
+        statement_stop: Option<ScriptStatementStopRequest>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let _input = self.install_lifecycle_input();
         let mut result = self
-            .invoke_executable_inner(unit, invocation, control)
+            .invoke_executable_inner(unit, invocation, control, statement_stop)
             .await;
         if let Err(error) = self.lifecycle_host.service_safepoint(&self.runtime_context) {
             if result.is_ok() {
@@ -832,6 +868,7 @@ impl RunMatSession {
         unit: &crate::ExecutableUnit,
         invocation: crate::executable::AdmittedProcedureInvocation,
         control: &crate::InvocationControl,
+        statement_stop: Option<ScriptStatementStopRequest>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         ensure_invocation_allowed(control, &self.runtime_context)?;
         self.ensure_user_path_hydrated().await?;
@@ -860,6 +897,30 @@ impl RunMatSession {
         if let Some(host) = runtime.service_ports().host() {
             host.check_execution()?;
         }
+        let statement_stop = statement_stop
+            .map(|request| {
+                ensure_invocation_allowed(control, &runtime)?;
+                runmat_runtime::context::host_allocation::require_unbounded_workspace(
+                    Some(&runtime),
+                    "selected statement pause",
+                    "the paused interpreter and release channels require an unrestricted workspace",
+                )?;
+                let error =
+                    |cause: String| runtime_error("RunMat:Debug:StatementStopUnavailable", cause);
+                let code = selected.canonical_v3().map_err(error)?;
+                let admitted = runmat_vm::admit_executable_unit(&code)
+                    .map_err(|cause| error(cause.to_string()))?;
+                admitted
+                    .prepare_projected_script_statement_stop(
+                        &runtime,
+                        selected.source_owner(),
+                        &runtime_bytecode,
+                        request.line,
+                        request.reached,
+                    )
+                    .map_err(RunError::Runtime)
+            })
+            .transpose()?;
         let result = runtime
             .scope(self.invoke_executable_in_context(
                 unit,
@@ -867,6 +928,7 @@ impl RunMatSession {
                 control,
                 &runtime,
                 &runtime_bytecode,
+                statement_stop,
             ))
             .await;
         // Sticky host rejection cannot become successful execution through a language catch.
@@ -883,6 +945,7 @@ impl RunMatSession {
         control: &crate::InvocationControl,
         runtime: &runmat_runtime::context::RuntimeContext,
         runtime_bytecode: &runmat_vm::Bytecode,
+        statement_stop: Option<runmat_vm::PreparedScriptStatementStop<'_>>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let (_input_guard, _input_events) = self.install_execution_input();
         let _program_guard = self.program_service.enter(unit);
@@ -927,14 +990,39 @@ impl RunMatSession {
         // Construct only the selected backend outside this poll frame. Each
         // leaf transfers its future into the existing admitted owner; guards
         // above remain active until that selected continuation completes.
-        let selected = self.select_executable_continuation(
-            unit,
-            invocation,
-            runtime,
-            runtime_bytecode,
+        let selected = if let Some(stop) = statement_stop {
             #[cfg(not(target_arch = "wasm32"))]
-            control.backend(),
-        )?;
+            if control.backend() == crate::ExecutableBackendPolicy::ForcedGenericNative {
+                return Err(runtime_error(
+                    "RunMat:Debug:StatementStopUnavailable",
+                    "a selected script pause requires the interpreter",
+                ));
+            }
+            debug_assert!(matches!(
+                invocation.target,
+                crate::ProcedureTarget::Entrypoint
+            ));
+            debug_assert!(invocation.arguments.is_empty());
+            runmat_runtime::execution::admit_executable_sequence(
+                runtime,
+                self.invoke_entrypoint_interpreted(
+                    unit,
+                    runtime,
+                    runtime_bytecode,
+                    invocation.requested_outputs,
+                    Some(stop),
+                ),
+            )?
+        } else {
+            self.select_executable_continuation(
+                unit,
+                invocation,
+                runtime,
+                runtime_bytecode,
+                #[cfg(not(target_arch = "wasm32"))]
+                control.backend(),
+            )?
+        };
         let result = selected.await;
         let outputs = result.map_err(|mut error| {
             self.populate_callstack(&mut error, runtime);
@@ -959,21 +1047,29 @@ impl RunMatSession {
         runtime: &runmat_runtime::context::RuntimeContext,
         runtime_bytecode: &runmat_vm::Bytecode,
         requested_outputs: usize,
+        statement_stop: Option<runmat_vm::PreparedScriptStatementStop<'_>>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
         debug_assert!(requested_outputs <= 1);
         // The VM allocates its dense storage. Supplying placeholders here
         // would declare every slot assigned before the script has run.
-        match runmat_vm::interpret_workspace(
-            runtime_bytecode,
-            runmat_vm::InterpreterVars::from_owned(Vec::new()),
-            Some(&unit.source().relative_path),
-            runtime.clone(),
-            None,
-            Some(self.source_evaluator.dynamic_admission_port()),
-        )
-        .await
-        .outcome?
-        {
+        let vars = runmat_vm::InterpreterVars::from_owned(Vec::new());
+        let source = Some(unit.source().relative_path.as_str());
+        let dynamic = Some(self.source_evaluator.dynamic_admission_port());
+        let execution = match statement_stop {
+            Some(stop) => stop.execute_with_source(vars, source, dynamic).await,
+            None => {
+                runmat_vm::interpret_workspace(
+                    runtime_bytecode,
+                    vars,
+                    source,
+                    runtime.clone(),
+                    None,
+                    dynamic,
+                )
+                .await
+            }
+        };
+        match execution.outcome? {
             runmat_vm::InterpreterOutcome::Completed(completion) => {
                 if requested_outputs == 0 {
                     return runmat_runtime::execution::RootedValueSequence::new(

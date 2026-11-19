@@ -3,14 +3,21 @@
 //! The caller must select the unit and body before asking for a location. This
 //! does not look up paths or names, install a breakpoint, or suspend execution.
 
-use super::{RuntimeBoundEntrypoint, RuntimeBoundExecutableUnit};
+use super::{
+    entrypoint::AdmittedEntrypoint, AdmittedExecutableUnit, RuntimeBoundEntrypoint,
+    RuntimeBoundExecutableUnit,
+};
 use crate::bytecode::{StatementPcProjection, StatementPcProjectionError, StatementPcRange};
-use crate::interpreter::statement_stop::StatementStop;
-use crate::{BytecodeSourceRef, FunctionBytecode};
+use crate::interpreter::statement_stop::{check_unbounded, StatementStop};
+use crate::program_execution::dynamic_admission::DynamicEvalAdmissionPort;
+use crate::{Bytecode, BytecodeSourceRef, FunctionBytecode};
 use crate::{InterpreterVars, WorkspaceInterpreterOutcome};
 use runmat_execution::{FunctionBindingOrigin, ProgramRevision};
 use runmat_hir::{FunctionId, Span};
-use runmat_runtime::{context::RuntimeContext, source_context::RuntimeSourceRef};
+use runmat_runtime::{
+    context::RuntimeContext,
+    source_context::{RuntimeSourceRef, SelectedProgramSourceOwner},
+};
 use runmat_types::FunctionSourceRole;
 use runmat_value::BoundFunctionBinding;
 use std::{collections::BTreeMap, num::NonZeroUsize};
@@ -81,6 +88,8 @@ pub enum StatementSiteError {
     InvalidSpan(usize),
     #[error("instruction {0} is source-owned but has no statement boundary")]
     UnsupportedBoundary(usize),
+    #[error("the interpreter stream differs from the admitted root script")]
+    DifferentScriptCode,
 }
 
 impl RuntimeBoundExecutableUnit {
@@ -106,13 +115,9 @@ impl RuntimeBoundExecutableUnit {
         }
         let stream = match body {
             SelectedStatementBody::Entrypoint => match self.entrypoint {
-                RuntimeBoundEntrypoint::Script(origin) => StatementStream {
-                    origin,
-                    source: self.bytecode.source_id,
-                    points: &self.bytecode.resume_points,
-                    spans: &self.bytecode.instr_spans,
-                    instruction_count: self.bytecode.instructions.len(),
-                },
+                RuntimeBoundEntrypoint::Script(origin) => {
+                    StatementStream::script(&self.bytecode, origin)
+                }
                 RuntimeBoundEntrypoint::Function(id) => self
                     .registry()
                     .get_current(id)
@@ -137,26 +142,7 @@ impl RuntimeBoundExecutableUnit {
                 StatementStream::function(body, owner)?
             }
         };
-        let source = stream
-            .source
-            .and_then(BytecodeSourceRef::runtime)
-            .filter(|source| source.resolve_in(runtime).is_some())
-            .ok_or(StatementSiteError::ForeignSource)?;
-        let info = owner
-            .source_ordinal_for(source)
-            .and_then(|ordinal| owner.issued_source_info_for(ordinal))
-            .ok_or(StatementSiteError::ForeignSource)?;
-        let Some((range, span, line)) = stream.locate(&info.text, line)? else {
-            return Ok(None);
-        };
-        Ok(Some(SelectedStatementSite {
-            revision: &admission.revision,
-            source,
-            origin: stream.origin,
-            range,
-            span,
-            line,
-        }))
+        stream.site(runtime, owner, &admission.revision, line)
     }
 
     /// Prepare one actual stop in this unit's root script frame. The exact
@@ -204,34 +190,111 @@ impl RuntimeBoundExecutableUnit {
         let runtime = runtime.with_program_revision(Some(site.revision().clone()));
         Ok(Some((
             PreparedScriptStatementStop {
-                unit: self,
+                bytecode: self.bytecode(),
                 runtime,
-                stop,
+                stop: Some(stop),
             },
             reached,
         )))
     }
 }
 
+impl AdmittedExecutableUnit {
+    /// Attach one observer to the original host's already-projected script.
+    /// The caller supplies the immutable admitted unit and the exact bound
+    /// source table for that same invocation. A line beyond the last
+    /// statement closes the observer and still runs the script normally.
+    pub fn prepare_projected_script_statement_stop<'a>(
+        &self,
+        runtime: &RuntimeContext,
+        source_owner: &SelectedProgramSourceOwner,
+        bytecode: &'a Bytecode,
+        line: SelectedStatementLine,
+        reached: futures::channel::oneshot::Sender<PausedScriptStatement>,
+    ) -> Result<PreparedScriptStatementStop<'a>, runmat_runtime::RuntimeError> {
+        check_unbounded(runtime)?;
+        let AdmittedEntrypoint::Script { origin } = self.entrypoint else {
+            return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+        };
+        if self.envelope.manifest.interop != runmat_types::InteropManifest::empty()
+            || !self.static_imports.is_empty()
+            || !self.linked_native_imports.is_empty()
+            || !bytecode.parfor_regions.is_empty()
+            || !bytecode.spmd_regions.is_empty()
+        {
+            return Err(statement_stop_error(StatementSiteError::UnsupportedBody));
+        }
+        let revision = &self.envelope.manifest.identity.program;
+        let portable = &self.bytecode;
+        let expected_source = portable
+            .source_id
+            .and_then(BytecodeSourceRef::program)
+            .and_then(|ordinal| runtime.program_source_ref(ordinal))
+            .map(BytecodeSourceRef::Runtime);
+        if runtime.program_revision() != Some(revision)
+            || !source_owner.is_bound_in(runtime)
+            || source_owner.portable_map() != &self.source_map
+            || expected_source.is_none()
+            || expected_source != bytecode.source_id
+        {
+            return Err(statement_stop_error(StatementSiteError::ForeignSource));
+        }
+        // Source projection leaves the root instructions intact. Compare
+        // their wire representation so non-finite literals and signed zero
+        // retain their canonical comparison rather than f64 equality.
+        if portable.resume_points != bytecode.resume_points
+            || portable.instr_spans != bytecode.instr_spans
+            || serde_json::to_vec(&portable.instructions).map_err(statement_stop_error)?
+                != serde_json::to_vec(&bytecode.instructions).map_err(statement_stop_error)?
+        {
+            return Err(statement_stop_error(
+                StatementSiteError::DifferentScriptCode,
+            ));
+        }
+        let site = StatementStream::script(bytecode, origin)
+            .site(runtime, source_owner, revision, line)
+            .map_err(statement_stop_error)?;
+        let stop = site
+            .map(|site| StatementStop::with_observer(runtime, &site, reached))
+            .transpose()?;
+        Ok(PreparedScriptStatementStop {
+            bytecode,
+            runtime: runtime.clone(),
+            stop,
+        })
+    }
+}
+
 /// One already-selected interpreter invocation with one one-shot stop.
 pub struct PreparedScriptStatementStop<'a> {
-    unit: &'a RuntimeBoundExecutableUnit,
+    bytecode: &'a Bytecode,
     runtime: RuntimeContext,
-    stop: Box<StatementStop>,
+    stop: Option<Box<StatementStop>>,
 }
 
 impl PreparedScriptStatementStop<'_> {
     /// Keep the actual VM frame pending until the reached event's owner
     /// releases it. If control is dropped, the pending statement stays unrun.
     pub async fn execute(self, initial_vars: InterpreterVars) -> WorkspaceInterpreterOutcome {
+        self.execute_with_source(initial_vars, None, None).await
+    }
+
+    /// Run the exact interpreter frame using the original source-evaluation
+    /// capability already captured by its host invocation.
+    pub async fn execute_with_source(
+        self,
+        initial_vars: InterpreterVars,
+        source_name: Option<&str>,
+        dynamic_admission: Option<DynamicEvalAdmissionPort>,
+    ) -> WorkspaceInterpreterOutcome {
         crate::interpreter::runner::interpret_workspace_with_statement_stop(
-            self.unit.bytecode(),
+            self.bytecode,
             initial_vars,
-            None,
+            source_name,
             self.runtime,
             None,
-            None,
-            Some(self.stop),
+            dynamic_admission,
+            self.stop,
         )
         .await
     }
@@ -256,6 +319,16 @@ struct StatementStream<'a> {
 }
 
 impl<'a> StatementStream<'a> {
+    fn script(bytecode: &'a Bytecode, origin: FunctionBindingOrigin) -> Self {
+        Self {
+            origin,
+            source: bytecode.source_id,
+            points: &bytecode.resume_points,
+            spans: &bytecode.instr_spans,
+            instruction_count: bytecode.instructions.len(),
+        }
+    }
+
     fn function(
         body: &'a FunctionBytecode,
         source_owner: &runmat_runtime::source_context::SelectedProgramSourceOwner,
@@ -281,6 +354,35 @@ impl<'a> StatementStream<'a> {
             spans: &body.instr_spans,
             instruction_count: body.instructions.len(),
         })
+    }
+
+    fn site<'revision>(
+        &self,
+        runtime: &RuntimeContext,
+        owner: &SelectedProgramSourceOwner,
+        revision: &'revision ProgramRevision,
+        line: SelectedStatementLine,
+    ) -> Result<Option<SelectedStatementSite<'revision>>, StatementSiteError> {
+        let source = self
+            .source
+            .and_then(BytecodeSourceRef::runtime)
+            .filter(|source| source.resolve_in(runtime).is_some())
+            .ok_or(StatementSiteError::ForeignSource)?;
+        let info = owner
+            .source_ordinal_for(source)
+            .and_then(|ordinal| owner.issued_source_info_for(ordinal))
+            .ok_or(StatementSiteError::ForeignSource)?;
+        let Some((range, span, line)) = self.locate(&info.text, line)? else {
+            return Ok(None);
+        };
+        Ok(Some(SelectedStatementSite {
+            revision,
+            source,
+            origin: self.origin,
+            range,
+            span,
+            line,
+        }))
     }
 
     fn locate(

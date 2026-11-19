@@ -268,6 +268,7 @@ impl RunMatSession {
                 context.runtime,
                 context.bytecode,
                 requested_outputs,
+                None,
             ),
         )
     }

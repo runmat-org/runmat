@@ -74,28 +74,33 @@ impl StatementStop {
         runtime: &RuntimeContext,
         site: &SelectedStatementSite<'_>,
     ) -> Result<(Box<Self>, ScriptStatementReached), RuntimeError> {
+        let (hit, reached) = oneshot::channel();
+        Ok((Self::with_observer(runtime, site, hit)?, reached))
+    }
+
+    pub(crate) fn with_observer(
+        runtime: &RuntimeContext,
+        site: &SelectedStatementSite<'_>,
+        hit: oneshot::Sender<PausedScriptStatement>,
+    ) -> Result<Box<Self>, RuntimeError> {
         let owner = runtime.local_identity();
         let cancellation = runtime.cancellation();
         check_authority(runtime, owner, &cancellation)?;
-        let (hit, reached) = oneshot::channel();
         let (release, receive) = oneshot::channel();
-        Ok((
-            Box::new(Self {
-                hit,
-                pause: PausedScriptStatement {
-                    line: site.line(),
-                    pc: site.range().start,
-                    origin: site.origin(),
-                    point: site.range().statement,
-                    source: site.source(),
-                    release,
-                },
-                receive,
-                runtime: owner,
-                cancellation,
-            }),
-            reached,
-        ))
+        Ok(Box::new(Self {
+            hit,
+            pause: PausedScriptStatement {
+                line: site.line(),
+                pc: site.range().start,
+                origin: site.origin(),
+                point: site.range().statement,
+                source: site.source(),
+                release,
+            },
+            receive,
+            runtime: owner,
+            cancellation,
+        }))
     }
 
     pub(crate) fn check_authority(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
@@ -145,7 +150,7 @@ impl StatementStop {
     }
 }
 
-fn check_unbounded(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+pub(crate) fn check_unbounded(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
     require_unbounded_workspace(
         Some(runtime),
         "selected statement pause",
