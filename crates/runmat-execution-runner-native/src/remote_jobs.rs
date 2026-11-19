@@ -246,8 +246,17 @@ impl RemoteJobs {
                         "remote batch externalized results are not yet supported".into(),
                     ));
                 }
-                publish_console(&outputs, runtime)?;
-                match outputs.response {
+                record.authority.check_issuing_context(runtime)?;
+                // Envelope integrity does not establish selected value/source
+                // authority. Decode before publishing any caller-visible text.
+                // An accepted worker failure still owns its original console.
+                let ProgramExecutionOutputs {
+                    response,
+                    console,
+                    console_scopes,
+                    ..
+                } = outputs;
+                let result = match response {
                     ProgramExecutionResponse::GraphSuccess { graph } => {
                         let values = record.authority.decode_in_context(runtime, &graph)?;
                         if values.len() != usize::from(record.handle.outputs.requested_outputs) {
@@ -262,10 +271,15 @@ impl RemoteJobs {
                     ProgramExecutionResponse::Failure { message } => {
                         Err(ExecutionServiceError::Failed(message))
                     }
-                    _ => Err(ExecutionServiceError::Infrastructure(
-                        "remote graph job returned an incompatible result representation".into(),
-                    )),
-                }
+                    _ => {
+                        return Err(ExecutionServiceError::Infrastructure(
+                            "remote graph job returned an incompatible result representation"
+                                .into(),
+                        ))
+                    }
+                };
+                publish_console(console.as_deref(), &console_scopes, runtime)?;
+                result
             })();
             record.state.set(terminal_state);
             let outcome = result.as_ref().map(|_| ()).map_err(Clone::clone);
@@ -306,15 +320,14 @@ fn protocol(error: impl std::fmt::Display) -> ExecutionServiceError {
 }
 
 fn publish_console(
-    outputs: &ProgramExecutionOutputs,
+    console: Option<&runmat_execution::console::ConsoleTranscript>,
+    scopes: &[runmat_execution_artifact::ProgramExecutionConsoleScope],
     runtime: &RuntimeContext,
 ) -> Result<(), ExecutionServiceError> {
-    for transcript in outputs.console.as_deref().into_iter().chain(
-        outputs
-            .console_scopes
-            .iter()
-            .map(|scope| scope.transcript.as_ref()),
-    ) {
+    for transcript in console
+        .into_iter()
+        .chain(scopes.iter().map(|scope| scope.transcript.as_ref()))
+    {
         transcript.validate().map_err(protocol)?;
         for record in transcript.records() {
             if record.stream != runmat_execution::console::ConsoleStream::ClearScreen {

@@ -1,18 +1,20 @@
 use super::*;
 
-struct IssuingReceipt(runmat_execution::ExecutionScopeId);
+struct IssuingReceipt {
+    scope: runmat_execution::ExecutionScopeId,
+    reject_decode: bool,
+}
 impl GraphResultReceipt for IssuingReceipt {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
     fn same_selected_admission(&self, other: &dyn GraphResultReceipt) -> bool {
-        other
-            .as_any()
-            .downcast_ref::<Self>()
-            .is_some_and(|other| other.0 == self.0)
+        other.as_any().downcast_ref::<Self>().is_some_and(|other| {
+            other.scope == self.scope && other.reject_decode == self.reject_decode
+        })
     }
     fn check_issuing_context(&self, runtime: &RuntimeContext) -> Result<(), ExecutionServiceError> {
-        if runtime.execution().scope_id() == self.0 {
+        if runtime.execution().scope_id() == self.scope {
             Ok(())
         } else {
             Err(ExecutionServiceError::ForeignScope)
@@ -24,6 +26,9 @@ impl GraphResultReceipt for IssuingReceipt {
         _graph: &runmat_execution::value::PayloadGraph,
     ) -> Result<RootedValueSequence, ExecutionServiceError> {
         self.check_issuing_context(runtime)?;
+        if self.reject_decode {
+            return Err(ExecutionServiceError::InvalidOutputContract);
+        }
         Ok(RootedValueSequence::empty())
     }
     fn decode_failure_in_context(
@@ -32,6 +37,9 @@ impl GraphResultReceipt for IssuingReceipt {
         _failure: &runmat_execution::ProgramRuntimeFailure,
     ) -> Result<runmat_runtime::RuntimeError, ExecutionServiceError> {
         self.check_issuing_context(runtime)?;
+        if self.reject_decode {
+            return Err(ExecutionServiceError::InvalidOutputContract);
+        }
         Ok(runmat_runtime::runtime_error::semantic_error(
             "Cluster:TestFailure",
             "test failure",
@@ -44,6 +52,7 @@ struct Transport {
     calls: Cell<u32>,
     refuse_next_read: Cell<bool>,
     terminal_failure: Cell<bool>,
+    outputs: RefCell<Option<ProgramExecutionOutputs>>,
 }
 impl RemoteJobTransport for Transport {
     fn install_project_policy(
@@ -99,6 +108,9 @@ impl RemoteJobTransport for Transport {
                     "transient read failure".into(),
                 ));
             }
+            if let Some(outputs) = self.outputs.borrow_mut().take() {
+                return Ok(outputs);
+            }
             let response = if self.terminal_failure.get() {
                 ProgramExecutionResponse::Failure {
                     message: "original selected run scheduler detail".into(),
@@ -141,7 +153,10 @@ fn record(runtime: &RuntimeContext) -> Rc<RemoteJobReceipt> {
             },
         },
         run: "test-run".into(),
-        authority: Rc::new(IssuingReceipt(runtime.execution().scope_id())),
+        authority: Rc::new(IssuingReceipt {
+            scope: runtime.execution().scope_id(),
+            reject_decode: false,
+        }),
         state: Cell::new(ExecutionHandleState::Queued),
         terminal: RefCell::new(None),
         publishing: Cell::new(false),
@@ -225,5 +240,128 @@ fn a_transport_read_failure_does_not_invent_a_failed_scheduler_state() {
             assert_eq!(record.begin_await(&runtime, value).unwrap_err(), original);
         }
         assert_eq!(transport.calls.get(), reads);
+    });
+}
+
+#[test]
+fn remote_console_waits_for_selected_result_acceptance_and_is_delivered_once() {
+    use runmat_execution::console::{ConsoleCapture, ConsoleLimits, ConsoleStream};
+    use runmat_runtime::context::{PortableConsoleHost, RuntimeServicePorts};
+
+    futures::executor::block_on(async {
+        let success = ProgramExecutionResponse::GraphSuccess {
+            graph: runmat_execution::value::PayloadGraph {
+                roots: vec![],
+                nodes: vec![],
+            },
+        };
+        let failure = ProgramExecutionResponse::RuntimeFailure {
+            failure: runmat_execution::ProgramRuntimeFailure {
+                message: "original worker failure".into(),
+                identifier: Some("Cluster:TestFailure".into()),
+                span: None,
+                builtin: None,
+                task_id: None,
+                call_frames: vec![],
+                call_frames_elided: 0,
+                call_stack: vec![],
+                phase: None,
+            },
+        };
+        // This fixture exercises the host/receipt ordering boundary. Its
+        // selected decoder and transport are synthetic, not a remote run.
+        for (case, response, reject_decode, requested_outputs, expected_records) in [
+            ("accepted values", success.clone(), false, 0, 1),
+            ("refused values", success.clone(), true, 0, 0),
+            ("wrong output count", success, false, 1, 0),
+            ("accepted failure", failure.clone(), false, 0, 1),
+            ("refused failure source", failure, true, 0, 0),
+            (
+                "scheduler failure",
+                ProgramExecutionResponse::Failure {
+                    message: "scheduler detail".into(),
+                },
+                false,
+                0,
+                1,
+            ),
+            (
+                "incompatible representation",
+                ProgramExecutionResponse::Success { outputs: vec![] },
+                false,
+                0,
+                0,
+            ),
+        ] {
+            let limits = ConsoleLimits {
+                max_records: 4,
+                max_text_bytes: 128,
+            };
+            let host = Rc::new(PortableConsoleHost::new(limits).unwrap());
+            let runtime = runtime()
+                .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()));
+            let mut capture = ConsoleCapture::new(limits).unwrap();
+            capture
+                .push(ConsoleStream::Stdout, "original worker console".into())
+                .unwrap();
+            let transport = Rc::new(Transport::default());
+            *transport.outputs.borrow_mut() = Some(
+                ProgramExecutionOutputs::with_console(
+                    response,
+                    vec![],
+                    Some(Box::new(capture.finish(true))),
+                )
+                .unwrap(),
+            );
+            let jobs = RemoteJobs::new(transport.clone());
+            let mut record = record(&runtime);
+            let receipt = Rc::get_mut(&mut record).unwrap();
+            receipt.handle.outputs.requested_outputs = requested_outputs;
+            receipt.authority = Rc::new(IssuingReceipt {
+                scope: runtime.execution().scope_id(),
+                reject_decode,
+            });
+            let foreign = self::runtime();
+            assert!(
+                matches!(
+                    jobs.wait(record.clone(), &foreign),
+                    Err(ExecutionServiceError::ForeignScope)
+                ),
+                "{case}"
+            );
+            assert_eq!(transport.calls.get(), 0, "{case}");
+            let observed = jobs.wait(record.clone(), &runtime).unwrap().await;
+            if case == "accepted values" {
+                observed.unwrap();
+            } else if case == "accepted failure" {
+                assert_eq!(
+                    observed.unwrap_err().into_runtime_error().identifier(),
+                    Some("Cluster:TestFailure")
+                );
+            } else {
+                assert!(observed.is_err(), "{case}");
+            }
+            // Cached wait/fetch cannot publish the same console again, even
+            // when the accepted worker result itself is an exception.
+            jobs.wait(record.clone(), &runtime).unwrap().await.unwrap();
+            let _ = record.begin_await(&runtime, Value::Job(record.handle.clone().into()));
+            assert!(
+                matches!(
+                    record.begin_await(&foreign, Value::Job(record.handle.clone().into())),
+                    Err(ExecutionServiceError::ForeignScope)
+                ),
+                "{case}"
+            );
+            assert_eq!(transport.calls.get(), 1, "{case}");
+            let published = host.finish(true).unwrap();
+            assert_eq!(published.records().len(), expected_records, "{case}");
+            if expected_records != 0 {
+                assert_eq!(
+                    published.records()[0].text.as_ref(),
+                    "original worker console",
+                    "{case}"
+                );
+            }
+        }
     });
 }
