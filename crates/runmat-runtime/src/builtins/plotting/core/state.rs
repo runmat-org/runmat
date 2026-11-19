@@ -1065,6 +1065,9 @@ mod chart_identity;
 #[path = "state/property_selection.rs"]
 mod property_selection;
 pub(crate) use property_selection::{GraphicsPropertySelection, GraphicsPropertySnapshot};
+#[path = "state/app_figure.rs"]
+mod app_figure;
+pub(crate) use app_figure::SelectedAppFigure;
 #[path = "state/app_axes.rs"]
 mod app_axes;
 pub(crate) use app_axes::create_app_axes;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::builtins::plotting::state::{
     clone_figure, close_figure, current_figure_handle, figure_handles, lock_plot_test_registry,
-    reset_plot_state,
+    reset_plot_state, set_figure_name, SelectedAppFigure,
 };
 use runmat_plot::plots::figure::{AxesPresentation, FigureKind};
 use runmat_value::{GraphicsReceiverKind, Tensor, Value};
@@ -57,6 +57,14 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
             selection.receiver().kind(),
             GraphicsReceiverKind::Figure { .. }
         ));
+        let stale = SelectedAppFigure::capture(selection, BUILTIN).unwrap();
+        set_figure_name(implicit, "Changed while preparing a child".into()).unwrap();
+        let stale_error = create_app_axes(Some(stale), Default::default(), || Ok(())).unwrap_err();
+        assert_eq!(
+            stale_error.identifier(),
+            Some("RunMat:graphics:AppParentChanged")
+        );
+        assert!(!clone_figure(implicit).unwrap().axes_is_live(1));
         assert!(create(&[
             parent.clone(),
             Value::from("Unsupported"),
