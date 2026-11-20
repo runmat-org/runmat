@@ -164,7 +164,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         use runmat_value::{
             CellArray, CharArray, IntegerStorage, ObjectInstance, StringArray, Tensor,
         };
-        let construct = |args| {
+        let construct = |args: &[Value]| {
             ui_style::construct(
                 &runtime,
                 crate::call::FunctionArgumentView::from_slice(args),
