@@ -40,6 +40,24 @@ release. The XML parser does not fetch schemas or execute stylesheets. The
 also describes `helptoc.xml` and product icons for the documentation viewer;
 this search indexer does not consume those presentation files.
 
+### Connect a selected application viewer
+
+An app can call `search_toolbox_documentation_index` for the chosen folder
+and retain the result list in the selected Rust session. It can display the
+relative paths and pass a row number to `present_toolbox_documentation_result`.
+Each open supplies a fresh authorized invocation in the same session and an
+explicitly selected folder. Runtime checks that the original folder, search
+path and filesystem still match. It then verifies the exact index result and
+the actual HTML title and text before asking the installed viewer to open a tab.
+
+The viewer receives an escaped text snapshot of one bounded HTML page, with
+its exact relative source path. Source HTML, links, styling, images, scripts,
+and file URLs do not pass to the renderer. The viewer never resolves a stored
+root or fetches a URL. A product UI still needs to select the toolbox and wire
+its search list and click handling to these calls; native Desktop viewer
+presentation also needs a current selected run. Full document and asset
+navigation needs a separate scoped viewer capability.
+
 This is a RunMat index, not MATLAB's version-specific `helpsearch-v4` database.
 The [MathWorks reference](https://www.mathworks.com/help/matlab/ref/builddocsearchdb.html)
 documents creating an index another copy of the same MATLAB version can read.

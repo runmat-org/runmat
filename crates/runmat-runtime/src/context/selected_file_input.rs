@@ -44,6 +44,12 @@ impl CapturedFileInput {
         &self.path
     }
 
+    pub(crate) fn resource_contract(&self) -> Option<fs::FsResourceContract> {
+        self.lease
+            .as_ref()
+            .map(fs::CapturedFsResourceLease::contract)
+    }
+
     pub(crate) fn check(&self) -> io::Result<()> {
         if self.lease.as_ref().is_some_and(|lease| !lease.is_valid()) {
             return Err(io::Error::new(

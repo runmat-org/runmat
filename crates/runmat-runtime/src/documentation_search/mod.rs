@@ -4,7 +4,9 @@
 mod html;
 mod selected;
 mod toolbox;
+mod viewer;
 pub use toolbox::{LocalToolboxDocumentation, LocalToolboxKind};
+pub use viewer::ToolboxDocumentationResults;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
@@ -157,11 +159,16 @@ impl RuntimeContext {
         root: &Path,
         query: &str,
     ) -> BuiltinResult<Vec<LocalDocumentationHit>> {
-        if query.len() > MAX_QUERY_BYTES {
-            return Err(limit("local documentation query exceeds the byte limit"));
-        }
+        let terms = query_terms(query)?;
         let selected = selected::Directory::capture(self, root).await?;
-        let terms: BTreeSet<_> = words(query).collect();
+        self.search_documentation_on(&selected, &terms).await
+    }
+
+    async fn search_documentation_on(
+        &self,
+        selected: &selected::Directory,
+        terms: &BTreeSet<String>,
+    ) -> BuiltinResult<Vec<LocalDocumentationHit>> {
         if terms.is_empty() {
             return Ok(Vec::new());
         }
@@ -172,7 +179,7 @@ impl RuntimeContext {
         index.validate()?;
         let mut lists = Vec::with_capacity(terms.len());
         for term in terms {
-            let Some(ids) = index.terms.get(&term) else {
+            let Some(ids) = index.terms.get(term) else {
                 return Ok(Vec::new());
             };
             lists.push(ids);
@@ -211,7 +218,7 @@ impl Index {
             || self.pages.iter().any(|page| {
                 page.title.is_empty()
                     || page.title.len() > MAX_TITLE_BYTES
-                    || !valid_relative_path(&page.path)
+                    || !is_html_page_path(&page.path)
             })
             || self.terms.iter().any(|(term, pages)| {
                 postings += pages.len();
@@ -236,6 +243,21 @@ fn words(text: &str) -> impl Iterator<Item = String> + '_ {
         .filter(|word| !word.is_empty() && word.len() <= MAX_TERM_BYTES)
         .map(str::to_lowercase)
         .filter(|word| word.len() <= MAX_TERM_BYTES)
+}
+
+fn query_terms(query: &str) -> BuiltinResult<BTreeSet<String>> {
+    if query.len() > MAX_QUERY_BYTES {
+        return Err(limit("local documentation query exceeds the byte limit"));
+    }
+    Ok(words(query).collect())
+}
+
+fn is_html_page_path(path: &str) -> bool {
+    if !valid_relative_path(path) {
+        return false;
+    }
+    let mut parts = path.rsplit('/');
+    parts.next().is_some_and(selected::is_html) && !parts.any(|dir| dir.starts_with("helpsearch-v"))
 }
 
 fn valid_relative_path(path: &str) -> bool {

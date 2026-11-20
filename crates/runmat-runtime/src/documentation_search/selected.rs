@@ -7,7 +7,7 @@ use runmat_filesystem::{self as fs, FsFileType, FsProvider};
 use std::{
     future::{poll_fn, Future},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Weak},
     task::Poll,
 };
 
@@ -26,6 +26,16 @@ pub(super) struct Directory {
 pub(super) struct PathFence {
     pub(super) owner: Arc<SearchPath>,
     pub(super) generation: u64,
+}
+
+/// Identify the source of a result list without retaining filesystem access
+/// or using the stored path to open any files.
+pub(super) struct DirectoryOrigin {
+    root: PathBuf,
+    provider: Weak<dyn FsProvider>,
+    resource_contract: Option<fs::FsResourceContract>,
+    search_path: Weak<SearchPath>,
+    generation: u64,
 }
 
 impl Directory {
@@ -102,6 +112,27 @@ impl Directory {
 
     pub(super) fn root(&self) -> &Path {
         &self.root
+    }
+
+    pub(super) fn origin(&self) -> Option<DirectoryOrigin> {
+        let path = self.search_path.as_ref()?;
+        Some(DirectoryOrigin {
+            root: self.root.clone(),
+            provider: Arc::downgrade(&self.provider),
+            resource_contract: self.input.resource_contract(),
+            search_path: Arc::downgrade(&path.owner),
+            generation: path.generation,
+        })
+    }
+
+    pub(super) fn matches_origin(&self, origin: &DirectoryOrigin) -> bool {
+        self.root == origin.root
+            && origin.provider.ptr_eq(&Arc::downgrade(&self.provider))
+            && self.input.resource_contract() == origin.resource_contract
+            && self.search_path.as_ref().is_some_and(|path| {
+                path.generation == origin.generation
+                    && origin.search_path.ptr_eq(&Arc::downgrade(&path.owner))
+            })
     }
 
     pub(super) fn namespace(&self) -> fs::FsPathNamespace {
@@ -363,7 +394,7 @@ impl Directory {
     }
 }
 
-fn is_html(name: &str) -> bool {
+pub(super) fn is_html(name: &str) -> bool {
     Path::new(name)
         .extension()
         .and_then(|extension| extension.to_str())

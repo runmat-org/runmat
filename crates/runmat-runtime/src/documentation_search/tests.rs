@@ -87,6 +87,162 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
 }
 
 #[test]
+fn selected_toolbox_result_opens_only_the_exact_current_page() {
+    use crate::{
+        builtins::common::path_state::{SearchPath, PATH_LIST_SEPARATOR},
+        context::{
+            PreparedWebViewerPresentation, RuntimePreparedWebViewer, RuntimeServiceFuture,
+            RuntimeServicePorts, RuntimeWebViewerService, RuntimeWebViewerTab,
+            WebViewerCommitOutcome, WebViewerContent, WebViewerRequest, WebViewerTab,
+        },
+    };
+    use runmat_execution::CancellationToken;
+    use std::{cell::RefCell, sync::Arc};
+
+    struct Tab;
+    impl RuntimeWebViewerTab for Tab {
+        fn close(&self, _: CancellationToken) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
+            Box::pin(async { WebViewerCommitOutcome::Committed })
+        }
+    }
+
+    #[derive(Default)]
+    struct ViewerState {
+        reports: Vec<(String, String)>,
+        revoke_on_prepare: bool,
+    }
+    struct Viewer {
+        path: Arc<SearchPath>,
+        state: Rc<RefCell<ViewerState>>,
+    }
+    struct Publication(Rc<RefCell<ViewerState>>, (String, String));
+    impl RuntimePreparedWebViewer for Publication {
+        fn commit(
+            self: Box<Self>,
+            cancellation: CancellationToken,
+        ) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
+            Box::pin(async move {
+                assert!(!cancellation.is_cancelled());
+                self.0.borrow_mut().reports.push(self.1);
+                WebViewerCommitOutcome::Committed
+            })
+        }
+    }
+    impl RuntimeWebViewerService for Viewer {
+        fn prepare_web_viewer(
+            &self,
+            request: WebViewerRequest,
+        ) -> RuntimeServiceFuture<BuiltinResult<PreparedWebViewerPresentation>> {
+            let WebViewerContent::GeneratedReport(report) = request.content else {
+                panic!("toolbox documentation must not submit arbitrary HTML or files");
+            };
+            assert!(request.options.new_tab && request.options.hide_address_box);
+            let report = (report.title().to_owned(), report.into_html());
+            if self.state.borrow().revoke_on_prepare {
+                self.path.mark_user_authority_stale();
+            }
+            let state = self.state.clone();
+            Box::pin(async move {
+                Ok(PreparedWebViewerPresentation {
+                    tab: WebViewerTab::new(Rc::new(Tab)),
+                    current_address: "about:srcdoc".to_owned(),
+                    publication: Box::new(Publication(state, report)),
+                })
+            })
+        }
+    }
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    futures::executor::block_on(async {
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let other_folder = other.path().to_str().unwrap();
+        let folder = root.path().to_str().unwrap();
+        let paths = Arc::new(SearchPath::new(format!(
+            "{folder}{PATH_LIST_SEPARATOR}{other_folder}"
+        )));
+        let state = Rc::new(RefCell::new(ViewerState::default()));
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_search_path(paths.clone())
+                .with_service_ports(RuntimeServicePorts::default().with_web_viewer(Rc::new(
+                    Viewer {
+                        path: paths,
+                        state: state.clone(),
+                    },
+                )));
+        fs::create_dir(root.path().join("examples")).unwrap();
+        let path = "examples/lift & turn#1.HTM";
+        let file = root.path().join(path);
+        let title = "<img src=no> Fixture";
+        let text = "<title>&lt;img src=no&gt; Fixture</title>\
+                    <p>Calibrate &amp; turn.</p><script>privateRunner()</script>";
+        fs::write(&file, text).unwrap();
+        fs::create_dir(other.path().join("examples")).unwrap();
+        fs::write(other.path().join(path), text).unwrap();
+        runtime
+            .build_local_documentation_index(root.path())
+            .await
+            .unwrap();
+        runtime
+            .build_local_documentation_index(other.path())
+            .await
+            .unwrap();
+        let results = runtime
+            .search_toolbox_documentation_index(folder, "calibrate")
+            .await
+            .unwrap();
+        assert_eq!(
+            results.hits(),
+            [LocalDocumentationHit {
+                path: path.to_owned(),
+                title: title.to_owned()
+            }]
+        );
+        runtime
+            .present_toolbox_documentation_result(folder, &results, 0)
+            .await
+            .unwrap();
+        {
+            let viewer = state.borrow();
+            let [(display_title, html)] = viewer.reports.as_slice() else {
+                panic!("expected one acknowledged documentation report");
+            };
+            assert_eq!(display_title, title);
+            assert!(html.contains("&lt;img src=no&gt; Fixture"));
+            assert!(html.contains("examples/lift &amp; turn#1.HTM"));
+            assert!(html.contains("Calibrate &amp; turn."));
+            assert!(!html.contains("<img") && !html.contains("privateRunner"));
+        }
+
+        assert!(runtime
+            .present_toolbox_documentation_result(folder, &results, 1)
+            .await
+            .is_err());
+        assert!(runtime
+            .present_toolbox_documentation_result(other_folder, &results, 0)
+            .await
+            .is_err());
+        fs::write(
+            &file,
+            "<title>&lt;img src=no&gt; Fixture</title><p>Removed the matching text.</p>",
+        )
+        .unwrap();
+        assert!(runtime
+            .present_toolbox_documentation_result(folder, &results, 0)
+            .await
+            .is_err());
+        fs::write(file, text).unwrap();
+        state.borrow_mut().revoke_on_prepare = true;
+        assert!(runtime
+            .present_toolbox_documentation_result(folder, &results, 0)
+            .await
+            .is_err());
+        assert_eq!(state.borrow().reports.len(), 1);
+    });
+}
+
+#[test]
 fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() {
     use crate::{
         builtins::common::path_state::{PathEntry, PathOrigin, ResolvedUserPath, SearchPath},

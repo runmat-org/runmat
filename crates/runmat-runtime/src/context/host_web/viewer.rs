@@ -11,6 +11,7 @@ use std::{
 };
 
 mod presentation;
+mod documentation_report;
 pub use presentation::{
     PreparedWebViewerPresentation, RuntimePreparedWebViewer, WebViewerCommitOutcome,
 };
