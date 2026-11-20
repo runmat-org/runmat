@@ -100,7 +100,7 @@ pub(super) async fn set(
     for (property, (output, input)) in properties.into_iter().zip(projected.iter().zip(inputs)) {
         fields[property as usize] = Some(output.as_ref().unwrap_or(input));
     }
-    let result = publish_authored_fields(&work, fields)?;
+    let result = publish_authored_fields(&work, receiver, fields)?;
     if derived_initial {
         warn_about_initial(SET, &work)?;
     }

@@ -74,12 +74,17 @@ pub(super) async fn evaluate(
 
     let mut outputs = [None, None];
     if risk {
-        let covariance = retained_tensor(raw(Property::AssetCovar), [assets, assets])?
+        let retained = raw(Property::AssetCovar);
+        let covariance = retained_tensor(retained, [assets, assets])?
             .ok_or_else(|| invalid("risk evaluation requires AssetCovar"))?;
         let data = doubles(covariance);
-        let input = Real::Tensor(covariance, data, [assets, assets]);
-        input.validate(Property::AssetCovar, &mut work).await?;
-        let kind = moments::covariance_kind(input, name, &mut work).await?;
+        let kind = if moments::retained_certificate(receiver, Some(retained)).is_some() {
+            CovarianceKind::Correlated
+        } else {
+            let input = Real::Tensor(covariance, data, [assets, assets]);
+            input.validate(Property::AssetCovar, &mut work).await?;
+            moments::covariance_kind(input, name, &mut work).await?
+        };
         let value = work
             .write_double_tensor([columns, 1], async |work, start, output| {
                 for (offset, result) in output.iter_mut().enumerate() {

@@ -109,7 +109,7 @@ async fn update(
             let (matrix, rhs) = append::stack(&prior, rows, &mut work).await?;
             fields[matrix_key as usize] = Some(&matrix);
             fields[rhs_key as usize] = Some(&rhs);
-            return publish_authored_fields(&work, fields);
+            return publish_authored_fields(&work, receiver, fields);
         }
     }
     let count;
@@ -133,7 +133,7 @@ async fn update(
         fields[rhs_key as usize] = Some(rhs);
     }
     fields[matrix_key as usize] = Some(matrix);
-    publish_authored_fields(&work, fields)
+    publish_authored_fields(&work, receiver, fields)
 }
 
 /// Return the actual retained matrix and optional RHS under the original

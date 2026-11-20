@@ -834,6 +834,104 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         Some("RunMat:Placement:InsufficientResourceEvidence")
     );
     assert_eq!(ledger.snapshot().free_bytes(), retained);
+    {
+        // Certify a non-diagonally-dominant SPD matrix before selecting the
+        // finite host. Risk must not re-enter this certificate's factor path.
+        let ordinary = runtime
+            .clone()
+            .with_service_ports(RuntimeServicePorts::default());
+        let empty = run(&ordinary, &[]).unwrap();
+        let covariance = || tensor([2, 2], &[1., 2., 2., 5.]);
+        let certified = set_moments(
+            &ordinary,
+            &[empty.value().clone(), Value::Num(0.25), covariance()],
+        )
+        .unwrap();
+        let owner = object(&certified)
+            .portfolio_covariance_certificate()
+            .unwrap();
+        assert_eq!(owner.unclaimed_quote().1, 1);
+        let holdings = tensor([2, 1], &[0.5, 0.25]);
+        let [risk, _] = measure(
+            &runtime,
+            &certified,
+            &holdings,
+            evaluation::Measure::Risk,
+            1,
+        )
+        .expect("exact prior evidence allows bounded correlated risk");
+        let risk = risk.unwrap();
+        let Value::Tensor(values) = risk.value() else {
+            panic!("selected risk column");
+        };
+        assert_eq!(values.shape(), [1, 1]);
+        assert_eq!(doubles(values), &[1.0625_f64.sqrt()]);
+        assert!(ledger.snapshot().free_bytes() < retained);
+        drop(risk);
+        assert_eq!(ledger.snapshot().free_bytes(), retained);
+
+        // A value-semantic budget change promotes the certificate's small
+        // owner, not its covariance or any temporary factor.
+        let revised = set_budget(
+            &runtime,
+            &[certified.value().clone(), Value::Num(0.5), Value::Num(1.)],
+        )
+        .unwrap();
+        let revised_owner = object(&revised).portfolio_covariance_certificate().unwrap();
+        assert!(std::ptr::eq(
+            doubles(match object(&certified).property("AssetCovar").unwrap() {
+                Value::Tensor(covariance) => covariance,
+                _ => unreachable!("authored covariance"),
+            }),
+            doubles(match object(&revised).property("AssetCovar").unwrap() {
+                Value::Tensor(covariance) => covariance,
+                _ => unreachable!("retained covariance"),
+            }),
+        ));
+        assert_eq!(owner.unclaimed_quote(), (0, 0));
+        assert_eq!(revised_owner.unclaimed_quote(), (0, 0));
+        assert!(measure(&runtime, &revised, &holdings, evaluation::Measure::Risk, 1).is_ok());
+
+        let old_covariance = object(&certified).property("AssetCovar").unwrap().clone();
+        let reauthored = set_moments(
+            &runtime,
+            &[certified.value().clone(), Value::Num(0.5), old_covariance],
+        )
+        .expect("reauthoring the identical covariance owner does not recertify it");
+        assert!(object(&reauthored)
+            .portfolio_covariance_certificate()
+            .is_some());
+        let copied_without_proof = run(
+            &ordinary,
+            &[
+                certified.value().clone(),
+                Value::string("AssetCovar"),
+                covariance(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(copied_without_proof.value(), certified.value());
+        assert!(object(&copied_without_proof)
+            .portfolio_covariance_certificate()
+            .is_none());
+        let error = measure(
+            &runtime,
+            &copied_without_proof,
+            &holdings,
+            evaluation::Measure::Risk,
+            1,
+        )
+        .err()
+        .expect("an equal but separately allocated matrix cannot borrow the proof");
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:Placement:InsufficientResourceEvidence")
+        );
+        let mut copied_object = object(&certified).clone();
+        copied_object.replace_property_unbounded("AssetCovar".into(), covariance());
+        assert!(copied_object.portfolio_covariance_certificate().is_none());
+    }
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let updated = set_linear(
         &runtime,
         &[

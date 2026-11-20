@@ -13,7 +13,7 @@ use crate::context::RuntimeContext;
 use crate::execution::{RootedValue, RootedValueLease};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_types::standard;
-use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
+use runmat_value::{NumericDType, ObjectInstance, PortfolioCovarianceCertificate, Tensor, Value};
 use std::ops::AsyncFnMut;
 
 #[path = "portfolio/frontier.rs"]
@@ -94,6 +94,7 @@ fn fixed_asset_count(
 fn publish_fields<'a>(
     work: &Work<'_>,
     fields: impl Iterator<Item = (Property, &'a Value)> + Clone,
+    covariance: Option<&PortfolioCovarianceCertificate>,
 ) -> BuiltinResult<RootedValue> {
     work.check()?;
     crate::execution::object::construct_object_with_metadata_in_captured_context(
@@ -102,17 +103,31 @@ fn publish_fields<'a>(
         standard::PORTFOLIO.display_name(),
         fields.map(|(property, value)| (property.name(), value)),
         None,
-        Some(crate::execution::object::ObjectNativeInitialization::AuthoredPortfolio),
+        Some(crate::execution::object::ObjectNativeInitialization::AuthoredPortfolio(covariance)),
     )
 }
 
-fn publish_authored_fields(work: &Work<'_>, fields: Fields<'_>) -> BuiltinResult<RootedValue> {
+fn publish_authored_fields(
+    work: &Work<'_>,
+    receiver: &ObjectInstance,
+    fields: Fields<'_>,
+) -> BuiltinResult<RootedValue> {
+    let proof = moments::retained_certificate(receiver, fields[Property::AssetCovar as usize]);
+    publish_fields_with_certificate(work, fields, proof)
+}
+
+fn publish_fields_with_certificate(
+    work: &Work<'_>,
+    fields: Fields<'_>,
+    covariance: Option<&PortfolioCovarianceCertificate>,
+) -> BuiltinResult<RootedValue> {
     publish_fields(
         work,
         Property::ALL
             .into_iter()
             .zip(fields)
             .map(|(property, value)| (property, value.expect("authored field"))),
+        covariance,
     )
 }
 
@@ -168,10 +183,12 @@ async fn construct(
     let _input_roots = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
     work.check()?;
     let mut authored: Fields<'_> = [None; Property::ALL.len()];
+    let mut source = None;
     let mut start = 0;
     if let Some(Value::Object(base)) = args.get(0) {
         start = 1;
         authored = authored_fields(base)?;
+        source = Some(base);
     }
     if !(args.len() - start).is_multiple_of(2) {
         return Err(invalid("expected property name/value pairs"));
@@ -302,9 +319,14 @@ async fn construct(
             work.completed(end - start).await?;
         }
     }
+    let inherited = source.and_then(|source| {
+        moments::retained_certificate(source, authored[Property::AssetCovar as usize])
+    });
     for (property, view) in Property::ALL.into_iter().zip(numeric) {
         if let Some(view) = view {
-            view.validate(property, &mut work).await?;
+            if property != Property::AssetCovar || inherited.is_none() {
+                view.validate(property, &mut work).await?;
+            }
         }
     }
 
@@ -361,7 +383,14 @@ async fn construct(
     }
     projected[Property::DefaultForAssetList as usize] = prefix;
     projected[Property::UppercaseAssetList as usize] = uppercase;
-    let result = publish_fields(&work, Property::ALL.into_iter().zip(&projected))?;
+    let certificate = source.and_then(|source| {
+        moments::retained_certificate(source, Some(&projected[Property::AssetCovar as usize]))
+    });
+    let result = publish_fields(
+        &work,
+        Property::ALL.into_iter().zip(&projected),
+        certificate,
+    )?;
     if let (Some(names), Some(count)) = (names, extent) {
         names.warn_about_size(count, &work, "Portfolio")?;
     }

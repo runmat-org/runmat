@@ -168,7 +168,7 @@ pub(super) async fn set_asset_list(
         fields[Property::NumAssets as usize] = Some(inferred);
     }
     fields[Property::AssetList as usize] = Some(list.value());
-    let result = publish_authored_fields(&work, fields)?;
+    let result = publish_authored_fields(&work, receiver, fields)?;
     if let (Some(names), Some(count)) = (names, new_count) {
         names.warn_about_size(count, &work, METHOD)?;
     }

@@ -76,7 +76,7 @@ pub(super) async fn set_bounds(
     let upper = bound(upper, UPPER, assets, &mut work).await?;
     fields[LOWER as usize] = Some(lower.as_ref().unwrap_or(lower_input));
     fields[UPPER as usize] = Some(upper.as_ref().unwrap_or(upper_input));
-    publish_authored_fields(&work, fields)
+    publish_authored_fields(&work, receiver, fields)
 }
 
 async fn options_in_scope<'a>(

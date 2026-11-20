@@ -6,6 +6,22 @@ const SET: &str = "setAssetMoments";
 const MEAN: Property = Property::AssetMean;
 const COVAR: Property = Property::AssetCovar;
 
+// Only this owner may bind a successful Portfolio PSD verification to
+// reusable evidence. It conveys no execution or allocation permission.
+struct PortfolioPsdIssuer;
+
+pub(super) fn retained_certificate<'a>(
+    receiver: &'a ObjectInstance,
+    candidate: Option<&Value>,
+) -> Option<&'a PortfolioCovarianceCertificate> {
+    let Some(Value::Tensor(candidate)) = candidate else {
+        return None;
+    };
+    receiver
+        .portfolio_covariance_certificate()
+        .filter(|proof| proof.applies_to::<PortfolioPsdIssuer>(candidate))
+}
+
 /// Update moments together, preserving other properties and the established
 /// asset universe. An omitted covariance retains its original storage; an
 /// explicit double [] clears it.
@@ -31,6 +47,7 @@ pub(super) async fn set(
         .ok_or_else(|| invalid("setAssetMoments requires a nonempty AssetMean"))?;
     let covariance_input = supplied.get(1);
     let covariance = optional_real(covariance_input, COVAR)?;
+    let inherited = retained_certificate(receiver, covariance_input.or(fields[COVAR as usize]));
     let requested = supplied.get(2);
     if requested.is_some_and(is_empty) {
         return Err(invalid(
@@ -47,13 +64,21 @@ pub(super) async fn set(
                 }
                 assets = Some(size);
             }
-            value.validate(property, &mut work).await?;
+            if property != COVAR || inherited.is_none() {
+                value.validate(property, &mut work).await?;
+            }
         }
     }
     let assets = assets.unwrap_or(1);
-    if let Some(covariance) = covariance {
-        covariance_kind(covariance, SET, &mut work).await?;
-    }
+    let certified = match covariance {
+        Some(value) if inherited.is_none() => {
+            matches!(
+                covariance_kind(value, SET, &mut work).await?,
+                CovarianceKind::Correlated
+            )
+        }
+        _ => false,
+    };
     let count = Value::Num(assets as f64);
     let new_mean = mean.project(MEAN, assets, &mut work).await?;
     let new_covariance = match covariance {
@@ -65,7 +90,19 @@ pub(super) async fn set(
     if let Some(input) = covariance_input {
         fields[COVAR as usize] = Some(new_covariance.as_ref().unwrap_or(input));
     }
-    publish_authored_fields(&work, fields)
+    work.check()?;
+    let evidence = if certified {
+        let Some(Value::Tensor(source)) = new_covariance.as_ref() else {
+            unreachable!("verified covariance projects to a real tensor");
+        };
+        Some(
+            PortfolioCovarianceCertificate::try_new::<PortfolioPsdIssuer>(source)
+                .map_err(|cause| allocation(runtime, cause.into()))?,
+        )
+    } else {
+        None
+    };
+    publish_fields_with_certificate(&work, fields, evidence.as_ref().or(inherited))
 }
 
 #[derive(Clone, Copy)]

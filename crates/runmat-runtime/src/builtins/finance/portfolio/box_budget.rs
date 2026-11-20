@@ -34,7 +34,7 @@ pub(super) async fn set_default_constraints(
     fields[Property::UpperBound as usize] = Some(&upper);
     fields[Property::LowerBudget as usize] = Some(&full);
     fields[Property::UpperBudget as usize] = Some(&full);
-    publish_authored_fields(&work, fields)
+    publish_authored_fields(&work, receiver, fields)
 }
 
 /// Set or clear the two continuous budget inequalities. An explicit empty
@@ -82,7 +82,7 @@ pub(super) fn set_budget(
     let (low, high) = (low.map(Value::Num), high.map(Value::Num));
     fields[Property::LowerBudget as usize] = Some(low.as_ref().unwrap_or(lower));
     fields[Property::UpperBudget as usize] = Some(high.as_ref().unwrap_or(upper));
-    publish_authored_fields(&work, fields)
+    publish_authored_fields(&work, receiver, fields)
 }
 
 pub(super) fn get_bounds(
