@@ -505,11 +505,15 @@ mod metadata_budget;
 pub use metadata_budget::FigureMetadataOverlay;
 #[path = "figure/ui_table.rs"]
 mod ui_table;
+#[path = "figure/ui_table_raster.rs"]
+mod ui_table_raster;
+pub(crate) use ui_table::bounded_table_presentations;
 pub use ui_table::{
-    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
-    UiTableIcon, UiTableIconAlignment, UiTablePresentation, UiTablePreviewText,
-    UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
+    UiTableIconAlignment, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer,
+    UiTableStyleTarget, UiTableTextAlignment,
 };
+pub use ui_table_raster::UiTableRasterIcon;
 
 /// One bounded replacement of the table presentation list. Preparation does
 /// not clone the Figure's plot or axes state.

@@ -418,13 +418,13 @@ fn paint_info_icon(
 pub(crate) fn paint_status_icon(
     painter: &egui::Painter,
     rect: egui::Rect,
-    icon: crate::plots::figure::UiTableIcon,
+    icon: &crate::plots::figure::UiTableIcon,
 ) {
     use crate::plots::figure::UiTableIcon::*;
     use egui::{vec2, Color32, Shape, Stroke};
 
     let ink = match icon {
-        Hidden => return,
+        Hidden | Raster(_) => return,
         Info | Question => Color32::from_rgb(69, 136, 218),
         Success => Color32::from_rgb(40, 157, 109),
         Warning => Color32::from_rgb(197, 132, 37),
@@ -434,11 +434,11 @@ pub(crate) fn paint_status_icon(
     let center = rect.center();
     let point = |x, y| center + vec2(x, y) * scale;
     let stroke = Stroke::new(1.45 * scale, ink);
-    if icon == Info {
+    if icon == &Info {
         paint_info_icon(painter, rect, scale, stroke, ink);
         return;
     }
-    if icon != Warning {
+    if icon != &Warning {
         painter.circle_stroke(center, 6.6 * scale, stroke);
     }
     let line = |pairs: &[[f32; 2]]| {
@@ -470,6 +470,6 @@ pub(crate) fn paint_status_icon(
             painter.line_segment([point(-2.4, -2.4), point(2.4, 2.4)], stroke);
             painter.line_segment([point(-2.4, 2.4), point(2.4, -2.4)], stroke);
         }
-        Hidden | Info => unreachable!("handled by the fixed glyph prelude"),
+        Hidden | Info | Raster(_) => unreachable!("handled by the fixed glyph prelude"),
     }
 }

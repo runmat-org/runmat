@@ -1,5 +1,6 @@
 //! Literal table cells painted by the shared native/browser product overlay.
 
+use super::ui_table_icon_textures::TableIconTextures;
 use crate::plots::figure::{
     UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
     UiTableIconAlignment, UiTableTextAlignment,
@@ -13,7 +14,7 @@ const CELL_HORIZONTAL_PAD: f32 = 6.0;
 const CELL_ICON_SIZE: f32 = 13.0;
 const CELL_ICON_GAP: f32 = 3.0;
 
-pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
+pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure, textures: &TableIconTextures) {
     const ROW: f32 = 21.0;
     if available.width() <= 0.0 || available.height() <= 0.0 {
         return;
@@ -49,13 +50,19 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
                         break;
                     }
                     let rect = Rect::from_min_size(pos2(x, y), vec2(column_width, ROW));
+                    let style = table.cell_style(row, col);
+                    let raster = match &style.icon {
+                        Some(UiTableIcon::Raster(image)) => textures.texture(ui.ctx(), image),
+                        _ => None,
+                    };
                     paint_styled_cell(
                         &painter,
                         rect,
                         &values[col],
                         table.cell_text_tail(row, col),
-                        table.cell_style(row, col),
+                        style,
                         visuals.text_color(),
+                        raster,
                     );
                 }
             }
@@ -94,6 +101,7 @@ fn cell(painter: &Painter, rect: Rect, text: &str, color: egui::Color32) {
         None,
         UiTableCellStyle::default(),
         color,
+        None,
     );
 }
 
@@ -104,6 +112,7 @@ fn paint_styled_cell(
     tail: Option<&str>,
     style: UiTableCellStyle,
     default_text_color: egui::Color32,
+    raster: Option<egui::TextureId>,
 ) {
     let bounds = rect.intersect(painter.clip_rect());
     if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
@@ -115,9 +124,11 @@ fn paint_styled_cell(
     }
     let inner = rect.shrink2(vec2(CELL_HORIZONTAL_PAD, 0.0));
     let icon_size = CELL_ICON_SIZE.min(inner.width()).min(inner.height());
-    let icon = style
-        .icon
-        .filter(|&kind| kind != UiTableIcon::Hidden && icon_size > 0.0);
+    let icon = style.icon.as_ref().filter(|kind| {
+        icon_size > 0.0
+            && !matches!(kind, UiTableIcon::Hidden)
+            && (!matches!(kind, UiTableIcon::Raster(_)) || raster.is_some())
+    });
     let icon_alignment = style.icon_alignment.unwrap_or(UiTableIconAlignment::Left);
     let mut body = inner;
     let has_side_icon = icon.is_some() && icon_alignment != UiTableIconAlignment::Center;
@@ -209,14 +220,26 @@ fn paint_styled_cell(
         }
         .max(inner.left() + half)
         .min(inner.right() - half);
-        crate::overlay::product_ui::paint_status_icon(
-            &painter,
-            Rect::from_center_size(
-                pos2(center_x, rect.center().y),
-                egui::Vec2::splat(icon_size),
+        let center = pos2(center_x, rect.center().y);
+        match icon {
+            UiTableIcon::Raster(image) => {
+                if let Some(texture) = raster {
+                    let [width, height] = image.size().map(|side| side as f32);
+                    let size = vec2(width, height) * (icon_size / width.max(height));
+                    painter.image(
+                        texture,
+                        Rect::from_center_size(center, size),
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                }
+            }
+            _ => crate::overlay::product_ui::paint_status_icon(
+                &painter,
+                Rect::from_center_size(center, egui::Vec2::splat(icon_size)),
+                icon,
             ),
-            icon,
-        );
+        }
     }
     let Some(galley) = galley else {
         return;
@@ -315,7 +338,8 @@ fn rgb([r, g, b]: [f64; 3]) -> egui::Color32 {
 #[test]
 fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     use crate::plots::figure::{
-        FigureKind, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer, UiTableStyleTarget,
+        FigureKind, UiTablePresentation, UiTablePreviewText, UiTableRasterIcon, UiTableStyleLayer,
+        UiTableStyleTarget,
     };
 
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
@@ -431,13 +455,16 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         .insert(egui::FontFamily::Name(installed.clone()), mono);
     context.set_fonts(fonts);
     let display_area = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 450.0));
+    let mut textures = TableIconTextures::default();
     let result = context.run(
         egui::RawInput {
             screen_rect: Some(display_area),
             ..Default::default()
         },
         |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| paint(ui, display_area, &figure));
+            textures.prepare(ctx, Some(&figure));
+            egui::CentralPanel::default()
+                .show(ctx, |ui| paint(ui, display_area, &figure, &textures));
         },
     );
     assert!(result.shapes.iter().any(|clip| {
@@ -553,4 +580,88 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         "unset placement defaults to beside the text"
     );
     assert!((anchors[6].1.center().x - rings[2].1.x).abs() < 0.001);
+
+    let image = Arc::new(
+        UiTableRasterIcon::from_rgba8(2, 1, Box::new([255, 0, 0, 255, 0, 0, 255, 255])).unwrap(),
+    );
+    figure
+        .replace_ui_table_styles(
+            0,
+            vec![UiTableStyleLayer {
+                target: UiTableStyleTarget::Row { row: 0 },
+                style: UiTableCellStyle {
+                    icon: Some(UiTableIcon::Raster(Arc::clone(&image))),
+                    ..Default::default()
+                },
+            }],
+        )
+        .unwrap();
+    let render_image = |ctx: &egui::Context, textures: &mut TableIconTextures| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(display_area),
+                ..Default::default()
+            },
+            |ctx| {
+                textures.prepare(ctx, Some(&figure));
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| paint(ui, display_area, &figure, textures));
+            },
+        )
+    };
+    let result = render_image(&context, &mut textures);
+    let id = textures.texture(&context, &image).unwrap();
+    let upload = result
+        .textures_delta
+        .set
+        .iter()
+        .find_map(|(uploaded, delta)| (*uploaded == id).then_some(&delta.image))
+        .unwrap();
+    assert_eq!(upload.size(), [2, 1]);
+    let egui::ImageData::Color(upload) = upload else {
+        panic!("the overlay must upload RGBA pixels");
+    };
+    assert_eq!(
+        upload.pixels.as_slice(),
+        &[egui::Color32::RED, egui::Color32::BLUE]
+    );
+    let primitives = context.tessellate(result.shapes, result.pixels_per_point);
+    assert!(primitives.iter().any(|primitive| {
+        matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh)
+            if mesh.texture_id == id && mesh.vertices.len() == 4)
+    }));
+    assert!(render_image(&context, &mut textures)
+        .textures_delta
+        .set
+        .iter()
+        .all(|(uploaded, _)| *uploaded != id));
+
+    let new_context = egui::Context::default();
+    assert_eq!(textures.texture(&new_context, &image), None);
+    let next = render_image(&new_context, &mut textures);
+    let new_id = textures.texture(&new_context, &image).unwrap();
+    assert!(next
+        .textures_delta
+        .set
+        .iter()
+        .any(|(uploaded, _)| *uploaded == new_id));
+    assert!(context
+        .run(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .free
+        .contains(&id));
+    let retired = new_context.run(egui::RawInput::default(), |ctx| {
+        textures.prepare(ctx, None);
+    });
+    assert!(retired.textures_delta.free.contains(&new_id));
+    assert_eq!(textures.texture(&new_context, &image), None);
+
+    let _ = render_image(&new_context, &mut textures);
+    let last_id = textures.texture(&new_context, &image).unwrap();
+    drop(textures);
+    assert!(new_context
+        .run(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .free
+        .contains(&last_id));
 }

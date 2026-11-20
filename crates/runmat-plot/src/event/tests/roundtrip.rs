@@ -7,7 +7,8 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     use crate::plots::figure::{
         FigureKind, UiTableCellStyle, UiTableFontAngle, UiTableFontWeight,
         UiTableHorizontalClipping, UiTableIcon, UiTableIconAlignment, UiTablePresentation,
-        UiTablePreviewText, UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
+        UiTablePreviewText, UiTableRasterIcon, UiTableStyleLayer, UiTableStyleTarget,
+        UiTableTextAlignment,
     };
 
     let figure = Figure::new_with_kind(FigureKind::Ui);
@@ -182,6 +183,82 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
         .cell_text_tail(0, 0)
         .unwrap()
         .ends_with("18446744073709551615"));
+    let image = std::sync::Arc::new(
+        UiTableRasterIcon::from_rgba8(1, 1, Box::new([23, 42, 103, 255])).unwrap(),
+    );
+    assert!(UiTableRasterIcon::from_rgba8(129, 1, Box::new([])).is_err());
+    assert!(UiTableRasterIcon::from_rgba8(1, 1, Box::new([23, 42, 103])).is_err());
+    let raster_layer = UiTableStyleLayer {
+        target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+        style: UiTableCellStyle {
+            icon: Some(UiTableIcon::Raster(image.clone())),
+            ..Default::default()
+        },
+    };
+    reopened
+        .replace_ui_table_styles(7, vec![raster_layer.clone()])
+        .unwrap();
+    let raster = FigureScene::capture(&reopened);
+    assert_eq!(
+        raster.schema_version,
+        FigureScene::UI_TABLE_RASTER_ICON_SCHEMA_VERSION
+    );
+    let table_bytes = serde_json::to_vec(&raster.ui_tables).unwrap().len();
+    let policy = |max_scene_bytes| SceneExportPolicy { max_scene_bytes };
+    assert!(futures::executor::block_on(FigureScene::capture_for_export(
+        &reopened,
+        policy(table_bytes)
+    ))
+    .is_ok());
+    assert_eq!(
+        futures::executor::block_on(FigureScene::capture_for_export(
+            &reopened,
+            policy(table_bytes - 1)
+        ))
+        .unwrap_err()
+        .kind,
+        SceneExportErrorKind::BudgetExceeded
+    );
+    let mut downgraded = raster.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_ICON_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table raster icons"));
+    let mut replay: FigureScene =
+        serde_json::from_slice(&serde_json::to_vec(&raster).unwrap()).unwrap();
+    let mut replayed = replay.clone().into_figure().unwrap();
+    assert_eq!(
+        replayed.ui_tables()[0].cell_style(0, 0).icon,
+        Some(UiTableIcon::Raster(image))
+    );
+    let mut excessive_styles = serde_json::to_value(&raster).unwrap();
+    excessive_styles["uiTables"][0]["styles"] = serde_json::to_value(vec![
+        raster_layer;
+        UiTablePresentation::MAX_STYLE_LAYERS
+            + 1
+    ])
+    .unwrap();
+    assert!(
+        serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&excessive_styles).unwrap())
+            .is_err()
+    );
+    let oversized = serde_json::json!({
+        "width": 1,
+        "height": 1,
+        "rgba": vec![0_u8; UiTableRasterIcon::MAX_RGBA_BYTES + 1]
+    });
+    assert!(
+        serde_json::from_slice::<UiTableRasterIcon>(&serde_json::to_vec(&oversized).unwrap())
+            .is_err()
+    );
+    let table = replay.ui_tables[0].clone();
+    replay
+        .ui_tables
+        .resize(UiTablePresentation::MAX_COMPONENTS + 1, table);
+    assert!(serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&replay).unwrap()).is_err());
+    replayed.replace_ui_table_styles(7, vec![]).unwrap();
+    assert_eq!(replayed.ui_tables(), &[preview.clone()]);
     reopened.replace_ui_table_styles(7, vec![]).unwrap();
     assert_eq!(reopened.ui_tables(), &[preview]);
 }

@@ -262,7 +262,7 @@ pub(crate) fn prepare_table_style(
     })
 }
 
-fn one_of<P: Copy>(
+fn one_of<P: Clone>(
     property: &str,
     value: &Value,
     allowed: &[(&str, P)],
@@ -273,7 +273,10 @@ fn one_of<P: Copy>(
     }
     allowed
         .iter()
-        .find_map(|(name, candidate)| text.eq_ignore_ascii_case(name).then_some(*candidate))
+        .find_map(|(name, candidate)| {
+            text.eq_ignore_ascii_case(name)
+                .then(|| (*candidate).clone())
+        })
         .map(Some)
         .ok_or_else(|| invalid_property(property, "a documented Style option"))
 }

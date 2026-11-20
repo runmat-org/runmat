@@ -1,7 +1,8 @@
 //! Bounded display projection for an app table. The runtime owns the data
 //! and handle; this frame carries literal text for the renderer and replay.
 
-use serde::{Deserialize, Serialize};
+use super::UiTableRasterIcon;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -15,8 +16,28 @@ pub struct UiTablePresentation {
     rows: Vec<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     text_tails: Vec<UiTableTextTail>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "bounded_table_styles"
+    )]
     styles: Vec<UiTableStyleLayer>,
+}
+
+pub(crate) fn bounded_table_presentations<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<UiTablePresentation>, D::Error> {
+    super::ui_table_raster::bounded_sequence::<_, _, { UiTablePresentation::MAX_COMPONENTS }>(
+        deserializer,
+    )
+}
+
+fn bounded_table_styles<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<UiTableStyleLayer>, D::Error> {
+    super::ui_table_raster::bounded_sequence::<_, _, { UiTablePresentation::MAX_STYLE_LAYERS }>(
+        deserializer,
+    )
 }
 
 /// Two bounded windows of an oversized literal, or the complete small cell.
@@ -147,7 +168,7 @@ pub enum UiTableHorizontalClipping {
     Right,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UiTableIcon {
     Question,
@@ -158,6 +179,8 @@ pub enum UiTableIcon {
     /// Explicitly remove an earlier layer's icon.
     #[serde(rename = "none")]
     Hidden,
+    /// Prepared pixels only. The scene cannot resolve paths or fetch images.
+    Raster(Arc<UiTableRasterIcon>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -360,7 +383,9 @@ impl UiTablePresentation {
                 if let Some(name) = &layer.style.font_name {
                     result.font_name = Some(Arc::clone(name));
                 }
-                result.icon = layer.style.icon.or(result.icon);
+                if let Some(icon) = &layer.style.icon {
+                    result.icon = Some(icon.clone());
+                }
                 result.icon_alignment = layer.style.icon_alignment.or(result.icon_alignment);
             }
         }
@@ -429,6 +454,15 @@ impl UiTablePresentation {
             .any(|layer| layer.style.icon.is_some() || layer.style.icon_alignment.is_some())
     }
 
+    pub(crate) fn raster_icons(&self) -> impl Iterator<Item = &Arc<UiTableRasterIcon>> {
+        self.styles
+            .iter()
+            .filter_map(|layer| match &layer.style.icon {
+                Some(UiTableIcon::Raster(icon)) => Some(icon),
+                _ => None,
+            })
+    }
+
     pub(super) fn retained_snapshot_bytes(&self) -> Option<usize> {
         use crate::plots::clone_budget::{add, arc_slice, vec};
         let mut total = vec::<String>(self.columns.capacity())?;
@@ -440,6 +474,10 @@ impl UiTablePresentation {
             if let Some(name) = &layer.style.font_name {
                 add(&mut total, arc_slice::<u8>(name.len())?)?;
             }
+        }
+        for icon in self.raster_icons() {
+            add(&mut total, arc_slice::<UiTableRasterIcon>(1)?)?;
+            add(&mut total, icon.rgba8().len())?;
         }
         add(&mut total, vec::<Vec<String>>(self.rows.capacity())?)?;
         add(

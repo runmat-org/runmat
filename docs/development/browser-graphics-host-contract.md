@@ -134,9 +134,16 @@ default placement still needs a pinned comparison.
 The staged route cannot use the
 [documented custom images](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html):
 SVG, JPEG, GIF or PNG files on the selected path (or at explicit file paths),
-grayscale matrices and truecolor arrays. Those inputs need a selected asset
-owner, bounded decoding and a canvas image handoff. `Interpreter="html"`
+grayscale matrices and truecolor arrays. Those inputs still need an authorized
+asset source and bounded decoding or array conversion. `Interpreter="html"`
 also remains unavailable. An icon name never reads a file or fetches a URL.
+
+The renderer can paint prepared RGBA8 pixels up to 128 × 128. It allocates
+one texture per retained image in the selected overlay texture manager.
+Removing the image or replacing the context releases that lease. Figure
+scene version 18 records the pixels so replay can upload them in its own
+context. If a context cannot fit an image, replay omits its mark and reserved
+space. Texture IDs and filesystem permissions are not part of the scene.
 
 ## Qualification
 
