@@ -404,7 +404,9 @@ fn place_window(
     };
     let hwnd = handle.hwnd.get() as HWND;
     // SAFETY: this runs on the owner thread while the winit window is held.
-    if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || IsZoomed(hwnd) != 0 } {
+    if window.fullscreen().is_some()
+        || unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 || IsZoomed(hwnd) != 0 }
+    {
         return Err(NativePlacementError::WindowState);
     }
     let frame = bounds(hwnd).ok_or(NativePlacementError::Geometry)?;
