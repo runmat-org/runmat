@@ -4,6 +4,8 @@ use super::{builtin, invalid, options, BuiltinResult, Controls, GroupColumn, Roo
 use crate::context::RuntimeContext;
 use runmat_value::Value;
 
+mod calendar;
+
 pub(super) struct Prepared {
     pub(super) columns: Vec<GroupColumn>,
     pub(super) labels: Vec<(String, RootedValue)>,
@@ -75,6 +77,18 @@ async fn apply(
     table: bool,
 ) -> BuiltinResult<()> {
     let name = options::text(scheme).map(|name| name.to_ascii_lowercase());
+    if let Some(unit) = name.as_deref().and_then(calendar::Unit::from_name) {
+        let labels = calendar::project(runtime, column.value(), unit, include_right).await?;
+        column
+            .replace_value(labels.value().clone())
+            .map_err(|cause| {
+                cause.attach(invalid("grouptransform: invalid calendar bin labels"))
+            })?;
+        out.labels
+            .push((format!("{}_{}", unit.name(), column.name), labels));
+        out.columns.push(column);
+        return Ok(());
+    }
     let named_component = match name.as_deref() {
         Some("none") => {
             out.columns.push(column);
@@ -111,9 +125,26 @@ async fn apply(
         out.labels
             .push((format!("{prefix}_{}", column.name), labels));
     } else if table {
-        return Err(invalid(
-            "grouptransform: numeric table binning is not supported",
-        ));
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "grouptransform",
+            "numeric bin planning needs an unrestricted workspace",
+        )?;
+        let labels = super::super::groupcounts::numeric_group_edge_categories(
+            column.value(),
+            scheme,
+            include_right,
+        )
+        .map_err(|source| {
+            let mut error = invalid("grouptransform: invalid numeric bin specification");
+            error.source = Some(Box::new(source));
+            error
+        })?;
+        let labels = RootedValue::in_optional_context(labels, runtime)?;
+        column
+            .replace_value(labels.value().clone())
+            .map_err(|cause| cause.attach(invalid("grouptransform: invalid numeric bin labels")))?;
+        out.labels.push((format!("disc_{}", column.name), labels));
     } else {
         super::super::groupcounts::apply_numeric_group_bins(
             std::slice::from_mut(&mut column),

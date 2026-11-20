@@ -10,7 +10,7 @@ const GROUPING: BuiltinParamDescriptor =
 const METHOD: BuiltinParamDescriptor = param("method", "Transformation name or function handle.");
 const BINS: BuiltinParamDescriptor = param(
     "groupbins",
-    "Binning scheme: none, dayname, monthname, numeric bins for arrays, or a cell array of these schemes.",
+    "Binning scheme: none, dayname, monthname, year, quarter, month, numeric edges, number of bins for array input, or a cell array of these schemes.",
 );
 const OPTIONS: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
@@ -119,10 +119,11 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ] },
         BuiltinDocumentationSection { heading: "Bin grouping values", paragraphs: &[
             "Group datetime values by full day or month name with `dayname` or `monthname`. For a table variable named `Date`, `dayname` appends a categorical variable named `dayname_Date` and keeps `Date` unchanged.",
-            "Use one binning scheme for all grouping variables, give each variable its own scheme in a cell array, or use several schemes on one variable. Use `none` to keep a variable's original values as group keys. For numeric array grouping, pass bin edges or a bin count. Set `IncludedEdge` to `left` (default) or `right` to choose which side of a numeric interval includes its edge.",
+            "Group unzoned datetime values into calendar periods with `year`, `quarter`, or `month`. Labels look like `2024`, `Q1 2024`, or `Mar-2024`. A table with grouping variable `Date` gains a variable named `year_Date`, `quarter_Date`, or `month_Date`. These schemes support the default `IncludedEdge='left'`.",
+            "Use one binning scheme for all grouping variables, give each variable its own scheme in a cell array, or use several schemes on one variable. Use `none` to keep a variable's original values as group keys. For numeric grouping, pass strictly increasing bin edges. Array input also accepts a positive bin count. If you bin a numeric table variable named `Age`, the output keeps `Age` and adds the ordinal categorical variable `disc_Age`. Set `IncludedEdge` to `left` (default) or `right` to choose which side of a numeric interval includes its edge.",
         ] },
         BuiltinDocumentationSection { heading: "Execution limits", paragraphs: &[
-            "Group planning requires an unrestricted host workspace. RunMat supports the binning schemes listed above; it does not yet support numeric bins for tables or missing grouping keys. A row outside all numeric bins raises an error.",
+            "Group planning requires an unrestricted host workspace. RunMat supports the binning schemes listed above. A missing grouping key or a row outside all numeric bins raises an error.",
         ] },
     ],
     examples: &[BuiltinExample {

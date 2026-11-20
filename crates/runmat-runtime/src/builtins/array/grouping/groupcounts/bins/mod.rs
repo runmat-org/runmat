@@ -6,6 +6,7 @@ use runmat_value::{NumericScalar, StringArray, Value};
 use crate::builtins::array::binning::numeric;
 use crate::builtins::array::grouping::variables::GroupColumn;
 use crate::builtins::common::tensor as tensor_utils;
+use crate::builtins::table::categorical_bin_column;
 use crate::BuiltinResult;
 
 use super::error;
@@ -56,6 +57,22 @@ pub(super) fn apply(
     Ok(Some(BinLevels { labels }))
 }
 
+pub(in crate::builtins::array::grouping) fn categorical_from_edges(
+    source: &Value,
+    specification: &Value,
+    included_right: bool,
+) -> BuiltinResult<Value> {
+    if matches!(specification, Value::Tensor(edges) if
+        crate::builtins::common::shape::effective_rank(edges.shape()) > 2
+        || (edges.rows() > 1 && edges.cols() > 1))
+    {
+        return Err(error::invalid("numeric bin edges must be a vector"));
+    }
+    let (assignments, labels) =
+        explicit_edges(&numeric_values(source)?, specification, included_right)?;
+    categorical_bin_column(source, assignments, labels)
+}
+
 fn unwrap_specification(value: &Value) -> BuiltinResult<&Value> {
     match value {
         Value::Cell(value) if value.data().len() == 1 => Ok(&value.data()[0]),
@@ -82,7 +99,7 @@ fn explicit_edges(
         .any(|pair| numeric::compare(pair[0], pair[1]) != Some(std::cmp::Ordering::Less))
     {
         return Err(error::invalid(
-            "groupcounts: numeric bin edges must be finite and strictly increasing",
+            "groupcounts: numeric bin edges must be strictly increasing and cannot be NaN",
         ));
     }
     let labels = edges

@@ -53,7 +53,11 @@ fn bounds(
 }
 
 fn format_number(value: f64) -> String {
-    if value.fract() == 0.0 {
+    if value == f64::INFINITY {
+        "Inf".into()
+    } else if value == f64::NEG_INFINITY {
+        "-Inf".into()
+    } else if value.fract() == 0.0 {
         format!("{value:.0}")
     } else {
         value.to_string()

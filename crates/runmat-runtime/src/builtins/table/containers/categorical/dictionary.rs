@@ -7,6 +7,24 @@ use crate::context::host_allocation::{
 use crate::context::RuntimeContext;
 use runmat_value::{ExactArrayStorage, SharedShape};
 
+/// Retain the interval order from a numeric bin plan, even when an interval
+/// has no matching observation. The caller admits the unbounded bin plan.
+pub(crate) fn categorical_bin_column(
+    source: &Value,
+    assignments: Vec<Option<usize>>,
+    categories: Vec<String>,
+) -> BuiltinResult<Value> {
+    let codes = assignments
+        .into_iter()
+        .map(|assignment| match assignment {
+            None => Ok(f64::NAN),
+            Some(index) if index < categories.len() => Ok((index + 1) as f64),
+            Some(_) => Err(invalid_argument("categorical bin index is out of bounds")),
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    super::categorical_object_from_codes(source, codes, categories, CATEGORICAL_CLASS, true, false)
+}
+
 /// The caller validates uniqueness/protection and retains the source and label.
 /// Existing UTF-8 owners are promoted or retained rather than copied.
 pub(crate) async fn append_categorical_category(
