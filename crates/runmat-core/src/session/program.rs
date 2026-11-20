@@ -107,14 +107,17 @@ impl RuntimeProgramService for SessionProgramService {
         runtime: &RuntimeContext,
         original: &runmat_value::Value,
         proposal: &runmat_value::Value,
-    ) -> Result<(), runmat_runtime::RuntimeError> {
+    ) -> Result<bool, runmat_runtime::RuntimeError> {
         let build = self
             .active
             .borrow()
             .last()
-            .and_then(|entry| entry.build.clone())
-            .ok_or_else(build_plan::build_file_required)?;
-        build.validate_edit(runtime, original, proposal)
+            .and_then(|entry| entry.build.clone());
+        match build {
+            Some(build) => build.validate_edit(runtime, original, proposal).map(|()| true),
+            None if self.build_file_authoring.borrow().is_none() => Ok(false),
+            None => Err(build_plan::build_file_required()),
+        }
     }
 
     fn author_build_plan(

@@ -645,6 +645,20 @@ assert(isempty(first.Tasks));
 assert(isempty(first.DefaultTasks));
 assert(strcmp(first.RootFolder,'/parent'));
 assert(strcmp(first.RootFolder,second.RootFolder));
+emptyTask.Description = "Check the source";
+first("check") = emptyTask;
+first.DefaultTasks = "check";
+assert(strcmp(first("check").Description, "Check the source"));
+assert(strcmp(first.DefaultTasks, "check"));
+assert(isempty(first("check").Actions));
+assert(isempty(second.Tasks));
+failed = false;
+try
+    first("check") = [];
+catch
+    failed = true;
+end
+assert(failed && strcmp(first("check").Description, "Check the source"));
 end
 "#,
             ),

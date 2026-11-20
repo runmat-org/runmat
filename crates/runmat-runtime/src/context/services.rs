@@ -1903,11 +1903,11 @@ pub trait RuntimeProgramService {
             .with_identifier("RunMat:buildplan:BuildFileRequired").build())
     }
 
-    /// Validate a proposed Plan value without publishing it. Only the
-    /// selected BuildFile authoring frame knows its admitted callbacks.
-    fn validate_build_plan_edit(&self, _runtime: &RuntimeContext, _original: &Value, _proposal: &Value) -> Result<(), RuntimeError> {
-        Err(crate::build_runtime_error("named Plan edits require an active selected BuildFile")
-            .with_identifier("RunMat:buildplan:BuildFileRequired").build())
+    /// Validate a proposed Plan against the selected BuildFile's retained
+    /// callbacks. Return false only for an ordinary detached edit; Runtime
+    /// then checks that neither Plan contains executable actions.
+    fn validate_build_plan_edit(&self, _runtime: &RuntimeContext, _original: &Value, _proposal: &Value) -> Result<bool, RuntimeError> {
+        Ok(false)
     }
 
     /// Construct an authored Plan in the active BuildFile. With no handle

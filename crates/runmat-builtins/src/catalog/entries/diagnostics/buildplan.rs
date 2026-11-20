@@ -94,14 +94,18 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("buildplan"), slug: Some("buildplan"),
         summary: "Create an empty build plan or collect local tasks from a selected BuildFile.",
-        description: "Use `buildplan()` to create a Plan with no tasks or defaults. Its root is the captured BuildFile folder or, for a standalone value, the current folder. In a selected BuildFile, `buildplan(localfunctions)` adds local functions whose names end in `Task` (case-insensitive) and uses their first help line as the description.",
+        description: "Use `plan = buildplan()` to create an empty Plan. Add a Task with `plan(\"check\") = matlab.buildtool.Task('Description', \"Check the source\")` and set `plan.DefaultTasks = \"check\"` to choose the default task.",
         keywords: &["build plan", "BuildFile", "localfunctions"], related: &["localfunctions"],
-        sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
-            "The host must select and evaluate the BuildFile. The constructor accepts a cell vector of handles from that file, and the BuildFile can set `Plan.DefaultTasks` before returning its Plan.",
-            "Read a task by its exact name with `task = plan(\"taskName\")`. The result is a `matlab.buildtool.Task` value. Use one nonempty string scalar; numeric, colon, and multiple selectors are unavailable.",
-            "Within the selected BuildFile, `plan(\"taskName\") = task` inserts or replaces a Task. Every nonempty action must have been admitted in that invocation. Edit `Description`, `Dependencies`, or the complete `Actions` list on a detached Task or with `plan(\"taskName\").Property`. Invalid edits leave the Plan unchanged.",
-            "A standalone Plan does not grant BuildFile execution authority or accept named Task insertion. Use `matlab.buildtool.Task` to create an empty task or admit local actions within the selected BuildFile. Run or list its tasks in a native terminal with `runmat buildtool`; the MATLAB-language `buildtool` command is unavailable.",
-        ] }],
+        sections: &[
+            BuiltinDocumentationSection { heading: "Edit a plan", paragraphs: &[
+                "Use one nonempty string scalar to read or replace a task by name, for example `task = plan(\"check\")`. The result is a `matlab.buildtool.Task` value. Edit `Description` or `Dependencies` when defining a standalone plan. Invalid assignments leave the plan unchanged.",
+                "The root of a standalone plan is the current folder. Its tasks can contain metadata. Executable actions are admitted only while evaluating their selected BuildFile.",
+            ] },
+            BuiltinDocumentationSection { heading: "Collect tasks from a BuildFile", paragraphs: &[
+                "In the selected BuildFile, use `plan = buildplan(localfunctions)` or pass an explicit cell vector such as `buildplan({@compileTask, @testTask})`. RunMat uses local functions with the case-insensitive `Task` suffix and uses the first help line as each task's description. The plan's root is the folder of the selected BuildFile.",
+                "Set `plan.DefaultTasks` before returning the Plan. Within the BuildFile, assign the complete `Actions` list using handles admitted during that invocation. Run or list tasks from a native terminal with `runmat buildtool` or `runmat buildtool -tasks`.",
+            ] },
+        ],
         example_exemption: Some("The standalone and selected-file constructor forms are exercised by the BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial),
         ..BuiltinDocumentation::EMPTY

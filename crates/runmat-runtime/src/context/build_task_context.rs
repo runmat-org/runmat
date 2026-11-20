@@ -361,16 +361,21 @@ fn task_action_callback(action: &Value) -> BuiltinResult<&Value> {
     }
 }
 
-fn action_callbacks<'a>(
-    runtime: &RuntimeContext,
-    value: &'a Value,
-) -> BuiltinResult<Vec<&'a Value>> {
+fn task_actions_array(value: &Value) -> BuiltinResult<&runmat_value::ObjectArray> {
     let Value::ObjectArray(actions) = value else {
         return Err(invalid("Actions must be a TaskAction object array"));
     };
     if !actions.class_name().is(ACTION) || !matches!(actions.shape(), [1, _] | [_, 1] | [0, 0]) {
         return Err(invalid("Actions must be a vector of TaskAction values"));
     }
+    Ok(actions)
+}
+
+fn action_callbacks<'a>(
+    runtime: &RuntimeContext,
+    value: &'a Value,
+) -> BuiltinResult<Vec<&'a Value>> {
+    let actions = task_actions_array(value)?;
     actions
         .data()
         .iter()
@@ -579,6 +584,28 @@ pub(crate) fn propose_named_task(
             ("Tasks", tasks.value().clone()),
         ],
     )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn validate_detached_build_plan_edit(
+    runtime: &RuntimeContext,
+    original: &Value,
+    proposal: &Value,
+) -> BuiltinResult<()> {
+    for plan in [original, proposal] {
+        for task in task_array(plan)?.data() {
+            check_cancellation(runtime)?;
+            let actions = task_actions_array(task_property(task_object(task)?, "Actions")?)?;
+            if !actions.data().is_empty() {
+                return Err(crate::build_runtime_error(
+                    "editing a Plan with executable actions requires its selected BuildFile",
+                )
+                .with_identifier("RunMat:buildplan:BuildFileRequired")
+                .build());
+            }
+        }
+    }
+    check_cancellation(runtime)
 }
 
 fn decode_task_names(value: &Value, property: &str) -> BuiltinResult<Vec<String>> {

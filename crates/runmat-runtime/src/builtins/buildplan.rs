@@ -232,12 +232,14 @@ async fn write_named_task(
             "assign a single selected Task value",
         ));
     };
-    let service = runtime
-        .service_ports()
-        .require_program("edit build plan")
-        .map_err(|_| required())?;
     let proposal = crate::context::propose_named_task(runtime, &plan, key, rhs)?;
-    service.validate_build_plan_edit(runtime, &plan, proposal.value())?;
+    let validated_by_build_file = match runtime.service_ports().require_program("edit build plan") {
+        Ok(service) => service.validate_build_plan_edit(runtime, &plan, proposal.value())?,
+        Err(_) => false,
+    };
+    if !validated_by_build_file {
+        crate::context::validate_detached_build_plan_edit(runtime, &plan, proposal.value())?;
+    }
     Ok(proposal)
 }
 

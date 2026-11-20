@@ -7,7 +7,11 @@
 mod build_task_context;
 pub(crate) use build_task_context::is_installed_build_task_snapshot_class;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use build_task_context::{normalize_task_edit, plan_named_task, propose_named_task, replace_task_actions, task_action_inputs, validate_plan_index_receiver, validate_task_index_receiver};
+pub(crate) use build_task_context::{
+    normalize_task_edit, plan_named_task, propose_named_task, replace_task_actions,
+    task_action_inputs, validate_detached_build_plan_edit, validate_plan_index_receiver,
+    validate_task_index_receiver,
+};
 pub use build_task_context::{build_task_callback_key, AuthoredBuildPlan, AuthoredBuildTask, BuildPlanSnapshot, BuildTaskSnapshot};
 mod cancellation_context;
 mod capability;
