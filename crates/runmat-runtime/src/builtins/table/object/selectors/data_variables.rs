@@ -1,10 +1,50 @@
-//! Managed transform selectors borrow names and own only their selection bits.
+//! DataVariables name operands and the managed transform selector.
 use super::*;
 use crate::context::host_allocation::{
     host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
     HostTypedWorkspace,
 };
 use crate::execution::{CpuCooperationBudget, RootedValue};
+use std::borrow::Cow;
+
+/// Names can be supplied in an array of any shape. This is deliberately
+/// distinct from a numeric or logical selector, which must be a vector.
+#[derive(Clone, Copy)]
+pub(super) enum DataVariableNames<'a> {
+    Single(&'a Value),
+    Strings(&'a [runmat_value::StringElement]),
+    Cells(&'a [Value]),
+}
+
+impl<'a> DataVariableNames<'a> {
+    pub(super) fn from_selector(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::String(_) | Value::CharArray(_) => Some(Self::Single(value)),
+            Value::StringArray(array) => Some(Self::Strings(array.data())),
+            Value::Cell(array) => Some(Self::Cells(array.data())),
+            _ => None,
+        }
+    }
+
+    pub(super) fn len(self) -> usize {
+        match self {
+            Self::Single(_) => 1,
+            Self::Strings(values) => values.len(),
+            Self::Cells(values) => values.len(),
+        }
+    }
+
+    pub(super) fn name(self, index: usize) -> Cow<'a, Value> {
+        match self {
+            Self::Single(value) => {
+                debug_assert_eq!(index, 0);
+                Cow::Borrowed(value)
+            }
+            Self::Strings(values) => Cow::Owned(Value::String(values[index].clone())),
+            Self::Cells(values) => Cow::Borrowed(&values[index]),
+        }
+    }
+}
 
 fn allocation(runtime: &RuntimeContext, cause: HostAllocationError) -> crate::RuntimeError {
     let mut error = host_allocation_runtime_error(
@@ -289,6 +329,14 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
         }
         return Ok(mask);
     }
+    if let Some(names) = DataVariableNames::from_selector(selector) {
+        for index in 0..names.len() {
+            check_owner()?;
+            mark_name(runtime, &mut mask, names.name(index).as_ref(), &mut budget).await?;
+        }
+        mask.checkpoint(runtime)?;
+        return Ok(mask);
+    }
     match selector {
         Value::Object(value) if value.is_class(runmat_types::standard::PATTERN) => {
             let source = pattern_source(value)
@@ -368,31 +416,6 @@ pub(in crate::builtins::table) async fn managed_data_variable_mask<'a>(
                     )?,
                 )?;
                 step(runtime, &mask, &mut budget).await?;
-            }
-        }
-        Value::String(_) | Value::CharArray(_) => {
-            mark_name(runtime, &mut mask, selector, &mut budget).await?
-        }
-        Value::StringArray(value) => {
-            if value.shape.iter().filter(|&&extent| extent > 1).count() > 1 {
-                return Err(invalid_variable("DataVariables: names must be a vector"));
-            }
-            for value in value.data() {
-                mark_name(
-                    runtime,
-                    &mut mask,
-                    &Value::String(value.clone()),
-                    &mut budget,
-                )
-                .await?;
-            }
-        }
-        Value::Cell(value) => {
-            if value.shape().iter().filter(|&&extent| extent > 1).count() > 1 {
-                return Err(invalid_variable("DataVariables: names must be a vector"));
-            }
-            for value in value.data() {
-                mark_name(runtime, &mut mask, value, &mut budget).await?;
             }
         }
         _ => {

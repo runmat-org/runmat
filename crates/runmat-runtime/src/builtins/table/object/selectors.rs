@@ -64,6 +64,54 @@ pub(super) async fn parse_data_variable_selector_checked(
     let _source =
         crate::execution::RootedValue::in_optional_context(Value::Object(object.clone()), runtime)?;
     check()?;
+    if let Some(selector_names) = data_variables::DataVariableNames::from_selector(selector) {
+        if borrowed_text_equals(selector, ":", false).unwrap_or(false) {
+            return Ok(names.to_vec());
+        }
+        // Keep the whole borrowed cell alive across name-scan yields, even
+        // when a later element turns out not to be a supported name.
+        let _selector_root = if matches!(selector, Value::Cell(_)) {
+            let value = selector.clone();
+            Some(match runtime.zip(captured.as_ref()) {
+                Some((runtime, captured)) => {
+                    crate::execution::RootedValue::in_captured_context(value, runtime, captured)?
+                }
+                None => crate::execution::RootedValue::in_optional_context(value, None)?,
+            })
+        } else {
+            None
+        };
+        let mut selected = Vec::with_capacity(selector_names.len().min(names.len()));
+        let mut cooperation = runtime.zip(captured.as_ref()).map(|(runtime, captured)| {
+            crate::execution::CpuCooperationBudget::new(
+                runtime.execution().clone(),
+                captured.cancellation_token(),
+            )
+        });
+        for index in 0..selector_names.len() {
+            let requested = selector_names.name(index);
+            let mut matched = None;
+            for name in names {
+                check()?;
+                let found = borrowed_text_equals(requested.as_ref(), name, false)?;
+                if let Some(cooperation) = &mut cooperation {
+                    cooperation
+                        .checkpoint(1)
+                        .await
+                        .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+                }
+                check()?;
+                if found {
+                    matched = Some(name);
+                    break;
+                }
+            }
+            let matched =
+                matched.ok_or_else(|| invalid_variable("DataVariables: unknown variable name"))?;
+            selected.push(matched.clone());
+        }
+        return Ok(selected);
+    }
     if let Value::LogicalArray(array) = selector {
         if array.shape.iter().filter(|&&extent| extent > 1).count() > 1
             || array.data.len() > names.len()

@@ -352,7 +352,7 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
     use crate::context::{
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
     };
-    use runmat_value::{CharArray, LogicalArray, StringArray};
+    use runmat_value::{CellArray, CharArray, LogicalArray, StringArray};
     use std::rc::Rc;
     let x = crate::builtins::table::table_from_columns(
         vec![
@@ -383,6 +383,93 @@ fn finite_table_replacement_selectors_borrow_names_and_retain_native_columns() {
         .with_service_ports(
             RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
         );
+    {
+        let ordinary =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let column_name = "Måling";
+        let selected_names = [column_name, "B", "C", "D"];
+        let all_names = [column_name, "B", "C", "D", "Keep"];
+        let characters = || {
+            let units = column_name.chars().collect::<Vec<_>>();
+            let count = units.len();
+            Value::CharArray(CharArray::from_unicode_scalars(units, count, 1).unwrap())
+        };
+        let string_names = || {
+            Value::StringArray(
+                StringArray::new(
+                    selected_names.iter().map(|name| (*name).into()).collect(),
+                    vec![2, 2],
+                )
+                .unwrap(),
+            )
+        };
+        let cell_names = || {
+            let names = std::iter::once(characters())
+                .chain(
+                    selected_names[1..]
+                        .iter()
+                        .map(|name| Value::CharArray(CharArray::new_row(name))),
+                )
+                .collect();
+            Value::Cell(CellArray::new(names, 2, 2).unwrap())
+        };
+        for selected_runtime in [&ordinary, &runtime] {
+            // Give each policy its own source so a managed result cannot
+            // affect the ordinary path through shared retained metadata.
+            let table = crate::builtins::table::table_from_columns(
+                all_names.iter().map(|name| (*name).into()).collect(),
+                all_names
+                    .iter()
+                    .map(|_| Value::Tensor(Tensor::new(vec![-1., 9.], vec![2, 1]).unwrap()))
+                    .collect(),
+            )
+            .unwrap();
+            let apply = |selector| {
+                let args = [Value::from("DataVariables"), selector];
+                block_on(crate::builtins::table::clip_tabular(
+                    Some(selected_runtime),
+                    &table,
+                    &Value::Num(0.),
+                    &Value::Num(5.),
+                    crate::call::FunctionArgumentView::from_slice(&args),
+                ))
+            };
+            for (selector, expected_count) in
+                [(characters(), 1), (string_names(), 4), (cell_names(), 4)]
+            {
+                let result = apply(selector).unwrap();
+                let Value::Object(output) = result.value() else {
+                    panic!("selected table");
+                };
+                let columns = crate::builtins::table::table_variables_ref(output)
+                    .unwrap()
+                    .unwrap();
+                for (index, name) in all_names.iter().enumerate() {
+                    let Some(Value::Tensor(column)) = columns.fields.get(*name) else {
+                        panic!("expected column {name}");
+                    };
+                    assert_eq!(
+                        column.materialize_f64(),
+                        if index < expected_count {
+                            [0., 5.]
+                        } else {
+                            [-1., 9.]
+                        },
+                        "{name}"
+                    );
+                }
+            }
+            assert!(apply(Value::Tensor(
+                Tensor::new(vec![1., 2., 3., 4.], vec![2, 2]).unwrap()
+            ))
+            .is_err());
+            assert!(apply(Value::LogicalArray(
+                LogicalArray::new(vec![1, 1, 1, 1], vec![2, 2]).unwrap()
+            ))
+            .is_err());
+        }
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
     // Empty selections retain the original record and metadata. Neither
     // replacement nor append needs a separately admitted output record.
     for selector in [

@@ -16,8 +16,10 @@ source value unchanged. Existing metadata aliases can retain promoted claims
 after an output drops; final release requires retiring those input aliases too.
 
 Name, index, short logical, vartype and predicate selections support this managed
-route. A selected predicate is invoked through the existing callback authority;
-append does not reevaluate it. Finite sessions can match full names with literals,
+route. Both allocation policies accept row and column character vectors, string
+arrays, and cell arrays of variable names. Numeric and logical selectors still
+require vectors. The existing callback owner invokes each selected predicate
+once. Append uses those results. Finite sessions can match full names with literals,
 literal alternatives, and patterns containing one decimal run. General regex
 compilation and matching require unrestricted workspace. Sparse and
 provider-resident clipping remain unavailable.
