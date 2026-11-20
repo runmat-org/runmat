@@ -28,6 +28,7 @@ use std::{
 };
 
 const FILE: &[u8] = b"abcdef";
+const LARGE_PINNED: u64 = (1 << 32) + MAX_WORKSPACE_HOST_PART_BYTES as u64 + 5;
 const REVISION: WorkspaceRevision = WorkspaceRevision([1; 32]);
 const ABSENT_REVISION: WorkspaceRevision = WorkspaceRevision([2; 32]);
 const INPUT_SNAPSHOT: &str = "snap_00000000000000000000000000000001";
@@ -283,7 +284,12 @@ async fn pinned_inventory(
             }
             let entry = match path {
                 "/design" => directory(path),
-                "/design/main.m" | "/design/short.m" => file(path),
+                "/design/main.m" | "/design/short.m" | "/design/grant.m" => file(path),
+                "/design/large.bin" => {
+                    let mut entry = file(path);
+                    entry["size"] = json!(LARGE_PINNED);
+                    entry
+                }
                 "/design/missing.m" => Value::Null,
                 "/design/wrong.m" => file("/design/rebound.m"),
                 "/design/bad-frontier.m" => {
@@ -317,19 +323,53 @@ async fn pinned_range(
     State(harness): State<Harness>,
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
-) -> &'static [u8] {
+) -> Response {
     assert_eq!(headers[header::AUTHORIZATION], "Bearer refreshed-fixture");
     assert_eq!(query["snapshotId"], INPUT_SNAPSHOT);
     assert_eq!(query["versionId"], INPUT_VERSION);
+    let path = query["path"].as_str();
+    if let Some(inline) = query.get("inline") {
+        assert_eq!(inline, "true");
+        assert_eq!(headers[header::ACCEPT], "application/octet-stream");
+        let size = if path == "/design/large.bin" {
+            LARGE_PINNED
+        } else {
+            FILE.len() as u64
+        };
+        assert_eq!(query["expectedSize"], size.to_string());
+        let offset: u64 = query["offset"].parse().unwrap();
+        let length: usize = query["length"].parse().unwrap();
+        assert!(length <= MAX_WORKSPACE_HOST_PART_BYTES);
+        assert!(offset + length as u64 <= size);
+        harness.note(format!("exact binary range {path} {offset} {length}"));
+        return match path {
+            "/design/large.bin" => (0..length)
+                .map(|at| range_byte(offset + at as u64))
+                .collect::<Vec<_>>()
+                .into_response(),
+            "/design/main.m" => FILE[offset as usize..offset as usize + length]
+                .to_vec()
+                .into_response(),
+            "/design/short.m" => (&FILE[..1]).into_response(),
+            "/design/grant.m" => {
+                Json(serde_json::json!({"downloadUrl": format!("{}/object", harness.host)}))
+                    .into_response()
+            }
+            _ => panic!("unexpected bounded version read: {path}"),
+        };
+    }
     assert_eq!(query["offset"], "0");
     assert_eq!(query["length"], FILE.len().to_string());
-    let path = query["path"].as_str();
     harness.note(format!("exact version read {path}"));
     match path {
-        "/design/main.m" => FILE,
-        "/design/short.m" => &FILE[..1],
+        "/design/main.m" => FILE.into_response(),
+        "/design/short.m" => (&FILE[..1]).into_response(),
         _ => panic!("unexpected exact version read: {path}"),
     }
+}
+
+fn range_byte(offset: u64) -> u8 {
+    (offset % 251) as u8
 }
 
 fn spawn_streaming_server() -> (Harness, RemoteFsProvider, tokio::runtime::Runtime) {
@@ -477,6 +517,73 @@ fn native_pinned_input_inventory_uses_exact_snapshot_and_versions() {
                 .kind(),
             ErrorKind::InvalidData
         );
+        let flags = crate::OpenFlags {
+            read: true,
+            ..Default::default()
+        };
+        let mut large = pinned
+            .open_async(Path::new("/design/large.bin"), &flags)
+            .await
+            .unwrap();
+        let meta = large.metadata_async().await.unwrap();
+        assert_eq!(meta.len(), LARGE_PINNED);
+        assert!(meta.is_readonly());
+        assert_eq!(
+            harness.observed.lock().unwrap().last().unwrap(),
+            "input lookup /design/large.bin"
+        );
+        assert_eq!(large.seek(SeekFrom::End(-3)).unwrap(), LARGE_PINNED - 3);
+        let mut tail = [0; 3];
+        large.read_exact(&mut tail).unwrap();
+        assert_eq!(
+            tail,
+            [
+                range_byte(LARGE_PINNED - 3),
+                range_byte(LARGE_PINNED - 2),
+                range_byte(LARGE_PINNED - 1)
+            ]
+        );
+        assert_eq!(large.read(&mut tail).unwrap(), 0);
+        large.seek(SeekFrom::Start(2)).unwrap();
+        assert_eq!(large.read_async(&mut tail[..2]).await.unwrap(), 2);
+        assert_eq!(tail[..2], [range_byte(2), range_byte(3)]);
+        large.seek(SeekFrom::Start(1)).unwrap();
+        large.read_exact(&mut tail[..1]).unwrap();
+        assert_eq!(tail[0], range_byte(1));
+        assert_eq!(
+            large.write(b"x").unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            provider
+                .read_version_range(
+                    Path::new("/design/large.bin"),
+                    INPUT_VERSION,
+                    LARGE_PINNED,
+                    INPUT_SNAPSHOT,
+                    0,
+                    MAX_WORKSPACE_HOST_PART_BYTES + 1,
+                )
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidInput,
+        );
+        let mut small = pinned
+            .open_async(Path::new("/design/main.m"), &flags)
+            .await
+            .unwrap();
+        let mut content = [0; FILE.len()];
+        small.read_exact(&mut content).unwrap();
+        assert_eq!(content.as_slice(), FILE);
+        for path in ["/design/short.m", "/design/grant.m"] {
+            let mut handle = pinned.open_async(Path::new(path), &flags).await.unwrap();
+            assert_eq!(
+                handle.read_async(&mut content).await.unwrap_err().kind(),
+                ErrorKind::InvalidData
+            );
+            assert_eq!(handle.stream_position().unwrap(), 0);
+        }
     });
     assert_eq!(
         *harness.observed.lock().unwrap(),
@@ -494,6 +601,18 @@ fn native_pinned_input_inventory_uses_exact_snapshot_and_versions() {
             "input lookup /design/malformed.m",
             "input lookup /design/bad-frontier.m",
             "input page /bad None",
+            "input lookup /design/large.bin",
+            &format!(
+                "exact binary range /design/large.bin {} 5",
+                LARGE_PINNED - 5
+            ),
+            &format!("exact binary range /design/large.bin 0 {MAX_WORKSPACE_HOST_PART_BYTES}"),
+            "input lookup /design/main.m",
+            "exact binary range /design/main.m 0 6",
+            "input lookup /design/short.m",
+            "exact binary range /design/short.m 0 6",
+            "input lookup /design/grant.m",
+            "exact binary range /design/grant.m 0 6",
         ]
     );
 }
