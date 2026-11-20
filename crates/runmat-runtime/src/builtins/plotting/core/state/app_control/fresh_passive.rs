@@ -107,9 +107,11 @@ pub(super) async fn create(
                 .get(&slot)
                 .is_some_and(|entry| entry.receiver.shares_lease(&child))
         },
+        || {
+            if let Some(reservation) = reservation {
+                reservation.commit();
+            }
+        },
     )?;
-    if let Some(reservation) = reservation {
-        reservation.commit();
-    }
     Ok(rooted)
 }

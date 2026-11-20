@@ -82,14 +82,23 @@ pub(crate) fn app_surface_opener(
                 wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
                     .await
                     .map_err(|_| app_surface_error("the selected host did not mount an app surface"))?;
-            let surface = response
+            let surface = Reflect::get(&response, &JsValue::from_str("surfaceId"))
+                .map_err(|_| app_surface_error("the selected host returned no surface id"))?
                 .as_f64()
                 .filter(|id| *id >= 0.0 && *id <= f64::from(u32::MAX) && id.fract() == 0.0)
                 .ok_or_else(|| app_surface_error("the selected host returned an invalid surface id"))?
                 as u32;
+            let published = Reflect::get(&response, &JsValue::from_str("published"))
+                .ok()
+                .and_then(|callback| callback.dyn_into::<js_sys::Function>().ok())
+                .ok_or_else(|| app_surface_error("the selected host has no app publication receiver"))?;
             // Keep the exact host abort signal across the first-frame
             // transaction and for the lifetime of the selected surface.
-            Ok(WebMountedAppSurface::new(surface, move || drop(retirement)))
+            Ok(WebMountedAppSurface::new(surface, move |figure| {
+                if published.call1(&JsValue::UNDEFINED, &JsValue::from(figure)).is_err() {
+                    log::warn!("selected app host could not receive its Figure publication");
+                }
+            }, move || drop(retirement)))
         })
     })
 }
@@ -868,7 +877,14 @@ mod error_tests {
             let received = received.clone();
             Closure::wrap(Box::new(move |signal: web_sys::AbortSignal| -> JsValue {
                 *received.borrow_mut() = Some(signal);
-                js_sys::Promise::resolve(&JsValue::from(19_u32)).into()
+                let mounted = js_sys::Object::new();
+                Reflect::set(&mounted, &JsValue::from_str("surfaceId"), &JsValue::from(19_u32)).unwrap();
+                Reflect::set(
+                    &mounted,
+                    &JsValue::from_str("published"),
+                    &js_sys::Function::new_no_args("").into(),
+                ).unwrap();
+                js_sys::Promise::resolve(&mounted).into()
             }) as Box<dyn FnMut(web_sys::AbortSignal) -> JsValue>)
         };
         let opener = app_surface_opener(handler.as_ref().unchecked_ref::<js_sys::Function>().clone());

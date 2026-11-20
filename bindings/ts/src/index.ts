@@ -860,7 +860,15 @@ export type ExternalWebHandler = (
 
 /** Mount and return a new unbound canvas on this worker. Abort revokes the
  * exact canvas, even after the mount acknowledges. */
-export type AppGraphicsSurfaceOpener = (signal: AbortSignal) => number | Promise<number>;
+export type AppGraphicsSurfaceOpener = (
+  signal: AbortSignal
+) => MountedAppGraphicsSurface | Promise<MountedAppGraphicsSurface>;
+
+export interface MountedAppGraphicsSurface {
+  surfaceId: number;
+  /** Called once after the exact app Figure committed its first frame. */
+  published(figure: number): void;
+}
 
 export interface AxesInfo {
   handle: number;

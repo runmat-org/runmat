@@ -188,7 +188,7 @@ interface NativeSession {
   cancelExecution?: () => void;
   attachGraphicsSurface?: (surface: number) => void;
   reserveAppGraphicsSurface?: (surface: number) => void;
-  setAppGraphicsSurfaceOpener?: (opener: (signal: AbortSignal) => number | Promise<number>) => void;
+  setAppGraphicsSurfaceOpener?: (opener: import("./index.js").AppGraphicsSurfaceOpener) => void;
   detachGraphicsSurface?: () => void;
   captureAppGraphicsPointerEpoch?: (surface: number) => number;
   handleAppGraphicsPointer?: (surface: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
@@ -274,12 +274,13 @@ describe("initRunMat wiring", () => {
     const session = await initRunMat({ enableGpu: false });
     expect(attachGraphicsSurface).not.toHaveBeenCalled();
     expect(reserveAppGraphicsSurface).not.toHaveBeenCalled();
-    const opener = vi.fn().mockResolvedValue(9);
+    const mount = { surfaceId: 9, published: vi.fn() };
+    const opener = vi.fn().mockResolvedValue(mount);
     await session.setAppGraphicsSurfaceOpener!(opener);
     expect(opener).not.toHaveBeenCalled();
     expect(setAppGraphicsSurfaceOpener).toHaveBeenCalledWith(opener);
     const signal = new AbortController().signal;
-    await expect(setAppGraphicsSurfaceOpener.mock.calls[0]?.[0](signal)).resolves.toBe(9);
+    await expect(setAppGraphicsSurfaceOpener.mock.calls[0]?.[0](signal)).resolves.toBe(mount);
     expect(opener).toHaveBeenCalledWith(signal);
     await session.reserveAppGraphicsSurface!(7);
     expect(reserveAppGraphicsSurface).toHaveBeenCalledWith(7);

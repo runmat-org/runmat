@@ -22,13 +22,19 @@ fn error(message: &'static str) -> RuntimeError {
 /// closes only that mount, including if the first Figure never publishes.
 pub struct WebMountedAppSurface {
     surface: u32,
+    publish: Option<Box<dyn FnOnce(u32)>>,
     release: Option<Box<dyn FnOnce()>>,
 }
 
 impl WebMountedAppSurface {
-    pub fn new(surface: u32, release: impl FnOnce() + 'static) -> Self {
+    pub fn new(
+        surface: u32,
+        publish: impl FnOnce(u32) + 'static,
+        release: impl FnOnce() + 'static,
+    ) -> Self {
         Self {
             surface,
+            publish: Some(Box::new(publish)),
             release: Some(Box::new(release)),
         }
     }
@@ -519,6 +525,25 @@ impl RuntimeFreshAppFigureReservation for WebReservation {
 
     fn commit(mut self: Box<Self>) {
         self.committed = true;
+        let Some(runmat_value::GraphicsReceiverKind::Figure { figure }) = self
+            .selected
+            .port
+            .receiver()
+            .map(|receiver| receiver.kind())
+        else {
+            return;
+        };
+        // The callback may enter embedding code. Do not keep a borrow while
+        // reporting the already committed handle for this one mount.
+        let publish = self
+            .selected
+            .mount
+            .borrow_mut()
+            .as_mut()
+            .and_then(|mount| mount.publish.take());
+        if let Some(publish) = publish {
+            publish(figure);
+        }
     }
 }
 
