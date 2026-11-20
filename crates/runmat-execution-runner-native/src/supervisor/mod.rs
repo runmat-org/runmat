@@ -23,6 +23,7 @@ mod scheduler;
 mod server;
 mod service;
 mod store;
+pub(crate) mod task_hook_attachments;
 #[cfg(all(test, unix))]
 mod tests;
 #[cfg(test)]
@@ -45,6 +46,7 @@ pub use raw_output_model::{
 pub use server::run_local_supervisor;
 pub use service::LocalSupervisor;
 pub use store::SupervisorPaths;
+pub use task_hook_attachments::{ExplicitGraphTaskHooks, ExplicitTaskHookFile};
 
 pub use ownership::DurableAttemptLease;
 pub(crate) use ownership::DurableScriptWorkerGrant;

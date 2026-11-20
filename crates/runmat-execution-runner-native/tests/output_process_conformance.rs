@@ -190,8 +190,35 @@ impl std::ops::DerefMut for CapturedCall {
 }
 
 async fn call(requested_outputs: usize) -> CapturedCall {
-    let mut call = call_source(requested_outputs,
-        "function [first, second] = original_output_values(); fprintf(1,'first'); fprintf(2,'middle'); clc; fprintf(1,'last'); first = 13; second = 29; end").await;
+    let mut call = call_source(
+        requested_outputs,
+        r#"
+function [first, second] = original_output_values()
+    fprintf(1,'first');
+    fprintf(2,'middle');
+    clc;
+    parentJob = getCurrentJob();
+    if isempty(parentJob)
+        fprintf(1,'last');
+    else
+        currentTask = getCurrentTask();
+        fprintf(1,'last job=%s task=%s', parentJob.ID, currentTask.ID);
+        try
+            attached = getAttachedFilesFolder('taskStartup.m');
+        catch failure
+            assert(strcmp(failure.identifier,'RunMat:getAttachedFilesFolder:AttachmentRootUnavailable'));
+            attached = '';
+        end
+        if ~isempty(attached)
+            fprintf(1,'attached=%s', fileread(attached));
+        end
+    end
+    first = 13;
+    second = 29;
+end
+"#,
+    )
+    .await;
     call.console = Some(runmat_execution::console::ConsoleLimits {
         max_records: 8,
         max_text_bytes: 1000,
@@ -419,6 +446,9 @@ async fn witness() {
                 std::env::consts::OS
             )),
         );
+        if requested == 1 {
+            verify_explicit_hook_attachment(&client, &request, &evidence.task.submission).await;
+        }
         request
             .validate_response(
                 &cold
@@ -445,6 +475,85 @@ async fn witness() {
     live_prefix::verify(&service, &config, namespace.root()).await;
     drop(service);
     println!("original zero/one/multiple outputs passed isolated execution, durable await and cold task evidence");
+}
+
+async fn verify_explicit_hook_attachment(
+    client: &LocalSupervisorClient,
+    request: &runmat_execution_artifact::GraphExecutionRequest,
+    template: &runmat_execution_runner::TaskSubmission,
+) {
+    use runmat_execution_runner_native::supervisor::{
+        ExplicitGraphTaskHooks, ExplicitTaskHookFile, GraphBatchSubmission, MIN_RETENTION_MILLIS,
+    };
+    let key = "original-explicit-hook-attachment";
+    let context = client.execution_context(Some(key)).await.unwrap();
+    let mut task = template.clone();
+    task.request.scope_id = context.scope_id;
+    task.request.pool_id = context.pool_id;
+    task.request.id = runmat_execution::TaskId::derive(&[
+        context.scope_id.bytes(),
+        request.artifact.id.0.bytes(),
+    ]);
+    let source = "function taskStartup(task), error('Fixture:HookMustNotRun','staging only'); end";
+    let file = ExplicitTaskHookFile {
+        name: "taskStartup.m".into(),
+        digest: runmat_execution::Digest::sha256(source.as_bytes()),
+        source: source.into(),
+    };
+    let mut wrong = file.clone();
+    wrong.source.push(' ');
+    assert!(ExplicitGraphTaskHooks::new(vec![wrong]).is_err());
+    let mut unsafe_name = file.clone();
+    unsafe_name.name = "../taskStartup.m".into();
+    assert!(ExplicitGraphTaskHooks::new(vec![unsafe_name]).is_err());
+    let submission = GraphBatchSubmission {
+        request: request.clone(),
+        task: Some(task),
+        attached_task_hooks: Some(ExplicitGraphTaskHooks::new(vec![file]).unwrap()),
+        idempotency_key: Some(key.into()),
+        retention_millis: MIN_RETENTION_MILLIS,
+    };
+    let mut without_attachments = submission.clone();
+    without_attachments.attached_task_hooks = None;
+    assert_ne!(
+        submission.request_digest().unwrap(),
+        without_attachments.request_digest().unwrap()
+    );
+    let (record, _) = client.submit_graph(submission).await.unwrap();
+    let attached = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let observed = client.attach(record.handle.id, 0, 0).await.unwrap();
+            if observed.record.state.is_terminal() {
+                break observed;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("explicit hook attachment worker did not finish");
+    assert!(
+        matches!(
+            attached.response,
+            Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
+        ),
+        "{:?}",
+        attached.record.message
+    );
+    let history = attached
+        .execution
+        .expect("retained attached invocation history");
+    let transcript = history.attempts[0]
+        .terminal
+        .as_ref()
+        .unwrap()
+        .console
+        .as_ref()
+        .unwrap();
+    let expected = format!("attached={source}");
+    assert!(transcript
+        .records()
+        .iter()
+        .any(|record| record.text.as_ref() == expected.as_str()));
 }
 
 fn materialized_request(

@@ -593,6 +593,7 @@ async fn submit_original_graph(
     let submission = GraphBatchSubmission {
         request: program,
         task: Some(task),
+        attached_task_hooks: None,
         idempotency_key: options.idempotency_key,
         retention_millis: options.retention_millis,
     };

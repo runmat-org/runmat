@@ -178,17 +178,31 @@ impl LocalSupervisor {
                     let admitted = request
                         .validate_and_admit_bundles()
                         .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
-                    crate::graph_submission::validate_scratch_bundles(&admitted, task)?;
-                    #[derive(serde::Serialize)]
-                    struct BorrowedStoredGraph<'a> {
-                        request: &'a runmat_execution_artifact::GraphExecutionRequest,
-                    }
+                    let attached_task_hooks = validated.submission.attached_task_hooks.as_ref();
+                    let attached_bytes = attached_task_hooks
+                        .map(super::ExplicitGraphTaskHooks::validate)
+                        .transpose()
+                        .map_err(NativeExecutionError::Protocol)?
+                        .unwrap_or_default();
+                    crate::graph_submission::materialization_with_attachments(
+                        &admitted,
+                        task,
+                        attached_bytes,
+                    )?;
                     let store = crate::local_store::ArtifactStore::from_existing_root(root)?;
                     let artifact = store.prepare_streamed_graph(
-                        &BorrowedStoredGraph { request },
+                        &crate::protocol::BorrowedStoredGraph {
+                            request,
+                            attached_task_hooks,
+                        },
                         runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
                     )?;
-                    crate::graph_submission::validate_floor(request, task, artifact.length())?;
+                    crate::graph_submission::validate_floor_with_attachments(
+                        request,
+                        task,
+                        artifact.length(),
+                        attached_bytes,
+                    )?;
                     Some(artifact)
                 } else {
                     None

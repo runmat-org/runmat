@@ -1,6 +1,7 @@
 //! Physical durable-provider ownership, independent of reusable process IDs.
 use std::path::{Path, PathBuf};
 
+use runmat_execution::Digest;
 use runmat_execution_runner::AttemptRequest;
 use runmat_filesystem::ExclusiveFileLock;
 
@@ -15,6 +16,7 @@ pub(crate) use script::DurableScriptWorkerGrant;
 /// of the original terminal report; PID metadata is only a display hint.
 pub struct DurableAttemptLease {
     request: AttemptRequest,
+    graph_hook_capture: Option<Digest>,
     directory: PathBuf,
     job_id: Option<runmat_execution::JobId>,
     _guard: ExclusiveFileLock,
@@ -102,10 +104,31 @@ impl DurableAttemptLease {
         };
         Ok(Self {
             request: request.clone(),
+            graph_hook_capture: None,
             directory: directory.to_path_buf(),
             job_id: None,
             _guard: guard,
         })
+    }
+
+    pub(super) fn with_original_graph_hook_capture(
+        mut self,
+        hooks: Option<&super::ExplicitGraphTaskHooks>,
+    ) -> NativeExecutionResult<Self> {
+        self.graph_hook_capture = graph_hook_identity(hooks)?;
+        Ok(self)
+    }
+
+    pub(super) fn validate_graph_hook_capture(
+        &self,
+        hooks: Option<&super::ExplicitGraphTaskHooks>,
+    ) -> NativeExecutionResult<()> {
+        if self.graph_hook_capture != graph_hook_identity(hooks)? {
+            return Err(NativeExecutionError::Protocol(
+                "durable Graph hook files differ from the original retained request".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub(super) fn validate(
@@ -151,6 +174,15 @@ pub(super) fn probe_unowned(
             closed_path: closed_path(directory, request),
             _guard: guard,
         }))
+}
+
+fn graph_hook_identity(
+    hooks: Option<&super::ExplicitGraphTaskHooks>,
+) -> NativeExecutionResult<Option<Digest>> {
+    hooks
+        .map(super::ExplicitGraphTaskHooks::capture_identity)
+        .transpose()
+        .map_err(NativeExecutionError::Protocol)
 }
 
 /// Probe the original persistent inode without replacing or deleting it.

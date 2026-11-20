@@ -285,6 +285,17 @@ where
 #[serde(deny_unknown_fields)]
 pub struct StoredGraphProgram {
     pub request: runmat_execution_artifact::GraphExecutionRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
+}
+
+/// One serialization owner for the ordinary wire and the retained attachment
+/// subset. Omitting attachments preserves the original staged object bytes.
+#[derive(Serialize)]
+pub(crate) struct BorrowedStoredGraph<'a> {
+    pub request: &'a runmat_execution_artifact::GraphExecutionRequest,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attached_task_hooks: Option<&'a crate::supervisor::ExplicitGraphTaskHooks>,
 }
 
 #[cfg(test)]

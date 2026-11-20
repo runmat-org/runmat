@@ -283,7 +283,7 @@ impl SignalFixture {
                 ).await.unwrap(),
                 runmat_execution_artifact::WorkerProgramRequest::Graph(request)=>supervisor.submit_graph(
                     runmat_execution_runner_native::supervisor::GraphBatchSubmission{
-                        request:request.as_ref().clone(),task:Some(original_task.clone()),idempotency_key:Some(key),
+                        request:request.as_ref().clone(),task:Some(original_task.clone()),attached_task_hooks:None,idempotency_key:Some(key),
                         retention_millis:runmat_execution_runner_native::supervisor::MIN_RETENTION_MILLIS,
                     },
                 ).await.unwrap(),

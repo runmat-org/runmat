@@ -151,6 +151,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         original,
         submission.request.clone(),
         record.handle.id,
+        None,
         None
     )
     .is_err());
@@ -160,6 +161,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         original,
         submission.request.clone(),
         record.handle.id,
+        None,
         Some(&grant),
     )
     .unwrap();
@@ -169,6 +171,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         original,
         submission.request.clone(),
         runmat_execution::JobId::derive(&[b"foreign-script-job"]),
+        None,
         Some(&grant)
     )
     .is_err());
@@ -187,12 +190,14 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     assert!(crate::worker::open_staged_graph_in_store(wrong_resources, &artifacts).is_err());
     let scratch = tempfile::tempdir().unwrap();
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
-    let (mut changed_request, changed_receipt) =
+    let (changed, changed_receipt) =
         crate::worker::open_staged_graph_in_store(reference.clone(), &artifacts).unwrap();
+    let mut changed_request = changed.request;
     changed_inputs(&mut changed_request);
     changed_request.validate().unwrap();
     let rejected = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         changed_request,
+        None,
         cancellation.token(),
         scratch.path(),
         None,
@@ -205,11 +210,13 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
         "changed projection must refuse before worker effects"
     );
     assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
-    let (request, receipt) =
+    let (stored, receipt) =
         crate::worker::open_staged_graph_in_store(reference, &artifacts).unwrap();
+    assert!(stored.attached_task_hooks.is_none());
     assert!(receipt.is_some());
     let executed = crate::test_workload::execute_host_graph_request_in_parent_scratch(
-        request,
+        stored.request,
+        None,
         cancellation.token(),
         scratch.path(),
         None,

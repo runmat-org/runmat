@@ -30,6 +30,7 @@ pub(crate) struct RetainedGraphHost {
     _hosts: Vec<Option<runmat_core::ForeignUnitHost>>,
     _materialized: Vec<Option<Rc<runmat_core::foreign_artifacts::SelectedForeignMaterialization>>>,
     _cleanup: runmat_vm::SelectedGraphCleanupContexts,
+    _attachments: Option<runmat_runtime::context::WorkerAttachmentsGuard>,
     _session: runmat_core::RunMatSession,
     _cause: Option<runmat_runtime::RuntimeError>,
 }
@@ -411,6 +412,7 @@ pub(crate) async fn execute_host_graph_request(
 
 pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     request: GraphExecutionRequest,
+    attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
     cancellation: runmat_execution::cancellation::CancellationToken,
     scratch: &Path,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
@@ -418,6 +420,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
 ) -> GraphHostExecution {
     execute_host_selected_graph_request(
         request,
+        attached_task_hooks,
         Some(cancellation),
         Some(scratch),
         console_host,
@@ -428,6 +431,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
 
 async fn execute_host_selected_graph_request(
     request: GraphExecutionRequest,
+    attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
     cancellation: Option<runmat_execution::cancellation::CancellationToken>,
     scratch: Option<&Path>,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
@@ -475,6 +479,45 @@ async fn execute_host_selected_graph_request(
             message: "selected foreign bundles require parent-owned attempt scratch".into(),
         });
     }
+    let attachments = if let Some((captured, scratch_bytes)) = attached_task_hooks {
+        let (Some(scratch), Some(assignment), Some(job)) = (
+            scratch,
+            admitted.request().assignment.clone(),
+            admitted.request().job_id,
+        ) else {
+            return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                message: "explicit Graph hook files require the original durable attempt scratch"
+                    .into(),
+            });
+        };
+        let result = (|| {
+            let hook_bytes = captured.validate()?;
+            let foreign_bytes =
+                crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())
+                    .map_err(|error| error.to_string())?;
+            let total = hook_bytes
+                .checked_add(foreign_bytes)
+                .ok_or("Graph attachment and foreign scratch size overflows")?;
+            let console = admitted
+                .request()
+                .invocation_controls
+                .as_ref()
+                .and_then(|controls| controls.console);
+            crate::attempt_scratch::remaining_bytes(scratch_bytes, total, console)
+                .map_err(|error| error.to_string())?;
+            captured.stage(scratch, selected.len(), assignment, job)
+        })();
+        match result {
+            Ok(receipt) => Some(receipt),
+            Err(message) => {
+                return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                    message: format!("worker rejected explicit Graph hook attachments: {message}"),
+                })
+            }
+        }
+    } else {
+        None
+    };
     // All bundle objects are authenticated before any foreign adapter is
     // constructed or installed. The child's typed path views never delete
     // parent-owned attempt bytes before verified process-tree retirement.
@@ -543,6 +586,8 @@ async fn execute_host_selected_graph_request(
     } else {
         runtime
     };
+    let attachments_scope =
+        attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
     let driver = session.local_task_driver();
     let worker_admission = match script_grant
         .map(|grant| grant.admit(&runtime, &admitted, console_host))
@@ -666,6 +711,7 @@ async fn execute_host_selected_graph_request(
                     _hosts: unit_hosts,
                     _materialized: materialized,
                     _cleanup: cleanup,
+                    _attachments: attachments_scope,
                     _session: session,
                     _cause: fault.cause,
                 }),
@@ -679,6 +725,7 @@ async fn execute_host_selected_graph_request(
                         _hosts: unit_hosts,
                         _materialized: materialized,
                         _cleanup: cleanup,
+                        _attachments: attachments_scope,
                         _session: session,
                         _cause: Some(error),
                     }),
@@ -715,6 +762,7 @@ async fn execute_host_selected_graph_request(
                 _hosts: unit_hosts,
                 _materialized: materialized,
                 _cleanup: cleanup,
+                _attachments: attachments_scope,
                 _session: session,
                 _cause: fault.cause,
             }),
@@ -728,6 +776,7 @@ async fn execute_host_selected_graph_request(
                     _hosts: unit_hosts,
                     _materialized: materialized,
                     _cleanup: cleanup,
+                    _attachments: attachments_scope,
                     _session: session,
                     _cause: Some(error),
                 }),

@@ -102,10 +102,21 @@ pub(crate) fn validate_floor(
     task: &TaskSubmission,
     wire_length: u64,
 ) -> NativeExecutionResult<()> {
+    validate_floor_with_attachments(request, task, wire_length, 0)
+}
+
+pub(crate) fn validate_floor_with_attachments(
+    request: &GraphExecutionRequest,
+    task: &TaskSubmission,
+    wire_length: u64,
+    attached_bytes: u64,
+) -> NativeExecutionResult<()> {
     let wire = usize::try_from(wire_length).map_err(invalid)?;
     let memory = request
         .input_allocation_floor_bytes(wire)
-        .map_err(invalid)?;
+        .map_err(invalid)?
+        .checked_add(attached_bytes)
+        .ok_or_else(|| invalid("retained Graph attachment memory size overflows"))?;
     if task.request.resources.memory_bytes < memory {
         return Err(invalid(
             "original task memory grant is below the authenticated Graph input-allocation floor",
@@ -119,23 +130,26 @@ pub(crate) fn validate_scratch(
     admitted: &runmat_execution_artifact::ValidatedGraphExecutionRequest,
     task: &TaskSubmission,
 ) -> NativeExecutionResult<()> {
-    validate_scratch_bundles(admitted.selected_bundles(), task)
+    materialization_with_attachments(admitted.selected_bundles(), task, 0).map(|_| ())
 }
-pub(crate) fn validate_scratch_bundles(
+pub(crate) fn materialization_with_attachments(
     bundles: &[Option<runmat_execution_artifact::ExecutionBundle>],
     task: &TaskSubmission,
-) -> NativeExecutionResult<()> {
+    attached_bytes: u64,
+) -> NativeExecutionResult<u64> {
     // SelectedForeignMaterialization writes exactly these objects, once per
     // selected bundle, into parent-owned attempt scratch before executing.
     // This is an input floor, not an OS filesystem quota or a prediction of
     // arbitrary foreign-code writes.
-    let bytes = crate::attempt_scratch::materialized_bytes(bundles)?;
+    let bytes = crate::attempt_scratch::materialized_bytes(bundles)?
+        .checked_add(attached_bytes)
+        .ok_or_else(|| invalid("retained Graph attachment scratch size overflows"))?;
     crate::attempt_scratch::remaining_bytes(
         task.request.resources.scratch_bytes,
         bytes,
         task.request.console,
     )?;
-    Ok(())
+    Ok(bytes)
 }
 fn invalid(error: impl std::fmt::Display) -> NativeExecutionError {
     NativeExecutionError::Protocol(error.to_string())
