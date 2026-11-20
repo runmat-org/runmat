@@ -25,8 +25,11 @@ The language constructor remains unregistered. The shared Runtime index
 planner uses the issued object's shape for parenthesis reads and publishes a
 half value without widening any components. This works for scalar, empty,
 and N-D selections. Indexed assignment and deletion still need half rules.
-Numeric class queries, mixed arithmetic and casts also need dedicated
-language dispatch. The host conversion does not
+The one-argument `single` and `double` conversions widen an issued half
+object into their existing host numeric arrays, preserving shape, zero sign
+and complexity. The host widener cooperates with the selected execution
+service and does not stage a GPU output. Numeric class queries, mixed
+arithmetic and other casts still need dedicated dispatch. The host conversion does not
 materialize sparse or device payloads. Those routes need their own compatibility
 evidence and selected owners. A language path also needs cooperative production
 checkpoints for large conversions. The current workspace codec refuses the

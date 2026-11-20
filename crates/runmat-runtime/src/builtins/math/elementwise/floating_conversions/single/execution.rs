@@ -7,6 +7,20 @@ pub(super) async fn convert(
     mut borrowed: Vec<runmat_accelerate_api::GpuTensorHandle>,
     host_cast_output: Option<crate::context::preparation::PreparedHostNumericalOutput>,
 ) -> BuiltinResult<RootedValue> {
+    if let Value::Object(object) = &value {
+        if let Some(half) = object.half_array() {
+            if host_cast_output.is_some() || !matches!(template, OutputTemplate::Default) {
+                return Err(single_error_with_detail(
+                    &runmat_builtins::SINGLE_ERROR_INVALID_INPUT,
+                    "half conversion requires the ordinary host output form",
+                ));
+            }
+            let output =
+                super::super::half::widen(runtime, half, super::super::half::Target::Single)
+                    .await?;
+            return RootedValue::in_optional_context(output, runtime);
+        }
+    }
     template.validate_input(&value)?;
     // Services may transform the operand; protect both originals and the
     // actual prepared resident payload, and re-admit through the domain body.

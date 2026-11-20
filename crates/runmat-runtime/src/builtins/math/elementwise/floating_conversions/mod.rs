@@ -2,6 +2,7 @@ pub mod double;
 pub mod single;
 
 mod errors;
+mod half;
 mod preparation;
 
 #[cfg(test)]

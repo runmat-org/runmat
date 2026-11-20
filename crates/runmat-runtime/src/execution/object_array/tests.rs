@@ -132,6 +132,35 @@ fn intrinsic_half_read_uses_nd_index_plan_and_retains_only_admitted_output() {
     assert_eq!(half.as_complex_slice().unwrap()[1].1.to_bits(), 0x8000);
     let retained = ledger.snapshot().live_reserved_bytes;
     assert!(retained > 0);
+    {
+        let args = [Value::Object(selected.clone())];
+        let cast = |name| {
+            futures::executor::block_on(crate::dispatcher::call_builtin_async_in_context(
+                &runtime, name, &args,
+            ))
+            .unwrap()
+        };
+        let single = cast("single");
+        let double = cast("double");
+        let Value::ComplexTensor(single) = single.value() else {
+            panic!("single(half) must retain complex storage");
+        };
+        let Value::ComplexTensor(double) = double.value() else {
+            panic!("double(half) must retain complex storage");
+        };
+        assert_eq!(single.shape(), [2, 1]);
+        assert_eq!(double.shape(), [2, 1]);
+        assert_eq!(
+            single.as_f32_slice().unwrap()[1].1.to_bits(),
+            (-0.0_f32).to_bits()
+        );
+        assert_eq!(
+            double.as_f64_slice().unwrap()[1].1.to_bits(),
+            (-0.0_f64).to_bits()
+        );
+        assert!(ledger.snapshot().live_reserved_bytes > retained);
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
     let alias = selected.clone();
     drop(selected);
     assert_eq!(ledger.snapshot().live_reserved_bytes, retained);

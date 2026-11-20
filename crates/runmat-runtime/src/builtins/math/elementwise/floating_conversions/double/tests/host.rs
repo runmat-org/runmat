@@ -32,6 +32,30 @@ fn character_conversion_preserves_column_major_order_and_full_nd_shape() {
 }
 
 #[test]
+fn double_widens_dense_half_components_without_promoting_source_shape() {
+    let source = Value::Tensor(
+        Tensor::new(
+            vec![-0.0, 2.0_f64.powi(-24), f64::INFINITY, 1.0],
+            vec![2, 1, 2],
+        )
+        .unwrap(),
+    );
+    let half = runmat_value::HalfArray::from_value_unbounded(&source).unwrap();
+    let object = Value::Object(runmat_value::ObjectInstance::new_half_unbounded(half));
+    let Value::Tensor(output) = double_builtin(object, Vec::new()).unwrap() else {
+        panic!("double(half) must return a double tensor");
+    };
+    let values = output.as_f64_slice().unwrap();
+    assert_eq!(output.shape(), [2, 1, 2]);
+    assert_eq!(values[0].to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(values[1..], [2.0_f64.powi(-24), f64::INFINITY, 1.0]);
+    let unrelated = Value::Object(runmat_value::ObjectInstance::new(
+        runmat_types::standard::HALF,
+    ));
+    assert!(double_builtin(unrelated, Vec::new()).is_err());
+}
+
+#[test]
 fn double_descriptor_signatures_cover_core_forms() {
     let labels: Vec<&str> = DOUBLE_DESCRIPTOR
         .signatures
