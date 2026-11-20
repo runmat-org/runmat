@@ -105,6 +105,132 @@ fn predict_confidence_intervals_are_column_major() {
 }
 
 #[test]
+fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
+    use crate::user_functions::test_support::{
+        exact_fixture_runtime, exact_local_binding, exact_local_value, rooted_single_value_sequence,
+    };
+    use std::{cell::Cell, rc::Rc};
+
+    let runtime = exact_fixture_runtime();
+    let _scope = runtime.enter();
+    let model = block_on(fitlm_builtin(
+        None,
+        tensor_value(vec![0.0, 1.0, 2.0, 3.0], 4, 1),
+        crate::builtins::common::test_support::builtin_arguments(vec![tensor_value(
+            vec![1.0, 3.0, 5.0, 7.0],
+            4,
+            1,
+        )]),
+    ))
+    .unwrap();
+    let binding = exact_local_binding(&runtime, 31_371);
+    let handle = exact_local_value("predict_for_lime", binding.clone());
+    let calls = Rc::new(Cell::new(0));
+    let seen = calls.clone();
+    let _invoke = crate::user_functions::install_local_bound_function_invoker(Rc::new(
+        move |runtime, actual, arguments, outputs, _| {
+            assert_eq!(actual, binding);
+            assert_eq!(outputs, 1);
+            let values = arguments.view();
+            assert_eq!(values.len(), 1);
+            let inputs = values[0].clone();
+            let model = model.clone();
+            let seen = seen.clone();
+            crate::execution::admit_executable_sequence_with(&runtime, move || async move {
+                let empty = crate::builtins::common::test_support::builtin_arguments(Vec::new());
+                let output = predict_linear_model_dispatch(model, inputs, empty.view())?;
+                let previous = seen.get();
+                seen.set(previous + 1);
+                if previous == 3 {
+                    let mut first_poll = true;
+                    return std::future::poll_fn(move |_| {
+                        assert!(
+                            std::mem::take(&mut first_poll),
+                            "a cancelled LIME callback must not be polled again"
+                        );
+                        std::task::Poll::Pending
+                    })
+                    .await;
+                }
+                if previous == 2 {
+                    // A row with the right number of elements is not the
+                    // documented predictor result for multiple observations.
+                    let actual = tensor(&output[0]).materialize_f64();
+                    return rooted_single_value_sequence(tensor_value(actual, 1, 3));
+                }
+                rooted_single_value_sequence(output[0].clone())
+            })
+        },
+    ))
+    .unwrap();
+    let samples = tensor_value(vec![4.0, 5.0, 6.0], 3, 1);
+    let prepare =
+        |sample: Value| runtime.prepare_selected_lime_regression_samples(handle.clone(), sample);
+    assert!(prepare(Value::Bool(true)).is_err());
+    assert!(block_on(prepare(tensor_value(vec![f64::NAN], 1, 1)).unwrap()).is_err());
+    assert_eq!(calls.get(), 0);
+    let result = block_on(prepare(samples.clone()).unwrap()).unwrap();
+    assert_eq!(result.blackbox_model(), &handle);
+    assert_eq!(result.synthetic_data(), &samples);
+    assert_eq!(result.num_synthetic_data(), 3);
+    assert_eq!(tensor(result.fitted()).shape(), [3, 1]);
+    for (observed, expected) in tensor(result.fitted())
+        .materialize_f64()
+        .into_iter()
+        .zip([9.0, 11.0, 13.0])
+    {
+        assert!((observed - expected).abs() < 1.0e-10);
+    }
+    assert_eq!(calls.get(), 1);
+
+    let foreign = exact_fixture_runtime();
+    assert!(block_on(result.predict_query(&foreign, Value::Num(7.0))).is_err());
+    assert!(block_on(result.predict_query(
+        &runtime,
+        Value::Tensor(Tensor::from_f32(vec![7.0], vec![1, 1]).unwrap()),
+    ))
+    .is_err());
+    assert_eq!(calls.get(), 1);
+    let query = block_on(result.predict_query(&runtime, Value::Num(7.0))).unwrap();
+    assert!((tensor(query.value()).materialize_f64()[0] - 15.0).abs() < 1.0e-10);
+    assert_eq!(calls.get(), 2);
+    let Err(error) = block_on(prepare(samples.clone()).unwrap()) else {
+        panic!("a row of predictions must not be accepted as a column");
+    };
+    assert_eq!(error.identifier(), Some("RunMat:lime:InvalidArgument"));
+    assert_eq!(calls.get(), 3);
+
+    let cancel = runmat_execution::CancellationSource::new();
+    let cancelled = runtime.clone().with_cancellation_token(cancel.token());
+    let pending = cancelled
+        .prepare_selected_lime_regression_samples(handle.clone(), samples.clone())
+        .unwrap();
+    cancel.cancel(runmat_execution::CancellationReason::User);
+    assert!(block_on(pending).is_err());
+    assert_eq!(calls.get(), 3);
+
+    let cancel = runmat_execution::CancellationSource::new();
+    let cancelled = runtime.clone().with_cancellation_token(cancel.token());
+    let mut pending = std::pin::pin!(cancelled
+        .prepare_selected_lime_regression_samples(handle, samples)
+        .unwrap());
+    let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
+    for _ in 0..4 {
+        assert!(std::future::Future::poll(pending.as_mut(), &mut cx).is_pending());
+        if calls.get() == 4 {
+            break;
+        }
+    }
+    assert_eq!(calls.get(), 4);
+    cancel.cancel(runmat_execution::CancellationReason::User);
+    assert!(matches!(
+        std::future::Future::poll(pending.as_mut(), &mut cx),
+        std::task::Poll::Ready(Err(_))
+    ));
+    assert_eq!(calls.get(), 4);
+}
+
+#[test]
 fn fitlm_formula_no_intercept_and_intercept_only_are_supported() {
     let table = table_from_columns(
         vec!["A".into(), "Y".into()],

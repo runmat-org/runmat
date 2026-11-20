@@ -10,6 +10,11 @@ use super::classification_linear::predict_classification_linear_object;
 use super::classification_tree::predict_classification_tree_object;
 use super::linear_model::{predict_invalid, predict_linear_model_dispatch};
 
+#[path = "predict/explanation.rs"]
+mod explanation;
+#[doc(hidden)]
+pub use explanation::SelectedLimeRegressionSamples;
+
 #[runtime_builtin(
     name = "predict",
     binding_variant = "default",
