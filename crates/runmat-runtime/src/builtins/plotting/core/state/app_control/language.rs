@@ -189,9 +189,6 @@ async fn construct(
         }
         return fresh_passive::create(runtime, &work, prepared, name).await;
     }
-    if kind.has_styled_text() || kind == AppControlKind::GridLayout {
-        return fresh_passive::create(runtime, &work, prepared, name).await;
-    }
     if kind == AppControlKind::ButtonGroup {
         return Err(failure(
             name,
@@ -199,48 +196,7 @@ async fn construct(
         ));
     }
 
-    // Use the real uifigure owner. A host attached to a different Figure
-    // can refuse this new surface; no ambient or numeric alias is substituted.
-    let parent_and_selection = {
-        let _entered = runtime.enter();
-        let (initial, tag) = super::super::super::properties::prepare_app_figure(
-            FunctionArgumentView::from_slice(&[]),
-            name,
-        )?;
-        let parent = create_app_figure(initial, tag, || work.check())?;
-        let selection =
-            super::super::super::properties::select_graphics_property(parent.value(), name)?
-                .ok_or_else(|| failure(name, "new app figure has no live receiver"))?;
-        (parent, selection)
-    };
-    let (parent, selection) = parent_and_selection;
-    let mut cleanup = ProvisionalFigure {
-        runtime,
-        parent: Some(selection.figure_receiver().clone()),
-        name,
-    };
-    work.check()?;
-    let parent = select_control_parent(runtime, parent.value(), kind, name)?;
-    let control = create_with_action(runtime, &work, parent, prepared, name).await?;
-    let _ = cleanup.parent.take();
-    Ok(control)
-}
-
-#[cfg(test)]
-struct ProvisionalFigure<'a> {
-    runtime: &'a RuntimeContext,
-    parent: Option<GraphicsReceiverRef>,
-    name: &'static str,
-}
-
-#[cfg(test)]
-impl Drop for ProvisionalFigure<'_> {
-    fn drop(&mut self) {
-        if let Some(parent) = self.parent.take() {
-            let _entered = self.runtime.enter();
-            let _ = close_figure_receiver(self.name, &parent);
-        }
-    }
+    fresh_passive::create(runtime, &work, prepared, name).await
 }
 
 pub(crate) async fn set(
@@ -424,10 +380,13 @@ fn edit<'a>(
             }
             "parent"
                 if frame.kind.has_styled_text()
+                    || frame.kind.is_pressable()
                     || frame.kind.has_tab_header()
                     || matches!(
                         frame.kind,
-                        AppControlKind::GridLayout | AppControlKind::ButtonGroup | AppControlKind::Tab
+                        AppControlKind::GridLayout
+                            | AppControlKind::ButtonGroup
+                            | AppControlKind::Tab
                     ) =>
             {
                 let parent = construction_parent

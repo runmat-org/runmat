@@ -164,9 +164,11 @@ impl RuntimeGraphicsPresentationService for Host {
         scene: RuntimeGraphicsScene,
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
         if scene.figure().kind() == FigureKind::Plot {
-            assert!(scene.figure().app_control_frames().iter().all(|frame| {
-                frame.kind.has_tab_header() || frame.kind == AppControlKind::Tab
-            }));
+            assert!(scene
+                .figure()
+                .app_control_frames()
+                .iter()
+                .all(|frame| { frame.kind.has_tab_header() || frame.kind == AppControlKind::Tab }));
         } else {
             assert_eq!(scene.figure().kind(), FigureKind::Ui);
         }
@@ -756,7 +758,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             ))
         };
         let make_tab = |args: &[Value]| {
-            futures::executor::block_on(create_tab(&runtime, FunctionArgumentView::from_slice(args)))
+            futures::executor::block_on(create_tab(
+                &runtime,
+                FunctionArgumentView::from_slice(args),
+            ))
         };
         assert!(
             tab_group(&foreign, &[]).is_err(),
@@ -771,7 +776,13 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         let first_tab = make_tab(&[Value::from("Title"), Value::from("Run")]).unwrap();
         let tab_parent = |tab: &RootedValue| {
-            read(Some(&runtime), &selected(tab.value()), Some("Parent"), "test").unwrap()
+            read(
+                Some(&runtime),
+                &selected(tab.value()),
+                Some("Parent"),
+                "test",
+            )
+            .unwrap()
         };
         assert!(selected(&tab_parent(&first_tab))
             .receiver()
@@ -787,7 +798,9 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .receiver()
             .shares_lease(selected(competing.value()).receiver()));
         for group in [tab_group_on_plot, competing] {
-            assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+            assert!(
+                futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap()
+            );
         }
         let label = futures::executor::block_on(create_label(
             &runtime,
@@ -2181,6 +2194,56 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(take_recent_figures(), vec![tab.figure_handle()]);
         assert_eq!(host.first_app_frames.get(), paints + 3);
         close_figure_receiver("test", tab.figure_receiver()).unwrap();
+
+        let button = |args: &[Value]| {
+            futures::executor::block_on(create_button(
+                &runtime,
+                FunctionArgumentView::from_slice(args),
+            ))
+        };
+        let before = registry().figures.len();
+        let paints = host.first_app_frames.get();
+        assert!(button(&[Value::from("invalid style")]).is_err());
+        assert_eq!(host.first_app_frames.get(), paints);
+        host.refuse.set(true);
+        assert!(button(&[Value::from("state")]).is_err());
+        host.refuse.set(false);
+        assert_eq!(registry().figures.len(), before);
+        assert!(take_recent_figures().is_empty());
+        let push = button(&[]).unwrap();
+        let push = selected(push.value());
+        let figure = clone_figure(push.figure_handle()).unwrap();
+        assert_eq!(figure.kind(), FigureKind::Ui);
+        let [frame] = figure.app_control_frames() else {
+            panic!("the first scene must contain the push button");
+        };
+        assert_eq!(frame.kind, AppControlKind::PushButton);
+        assert_eq!(take_recent_figures(), vec![push.figure_handle()]);
+        assert_eq!(host.first_app_frames.get(), paints + 1);
+        close_figure_receiver("test", push.figure_receiver()).unwrap();
+
+        let number = crate::builtins::plotting::figure::figure_builtin(
+            Some(runtime.clone()),
+            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+        )
+        .unwrap();
+        let current = current_figure_handle();
+        let state_button = button(&[
+            Value::from("state"),
+            Value::from("Parent"),
+            Value::Num(number),
+            Value::from("Value"),
+            Value::Bool(true),
+        ])
+        .unwrap();
+        let state_button = selected(state_button.value());
+        assert_eq!(state_button.figure_handle(), current);
+        assert_eq!(
+            read(Some(&runtime), &state_button, Some("Value"), "test").unwrap(),
+            Value::Bool(true)
+        );
+        assert_eq!(clone_figure(current).unwrap().kind(), FigureKind::Plot);
+        close_figure_receiver("test", state_button.figure_receiver()).unwrap();
     });
 }
 

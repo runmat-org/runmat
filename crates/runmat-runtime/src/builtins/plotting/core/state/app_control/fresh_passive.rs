@@ -17,9 +17,11 @@ pub(super) async fn create(
     } = prepared;
     let kind = frame.kind;
     let ordinary_tabs = kind.has_tab_header() || kind == AppControlKind::Tab;
-    if !(kind.has_styled_text() || kind == AppControlKind::GridLayout || ordinary_tabs)
-        || (action.is_some()
-            && !(matches!(kind, AppControlKind::CheckBox { .. }) || kind.has_tab_header()))
+    if !(kind.has_styled_text()
+        || kind.is_pressable()
+        || kind == AppControlKind::GridLayout
+        || ordinary_tabs)
+        || (action.is_some() && !(kind.is_pressable() || kind.has_tab_header()))
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()
         || !frame.is_valid()
