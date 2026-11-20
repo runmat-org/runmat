@@ -1,16 +1,16 @@
-//! Selected Runtime bridge for explicit, already-open native Figure placement.
+//! Selected Runtime bridge for already-open native Figure placement.
 
 use super::{error, source_error, NativeGraphicsAttachment, RuntimeGraphicsPresentationService};
 use crate::builtins::plotting::{properties, state};
 use crate::context::{
     graphics_presentation::native_placement_unavailable, host_allocation::CapturedHostAllocation,
-    NativeFigurePlacementReceipt, RuntimeContext,
+    GraphicsCallbackMutationScope, NativeFigurePlacementReceipt, RuntimeContext,
 };
 use crate::{build_runtime_error, RuntimeError};
 use runmat_plot::gui::frame_command::FramePort;
 use runmat_plot::gui::host_loop::{NativePlacementDisposition, NativePlacementTicket};
 use runmat_plot::presentation::WindowPlacement;
-use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, Value};
+use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease, Value};
 use std::future::{poll_fn, Future};
 use std::pin::Pin;
 use std::task::Poll;
@@ -21,6 +21,7 @@ pub struct NativeFigurePlacementRequest {
     owner: CapturedHostAllocation,
     receiver: GraphicsReceiverRef,
     placement: WindowPlacement,
+    callback: Option<(GraphicsCallbackMutationScope, GraphicsSceneLease)>,
 }
 
 impl NativeFigurePlacementRequest {
@@ -38,6 +39,19 @@ impl NativeFigurePlacementRequest {
             .map_err(|source| source_error("placement authority changed", source))?;
         if !state::graphics_receiver_valid(&self.receiver) {
             return Err(error("the original Figure receiver has retired"));
+        }
+        if let Some((scope, scene)) = &self.callback {
+            let original_callback_is_live = runtime
+                .graphics_callback_mutation()
+                .filter(|selected| scope.same_scope(selected))
+                .and_then(|scope| scope.live_scene())
+                .is_some_and(|live| live.shares_lease(scene));
+            if !original_callback_is_live
+                || !state::implicit_native_figure_receiver(Some(scene))
+                    .is_some_and(|figure| figure.shares_lease(&self.receiver))
+            {
+                return Err(error("the original Figure callback selection has retired"));
+            }
         }
         Ok(())
     }
@@ -60,9 +74,45 @@ impl RuntimeContext {
         self.dispatch_explicit_native_figure(target, location).await
     }
 
+    /// Staged call-shape intake for already-open native Windows Figures.
+    /// It does not create a Figure or register an incomplete language builtin.
+    pub async fn place_native_figure_call(
+        &self,
+        arguments: &[Value],
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
+        if !cfg!(windows) {
+            return Err(native_placement_unavailable());
+        }
+        self.dispatch_native_figure_call(arguments).await
+    }
+
+    async fn dispatch_native_figure_call(
+        &self,
+        arguments: &[Value],
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
+        let (target, location) = match arguments {
+            [] => (None, None),
+            [figure @ Value::HandleObject(_)] => (Some(figure), None),
+            [location] => (None, Some(location)),
+            [figure, location] => (Some(figure), Some(location)),
+            _ => return Err(invalid_call("movegui accepts at most two inputs")),
+        };
+        self.dispatch_native_figure_placement(target, location)
+            .await
+    }
+
     async fn dispatch_explicit_native_figure(
         &self,
         target: &Value,
+        location: Option<&Value>,
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
+        self.dispatch_native_figure_placement(Some(target), location)
+            .await
+    }
+
+    async fn dispatch_native_figure_placement(
+        &self,
+        target: Option<&Value>,
         location: Option<&Value>,
     ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
         let owner = CapturedHostAllocation::capture(self)
@@ -76,18 +126,43 @@ impl RuntimeContext {
             .service_ports()
             .graphics_presentation()
             .ok_or_else(native_placement_unavailable)?;
-        let selected = properties::select_graphics_property(target, "movegui")?
-            .ok_or_else(|| error("placement requires an exact Figure handle"))?;
-        if !matches!(
-            selected.receiver().kind(),
-            GraphicsReceiverKind::Figure { .. }
-        ) {
-            return Err(error("placement requires an exact Figure handle"));
-        }
+        let placement = parse_location(location)?;
+        let (receiver, callback) = {
+            // The standard handle validity check can consult the selected
+            // runtime. Never resolve a handle under an ambient caller context.
+            let _scope = self.enter();
+            if let Some(target) = target {
+                let selected = properties::select_graphics_property(target, "movegui")?
+                    .filter(|selected| {
+                        matches!(
+                            selected.receiver().kind(),
+                            GraphicsReceiverKind::Figure { .. }
+                        )
+                    })
+                    .ok_or_else(|| invalid_call("placement requires an exact Figure handle"))?;
+                (selected.receiver().clone(), None)
+            } else {
+                let callback = self
+                    .graphics_callback_mutation()
+                    .map(|scope| {
+                        let scene = scope
+                            .live_scene()
+                            .ok_or_else(|| error("the original Figure callback has retired"))?;
+                        Ok::<_, RuntimeError>((scope, scene))
+                    })
+                    .transpose()?;
+                let receiver = state::implicit_native_figure_receiver(
+                    callback.as_ref().map(|(_, scene)| scene),
+                )
+                .ok_or_else(|| error("this placement requires an existing ordinary Figure"))?;
+                (receiver, callback)
+            }
+        };
         let request = NativeFigurePlacementRequest {
             owner,
-            receiver: selected.receiver().clone(),
-            placement: parse_location(location)?,
+            receiver,
+            placement,
+            callback,
         };
         request.check(self)?;
         service
@@ -119,7 +194,11 @@ impl NativeGraphicsAttachment {
             let ticket = self
                 .0
                 .opener
-                .place(&window.receipt, request.placement())
+                .place(
+                    &window.receipt,
+                    request.placement(),
+                    request.owner.cancellation_token(),
+                )
                 .map_err(|source| source_error("native Figure placement was refused", source))?;
             (ticket, window.receipt.frame_port().clone())
         };
@@ -202,6 +281,13 @@ impl NativeGraphicsAttachment {
         }
         Ok(())
     }
+}
+
+fn invalid_call(message: &str) -> RuntimeError {
+    build_runtime_error(message)
+        .with_builtin("movegui")
+        .with_identifier("RunMat:movegui:InvalidInput")
+        .build()
 }
 
 fn placement_failure(
@@ -296,7 +382,7 @@ mod tests {
     #[test]
     fn explicit_placement_dispatches_only_the_selected_live_figure() {
         struct Witness {
-            expected: GraphicsReceiverRef,
+            expected: std::cell::RefCell<(GraphicsReceiverRef, WindowPlacement)>,
             preparations: Cell<usize>,
         }
         impl RuntimeGraphicsPresentationService for Witness {
@@ -313,8 +399,9 @@ mod tests {
                 request: NativeFigurePlacementRequest,
             ) -> Result<NativeFigurePlacementCompletion<'a>, RuntimeError> {
                 request.check(runtime)?;
-                assert!(request.receiver().shares_lease(&self.expected));
-                assert_eq!(request.placement(), WindowPlacement::Onscreen);
+                let expected = self.expected.borrow();
+                assert!(request.receiver().shares_lease(&expected.0));
+                assert_eq!(request.placement(), expected.1);
                 self.preparations.set(self.preparations.get() + 1);
                 // This witness proves selection and refusal; it never forges
                 // a native window or a final placement receipt.
@@ -332,9 +419,9 @@ mod tests {
                 .unwrap()
                 .unwrap();
             // A different current Figure must not redirect explicit selection.
-            let _other = state::new_figure_handle();
+            let other = state::new_figure_handle();
             let service = Rc::new(Witness {
-                expected,
+                expected: std::cell::RefCell::new((expected, WindowPlacement::Onscreen)),
                 preparations: Cell::new(0),
             });
             let unattached =
@@ -363,19 +450,47 @@ mod tests {
             );
             assert_eq!(service.preparations.get(), 0);
             assert_eq!(
-                block_on(runtime.dispatch_explicit_native_figure(figure.value(), None))
+                block_on(runtime.dispatch_native_figure_call(std::slice::from_ref(figure.value())))
                     .unwrap_err()
                     .identifier
                     .as_deref(),
                 Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
             );
             assert_eq!(service.preparations.get(), 1);
+            let current = state::figure_graphics_receiver(other).unwrap().unwrap();
+            let callback_scene = state::GraphicsPropertySelection::capture(current.clone())
+                .unwrap()
+                .scene_snapshot_entry()
+                .unwrap()
+                .scene_lease;
+            state::select_current_figure_if_exists(coordinate).unwrap();
+            // An admitted callback scene selects its own regular Figure even
+            // when the current Figure changed. Same-number candidates never do.
+            assert!(
+                state::implicit_native_figure_receiver(Some(&callback_scene))
+                    .unwrap()
+                    .shares_lease(&current)
+            );
+            let unrelated = GraphicsSceneLease::candidate(other.as_u32());
+            assert!(state::implicit_native_figure_receiver(Some(&unrelated)).is_none());
+            assert!(state::implicit_native_figure_receiver(None).is_none());
+            state::select_current_figure_if_exists(other).unwrap();
+            let location = WindowPlacement::named("west").unwrap();
+            *service.expected.borrow_mut() = (current, location);
+            assert_eq!(
+                block_on(runtime.dispatch_native_figure_call(&[Value::from("west")]))
+                    .unwrap_err()
+                    .identifier
+                    .as_deref(),
+                Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
+            );
+            assert_eq!(service.preparations.get(), 2);
             state::close_figure(Some(coordinate)).unwrap();
             state::select_figure(coordinate);
             assert!(
                 block_on(runtime.dispatch_explicit_native_figure(figure.value(), None)).is_err()
             );
-            assert_eq!(service.preparations.get(), 1);
+            assert_eq!(service.preparations.get(), 2);
         });
     }
 

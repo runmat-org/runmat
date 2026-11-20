@@ -7,6 +7,7 @@ use super::{
 use crate::gui::frame_command::live_window_lifetime;
 use crate::presentation::WindowPlacement;
 use futures::channel::oneshot;
+use runmat_execution::CancellationToken;
 use std::collections::HashMap;
 
 const QUEUED: u8 = 0;
@@ -47,6 +48,8 @@ pub enum NativePlacementError {
 pub(super) struct PlacementRequest {
     target: (WindowId, Arc<AtomicBool>),
     shutdown: Arc<AtomicBool>,
+    #[cfg(any(test, windows))]
+    cancellation: CancellationToken,
     #[cfg(windows)]
     placement: WindowPlacement,
     reply: oneshot::Sender<Result<NativePlacementReceipt, NativePlacementError>>,
@@ -55,14 +58,26 @@ pub(super) struct PlacementRequest {
 
 #[cfg(any(test, windows))]
 impl PlacementRequest {
+    fn stopped(&self) -> bool {
+        self.shutdown.load(Ordering::Acquire)
+            || self.target.1.load(Ordering::Acquire)
+            || self.cancellation.is_cancelled()
+    }
+
     fn begin(&self) -> Result<(), NativePlacementError> {
-        if self.shutdown.load(Ordering::Acquire) || self.target.1.load(Ordering::Acquire) {
+        if self.stopped() {
             return Err(NativePlacementError::Closed);
         }
         self.phase
             .compare_exchange(QUEUED, DISPATCHED, Ordering::AcqRel, Ordering::Acquire)
-            .map(|_| ())
-            .map_err(|_| NativePlacementError::Closed)
+            .map_err(|_| NativePlacementError::Closed)?;
+        if self.stopped() {
+            // Dispatch won against dropping the waiter, but the original
+            // cancellation can also arrive independently before OS submission.
+            self.phase.store(REFUSED, Ordering::Release);
+            return Err(NativePlacementError::Closed);
+        }
+        Ok(())
     }
 }
 
@@ -78,6 +93,7 @@ impl WindowOpenPort {
         &self,
         window: &WindowOpenReceipt,
         placement: WindowPlacement,
+        cancellation: CancellationToken,
     ) -> Result<NativePlacementTicket, NativePlacementError> {
         if !cfg!(windows) {
             return Err(NativePlacementError::Unsupported);
@@ -90,6 +106,7 @@ impl WindowOpenPort {
             Arc::clone(&self.shutdown),
             window.frame_port().window_target(),
             placement,
+            cancellation,
         ))
     }
 }
@@ -100,9 +117,12 @@ impl NativePlacementTicket {
         shutdown: Arc<AtomicBool>,
         target: (WindowId, Arc<AtomicBool>),
         placement: WindowPlacement,
+        cancellation: CancellationToken,
     ) -> Self {
         #[cfg(not(windows))]
         let _ = placement;
+        #[cfg(not(any(test, windows)))]
+        let _ = cancellation;
         let (reply, receiver) = oneshot::channel();
         let phase = Arc::new(AtomicU8::new(QUEUED));
         Self {
@@ -110,6 +130,8 @@ impl NativePlacementTicket {
             request: Some(PlacementRequest {
                 target,
                 shutdown,
+                #[cfg(any(test, windows))]
+                cancellation,
                 #[cfg(windows)]
                 placement,
                 reply,
@@ -329,14 +351,16 @@ mod tests {
 
     #[test]
     fn placement_ticket_retires_queued_effect_and_preserves_dispatched_uncertainty() {
-        for dispatch in [false, true] {
+        for (dispatch, cancel) in [(false, false), (false, true), (true, false)] {
             let (sender, ingress) = mpsc::sync_channel(1);
             let lifetime = Arc::new(AtomicBool::new(false));
+            let source = runmat_execution::CancellationSource::new();
             let mut ticket = NativePlacementTicket::new(
                 sender,
                 Arc::new(AtomicBool::new(false)),
                 (WindowId::dummy(), Arc::clone(&lifetime)),
                 WindowPlacement::Onscreen,
+                source.token(),
             );
             assert!(
                 ingress.try_recv().is_err(),
@@ -355,6 +379,10 @@ mod tests {
             if dispatch {
                 request.begin().unwrap();
                 assert_eq!(ticket.abandon(), NativePlacementDisposition::Indeterminate);
+            } else if cancel {
+                source.cancel(runmat_execution::CancellationReason::User);
+                assert!(matches!(request.begin(), Err(NativePlacementError::Closed)));
+                assert_eq!(ticket.disposition(), NativePlacementDisposition::NotApplied);
             } else {
                 assert_eq!(ticket.abandon(), NativePlacementDisposition::NotApplied);
                 assert!(matches!(request.begin(), Err(NativePlacementError::Closed)));

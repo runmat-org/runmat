@@ -23,6 +23,16 @@ impl Drop for MutationInvocation {
 }
 
 impl GraphicsCallbackMutationScope {
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn live_scene(&self) -> Option<GraphicsSceneLease> {
+        self.0.live.get().then(|| self.0.current.borrow().clone())
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn same_scope(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+
     #[cfg(feature = "plot-core")]
     pub(crate) fn figure(&self) -> u32 {
         self.0.original.figure()

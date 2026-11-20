@@ -4389,6 +4389,24 @@ pub fn current_figure_handle_if_exists() -> Option<FigureHandle> {
     }
 }
 
+/// Pin the ordinary Figure selected by an implicit native placement call.
+/// A callback scene is exact authority; never fall back to the current
+/// Figure if it has retired or belongs to an app Figure.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn implicit_native_figure_receiver(
+    callback: Option<&GraphicsSceneLease>,
+) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    let handle = callback.map_or(reg.current, |scene| FigureHandle::from(scene.figure()));
+    let selected = reg.figures.get(&handle)?;
+    if selected.figure.kind() != FigureKind::Plot
+        || callback.is_some_and(|scene| !selected.scene_lease.shares_lease(scene))
+    {
+        return None;
+    }
+    selected.figure_receiver.clone()
+}
+
 pub fn select_current_figure_if_exists(handle: FigureHandle) -> Result<(), FigureError> {
     select_current_figure_if_exists_for_property(&PropertyMutationTarget::alias(), handle)
 }

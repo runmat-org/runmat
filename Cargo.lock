@@ -9145,6 +9145,7 @@ dependencies = [
  "rfd",
  "runmat-accelerate-api",
  "runmat-builtins",
+ "runmat-execution",
  "runmat-thread-local",
  "runmat-time",
  "runmat-types",
