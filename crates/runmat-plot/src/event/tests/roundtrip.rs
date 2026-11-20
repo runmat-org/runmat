@@ -237,13 +237,25 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
         serde_json::from_slice(&serde_json::to_vec(&exported).unwrap()).unwrap();
     let restored = replayed.into_figure().unwrap();
     assert_eq!(restored.ui_tables(), reopened.ui_tables());
-    assert_eq!(restored.app_control_frames(), &[label]);
+    assert_eq!(restored.app_control_frames(), std::slice::from_ref(&label));
     assert_eq!(
         futures::executor::block_on(FigureScene::capture_for_export(&app, policy(mixed_cap - 1)))
             .unwrap_err()
             .kind,
         SceneExportErrorKind::BudgetExceeded
     );
+    let mut invalid = mixed.clone();
+    invalid.geometry_orientation_triad = false;
+    assert!(invalid.into_figure().is_err());
+    let mut oversized_controls = mixed.clone();
+    oversized_controls.app_controls.resize(
+        crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE + 1,
+        label,
+    );
+    assert!(serde_json::from_slice::<FigureScene>(
+        &serde_json::to_vec(&oversized_controls).unwrap()
+    )
+    .is_err());
     let mut downgraded_mixed = mixed;
     downgraded_mixed.schema_version = FigureScene::UI_TABLE_RASTER_ICON_SCHEMA_VERSION;
     assert!(downgraded_mixed

@@ -275,6 +275,7 @@ impl FigureScene {
     pub fn into_figure(self) -> Result<Figure, String> {
         static NEXT_IMPORT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let geometry_source = if self.is_geometry_export() {
+            self.validate_geometry_components()?;
             let import = NEXT_IMPORT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Some(
                 self.clone()
@@ -367,12 +368,7 @@ impl FigureScene {
         revision: u64,
     ) -> Result<crate::GeometryScene, String> {
         self.validate_schema_version()?;
-        if !self.ui_tables.is_empty() {
-            return Err("an app table cannot be imported as a physical geometry scene".into());
-        }
-        if !self.app_controls.is_empty() {
-            return Err("an app control scene cannot be imported as physical geometry".into());
-        }
+        self.validate_geometry_components()?;
         let scene_id = scene_id.into();
         let mut chunks = Vec::new();
         for (plot_index, plot) in self.plots.into_iter().enumerate() {
@@ -390,6 +386,16 @@ impl FigureScene {
         scene.show_orientation_triad = self.geometry_orientation_triad;
         scene.axis_equal = self.metadata.axis_equal;
         Ok(scene)
+    }
+
+    fn validate_geometry_components(&self) -> Result<(), String> {
+        if !self.ui_tables.is_empty() {
+            return Err("an app table cannot be imported as a physical geometry scene".into());
+        }
+        if !self.app_controls.is_empty() {
+            return Err("an app control scene cannot be imported as physical geometry".into());
+        }
+        Ok(())
     }
 
     pub(super) fn validate_schema_version(&self) -> Result<(), String> {
