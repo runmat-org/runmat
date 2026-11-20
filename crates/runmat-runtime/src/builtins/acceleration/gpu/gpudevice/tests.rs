@@ -358,6 +358,17 @@ mod native {
     fn gpu_device_is_a_typed_ungated_session_bound_handle_with_real_facts() {
         fixture(|runtime, supervisor, host| {
             let _compat = crate::compatibility::push_runmat_extensions_enabled(false);
+            for (args, outputs) in [(&[Value::Num(1.0)][..], 1), (&[][..], 2)] {
+                let error = host
+                    .block_on(crate::call_builtin_async_with_outputs_in_context(
+                        &runtime,
+                        "canUseGPU",
+                        args,
+                        outputs,
+                    ))
+                    .unwrap_err();
+                assert_eq!(error.identifier(), Some("RunMat:canUseGPU:InvalidArgument"));
+            }
             assert_eq!(
                 availability::can_use_gpu_builtin(
                     Some(runtime.clone()),
@@ -365,6 +376,23 @@ mod native {
                 )
                 .unwrap(),
                 Value::Bool(true),
+            );
+            let disabled = runtime.clone().with_acceleration_policy(
+                crate::context::RuntimeAccelerationPolicy {
+                    enabled: false,
+                    provider: crate::context::RuntimeProviderPreference::Auto,
+                    automatic_offload: false,
+                    allow_host_fallback: true,
+                    calibrate: false,
+                },
+            );
+            assert_eq!(
+                availability::can_use_gpu_builtin(
+                    Some(disabled),
+                    test_support::builtin_arguments(vec![]),
+                )
+                .unwrap(),
+                Value::Bool(false),
             );
             assert_eq!(DEVICE.resets.load(Ordering::SeqCst), 0);
             assert!(matches!(
@@ -627,6 +655,15 @@ mod native {
                             .is_err()
                     );
                     assert!(runmat_accelerate_api::provider().is_none());
+                    assert_eq!(
+                        availability::can_use_gpu_builtin(
+                            Some(runtime.clone()),
+                            test_support::builtin_arguments(vec![]),
+                        )
+                        .unwrap(),
+                        Value::Bool(false),
+                        "an in-flight reset fences the selected GPU"
+                    );
                 }
                 send.send(()).unwrap();
                 retained.join().await;
