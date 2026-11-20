@@ -109,6 +109,43 @@ fn publish_authored_fields(work: &Work<'_>, fields: Fields<'_>) -> BuiltinResult
     )
 }
 
+/// Expose a method's authored pair without reshaping, copying coefficient
+/// storage or substituting the solver's internal unconstrained defaults.
+fn read_authored_pair(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    method: &'static str,
+    properties: [Property; 2],
+    products: usize,
+) -> BuiltinResult<[Option<RootedValue>; 2]> {
+    if !(1..=2).contains(&products) {
+        return Err(invalid("Portfolio pair getters expect one or two results"));
+    }
+    let work = Work::capture_for(runtime, method)?;
+    let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
+    work.check()?;
+    let Some((Value::Object(receiver), supplied)) = args.split_first() else {
+        return Err(invalid(
+            "Portfolio pair getters require an authored receiver",
+        ));
+    };
+    if !supplied.is_empty() {
+        return Err(invalid("Portfolio pair getters take only a Portfolio"));
+    }
+    let fields = authored_fields(receiver)?;
+    let mut result = [None, None];
+    for (slot, property) in result.iter_mut().zip(properties).take(products) {
+        let value = fields[property as usize].expect("authored field");
+        *slot = Some(RootedValue::in_captured_context(
+            value.clone(),
+            runtime,
+            &work.captured,
+        )?);
+    }
+    work.check()?;
+    Ok(result)
+}
+
 fn validate_budget_order(lower: Option<f64>, upper: Option<f64>) -> BuiltinResult<()> {
     if lower.zip(upper).is_some_and(|(lower, upper)| lower > upper) {
         return Err(invalid("LowerBudget exceeds UpperBudget"));

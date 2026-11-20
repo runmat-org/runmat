@@ -81,6 +81,10 @@ fn tensor(shape: [usize; 2], data: &[f64]) -> Value {
     Value::Tensor(Tensor::new(data.to_vec(), shape.to_vec()).unwrap())
 }
 
+fn receiver_args(model: &RootedValue) -> FunctionArgumentView<'_> {
+    FunctionArgumentView::from_slice(std::slice::from_ref(model.value()))
+}
+
 #[test]
 fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
@@ -178,6 +182,22 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         Some(&Value::Num(3.))
     );
     expect_tensor(object(&requested), "LowerBound", [3, 1], &[0.; 3]);
+    let [lower, upper] = box_budget::get_bounds(&runtime, receiver_args(&requested), 2).unwrap();
+    let lower = lower.unwrap();
+    let (Value::Tensor(returned), Some(Value::Tensor(retained))) =
+        (lower.value(), object(&requested).property("LowerBound"))
+    else {
+        panic!("getBounds returns the retained lower column");
+    };
+    assert_eq!(returned.shape(), [3, 1]);
+    assert_eq!(
+        returned.as_f64_slice().unwrap().as_ptr(),
+        retained.as_f64_slice().unwrap().as_ptr()
+    );
+    assert_eq!(upper.unwrap().value(), &tensor([0, 0], &[]));
+    let [lower, upper] = box_budget::get_budget(&runtime, receiver_args(&requested), 2).unwrap();
+    assert_eq!(lower.unwrap().value(), &Value::Num(1.));
+    assert_eq!(upper.unwrap().value(), &Value::Num(1.));
     assert!(set_defaults(&runtime, &[requested.value().clone(), Value::Num(2.)]).is_err());
     let lower = set_budget(&runtime, &[empty.value().clone(), Value::Num(0.5)]).unwrap();
     expect_tensor(object(&lower), "NumAssets", [0, 0], &[]);
@@ -196,6 +216,9 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         object(&upper).property("UpperBudget"),
         Some(&Value::Num(1.))
     );
+    let [low, high] = box_budget::get_budget(&runtime, receiver_args(&upper), 2).unwrap();
+    assert_eq!(low.unwrap().value(), &tensor([0, 0], &[]));
+    assert_eq!(high.unwrap().value(), &Value::Num(1.));
     let cleared = set_budget(
         &runtime,
         &[upper.value().clone(), Value::Num(0.25), tensor([0, 0], &[])],
@@ -206,6 +229,10 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         object(&cleared).property("LowerBudget"),
         Some(&Value::Num(0.25))
     );
+    let [low, high] = box_budget::get_budget(&runtime, receiver_args(&cleared), 1).unwrap();
+    assert_eq!(low.unwrap().value(), &Value::Num(0.25));
+    assert!(high.is_none());
+    assert!(box_budget::get_bounds(&runtime, receiver_args(&cleared), 3).is_err());
     assert!(set_budget(&runtime, &[upper.value().clone(), Value::Num(0.)]).is_err());
     assert!(set_budget(
         &runtime,
@@ -470,6 +497,12 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         .is_err()
     );
     assert!(set_assets(&runtime, std::slice::from_ref(&plain)).is_err());
+    assert!(box_budget::get_budget(
+        &runtime,
+        FunctionArgumentView::from_slice(std::slice::from_ref(&plain)),
+        2,
+    )
+    .is_err());
     let styled = write_control(
         &runtime,
         &constrained,
@@ -1004,7 +1037,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     assert_eq!(object(&constrained).property("AEquality"), Some(&a));
     assert_eq!(object(&constrained).property("AInequality"), Some(&ai));
     expect_tensor(object(&constrained), "bInequality", [2, 1], &[0.25, 0.25]);
-    let args = FunctionArgumentView::from_slice(std::slice::from_ref(constrained.value()));
+    let args = receiver_args(&constrained);
     let [matrix, rhs] = linear::get(&runtime, args, linear::Kind::Equality, 2).unwrap();
     check(matrix, [1, 3], &[0., 0., 1.]);
     check(rhs, [1, 1], &[0.25]);
@@ -1193,13 +1226,8 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         Some(&Value::Num(3.))
     );
     assert_eq!(object(&cleared).property("AInequality"), Some(&ai));
-    let [matrix, rhs] = linear::get(
-        &runtime,
-        FunctionArgumentView::from_slice(std::slice::from_ref(cleared.value())),
-        linear::Kind::Equality,
-        2,
-    )
-    .unwrap();
+    let [matrix, rhs] =
+        linear::get(&runtime, receiver_args(&cleared), linear::Kind::Equality, 2).unwrap();
     check(matrix, [0, 0], &[]);
     check(rhs, [0, 0], &[]);
     let cash_with_rows = run(

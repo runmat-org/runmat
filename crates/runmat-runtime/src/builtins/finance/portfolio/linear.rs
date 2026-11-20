@@ -3,8 +3,8 @@
 
 use super::{
     authored_fields, fixed_asset_count, invalid, is_empty, optional_real, publish_authored_fields,
-    Fields, FunctionArgumentView, Property, Real, RootedValue, RootedValueLease, RuntimeContext,
-    Work,
+    read_authored_pair, Fields, FunctionArgumentView, Property, Real, RootedValue,
+    RootedValueLease, RuntimeContext, Work,
 };
 use crate::BuiltinResult;
 use runmat_value::{SparseCscValidation, SparseTensor, Value};
@@ -144,33 +144,8 @@ pub(super) fn get(
     kind: Kind,
     products: usize,
 ) -> BuiltinResult<[Option<RootedValue>; 2]> {
-    if !(1..=2).contains(&products) {
-        return Err(invalid(
-            "linear constraint getters expect one or two results",
-        ));
-    }
-    let work = Work::capture_for(runtime, kind.getter())?;
-    let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
-    work.check()?;
-    let Some((Value::Object(receiver), supplied)) = args.split_first() else {
-        return Err(invalid("a linear constraint getter requires a Portfolio"));
-    };
-    if !supplied.is_empty() {
-        return Err(invalid("linear constraint getters take only a Portfolio"));
-    }
-    let fields = authored_fields(receiver)?;
     let (matrix, rhs) = kind.properties();
-    let mut result = [None, None];
-    for (slot, property) in result.iter_mut().zip([matrix, rhs]).take(products) {
-        let value = fields[property as usize].expect("authored field");
-        *slot = Some(RootedValue::in_captured_context(
-            value.clone(),
-            runtime,
-            &work.captured,
-        )?);
-    }
-    work.check()?;
-    Ok(result)
+    read_authored_pair(runtime, args, kind.getter(), [matrix, rhs], products)
 }
 
 pub(super) struct Constraints<'a> {

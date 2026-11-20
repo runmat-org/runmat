@@ -1,7 +1,7 @@
 use super::{
     authored_fields, fixed_asset_count, invalid, is_empty, optional_real, publish_authored_fields,
-    validate_budget_order, BuiltinResult, FunctionArgumentView, Property, RootedValue,
-    RootedValueLease, RuntimeContext, Value, Work,
+    read_authored_pair, validate_budget_order, BuiltinResult, FunctionArgumentView, Property,
+    RootedValue, RootedValueLease, RuntimeContext, Value, Work,
 };
 
 /// Set the continuous long-only fully invested defaults on the exact
@@ -83,4 +83,32 @@ pub(super) fn set_budget(
     fields[Property::LowerBudget as usize] = Some(low.as_ref().unwrap_or(lower));
     fields[Property::UpperBudget as usize] = Some(high.as_ref().unwrap_or(upper));
     publish_authored_fields(&work, fields)
+}
+
+pub(super) fn get_bounds(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    products: usize,
+) -> BuiltinResult<[Option<RootedValue>; 2]> {
+    read_authored_pair(
+        runtime,
+        args,
+        "getBounds",
+        [Property::LowerBound, Property::UpperBound],
+        products,
+    )
+}
+
+pub(super) fn get_budget(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    products: usize,
+) -> BuiltinResult<[Option<RootedValue>; 2]> {
+    read_authored_pair(
+        runtime,
+        args,
+        "getBudget",
+        [Property::LowerBudget, Property::UpperBudget],
+        products,
+    )
 }
