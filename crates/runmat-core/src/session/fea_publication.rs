@@ -364,15 +364,23 @@ impl RunMatSession {
         &self,
         staged: &StagedFeaWorkspacePublication<'_>,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
     ) -> Result<WorkspacePublicationOutcome, String> {
         self.validate_prepared_fea_workspace(staged.checked)?;
         staged
             .streamed
-            .finish(&mut || {
-                checkpoint()?;
-                self.validate_prepared_fea_authority(staged.checked)
-                    .map_err(io::Error::other)
-            })
+            .finish_with_recovery_authority(
+                &mut || {
+                    checkpoint()?;
+                    self.validate_prepared_fea_authority(staged.checked)
+                        .map_err(io::Error::other)
+                },
+                &mut || {
+                    recovery_authority()?;
+                    self.validate_prepared_fea_authority(staged.checked)
+                        .map_err(io::Error::other)
+                },
+            )
             .await
             .map_err(|error| error.to_string())
     }

@@ -2,6 +2,7 @@
 //! Neither record attests to compiler checks after restart.
 use super::*;
 use crate::PreparedFeaWorkspacePublication;
+use runmat_execution::{cancellation::CancellationSource, CancellationReason, CancellationToken};
 use runmat_filesystem::{
     workspace::streaming::WorkspaceTransferScope, workspace_access::StreamedWorkspaceReceiptKey,
 };
@@ -17,24 +18,51 @@ const MAX_ATTEMPT_BYTES: u64 = 16 * 1024;
 pub struct SelectedFeaDraftAuthority {
     provider: Arc<dyn FsProvider>,
     identity: [u8; 32],
+    host_selection: CancellationToken,
+    session_selection: CancellationSource,
 }
 
 impl SelectedFeaDraftAuthority {
-    pub fn new(provider: Arc<dyn FsProvider>, identity: [u8; 32]) -> Result<Self, String> {
+    /// The host must supply the revocation token from its selected writable
+    /// authenticated generation. Its stable identity is for persisted
+    /// receipts; it never substitutes for a live selection.
+    pub fn new(
+        provider: Arc<dyn FsProvider>,
+        identity: [u8; 32],
+        host_selection: CancellationToken,
+    ) -> Result<Self, String> {
         if identity == [0; 32] {
             return Err("streamed source drafts require a selected authority identity".into());
         }
-        Ok(Self { provider, identity })
+        Ok(Self {
+            provider,
+            identity,
+            host_selection,
+            session_selection: CancellationSource::new(),
+        })
     }
 
     pub(super) fn check_selected(&self) -> io::Result<()> {
-        if !Arc::ptr_eq(&self.provider, &runmat_filesystem::current_provider()) {
+        if self.host_selection.is_cancelled()
+            || self.session_selection.token().is_cancelled()
+            || !Arc::ptr_eq(&self.provider, &runmat_filesystem::current_provider())
+        {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "source draft provider is no longer selected",
             ));
         }
         Ok(())
+    }
+
+    /// Let the containing host revoke this selection while the session is
+    /// borrowed by an in-flight draft operation.
+    pub fn revocation_handle(&self) -> CancellationSource {
+        self.session_selection.clone()
+    }
+
+    fn revoke(&self) {
+        self.session_selection.cancel(CancellationReason::Shutdown);
     }
 
     pub(super) fn selection_for(
@@ -100,8 +128,36 @@ fn attempt_path(root: &Path, id: FeaChangeSetId, phase: &str) -> PathBuf {
 }
 
 impl RunMatSession {
-    /// Opt-in host path; the ordinary publisher remains on the legacy route.
-    pub async fn publish_fea_changes_in_streamed_workspace(
+    /// Install a trusted host's selected draft owner for the existing
+    /// proposal ingress. Plain runtimes never infer this authorization from
+    /// filesystem features, draft data, or an execution request.
+    pub fn install_selected_fea_draft_authority(
+        &mut self,
+        authority: SelectedFeaDraftAuthority,
+    ) -> Result<(), String> {
+        authority.check_selected().map_err(display_error)?;
+        self.revoke_selected_fea_draft_authority();
+        self.selected_fea_draft_authority = Some(std::rc::Rc::new(authority));
+        Ok(())
+    }
+
+    /// Retain the revoked selection as a fence: this session must not route
+    /// a pending recovery through legacy after authentication or mount change.
+    pub fn revoke_selected_fea_draft_authority(&mut self) {
+        if let Some(authority) = &self.selected_fea_draft_authority {
+            authority.revoke();
+        }
+    }
+
+    /// Draft operations are interruptible only when they enter the selected
+    /// host path. The legacy files' proposal path retains its old lifecycle.
+    pub fn selected_fea_draft_interrupt_handle(&self) -> Option<CancellationSource> {
+        self.selected_fea_draft_authority
+            .as_ref()
+            .map(|_| self.interrupt_handle())
+    }
+
+    pub(super) async fn publish_fea_changes_in_streamed_workspace(
         &mut self,
         id: FeaChangeSetId,
         authority: &SelectedFeaDraftAuthority,
@@ -192,9 +248,11 @@ impl RunMatSession {
                 .await?
                 .ok_or_else(|| "the original sealed receipt key could not be confirmed".into());
         }
-        self.finish_streamed_fea_workspace_publication(&staged, &mut check)
-            .await
-            .map(publication)
+        self.finish_streamed_fea_workspace_publication(&staged, &mut check, &mut || {
+            authority.check_selected()
+        })
+        .await
+        .map(publication)
     }
 }
 
@@ -282,6 +340,16 @@ async fn read_attempt<T: DeserializeOwned>(
 
 fn display_error(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+pub(super) fn check_draft_cancellation(token: &CancellationToken) -> io::Result<()> {
+    if token.is_cancelled() {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            "source draft operation was cancelled",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

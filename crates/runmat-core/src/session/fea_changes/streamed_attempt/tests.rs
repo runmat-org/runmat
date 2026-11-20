@@ -20,6 +20,8 @@ struct Observed {
 struct WorkspaceHost {
     root: PathBuf,
     interrupt_upload: bool,
+    revoke_at_finish: bool,
+    original_selection: CancellationSource,
     observed: Mutex<Observed>,
 }
 
@@ -150,6 +152,9 @@ impl WorkspaceTransfer for WorkspaceHost {
                 revision: WorkspaceRevision([14; 32]),
             },
         });
+        if self.revoke_at_finish {
+            self.original_selection.cancel(CancellationReason::Shutdown);
+        }
         Err(io::Error::new(
             io::ErrorKind::ConnectionReset,
             "fixture lost the finish reply",
@@ -173,7 +178,7 @@ impl WorkspaceTransfer for WorkspaceHost {
         observed.lookups += 1;
         // The original caller cannot determine the result, even after an
         // immediate exact lookup. The subsequent process observes the receipt.
-        Ok(if observed.lookups == 1 {
+        Ok(if observed.lookups == 1 && !self.revoke_at_finish {
             None
         } else {
             observed.published.clone()
@@ -184,11 +189,18 @@ impl WorkspaceTransfer for WorkspaceHost {
 #[test]
 fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() {
     let _lock = runmat_filesystem::provider_override_lock();
-    for (interrupt_upload, interrupt_after_seal) in [(true, false), (false, true), (false, false)] {
+    for (interrupt_upload, interrupt_after_seal, revoke_at_finish) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, false),
+        (false, false, true),
+    ] {
         let directory = tempfile::tempdir().unwrap();
         let host = Arc::new(WorkspaceHost {
             root: directory.path().to_owned(),
             interrupt_upload,
+            revoke_at_finish,
+            original_selection: CancellationSource::new(),
             observed: Mutex::default(),
         });
         let provider = || -> Arc<dyn FsProvider> {
@@ -202,38 +214,44 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
         };
         let selected = provider();
         let id = runmat_filesystem::with_provider_override(selected.clone(), || {
-            let authority = SelectedFeaDraftAuthority::new(selected, [1; 32]).unwrap();
             let mut session = RunMatSession::with_options(false, false).unwrap();
-            let draft = block_on(session.stage_fea_changes_in_streamed_workspace(
-                FeaChangeSetRequest {
-                    base: None,
-                    changes: vec![FeaSourceChange::Write {
-                        path: LogicalSourcePath::new("new.fea").unwrap(),
-                        source: "model edited {}\n".into(),
-                    }],
-                },
-                &authority,
-                &mut || Ok(()),
-            ))
+            let authority =
+                SelectedFeaDraftAuthority::new(selected, [1; 32], host.original_selection.token())
+                    .unwrap();
+            session
+                .install_selected_fea_draft_authority(authority)
+                .unwrap();
+            let draft = block_on(session.stage_fea_changes(FeaChangeSetRequest {
+                base: None,
+                changes: vec![FeaSourceChange::Write {
+                    path: LogicalSourcePath::new("new.fea").unwrap(),
+                    source: "model edited {}\n".into(),
+                }],
+            }))
             .unwrap();
             assert!(draft.publication_valid);
             host.observed.lock().unwrap().draft = Some(draft.id);
             let sealed = attempt_path(directory.path(), draft.id, "sealed");
-            let error = block_on(session.publish_fea_changes_in_streamed_workspace(
-                draft.id,
-                &authority,
-                &mut || {
-                    if interrupt_after_seal && sealed.is_file() {
-                        Err(io::Error::new(
-                            io::ErrorKind::Interrupted,
-                            "fixture stopped after sealing",
-                        ))
-                    } else {
-                        Ok(())
-                    }
-                },
-            ))
-            .unwrap_err();
+            let selected = session.selected_fea_draft_authority.clone().unwrap();
+            let outcome = if interrupt_after_seal {
+                block_on(session.publish_fea_changes_in_streamed_workspace(
+                    draft.id,
+                    &selected,
+                    &mut || {
+                        if sealed.is_file() {
+                            Err(io::Error::new(
+                                io::ErrorKind::Interrupted,
+                                "fixture stopped after sealing",
+                            ))
+                        } else {
+                            Ok(())
+                        }
+                    },
+                ))
+            } else {
+                block_on(session.publish_fea_changes(draft.id))
+            };
+            let error = outcome.unwrap_err();
             assert!(error.contains(if interrupt_upload {
                 "before sealing"
             } else if interrupt_after_seal {
@@ -250,20 +268,28 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             assert!(block_on(session.publish_fea_changes(id))
                 .unwrap_err()
                 .contains("selected streamed workspace"));
-            let other = SelectedFeaDraftAuthority::new(restarted.clone(), [2; 32]).unwrap();
-            assert!(block_on(session.publish_fea_changes_in_streamed_workspace(
-                id,
-                &other,
-                &mut || Ok(())
-            ))
-            .unwrap_err()
-            .contains("different streamed workspace authority"));
-            let authority = SelectedFeaDraftAuthority::new(restarted, [1; 32]).unwrap();
-            let recovered = block_on(session.publish_fea_changes_in_streamed_workspace(
-                id,
-                &authority,
-                &mut || Ok(()),
-            ));
+            let fresh = CancellationSource::new();
+            let other =
+                SelectedFeaDraftAuthority::new(restarted.clone(), [2; 32], fresh.token()).unwrap();
+            session.install_selected_fea_draft_authority(other).unwrap();
+            assert!(block_on(session.publish_fea_changes(id))
+                .unwrap_err()
+                .contains("different streamed workspace authority"));
+            session.revoke_selected_fea_draft_authority();
+            assert!(block_on(session.publish_fea_changes(id))
+                .unwrap_err()
+                .contains("no longer selected"));
+            let authority =
+                SelectedFeaDraftAuthority::new(restarted, [1; 32], fresh.token()).unwrap();
+            session
+                .install_selected_fea_draft_authority(authority)
+                .unwrap();
+            runmat_filesystem::with_provider_override(provider(), || {
+                assert!(block_on(session.publish_fea_changes(id))
+                    .unwrap_err()
+                    .contains("no longer selected"));
+            });
+            let recovered = block_on(session.publish_fea_changes(id));
             if interrupt_upload {
                 assert!(recovered.unwrap_err().contains("has not sealed"));
             } else if interrupt_after_seal {
@@ -283,7 +309,7 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             facts.lookups,
             if interrupt_upload {
                 0
-            } else if interrupt_after_seal {
+            } else if interrupt_after_seal || revoke_at_finish {
                 1
             } else {
                 2

@@ -16,7 +16,7 @@ use std::{ffi::OsStr, path::PathBuf, sync::Arc};
 
 mod streamed_attempt;
 pub use streamed_attempt::SelectedFeaDraftAuthority;
-use streamed_attempt::{StreamedDraftSelection, ATTEMPTS};
+use streamed_attempt::{check_draft_cancellation, StreamedDraftSelection, ATTEMPTS};
 
 const DIRECTORY: &str = ".artifacts/fea-change-sets";
 const MAX_RECORD_BYTES: u64 = 192 * 1024 * 1024;
@@ -150,12 +150,21 @@ impl RunMatSession {
         &mut self,
         request: FeaChangeSetRequest,
     ) -> Result<FeaChangeSetCheck, String> {
+        if let Some(authority) = self.selected_fea_draft_authority.clone() {
+            let admission = self.admit_execution(None);
+            let cancellation = admission.token();
+            return self
+                .stage_fea_changes_in_streamed_workspace(request, &authority, &mut || {
+                    check_draft_cancellation(&cancellation)
+                })
+                .await;
+        }
         self.stage_selected_fea_changes(request, None, &mut || Ok(()))
             .await
     }
 
     /// Opt-in host path. The stock caller does not select streamed drafts.
-    pub async fn stage_fea_changes_in_streamed_workspace(
+    async fn stage_fea_changes_in_streamed_workspace(
         &mut self,
         request: FeaChangeSetRequest,
         authority: &SelectedFeaDraftAuthority,
@@ -289,6 +298,15 @@ impl RunMatSession {
         &mut self,
         id: FeaChangeSetId,
     ) -> Result<FeaChangeSetPublication, String> {
+        if let Some(authority) = self.selected_fea_draft_authority.clone() {
+            let admission = self.admit_execution(None);
+            let cancellation = admission.token();
+            return self
+                .publish_fea_changes_in_streamed_workspace(id, &authority, &mut || {
+                    check_draft_cancellation(&cancellation)
+                })
+                .await;
+        }
         let stage = self.read_change_set(id).await?;
         stage.require_legacy()?;
         // Recovered stage data is never an attestation. Check the current complete

@@ -186,6 +186,7 @@ pub struct RunMatSession {
     foreground_script_host: bool,
     /// Optional host-frozen project snapshot used by every compilation in this session.
     project_handoff: Option<runmat_package::FrozenProjectHandoff>,
+    selected_fea_draft_authority: Option<std::rc::Rc<SelectedFeaDraftAuthority>>,
     checked_fea_sources: fea_queries::CheckedSourceCache,
     captured_project: Option<pinned::CapturedProject>,
     pinned_inputs: Option<(

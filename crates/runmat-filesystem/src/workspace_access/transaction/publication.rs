@@ -133,6 +133,17 @@ impl StreamedWorkspacePublication {
         &self,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationOutcome> {
+        self.finish_with_recovery_authority(checkpoint, &mut || Ok(()))
+            .await
+    }
+
+    /// The caller can separately fence post-finish receipt lookup on its
+    /// original host authority, without treating user cancellation as a rollback.
+    pub async fn finish_with_recovery_authority(
+        &self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationOutcome> {
         let mut check = || {
             checkpoint()?;
             check_resource(self.resource.as_ref())
@@ -149,7 +160,10 @@ impl StreamedWorkspacePublication {
         match outcome {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
-                let mut check = || check_resource(self.resource.as_ref());
+                let mut check = || {
+                    recovery_authority()?;
+                    check_resource(self.resource.as_ref())
+                };
                 if check().is_ok() {
                     if let Ok(Some(outcome)) =
                         lookup_exact(access.transfer, request, &mut check).await

@@ -85,6 +85,7 @@ pub struct RunMatWasm {
     disposed: Cell<bool>,
     pub(crate) active_interrupt:
         RefCell<Option<runmat_execution::cancellation::CancellationSource>>,
+    fea_draft_selection: RefCell<Option<runmat_execution::cancellation::CancellationSource>>,
     telemetry_sink: Option<Arc<dyn TelemetrySink>>,
     package_cache: Option<Arc<dyn runmat_package_cache::CacheBackend>>,
     execution_service: std::rc::Rc<BrowserExecutionService>,
@@ -116,6 +117,7 @@ impl Drop for InFlightSession<'_> {
     fn drop(&mut self) {
         if let Some(mut session) = self.session.take() {
             if self.host.disposed.get() {
+                session.revoke_selected_fea_draft_authority();
                 session.cancel_execution();
                 session.shutdown_local_tasks();
                 if let Err(err) = session.clear_variables() {
@@ -295,6 +297,7 @@ impl RunMatWasm {
             gpu_status,
             disposed: Cell::new(false),
             active_interrupt: RefCell::new(None),
+            fea_draft_selection: RefCell::new(None),
             telemetry_sink,
             package_cache,
             execution_service,
@@ -313,6 +316,28 @@ impl RunMatWasm {
             .map_err(|error| error.to_string())?;
         self.application_settings = Some(settings);
         Ok(self)
+    }
+
+    /// Install an authenticated, writable selection obtained by a trusted
+    /// Rust host. This method isn't exported through the JS SDK.
+    pub fn install_selected_fea_draft_authority(
+        &self,
+        authority: runmat_core::SelectedFeaDraftAuthority,
+    ) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        let revoker = authority.revocation_handle();
+        self.session
+            .borrow_mut()
+            .install_selected_fea_draft_authority(authority)
+            .map_err(|error| js_error(&error))?;
+        self.fea_draft_selection.replace(Some(revoker));
+        Ok(())
+    }
+
+    fn revoke_fea_draft_selection(&self) {
+        if let Some(selection) = self.fea_draft_selection.take() {
+            selection.cancel(runmat_execution::CancellationReason::Shutdown);
+        }
     }
 
     pub(crate) fn ensure_not_disposed(&self) -> Result<(), JsValue> {
@@ -1185,12 +1210,11 @@ impl RunMatWasm {
         let request: runmat_fea_source::FeaChangeSetRequest =
             serde_wasm_bindgen::from_value(request)
                 .map_err(|error| js_error(&error.to_string()))?;
-        let mut session = {
-            let mut slot = self.session.borrow_mut();
-            std::mem::take(&mut *slot)
-        };
+        let mut session = self.take_session()?;
+        let _interrupt = session
+            .selected_fea_draft_interrupt_handle()
+            .map(|handle| install_wasm_interrupt(&self.active_interrupt, handle));
         let result = session.stage_fea_changes(request).await;
-        *self.session.borrow_mut() = session;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
     }
@@ -1200,12 +1224,11 @@ impl RunMatWasm {
         self.ensure_not_disposed()?;
         let id: runmat_fea_source::FeaChangeSetId =
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
-        let mut session = {
-            let mut slot = self.session.borrow_mut();
-            std::mem::take(&mut *slot)
-        };
+        let mut session = self.take_session()?;
+        let _interrupt = session
+            .selected_fea_draft_interrupt_handle()
+            .map(|handle| install_wasm_interrupt(&self.active_interrupt, handle));
         let result = session.publish_fea_changes(id).await;
-        *self.session.borrow_mut() = session;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
     }
@@ -1334,6 +1357,7 @@ impl RunMatWasm {
         {
             *self.local_tasks.borrow_mut() = session.browser_local_task_supervisor();
         }
+        self.revoke_fea_draft_selection();
         let mut slot = self.session.borrow_mut();
         *slot = session;
         #[cfg(target_arch = "wasm32")]
@@ -2003,6 +2027,7 @@ impl RunMatWasm {
             .as_ref()
             .and_then(|host| host.external_web_handler());
         host.set_external_web_handler(external_web);
+        self.revoke_fea_draft_selection();
         self.session.borrow_mut().install_host_service(host.clone());
         self.dialog_host.replace(Some(host));
         Ok(())
@@ -2137,6 +2162,7 @@ impl RunMatWasm {
         if self.disposed.replace(true) {
             return;
         }
+        self.revoke_fea_draft_selection();
         self.execution_service
             .drain_scope(runmat_execution::CancellationReason::Shutdown);
         if let Some(active) = self.active_interrupt.borrow().as_ref() {
@@ -2156,6 +2182,7 @@ impl RunMatWasm {
         self.local_tasks.borrow().shutdown();
         if !self.in_flight_session.get() {
             let mut session = self.session.borrow_mut();
+            session.revoke_selected_fea_draft_authority();
             session.cancel_execution();
             session.shutdown_local_tasks();
             if let Err(err) = session.clear_variables() {
