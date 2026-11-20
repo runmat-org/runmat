@@ -168,6 +168,7 @@ pub struct RuntimeContext {
     >,
     debug_projection:
         super::poll_projection::PollProjection<crate::debug_context::DebugFrameProjection>,
+    suppress_value_tracing: bool,
     debugger_observation: bool,
     debugger_parent_can_catch: bool,
     debugger_warning_capture: Option<crate::debug_context::DebuggerWarningCapture>,
@@ -369,6 +370,7 @@ impl RuntimeContext {
             source_selection: InvocationSourceSelection::Inherited,
             source_catalog_view: None,
             debug_projection: super::poll_projection::PollProjection::legacy(Default::default()),
+            suppress_value_tracing: false,
             debugger_observation: true,
             debugger_parent_can_catch: false,
             debugger_warning_capture: None,
@@ -1330,6 +1332,7 @@ impl RuntimeContext {
         self.execution = Rc::clone(&parent.execution);
         self.cancellation = Rc::clone(&parent.cancellation);
         self.script_secret_vault = None;
+        self.suppress_value_tracing |= !parent.allows_value_tracing();
         // Code and binding owners belong to the retained target; the live
         // environment and debug ancestry belong to its physical caller.
         self.environment = Rc::clone(&parent.environment);
@@ -1868,7 +1871,10 @@ impl RuntimeContext {
 
     /// Bind a privately prepared child executable's revision without
     /// invalidating the caller's program placement or changing its owner.
-    pub fn with_child_program_revision(mut self, revision: runmat_execution::ProgramRevision) -> Self {
+    pub fn with_child_program_revision(
+        mut self,
+        revision: runmat_execution::ProgramRevision,
+    ) -> Self {
         self.program_revision = Some(Arc::new(revision));
         self
     }
@@ -1897,8 +1903,33 @@ impl RuntimeContext {
         self.state.call.borrow_mut().dynamic_loader = loader;
     }
 
+    /// Prevent automatic diagnostic publication of script values for this
+    /// invocation and its descendants. Authority revocation cannot make
+    /// existing values safe to trace again.
+    pub(super) fn without_value_tracing(mut self) -> Self {
+        self.suppress_value_tracing = true;
+        self
+    }
+
+    // Capture suppression from an active projection when borrowing an older
+    // handle on the same owner. Independent Runtime owners stay isolated.
+    pub(super) fn with_effective_value_tracing(mut self) -> Self {
+        self.suppress_value_tracing = !self.allows_value_tracing();
+        self
+    }
+
+    pub fn allows_value_tracing(&self) -> bool {
+        !self.suppress_value_tracing
+            && !super::scope::with_active_runtime_context(|active| {
+                active.is_some_and(|active| {
+                    active.suppress_value_tracing
+                        && active.local_identity() == self.local_identity()
+                })
+            })
+    }
+
     pub(crate) fn observes_debugger_breakpoints(&self) -> bool {
-        self.debugger_observation
+        self.debugger_observation && self.allows_value_tracing()
     }
 
     /// A conditional-breakpoint expression may call a function. Its child
@@ -1921,7 +1952,7 @@ impl RuntimeContext {
     pub fn fresh_debugger_warning_capture(
         &self,
     ) -> Result<Option<crate::debug_context::DebuggerWarningCapture>, crate::RuntimeError> {
-        if !self.debugger_observation || !self.state().debugger_warnings_enabled.get() {
+        if !self.observes_debugger_breakpoints() || !self.state().debugger_warnings_enabled.get() {
             return Ok(None);
         }
         crate::context::host_allocation::require_unbounded_workspace(
@@ -2202,6 +2233,7 @@ impl RuntimeContext {
                 self.startup_mode(),
             )
         };
+        child.suppress_value_tracing = !self.allows_value_tracing();
         child.acceleration_policy = self.acceleration_policy;
         if !inherit_language_state {
             // Selected units may later install their own exact native route.

@@ -613,7 +613,7 @@ impl RunMatSession {
         #[cfg(not(target_arch = "wasm32"))]
         let vault = match selection {
             SourceSelection::ApprovedForegroundVault(vault) => {
-                let result = if self.verbose || std::env::var_os("RUNMAT_DEBUG_REPL").is_some() {
+                let result = if self.verbose {
                     Err(script_vault::denied(
                         "A script vault is unavailable while debug output is enabled",
                     ))

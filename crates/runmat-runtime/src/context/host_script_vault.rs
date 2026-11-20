@@ -305,9 +305,14 @@ mod tests {
                 .err(),
             Some(ScriptVaultError::Denied)
         );
-        let (runtime, lease) = selected_session(ports.clone(), &cancellation)
+        let command = selected_session(ports.clone(), &cancellation);
+        let (runtime, lease) = command
+            .clone()
             .with_invocation_script_vault(vault.clone())
             .unwrap();
+        assert!(command.allows_value_tracing());
+        assert!(!runtime.allows_value_tracing());
+        assert!(!runtime.observes_debugger_breakpoints());
         let query = |scope: &RuntimeContext| {
             block_on(scope.query_script_secret("Team/Api", ScriptVaultQuery::Read))
         };
@@ -315,6 +320,7 @@ mod tests {
             runtime.fork_parallel_lab(ports).unwrap(),
             runtime.fork_selected_script_worker().unwrap(),
         ] {
+            assert!(!worker.allows_value_tracing());
             assert_eq!(
                 query(&worker).unwrap_err().identifier(),
                 Some("RunMat:getSecret:Unavailable")
@@ -334,26 +340,44 @@ mod tests {
             .clone()
             .try_with_inherited_callback_invocation_authority_from(&runtime)
             .unwrap();
-        for closed in [&later, &callback] {
+        let callback_on_protected_caller = command
+            .clone()
+            .try_with_inherited_callback_invocation_authority_from(&runtime)
+            .unwrap();
+        let timer = runtime.background_callback_runtime(false, "timer").unwrap();
+        for closed in [&later, &callback, &callback_on_protected_caller, &timer] {
+            assert!(!closed.allows_value_tracing());
             assert_eq!(
                 query(closed).unwrap_err().identifier(),
                 Some("RunMat:getSecret:Unavailable")
             );
         }
-        let timer = runtime.background_callback_runtime(false, "timer").unwrap();
-        assert_eq!(
-            query(&timer).unwrap_err().identifier(),
-            Some("RunMat:getSecret:Unavailable")
-        );
         #[cfg(feature = "plot-core")]
         {
-            let captured = runtime.capture_background_callback(false).unwrap();
-            let graphics = captured(&runtime).unwrap();
+            let capture = command.capture_background_callback(false).unwrap();
+            assert!(capture(&command).unwrap().allows_value_tracing());
+            assert!(!capture(&runtime).unwrap().allows_value_tracing());
+            let retained = runtime.capture_background_callback(false).unwrap();
+            assert!(!retained(&command).unwrap().allows_value_tracing());
+            let graphics = retained(&runtime).unwrap();
+            assert!(!graphics.allows_value_tracing());
             assert_eq!(
                 query(&graphics).unwrap_err().identifier(),
                 Some("RunMat:getSecret:Unavailable")
             );
         }
+        let unrelated = session(RuntimeServicePorts::default());
+        let nested = {
+            let _active = runtime.enter();
+            assert!(!command.allows_value_tracing());
+            assert!(unrelated.allows_value_tracing());
+            command
+                .prepare_poll_scope()
+                .unwrap()
+                .construct_result_unboxed(|child| async move { Ok(child) })
+        };
+        assert!(command.allows_value_tracing());
+        assert!(!block_on(nested).unwrap().allows_value_tracing());
         let changed = runtime
             .clone()
             .with_child_program_revision(revision(b"modified"));
@@ -374,6 +398,9 @@ mod tests {
             &query(&runtime).unwrap_err()
         ));
         drop(lease);
+        assert!(!runtime.allows_value_tracing());
+        assert!(!runtime.observes_debugger_breakpoints());
+        assert!(command.allows_value_tracing());
         assert_eq!(
             query(&runtime).unwrap_err().identifier(),
             Some("RunMat:getSecret:Denied")
@@ -456,7 +483,7 @@ impl RuntimeContext {
             revision,
             revoked: revoked.token(),
         });
-        Ok((self, ScriptVaultLease(revoked)))
+        Ok((self.without_value_tracing(), ScriptVaultLease(revoked)))
     }
 
     fn allows_script_secret_lookup(&self) -> bool {

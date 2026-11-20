@@ -18,6 +18,7 @@ impl RuntimeContext {
         let captured = self.background_callback_services(requires_source_evaluation, operation)?;
         let mut runtime = self
             .clone()
+            .with_effective_value_tracing()
             .without_debugger_warning_capture()
             .without_profiler_parent()
             .with_cleanup_completion(None)
@@ -118,6 +119,7 @@ impl RuntimeContext {
             debug_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
+            suppress_value_tracing: !self.allows_value_tracing(),
             debugger_observation: true,
             debugger_parent_can_catch: false,
             debugger_warning_capture: None,
@@ -193,6 +195,7 @@ impl RuntimeContext {
             source_selection,
             source_catalog_view,
             debug_projection,
+            suppress_value_tracing,
             debugger_observation,
             debugger_parent_can_catch: _,
             debugger_warning_capture: _,
@@ -283,6 +286,8 @@ impl RuntimeContext {
                     source_selection: source_selection.clone(),
                     source_catalog_view: source_catalog_view.clone(),
                     debug_projection: debug_projection.clone(),
+                    suppress_value_tracing: suppress_value_tracing
+                        || !attachment.allows_value_tracing(),
                     debugger_observation,
                     debugger_parent_can_catch: false,
                     debugger_warning_capture: None,

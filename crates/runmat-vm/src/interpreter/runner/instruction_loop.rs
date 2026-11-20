@@ -770,7 +770,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         }
         interp_engine::note_pre_dispatch(
             &mut *interpreter_timing,
-            debug_stack,
+            debug_stack && context.runtime.allows_value_tracing(),
             *pc,
             &bytecode.instructions[*pc],
             stack.len(),

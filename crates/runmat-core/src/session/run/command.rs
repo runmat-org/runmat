@@ -59,7 +59,6 @@ impl RunMatSession {
             runmat_runtime::interrupt::replace_interrupt(Some(self.runtime_context.cancellation()));
         let start_time = Instant::now();
         self.stats.total_executions += 1;
-        let debug_trace = std::env::var("RUNMAT_DEBUG_REPL").is_ok();
         let (_async_input_guard, stdin_events) = self.install_execution_input();
 
         // Install a stateless expression evaluator for `input()` numeric parsing.
@@ -214,6 +213,8 @@ impl RunMatSession {
         let (product, script_vault) = self.prepare_interactive_product(input, vault)?;
         #[cfg(target_arch = "wasm32")]
         let product = self.prepare_interactive_product(input)?;
+        let debug_trace =
+            product.runtime.allows_value_tracing() && std::env::var("RUNMAT_DEBUG_REPL").is_ok();
         let _source_id_guard = runmat_runtime::source_context::replace_current_source_id_in_context(
             &product.runtime,
             product
