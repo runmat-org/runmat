@@ -1,10 +1,14 @@
 //! Gated host admission of live task handles using ordinary executable setup.
 
 use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::PathBuf;
 
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValue;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::build_tool::SelectedBuildFileSource;
 use crate::build_tool::{
     check_task_admission, require_task_admission_workspace, AdmittedBuildTaskFunctions,
     SelectedBuildFile, SelectedBuildPlan,
@@ -14,6 +18,101 @@ use crate::{ExecutableSource, InvocationControl, RunError, RunMatSession};
 use super::{ensure_invocation_allowed, runtime_error};
 
 impl RunMatSession {
+    /// Capture an explicit .m file or a directory's buildfile.m. If no path is
+    /// supplied, capture the nearest buildfile.m through the selected CWD.
+    /// The native host may now install its frozen package graph for this path
+    /// before compilation, without reopening the primary source.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn select_build_file_source(
+        &mut self,
+        explicit: Option<&Path>,
+        control: &InvocationControl,
+    ) -> Result<SelectedBuildFileSource, RunError> {
+        ensure_invocation_allowed(control, &self.runtime_context)?;
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let runtime = self
+            .runtime_context
+            .clone()
+            .with_cancellation_token(admission.token());
+        let (filesystem, resolved) = {
+            let _scope = runtime.enter();
+            check_task_admission(&runtime)?;
+            require_task_admission_workspace(&runtime)?;
+            runmat_filesystem::CapturedReadScope::capture_selected(
+                &[explicit.unwrap_or_else(|| Path::new("."))],
+                None,
+            )
+            .map_err(|error| build_file_error(error.to_string()))?
+        };
+        let [start] = resolved.as_slice() else {
+            return Err(build_file_error(
+                "the selected filesystem did not issue one source path",
+            ));
+        };
+        let (path, text) = runtime
+            .cpu_cooperation()
+            .await_cancellable(runtime.scope(filesystem.run(async {
+                let path = locate_build_file(start, explicit.is_some(), &runtime).await?;
+                check_task_admission(&runtime)?;
+                ExecutableSource::capture_selected_path_text(&path)
+                    .await
+                    .map_err(build_file_error)
+            })))
+            .await
+            .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
+            .map_err(|error| build_file_error(error.to_string()))??;
+        ensure_invocation_allowed(control, &runtime)?;
+        check_task_admission(&runtime)?;
+        Ok(SelectedBuildFileSource {
+            path,
+            text,
+            filesystem,
+            session: runtime.local_identity(),
+        })
+    }
+
+    /// Compile the primary bytes captured by the original session and provider.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn compile_selected_build_file_source(
+        &mut self,
+        selected: SelectedBuildFileSource,
+        control: &InvocationControl,
+    ) -> Result<SelectedBuildFile, RunError> {
+        ensure_invocation_allowed(control, &self.runtime_context)?;
+        let SelectedBuildFileSource {
+            path,
+            text,
+            filesystem,
+            session,
+        } = selected;
+        if session != self.runtime_context.local_identity() {
+            return Err(build_file_error(
+                "selected BuildFile belongs to another session",
+            ));
+        }
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let runtime = self
+            .runtime_context
+            .clone()
+            .with_cancellation_token(admission.token());
+        require_task_admission_workspace(&runtime)?;
+        runtime
+            .cpu_cooperation()
+            .await_cancellable(runtime.scope(filesystem.run(async {
+                check_task_admission(&runtime)?;
+                self.ensure_user_path_hydrated().await?;
+                self.compile_captured_build_file(&path, Some(text), &filesystem, control, &runtime)
+                    .await
+            })))
+            .await
+            .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
+            .map_err(|error| build_file_error(error.to_string()))?
+    }
+
     /// Evaluate the exact BuildFile primary with no inputs and admit the Plan
     /// it returns. This host entrypoint selects the interpreter and keeps the
     /// original filesystem read policy; it does not discover or run tasks.
@@ -98,28 +197,53 @@ impl RunMatSession {
         };
         runtime
             .cpu_cooperation()
-            .await_cancellable(runtime.scope(filesystem.run(async {
-                check_task_admission(&runtime)?;
-                let project = self
-                    .project_handoff
-                    .as_ref()
-                    .map(|handoff| &handoff.project);
-                let (path, source) = ExecutableSource::capture_selected_path(path, project)
-                    .await
-                    .map_err(build_file_error)?;
-                check_task_admission(&runtime)?;
-                let executable = self.compile_executable_unit(source, None).await?;
-                ensure_invocation_allowed(control, &runtime)?;
-                check_task_admission(&runtime)?;
-                let file = SelectedBuildFile::from_executable(executable)
-                    .map(|file| file.with_captured_path(path, filesystem.clone()))
-                    .map_err(build_file_error)?;
-                ensure_invocation_allowed(control, &runtime)?;
-                Ok(file)
-            })))
+            .await_cancellable(
+                runtime.scope(filesystem.run(self.compile_captured_build_file(
+                    path,
+                    None,
+                    &filesystem,
+                    control,
+                    &runtime,
+                ))),
+            )
             .await
             .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
             .map_err(|error| build_file_error(error.to_string()))?
+    }
+
+    async fn compile_captured_build_file(
+        &mut self,
+        path: &Path,
+        text: Option<String>,
+        filesystem: &runmat_filesystem::CapturedReadScope,
+        control: &InvocationControl,
+        runtime: &RuntimeContext,
+    ) -> Result<SelectedBuildFile, RunError> {
+        check_task_admission(runtime)?;
+        let project = self
+            .project_handoff
+            .as_ref()
+            .map(|handoff| &handoff.project);
+        let (path, source) = match text {
+            Some(text) => (
+                path.to_path_buf(),
+                ExecutableSource::from_selected_path_text(path, text, project)
+                    .await
+                    .map_err(build_file_error)?,
+            ),
+            None => ExecutableSource::capture_selected_path(path, project)
+                .await
+                .map_err(build_file_error)?,
+        };
+        check_task_admission(runtime)?;
+        let executable = self.compile_executable_unit(source, None).await?;
+        ensure_invocation_allowed(control, runtime)?;
+        check_task_admission(runtime)?;
+        let file = SelectedBuildFile::from_executable(executable)
+            .map(|file| file.with_captured_path(path, filesystem.clone()))
+            .map_err(build_file_error)?;
+        ensure_invocation_allowed(control, runtime)?;
+        Ok(file)
     }
 
     /// Run one exact, prerequisite-free callback under the original read-only
@@ -317,6 +441,81 @@ impl RunMatSession {
         ensure_invocation_allowed(control, &prepared.runtime)?;
         Ok(selected)
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn locate_build_file(
+    start: &Path,
+    explicit: bool,
+    runtime: &RuntimeContext,
+) -> Result<PathBuf, RunError> {
+    const FILE: &str = "buildfile.m";
+    check_task_admission(runtime)?;
+    if explicit {
+        let metadata = runmat_filesystem::metadata_async(start)
+            .await
+            .map_err(|error| {
+                build_file_error(format!("cannot open {}: {error}", start.display()))
+            })?;
+        check_task_admission(runtime)?;
+        if metadata.is_dir() {
+            let path = start.join(FILE);
+            return match runmat_filesystem::metadata_async(&path).await {
+                Ok(metadata) if metadata.is_file() => Ok(path),
+                Ok(_) => Err(build_file_error(format!(
+                    "{} is not a file",
+                    path.display()
+                ))),
+                Err(error) => Err(build_file_error(format!(
+                    "cannot open {}: {error}",
+                    path.display()
+                ))),
+            };
+        }
+        if metadata.is_file()
+            && start
+                .extension()
+                .and_then(std::ffi::OsStr::to_str)
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("m"))
+        {
+            return Ok(start.to_path_buf());
+        }
+        return Err(build_file_error(
+            "select a .m BuildFile or a directory containing buildfile.m",
+        ));
+    }
+
+    let directory = runmat_filesystem::canonicalize_async(start)
+        .await
+        .map_err(|error| {
+            build_file_error(format!(
+                "cannot resolve the BuildFile search directory: {error}"
+            ))
+        })?;
+    for ancestor in directory.ancestors() {
+        check_task_admission(runtime)?;
+        let path = ancestor.join(FILE);
+        match runmat_filesystem::metadata_async(&path).await {
+            Ok(metadata) if metadata.is_file() => return Ok(path),
+            Ok(_) => {
+                return Err(build_file_error(format!(
+                    "{} is not a file",
+                    path.display()
+                )))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => {
+                return Err(build_file_error(format!(
+                    "cannot open {}: {error}",
+                    path.display()
+                )))
+            }
+        }
+    }
+    Err(build_file_error(format!(
+        "no buildfile.m found at {} or its ancestors; use --build-file to select it",
+        directory.display()
+    )))
 }
 
 fn build_file_error(message: impl Into<String>) -> RunError {

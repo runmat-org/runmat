@@ -68,6 +68,23 @@ struct BuildFileAccess {
     read_scope: runmat_filesystem::CapturedReadScope,
 }
 
+/// Native host selection of a BuildFile before package resolution. It keeps
+/// the bytes and filesystem that were selected, along with the issuing session.
+#[cfg(not(target_arch = "wasm32"))]
+pub struct SelectedBuildFileSource {
+    pub(crate) path: PathBuf,
+    pub(crate) text: String,
+    pub(crate) filesystem: runmat_filesystem::CapturedReadScope,
+    pub(crate) session: runmat_runtime::context::RuntimeContextLocalId,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl SelectedBuildFileSource {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
 /// A selected build file's live task callables in caller-supplied order.
 /// Retains source and callable leases; it cannot be reconstructed from a
 /// serialized task name, function ID or portable origin.

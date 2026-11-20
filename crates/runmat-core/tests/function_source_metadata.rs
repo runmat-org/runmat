@@ -475,10 +475,27 @@ end
             dependencies: &[],
         })
         .unwrap();
-    // An absolute selection does not inherit the parent's CWD. Use it to
-    // exercise a graph that still starts each callback at the BuildFile root.
+    // Default host discovery walks to the nearest BuildFile. The compile
+    // handoff must retain the selected bytes across native project setup.
+    runmat_filesystem::set_current_dir_async("/workspace/child")
+        .await
+        .unwrap();
+    let graph_source = session
+        .select_build_file_source(None, &control)
+        .await
+        .unwrap();
+    assert_eq!(graph_source.path(), Path::new("/workspace/buildfile.m"));
+    original
+        .write_project_path("/workspace/buildfile.m", b"error('replacement');")
+        .unwrap();
     let graph_file = session
-        .capture_build_file(Path::new("/workspace/buildfile.m"), &control)
+        .compile_selected_build_file_source(graph_source, &control)
+        .await
+        .unwrap();
+    original
+        .write_project_path("/workspace/buildfile.m", source)
+        .unwrap();
+    runmat_filesystem::set_current_dir_async("/workspace")
         .await
         .unwrap();
     let foreign_handle_file = session
@@ -550,6 +567,11 @@ end
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     cancellation.cancel(runmat_execution::CancellationReason::User);
     let cancelled = InvocationControl::default().with_cancellation(cancellation.token());
+    let Err(failure) = session.select_build_file_source(None, &cancelled).await else {
+        panic!("a cancelled BuildFile lookup must not return source authority");
+    };
+    assert!(matches!(failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:ExecutionCancelled")));
     let failure = session
         .invoke_selected_build_task_readonly(&file, &plan, "observe", &cancelled)
         .await

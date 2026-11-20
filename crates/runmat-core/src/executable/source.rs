@@ -31,6 +31,14 @@ impl AdmittedProjectPrimary {
         text: &str,
     ) -> Result<Self, String> {
         let selected = canonical_access_path(access_path).await?;
+        Self::issue_selected(project, &selected, text).await
+    }
+
+    async fn issue_selected(
+        project: &runmat_package::FrozenProject,
+        selected: &Path,
+        text: &str,
+    ) -> Result<Self, String> {
         let mut indexed = None;
         for (descriptor, path) in project.all_sources() {
             if canonical_access_path(path).await? == selected
@@ -50,7 +58,7 @@ impl AdmittedProjectPrimary {
                 access_path: path.to_string_lossy().replace('\\', "/"),
             });
         }
-        CapturedPrimarySource::capture(project, &selected, text)
+        CapturedPrimarySource::capture(project, selected, text)
             .await
             .map(Self::Captured)
     }
@@ -185,12 +193,32 @@ impl ExecutableSource {
         access_path: &Path,
         project: Option<&runmat_package::FrozenProject>,
     ) -> Result<(PathBuf, Self), String> {
+        let (selected, text) = Self::capture_selected_path_text(access_path).await?;
+        let source = Self::from_selected_path_text(&selected, text, project).await?;
+        Ok((selected, source))
+    }
+
+    pub(crate) async fn capture_selected_path_text(
+        access_path: &Path,
+    ) -> Result<(PathBuf, String), String> {
         let selected = canonical_access_path(access_path).await?;
         let text = runmat_runtime::builtins::io::repl_fs::pcode::read_source_text_async(&selected)
             .await
             .map_err(|error| format!("cannot read selected primary source: {error}"))?;
-        let source = match project {
-            Some(project) => Self::from_project_primary_text(project, &selected, text).await?,
+        Ok((selected, text))
+    }
+
+    pub(crate) async fn from_selected_path_text(
+        selected: &Path,
+        text: String,
+        project: Option<&runmat_package::FrozenProject>,
+    ) -> Result<Self, String> {
+        Ok(match project {
+            Some(project) => {
+                let admitted =
+                    AdmittedProjectPrimary::issue_selected(project, selected, &text).await?;
+                Self::from_admitted_project_primary(admitted, text)?
+            }
             None => {
                 let path = selected
                     .to_str()
@@ -205,8 +233,7 @@ impl ExecutableSource {
                     .ok_or("selected source must have an owning directory")?;
                 Self::frozen(format!("path:{directory}"), name, path, text)
             }
-        };
-        Ok((selected, source))
+        })
     }
 
     pub(crate) async fn from_project_primary_text(
@@ -214,7 +241,15 @@ impl ExecutableSource {
         selected: &Path,
         text: String,
     ) -> Result<Self, String> {
-        match AdmittedProjectPrimary::issue(project, selected, &text).await? {
+        let admitted = AdmittedProjectPrimary::issue(project, selected, &text).await?;
+        Self::from_admitted_project_primary(admitted, text)
+    }
+
+    fn from_admitted_project_primary(
+        admitted: AdmittedProjectPrimary,
+        text: String,
+    ) -> Result<Self, String> {
+        match admitted {
             AdmittedProjectPrimary::Indexed { source, .. } => {
                 Self::from_project_source(&source, text)
             }
