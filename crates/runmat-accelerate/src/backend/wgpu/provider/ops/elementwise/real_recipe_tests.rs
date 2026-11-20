@@ -272,20 +272,23 @@ async fn qualify_student_t(provider: &'static WgpuProvider, double: bool) {
             storage: GpuTensorStorage::Real,
         })
         .unwrap();
-    let plan = |operation| {
+    let plan = |input: &GpuTensorHandle, operation| {
         ProviderRealElementwiseRecipe::plan(
             provider,
             ProviderRealElementwiseRequest {
                 operation,
-                source: source_representation(&input).unwrap(),
+                source: source_representation(input).unwrap(),
                 source_buffer_bytes: input.physical().requested_bytes(),
             },
         )
         .unwrap()
         .unwrap()
     };
-    let mean = plan(Operation::StudentTMean).execute(&input).await.unwrap();
-    let variance = plan(Operation::StudentTVariance)
+    let mean = plan(&input, Operation::StudentTMean)
+        .execute(&input)
+        .await
+        .unwrap();
+    let variance = plan(&input, Operation::StudentTVariance)
         .execute_protected(&input, &[&mean.output])
         .await
         .unwrap();
@@ -329,6 +332,42 @@ async fn qualify_student_t(provider: &'static WgpuProvider, double: bool) {
                 assert!(actual.is_nan());
             }
         }
+    }
+    // An empty N-D array still returns two shaped, distinct resident arrays.
+    // The provider owns each result without a numeric transfer or GPU launch.
+    let empty = provider
+        .upload_numeric_raw(&HostNumericTensorView {
+            data: if double {
+                HostNumericDataView::F64(&[])
+            } else {
+                HostNumericDataView::F32(&[])
+            },
+            shape: &[2, 0, 3],
+            storage: GpuTensorStorage::Real,
+        })
+        .unwrap();
+    let empty_mean = plan(&empty, Operation::StudentTMean)
+        .execute(&empty)
+        .await
+        .unwrap();
+    let empty_variance = plan(&empty, Operation::StudentTVariance)
+        .execute_protected(&empty, &[&empty_mean.output])
+        .await
+        .unwrap();
+    assert!(!empty_mean
+        .output
+        .shares_allocation_with(&empty_variance.output));
+    for result in [empty_mean, empty_variance] {
+        assert!(!result.output.shares_allocation_with(&empty));
+        assert_eq!(result.output.shape(), &[2, 0, 3]);
+        assert_eq!(
+            result.output.physical().element_type(),
+            empty.physical().element_type()
+        );
+        assert_eq!(result.output.physical().element_capacity(), 0);
+        assert_eq!(result.observed.dispatches, 0);
+        assert_eq!(result.observed.queue_submissions, 0);
+        assert_eq!(result.observed.uniform_allocations, 0);
     }
 }
 

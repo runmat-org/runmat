@@ -193,9 +193,9 @@ impl WgpuProvider {
             return Ok(None);
         };
         if elements == 0 {
-            if !matches!(request.operation, Operation::ExactSingleBasePower { control }
-                if runmat_accelerate_api::ExactSingleBasePower::for_control(control).is_some())
-                || request.source.element_type != ProviderElementType::F32
+            if !request
+                .operation
+                .supports_empty_source(request.source.element_type)
             {
                 return Ok(None);
             }
@@ -210,7 +210,7 @@ impl WgpuProvider {
                     .and_then(|n| n.try_into().ok())
                     .ok_or_else(|| {
                         ProviderExecutionError::from(anyhow!(
-                            "empty POWER launch capacity unavailable"
+                            "empty real recipe launch capacity unavailable"
                         ))
                     })?,
                 uniform_allocations: 0,
@@ -437,10 +437,11 @@ impl WgpuProvider {
                 "real recipe input has an unsupported floating-real view"
             ))
         })?;
-        let empty_exact = matches!(
-            recipe.request().operation,
-            Operation::ExactSingleBasePower { .. }
-        ) && source.checked_element_count() == Some(0);
+        let empty_exact = source.checked_element_count() == Some(0)
+            && recipe
+                .request()
+                .operation
+                .supports_empty_source(source.element_type);
         if empty_exact {
             self.allocations
                 .validate_empty_view(input)
@@ -462,6 +463,7 @@ impl WgpuProvider {
         }
         let observed = RefCell::new(RealObserved::default());
         let result = match recipe.request().operation {
+            _ if empty_exact => self.empty_real_recipe_output(input, &observed, admission),
             Operation::ScalarAdd { control, .. }
             | Operation::ScalarMul { control }
             | Operation::ScalarMax { control } => {
@@ -499,73 +501,45 @@ impl WgpuProvider {
                     .ok_or_else(|| {
                     ProviderExecutionError::from(anyhow!("uncertified POWER control"))
                 })?;
-                if empty_exact {
-                    let buffer = self.with_emission(|emission, _| {
-                        self.create_storage_buffer_checked_with_element_size(
-                            emission,
-                            0,
-                            "runmat-empty-exact-power",
-                            BufferUsageClass::FusionOut,
-                            4,
-                        )
-                    })??;
-                    observed.borrow_mut().output(&buffer);
-                    let allocated_bytes = buffer.size();
-                    self.register_numeric_buffer_produced_admitted(
-                        buffer,
-                        super::super::backend_types::NumericBufferRegistration {
-                            shape: input.shape().to_vec(),
-                            len: 0,
-                            physical_element_type: runmat_accelerate_api::NumericElementType::F32,
-                            storage: GpuTensorStorage::Real,
-                            allocated_bytes,
-                            usage: BufferUsageClass::FusionOut,
-                        },
-                        false,
-                        admission,
-                    )
-                    .map_err(|error| ProviderExecutionError::from(error).after_effect())
-                } else {
-                    let entry = self.real_floating_entry(input)?;
-                    let broadcast = runmat_accelerate_api::handle_is_transposed(input);
-                    let shader = crate::backend::wgpu::shaders::exact_power::shader_for_layout(
-                        operation, broadcast,
-                    );
-                    self.fused_elementwise_typed_exec_recorded(
-                        &shader,
-                        std::slice::from_ref(input),
-                        FusedElementwiseWork {
-                            output_shape: &entry.shape,
-                            len: entry.len,
-                            invocation_geometry: ElementwiseInvocationGeometry::OutputLanes,
-                            uniform_abi: Some(if broadcast {
-                                FusionUniformAbi::Broadcast
-                            } else {
-                                FusionUniformAbi::Simple
-                            }),
-                            representation: FusedElementwiseRepresentation {
-                                input_precision: NumericPrecision::F32,
-                                output_precision: NumericPrecision::F32,
-                                output_storage: GpuTensorStorage::Real,
-                                logical_output: false,
-                            },
-                        },
-                        |_| Ok(()),
-                        SingleFusionEvidence::Legacy {
-                            observed: Some(&observed),
-                            prepared: None,
-                        },
-                        admission,
-                    )
-                    .map_err(|cause| {
-                        let error = ProviderExecutionError::from(cause);
-                        if observed.borrow().effect {
-                            error.after_effect()
+                let entry = self.real_floating_entry(input)?;
+                let broadcast = runmat_accelerate_api::handle_is_transposed(input);
+                let shader = crate::backend::wgpu::shaders::exact_power::shader_for_layout(
+                    operation, broadcast,
+                );
+                self.fused_elementwise_typed_exec_recorded(
+                    &shader,
+                    std::slice::from_ref(input),
+                    FusedElementwiseWork {
+                        output_shape: &entry.shape,
+                        len: entry.len,
+                        invocation_geometry: ElementwiseInvocationGeometry::OutputLanes,
+                        uniform_abi: Some(if broadcast {
+                            FusionUniformAbi::Broadcast
                         } else {
-                            error
-                        }
-                    })
-                }
+                            FusionUniformAbi::Simple
+                        }),
+                        representation: FusedElementwiseRepresentation {
+                            input_precision: NumericPrecision::F32,
+                            output_precision: NumericPrecision::F32,
+                            output_storage: GpuTensorStorage::Real,
+                            logical_output: false,
+                        },
+                    },
+                    |_| Ok(()),
+                    SingleFusionEvidence::Legacy {
+                        observed: Some(&observed),
+                        prepared: None,
+                    },
+                    admission,
+                )
+                .map_err(|cause| {
+                    let error = ProviderExecutionError::from(cause);
+                    if observed.borrow().effect {
+                        error.after_effect()
+                    } else {
+                        error
+                    }
+                })
             }
             Operation::Sqrt
             | Operation::Spacing
@@ -617,6 +591,47 @@ impl WgpuProvider {
             output: result,
             observed: observed.into_inner().resources,
         })
+    }
+
+    fn empty_real_recipe_output(
+        &self,
+        input: &GpuTensorHandle,
+        observed: &RefCell<RealObserved>,
+        admission: Option<&dyn runmat_execution::resource::ProviderHostMetadataAdmission>,
+    ) -> ProviderExecutionResult<GpuTensorHandle> {
+        let physical_element_type = input.physical().element_type();
+        let element_size = match physical_element_type {
+            runmat_accelerate_api::NumericElementType::F32 => 4,
+            runmat_accelerate_api::NumericElementType::F64 => 8,
+            _ => unreachable!("empty real recipe admitted only native floats"),
+        };
+        // Register a fresh, shaped empty result without binding the source
+        // allocation, creating a pipeline, or submitting an empty dispatch.
+        let buffer = self.with_emission(|emission, _| {
+            self.create_storage_buffer_checked_with_element_size(
+                emission,
+                0,
+                "runmat-empty-real-recipe",
+                BufferUsageClass::FusionOut,
+                element_size,
+            )
+        })??;
+        observed.borrow_mut().output(&buffer);
+        let allocated_bytes = buffer.size();
+        self.register_numeric_buffer_produced_admitted(
+            buffer,
+            super::super::backend_types::NumericBufferRegistration {
+                shape: input.shape().to_vec(),
+                len: 0,
+                physical_element_type,
+                storage: GpuTensorStorage::Real,
+                allocated_bytes,
+                usage: BufferUsageClass::FusionOut,
+            },
+            false,
+            admission,
+        )
+        .map_err(|error| ProviderExecutionError::from(error).after_effect())
     }
 }
 

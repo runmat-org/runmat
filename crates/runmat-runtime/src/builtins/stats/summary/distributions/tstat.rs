@@ -610,7 +610,7 @@ mod tests {
             cell::Cell,
             future::Future,
             rc::Rc,
-            sync::atomic::{AtomicUsize, Ordering},
+            sync::atomic::{AtomicBool, AtomicUsize, Ordering},
             task::{Context, Poll},
         };
 
@@ -641,6 +641,7 @@ mod tests {
             owner: TestAllocationOwner,
             polls: AtomicUsize,
             resident: bool,
+            finite_device: AtomicBool,
         }
         impl AccelProvider for DelayedProvider {
             fn device_id(&self) -> u32 {
@@ -649,6 +650,14 @@ mod tests {
 
             fn device_info(&self) -> String {
                 "tstat pending readback fixture".into()
+            }
+
+            fn placement_resources(&self) -> runmat_execution::ProviderResourceSnapshot {
+                runmat_execution::ProviderResourceSnapshot {
+                    device_id: self.device_id(),
+                    capacity_bytes: self.finite_device.load(Ordering::SeqCst).then_some(64),
+                    ..Default::default()
+                }
             }
 
             fn upload(&self, _: &HostTensorView<'_>) -> anyhow::Result<GpuTensorHandle> {
@@ -681,6 +690,10 @@ mod tests {
                 request: &ProviderRealElementwiseRequest,
             ) -> ProviderExecutionResult<Option<ProviderRealElementwisePhysicalProposal>>
             {
+                assert!(
+                    !self.finite_device.load(Ordering::SeqCst),
+                    "no recipe planning before quota admission"
+                );
                 if !self.resident {
                     return Ok(None);
                 }
@@ -720,12 +733,46 @@ mod tests {
                 owner: TestAllocationOwner::new(),
                 polls: AtomicUsize::new(0),
                 resident: native,
+                finite_device: AtomicBool::new(native),
             }));
             let _provider = ThreadProviderGuard::set(Some(provider));
             let resident = provider
                 .owner
                 .allocate_zeroed(vec![1, 1], NumericElementType::F64, GpuTensorStorage::Real)
                 .unwrap();
+            if native {
+                let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+                let error = block_on(evaluate(
+                    Some(&runtime),
+                    Value::GpuTensor(resident.handle.clone()),
+                ))
+                .expect_err("a real recipe is not a finite device quota reservation");
+                assert_eq!(
+                    error.identifier(),
+                    Some("RunMat:Placement:InsufficientResourceEvidence")
+                );
+                assert_eq!(provider.polls.load(Ordering::SeqCst), 0);
+                provider.finite_device.store(false, Ordering::SeqCst);
+            } else {
+                let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+                    .with_acceleration_policy(crate::context::RuntimeAccelerationPolicy {
+                        enabled: true,
+                        provider: crate::context::RuntimeProviderPreference::Auto,
+                        automatic_offload: false,
+                        allow_host_fallback: false,
+                        calibrate: false,
+                    });
+                let error = block_on(evaluate(
+                    Some(&runtime),
+                    Value::GpuTensor(resident.handle.clone()),
+                ))
+                .expect_err("a provider decline does not grant host fallback");
+                assert_eq!(
+                    error.identifier(),
+                    Some("RunMat:Acceleration:FallbackDisabled")
+                );
+                assert_eq!(provider.polls.load(Ordering::SeqCst), 0);
+            }
             let parallel = Rc::new(SwitchableParallel {
                 finite: Cell::new(false),
                 ledger: ManagedHostEffectLedger::new(1 << 20),

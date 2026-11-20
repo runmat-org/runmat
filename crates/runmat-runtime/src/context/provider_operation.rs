@@ -57,6 +57,27 @@ pub(crate) fn unavailable_provider_route<T>(
     declined_provider_route(runtime)
 }
 
+/// A native recipe is not an aggregate quota reservation. Legacy provider
+/// execution must decline under finite device limits until the operation can
+/// obtain a complete physical admission through the selected owner.
+pub(crate) fn require_unbounded_provider_recipe(
+    provider: &dyn runmat_accelerate_api::AccelProvider,
+    builtin: &str,
+) -> BuiltinResult<()> {
+    let snapshot = provider.placement_resources();
+    admission::validate_live(&snapshot)?;
+    if admission::finite_budget(&snapshot, None) {
+        return Err(build_runtime_error(
+            "device recipe does not have an aggregate reservation for the selected limits",
+        )
+        .with_builtin(builtin)
+        .with_identifier("RunMat:Placement:InsufficientResourceEvidence")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build());
+    }
+    Ok(())
+}
+
 pub(crate) fn declined_provider_route<T>(
     runtime: Option<&RuntimeContext>,
 ) -> BuiltinResult<Option<T>> {

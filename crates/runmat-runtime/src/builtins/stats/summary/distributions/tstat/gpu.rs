@@ -18,7 +18,7 @@ pub(super) async fn evaluate(
     count: usize,
     check: impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<Option<Value>> {
-    let prepare = || {
+    let (provider, precision) = {
         let _selected = runtime.map(RuntimeContext::enter);
         let precision = runmat_accelerate_api::handle_precision(input).ok_or_else(invalid_real)?;
         if input.physical().storage() != GpuTensorStorage::Real
@@ -26,8 +26,23 @@ pub(super) async fn evaluate(
         {
             return Err(invalid_real());
         }
-        let provider = compute_owner(input)?;
-        if runmat_accelerate_api::handle_is_transposed(input) || input.shape().contains(&0) {
+        (compute_owner(input)?, precision)
+    };
+    let check = || {
+        check()?;
+        let selected = compute_owner(input)?;
+        if !same_provider_instance(provider, selected) {
+            return Err(terminal(normal_error(
+                "tstat",
+                "tstat: selected device owner changed",
+            )));
+        }
+        Ok(())
+    };
+    let prepare = || {
+        let _selected = runtime.map(RuntimeContext::enter);
+        check()?;
+        if runmat_accelerate_api::handle_is_transposed(input) {
             return Ok(None);
         }
         let shape = input
@@ -47,8 +62,8 @@ pub(super) async fn evaluate(
             residency: ProviderResidency::Device,
             shape,
         };
-        let plan = |operation| {
-            ProviderRealElementwiseRecipe::plan(
+        let plan = |operation| -> BuiltinResult<Option<ProviderRealElementwiseRecipe>> {
+            let planned = ProviderRealElementwiseRecipe::plan(
                 provider,
                 ProviderRealElementwiseRequest {
                     operation,
@@ -56,7 +71,9 @@ pub(super) async fn evaluate(
                     source_buffer_bytes: input.physical().requested_bytes(),
                 },
             )
-            .map_err(provider_error)
+            .map_err(provider_error)?;
+            check()?;
+            Ok(planned)
         };
         let Some(mean) = plan(Operation::StudentTMean)? else {
             return Ok(None);
@@ -69,22 +86,11 @@ pub(super) async fn evaluate(
         } else {
             None
         };
-        Ok(Some((provider, mean, variance)))
+        Ok(Some((mean, variance)))
     };
-    let Some((provider, mean, variance)) = prepare()? else {
+    let Some((mean, variance)) = prepare()? else {
         check()?;
-        return Ok(None);
-    };
-    let check = || {
-        check()?;
-        let selected = compute_owner(input)?;
-        if !same_provider_instance(provider, selected) {
-            return Err(terminal(normal_error(
-                "tstat",
-                "tstat: selected device owner changed",
-            )));
-        }
-        Ok(())
+        return crate::context::provider_operation::unavailable_provider_route(runtime, provider);
     };
     let mean = execute(runtime, input, &mean, &[], &check).await?;
     let Some(variance) = variance else {
@@ -137,13 +143,15 @@ async fn execute(
 }
 
 fn compute_owner(input: &GpuTensorHandle) -> BuiltinResult<&'static dyn AccelProvider> {
-    gpu_helpers::require_resident_compute_owner(input, || {
+    let provider = gpu_helpers::require_resident_compute_owner(input, || {
         normal_error(
             "tstat",
             "tstat: no acceleration provider owns the selected input",
         )
     })
-    .map_err(terminal)
+    .map_err(terminal)?;
+    crate::context::provider_operation::require_unbounded_provider_recipe(provider, "tstat")?;
+    Ok(provider)
 }
 
 fn publish(output: GpuTensorHandle, input: &GpuTensorHandle) -> BuiltinResult<Value> {

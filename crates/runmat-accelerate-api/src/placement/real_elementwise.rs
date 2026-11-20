@@ -51,6 +51,23 @@ pub enum ProviderRealElementwiseOperation {
     },
 }
 
+impl ProviderRealElementwiseOperation {
+    /// Shapes with no lanes still need an exact fresh device result. Only
+    /// operations with an explicit allocation-only contract may plan them.
+    pub fn supports_empty_source(self, element: ProviderElementType) -> bool {
+        match self {
+            Self::ExactSingleBasePower { control } => {
+                element == ProviderElementType::F32
+                    && crate::ExactSingleBasePower::for_control(control).is_some()
+            }
+            Self::StudentTMean | Self::StudentTVariance => {
+                matches!(element, ProviderElementType::F32 | ProviderElementType::F64)
+            }
+            _ => false,
+        }
+    }
+}
+
 /// Same-class ordinary casts publish the authenticated source allocation.
 /// This is not permission for arithmetic operations to alias their inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -359,11 +376,7 @@ fn native_request(request: &ProviderRealElementwiseRequest) -> bool {
             ProviderElementType::F32 | ProviderElementType::F64
         )
         || source.checked_element_count().is_none_or(|count| {
-            count == 0
-                && !matches!(
-                    request.operation,
-                    ProviderRealElementwiseOperation::ExactSingleBasePower { .. }
-                )
+            count == 0 && !request.operation.supports_empty_source(source.element_type)
         })
         || source
             .checked_byte_len()
@@ -443,12 +456,15 @@ fn valid_route(
 ) -> bool {
     match physical.output_route {
         ProviderRealElementwiseOutputRoute::FreshAllocation => {
-            physical.pipeline_key.is_some()
-                || (request.source.checked_element_count() == Some(0)
+            if request.source.checked_element_count() == Some(0) {
+                physical.pipeline_key.is_none()
                     && physical.uniform_allocations == 0
                     && physical.uniform_buffer_bytes == 0
                     && physical.dispatches == 0
-                    && physical.queue_submissions == 0)
+                    && physical.queue_submissions == 0
+            } else {
+                physical.pipeline_key.is_some()
+            }
         }
         ProviderRealElementwiseOutputRoute::SameClassFloatingCastAlias => {
             physical.output_buffer_bytes == request.source_buffer_bytes
