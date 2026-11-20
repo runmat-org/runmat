@@ -3,11 +3,14 @@ mod classdef;
 mod command;
 mod cursor;
 mod expr;
+mod function_help;
 mod stmt;
 
 use runmat_lexer::Token;
 
 use crate::{ParserOptions, Program, ScriptSection, Span, Stmt, SyntaxError};
+use function_help::FunctionHelpCollector;
+pub use function_help::FunctionHelpLine;
 
 #[derive(Clone)]
 struct TokenInfo {
@@ -25,6 +28,7 @@ struct Parser {
     at_matrix_element_boundary: bool,
     current_classdef_name: Option<String>,
     sections: Vec<ScriptSection>,
+    function_help: Option<FunctionHelpCollector>,
 }
 
 pub fn parse(input: &str) -> Result<Program, SyntaxError> {
@@ -40,8 +44,27 @@ pub fn parse_with_options(input: &str, options: ParserOptions) -> Result<Program
 pub fn parse_with_options_observing_line_comments(
     input: &str,
     options: ParserOptions,
-    mut observe: impl FnMut(Span, &str),
+    observe: impl FnMut(Span, &str),
 ) -> Result<Program, SyntaxError> {
+    parse_recording(input, options, observe, None).map(|(program, _)| program)
+}
+
+/// Parse one source and return its function H1 lines in declaration order.
+/// Both spans index these exact source bytes; the comment span includes `%`.
+pub fn parse_with_function_help(
+    input: &str,
+    options: ParserOptions,
+) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
+    let (program, help) = parse_recording(input, options, |_, _| {}, Some(Default::default()))?;
+    Ok((program, help))
+}
+
+fn parse_recording(
+    input: &str,
+    options: ParserOptions,
+    mut observe: impl FnMut(Span, &str),
+    mut function_help: Option<FunctionHelpCollector>,
+) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
     use runmat_lexer::tokenize_detailed;
 
     let toks = tokenize_detailed(input);
@@ -51,13 +74,14 @@ pub fn parse_with_options_observing_line_comments(
 
     for t in toks {
         if t.token == Token::LineComment {
-            observe(
-                Span {
-                    start: t.start,
-                    end: t.end,
-                },
-                &t.lexeme,
-            );
+            let span = Span {
+                start: t.start,
+                end: t.end,
+            };
+            observe(span, &t.lexeme);
+            if let Some(help) = function_help.as_mut() {
+                help.comments.push(span);
+            }
         }
         if matches!(t.token, Token::Error) {
             return Err(SyntaxError {
@@ -98,8 +122,15 @@ pub fn parse_with_options_observing_line_comments(
         at_matrix_element_boundary: false,
         current_classdef_name: None,
         sections,
+        function_help,
     };
-    parser.parse_program()
+    let program = parser.parse_program()?;
+    let help = parser.function_help.map_or_else(Vec::new, |mut help| {
+        help.lines
+            .sort_unstable_by_key(|line| line.declaration.start);
+        help.lines
+    });
+    Ok((program, help))
 }
 
 impl Parser {
