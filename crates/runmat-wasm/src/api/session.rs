@@ -1194,12 +1194,8 @@ impl RunMatWasm {
         let request: runmat_fea_source::FeaChangeSetReviewRequest =
             serde_wasm_bindgen::from_value(request)
                 .map_err(|error| js_error(&error.to_string()))?;
-        let session = {
-            let mut slot = self.session.borrow_mut();
-            std::mem::take(&mut *slot)
-        };
+        let session = self.take_session()?;
         let result = session.review_fea_changes(request).await;
-        *self.session.borrow_mut() = session;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
     }
@@ -1238,12 +1234,8 @@ impl RunMatWasm {
         self.ensure_not_disposed()?;
         let id: runmat_fea_source::FeaChangeSetId =
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
-        let session = {
-            let mut slot = self.session.borrow_mut();
-            std::mem::take(&mut *slot)
-        };
+        let session = self.take_session()?;
         let result = session.discard_fea_changes(id).await;
-        *self.session.borrow_mut() = session;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
     }

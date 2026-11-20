@@ -105,6 +105,27 @@ impl RunMatSession {
         let (provider, root, _) = self.change_set_scope();
         Self::read_change_set_on(provider.as_ref(), &root, id).await
     }
+
+    async fn load_admitted_change_set(
+        &self,
+        id: FeaChangeSetId,
+    ) -> Result<(Arc<dyn FsProvider>, PathBuf, Stage), String> {
+        let authority = self.selected_fea_draft_authority.as_deref();
+        if let Some(authority) = authority {
+            authority
+                .check_selected()
+                .map_err(|error| error.to_string())?;
+        }
+        let (provider, root, _) = self.change_set_scope();
+        let stage = Self::read_change_set_on(provider.as_ref(), &root, id).await?;
+        if let Some(authority) = authority {
+            authority.check_draft(&stage)?;
+        } else {
+            stage.require_legacy()?;
+        }
+        Ok((provider, root, stage))
+    }
+
     async fn read_change_set_on(
         provider: &dyn FsProvider,
         root: &std::path::Path,
@@ -197,6 +218,9 @@ impl RunMatSession {
                 match authority {
                     Some(authority) => {
                         authority.check_draft(&stage)?;
+                        authority
+                            .ensure_reviewable(&provider, &root, &stage)
+                            .await?;
                     }
                     None => stage.require_legacy()?,
                 }
@@ -365,9 +389,13 @@ impl RunMatSession {
         &self,
         request: FeaChangeSetReviewRequest,
     ) -> Result<FeaChangeSetReview, String> {
-        let stage = self.read_change_set(request.id).await?;
-        stage.require_legacy()?;
+        let (provider, root, stage) = self.load_admitted_change_set(request.id).await?;
         self.validate_change_set_environment(&stage)?;
+        if let Some(authority) = self.selected_fea_draft_authority.as_deref() {
+            authority
+                .ensure_reviewable(&provider, &root, &stage)
+                .await?;
+        }
         let edit = stage
             .publication
             .edits
@@ -430,8 +458,10 @@ impl RunMatSession {
     }
 
     pub async fn discard_fea_changes(&self, id: FeaChangeSetId) -> Result<(), String> {
-        self.read_change_set(id).await?.require_legacy()?;
-        let (provider, root, _) = self.change_set_scope();
+        let (provider, root, stage) = self.load_admitted_change_set(id).await?;
+        if let Some(authority) = self.selected_fea_draft_authority.as_deref() {
+            return authority.discard_draft(&provider, &root, &stage).await;
+        }
         provider
             .remove_file(&path(&root, id))
             .await

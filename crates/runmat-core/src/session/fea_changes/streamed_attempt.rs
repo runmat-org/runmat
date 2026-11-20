@@ -4,7 +4,8 @@ use super::*;
 use crate::PreparedFeaWorkspacePublication;
 use runmat_execution::{cancellation::CancellationSource, CancellationReason, CancellationToken};
 use runmat_filesystem::{
-    workspace::streaming::WorkspaceTransferScope, workspace_access::StreamedWorkspaceReceiptKey,
+    workspace::streaming::WorkspaceTransferScope,
+    workspace_access::{StreamedWorkspacePublication, StreamedWorkspaceReceiptKey},
 };
 use serde::de::DeserializeOwned;
 use std::{io, path::Path};
@@ -95,7 +96,83 @@ impl SelectedFeaDraftAuthority {
         if selection.identity != self.identity {
             return Err("source draft belongs to a different streamed workspace authority".into());
         }
+        StreamedWorkspacePublication::validate_selection(
+            &self.provider,
+            &stage.publication,
+            &selection.wire,
+        )
+        .map_err(display_error)?;
         Ok(selection)
+    }
+
+    pub(super) async fn ensure_reviewable(
+        &self,
+        provider: &Arc<dyn FsProvider>,
+        root: &Path,
+        stage: &Stage,
+    ) -> Result<(), String> {
+        let mut check = || self.check_selected();
+        if matches!(
+            read_attempt::<StartRecord>(
+                provider,
+                &attempt_path(root, stage.id, "started"),
+                &mut check
+            )
+            .await?,
+            Some(StartRecord::Discarded(_))
+        ) {
+            return Err(DISCARDED_DRAFT.into());
+        }
+        Ok(())
+    }
+
+    pub(super) async fn discard_draft(
+        &self,
+        provider: &Arc<dyn FsProvider>,
+        root: &Path,
+        stage: &Stage,
+    ) -> Result<(), String> {
+        let mut check = || self.check_selected();
+        let expected = StartedAttempt::from_stage(stage, self.check_draft(stage)?.clone())?;
+        let mut state = read_attempt_state(provider, root, stage.id, &expected, &mut check).await?;
+        if matches!(state, AttemptState::Unstarted) {
+            // Exactly one caller can claim this immutable slot. Merely reading
+            // an absent marker would let another session start after discard.
+            let start_path = attempt_path(root, stage.id, "started");
+            let directory = start_path
+                .parent()
+                .ok_or("invalid source attempt directory")?;
+            check().map_err(display_error)?;
+            provider
+                .create_dir_all(directory)
+                .await
+                .map_err(display_error)?;
+            let marker = UnstartedDiscard {
+                discarded: expected.clone(),
+            };
+            state = if create_attempt(provider, &start_path, &marker, &mut check).await? {
+                AttemptState::Discarded
+            } else {
+                read_attempt_state(provider, root, stage.id, &expected, &mut check).await?
+            };
+        }
+        match state {
+            AttemptState::Discarded => {}
+            AttemptState::Sealed(sealed) => {
+                let outcome = lookup_sealed(provider, stage, &expected, sealed, &mut check).await?;
+                if !matches!(outcome, WorkspacePublicationOutcome::Published { .. }) {
+                    return Err("the original streamed publication has no confirmed final result; the source draft was kept".into());
+                }
+            }
+            AttemptState::Unsealed => return Err("the original streamed attempt has not sealed; discard requires an authoritative Server status or abort. The source draft was kept.".into()),
+            AttemptState::Unstarted => return Err("the original source attempt changed; the source draft was kept".into()),
+        }
+        // Keep the original attempt, receipt and any discard fence intact.
+        check().map_err(display_error)?;
+        provider
+            .remove_file(&path(root, stage.id))
+            .await
+            .map_err(display_error)
     }
 }
 
@@ -114,12 +191,45 @@ struct StartedAttempt {
     draft_digest: [u8; 32],
 }
 
+impl StartedAttempt {
+    fn from_stage(stage: &Stage, selection: StreamedDraftSelection) -> Result<Self, String> {
+        Ok(Self {
+            id: stage.id,
+            selection,
+            draft_digest: publication_digest(&stage.publication).map_err(display_error)?,
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnstartedDiscard {
+    discarded: StartedAttempt,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StartRecord {
+    Publishing(StartedAttempt),
+    Discarded(UnstartedDiscard),
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SealedAttempt {
     started: StartedAttempt,
     key: StreamedWorkspaceReceiptKey,
 }
+
+enum AttemptState {
+    Unstarted,
+    Discarded,
+    Unsealed,
+    Sealed(SealedAttempt),
+}
+
+const DISCARDED_DRAFT: &str = "the source draft was discarded before publication started";
+const UNSEALED_DRAFT: &str = "the original streamed attempt has not sealed; it was not restaged";
 
 fn attempt_path(root: &Path, id: FeaChangeSetId, phase: &str) -> PathBuf {
     root.join(DIRECTORY)
@@ -172,11 +282,7 @@ impl RunMatSession {
         let stage = Self::read_change_set_on(provider.as_ref(), &root, id).await?;
         check().map_err(display_error)?;
         let selection = authority.check_draft(&stage)?.clone();
-        let started = StartedAttempt {
-            id,
-            selection,
-            draft_digest: publication_digest(&stage.publication).map_err(display_error)?,
-        };
+        let started = StartedAttempt::from_stage(&stage, selection)?;
         if let Some(outcome) =
             recover_attempt(&provider, &root, &stage, &started, &mut check).await?
         {
@@ -263,34 +369,65 @@ async fn recover_attempt(
     expected: &StartedAttempt,
     check: WorkspaceTransferCheckpoint<'_>,
 ) -> Result<Option<FeaChangeSetPublication>, String> {
-    let started: Option<StartedAttempt> =
-        read_attempt(provider, &attempt_path(root, stage.id, "started"), check).await?;
+    match read_attempt_state(provider, root, stage.id, expected, check).await? {
+        AttemptState::Unstarted => Ok(None),
+        AttemptState::Discarded => Err(DISCARDED_DRAFT.into()),
+        AttemptState::Unsealed => Err(UNSEALED_DRAFT.into()),
+        AttemptState::Sealed(sealed) => lookup_sealed(provider, stage, expected, sealed, check)
+            .await
+            .map(publication)
+            .map(Some),
+    }
+}
+
+async fn read_attempt_state(
+    provider: &Arc<dyn FsProvider>,
+    root: &Path,
+    id: FeaChangeSetId,
+    expected: &StartedAttempt,
+    check: WorkspaceTransferCheckpoint<'_>,
+) -> Result<AttemptState, String> {
+    // Read the dependent marker first. A concurrent start/seal can yield
+    // Unsealed, which deliberately preserves the draft pending another read.
     let sealed: Option<SealedAttempt> =
-        read_attempt(provider, &attempt_path(root, stage.id, "sealed"), check).await?;
-    let sealed = match (started, sealed) {
-        (None, None) => return Ok(None),
-        (Some(start), None) if &start == expected => {
-            return Err("the original streamed attempt has not sealed; it was not restaged".into());
+        read_attempt(provider, &attempt_path(root, id, "sealed"), check).await?;
+    let started: Option<StartRecord> =
+        read_attempt(provider, &attempt_path(root, id, "started"), check).await?;
+    match (started, sealed) {
+        (None, None) => Ok(AttemptState::Unstarted),
+        (Some(StartRecord::Discarded(marker)), None) if &marker.discarded == expected => {
+            Ok(AttemptState::Discarded)
         }
-        (Some(start), Some(sealed)) if &start == expected && &sealed.started == expected => sealed,
-        _ => {
-            return Err(
-                "source draft attempt belongs to a different selection or edit transcript".into(),
-            )
+        (Some(StartRecord::Publishing(start)), None) if &start == expected => {
+            Ok(AttemptState::Unsealed)
         }
-    };
+        (Some(StartRecord::Publishing(start)), Some(sealed))
+            if &start == expected && &sealed.started == expected =>
+        {
+            Ok(AttemptState::Sealed(sealed))
+        }
+        _ => Err("source draft attempt belongs to a different selection or edit transcript".into()),
+    }
+}
+
+async fn lookup_sealed(
+    provider: &Arc<dyn FsProvider>,
+    stage: &Stage,
+    expected: &StartedAttempt,
+    sealed: SealedAttempt,
+    check: WorkspaceTransferCheckpoint<'_>,
+) -> Result<WorkspacePublicationOutcome, String> {
     if sealed.key.wire_selection() != &expected.selection.wire {
         return Err(
             "sealed source draft receipt key belongs to a different workspace scope".into(),
         );
     }
-    let outcome = sealed
+    sealed
         .key
         .lookup(provider, &stage.publication, check)
         .await
         .map_err(display_error)?
-        .ok_or("the original streamed publication receipt is unresolved; it was not restaged")?;
-    Ok(Some(publication(outcome)))
+        .ok_or_else(|| "the original streamed publication receipt is unresolved; it was not restaged or discarded".into())
 }
 
 async fn create_attempt<T: Serialize>(

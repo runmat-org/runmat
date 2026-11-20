@@ -11,6 +11,7 @@ const BASE: WorkspaceRevision = WorkspaceRevision([13; 32]);
 #[derive(Default)]
 struct Observed {
     draft: Option<FeaChangeSetId>,
+    manifests: usize,
     uploads: usize,
     finish: Option<WorkspacePublicationFinish>,
     lookups: usize,
@@ -34,7 +35,7 @@ impl CapturedIo for WorkspaceHost {
         writable: bool,
     ) -> io::Result<Option<WorkspaceTransferAccess<'_>>> {
         assert_eq!(logical.root, "/");
-        assert_eq!(wire.root, "/design");
+        assert!(matches!(wire.root.as_str(), "/design" | "/other"));
         WorkspaceTransferAccess::new(self, logical, wire, writable).map(Some)
     }
 
@@ -60,6 +61,7 @@ impl WorkspaceTransfer for WorkspaceHost {
     ) -> io::Result<WorkspaceManifestOutcome> {
         assert_eq!(request.selection.root, "/design");
         assert!(request.cursor.is_none());
+        self.observed.lock().unwrap().manifests += 1;
         Ok(WorkspaceManifestOutcome::Page {
             page: WorkspaceManifestPage {
                 revision: BASE,
@@ -189,6 +191,12 @@ impl WorkspaceTransfer for WorkspaceHost {
 #[test]
 fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() {
     let _lock = runmat_filesystem::provider_override_lock();
+    let review_request = |id| FeaChangeSetReviewRequest {
+        id,
+        change_index: 0,
+        before_offset: 0,
+        after_offset: 0,
+    };
     for (interrupt_upload, interrupt_after_seal, revoke_at_finish) in [
         (true, false, false),
         (false, true, false),
@@ -203,15 +211,16 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             original_selection: CancellationSource::new(),
             observed: Mutex::default(),
         });
-        let provider = || -> Arc<dyn FsProvider> {
+        let mount = |prefix: &str| -> Arc<dyn FsProvider> {
             Arc::new(
                 SandboxFsProvider::new(directory.path().to_owned())
                     .unwrap()
                     .with_captured_io(host.clone())
-                    .with_workspace_transfer_prefix("/design".into())
+                    .with_workspace_transfer_prefix(prefix.into())
                     .unwrap(),
             )
         };
+        let provider = || mount("/design");
         let selected = provider();
         let id = runmat_filesystem::with_provider_override(selected.clone(), || {
             let mut session = RunMatSession::with_options(false, false).unwrap();
@@ -221,15 +230,49 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             session
                 .install_selected_fea_draft_authority(authority)
                 .unwrap();
-            let draft = block_on(session.stage_fea_changes(FeaChangeSetRequest {
+            let proposal = || FeaChangeSetRequest {
                 base: None,
                 changes: vec![FeaSourceChange::Write {
                     path: LogicalSourcePath::new("new.fea").unwrap(),
                     source: "model edited {}\n".into(),
                 }],
-            }))
-            .unwrap();
+            };
+            if !interrupt_upload && !interrupt_after_seal && !revoke_at_finish {
+                let discarded = block_on(session.stage_fea_changes(proposal())).unwrap();
+                let stale_draft = block_on(session.read_change_set(discarded.id)).unwrap();
+                let expected =
+                    StartedAttempt::from_stage(&stale_draft, stale_draft.streamed.clone().unwrap())
+                        .unwrap();
+                block_on(session.discard_fea_changes(discarded.id)).unwrap();
+                let (provider, root, _) = session.change_set_scope();
+                assert!(!path(directory.path(), discarded.id).exists());
+                // A concurrent publisher holding the original proposal cannot
+                // acquire its start slot even after the proposal file is removed.
+                assert!(!block_on(create_attempt(
+                    &provider,
+                    &attempt_path(&root, discarded.id, "started"),
+                    &expected,
+                    &mut || Ok(()),
+                ))
+                .unwrap());
+                assert!(block_on(recover_attempt(
+                    &provider,
+                    &root,
+                    &stale_draft,
+                    &expected,
+                    &mut || Ok(()),
+                ))
+                .unwrap_err()
+                .contains("discarded before publication"));
+            }
+            let draft = block_on(session.stage_fea_changes(proposal())).unwrap();
             assert!(draft.publication_valid);
+            let manifests = host.observed.lock().unwrap().manifests;
+            std::fs::write(directory.path().join("new.fea"), b"model live {}\n").unwrap();
+            let review = block_on(session.review_fea_changes(review_request(draft.id))).unwrap();
+            assert!(review.before.is_none());
+            assert_eq!(review.after.unwrap().text, "model edited {}\n");
+            assert_eq!(host.observed.lock().unwrap().manifests, manifests);
             host.observed.lock().unwrap().draft = Some(draft.id);
             let sealed = attempt_path(directory.path(), draft.id, "sealed");
             let selected = session.selected_fea_draft_authority.clone().unwrap();
@@ -268,11 +311,23 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             assert!(block_on(session.publish_fea_changes(id))
                 .unwrap_err()
                 .contains("selected streamed workspace"));
+            assert!(block_on(session.review_fea_changes(review_request(id)))
+                .unwrap_err()
+                .contains("selected streamed workspace"));
+            assert!(block_on(session.discard_fea_changes(id))
+                .unwrap_err()
+                .contains("selected streamed workspace"));
             let fresh = CancellationSource::new();
             let other =
                 SelectedFeaDraftAuthority::new(restarted.clone(), [2; 32], fresh.token()).unwrap();
             session.install_selected_fea_draft_authority(other).unwrap();
             assert!(block_on(session.publish_fea_changes(id))
+                .unwrap_err()
+                .contains("different streamed workspace authority"));
+            assert!(block_on(session.review_fea_changes(review_request(id)))
+                .unwrap_err()
+                .contains("different streamed workspace authority"));
+            assert!(block_on(session.discard_fea_changes(id))
                 .unwrap_err()
                 .contains("different streamed workspace authority"));
             session.revoke_selected_fea_draft_authority();
@@ -292,13 +347,48 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             let recovered = block_on(session.publish_fea_changes(id));
             if interrupt_upload {
                 assert!(recovered.unwrap_err().contains("has not sealed"));
+                assert!(block_on(session.discard_fea_changes(id))
+                    .unwrap_err()
+                    .contains("has not sealed"));
             } else if interrupt_after_seal {
                 assert!(recovered.unwrap_err().contains("receipt is unresolved"));
+                assert!(block_on(session.discard_fea_changes(id))
+                    .unwrap_err()
+                    .contains("receipt is unresolved"));
             } else {
                 assert!(matches!(recovered.unwrap(),
                     FeaChangeSetPublication::Published { id: original, .. } if original == id));
+                block_on(session.discard_fea_changes(id)).unwrap();
             }
+            assert_eq!(
+                path(directory.path(), id).exists(),
+                interrupt_upload || interrupt_after_seal
+            );
+            assert!(attempt_path(directory.path(), id, "started").is_file());
+            assert_eq!(
+                attempt_path(directory.path(), id, "sealed").is_file(),
+                !interrupt_upload
+            );
         });
+        if interrupt_upload {
+            let wrong_mount = mount("/other");
+            runmat_filesystem::with_provider_override(wrong_mount.clone(), || {
+                let mut session = RunMatSession::with_options(false, false).unwrap();
+                let generation = CancellationSource::new();
+                let authority =
+                    SelectedFeaDraftAuthority::new(wrong_mount, [1; 32], generation.token())
+                        .unwrap();
+                session
+                    .install_selected_fea_draft_authority(authority)
+                    .unwrap();
+                assert!(block_on(session.review_fea_changes(review_request(id)))
+                    .unwrap_err()
+                    .contains("original workspace mount changed"));
+                assert!(block_on(session.discard_fea_changes(id))
+                    .unwrap_err()
+                    .contains("original workspace mount changed"));
+            });
+        }
         let facts = host.observed.lock().unwrap();
         assert_eq!(facts.uploads, 1);
         assert_eq!(
@@ -310,9 +400,9 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
             if interrupt_upload {
                 0
             } else if interrupt_after_seal || revoke_at_finish {
-                1
-            } else {
                 2
+            } else {
+                3
             }
         );
     }

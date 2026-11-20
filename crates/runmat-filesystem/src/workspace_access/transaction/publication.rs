@@ -122,6 +122,17 @@ impl WorkspaceTransaction {
 }
 
 impl StreamedWorkspacePublication {
+    /// Check that a saved publication still belongs to this provider's exact
+    /// writable transfer scope, without issuing any transfer requests.
+    pub fn validate_selection(
+        provider: &Arc<dyn FsProvider>,
+        request: &WorkspacePublicationRequest,
+        wire: &WorkspaceTransferScope,
+    ) -> io::Result<()> {
+        let logical = logical_selection(&request.root, &request.excluded_subtrees)?;
+        reopen(provider, &logical, wire).map(|_| ())
+    }
+
     pub fn receipt_key(&self) -> &StreamedWorkspaceReceiptKey {
         &self.key
     }
