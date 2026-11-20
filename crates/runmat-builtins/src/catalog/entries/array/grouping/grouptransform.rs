@@ -44,6 +44,11 @@ pub const GROUPTRANSFORM_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &[RESULT],
         },
         BuiltinSignatureDescriptor {
+            label: "[B, BG] = grouptransform(A, groupvars, method)",
+            inputs: &[DATA, GROUPING, METHOD, OPTIONS],
+            outputs: &[RESULT, LABELS],
+        },
+        BuiltinSignatureDescriptor {
             label: "[B, BG] = grouptransform(A, groupvars, groupbins, method)",
             inputs: &[DATA, GROUPING, BINS, METHOD, OPTIONS],
             outputs: &[RESULT, LABELS],
@@ -110,7 +115,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Use `zscore`, `norm`, `meancenter`, `rescale`, `meanfill`, or `linearfill`. A function handle receives one group of observations and returns one array. Return a single row to repeat it across the group, or return one row per observation.",
         ] },
         BuiltinDocumentationSection { heading: "Keep the original data", paragraphs: &[
-            "Set `ReplaceValues=false` to append transformed columns or variables. For array input, request a second output to get the grouping values in source row order.",
+            "Set `ReplaceValues=false` to append transformed columns or variables. For array input, request `[B,BG]` to get the grouping values in source row order. Supply one grouping value per data row in each grouping column. If you supply a matrix of several grouping columns, `BG` is a cell array with one column vector per cell, even when the input has only one row.",
         ] },
         BuiltinDocumentationSection { heading: "Bin grouping values", paragraphs: &[
             "Group datetime values by full day or month name with `dayname` or `monthname`. For a table variable named `Date`, `dayname` appends a categorical variable named `dayname_Date` and keeps `Date` unchanged.",
