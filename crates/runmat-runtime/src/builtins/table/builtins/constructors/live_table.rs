@@ -108,13 +108,8 @@ pub(super) async fn try_create(
 }
 
 fn project(id: u32, position: [f64; 4], data: &Value) -> BuiltinResult<Preview> {
-    if let Value::Object(object) = data {
-        if object.is_class(TABLE_CLASS)
-            && object.selected_class().is_none()
-            && !object.has_native_payload()
-        {
-            return project_table(id, position, object);
-        }
+    if let Some((object, fields, names)) = live_table_columns(data)? {
+        return project_table(id, position, object, fields, names);
     }
     let [height, width] = matrix_shape(data)?;
     let labels = (0..width.min(Preview::MAX_COLUMNS))
@@ -129,11 +124,19 @@ fn project(id: u32, position: [f64; 4], data: &Value) -> BuiltinResult<Preview> 
     })
 }
 
-fn project_table(
-    id: u32,
-    position: [f64; 4],
-    object: &runmat_value::ObjectInstance,
-) -> BuiltinResult<Preview> {
+/// Borrow the exact Data column order, independent of preview truncation.
+pub(crate) fn live_table_columns(
+    data: &Value,
+) -> BuiltinResult<Option<(&ObjectInstance, &StructValue, &StringArray)>> {
+    let Value::Object(object) = data else {
+        return Ok(None);
+    };
+    if !object.is_class(TABLE_CLASS)
+        || object.selected_class().is_some()
+        || object.has_native_payload()
+    {
+        return Ok(None);
+    }
     let fields = table_variables_ref(object)?.ok_or_else(unsupported)?;
     let Some(Value::Struct(properties)) = object.property(TABLE_PROPERTIES_FIELD) else {
         return Err(unsupported());
@@ -141,11 +144,21 @@ fn project_table(
     let Some(Value::StringArray(names)) = properties.fields.get(VARIABLE_NAMES) else {
         return Err(unsupported());
     };
-    let height = table_height(object)?;
-    let width = fields.fields.len();
-    if names.data().len() != width {
+    if names.validate_layout().is_err() || names.data().len() != fields.fields.len() {
         return Err(unsupported());
     }
+    Ok(Some((object, fields, names)))
+}
+
+fn project_table(
+    id: u32,
+    position: [f64; 4],
+    object: &ObjectInstance,
+    fields: &StructValue,
+    names: &StringArray,
+) -> BuiltinResult<Preview> {
+    let height = table_height(object)?;
+    let width = fields.fields.len();
     let mut labels = Vec::new();
     let mut columns = Vec::new();
     for name in names.data().iter().take(Preview::MAX_COLUMNS) {

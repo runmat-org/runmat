@@ -3,6 +3,8 @@ mod file_datastore;
 #[cfg(feature = "plot-core")]
 #[path = "constructors/live_table.rs"]
 mod live_table;
+#[cfg(feature = "plot-core")]
+pub(crate) use live_table::live_table_columns;
 pub(super) mod allocation;
 pub(super) mod basic;
 #[cfg(any(test, target_arch = "wasm32"))]

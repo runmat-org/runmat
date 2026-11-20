@@ -3,22 +3,25 @@
 
 use super::*;
 use crate::builtins::plotting::properties::{select_graphics_property, ui_style};
+use crate::builtins::table::builtins::live_table_columns;
 use crate::builtins::table::table_from_columns;
 use runmat_plot::plots::figure::{UiTableCellStyle, UiTableStyleLayer, UiTableStyleTarget};
 use runmat_types::standard::UI_STYLE;
-use runmat_value::{CellArray, ObjectArray, StringArray, Tensor};
+use runmat_value::{CellArray, CharArray, ObjectArray, StringArray, Tensor};
+use std::{borrow::Cow, collections::HashMap};
 
 const ADD: &str = "addStyle";
 const REMOVE: &str = "removeStyle";
 const READ: &str = "StyleConfigurations";
 const MAX_SELECTORS: usize = UiTablePresentation::MAX_ROWS * UiTablePresentation::MAX_COLUMNS;
 
-/// One-based target coordinates at the staged runtime boundary.
+/// Staged target arguments; numeric coordinates are one-based.
 #[derive(Clone, Copy)]
 pub(crate) enum Target<'a> {
     Table,
     Rows(&'a [usize]),
     Columns(&'a [usize]),
+    ColumnNames(&'a Value),
     Cells(&'a [[usize; 2]]),
 }
 
@@ -29,6 +32,9 @@ pub(crate) struct AppliedStyle {
     pub(crate) targets: Box<[UiTableStyleTarget]>,
     pub(crate) style: UiTableCellStyle,
     object: GraphicsValueToken,
+    // Preserve the authored selector's type and shape. The renderer only
+    // needs resolved positions, and MATLAB's named readback is unverified.
+    column_names: Option<GraphicsValueToken>,
 }
 
 struct SelectedTable {
@@ -132,7 +138,15 @@ pub(crate) fn configurations(
     let mut objects = Vec::with_capacity(count);
     for entry in selected.ordered.iter() {
         work.check()?;
-        let (target, index) = index_value(&entry.targets)?;
+        let (target, index) = match &entry.column_names {
+            Some(names) => (
+                "column",
+                names
+                    .resolve_in_context(Some(runtime))
+                    .ok_or_else(|| style_error(READ, "applied column selector has retired"))?,
+            ),
+            None => index_value(&entry.targets)?,
+        };
         targets.push(target.to_owned());
         indices.push(index);
         let stored = entry
@@ -234,19 +248,36 @@ pub(crate) async fn add(
             "table has reached its applied style bound",
         ));
     }
-    let targets = checked_targets(target, selected.preview(ADD)?)?;
     let paint = ui_style::prepare_table_style(runtime, style)?;
-    let mut retirement = retire_revoked_values_on_exit(Some(runtime));
-    let object = {
-        let _scope = runtime.enter();
-        retain_value_in_context(Some(runtime), style.clone(), ADD)?
+    let preview = selected.preview(ADD)?;
+    let named = match target {
+        Target::ColumnNames(names) => Some(names),
+        _ => None,
     };
+    let targets = if let Some(names) = named {
+        let data = read_data(&selected.selection, Some(runtime), ADD)?;
+        checked_named_targets(&work, names, &data, preview.total_columns())?
+    } else {
+        checked_targets(target, preview)?
+    };
+    work.check()?;
+    let mut retirement = retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
+    let (object, column_names) = {
+        let _scope = runtime.enter();
+        (
+            retain_value_in_context(Some(runtime), style.clone(), ADD)?,
+            named
+                .map(|source| retain_value_in_context(Some(runtime), source.clone(), ADD))
+                .transpose()?,
+        )
+    };
     let mut ordered = selected.ordered.to_vec();
     ordered.push(AppliedStyle {
         targets,
         style: paint,
         object,
+        column_names,
     });
     commit(runtime, &work, selected, ordered, ADD).await
 }
@@ -305,6 +336,7 @@ fn checked_targets(
         Target::Table => return Ok(Box::new([UiTableStyleTarget::Table])),
         Target::Rows(rows) => rows.len(),
         Target::Columns(columns) => columns.len(),
+        Target::ColumnNames(_) => unreachable!("names require access to selected Data"),
         Target::Cells(cells) => cells.len(),
     };
     if count == 0 || count > MAX_SELECTORS {
@@ -319,7 +351,7 @@ fn checked_targets(
         }
     };
     match target {
-        Target::Table => unreachable!("whole table target has one renderer selector"),
+        Target::Table | Target::ColumnNames(_) => unreachable!("target handled before coordinates"),
         Target::Rows(values) => {
             for &value in values {
                 targets.push(UiTableStyleTarget::Row {
@@ -344,6 +376,112 @@ fn checked_targets(
         }
     }
     Ok(targets.into_boxed_slice())
+}
+
+fn named_selectors(value: &Value) -> BuiltinResult<Vec<Cow<'_, str>>> {
+    let invalid = || style_error(ADD, "expected nonempty Data variable names");
+    let chars = |name: &CharArray| -> BuiltinResult<String> {
+        if !is_vector_shape(name.shape())
+            || name.data().is_empty()
+            || name.validate_layout().is_err()
+        {
+            return Err(invalid());
+        }
+        char::decode_utf16(name.data().iter().map(|unit| unit.raw()))
+            .collect::<Result<String, _>>()
+            .map_err(|_| invalid())
+    };
+    match value {
+        Value::String(name) => name
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .map(|name| vec![Cow::Borrowed(name)])
+            .ok_or_else(invalid),
+        Value::CharArray(name) => Ok(vec![Cow::Owned(chars(name)?)]),
+        Value::StringArray(names)
+            if (1..=MAX_SELECTORS).contains(&names.data().len())
+                && names.validate_layout().is_ok() =>
+        {
+            names
+                .data()
+                .iter()
+                .map(|name| {
+                    name.as_str()
+                        .filter(|name| !name.is_empty())
+                        .map(Cow::Borrowed)
+                        .ok_or_else(invalid)
+                })
+                .collect()
+        }
+        Value::Cell(names)
+            if (1..=MAX_SELECTORS).contains(&names.data().len())
+                && is_vector_shape(names.shape())
+                && names.validate_layout().is_ok() =>
+        {
+            names
+                .data()
+                .iter()
+                .map(|item| {
+                    let Value::CharArray(name) = item else {
+                        return Err(invalid());
+                    };
+                    chars(name).map(Cow::Owned)
+                })
+                .collect()
+        }
+        _ => Err(invalid()),
+    }
+}
+
+fn is_vector_shape(shape: &[usize]) -> bool {
+    matches!(shape, [_])
+        || matches!(shape, [rows, cols, trailing @ ..]
+            if (*rows == 1 || *cols == 1) && trailing.iter().all(|&extent| extent == 1))
+}
+
+fn checked_named_targets(
+    work: &CoordinateWork<'_>,
+    selector: &Value,
+    data: &Value,
+    columns: usize,
+) -> BuiltinResult<Box<[UiTableStyleTarget]>> {
+    let Some((_, fields, names)) = live_table_columns(data).map_err(terminal)? else {
+        return Err(style_error(
+            ADD,
+            "named columns require a built-in table as Data",
+        ));
+    };
+    if names.data().len() != columns {
+        return Err(style_error(
+            ADD,
+            "Data variable order disagrees with the table scene",
+        ));
+    }
+    let requested = named_selectors(selector)?;
+    let mut positions: HashMap<&str, Option<usize>> =
+        requested.iter().map(|name| (name.as_ref(), None)).collect();
+    for (column, name) in names.data().iter().enumerate() {
+        work.check()?;
+        let name = name
+            .as_str()
+            .ok_or_else(|| style_error(ADD, "Data has a missing variable name"))?;
+        let Some(position) = positions.get_mut(name) else {
+            continue;
+        };
+        if !fields.fields.contains_key(name) || position.replace(column).is_some() {
+            return Err(style_error(ADD, "Data has an inconsistent named variable"));
+        }
+    }
+    requested
+        .iter()
+        .map(|name| {
+            positions
+                .get(name.as_ref())
+                .and_then(|column| *column)
+                .map(|column| UiTableStyleTarget::Column { column })
+                .ok_or_else(|| style_error(ADD, "named target is not a Data variable"))
+        })
+        .collect()
 }
 
 fn projected_layers(

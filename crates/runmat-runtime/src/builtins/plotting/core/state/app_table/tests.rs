@@ -116,8 +116,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             )
             .unwrap(),
         );
-        let arguments = [parent.value().clone(), Value::from("Data"), data.clone()];
-        let create_table = || {
+        let create_table = |data: &Value| {
+            let arguments = [parent.value().clone(), Value::from("Data"), data.clone()];
             futures::executor::block_on(crate::builtins::table::builtins::uitable_builtin(
                 Some(runtime.clone()),
                 BuiltinArguments::from_borrowed(&arguments, Some(&runtime)).unwrap(),
@@ -125,17 +125,17 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         };
 
         host.reject_before_commit.set(true);
-        assert!(create_table().is_err());
+        assert!(create_table(&data).is_err());
         assert_eq!(host.presentations.get(), 0);
         assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
 
         host.reject_before_commit.set(false);
         host.reject_presentation.set(true);
-        assert!(create_table().is_err());
+        assert!(create_table(&data).is_err());
         assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
 
         host.reject_presentation.set(false);
-        let table = create_table().unwrap();
+        let table = create_table(&data).unwrap();
         let selection =
             crate::builtins::plotting::properties::select_graphics_property(table.value(), "test")
                 .unwrap()
@@ -172,6 +172,15 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let blue = Value::from("#0000ff");
         let yellow = Value::from("#ffff00");
         let right = Value::from("right");
+        let missing_named_target = Value::from("Torque");
+        assert!(
+            add(
+                styles::Target::ColumnNames(&missing_named_target),
+                &[("BackgroundColor", &red)],
+            )
+            .is_err(),
+            "a matrix Data value does not acquire named columns"
+        );
         let empty_style = ui_style::materialize(&runtime, None, &[]).unwrap();
         let whole_style = ui_style::materialize(
             &runtime,
@@ -320,9 +329,24 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert!(!crate::is_handle_valid(original));
 
         host.expected_tables.set(1);
-        let replacement = create_table().unwrap();
+        use runmat_plot::plots::figure::UiTableStyleTarget;
+        use runmat_value::{CellArray, CharArray, StringArray, Tensor};
+        let mut names = vec!["Torque".to_owned(), "Mass".to_owned()];
+        names.extend((2..UiTablePresentation::MAX_COLUMNS).map(|n| format!("Variable{n}")));
+        names.push("BeyondPreview".into());
+        let mut columns =
+            vec![Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap()); names.len()];
+        columns[0] = Value::Tensor(
+            Tensor::new_integer(
+                runmat_value::IntegerStorage::U64(vec![u64::MAX, 1]),
+                vec![2, 1],
+            )
+            .unwrap(),
+        );
+        let named_data = crate::builtins::table::table_from_columns(names, columns).unwrap();
+        let replacement_table = create_table(&named_data).unwrap();
         let replacement = crate::builtins::plotting::properties::select_graphics_property(
-            replacement.value(),
+            replacement_table.value(),
             "test",
         )
         .unwrap()
@@ -332,6 +356,96 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert!(delete(&alias).is_err());
         assert!(graphics_receiver_valid(replacement.receiver()));
         assert_eq!(host.presentations.get(), after_styles + 2);
+
+        let named = |selector: &Value, color: &Value| {
+            let style = ui_style::materialize(&runtime, None, &[("BackgroundColor", color)])?;
+            futures::executor::block_on(styles::add(
+                &runtime,
+                replacement_table.value(),
+                styles::Target::ColumnNames(selector),
+                style.value(),
+            ))
+        };
+        let cell_vector = |names: &[&str]| {
+            Value::Cell(
+                CellArray::new(
+                    names
+                        .iter()
+                        .map(|name| Value::CharArray(CharArray::new_row(name)))
+                        .collect(),
+                    names.len(),
+                    1,
+                )
+                .unwrap(),
+            )
+        };
+        let mixed_names = cell_vector(&["Torque", "NotAVariable"]);
+        let cell_matrix = Value::Cell(
+            CellArray::new(
+                vec![Value::CharArray(CharArray::new_row("Torque")); 4],
+                2,
+                2,
+            )
+            .unwrap(),
+        );
+        let before = host.admissions.get();
+        assert!(named(&mixed_names, &green).is_err());
+        assert!(named(&cell_matrix, &green).is_err());
+        assert!(named(&Value::from("torque"), &green).is_err());
+        assert_eq!(
+            host.admissions.get(),
+            before,
+            "invalid names never reach the scene host"
+        );
+
+        let torque = Value::from("Torque");
+        named(&torque, &red).unwrap();
+        assert_eq!(painted(0, 0).background, Some([1.0, 0.0, 0.0]));
+        assert_eq!(painted(0, 1).background, None);
+        let mass = Value::CharArray(CharArray::new_row("Mass"));
+        named(&mass, &red).unwrap();
+        let both = cell_vector(&["Mass", "Torque"]);
+        named(&both, &red).unwrap();
+        let truncation = Value::StringArray(
+            StringArray::new(vec!["BeyondPreview".into(), "Mass".into()], vec![2, 1]).unwrap(),
+        );
+        named(&truncation, &green).unwrap();
+        assert_eq!(painted(0, 0).background, Some([1.0, 0.0, 0.0]));
+        assert_eq!(painted(0, 1).background, Some([0.0, 1.0, 0.0]));
+        let ordered = styles::read(&runtime, replacement_table.value()).unwrap();
+        assert_eq!(
+            ordered[3].targets.as_ref(),
+            [
+                UiTableStyleTarget::Column {
+                    column: UiTablePresentation::MAX_COLUMNS
+                },
+                UiTableStyleTarget::Column { column: 1 },
+            ]
+        );
+        let readback = styles::configurations(&runtime, replacement_table.value()).unwrap();
+        let Value::Object(readback) = readback.value() else {
+            panic!("expected ordered named style configurations");
+        };
+        let variables = table_variables(readback).unwrap();
+        let Some(Value::Cell(indices)) = variables.fields.get("TargetIndex") else {
+            panic!("expected preserved TargetIndex input values");
+        };
+        assert_eq!(indices.data(), [torque, mass, both, truncation]);
+        host.reject_before_commit.set(true);
+        assert!(named(&Value::from("Mass"), &red).is_err());
+        host.reject_before_commit.set(false);
+        assert_eq!(
+            styles::read(&runtime, replacement_table.value())
+                .unwrap()
+                .len(),
+            4
+        );
+        assert_eq!(painted(0, 1).background, Some([0.0, 1.0, 0.0]));
+        assert_eq!(
+            read_data(&replacement, Some(&runtime), "get").unwrap(),
+            named_data
+        );
+
         clear_figure(Some(owner)).unwrap();
         assert!(!graphics_receiver_valid(replacement.receiver()));
         assert!(read_data(&replacement, Some(&runtime), "get").is_err());
