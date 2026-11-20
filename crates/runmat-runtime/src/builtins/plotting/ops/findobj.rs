@@ -133,7 +133,7 @@ fn find_app_subtree(
             &selection,
             root,
             max_depth,
-            |graphics_type| expr.matches_app_type(graphics_type),
+            |graphics_type, tag| expr.matches_app_properties(graphics_type, tag),
             BUILTIN_NAME,
         )
     })();
@@ -247,12 +247,12 @@ impl Expr {
         match self {
             Self::True => Ok(()),
             Self::HasProperty(prop) | Self::Equals(prop, _) | Self::Regex(prop, _)
-                if prop.eq_ignore_ascii_case("type") =>
+                if prop.eq_ignore_ascii_case("type") || prop.eq_ignore_ascii_case("tag") =>
             {
                 Ok(())
             }
             Self::HasProperty(_) | Self::Equals(_, _) | Self::Regex(_, _) => Err(invalid_argument(
-                "typed app searches currently support only Type predicates",
+                "typed app searches support Type and Tag predicates",
             )),
             Self::Not(expr) => expr.validate_app_predicates(),
             Self::And(left, right) | Self::Or(left, right) | Self::Xor(left, right) => {
@@ -262,21 +262,43 @@ impl Expr {
         }
     }
 
-    fn matches_app_type(&self, graphics_type: &str) -> crate::BuiltinResult<bool> {
+    fn matches_app_properties(
+        &self,
+        graphics_type: &str,
+        tag: Option<&str>,
+    ) -> crate::BuiltinResult<bool> {
+        let property = |name: &str| {
+            if name.eq_ignore_ascii_case("type") {
+                Some(graphics_type)
+            } else if name.eq_ignore_ascii_case("tag") {
+                tag
+            } else {
+                None
+            }
+        };
         Ok(match self {
-            Self::True | Self::HasProperty(_) => true,
-            Self::Equals(_, expected) => single_text(expected)?
-                .is_some_and(|expected| graphics_type.eq_ignore_ascii_case(&expected)),
-            Self::Regex(_, regexes) => regexes.iter().any(|regex| regex.is_match(graphics_type)),
-            Self::Not(expr) => !expr.matches_app_type(graphics_type)?,
+            Self::True => true,
+            Self::HasProperty(name) => property(name).is_some(),
+            Self::Equals(name, expected) => match property(name) {
+                Some(actual) if name.eq_ignore_ascii_case("type") => single_text(expected)?
+                    .is_some_and(|expected| actual.eq_ignore_ascii_case(&expected)),
+                Some(actual) => single_text(expected)?.is_some_and(|expected| actual == expected),
+                None => false,
+            },
+            Self::Regex(name, regexes) => property(name)
+                .is_some_and(|actual| regexes.iter().any(|regex| regex.is_match(actual))),
+            Self::Not(expr) => !expr.matches_app_properties(graphics_type, tag)?,
             Self::And(left, right) => {
-                left.matches_app_type(graphics_type)? && right.matches_app_type(graphics_type)?
+                left.matches_app_properties(graphics_type, tag)?
+                    && right.matches_app_properties(graphics_type, tag)?
             }
             Self::Or(left, right) => {
-                left.matches_app_type(graphics_type)? || right.matches_app_type(graphics_type)?
+                left.matches_app_properties(graphics_type, tag)?
+                    || right.matches_app_properties(graphics_type, tag)?
             }
             Self::Xor(left, right) => {
-                left.matches_app_type(graphics_type)? ^ right.matches_app_type(graphics_type)?
+                left.matches_app_properties(graphics_type, tag)?
+                    ^ right.matches_app_properties(graphics_type, tag)?
             }
         })
     }

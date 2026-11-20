@@ -129,11 +129,13 @@ children as graphics handles, with stacking order for ordinary controls
 and display order for tabs. Mixed collections keep the concrete handle of
 each child. Empty containers return a graphics placeholder array. This does
 not change legacy numeric Figure children or `findobj` results. Reordering
-through `Children` is not supported. `findobj` can search from one live app
-control with no filter or with `Type` predicates, using the same child order
-as `Children`. Numeric searches still use the legacy numeric hierarchy.
-Searching from a typed Figure or axes, `Tag` searches, and `HandleVisibility`
-are not supported by the typed search.
+through `Children` is not supported. Use `findobj(parent,"Tag","temperature")`
+to find a tagged control. Tag matches are case-sensitive and support regular
+expressions and combinations with `Type` filters. `Tag` belongs to the live
+control; changing it leaves the painted scene unchanged. A search uses each
+live Figure or control's tag. Tables, axes and chart handles do not expose
+`Tag` through this route. Numeric searches still use the legacy hierarchy.
+A typed axes root and `HandleVisibility` are still unsupported.
 
 `clf(appFigure)` clears app Figure children and keeps the Figure settings.
 `clf(appFigure,'reset')` clears all children and resets the settings except

@@ -586,6 +586,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Value::Tensor(Tensor::zeros(vec![0, 0]))
         );
         assert_eq!(
+            read(Some(&runtime), &label, Some("Tag"), "test").unwrap(),
+            Value::string("")
+        );
+        assert_eq!(
             read(Some(&runtime), &label, Some("BackgroundColor"), "test").unwrap(),
             char_row("none")
         );
@@ -769,6 +773,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 strings.clone(),
                 Value::from("UserData"),
                 data.clone(),
+                Value::from("Tag"),
+                char_row("temperature"),
             ]),
         ))
         .unwrap();
@@ -793,6 +799,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         };
         assert_eq!(user_data(), data);
         let selection = selected(typed_label.value());
+        let tag = || read(Some(&runtime), &selection, Some("Tag"), "test").unwrap();
+        assert_eq!(tag(), Value::string("temperature"));
         let other = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
         assert!(read(Some(&other), &selection, Some("UserData"), "test").is_err());
         let presented = host.presented.get();
@@ -800,18 +808,26 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         futures::executor::block_on(set(
             Some(&runtime),
             &selection,
-            FunctionArgumentView::from_slice(&[Value::from("UserData"), Value::Bool(true)]),
+            FunctionArgumentView::from_slice(&[
+                Value::from("UserData"),
+                Value::Bool(true),
+                Value::from("Tag"),
+                Value::string("pressure"),
+            ]),
             "test",
         ))
         .unwrap();
         assert!(selection.ensure_current().is_ok());
         assert_eq!(host.presented.get(), presented);
+        assert_eq!(tag(), Value::string("pressure"));
         assert!(futures::executor::block_on(set(
             Some(&runtime),
             &selection,
             FunctionArgumentView::from_slice(&[
                 Value::from("UserData"),
                 data.clone(),
+                Value::from("Tag"),
+                char_row("unpublished"),
                 Value::from("Text"),
                 char_row("Do not commit"),
             ]),
@@ -820,6 +836,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         .is_err());
         host.refuse.set(false);
         assert_eq!(user_data(), Value::Bool(true));
+        assert_eq!(tag(), Value::string("pressure"));
         assert_eq!(
             runtime.state().graphics_values.borrow().len(),
             roots_before_typed_label + 4,
@@ -972,6 +989,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 outer.value().clone(),
                 Value::from("Visible"),
                 Value::Bool(false),
+                Value::from("Tag"),
+                char_row("Sensor.B"),
             ]),
         ))
         .unwrap();
@@ -1066,7 +1085,33 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             search(&[
                 outer.value().clone(),
                 Value::from("Tag"),
-                Value::from("name")
+                char_row("Sensor.B"),
+            ])
+            .unwrap(),
+            *outer_label.value(),
+        );
+        assert_eq!(
+            search(&[
+                outer.value().clone(),
+                Value::from("-regexp"),
+                Value::from("Tag"),
+                Value::from("^Sensor[.]B$"),
+                Value::from("-and"),
+                Value::from("Type"),
+                Value::from("UILABEL"),
+            ])
+            .unwrap(),
+            *outer_label.value(),
+        );
+        assert!(matches!(
+            search(&[outer.value().clone(), Value::from("Tag"), char_row("sensor.b")]).unwrap(),
+            Value::ObjectArray(array) if array.is_empty()
+        ));
+        assert_eq!(
+            search(&[
+                outer.value().clone(),
+                Value::from("Name"),
+                Value::from("Sensor.B"),
             ])
             .unwrap_err()
             .identifier(),

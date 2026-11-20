@@ -150,10 +150,10 @@ async fn construct(
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let action = activation::prepare(runtime, kind, edited.callback, name)?;
-    let label_values = edited.retain_label_values(runtime, name)?;
+    let properties = edited.prepare_properties(runtime, name)?;
     let prepared = PreparedControl {
         frame,
-        label_values,
+        properties,
         action,
         position_supplied,
     };
@@ -269,7 +269,7 @@ pub(crate) async fn set(
         };
     }
     let defer = runtime.graphics_callback_mutation().is_some();
-    let ((), updated) = update_frame_with_label_values(
+    let ((), updated) = update_frame_with_properties(
         runtime,
         &work,
         selection,
@@ -279,7 +279,7 @@ pub(crate) async fn set(
             if edited.callback.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
-            Ok(((), edited.retain_label_values(runtime, name)?))
+            Ok(((), edited.prepare_properties(runtime, name)?))
         },
         defer,
     )?;
@@ -302,27 +302,32 @@ fn retain_label_value(
 #[derive(Default)]
 struct EditedControl<'a> {
     callback: Option<&'a Value>,
+    tag: Option<String>,
     label_text: Option<&'a Value>,
     label_tooltip: Option<&'a Value>,
     label_user_data: Option<&'a Value>,
 }
 
 impl EditedControl<'_> {
-    fn retain_label_values(
-        &self,
+    fn prepare_properties(
+        self,
         runtime: &RuntimeContext,
         name: &'static str,
-    ) -> BuiltinResult<LabelValues> {
+    ) -> BuiltinResult<ControlProperties> {
         if self.label_text.is_none()
             && self.label_tooltip.is_none()
             && self.label_user_data.is_none()
         {
-            return Ok(LabelValues::default());
+            return Ok(ControlProperties {
+                tag: self.tag,
+                ..ControlProperties::default()
+            });
         }
         // Retire a partial proposal if a later independent root fails.
         let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
         retirement.arm();
-        let values = LabelValues {
+        let values = ControlProperties {
+            tag: self.tag,
             text: retain_label_value(runtime, self.label_text, name)?,
             tooltip: retain_label_value(runtime, self.label_tooltip, name)?,
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
@@ -355,6 +360,7 @@ fn edit<'a>(
             }
         }
         match key.as_str() {
+            "tag" => edited.tag = Some(text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?),
             "text" if frame.kind == AppControlKind::Label => {
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);

@@ -11,7 +11,7 @@ pub(super) async fn create(
 ) -> BuiltinResult<RootedValue> {
     let PreparedControl {
         mut frame,
-        label_values,
+        properties,
         action,
         ..
     } = prepared;
@@ -53,7 +53,7 @@ pub(super) async fn create(
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let (rooted, entry) =
-        prepare_control_entry(runtime, handle, kind, slot, false, label_values, name)?;
+        prepare_control_entry(runtime, handle, kind, slot, false, properties, name)?;
     let mut state = FigureState::new_unowned(handle, Some(receiver), figure);
     state.tag = tag;
     let child = entry.receiver.clone();

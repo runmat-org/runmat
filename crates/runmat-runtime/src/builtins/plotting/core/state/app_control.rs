@@ -64,27 +64,32 @@ pub(super) struct Entry {
     keep_on_ordinary_clear: bool,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
-    // Logical MATLAB values retained by the originating Runtime. Scene frames
-    // contain only the renderer's bounded string projections.
-    label_values: LabelValues,
+    // Language properties belong to the control. Scene frames contain only
+    // the projections needed to paint it.
+    properties: ControlProperties,
     #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     waiters: wait::ControlWaiters,
 }
 
 #[derive(Default)]
-struct LabelValues {
+struct ControlProperties {
+    tag: Option<String>,
     text: Option<callbacks::GraphicsValueToken>,
     tooltip: Option<callbacks::GraphicsValueToken>,
     user_data: Option<callbacks::GraphicsValueToken>,
 }
 
-impl LabelValues {
+impl ControlProperties {
     fn has_replacement(&self) -> bool {
-        self.text.is_some() || self.tooltip.is_some() || self.user_data.is_some()
+        self.tag.is_some()
+            || self.text.is_some()
+            || self.tooltip.is_some()
+            || self.user_data.is_some()
     }
 
     fn replace_present(self, current: &mut Self) -> Self {
         Self {
+            tag: self.tag.and_then(|tag| current.tag.replace(tag)),
             text: self.text.and_then(|text| current.text.replace(text)),
             tooltip: self
                 .tooltip
@@ -303,7 +308,7 @@ async fn create(
         parent,
         PreparedControl {
             frame,
-            label_values: LabelValues::default(),
+            properties: ControlProperties::default(),
             action: None,
             position_supplied: false,
         },
@@ -327,7 +332,7 @@ fn select_control_parent(
 #[cfg(test)]
 struct PreparedControl {
     frame: AppControlFrame,
-    label_values: LabelValues,
+    properties: ControlProperties,
     action: Option<activation::PreparedAction>,
     position_supplied: bool,
 }
@@ -339,7 +344,7 @@ fn prepare_control_entry(
     kind: AppControlKind,
     slot: u32,
     has_grid_layout: bool,
-    label_values: LabelValues,
+    properties: ControlProperties,
     name: &'static str,
 ) -> BuiltinResult<(RootedValue, Entry)> {
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::AppControl {
@@ -366,7 +371,7 @@ fn prepare_control_entry(
             keep_on_ordinary_clear: false,
             layout,
             action: None,
-            label_values,
+            properties,
             waiters: wait::ControlWaiters::default(),
         },
     ))
@@ -383,7 +388,7 @@ async fn create_with_action(
     let PreparedControl {
         mut frame,
         action,
-        label_values,
+        properties,
         position_supplied,
     } = prepared;
     let figure = parent.selection().figure_handle();
@@ -414,7 +419,7 @@ async fn create_with_action(
         kind,
         slot,
         has_grid_layout,
-        label_values,
+        properties,
         name,
     )?;
     let receiver = entry.receiver.clone();
@@ -573,6 +578,12 @@ pub(crate) fn read(
         let slot = owned_slot(runtime, selection, state, builtin)?;
         let owner = runtime.local_identity();
         let control = HierarchyControl::at(state, owner, slot, builtin)?;
+        if name.is_some_and(|name| name.eq_ignore_ascii_case("tag")) {
+            work.check()?;
+            return Ok(Value::string(
+                control.entry.properties.tag.as_deref().unwrap_or_default(),
+            ));
+        }
         let frame = control.frame.clone();
         let parent = if name.is_some_and(|name| name.eq_ignore_ascii_case("parent")) {
             control
@@ -589,12 +600,10 @@ pub(crate) fn read(
                 }));
         let entry = &state.app_controls[&slot];
         let label_value = match name {
-            Some(name) if name.eq_ignore_ascii_case("text") => entry.label_values.text.clone(),
-            Some(name) if name.eq_ignore_ascii_case("tooltip") => {
-                entry.label_values.tooltip.clone()
-            }
+            Some(name) if name.eq_ignore_ascii_case("text") => entry.properties.text.clone(),
+            Some(name) if name.eq_ignore_ascii_case("tooltip") => entry.properties.tooltip.clone(),
             Some(name) if name.eq_ignore_ascii_case("userdata") => {
-                entry.label_values.user_data.clone()
+                entry.properties.user_data.clone()
             }
             _ => None,
         };
@@ -805,22 +814,22 @@ fn update_frame<T>(
     prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<T>,
     defer_paint: bool,
 ) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
-    update_frame_with_label_values(
+    update_frame_with_properties(
         runtime,
         work,
         selection,
         name,
-        |frame| prepare(frame).map(|result| (result, LabelValues::default())),
+        |frame| prepare(frame).map(|result| (result, ControlProperties::default())),
         defer_paint,
     )
 }
 
-fn update_frame_with_label_values<T>(
+fn update_frame_with_properties<T>(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     name: &'static str,
-    prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<(T, LabelValues)>,
+    prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<(T, ControlProperties)>,
     defer_paint: bool,
 ) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
@@ -832,8 +841,8 @@ fn update_frame_with_label_values<T>(
         .ok_or_else(|| failure(name, "control retired"))?;
     let original = &frames[index];
     let mut frame = original.clone();
-    let (result, label_values) = prepare(&mut frame)?;
-    if label_values.has_replacement() {
+    let (result, properties) = prepare(&mut frame)?;
+    if properties.has_replacement() {
         // A later host rejection drops the proposed value; a successful
         // install retires the old root after releasing the registry.
         retirement.arm();
@@ -848,7 +857,7 @@ fn update_frame_with_label_values<T>(
     }
     if &frame == original {
         work.check()?;
-        if label_values.has_replacement() {
+        if properties.has_replacement() {
             // Commit nonvisual values under the same selection and callback
             // authority as a scene edit, without publishing a new frame.
             let displaced = {
@@ -867,7 +876,7 @@ fn update_frame_with_label_values<T>(
                     .app_controls
                     .get_mut(&slot)
                     .expect("selected control exists under the registry guard");
-                label_values.replace_present(&mut entry.label_values)
+                properties.replace_present(&mut entry.properties)
             };
             drop(displaced);
         } else {
@@ -884,16 +893,16 @@ fn update_frame_with_label_values<T>(
         stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
     }
     work.check()?;
-    let (scene, old_label_values) = commit_control_update(
+    let (scene, displaced) = commit_control_update(
         runtime,
         selection,
         &source,
         candidate,
         None,
         name,
-        |entry| label_values.replace_present(&mut entry.label_values),
+        |entry| properties.replace_present(&mut entry.properties),
     )?;
-    drop(old_label_values);
+    drop(displaced);
     Ok((result, Some((service, scene))))
 }
 

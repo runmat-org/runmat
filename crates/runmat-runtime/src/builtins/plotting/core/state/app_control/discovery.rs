@@ -305,7 +305,7 @@ pub(crate) fn find_subtree(
     selection: &GraphicsPropertySelection,
     original: &Value,
     max_depth: Option<usize>,
-    matches_type: impl Fn(&str) -> BuiltinResult<bool>,
+    matches_properties: impl Fn(&str, Option<&str>) -> BuiltinResult<bool>,
     name: &'static str,
 ) -> BuiltinResult<Value> {
     const LIMIT: usize = runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE;
@@ -325,7 +325,11 @@ pub(crate) fn find_subtree(
             GraphicsReceiverKind::Figure { .. }
         ) {
             require_ui_figure(state, name)?;
-            candidates.push((DiscoveryHandle::Original(original), "figure"));
+            candidates.push((
+                DiscoveryHandle::Original(original),
+                "figure",
+                Some(state.tag.clone()),
+            ));
             if max_depth != Some(0) {
                 let children = direct_figure_children(
                     &guard,
@@ -360,6 +364,7 @@ pub(crate) fn find_subtree(
             candidates.push((
                 DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
                 graphics_type(control.frame.kind),
+                Some(control.entry.properties.tag.clone().unwrap_or_default()),
             ));
             if control.frame.kind.accepts_children() && max_depth.is_none_or(|max| depth < max) {
                 for child in direct_children(state, Some(&control), owner, name)?
@@ -373,10 +378,10 @@ pub(crate) fn find_subtree(
         candidates.extend(
             tables
                 .into_iter()
-                .map(|value| (DiscoveryHandle::Retained(value), "uitable")),
+                .map(|value| (DiscoveryHandle::Retained(value), "uitable", None)),
         );
         for (index, value) in axes {
-            candidates.push((DiscoveryHandle::Retained(value), "axes"));
+            candidates.push((DiscoveryHandle::Retained(value), "axes", None));
             if max_depth != Some(1) {
                 let charts = direct_axes_children(
                     &guard,
@@ -390,7 +395,7 @@ pub(crate) fn find_subtree(
                 candidates.extend(
                     charts
                         .into_iter()
-                        .map(|value| (DiscoveryHandle::Retained(value), "surface")),
+                        .map(|value| (DiscoveryHandle::Retained(value), "surface", None)),
                 );
             }
         }
@@ -399,9 +404,9 @@ pub(crate) fn find_subtree(
     // Predicate matching (including regex evaluation) and value resolution
     // never run while the registry is borrowed.
     let mut matched = Vec::new();
-    for (value, graphics_type) in candidates {
+    for (value, graphics_type, tag) in candidates {
         work.check()?;
-        if matches_type(graphics_type)? {
+        if matches_properties(graphics_type, tag.as_deref())? {
             matched.push(value);
         }
     }
