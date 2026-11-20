@@ -23,6 +23,7 @@ struct Selection {
     invocation_owner: Option<crate::invocation::InvocationFilesystem>,
     directory: Option<crate::invocation::InvocationFilesystem>,
     readonly: bool,
+    pinned_inputs: Option<Arc<PinnedFsProvider>>,
 }
 thread_local! { static READ_SCOPE: RefCell<Option<Selection>> = const { RefCell::new(None) }; }
 
@@ -132,6 +133,7 @@ impl CapturedReadScope {
                     invocation_owner,
                     directory: directory_owner,
                     readonly: true,
+                    pinned_inputs: None,
                 },
                 original_selection,
             },
@@ -175,6 +177,7 @@ impl CapturedReadScope {
                     invocation_owner: self.selected.invocation_owner.clone(),
                     directory: Some(directory),
                     readonly: false,
+                    pinned_inputs: None,
                 },
             },
         })
@@ -195,16 +198,17 @@ impl CapturedReadScope {
             .directory
             .clone()
             .ok_or_else(missing_directory)?;
-        let provider: Arc<dyn FsProvider> = provider;
+        let provider_view: Arc<dyn FsProvider> = provider.clone();
         Ok(CapturedPinnedScope {
             scope: Self {
                 original: self.original.clone(),
                 selected: Selection {
-                    invocation_provider: provider.clone(),
+                    invocation_provider: provider_view.clone(),
                     invocation_owner: self.selected.invocation_owner.clone(),
-                    provider,
+                    provider: provider_view,
                     directory: Some(directory),
                     readonly: false,
+                    pinned_inputs: Some(provider),
                 },
                 original_selection: false,
             },
@@ -300,6 +304,89 @@ impl CapturedPinnedScope {
     pub fn read_scope(&self) -> io::Result<CapturedReadScope> {
         self.scope.attenuated()
     }
+}
+
+/// Retain one pinned input inventory and its original working directory.
+/// This never captures the process-global provider or inherits its outputs.
+pub struct SelectedPinnedInputView {
+    scope: Selection,
+    directory: PathBuf,
+}
+
+impl SelectedPinnedInputView {
+    pub fn capture() -> io::Result<Self> {
+        let scope = READ_SCOPE
+            .with(|slot| slot.borrow().clone())
+            .ok_or_else(pinned_scope_required)?;
+        let directory = scope
+            .directory
+            .as_ref()
+            .ok_or_else(missing_directory)?
+            .captured_dir();
+        let view = Self { scope, directory };
+        view.revalidate()?;
+        Ok(view)
+    }
+
+    fn revalidate(&self) -> io::Result<()> {
+        let selected = &self.scope;
+        if selected.readonly || selected.pinned_inputs.is_none() {
+            return Err(pinned_scope_required());
+        }
+        check_owner(selected)?;
+        if let Some(active) = crate::invocation::selected() {
+            match active {
+                crate::invocation::InvocationFilesystemSelection::Selected(owner)
+                    if Arc::ptr_eq(owner.provider(), &selected.invocation_provider) => {}
+                _ => return Err(pinned_scope_required()),
+            }
+        }
+        let directory = selected.directory.as_ref().ok_or_else(missing_directory)?;
+        READ_SCOPE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .filter(|current| {
+                    !current.readonly && Arc::ptr_eq(&current.provider, &selected.provider)
+                })
+                .and_then(|current| current.directory.as_ref())
+                .filter(|current| current.same_owner(directory))
+                .map(|_| ())
+                .ok_or_else(pinned_scope_required)
+        })
+    }
+
+    /// Read one explicit manifest entry. Neither new outputs nor mounted
+    /// dependencies can satisfy this read.
+    pub async fn read(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        self.revalidate()?;
+        let provider = self
+            .scope
+            .pinned_inputs
+            .as_ref()
+            .ok_or_else(pinned_scope_required)?;
+        let absolute = if provider.path_namespace().is_absolute(path) {
+            path.to_path_buf()
+        } else {
+            self.directory.join(path)
+        };
+        let mut read = std::pin::pin!(provider.read_explicit_input(&absolute, limit));
+        poll_fn(|cx| {
+            self.revalidate()?;
+            let result = read.as_mut().poll(cx);
+            if result.is_ready() {
+                self.revalidate()?;
+            }
+            result
+        })
+        .await
+    }
+}
+
+fn pinned_scope_required() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "an exact pinned project input view is required",
+    )
 }
 
 struct Guard {
@@ -593,23 +680,49 @@ mod tests {
             assert!(nested.execution().is_err());
         }))
         .unwrap();
+        let hook_path = Path::new("/first/taskStartup.m");
+        let hook_version =
+            futures::executor::block_on(first.publish_output(hook_path, b"pinned hook", None))
+                .unwrap();
+        assert!(SelectedPinnedInputView::capture().is_err());
         let pinned = Arc::new(
             PinnedFsProvider::new(
                 first.clone(),
                 InputManifest {
                     snapshot_id: "retained".into(),
-                    entries: Vec::new(),
+                    entries: vec![crate::pinned::PinnedEntry {
+                        path: hook_path.to_str().unwrap().into(),
+                        content: crate::pinned::PinnedContent::File {
+                            version_id: hook_version,
+                            size: 11,
+                        },
+                    }],
                 },
             )
             .unwrap(),
         );
         let execution = scope.pinned(pinned.clone()).unwrap();
-        futures::executor::block_on(execution.run(async {
+        let view = futures::executor::block_on(execution.run(async {
+            let view = SelectedPinnedInputView::capture().unwrap();
+            assert_eq!(view.read(hook_path, 11).await.unwrap(), b"pinned hook");
+            assert_eq!(
+                view.read(hook_path, 10).await.unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
             crate::write_async("/first/owned.txt", b"one")
                 .await
                 .unwrap();
+            assert_eq!(
+                view.read(Path::new("/first/owned.txt"), 32)
+                    .await
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::NotFound
+            );
+            view
         }))
         .unwrap();
+        assert!(futures::executor::block_on(view.read(hook_path, 11)).is_err());
         let same_execution = scope.pinned(pinned.clone()).unwrap();
         let output =
             futures::executor::block_on(same_execution.run(crate::read_async("/first/owned.txt")))

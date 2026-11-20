@@ -190,8 +190,35 @@ impl std::ops::DerefMut for CapturedCall {
 }
 
 async fn call(requested_outputs: usize) -> CapturedCall {
-    let mut call = call_source(requested_outputs,
-        "function [first, second] = original_output_values(); fprintf(1,'first'); fprintf(2,'middle'); clc; fprintf(1,'last'); first = 13; second = 29; end").await;
+    let mut call = call_source(
+        requested_outputs,
+        r#"
+function [first, second] = original_output_values()
+    fprintf(1,'first');
+    fprintf(2,'middle');
+    clc;
+    parentJob = getCurrentJob();
+    if isempty(parentJob)
+        fprintf(1,'last');
+    else
+        currentTask = getCurrentTask();
+        fprintf(1,'last job=%s task=%s', parentJob.ID, currentTask.ID);
+        try
+            attached = getAttachedFilesFolder('taskStartup.m');
+        catch failure
+            assert(strcmp(failure.identifier,'RunMat:getAttachedFilesFolder:AttachmentRootUnavailable'));
+            attached = '';
+        end
+        if ~isempty(attached)
+            fprintf(1,'attached=%s', fileread(attached));
+        end
+    end
+    first = 13;
+    second = 29;
+end
+"#,
+    )
+    .await;
     call.console = Some(runmat_execution::console::ConsoleLimits {
         max_records: 8,
         max_text_bytes: 1000,
@@ -396,6 +423,10 @@ async fn witness() {
                 transcript.completion(),
                 runmat_execution::console::ConsoleCompletion::Complete
             );
+            let last = format!(
+                "last job={} task={}",
+                job.id, evidence.task.submission.request.id
+            );
             assert_eq!(
                 transcript
                     .records()
@@ -406,7 +437,10 @@ async fn witness() {
                     (runmat_execution::console::ConsoleStream::Stdout, "first"),
                     (runmat_execution::console::ConsoleStream::Stderr, "middle"),
                     (runmat_execution::console::ConsoleStream::ClearScreen, ""),
-                    (runmat_execution::console::ConsoleStream::Stdout, "last"),
+                    (
+                        runmat_execution::console::ConsoleStream::Stdout,
+                        last.as_str()
+                    ),
                 ]
             );
         }
@@ -419,6 +453,16 @@ async fn witness() {
                 std::env::consts::OS
             )),
         );
+        if requested == 1 {
+            verify_explicit_hook_attachment(
+                &client,
+                &config,
+                &durable_original,
+                &request,
+                &evidence.task.submission,
+            )
+            .await;
+        }
         request
             .validate_response(
                 &cold
@@ -445,6 +489,205 @@ async fn witness() {
     live_prefix::verify(&service, &config, namespace.root()).await;
     drop(service);
     println!("original zero/one/multiple outputs passed isolated execution, durable await and cold task evidence");
+}
+
+async fn verify_explicit_hook_attachment(
+    client: &LocalSupervisorClient,
+    config: &NativeExecutionConfig,
+    original: &CapturedCall,
+    request: &runmat_execution_artifact::GraphExecutionRequest,
+    template: &runmat_execution_runner::TaskSubmission,
+) {
+    use runmat_execution_runner_native::supervisor::{
+        ExplicitGraphTaskHooks, ExplicitTaskHookFile, GraphBatchSubmission, MIN_RETENTION_MILLIS,
+    };
+    let key = "original-explicit-hook-attachment";
+    let context = client.execution_context(Some(key)).await.unwrap();
+    let mut task = template.clone();
+    task.request.scope_id = context.scope_id;
+    task.request.pool_id = context.pool_id;
+    task.request.id = runmat_execution::TaskId::derive(&[
+        context.scope_id.bytes(),
+        request.artifact.id.0.bytes(),
+    ]);
+    let source = "function taskStartup(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); fprintf(1,'startup=%s',task.ID); end";
+    let finish = "function taskFinish(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); fprintf(1,'finish=%s',task.ID); end";
+    let file = ExplicitTaskHookFile {
+        name: "taskStartup.m".into(),
+        digest: runmat_execution::Digest::sha256(source.as_bytes()),
+        source: source.into(),
+    };
+    let mut wrong = file.clone();
+    wrong.source.push(' ');
+    assert!(ExplicitGraphTaskHooks::new(vec![wrong]).is_err());
+    let mut unsafe_name = file.clone();
+    unsafe_name.name = "../taskStartup.m".into();
+    assert!(ExplicitGraphTaskHooks::new(vec![unsafe_name]).is_err());
+    let submission = GraphBatchSubmission {
+        request: request.clone(),
+        task: Some(task),
+        attached_task_hooks: Some(ExplicitGraphTaskHooks::new(vec![file]).unwrap()),
+        idempotency_key: Some(key.into()),
+        retention_millis: MIN_RETENTION_MILLIS,
+    };
+    let mut without_attachments = submission.clone();
+    without_attachments.attached_task_hooks = None;
+    assert_ne!(
+        submission.request_digest().unwrap(),
+        without_attachments.request_digest().unwrap()
+    );
+    let job = submit_explicit_hooks(config, original, template, key, [source, finish]).await;
+    let attached = await_hook_job(client, &job).await;
+    assert!(
+        matches!(
+            attached.response,
+            Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
+        ),
+        "{:?}",
+        attached.record.message
+    );
+    let history = attached
+        .execution
+        .expect("retained attached invocation history");
+    let attempt = &history.attempts[0];
+    let task_id = history.task.submission.request.id;
+    let transcript = attempt.terminal.as_ref().unwrap().console.as_ref().unwrap();
+    let actual: Vec<_> = transcript
+        .records()
+        .iter()
+        .map(|record| record.text.to_string())
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            format!("startup={task_id}"),
+            "first".into(),
+            "middle".into(),
+            "".into(),
+            format!("last job={} task={task_id}", job.id),
+            format!("attached={source}"),
+            format!("finish={task_id}"),
+        ]
+    );
+
+    let failure = call_source(1, "function first = original_output_values(); fprintf(1,'failing body'); error('Fixture:OriginalBody','body failure'); end").await;
+    let mut failure = failure;
+    failure.console = original.console;
+    let failed = submit_explicit_hooks(
+        config,
+        &failure,
+        template,
+        "original-hook-body-failure",
+        [source, finish],
+    )
+    .await;
+    let terminal = await_hook_job(client, &failed).await;
+    let Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure { failure }) =
+        terminal.response
+    else {
+        panic!("expected original body failure");
+    };
+    assert_eq!(failure.identifier.as_deref(), Some("Fixture:OriginalBody"));
+    let history = terminal.execution.unwrap();
+    let task_id = history.task.submission.request.id;
+    let transcript = history.attempts[0]
+        .terminal
+        .as_ref()
+        .unwrap()
+        .console
+        .as_ref()
+        .unwrap();
+    let actual: Vec<_> = transcript
+        .records()
+        .iter()
+        .map(|record| record.text.to_string())
+        .collect();
+    assert_eq!(
+        actual,
+        [format!("startup={task_id}"), "failing body".into()]
+    );
+}
+
+async fn submit_explicit_hooks(
+    config: &NativeExecutionConfig,
+    original: &CapturedCall,
+    template: &runmat_execution_runner::TaskSubmission,
+    key: &str,
+    sources: [&str; 2],
+) -> runmat_execution::JobHandle {
+    use runmat_execution_runner_native::supervisor::MIN_RETENTION_MILLIS;
+    {
+        use runmat_filesystem::{
+            pinned::{InputManifest, PinnedContent, PinnedEntry},
+            CapturedReadScope, FsProvider, MemoryFsProvider,
+        };
+        use std::{path::Path, sync::Arc};
+        let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
+        let mut paths = Vec::new();
+        let mut entries = Vec::new();
+        for (name, source) in ["/taskStartup.m", "/taskFinish.m"].into_iter().zip(sources) {
+            let path = Path::new(name);
+            let version_id = provider
+                .publish_output(path, source.as_bytes(), None)
+                .await
+                .unwrap();
+            entries.push(PinnedEntry {
+                path: name.into(),
+                content: PinnedContent::File {
+                    version_id,
+                    size: source.len() as u64,
+                },
+            });
+            paths.push(path.to_path_buf());
+        }
+        let _restore = runmat_filesystem::replace_provider(provider);
+        let (selected, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
+        let input = selected
+            .pin_inputs(InputManifest {
+                snapshot_id: "explicit-hook-input".into(),
+                entries,
+            })
+            .unwrap();
+        let selected = selected.pinned(input).unwrap();
+        let execution = Rc::new(NativeExecutionService::new(config.clone()).unwrap());
+        let runtime = original.runtime.clone().with_execution(execution);
+        let options = DurableJobOptions {
+            idempotency_key: Some(key.into()),
+            retention_millis: MIN_RETENTION_MILLIS,
+            resources: template.request.resources.clone(),
+        };
+        selected
+            .run(runtime.scope(async {
+                runmat_runtime::execution::submit_job_with_task_hook_inputs_in_context(
+                    original.call.clone(),
+                    options,
+                    paths,
+                    &runtime,
+                )
+                .unwrap()
+                .await
+            }))
+            .await
+            .unwrap()
+            .unwrap()
+    }
+}
+
+async fn await_hook_job(
+    client: &LocalSupervisorClient,
+    job: &runmat_execution::JobHandle,
+) -> runmat_execution_runner_native::supervisor::JobAttachment {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let observed = client.attach(job.id, 0, 0).await.unwrap();
+            if observed.record.state.is_terminal() {
+                break observed;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("explicit hook attachment worker did not finish")
 }
 
 fn materialized_request(

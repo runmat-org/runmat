@@ -653,6 +653,7 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     let submission = GraphBatchSubmission {
         request,
         task: None,
+        attached_task_hooks: None,
         idempotency_key: Some("graph-key".into()),
         retention_millis: MIN_RETENTION_MILLIS,
     };
@@ -735,6 +736,21 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     let admitted = retained.request.clone().into_validated().unwrap();
     crate::graph_submission::validate_floor(&retained.request, &original, 1024).unwrap();
     crate::graph_submission::validate_scratch(&admitted, &original).unwrap();
+    let mut attachment_budget = original.clone();
+    attachment_budget.request.resources.scratch_bytes =
+        crate::attempt_scratch::materialized_bytes(admitted.selected_bundles()).unwrap() + 4;
+    assert!(crate::graph_submission::materialization_with_attachments(
+        admitted.selected_bundles(),
+        &attachment_budget,
+        4,
+    )
+    .is_ok());
+    assert!(crate::graph_submission::materialization_with_attachments(
+        admitted.selected_bundles(),
+        &attachment_budget,
+        5,
+    )
+    .is_err());
     let mut tighter_time = original.clone();
     tighter_time.request.resources.max_wall_millis = 1;
     crate::graph_submission::validate_floor(&retained.request, &tighter_time, 1024).unwrap();

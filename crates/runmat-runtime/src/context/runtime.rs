@@ -1862,6 +1862,13 @@ impl RuntimeContext {
         self
     }
 
+    /// Bind a privately prepared child executable's revision without
+    /// invalidating the caller's program placement or changing its owner.
+    pub fn with_child_program_revision(mut self, revision: runmat_execution::ProgramRevision) -> Self {
+        self.program_revision = Some(Arc::new(revision));
+        self
+    }
+
     pub fn with_execution(mut self, execution: Rc<dyn RuntimeExecutionServices>) -> Self {
         self.execution = execution;
         self

@@ -113,6 +113,7 @@ pub async fn execute_and_complete_graph_batch(
         )
     })?;
     submission.validate_retained()?;
+    lease.validate_graph_hook_capture(submission.attached_task_hooks.as_ref())?;
     attempt
         .config
         .validate()
@@ -165,6 +166,7 @@ pub async fn execute_and_complete_graph_batch(
             original,
             submission.request,
             job_id,
+            submission.attached_task_hooks,
             &control,
             script_grant.as_ref(),
         );

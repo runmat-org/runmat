@@ -503,15 +503,13 @@ impl LocalDriver {
         let host = selected
             .execution_host_requirement(BTreeSet::from([self.config.host_inventory.trust_tier]))
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
-        // The untagged StoredProgram::Graph wire shape is precisely this one
-        // field. Borrowing avoids a second Graph payload clone before writing
-        // it once into the parent's private artifact store.
-        #[derive(serde::Serialize)]
-        struct BorrowedStoredGraph<'a> {
-            request: &'a GraphExecutionRequest,
-        }
+        // Borrow the ordinary graph before writing it once into the private
+        // artifact store; this route does not own a durable job attachment.
         let stored = self.artifacts.put_streamed_graph(
-            &BorrowedStoredGraph { request: selected },
+            &crate::protocol::BorrowedStoredGraph {
+                request: selected,
+                attached_task_hooks: None,
+            },
             runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
         )?;
         let serialized_length = usize::try_from(stored.length).map_err(|_| {
@@ -718,6 +716,11 @@ impl LocalDriver {
             ));
         }
         if let StoredProgram::Graph(stored) = stored_program {
+            if stored.attached_task_hooks.is_some() {
+                return Err(NativeExecutionError::Protocol(
+                    "only a retained durable Graph job can stage explicit task hook files".into(),
+                ));
+            }
             if submission.request.callable.program
                 != stored
                     .request

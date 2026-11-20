@@ -132,12 +132,14 @@ pub use program_execution::{
     execute_deferred_program_in_context, execute_graph_request, execute_graph_request_with_context,
     execute_graph_request_with_context_recording,
     execute_graph_request_with_selected_foreign_ports_recording, execute_prepared_graph_request,
-    execute_program_request, execute_program_request_with_context,
-    execute_program_request_with_context_and_bundle, materialize_deferred_call,
-    materialize_deferred_graph_call, prepare_graph_request_with_selected_foreign_ports_recording,
+    execute_prepared_graph_request_with_task_hooks, execute_program_request,
+    execute_program_request_with_context, execute_program_request_with_context_and_bundle,
+    materialize_deferred_call, materialize_deferred_graph_call,
+    prepare_graph_request_with_selected_foreign_ports_recording,
     prepare_graph_request_with_worker_admission_recording, runtime_failure_response,
     GraphFailureSourceRecorder, PreparedSelectedGraph, RestoredSelectedGraph,
-    SelectedGraphCleanupContexts, SelectedGraphForeignPorts, SelectedScriptWorkerAdmission,
+    SelectedGraphCleanupContexts, SelectedGraphForeignPorts, SelectedGraphTaskHooks,
+    SelectedScriptWorkerAdmission,
 };
 pub use runtime::workspace::{
     take_updated_workspace_assigned_report, take_updated_workspace_state, workspace_admission,

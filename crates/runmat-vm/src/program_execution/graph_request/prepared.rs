@@ -4,8 +4,9 @@ use super::*;
 use runmat_execution::value::ValueLimits;
 use runmat_execution::{JobId, ProgramExecutionAssignment};
 use runmat_execution_artifact::{AdmittedGraphUnitBundle, ArchiveAdmittedGraphExecutionRequest};
-use runmat_runtime::context::RuntimeContext;
+use runmat_runtime::context::{RuntimeContext, WorkerTaskHook};
 use std::future::Future;
+use std::pin::Pin;
 #[path = "prepared/script.rs"]
 mod script;
 use script::ScriptWorkerHost;
@@ -247,6 +248,25 @@ pub(super) fn prepare(
 pub async fn execute_prepared_graph_request(
     prepared: PreparedSelectedGraph,
 ) -> ProgramExecutionResponse {
+    execute_prepared_graph_request_with_task_hooks(prepared, None).await
+}
+
+/// Retained native host callback. The Graph executor owns phase ordering and
+/// hands the callback the same selected task context used by the body.
+pub trait SelectedGraphTaskHooks {
+    fn has(&self, hook: WorkerTaskHook) -> bool;
+
+    fn invoke<'a>(
+        &'a mut self,
+        hook: WorkerTaskHook,
+        runtime: &'a RuntimeContext,
+    ) -> Pin<Box<dyn Future<Output = Result<(), runmat_runtime::RuntimeError>> + 'a>>;
+}
+
+pub async fn execute_prepared_graph_request_with_task_hooks(
+    prepared: PreparedSelectedGraph,
+    mut task_hooks: Option<&mut dyn SelectedGraphTaskHooks>,
+) -> ProgramExecutionResponse {
     let PreparedSelectedGraph {
         admitted,
         selected,
@@ -255,6 +275,15 @@ pub async fn execute_prepared_graph_request(
     } = prepared;
     let selected = std::rc::Rc::new(selected);
     let request = admitted.request();
+    if task_hooks.is_some()
+        && (script_host.is_some()
+            || request.job_id.is_none()
+            || !request.assignment.as_ref().is_some_and(|assignment| {
+                assignment.backend == runmat_execution::PoolBackend::LocalProcesses
+            }))
+    {
+        return failure("task hooks require an admitted retained native Graph invocation");
+    }
     let _assignment = runtime.enter_execution_assignment(request.assignment.clone());
     let _job = runtime.enter_execution_job(request.job_id);
     if selected.units.is_empty() {
@@ -282,6 +311,11 @@ pub async fn execute_prepared_graph_request(
         ),
         Err(error) => return failure(format!("worker rejected graph input: {error}")),
     };
+    if let Err(error) =
+        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Startup, &selected_runtime).await
+    {
+        return graph_runtime_failure_response(error, &selected_runtime, &selected);
+    }
     let nested_selected = std::rc::Rc::clone(&selected);
     let active_runtime = selected_runtime.enter();
     let selected_bound_invoker =
@@ -374,7 +408,50 @@ pub async fn execute_prepared_graph_request(
             "worker graph result violates its output contract: {error}"
         ));
     }
+    // The pinned reference specifies the normal evaluation order. Until
+    // hook exception/cancellation behavior is independently known, preserve
+    // the original body failure and run finish only after a validated success.
+    drop(_selected_bound_invoker);
+    if let Err(error) =
+        invoke_task_hook(&mut task_hooks, WorkerTaskHook::Finish, &selected_runtime).await
+    {
+        return graph_runtime_failure_response(error, &selected_runtime, &selected);
+    }
     response
+}
+
+async fn invoke_task_hook(
+    hooks: &mut Option<&mut dyn SelectedGraphTaskHooks>,
+    hook: WorkerTaskHook,
+    runtime: &RuntimeContext,
+) -> Result<(), runmat_runtime::RuntimeError> {
+    let Some(hooks) = hooks.as_deref_mut().filter(|hooks| hooks.has(hook)) else {
+        return Ok(());
+    };
+    let ensure_live = || {
+        if runtime.is_cancelled() {
+            Err(runmat_runtime::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(Some(runtime)))
+        } else {
+            Ok(())
+        }
+    };
+    ensure_live()?;
+    runtime
+        .select_attached_task_hook(hook)
+        .map_err(graph_error)?;
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "task hook",
+        "retained worker hooks require admitted control storage",
+    )?;
+    // Scope only polls. No selected Runtime guard remains installed while
+    // a host callback is suspended.
+    let result = runtime
+        .scope(async { hooks.invoke(hook, runtime).await })
+        .await;
+    result?;
+    ensure_live()
 }
 
 enum TransferFailure {

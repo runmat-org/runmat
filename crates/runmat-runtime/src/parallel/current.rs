@@ -287,8 +287,8 @@ mod tests {
     #[test]
     fn attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation() {
         use crate::context::{
-            CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot, WorkerAttachedFile,
-            WorkerAttachmentInvocation,
+            CapturedTaskHookSource, CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot,
+            WorkerAttachedFile, WorkerAttachmentInvocation, WorkerTaskHook,
         };
         #[derive(Debug)]
         struct FixtureRoot {
@@ -332,6 +332,10 @@ mod tests {
         std::fs::write(path.join("second.csv"), "captured fixture two").unwrap();
         std::fs::create_dir(path.join("folder")).unwrap();
         std::fs::write(path.join("folder/hidden.csv"), "directory child").unwrap();
+        let startup = WorkerTaskHook::Startup.file_name();
+        let startup_source = "function taskStartup(task)\ndisp(task.ID);\nend";
+        std::fs::write(path.join(startup), startup_source).unwrap();
+        std::fs::write(path.join("folder/taskFinish.m"), "uncaptured hook").unwrap();
         let root = Rc::new(FixtureRoot {
             directory,
             entries: vec![
@@ -347,12 +351,73 @@ mod tests {
                     logical_name: "folder".into(),
                     destination: path.join("folder"),
                 },
+                WorkerAttachedFile {
+                    logical_name: startup.into(),
+                    destination: path.join(startup),
+                },
             ],
         });
-        let invocation = WorkerAttachmentInvocation::new(Some(assigned), None).unwrap();
-        let receipt = Rc::new(CapturedWorkerAttachments::from_host_root(invocation, root).unwrap());
+        let owning_job = JobId::derive(&[b"owned-job"]);
+        let _job = runtime.enter_execution_job(Some(owning_job));
+        let invocation =
+            WorkerAttachmentInvocation::new(Some(assigned.clone()), Some(owning_job)).unwrap();
+        let captured = CapturedTaskHookSource {
+            kind: WorkerTaskHook::Startup,
+            logical_name: startup.into(),
+            content_digest: runmat_execution::Digest::sha256(startup_source.as_bytes()),
+            text: startup_source.into(),
+        };
+        let mut mismatched = captured.clone();
+        mismatched.text = "function taskStartup(task), error('changed'); end".into();
+        assert!(CapturedWorkerAttachments::from_host_root_with_task_hooks(
+            invocation.clone(),
+            root.clone(),
+            vec![mismatched]
+        )
+        .is_err());
+        let mut unlisted = captured.clone();
+        unlisted.logical_name = "folder/taskStartup.m".into();
+        assert!(CapturedWorkerAttachments::from_host_root_with_task_hooks(
+            invocation.clone(),
+            root.clone(),
+            vec![unlisted]
+        )
+        .is_err());
+        let receipt = Rc::new(
+            CapturedWorkerAttachments::from_host_root_with_task_hooks(
+                invocation,
+                root,
+                vec![captured],
+            )
+            .unwrap(),
+        );
+        let retired_hook;
         {
             let _receipt = runtime.enter_worker_attachments(Some(receipt.clone()));
+            let selected = runtime
+                .select_attached_task_hook(WorkerTaskHook::Startup)
+                .unwrap();
+            std::fs::write(path.join(startup), "mutated destination").unwrap();
+            assert_eq!(
+                selected.source(&runtime).unwrap().text.as_ref(),
+                startup_source
+            );
+            {
+                let _replacement = runtime.scoped_cancellation_token(
+                    runmat_execution::cancellation::CancellationSource::new().token(),
+                );
+                assert!(selected.source(&runtime).is_err());
+            }
+            let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+            let _foreign_assignment = foreign.enter_execution_assignment(Some(assigned));
+            let _foreign_job = foreign.enter_execution_job(Some(owning_job));
+            let _foreign_root = foreign.enter_worker_attachments(Some(receipt.clone()));
+            let _foreign_token = foreign.scoped_cancellation_token(runtime.cancellation());
+            assert!(selected.source(&foreign).is_err());
+            drop(_foreign_root);
+            assert!(runtime
+                .select_attached_task_hook(WorkerTaskHook::Finish)
+                .is_err());
             assert_eq!(
                 attached_files(&runtime, None).unwrap(),
                 Value::CharArray(runmat_value::CharArray::new_row(path.to_str().unwrap()))
@@ -392,6 +457,7 @@ mod tests {
                     attached_files(&runtime, None).is_err(),
                     "nested attempts cannot borrow a parent root"
                 );
+                assert!(selected.source(&runtime).is_err());
             }
             assert!(attached_files(&runtime, None).is_ok());
             {
@@ -400,14 +466,18 @@ mod tests {
                     attached_files(&runtime, None).is_err(),
                     "a different job cannot borrow the same task's receipt"
                 );
+                assert!(selected.source(&runtime).is_err());
             }
             assert!(attached_files(&runtime, None).is_ok());
+            retired_hook = selected;
             drop(receipt);
             assert!(
                 path.exists(),
                 "installed receipt retains the host root lease"
             );
         }
+        assert!(retired_hook.source(&runtime).is_err());
+        drop(retired_hook);
         assert!(
             !path.exists(),
             "retiring the last receipt retires its private root"

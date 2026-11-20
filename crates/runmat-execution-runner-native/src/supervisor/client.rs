@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use runmat_execution::JobId;
+use runmat_execution::{cancellation::CancellationToken, JobId};
 use runmat_process_host::ipc::{read_payload, write_payload, FrameLimits};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -223,6 +223,15 @@ impl LocalSupervisorClient {
         &self,
         submission: GraphBatchSubmission,
     ) -> NativeExecutionResult<(LocalJobRecord, JobSubmissionDisposition)> {
+        self.submit_graph_with_cancellation(submission, None).await
+    }
+
+    pub(crate) async fn submit_graph_with_cancellation(
+        &self,
+        submission: GraphBatchSubmission,
+        original: Option<&CancellationToken>,
+    ) -> NativeExecutionResult<(LocalJobRecord, JobSubmissionDisposition)> {
+        require_live_submission(original)?;
         if submission.is_script_workspace() {
             return Err(NativeExecutionError::Protocol(
                 "ordinary Graph submission cannot admit Script workspaces".into(),
@@ -230,9 +239,12 @@ impl LocalSupervisorClient {
         }
         self.connect_or_start().await?;
         submitted(
-            self.request(SupervisorCommand::SubmitGraph {
-                submission: Box::new(submission),
-            })
+            self.request_before_publish(
+                SupervisorCommand::SubmitGraph {
+                    submission: Box::new(submission),
+                },
+                original,
+            )
             .await?,
         )
     }
@@ -390,6 +402,14 @@ impl LocalSupervisorClient {
         &self,
         command: SupervisorCommand,
     ) -> NativeExecutionResult<SupervisorResponse> {
+        self.request_before_publish(command, None).await
+    }
+
+    async fn request_before_publish(
+        &self,
+        command: SupervisorCommand,
+        original: Option<&CancellationToken>,
+    ) -> NativeExecutionResult<SupervisorResponse> {
         self.config.validate()?;
         // Profile the caller's command before opening a channel. The complete
         // authenticated envelope is bounded again before allocating its buffer.
@@ -413,6 +433,9 @@ impl LocalSupervisorClient {
         let limits = FrameLimits {
             max_message_bytes: SUPERVISOR_MAX_MESSAGE_BYTES,
         };
+        // After publication starts, await the ordinary supervisor disposition.
+        // Cancellation must not discard an already-admitted durable receipt.
+        require_live_submission(original)?;
         write_payload(&mut stream, &payload, limits).await?;
         let payload = read_payload(&mut stream, limits).await?;
         let response: SupervisorResponse = serde_json::from_slice(&payload)
@@ -439,6 +462,14 @@ impl LocalSupervisorClient {
         ClientOptions::new()
             .open(&self.config.paths.pipe)
             .map_err(|source| NativeExecutionError::SupervisorTransport { source })
+    }
+}
+
+fn require_live_submission(original: Option<&CancellationToken>) -> NativeExecutionResult<()> {
+    if original.is_some_and(CancellationToken::is_cancelled) {
+        Err(NativeExecutionError::Cancelled)
+    } else {
+        Ok(())
     }
 }
 

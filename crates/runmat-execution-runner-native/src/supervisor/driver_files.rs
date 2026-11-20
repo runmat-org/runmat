@@ -166,6 +166,8 @@ pub(super) fn load_driver_invocation_with(
             }
             if let Some(task) = &submission.task {
                 let (attempt, lease) = bind_assignment(pending, task)?;
+                let lease = lease
+                    .with_original_graph_hook_capture(submission.attached_task_hooks.as_ref())?;
                 return Ok(BatchDriverInvocation::GraphTask {
                     job_directory: job_dir.to_path_buf(),
                     attempt: Box::new(attempt),

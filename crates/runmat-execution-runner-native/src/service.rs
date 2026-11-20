@@ -136,6 +136,32 @@ pub struct NativeExecutionService {
 }
 
 impl NativeExecutionService {
+    fn submit_selected_graph_job(
+        &self,
+        call: &DeferredCall,
+        options: DurableJobOptions,
+        outputs: OutputContract,
+        attachments: Option<crate::durable::PendingGraphTaskHooks>,
+    ) -> Result<JobHandle, ExecutionServiceError> {
+        let target = runmat_execution_artifact::ProgramTarget::portable(format!(
+            "{}-{}-interpreter-bytecode-v2",
+            std::env::consts::ARCH,
+            std::env::consts::OS
+        ));
+        let (_, request, receipt) = runmat_vm::materialize_deferred_graph_call(
+            call,
+            outputs.clone(),
+            target,
+            runmat_execution::value::ValueLimits::default(),
+        )?;
+        let submitted = self.durable.submit_graph(request, options, attachments)?;
+        if submitted.handle.outputs != outputs {
+            return Err(ExecutionServiceError::InvalidOutputContract);
+        }
+        self.retain_durable_receipt(submitted, JobResultAuthority::SelectedGraph(receipt))
+            .map(|record| record.handle.clone())
+    }
+
     pub fn with_remote_job_transport(
         mut self,
         transport: Rc<dyn crate::RemoteJobTransport>,
@@ -1041,24 +1067,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             &call.program,
             runmat_runtime::execution::DeferredProgram::SelectedGraph(_)
         ) {
-            let target = runmat_execution_artifact::ProgramTarget::portable(format!(
-                "{}-{}-interpreter-bytecode-v2",
-                std::env::consts::ARCH,
-                std::env::consts::OS
-            ));
-            let (_, request, receipt) = runmat_vm::materialize_deferred_graph_call(
-                &call,
-                outputs.clone(),
-                target,
-                runmat_execution::value::ValueLimits::default(),
-            )?;
-            let submitted = self.durable.submit_graph(request, options)?;
-            if submitted.handle.outputs != outputs {
-                return Err(ExecutionServiceError::InvalidOutputContract);
-            }
-            return self
-                .retain_durable_receipt(submitted, JobResultAuthority::SelectedGraph(receipt))
-                .map(|record| record.handle.clone());
+            return self.submit_selected_graph_job(&call, options, outputs, None);
         }
         let (callable, invocation_context, recipe, artifact, arguments) =
             materialize_call(&call, outputs)?;
@@ -1083,6 +1092,53 @@ impl RuntimeExecutionServices for NativeExecutionService {
         }
         self.retain_durable_receipt(submitted, JobResultAuthority::Direct)
             .map(|record| record.handle.clone())
+    }
+
+    fn submit_job_with_captured_task_hooks(
+        &self,
+        call: DeferredCall,
+        options: DurableJobOptions,
+        files: runmat_runtime::execution::CapturedExplicitTaskHooks,
+    ) -> Result<JobHandle, ExecutionServiceError> {
+        if let runmat_types::SpawnSafetyFact::NotSpawnSafe { reason } = call.spawn_safety {
+            return Err(ExecutionServiceError::SpawnUnsafe(reason));
+        }
+        if !matches!(
+            &call.program,
+            runmat_runtime::execution::DeferredProgram::SelectedGraph(_)
+        ) {
+            return Err(ExecutionServiceError::Failed(
+                "explicit task hook attachments require native retained Graph execution".into(),
+            ));
+        }
+        let (original, files) = files.into_sources();
+        if original.is_cancelled() {
+            return Err(ExecutionServiceError::Cancelled);
+        }
+        let files = crate::supervisor::ExplicitGraphTaskHooks::new(
+            files
+                .map(
+                    |(kind, digest, source)| crate::supervisor::ExplicitTaskHookFile {
+                        name: kind.file_name().into(),
+                        digest,
+                        source,
+                    },
+                )
+                .collect(),
+        )
+        .map_err(ExecutionServiceError::Failed)?;
+        let _ = self.prune_expired_job_receipts();
+        let requested_outputs = u16::try_from(call.invocation.requested_outputs())
+            .map_err(|_| ExecutionServiceError::InvalidOutputContract)?;
+        self.submit_selected_graph_job(
+            &call,
+            options,
+            OutputContract {
+                requested_outputs,
+                owned_work: None,
+            },
+            Some(crate::durable::PendingGraphTaskHooks { files, original }),
+        )
     }
 
     fn await_job(

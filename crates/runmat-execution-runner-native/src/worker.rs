@@ -253,18 +253,34 @@ async fn execute_staged_graph(
         NativeExecutionError::Protocol("Graph wire length exceeds this worker address space".into())
     })?;
     let assignment = reference.assignment.clone();
-    let (request, script_grant) = open_staged_graph(reference)?;
+    let (
+        StoredGraphProgram {
+            request,
+            attached_task_hooks,
+        },
+        script_grant,
+    ) = open_staged_graph(reference)?;
+    let attached_bytes = attached_task_hooks
+        .as_ref()
+        .map(crate::supervisor::ExplicitGraphTaskHooks::validate)
+        .transpose()
+        .map_err(NativeExecutionError::Protocol)?
+        .unwrap_or_default();
     let controls = request
         .invocation_controls
         .as_ref()
         .and_then(|controls| controls.console);
-    if let Some(budget) = console_budget {
+    if console_budget.is_some() || attached_task_hooks.is_some() {
         let original_floor = request
             .input_allocation_floor_bytes(wire_bytes)
-            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?
+            .checked_add(attached_bytes)
+            .ok_or_else(|| {
+                NativeExecutionError::Protocol("Graph attachment memory floor overflows".into())
+            })?;
         let memory =
-            crate::console_retention::allocation_floor(original_floor, controls, Some(budget))?;
-        let encoded = crate::console_retention::artifact_floor(0, controls, Some(budget))?;
+            crate::console_retention::allocation_floor(original_floor, controls, console_budget)?;
+        let encoded = crate::console_retention::artifact_floor(0, controls, console_budget)?;
         if memory > resources.memory_bytes || encoded > resources.max_artifact_bytes {
             return Err(NativeExecutionError::Protocol(
                 "Graph console subtree and original inputs exceed the original worker reservation"
@@ -299,6 +315,7 @@ async fn execute_staged_graph(
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     let execution = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         request,
+        attached_task_hooks.map(|hooks| (hooks, resources.scratch_bytes)),
         cancellation.token(),
         std::path::Path::new(&scratch),
         console_host.clone(),
@@ -352,10 +369,7 @@ async fn execute_staged_graph(
 
 fn open_staged_graph(
     reference: StagedGraphWorkerReference,
-) -> NativeExecutionResult<(
-    runmat_execution_artifact::GraphExecutionRequest,
-    Option<VerifiedStagedScriptGrant>,
-)> {
+) -> NativeExecutionResult<(StoredGraphProgram, Option<VerifiedStagedScriptGrant>)> {
     use runmat_execution::identity::ArtifactId;
 
     let expected_id =
@@ -379,10 +393,7 @@ fn open_staged_graph(
 pub(crate) fn open_staged_graph_in_store(
     reference: StagedGraphWorkerReference,
     store: &crate::local_store::ArtifactStore,
-) -> NativeExecutionResult<(
-    runmat_execution_artifact::GraphExecutionRequest,
-    Option<VerifiedStagedScriptGrant>,
-)> {
+) -> NativeExecutionResult<(StoredGraphProgram, Option<VerifiedStagedScriptGrant>)> {
     use runmat_execution::identity::ArtifactId;
     if reference.artifact_id
         != ArtifactId::derive(&[b"graph-worker-request-v10", reference.stored_digest.bytes()])
@@ -411,6 +422,13 @@ pub(crate) fn open_staged_graph_in_store(
         runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
     )?;
     if stored.request.assignment.is_some()
+        || (stored.attached_task_hooks.is_some()
+            && (stored.request.job_id.is_none()
+                || reference.assignment.backend != runmat_execution::PoolBackend::LocalProcesses
+                || matches!(
+                    &stored.request.roots,
+                    runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
+                )))
         || stored.request.context != reference.context
         || stored.request.requested_outputs != reference.requested_outputs
     {
@@ -439,7 +457,7 @@ pub(crate) fn open_staged_graph_in_store(
     } else {
         None
     };
-    Ok((stored.request, script_grant))
+    Ok((stored, script_grant))
 }
 
 pub(crate) async fn execute(request: WorkerRequest) -> WorkerResponse {

@@ -74,8 +74,27 @@ fn kernel_attempt_lease_is_exclusive_original_bound_and_keeps_its_inode() {
     let foreign_job = JobId::derive(&[b"foreign-parent-job"]);
     assert!(DurableAttemptLease::acquire_for_job(&directory, &request, foreign_job).is_err());
     assert!(!is_owned(&directory, &request).unwrap());
-    let lease = DurableAttemptLease::acquire_for_job(&directory, &request, job).unwrap();
+    let hook = |source: &str| {
+        crate::supervisor::ExplicitGraphTaskHooks::new(vec![
+            crate::supervisor::ExplicitTaskHookFile {
+                name: "taskStartup.m".into(),
+                digest: runmat_execution::Digest::sha256(source.as_bytes()),
+                source: source.into(),
+            },
+        ])
+        .unwrap()
+    };
+    let original_hook = hook("function taskStartup(task), disp(task.ID); end");
+    let lease = DurableAttemptLease::acquire_for_job(&directory, &request, job)
+        .unwrap()
+        .with_original_graph_hook_capture(Some(&original_hook))
+        .unwrap();
     assert_eq!(lease.job_id(), Some(job));
+    assert!(lease
+        .validate_graph_hook_capture(Some(&original_hook))
+        .is_ok());
+    assert!(lease.validate_graph_hook_capture(None).is_err());
+    assert!(lease.validate_graph_hook_capture(Some(&hook(""))).is_err());
     crate::supervisor::driver_files::write_driver_marker(
         &directory,
         std::process::id(),

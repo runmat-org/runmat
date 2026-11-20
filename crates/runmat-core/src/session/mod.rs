@@ -118,6 +118,10 @@ mod source_evaluation;
 pub(crate) use source_evaluation::bind_function_resolvers;
 pub(crate) use source_evaluation::SelectedStaticTarget;
 mod source_scope;
+#[cfg(not(target_arch = "wasm32"))]
+mod worker_task_hooks;
+#[cfg(not(target_arch = "wasm32"))]
+pub use worker_task_hooks::PreparedWorkerTaskHook;
 pub use source_evaluation::SelectedNativeSourceEvaluator;
 #[cfg(not(target_arch = "wasm32"))]
 mod tcp_host;

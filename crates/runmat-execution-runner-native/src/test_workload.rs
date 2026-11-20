@@ -1,6 +1,7 @@
 use runmat_execution_artifact::{
     ExecutableForm, GraphExecutionRequest, ProgramExecutionRequest, ProgramExecutionResponse,
 };
+use runmat_runtime::context::WorkerTaskHook;
 use runmat_test_runner::worker::WorkerExecution;
 use runmat_test_runner_execution::TestAttemptWorkload;
 use std::path::Path;
@@ -30,6 +31,7 @@ pub(crate) struct RetainedGraphHost {
     _hosts: Vec<Option<runmat_core::ForeignUnitHost>>,
     _materialized: Vec<Option<Rc<runmat_core::foreign_artifacts::SelectedForeignMaterialization>>>,
     _cleanup: runmat_vm::SelectedGraphCleanupContexts,
+    _attachments: Option<runmat_runtime::context::WorkerAttachmentsGuard>,
     _session: runmat_core::RunMatSession,
     _cause: Option<runmat_runtime::RuntimeError>,
 }
@@ -411,6 +413,7 @@ pub(crate) async fn execute_host_graph_request(
 
 pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     request: GraphExecutionRequest,
+    attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
     cancellation: runmat_execution::cancellation::CancellationToken,
     scratch: &Path,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
@@ -418,6 +421,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
 ) -> GraphHostExecution {
     execute_host_selected_graph_request(
         request,
+        attached_task_hooks,
         Some(cancellation),
         Some(scratch),
         console_host,
@@ -428,6 +432,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
 
 async fn execute_host_selected_graph_request(
     request: GraphExecutionRequest,
+    attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
     cancellation: Option<runmat_execution::cancellation::CancellationToken>,
     scratch: Option<&Path>,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
@@ -475,6 +480,50 @@ async fn execute_host_selected_graph_request(
             message: "selected foreign bundles require parent-owned attempt scratch".into(),
         });
     }
+    let mut hook_roles = [false; 2];
+    let attachments = if let Some((captured, scratch_bytes)) = attached_task_hooks {
+        let (Some(scratch), Some(assignment), Some(job)) = (
+            scratch,
+            admitted.request().assignment.clone(),
+            admitted.request().job_id,
+        ) else {
+            return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                message: "explicit Graph hook files require the original durable attempt scratch"
+                    .into(),
+            });
+        };
+        let result = (|| {
+            let hook_bytes = captured.validate()?;
+            hook_roles = [
+                captured.contains(WorkerTaskHook::Startup),
+                captured.contains(WorkerTaskHook::Finish),
+            ];
+            let foreign_bytes =
+                crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())
+                    .map_err(|error| error.to_string())?;
+            let total = hook_bytes
+                .checked_add(foreign_bytes)
+                .ok_or("Graph attachment and foreign scratch size overflows")?;
+            let console = admitted
+                .request()
+                .invocation_controls
+                .as_ref()
+                .and_then(|controls| controls.console);
+            crate::attempt_scratch::remaining_bytes(scratch_bytes, total, console)
+                .map_err(|error| error.to_string())?;
+            captured.stage(scratch, selected.len(), assignment, job)
+        })();
+        match result {
+            Ok(receipt) => Some(receipt),
+            Err(message) => {
+                return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+                    message: format!("worker rejected explicit Graph hook attachments: {message}"),
+                })
+            }
+        }
+    } else {
+        None
+    };
     // All bundle objects are authenticated before any foreign adapter is
     // constructed or installed. The child's typed path views never delete
     // parent-owned attempt bytes before verified process-tree retirement.
@@ -530,6 +579,20 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
+    if attachments.is_some() {
+        use runmat_execution::LanguageCompatibilityMode;
+        let mode = admitted
+            .request()
+            .recipe
+            .program_revision
+            .environment()
+            .compatibility_mode();
+        session.set_compat_mode(match mode {
+            LanguageCompatibilityMode::RunMat => runmat_core::CompatMode::RunMat,
+            LanguageCompatibilityMode::Matlab => runmat_core::CompatMode::Matlab,
+            LanguageCompatibilityMode::Strict => runmat_core::CompatMode::Strict,
+        });
+    }
     if let Some(host) = console_host.clone() {
         session.install_host_service(host);
     } else {
@@ -543,6 +606,8 @@ async fn execute_host_selected_graph_request(
     } else {
         runtime
     };
+    let attachments_scope =
+        attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
     let driver = session.local_task_driver();
     let worker_admission = match script_grant
         .map(|grant| grant.admit(&runtime, &admitted, console_host))
@@ -666,6 +731,7 @@ async fn execute_host_selected_graph_request(
                     _hosts: unit_hosts,
                     _materialized: materialized,
                     _cleanup: cleanup,
+                    _attachments: attachments_scope,
                     _session: session,
                     _cause: fault.cause,
                 }),
@@ -679,6 +745,7 @@ async fn execute_host_selected_graph_request(
                         _hosts: unit_hosts,
                         _materialized: materialized,
                         _cleanup: cleanup,
+                        _attachments: attachments_scope,
                         _session: session,
                         _cause: Some(error),
                     }),
@@ -692,8 +759,22 @@ async fn execute_host_selected_graph_request(
         drop(cleanup);
         return GraphHostExecution::Completed(response);
     }
-    let execution = runmat_vm::execute_prepared_graph_request(prepared);
-    let mut response = match driver.participate_foreground(execution).await {
+    let executed = if attachments_scope.is_some() {
+        let mut task_hooks = NativeGraphTaskHooks {
+            session: &mut session,
+            hook_roles,
+        };
+        let execution = runmat_vm::execute_prepared_graph_request_with_task_hooks(
+            prepared,
+            Some(&mut task_hooks),
+        );
+        driver.participate_foreground(execution).await
+    } else {
+        driver
+            .participate_foreground(runmat_vm::execute_prepared_graph_request(prepared))
+            .await
+    };
+    let mut response = match executed {
         Ok(response) => response,
         Err(error) => recorder.encode_runtime_failure(error, &runtime),
     };
@@ -715,6 +796,7 @@ async fn execute_host_selected_graph_request(
                 _hosts: unit_hosts,
                 _materialized: materialized,
                 _cleanup: cleanup,
+                _attachments: attachments_scope,
                 _session: session,
                 _cause: fault.cause,
             }),
@@ -728,6 +810,7 @@ async fn execute_host_selected_graph_request(
                     _hosts: unit_hosts,
                     _materialized: materialized,
                     _cleanup: cleanup,
+                    _attachments: attachments_scope,
                     _session: session,
                     _cause: Some(error),
                 }),
@@ -744,6 +827,48 @@ async fn execute_host_selected_graph_request(
     }
     drop(cleanup);
     GraphHostExecution::Completed(response)
+}
+
+struct NativeGraphTaskHooks<'a> {
+    session: &'a mut runmat_core::RunMatSession,
+    hook_roles: [bool; 2],
+}
+
+impl runmat_vm::SelectedGraphTaskHooks for NativeGraphTaskHooks<'_> {
+    fn has(&self, hook: WorkerTaskHook) -> bool {
+        match hook {
+            WorkerTaskHook::Startup => self.hook_roles[0],
+            WorkerTaskHook::Finish => self.hook_roles[1],
+        }
+    }
+
+    fn invoke<'a>(
+        &'a mut self,
+        hook: WorkerTaskHook,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<(), runmat_runtime::RuntimeError>> + 'a>,
+    > {
+        Box::pin(async move {
+            let execute = async {
+                let prepared = self
+                    .session
+                    .prepare_attached_worker_task_hook(runtime, hook)
+                    .await?;
+                prepared.invoke(runtime).await
+            };
+            execute.await.map_err(|cause| match cause {
+                runmat_core::RunError::Runtime(mut error) => {
+                    error.context.phase = Some(hook.file_name().into());
+                    error
+                }
+                cause => runmat_runtime::build_runtime_error(cause.to_string())
+                    .with_identifier("RunMat:WorkerTaskHook:Compile")
+                    .with_phase(hook.file_name())
+                    .build(),
+            })
+        })
+    }
 }
 
 async fn retire_selected_unit_hosts(

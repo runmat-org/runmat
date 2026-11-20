@@ -41,7 +41,9 @@ mod wasm;
 #[cfg(not(target_arch = "wasm32"))]
 mod workspace_native;
 
-pub use captured_read::{CapturedExecutionScope, CapturedPinnedScope, CapturedReadScope};
+pub use captured_read::{
+    CapturedExecutionScope, CapturedPinnedScope, CapturedReadScope, SelectedPinnedInputView,
+};
 pub use dialog::*;
 pub use invocation::{
     register_invocation_filesystem_resolver, InvocationFilesystem, InvocationFilesystemSelection,

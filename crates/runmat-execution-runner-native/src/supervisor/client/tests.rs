@@ -65,6 +65,36 @@ async fn foreign_execution_profile_cannot_trigger_replacement_bootstrap() {
 }
 
 #[tokio::test]
+async fn cancelled_publication_does_not_write_a_supervisor_frame() {
+    use tokio::io::AsyncReadExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let paths = SupervisorPaths::new(temp.path().to_path_buf()).unwrap();
+    filesystem::secure_directory(&paths.root).unwrap();
+    auth::load_or_create_token(&paths).unwrap();
+    let listener = tokio::net::UnixListener::bind(&paths.socket).unwrap();
+    let config = LocalSupervisorConfig::new(
+        crate::NativeExecutionConfig::for_current_executable().unwrap(),
+        paths,
+    )
+    .unwrap();
+    let client = LocalSupervisorClient::new(config);
+    let original = CancellationToken::default();
+    assert!(original.cancel());
+    let peer = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+    });
+    assert!(matches!(
+        client
+            .request_before_publish(SupervisorCommand::Ping, Some(&original))
+            .await,
+        Err(NativeExecutionError::Cancelled)
+    ));
+    peer.await.unwrap();
+}
+
+#[tokio::test]
 async fn present_endpoint_with_malformed_credential_does_not_start_new_authority() {
     let temp = tempfile::tempdir().unwrap();
     let paths = SupervisorPaths::new(temp.path().to_path_buf()).unwrap();

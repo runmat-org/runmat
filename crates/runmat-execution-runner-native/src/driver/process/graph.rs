@@ -86,6 +86,7 @@ pub(crate) async fn execute_attempt(
     original: &runmat_execution_runner::TaskSubmission,
     graph: runmat_execution_artifact::GraphExecutionRequest,
     job_id: runmat_execution::JobId,
+    attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
     control: &dyn ProcessControl,
     script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
 ) -> LocalAttemptObservation {
@@ -95,7 +96,15 @@ pub(crate) async fn execute_attempt(
         // No staging or child ownership exists for this attempt yet.
         Err(TransferFailure::Cancelled)
     } else {
-        match prepare(provider, request, original, graph, job_id, script_grant) {
+        match prepare(
+            provider,
+            request,
+            original,
+            graph,
+            job_id,
+            attached_task_hooks,
+            script_grant,
+        ) {
             Ok((launch, authority)) => {
                 let owner = ProcessOwner {
                     attempt: request,
@@ -135,6 +144,7 @@ pub(crate) fn prepare(
     original: &runmat_execution_runner::TaskSubmission,
     mut graph: runmat_execution_artifact::GraphExecutionRequest,
     job_id: runmat_execution::JobId,
+    attached_task_hooks: Option<crate::supervisor::ExplicitGraphTaskHooks>,
     script_grant: Option<&crate::supervisor::DurableScriptWorkerGrant<'_>>,
 ) -> Result<(WorkerLaunchRequest, GraphAttemptAuthority), TransferFailure> {
     let invalid = |error: String| TransferFailure::Infrastructure(error);
@@ -150,6 +160,11 @@ pub(crate) fn prepare(
         &graph.roots,
         runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
     ) {
+        if attached_task_hooks.is_some() {
+            return Err(invalid(
+                "explicit hook attachments require a retained Graph callable".into(),
+            ));
+        }
         script_grant
             .ok_or_else(|| {
                 invalid("retained Script staging lacks its physical lease grant".into())
@@ -185,24 +200,35 @@ pub(crate) fn prepare(
         .into_validated()
         .map_err(|error| invalid(error.to_string()))?;
     let graph = admitted.request();
-    #[derive(serde::Serialize)]
-    struct BorrowedStoredGraph<'a> {
-        request: &'a runmat_execution_artifact::GraphExecutionRequest,
-    }
+    let attached_bytes = attached_task_hooks
+        .as_ref()
+        .map(crate::supervisor::ExplicitGraphTaskHooks::validate)
+        .transpose()
+        .map_err(invalid)?
+        .unwrap_or_default();
     let stored = provider
         .artifacts
         .put_streamed_graph(
-            &BorrowedStoredGraph { request: graph },
+            &crate::protocol::BorrowedStoredGraph {
+                request: graph,
+                attached_task_hooks: attached_task_hooks.as_ref(),
+            },
             runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES,
         )
         .map_err(|error| invalid(error.to_string()))?;
-    crate::graph_submission::validate_floor(graph, original, stored.length)
-        .map_err(|error| invalid(error.to_string()))?;
-    crate::graph_submission::validate_scratch(&admitted, original)
-        .map_err(|error| invalid(error.to_string()))?;
-    let materialized_scratch_bytes =
-        crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())
-            .map_err(|error| invalid(error.to_string()))?;
+    crate::graph_submission::validate_floor_with_attachments(
+        graph,
+        original,
+        stored.length,
+        attached_bytes,
+    )
+    .map_err(|error| invalid(error.to_string()))?;
+    let materialized_scratch_bytes = crate::graph_submission::materialization_with_attachments(
+        admitted.selected_bundles(),
+        original,
+        attached_bytes,
+    )
+    .map_err(|error| invalid(error.to_string()))?;
     let authority = GraphAttemptAuthority {
         request_artifact_id: crate::graph_submission::primary_artifact(graph),
         artifact_id: stored.id,

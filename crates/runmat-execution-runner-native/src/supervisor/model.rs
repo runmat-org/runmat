@@ -227,6 +227,8 @@ pub struct GraphBatchSubmission {
     /// caller's exact scheduler admission, never a budget hint to replace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<runmat_execution_runner::TaskSubmission>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached_task_hooks: Option<super::ExplicitGraphTaskHooks>,
     pub idempotency_key: Option<String>,
     pub retention_millis: u64,
 }
@@ -284,6 +286,16 @@ impl GraphBatchSubmission {
                 "Script workspace requires an original scheduler task".into(),
             ));
         }
+        if let Some(attachments) = &self.attached_task_hooks {
+            if self.task.is_none() || self.is_script_workspace() {
+                return Err(NativeExecutionError::Configuration(
+                    "explicit Graph hook files require a retained scheduled callable".into(),
+                ));
+            }
+            attachments
+                .validate()
+                .map_err(NativeExecutionError::Protocol)?;
+        }
         if self.request.assignment.is_some()
             || self.request.job_id.is_some()
             || self
@@ -336,12 +348,15 @@ impl GraphBatchSubmission {
             request: &'a GraphExecutionRequest,
             #[serde(skip_serializing_if = "Option::is_none")]
             task: Option<&'a runmat_execution_runner::TaskSubmission>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            attached_task_hooks: Option<&'a super::ExplicitGraphTaskHooks>,
             idempotency_key: Option<&'a str>,
             retention_millis: u64,
         }
         let stable = StableGraphSubmission {
             request: &self.request,
             task: self.task.as_ref(),
+            attached_task_hooks: self.attached_task_hooks.as_ref(),
             idempotency_key: None,
             retention_millis: self.retention_millis,
         };

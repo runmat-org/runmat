@@ -76,6 +76,106 @@ fn original_portable_console_retains_nested_writes_and_original_output_ordinals(
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn selected_retained_hook_invokes_its_exact_compiler_body_and_task() {
+    use runmat_execution::identity::{AttemptId, WorkerId};
+    use runmat_execution::{
+        Digest, ExecutionScopeId, JobId, PoolBackend, PoolId, ProgramExecutionAssignment, TaskId,
+    };
+    use runmat_runtime::context::{
+        CapturedTaskHookSource, CapturedWorkerAttachments, RuntimeWorkerAttachmentRoot,
+        WorkerAttachedFile, WorkerAttachmentInvocation, WorkerTaskHook,
+    };
+
+    #[derive(Debug)]
+    struct Root {
+        dir: tempfile::TempDir,
+        files: Vec<WorkerAttachedFile>,
+    }
+    impl RuntimeWorkerAttachmentRoot for Root {
+        fn root(&self) -> &std::path::Path {
+            self.dir.path()
+        }
+        fn top_level_entries(&self) -> &[WorkerAttachedFile] {
+            &self.files
+        }
+    }
+
+    let (mut session, host) = session(false, 1500);
+    session.configure_runtime_context();
+    let runtime = session.runtime_context().clone();
+    let assignment = ProgramExecutionAssignment {
+        scope_id: ExecutionScopeId::derive(&[b"scope"]),
+        pool_id: PoolId::derive(&[b"pool"]),
+        task_id: TaskId::derive(&[b"task"]),
+        attempt_id: AttemptId::derive(&[b"attempt"]),
+        worker_id: WorkerId::derive(&[b"worker"]),
+        backend: PoolBackend::LocalProcesses,
+        resources: Default::default(),
+    };
+    let job = JobId::derive(&[b"job"]);
+    let mut sources = Vec::new();
+    let mut files = Vec::new();
+    let dir = tempfile::tempdir().unwrap();
+    for (kind, text) in [
+        (WorkerTaskHook::Startup, "function taskStartup(task); current = getCurrentTask(); assert(strcmp(task.ID, current.ID)); assert(strcmp(task.AttemptID, current.AttemptID)); verify_task(task.ID); end\nfunction verify_task(id); fprintf(1, 'startup %s', id); end"),
+        (WorkerTaskHook::Finish, "function taskFinish(task); current = getCurrentJob(); fprintf(1, 'finish %s %s', task.ID, current.ID); end"),
+    ] {
+        let name = kind.file_name();
+        let destination = dir.path().join(name);
+        std::fs::write(&destination, text).unwrap();
+        files.push(WorkerAttachedFile { logical_name: name.into(), destination: destination.clone() });
+        sources.push(CapturedTaskHookSource {
+            kind,
+            logical_name: name.into(),
+            content_digest: Digest::sha256(text.as_bytes()),
+            text: text.into(),
+        });
+        std::fs::write(destination, "error('Fixture:NeverReopen', 'live replacement');").unwrap();
+    }
+    let invocation = WorkerAttachmentInvocation::new(Some(assignment.clone()), Some(job)).unwrap();
+    let attachments = CapturedWorkerAttachments::from_host_root_with_task_hooks(
+        invocation,
+        Rc::new(Root { dir, files }),
+        sources,
+    )
+    .unwrap();
+    let _assignment = runtime.enter_execution_assignment(Some(assignment.clone()));
+    let _job = runtime.enter_execution_job(Some(job));
+    let receipt = runtime.enter_worker_attachments(Some(Rc::new(attachments)));
+    let startup =
+        block_on(session.prepare_attached_worker_task_hook(&runtime, WorkerTaskHook::Startup))
+            .unwrap();
+    let replacement = runtime.clone().with_cancellation_token(Default::default());
+    assert!(block_on(startup.invoke(&replacement)).is_err());
+    let startup =
+        block_on(session.prepare_attached_worker_task_hook(&runtime, WorkerTaskHook::Startup))
+            .unwrap();
+    let finish =
+        block_on(session.prepare_attached_worker_task_hook(&runtime, WorkerTaskHook::Finish))
+            .unwrap();
+    block_on(startup.invoke(&runtime)).unwrap();
+    block_on(finish.invoke(&runtime)).unwrap();
+    let unretired =
+        block_on(session.prepare_attached_worker_task_hook(&runtime, WorkerTaskHook::Finish))
+            .unwrap();
+    drop(receipt);
+    assert!(block_on(unretired.invoke(&runtime)).is_err());
+    let transcript = host.finish(true).unwrap();
+    assert_eq!(
+        transcript
+            .records()
+            .iter()
+            .map(|r| r.text.as_ref())
+            .collect::<Vec<_>>(),
+        [
+            format!("startup {}", assignment.task_id),
+            format!("finish {} {job}", assignment.task_id),
+        ]
+    );
+}
+
 #[test]
 fn caught_capture_overflow_cannot_return_portable_success() {
     let request = request(
