@@ -1,5 +1,6 @@
 //! Downward discovery through the existing selected app-control hierarchy.
 use super::*;
+use crate::builtins::plotting::plotting_error;
 use crate::execution::object_array::{Class, ObjectArrayConstruction};
 use runmat_plot::plots::figure::{AxesPresentation, FigureKind};
 use runmat_value::{BuiltinObjectArrayFamily, ObjectArray};

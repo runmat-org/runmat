@@ -1,15 +1,21 @@
 //! Turn exact selected button input into the state change and callback.
 
 use super::*;
+#[cfg(test)]
+use crate::context::GraphicsCallbackHostTicket;
 use crate::context::{
-    GraphicsCallbackHostEvent, GraphicsCallbackHostTicket, GraphicsCallbackResult,
-    GraphicsCallbackRolePayload, RuntimeGraphicsCallbackQueue, SessionSourceEvaluation,
+    GraphicsCallbackHostEvent, GraphicsCallbackResult, GraphicsCallbackRolePayload,
+    RuntimeGraphicsCallbackQueue, SessionSourceEvaluation,
 };
 use std::rc::Rc;
 
 pub(super) struct RegisteredAction {
-    pub(super) role: GraphicsCallbackKind,
     pub(super) token: Option<callbacks::PlotCallableToken>,
+    // The selected queue owns the responder in all builds. Only the
+    // input fixture needs an ingress until a presenter can submit gestures.
+    #[cfg(test)]
+    role: GraphicsCallbackKind,
+    #[cfg(test)]
     ingress: GraphicsCallbackIngress,
 }
 
@@ -132,14 +138,16 @@ pub(super) fn install(
         receiver,
         role,
         responder,
-        |ingress| {
+        |_ingress| {
             replace_action(
                 runtime,
                 &selection,
                 Some(RegisteredAction {
-                    role,
                     token: action.token,
-                    ingress,
+                    #[cfg(test)]
+                    role,
+                    #[cfg(test)]
+                    ingress: _ingress,
                 }),
                 name,
             )
@@ -202,7 +210,8 @@ fn replace_action(
 /// Submit input from an exact presented surface. A slot alone cannot select
 /// the runtime, live control, or its action. The caller owns ticket polling and
 /// should retain it until the selected queue services the event.
-pub fn request_activation(
+#[cfg(test)]
+pub(super) fn request_activation(
     figure: &GraphicsReceiverRef,
     scene: &GraphicsSceneLease,
     slot: u32,

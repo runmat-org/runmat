@@ -6,7 +6,8 @@ use runmat_plot::plots::app_control::{
     AppFontWeight, AppVerticalAlignment, TabLocation, MAX_APP_CONTROL_TEXT_BYTES,
 };
 
-pub async fn create_label(
+#[cfg(test)]
+pub(super) async fn create_label(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -15,7 +16,8 @@ pub async fn create_label(
         .await
 }
 
-pub async fn create_button(
+#[cfg(test)]
+pub(super) async fn create_button(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -31,7 +33,8 @@ pub async fn create_button(
 
 /// Construct an explicitly parented panel in an admitted app Figure. The
 /// language registration still needs ordinary Figure/default-parent rules.
-pub async fn create_panel(
+#[cfg(test)]
+pub(super) async fn create_panel(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -40,7 +43,8 @@ pub async fn create_panel(
         .await
 }
 
-pub async fn create_tab_group(
+#[cfg(test)]
+pub(super) async fn create_tab_group(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -57,7 +61,8 @@ pub async fn create_tab_group(
         .await
 }
 
-pub async fn create_tab(
+#[cfg(test)]
+pub(super) async fn create_tab(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -66,7 +71,8 @@ pub async fn create_tab(
         .await
 }
 
-pub async fn create_grid_layout(
+#[cfg(test)]
+pub(super) async fn create_grid_layout(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
@@ -80,6 +86,7 @@ pub async fn create_grid_layout(
         .await
 }
 
+#[cfg(test)]
 async fn construct(
     runtime: &RuntimeContext,
     mut args: FunctionArgumentView<'_>,
@@ -187,12 +194,14 @@ async fn construct(
     Ok(control)
 }
 
+#[cfg(test)]
 struct ProvisionalFigure<'a> {
     runtime: &'a RuntimeContext,
     parent: Option<GraphicsReceiverRef>,
     name: &'static str,
 }
 
+#[cfg(test)]
 impl Drop for ProvisionalFigure<'_> {
     fn drop(&mut self) {
         if let Some(parent) = self.parent.take() {

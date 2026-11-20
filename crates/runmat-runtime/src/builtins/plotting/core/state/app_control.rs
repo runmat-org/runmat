@@ -2,9 +2,9 @@
 
 use super::*;
 use crate::builtins::plotting::coordinate_admission::CoordinateWork;
-use crate::context::{
-    GraphicsCallbackIngress, GraphicsCallbackKind, GraphicsSelectedBoundCallbackResponder,
-};
+#[cfg(test)]
+use crate::context::GraphicsCallbackIngress;
+use crate::context::{GraphicsCallbackKind, GraphicsSelectedBoundCallbackResponder};
 use crate::context::{
     RuntimeContext, RuntimeContextLocalId, RuntimeGraphicsPresentationService,
     RuntimeGraphicsScene, RuntimeGraphicsSceneProposal,
@@ -21,12 +21,16 @@ mod language;
 #[path = "app_control/label_text.rs"]
 mod label_text;
 pub(crate) use language::set;
-pub use language::{
+// Constructor and pointer ingress fixtures do not register a language or
+// host API. The selected property routes below remain live.
+#[cfg(test)]
+use language::{
     create_button, create_grid_layout, create_label, create_panel, create_tab, create_tab_group,
 };
 #[path = "app_control/activation.rs"]
 mod activation;
-pub use activation::request_activation;
+#[cfg(test)]
+use activation::request_activation;
 #[path = "app_control/tabs.rs"]
 mod tabs;
 #[path = "app_control/grid.rs"]
@@ -39,7 +43,8 @@ pub(crate) use discovery::{find_subtree, read_axes_children, read_figure_childre
 #[path = "app_control/clear.rs"]
 mod clear;
 pub(crate) use clear::{clear_selected_figure, AppClearMode};
-pub use grid::{assign_grid_layout_axes, grid_layout_cell};
+#[cfg(test)]
+use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
 
 pub(super) struct Entry {
@@ -229,7 +234,8 @@ pub(crate) fn owns_action(
 /// Bind each button's responder through the selected session's existing queue.
 /// The ingress is inert without a live, exact scene and child payload. Trusted
 /// adapters own state updates and MATLAB callback argument construction.
-pub fn attach_button_response(
+#[cfg(test)]
+fn attach_button_response(
     runtime: &RuntimeContext,
     value: &Value,
     responder: std::rc::Rc<GraphicsSelectedBoundCallbackResponder>,
@@ -272,7 +278,8 @@ pub fn attach_button_response(
 
 /// Trusted entry for a prepared frame. Language call forms are admitted by
 /// their own parser before using this path.
-pub async fn create(
+#[cfg(test)]
+async fn create(
     runtime: &RuntimeContext,
     parent: &Value,
     frame: AppControlFrame,
@@ -280,6 +287,7 @@ pub async fn create(
     create_with_action(runtime, parent, frame, None, LabelValues::default(), false).await
 }
 
+#[cfg(test)]
 async fn create_with_action(
     runtime: &RuntimeContext,
     parent: &Value,
@@ -1185,12 +1193,14 @@ impl Drop for RepaintOnDrop<'_> {
     }
 }
 
+#[cfg(test)]
 struct UnreturnedControl<'a> {
     runtime: &'a RuntimeContext,
     receiver: Option<GraphicsReceiverRef>,
     parent: GraphicsReceiverRef,
 }
 
+#[cfg(test)]
 impl Drop for UnreturnedControl<'_> {
     fn drop(&mut self) {
         let Some(receiver) = self.receiver.take() else {

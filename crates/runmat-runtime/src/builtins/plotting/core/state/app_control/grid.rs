@@ -225,6 +225,7 @@ pub(super) fn reaccept_layout(
     work.check()
 }
 
+#[cfg(test)]
 pub(super) fn apply_size(
     spec: &mut GridSpec,
     value: &Value,
@@ -392,7 +393,8 @@ fn span(value: &Value, name: &'static str) -> BuiltinResult<[u8; 2]> {
 
 /// Read the selected child's typed Layout.Row/Column owner; this is not a
 /// detached synthetic MATLAB handle with independently editable state.
-pub fn grid_layout_cell(runtime: &RuntimeContext, child: &Value) -> BuiltinResult<GridCell> {
+#[cfg(test)]
+pub(super) fn grid_layout_cell(runtime: &RuntimeContext, child: &Value) -> BuiltinResult<GridCell> {
     const NAME: &str = "Layout";
     let work = CoordinateWork::admit(Some(runtime), NAME)?;
     let _entered = runtime.enter();
@@ -418,7 +420,8 @@ pub fn grid_layout_cell(runtime: &RuntimeContext, child: &Value) -> BuiltinResul
 
 /// Update either Layout axis on the existing live child and publish the
 /// complete replacement scene once. The caller supplies rooted arguments.
-pub async fn assign_grid_layout_axes(
+#[cfg(test)]
+pub(super) async fn assign_grid_layout_axes(
     runtime: &RuntimeContext,
     child: &Value,
     row: Option<&Value>,
