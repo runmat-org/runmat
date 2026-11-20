@@ -9140,6 +9140,8 @@ dependencies = [
  "libc",
  "log",
  "naga",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "once_cell",
  "pollster 0.3.0",
  "rfd",

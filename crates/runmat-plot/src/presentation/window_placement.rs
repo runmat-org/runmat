@@ -19,7 +19,7 @@ pub enum Anchor {
 }
 
 #[derive(Debug, Clone, Copy)]
-#[cfg(any(test, all(windows, feature = "gui")))]
+#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
 pub(crate) struct DesktopRect {
     pub(crate) left: f64,
     pub(crate) top: f64,
@@ -28,13 +28,13 @@ pub(crate) struct DesktopRect {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-#[cfg(any(test, all(windows, feature = "gui")))]
+#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
 pub(crate) enum PlacementError {
     InvalidGeometry,
     CannotFit,
 }
 
-#[cfg(any(test, all(windows, feature = "gui")))]
+#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
 impl DesktopRect {
     fn size(self) -> Option<[f64; 2]> {
         let width = self.right - self.left;
@@ -68,7 +68,7 @@ impl WindowPlacement {
         Some(Self::Aligned { x, y })
     }
 
-    #[cfg(any(test, all(windows, feature = "gui")))]
+    #[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
     pub(crate) fn origin(
         self,
         area: DesktopRect,
@@ -104,7 +104,7 @@ impl WindowPlacement {
     }
 }
 
-#[cfg(any(test, all(windows, feature = "gui")))]
+#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
 impl Anchor {
     fn select(self, start: f64, end: f64) -> f64 {
         match self {
@@ -113,6 +113,100 @@ impl Anchor {
             Self::End => end,
         }
     }
+}
+
+#[cfg(any(test, all(target_os = "macos", feature = "gui")))]
+#[derive(Clone, Copy)]
+pub(crate) struct AppKitFrame {
+    pub(crate) origin: [f64; 2],
+    pub(crate) size: [f64; 2],
+}
+
+#[cfg(any(test, all(target_os = "macos", feature = "gui")))]
+impl AppKitFrame {
+    fn desktop_rect(self) -> DesktopRect {
+        let [x, y] = self.origin;
+        let [width, height] = self.size;
+        DesktopRect {
+            left: x,
+            top: -(y + height),
+            right: x + width,
+            bottom: -y,
+        }
+    }
+
+    pub(crate) fn placed_origin(
+        self,
+        area: Self,
+        placement: WindowPlacement,
+    ) -> Result<[f64; 2], PlacementError> {
+        // MATLAB screen pixels are nominally 1/96 inch; AppKit user-space
+        // points are based on 1/72 inch. Neither is a physical backing pixel.
+        let placement = match placement {
+            WindowPlacement::Edges { x, y } => WindowPlacement::Edges {
+                x: x * (72.0 / 96.0),
+                y: y * (72.0 / 96.0),
+            },
+            other => other,
+        };
+        let [left, top] = placement.origin(area.desktop_rect(), self.desktop_rect())?;
+        let origin = [left, -top - self.size[1]];
+        // The window server limits each requested origin coordinate to ±16000.
+        if origin.iter().all(|coordinate| coordinate.abs() <= 16000.0) {
+            Ok(origin)
+        } else {
+            Err(PlacementError::InvalidGeometry)
+        }
+    }
+
+    pub(crate) fn observes(self, origin: [f64; 2], unchanged_size: [f64; 2]) -> bool {
+        // Allow floating-point arithmetic error, not positional rounding by
+        // the compositor. A different observed frame is not an acknowledgement.
+        const EPSILON: f64 = 16.0 * 16000.0 * f64::EPSILON;
+        self.origin
+            .iter()
+            .zip(origin)
+            .all(|(actual, expected)| (actual - expected).abs() <= EPSILON)
+            && self.size == unchanged_size
+    }
+}
+
+#[test]
+fn appkit_placement_converts_logical_offsets_and_checks_observed_outer_frame() {
+    let area = AppKitFrame {
+        origin: [-1400.0, -178.0],
+        size: [1000.0, 780.0],
+    };
+    let frame = AppKitFrame {
+        origin: [-1450.0, 77.5],
+        size: [321.0, 172.25],
+    };
+    let commands = [
+        (
+            WindowPlacement::Edges { x: 96.0, y: -64.0 },
+            [-1328.0, 381.75],
+        ),
+        (
+            WindowPlacement::Edges { x: -48.0, y: 32.0 },
+            [-757.0, -154.0],
+        ),
+        (
+            WindowPlacement::named("center").unwrap(),
+            [-1060.5, 125.875],
+        ),
+        (WindowPlacement::Onscreen, [-1400.0, 77.5]),
+    ];
+    for (command, origin) in commands {
+        assert_eq!(frame.placed_origin(area, command), Ok(origin));
+        let observed = AppKitFrame { origin, ..frame };
+        assert!(observed.observes(origin, frame.size));
+        assert!(!observed.observes([origin[0], origin[1] + 0.5], frame.size));
+        assert!(!observed.observes(origin, [frame.size[0] + 1.0, frame.size[1]]));
+    }
+    assert_eq!(
+        frame.placed_origin(area, WindowPlacement::Edges { x: 30000.0, y: 0.0 }),
+        Err(PlacementError::InvalidGeometry)
+    );
 }
 
 #[test]

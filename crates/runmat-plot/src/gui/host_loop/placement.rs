@@ -23,10 +23,12 @@ pub enum NativePlacementDisposition {
     Observed,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct NativePlacementReceipt {
-    /// OS-observed outer rectangle, in the owning desktop coordinate system.
-    pub outer_rect: [i32; 4],
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NativePlacementReceipt {
+    /// OS-observed [left, top, right, bottom] in Win32 desktop coordinates.
+    Win32 { outer_rect: [i32; 4] },
+    /// OS-observed bottom-left origin and extent in AppKit screen points.
+    AppKit { origin: [f64; 2], size: [f64; 2] },
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -37,7 +39,7 @@ pub enum NativePlacementError {
     Closed,
     #[error("native window ingress is full")]
     Full,
-    #[error("placement requires a visible, nonminimized, nonmaximized window")]
+    #[error("placement requires a visible, unmaximized window on an active desktop")]
     WindowState,
     #[error("native window or work-area geometry does not admit this placement")]
     Geometry,
@@ -48,15 +50,15 @@ pub enum NativePlacementError {
 pub(super) struct PlacementRequest {
     target: (WindowId, Arc<AtomicBool>),
     shutdown: Arc<AtomicBool>,
-    #[cfg(any(test, windows))]
+    #[cfg(any(test, windows, target_os = "macos"))]
     cancellation: CancellationToken,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     placement: WindowPlacement,
     reply: oneshot::Sender<Result<NativePlacementReceipt, NativePlacementError>>,
     phase: Arc<AtomicU8>,
 }
 
-#[cfg(any(test, windows))]
+#[cfg(any(test, windows, target_os = "macos"))]
 impl PlacementRequest {
     fn stopped(&self) -> bool {
         self.shutdown.load(Ordering::Acquire)
@@ -89,13 +91,17 @@ pub struct NativePlacementTicket {
 }
 
 impl WindowOpenPort {
+    pub const fn supports_placement() -> bool {
+        cfg!(any(windows, target_os = "macos"))
+    }
+
     pub fn place(
         &self,
         window: &WindowOpenReceipt,
         placement: WindowPlacement,
         cancellation: CancellationToken,
     ) -> Result<NativePlacementTicket, NativePlacementError> {
-        if !cfg!(windows) {
+        if !Self::supports_placement() {
             return Err(NativePlacementError::Unsupported);
         }
         if self.is_closed() {
@@ -119,9 +125,9 @@ impl NativePlacementTicket {
         placement: WindowPlacement,
         cancellation: CancellationToken,
     ) -> Self {
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         let _ = placement;
-        #[cfg(not(any(test, windows)))]
+        #[cfg(not(any(test, windows, target_os = "macos")))]
         let _ = cancellation;
         let (reply, receiver) = oneshot::channel();
         let phase = Arc::new(AtomicU8::new(QUEUED));
@@ -130,9 +136,9 @@ impl NativePlacementTicket {
             request: Some(PlacementRequest {
                 target,
                 shutdown,
-                #[cfg(any(test, windows))]
+                #[cfg(any(test, windows, target_os = "macos"))]
                 cancellation,
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "macos"))]
                 placement,
                 reply,
                 phase: Arc::clone(&phase),
@@ -226,13 +232,19 @@ pub(super) fn place(request: PlacementRequest, windows: &HashMap<WindowId, Hoste
     let _ = request.reply.send(result);
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn place_window(
     _: &Window,
     _: &PlacementRequest,
 ) -> Result<NativePlacementReceipt, NativePlacementError> {
     Err(NativePlacementError::Unsupported)
 }
+
+#[cfg(target_os = "macos")]
+#[path = "placement/macos.rs"]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::place_window;
 
 #[cfg(windows)]
 fn place_window(
@@ -339,7 +351,7 @@ fn place_window(
     if (observed.left, observed.top) != (left, top) || extent(observed) != extent(frame) {
         return Err(NativePlacementError::Unconfirmed);
     }
-    Ok(NativePlacementReceipt {
+    Ok(NativePlacementReceipt::Win32 {
         outer_rect: [observed.left, observed.top, observed.right, observed.bottom],
     })
 }

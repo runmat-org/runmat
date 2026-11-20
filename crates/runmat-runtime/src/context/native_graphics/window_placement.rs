@@ -8,7 +8,9 @@ use crate::context::{
 };
 use crate::{build_runtime_error, RuntimeError};
 use runmat_plot::gui::frame_command::FramePort;
-use runmat_plot::gui::host_loop::{NativePlacementDisposition, NativePlacementTicket};
+use runmat_plot::gui::host_loop::{
+    NativePlacementDisposition, NativePlacementTicket, WindowOpenPort,
+};
 use runmat_plot::presentation::WindowPlacement;
 use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease, Value};
 use std::future::{poll_fn, Future};
@@ -62,25 +64,25 @@ pub type NativeFigurePlacementCompletion<'a> =
 
 impl RuntimeContext {
     /// Host dispatch for explicit placement of an already-open Figure on
-    /// Windows with the native GUI. This is not a language registration.
+    /// Windows and macOS with the native GUI. This is not a language registration.
     pub async fn place_explicit_native_figure(
         &self,
         target: &Value,
         location: Option<&Value>,
     ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
-        if !cfg!(windows) {
+        if !WindowOpenPort::supports_placement() {
             return Err(native_placement_unavailable());
         }
         self.dispatch_explicit_native_figure(target, location).await
     }
 
-    /// Staged call-shape intake for already-open native Windows Figures.
+    /// Staged call-shape intake for already-open Windows and macOS Figures.
     /// It does not create a Figure or register an incomplete language builtin.
     pub async fn place_native_figure_call(
         &self,
         arguments: &[Value],
     ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
-        if !cfg!(windows) {
+        if !WindowOpenPort::supports_placement() {
             return Err(native_placement_unavailable());
         }
         self.dispatch_native_figure_call(arguments).await
@@ -177,7 +179,7 @@ impl NativeGraphicsAttachment {
         runtime: &'a RuntimeContext,
         request: NativeFigurePlacementRequest,
     ) -> Result<NativeFigurePlacementCompletion<'a>, RuntimeError> {
-        if !cfg!(windows) {
+        if !WindowOpenPort::supports_placement() {
             return Err(native_placement_unavailable());
         }
         self.check_placement_context(runtime)?;
