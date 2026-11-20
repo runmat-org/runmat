@@ -139,10 +139,17 @@ table scene receives only interleaved RGBA8 pixels after the original
 invocation's allocation-policy check. Finite-managed table updates, GPU
 arrays, and other image classes remain unavailable.
 
-The [documented SVG, JPEG, GIF and PNG file inputs](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html)
-still need a selected file authority and bounded decoding. `Interpreter="html"`
-also remains unavailable. An icon name never reads a file or fetches a URL.
-The Style language route remains gated.
+For a [documented Icon filename](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html),
+the staged route accepts PNG, JPEG, or the first GIF image. A bare name searches
+the selected working directory and then the session search path. An explicit
+workspace path is read directly through the same provider. Files must match
+their extension, fit within 256 KiB, and decode to at most 128 × 128 pixels.
+The provider must support a bounded opened read; a missing capability or
+denied read cannot trigger a host-path fallback. No URL is fetched. The
+Style retains the filename for readback and the scene retains decoded pixels.
+
+SVG, `Interpreter="html"`, and file icons on providers without bounded
+opened reads remain unavailable. The Style language route remains gated.
 
 The renderer can paint prepared RGBA8 pixels up to 128 × 128. It allocates
 one texture per retained image in the selected overlay texture manager.

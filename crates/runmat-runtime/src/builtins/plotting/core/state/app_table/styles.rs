@@ -88,6 +88,34 @@ impl SelectedTable {
             .find(|table| table.id() == self.id)
             .ok_or_else(|| style_error(builtin, "selected table has no retained presentation"))
     }
+
+    fn validate_original(
+        &self,
+        guard: &PlotRegistry,
+        runtime: &RuntimeContext,
+        builtin: &'static str,
+    ) -> BuiltinResult<()> {
+        let current = self
+            .selection
+            .validate(guard)
+            .map_err(|cause| map_figure_error(builtin, cause))?;
+        owned_entry(
+            current,
+            self.id,
+            self.selection.receiver(),
+            runtime,
+            builtin,
+        )?;
+        if current.revision != self.revision
+            || !FigureOwner::ptr_eq(&current.figure.snapshot(), &self.source)
+        {
+            return Err(style_error(
+                builtin,
+                "table scene changed before style commit",
+            ));
+        }
+        Ok(())
+    }
 }
 
 fn owned_entry<'a>(
@@ -259,7 +287,8 @@ pub(crate) async fn add(
     } else {
         checked_targets(target, preview)?
     };
-    let paint = ui_style::prepare_table_style(runtime, &work, style)?;
+    let check_table = || selected.validate_original(&registry(), runtime, ADD);
+    let paint = ui_style::prepare_table_style(runtime, &work, style, check_table).await?;
     work.check()?;
     let mut retirement = retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
@@ -528,6 +557,7 @@ async fn commit(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     work.check()?;
+    selected.validate_original(&registry(), runtime, builtin)?;
     let service = runtime
         .service_ports()
         .require_graphics_presentation(builtin)
@@ -562,25 +592,7 @@ async fn commit(
     let owner = selected.selection.figure_handle();
     let entry = {
         let mut guard = registry();
-        let current = selected
-            .selection
-            .validate(&guard)
-            .map_err(|cause| map_figure_error(builtin, cause))?;
-        owned_entry(
-            current,
-            selected.id,
-            selected.selection.receiver(),
-            runtime,
-            builtin,
-        )?;
-        if current.revision != selected.revision
-            || !FigureOwner::ptr_eq(&current.figure.snapshot(), &selected.source)
-        {
-            return Err(style_error(
-                builtin,
-                "table scene changed before style commit",
-            ));
-        }
+        selected.validate_original(&guard, runtime, builtin)?;
         let state = get_state_mut(&mut guard, owner);
         state
             .ui_table_receivers

@@ -101,7 +101,10 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
             .with_service_ports(
                 RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
-            );
+            )
+            .with_search_path(Arc::new(
+                crate::builtins::common::path_state::SearchPath::new("/workspace/icons".into()),
+            ));
         let _scope = runtime.enter();
         let parent = crate::builtins::plotting::uifigure::uifigure_builtin(
             Some(runtime.clone()),
@@ -430,8 +433,98 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(host.admissions.get(), admissions);
         remove(None).unwrap();
         assert_eq!(painted(0, 0).icon, None);
+        assert_eq!(host.presentations.get(), 12);
+
+        {
+            use image::{codecs::png::PngEncoder, ColorType, ImageEncoder};
+            use runmat_filesystem::{FsProvider, MemoryFsProvider};
+            use std::path::Path;
+
+            let _files_guard = runmat_filesystem::provider_override_lock();
+            let files = Arc::new(MemoryFsProvider::with_current_dir("/workspace"));
+            let _file_selection = runmat_filesystem::replace_provider(files.clone());
+            let put = |path: &str, bytes: &[u8]| {
+                futures::executor::block_on(files.write(Path::new(path), bytes)).unwrap();
+            };
+            futures::executor::block_on(files.create_dir_all(Path::new("/workspace/icons")))
+                .unwrap();
+            runmat_filesystem::set_current_dir("/workspace").unwrap();
+            let mut png = Vec::new();
+            let expected = [11, 12, 13, 255, 231, 239, 241, 128];
+            PngEncoder::new(&mut png)
+                .write_image(&expected, 2, 1, ColorType::Rgba8)
+                .unwrap();
+            put("/workspace/icons/palette.PNG", &png);
+            put("/workspace/icons/wrong.jpg", &png);
+            put("/workspace/icons/huge.png", &vec![0; 256 * 1024 + 1]);
+            let mut too_wide = Vec::new();
+            PngEncoder::new(&mut too_wide)
+                .write_image(&[0; 129 * 4], 129, 1, ColorType::Rgba8)
+                .unwrap();
+            put("/workspace/icons/too-wide.png", &too_wide);
+
+            let authored_file = Value::from("palette.PNG");
+            add(styles::Target::Table, &[("Icon", &authored_file)]).unwrap();
+            let Some(UiTableIcon::Raster(pixels)) = painted(0, 1).icon else {
+                panic!("expected decoded selected workspace icon");
+            };
+            assert_eq!(pixels.size(), [2, 1]);
+            assert_eq!(pixels.rgba8(), expected.as_slice());
+            let file_configuration = configurations(1);
+            let Value::Object(file_table) = file_configuration.value() else {
+                unreachable!();
+            };
+            let variables = table_variables(file_table).unwrap();
+            let Some(Value::ObjectArray(objects)) = variables.fields.get("Style") else {
+                panic!("expected typed file Style");
+            };
+            assert_eq!(
+                ui_style::style_object(&runtime, &objects.data()[0], "test")
+                    .unwrap()
+                    .property("Icon"),
+                Some(&authored_file),
+            );
+
+            let admitted = host.admissions.get();
+            for invalid in [
+                "wrong.jpg",
+                "huge.png",
+                "too-wide.png",
+                "absent.gif",
+                "image.svg",
+                "file:///workspace/icons/palette.PNG",
+            ] {
+                assert!(
+                    add(styles::Target::Table, &[("Icon", &Value::from(invalid))]).is_err(),
+                    "{invalid}"
+                );
+            }
+            assert_eq!(host.admissions.get(), admitted);
+            assert_eq!(painted(0, 1).icon, Some(UiTableIcon::Raster(pixels)));
+            let pending_style =
+                ui_style::materialize(&runtime, None, &[("Icon", &authored_file)]).unwrap();
+            let cancellation = runmat_execution::cancellation::CancellationSource::new();
+            let cancelled = runtime
+                .clone()
+                .with_cancellation_token(cancellation.token());
+            cancellation.cancel(runmat_execution::CancellationReason::User);
+            assert!(futures::executor::block_on(styles::add(
+                &cancelled,
+                table.value(),
+                styles::Target::Table,
+                pending_style.value(),
+            ))
+            .is_err());
+            assert_eq!(host.admissions.get(), admitted);
+            add(
+                styles::Target::Cells(&[[1, 1]]),
+                &[("Icon", &Value::from("/workspace/icons/palette.PNG"))],
+            )
+            .unwrap();
+            remove(None).unwrap();
+        }
         let after_styles = host.presentations.get();
-        assert_eq!(after_styles, 12);
+        assert_eq!(after_styles, 15);
 
         let alias = table.value().clone();
         let delete = |target: &Value| {

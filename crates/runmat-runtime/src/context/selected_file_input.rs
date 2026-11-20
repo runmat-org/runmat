@@ -26,7 +26,7 @@ impl CapturedFileInput {
         Self::from_selected(provider, path, format)
     }
 
-    fn from_selected(
+    pub(crate) fn from_selected(
         provider: Arc<dyn fs::FsProvider>,
         path: PathBuf,
         format: &'static str,
@@ -56,6 +56,94 @@ impl CapturedFileInput {
 
     pub(crate) async fn read(&self, maximum: usize, allow_empty: bool) -> io::Result<Vec<u8>> {
         self.read_path(&self.path, maximum, allow_empty).await
+    }
+
+    /// Read a resolved candidate through this captured provider without ever
+    /// asking its ordinary open path to stage an unbounded payload.
+    pub(crate) async fn read_direct_at(
+        &self,
+        path: &Path,
+        maximum: usize,
+        check_call: impl Fn() -> io::Result<()>,
+    ) -> io::Result<Vec<u8>> {
+        if !self.provider.path_namespace().is_absolute(path) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "bounded input requires an absolute path in the captured provider namespace",
+            ));
+        }
+        let check = || {
+            check_call()?;
+            self.check()
+        };
+        check()?;
+        let lease = self
+            .lease
+            .as_ref()
+            .filter(|lease| {
+                lease.contract().opened_input_handle
+                    == Some(fs::FsFilePayloadContract::CallerOwnedBuffer)
+            })
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!(
+                        "selected {} provider has no bounded input handle",
+                        self.format
+                    ),
+                )
+            })?;
+        let metadata = self.provider.metadata(path).await?;
+        check()?;
+        if !metadata.is_file() || metadata.is_empty() || metadata.len() > maximum as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "{} input must be a nonempty ordinary file of at most {maximum} bytes",
+                    self.format
+                ),
+            ));
+        }
+        let source = self
+            .provider
+            .open_bounded_input(path)
+            .await
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::NotFound {
+                    io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("{} input disappeared before opening", self.format),
+                    )
+                } else {
+                    error
+                }
+            })?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    format!(
+                        "selected {} provider did not open a bounded input",
+                        self.format
+                    ),
+                )
+            })?;
+        check()?;
+        let size = metadata.len();
+        if source.resource_revision() != lease.contract().revision || source.opened_extent() != size
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{} input changed before opening", self.format),
+            ));
+        }
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size as usize)
+            .map_err(io::Error::other)?;
+        bytes.resize(size as usize, 0);
+        read_exact_extent(source, &mut bytes, self.format, &check)?;
+        check()?;
+        Ok(bytes)
     }
 
     /// Read a declared relative member under this captured directory.

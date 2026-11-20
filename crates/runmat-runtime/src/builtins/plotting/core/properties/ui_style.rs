@@ -15,7 +15,10 @@ use runmat_types::standard::UI_STYLE;
 
 #[path = "ui_style/icon_array.rs"]
 mod icon_array;
+#[path = "ui_style/icon_file.rs"]
+mod icon_file;
 use icon_array::IconArray;
+use icon_file::IconFile;
 
 const MAX_STYLE_TEXT_BYTES: usize = 1024;
 
@@ -56,6 +59,7 @@ enum Interpreter {
 enum StyleIcon<'a> {
     Status(UiTableIcon),
     Image(IconArray<'a>),
+    File(IconFile<'a>),
 }
 
 /// Absent fields specify no override. The literal interpreter and the hidden
@@ -145,23 +149,26 @@ impl<'a> UiStyleFields<'a> {
                 }
                 Some("Icon") => {
                     style.icon = match value {
-                        Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => one_of(
-                            "Icon",
-                            value,
-                            &[
+                        Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
+                            let name = text("Icon", value)?;
+                            if name.is_empty() {
+                                None
+                            } else if let Some((_, status)) = [
                                 ("question", UiTableIcon::Question),
                                 ("info", UiTableIcon::Info),
                                 ("success", UiTableIcon::Success),
                                 ("warning", UiTableIcon::Warning),
                                 ("error", UiTableIcon::Error),
                                 ("none", UiTableIcon::Hidden),
-                            ],
-                        )
-                        .map_err(|_| plotting_error(
-                            "uistyle",
-                            "uistyle: text Icon requires a built-in status name; custom image filenames are not supported",
-                        ))?
-                        .map(StyleIcon::Status),
+                            ]
+                            .into_iter()
+                            .find(|(status_name, _)| name.eq_ignore_ascii_case(status_name))
+                            {
+                                Some(StyleIcon::Status(status))
+                            } else {
+                                Some(StyleIcon::File(IconFile::parse(name)?))
+                            }
+                        }
                         _ => {
                             let image = IconArray::parse(value, work)?;
                             image.validate(work)?;
@@ -246,10 +253,11 @@ pub(crate) fn style_object<'a>(
 /// Prepare the style fields implemented by the existing table renderer.
 /// Refuse styles the renderer cannot honor before changing a live table.
 #[allow(dead_code)] // The live transaction has no language route yet.
-pub(crate) fn prepare_table_style(
+pub(crate) async fn prepare_table_style(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     style: &Value,
+    check_table: impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<UiTableCellStyle> {
     work.check()?;
     let object = style_object(runtime, style, "addStyle")?;
@@ -271,6 +279,7 @@ pub(crate) fn prepare_table_style(
         icon: match fields.icon {
             Some(StyleIcon::Status(icon)) => Some(icon),
             Some(StyleIcon::Image(image)) => Some(image.prepare(work)?),
+            Some(StyleIcon::File(file)) => Some(file.prepare(runtime, work, &check_table).await?),
             None => None,
         },
         icon_alignment: fields.icon_alignment,
