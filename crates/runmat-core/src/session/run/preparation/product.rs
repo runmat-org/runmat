@@ -1,6 +1,14 @@
 use crate::session::run::{selected_class_product, selected_source_owner};
 use crate::session::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+type PreparedProduct = (
+    PreparedInteractiveProduct,
+    Option<runmat_runtime::context::ScriptVaultLease>,
+);
+#[cfg(target_arch = "wasm32")]
+type PreparedProduct = PreparedInteractiveProduct;
+
 pub(in crate::session::run) struct PreparedInteractiveProduct {
     pub unit: Rc<crate::ExecutableUnit>,
     pub runtime: runmat_runtime::context::RuntimeContext,
@@ -19,7 +27,10 @@ impl RunMatSession {
     pub(in crate::session::run) fn prepare_interactive_product(
         &mut self,
         input: &str,
-    ) -> std::result::Result<PreparedInteractiveProduct, RunError> {
+        #[cfg(not(target_arch = "wasm32"))] vault: Option<
+            crate::session::ApprovedForegroundScriptVault,
+        >,
+    ) -> std::result::Result<PreparedProduct, RunError> {
         let source_span = tracing::info_span!("runtime.prepare_product.source").entered();
         let source = self.canonical_interactive_source(input)?;
         // This is the exact bound-function table supplied to HIR lowering.
@@ -330,11 +341,49 @@ impl RunMatSession {
                     .build(),
             )
         })?;
+        let requires_foreign_receipt = selected_interop != runmat_types::InteropManifest::empty()
+            || interactive_unit.requires_python_runtime();
+        // Private companion definitions already belong to this invocation
+        // but do not enter the durable named registry.
+        let execution_only = selected_current_function_ids
+            .iter()
+            .copied()
+            .filter(|function| {
+                active_registry.get_current(*function).is_some_and(|body| {
+                    private_companion_function_names.contains(&body.display_name)
+                })
+            })
+            .collect::<HashSet<_>>();
+        #[cfg(not(target_arch = "wasm32"))]
+        let interpreter_local = {
+            let local_script = matches!(
+                &source_selection,
+                crate::executable::SourceProductSelection::Script
+            ) && interactive_unit.has_local_script_vault_code();
+            if local_script {
+                if requires_foreign_receipt
+                    || !interactive_unit.original_dependencies().is_empty()
+                    || !selected_static_imports.targets.is_empty()
+                {
+                    return Err(crate::session::run::script_vault::denied(
+                        "Vault approval does not yet cover external executable products",
+                    ));
+                }
+                if !selected_current_function_ids.is_subset(&execution_only) {
+                    return Err(crate::session::run::script_vault::denied(
+                        "A local vault script cannot publish durable callable definitions",
+                    ));
+                }
+            }
+            local_script
+        };
+        #[cfg(target_arch = "wasm32")]
+        let interpreter_local = false;
         // A declaration-only class may still own method bodies. Its methods
         // retain their callable artifact while class metadata retains the
         // declaration product; neither role manufactures a script entrypoint.
         let declaration_class = source_selection.declaration().cloned();
-        let callable_artifact = if has_current_artifact_origin {
+        let callable_artifact = if has_current_artifact_origin && !interpreter_local {
             Some(Arc::<[u8]>::from(
                 source_selection
                     .envelope(
@@ -403,20 +452,6 @@ impl RunMatSession {
         } else {
             None
         };
-        let requires_foreign_receipt = selected_interop != runmat_types::InteropManifest::empty()
-            || interactive_unit.requires_python_runtime();
-        // Preserve the compiler's exact private-companion publication choice:
-        // those selected bodies execute from this request but are not named in
-        // the durable session registry.
-        let execution_only = selected_current_function_ids
-            .iter()
-            .copied()
-            .filter(|function| {
-                active_registry.get_current(*function).is_some_and(|body| {
-                    private_companion_function_names.contains(&body.display_name)
-                })
-            })
-            .collect::<HashSet<_>>();
         let mut selected_static_targets = Some(selected_static_imports.targets);
         let graph_span = tracing::info_span!("runtime.prepare_product.admit_artifacts").entered();
         let selected_graph = if declaration_class.is_none()
@@ -615,6 +650,14 @@ impl RunMatSession {
         #[cfg(not(target_arch = "wasm32"))]
         source_registry_publication.set_foreign_issuance_source(foreign_issuance_source);
         #[cfg(not(target_arch = "wasm32"))]
+        let (execution_runtime, vault_lease) = match vault {
+            Some(vault) => {
+                let (runtime, lease) = vault.bind(execution_runtime, selected_graph.as_deref())?;
+                (runtime, Some(lease))
+            }
+            None => (execution_runtime, None),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let execution_runtime = if let Some(selected_graph) = selected_graph {
             self.source_evaluator
                 .bind_selected_foreign(
@@ -651,7 +694,7 @@ impl RunMatSession {
         if self.verbose {
             debug!("AST: {ast:?}");
         }
-        Ok(PreparedInteractiveProduct {
+        let product = PreparedInteractiveProduct {
             unit: interactive_unit,
             runtime: execution_runtime,
             bytecode,
@@ -659,6 +702,9 @@ impl RunMatSession {
             durable_registry: function_registry_after_success,
             next_semantic_function_id: next_semantic_function_id_after_success,
             lowering,
-        })
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let product = (product, vault_lease);
+        Ok(product)
     }
 }

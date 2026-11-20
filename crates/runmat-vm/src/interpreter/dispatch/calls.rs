@@ -263,7 +263,7 @@ pub async fn handle_builtin_call_multi(
         current_function_name,
         pc,
     } = ctx;
-    debug::trace_call_builtin(pc, name, arg_count, stack);
+    debug::trace_call_builtin(runtime, pc, name, arg_count, stack);
     if call_builtins::is_vm_intrinsic_builtin(name) {
         let result = call_builtins::vm_intrinsic_builtin(stack, name, arg_count, invocation_arity);
         return result

@@ -55,6 +55,68 @@ fn test_simple_arithmetic_execution() {
 }
 
 #[test]
+fn foreground_vault_refuses_a_changed_product_before_running_code() {
+    use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
+    use runmat_core::ApprovedForegroundScriptVault;
+    use runmat_execution::{CancellationToken, Digest};
+    use runmat_runtime::context::{
+        RuntimeScriptSecretVault, RuntimeServiceFuture, ScriptSecretName, ScriptVaultError,
+        ScriptVaultQuery, ScriptVaultReply,
+    };
+
+    struct NoVaultCalls;
+    impl RuntimeScriptSecretVault for NoVaultCalls {
+        fn query(
+            &self,
+            _: ScriptSecretName,
+            _: ScriptVaultQuery,
+            _: CancellationToken,
+        ) -> RuntimeServiceFuture<Result<ScriptVaultReply, ScriptVaultError>> {
+            panic!("the grant must be rejected before a lookup")
+        }
+    }
+
+    gc_test_context(|| {
+        let mut session = RunMatSession::new().unwrap();
+        let fixture = tempfile::TempDir::new().unwrap();
+        let path = fixture.path().join("example.m");
+        std::fs::write(&path, "vault_route_witness = 17;").unwrap();
+        let path = path.canonicalize().unwrap();
+        let source = SourceInput::Path(path.to_str().unwrap().into());
+        let request = ExecutionRequest::for_source(
+            source,
+            runmat_core::CompatMode::RunMat,
+            HostExecutionPolicy::default(),
+            session.workspace_handle(),
+        );
+        let grant = ApprovedForegroundScriptVault::new(
+            path,
+            Digest::sha256(b"an unrelated executable"),
+            std::rc::Rc::new(NoVaultCalls),
+        )
+        .unwrap();
+        let response = futures::executor::block_on(
+            session.execute_request_with_approved_script_vault(request.clone(), grant),
+        );
+        let Err(RunError::Runtime(error)) = response.result else {
+            panic!("expected an identity refusal")
+        };
+        assert_eq!(error.identifier(), Some("RunMat:getSecret:Denied"));
+        assert!(!session
+            .get_variables()
+            .unwrap()
+            .contains_key("vault_route_witness"));
+
+        let normal = futures::executor::block_on(session.execute_request(request));
+        assert!(normal.result.is_ok());
+        assert!(session
+            .get_variables()
+            .unwrap()
+            .contains_key("vault_route_witness"));
+    });
+}
+
+#[test]
 fn test_matrix_operations() {
     gc_test_context(|| {
         let mut engine = RunMatSession::new().unwrap();

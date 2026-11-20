@@ -1,4 +1,5 @@
 use once_cell::sync::OnceCell;
+use runmat_runtime::context::RuntimeContext;
 use runmat_value::Value;
 
 fn env_flag(name: &'static str) -> bool {
@@ -57,8 +58,14 @@ pub fn trace_load_var(pc: usize, var_index: usize, value: &Value) {
     }
 }
 
-pub fn trace_store_var(pc: usize, var_index: usize, value: &Value) {
-    if env_flag("RUNMAT_DEBUG_VARS") {
+pub fn trace_store_var(runtime: &RuntimeContext, pc: usize, var_index: usize, value: &Value) {
+    let debug_vars = env_flag("RUNMAT_DEBUG_VARS");
+    let debug_index = env_flag("RUNMAT_DEBUG_INDEX");
+    let filter = store_var_filter().trim();
+    if (!debug_vars && !debug_index && filter.is_empty()) || !runtime.allows_value_tracing() {
+        return;
+    }
+    if debug_vars {
         match value {
             Value::Tensor(t) => {
                 eprintln!(
@@ -76,16 +83,7 @@ pub fn trace_store_var(pc: usize, var_index: usize, value: &Value) {
         }
     }
 
-    let filter = store_var_filter();
-    let log_this = if filter.trim().is_empty() {
-        false
-    } else if filter.trim().eq_ignore_ascii_case("*") {
-        true
-    } else if let Ok(target) = filter.trim().parse::<usize>() {
-        target == var_index
-    } else {
-        false
-    };
+    let log_this = filter == "*" || filter.parse::<usize>() == Ok(var_index);
     if log_this {
         log::debug!(
             "[vm] StoreVar value pc={} var={} value={:?}",
@@ -95,7 +93,7 @@ pub fn trace_store_var(pc: usize, var_index: usize, value: &Value) {
         );
     }
 
-    if env_flag("RUNMAT_DEBUG_INDEX") {
+    if debug_index {
         match value {
             Value::GpuTensor(h) => log::debug!(
                 "[vm] StoreVar GPU tensor pc={} var={} shape={:?}",
@@ -114,8 +112,14 @@ pub fn trace_store_var(pc: usize, var_index: usize, value: &Value) {
     }
 }
 
-pub fn trace_call_builtin(pc: usize, name: &str, arg_count: usize, stack: &[Value]) {
-    if env_flag("RUNMAT_DEBUG_STACK") {
+pub fn trace_call_builtin(
+    runtime: &RuntimeContext,
+    pc: usize,
+    name: &str,
+    arg_count: usize,
+    stack: &[Value],
+) {
+    if env_flag("RUNMAT_DEBUG_STACK") && runtime.allows_value_tracing() {
         log::debug!(
             "[vm] CallBuiltinMulti pc={} name={} argc={} stack_len={} top={:?}",
             pc,

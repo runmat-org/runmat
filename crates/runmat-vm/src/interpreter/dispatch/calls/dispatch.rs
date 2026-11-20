@@ -45,6 +45,7 @@ pub(in crate::interpreter::dispatch) fn dispatch_call<'a>(
 ) -> CallFuture<'a> {
     match ctx.instr {
         Instr::CallBuiltinMulti(..)
+        | Instr::CallLocalScriptSecret(..)
         | Instr::CallBuiltinMultiUsingOutputSlot(..)
         | Instr::CallSuperConstructorMulti { .. }
         | Instr::CallSuperMethodMulti { .. }

@@ -1041,14 +1041,9 @@ fn dispatch_immediate(
             )))
         }
         Instr::StoreVar(index) => {
-            let preview = stack
-                .last()
-                .cloned()
-                .ok_or(crate::interpreter::errors::mex(
-                    "StackUnderflow",
-                    "stack underflow",
-                ))?;
-            debug::trace_store_var(*pc, *index, &preview);
+            if let Some(value) = stack.last() {
+                debug::trace_store_var(&context.runtime, *pc, *index, value);
+            }
             let value = crate::interpreter::stack::pop_value(stack)?;
             publish_var_value(
                 value,

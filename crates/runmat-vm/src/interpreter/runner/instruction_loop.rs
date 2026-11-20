@@ -770,7 +770,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         }
         interp_engine::note_pre_dispatch(
             &mut *interpreter_timing,
-            debug_stack,
+            debug_stack && context.runtime.allows_value_tracing(),
             *pc,
             &bytecode.instructions[*pc],
             stack.len(),
@@ -1225,6 +1225,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         match bytecode.instructions[*pc].clone() {
             Instr::EmitStackTop { .. }
             | Instr::EmitVar { .. }
+            | Instr::EmitLocalScriptSecretMask
             | Instr::AndAnd(_)
             | Instr::OrOr(_)
             | Instr::JumpIfFalse(_)
@@ -1345,6 +1346,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CurrentPool(_)
             | Instr::CallBuiltinMulti(_, _, _)
             | Instr::CallBuiltinMultiUsingOutputSlot(_, _, _)
+            | Instr::CallLocalScriptSecret(..)
             | Instr::CallSuperConstructorMulti { .. }
             | Instr::CallSuperMethodMulti { .. }
             | Instr::CallSemanticFunctionMulti(_, _, _)

@@ -4,6 +4,8 @@ use super::*;
 pub(super) struct Prepared<'a> {
     session: &'a mut RunMatSession,
     input: &'a str,
+    #[cfg(not(target_arch = "wasm32"))]
+    vault: Option<ApprovedForegroundScriptVault>,
     previous_workspace_bindings: HashMap<String, crate::abi::WorkspaceBindingKey>,
     services: runmat_runtime::testing::TestServicesGuard,
 }
@@ -11,6 +13,7 @@ pub(super) struct Prepared<'a> {
 pub(super) async fn prepare<'a>(
     session: &'a mut RunMatSession,
     input: &'a str,
+    #[cfg(not(target_arch = "wasm32"))] vault: Option<ApprovedForegroundScriptVault>,
 ) -> Result<Prepared<'a>, RunError> {
     let _test_services =
         runmat_runtime::testing::install_test_services(crate::testing::runtime_adapter::services(
@@ -56,6 +59,8 @@ pub(super) async fn prepare<'a>(
     Ok(Prepared {
         session,
         input,
+        #[cfg(not(target_arch = "wasm32"))]
+        vault,
         previous_workspace_bindings,
         services: _test_services,
     })
@@ -69,6 +74,8 @@ pub(super) async fn execute(
     let Prepared {
         session,
         input,
+        #[cfg(not(target_arch = "wasm32"))]
+        vault,
         previous_workspace_bindings,
         ..
     } = prepared;
@@ -77,7 +84,12 @@ pub(super) async fn execute(
     // quotes that concrete allocation and owns cancellation; no workspace is copied.
     let runtime = session.runtime_context.clone();
     let execution = runmat_runtime::execution::admit_execution_supervisor_with(&runtime, || {
-        session.execute_internal(input, true)
+        session.execute_internal(
+            input,
+            true,
+            #[cfg(not(target_arch = "wasm32"))]
+            vault,
+        )
     })?
     .await?;
     let workspace_names = execution

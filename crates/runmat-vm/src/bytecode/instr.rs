@@ -679,6 +679,9 @@ pub enum Instr {
     // User-function invocation variants.
     CallBuiltinMulti(String, usize, usize),
     CallBuiltinMultiUsingOutputSlot(String, usize, usize),
+    /// An interpreter-local vault call carries source result-use proof, not
+    /// a named dispatch or automatic output instruction.
+    CallLocalScriptSecret(runmat_mir::LocalScriptSecretUse),
     CallSuperConstructorMulti {
         current_class: ClassIdentity,
         super_class: ClassIdentity,
@@ -812,6 +815,8 @@ pub enum Instr {
         var_index: usize,
         label: EmitLabel,
     },
+    /// Fixed local vault echo following a successful basic binding store.
+    EmitLocalScriptSecretMask,
     /// Read an assignment root, creating an empty structure only when unassigned.
     LoadVarForStructAssignment(usize),
     /// Move one retained CSL window between frame receipt slots, without
@@ -977,6 +982,7 @@ impl Instr {
             Instr::CaptureCellContentsSequence { num_indices, .. } => effect(1 + *num_indices, 0),
             Instr::CallBuiltinMulti(_, argc, out_count) => effect(*argc, *out_count),
             Instr::CallBuiltinMultiUsingOutputSlot(_, argc, _) => effect(*argc, 0),
+            Instr::CallLocalScriptSecret(use_) => effect(1, use_.requested_outputs()),
             Instr::CallSuperConstructorMulti {
                 arg_count,
                 out_count,
@@ -1177,7 +1183,9 @@ impl Instr {
                 },
             ),
             Instr::EmitStackTop { .. } => effect(1, 1),
-            Instr::EmitVar { .. } | Instr::StochasticEvolution { .. } => effect(0, 0),
+            Instr::EmitVar { .. }
+            | Instr::EmitLocalScriptSecretMask
+            | Instr::StochasticEvolution { .. } => effect(0, 0),
         }
     }
 }

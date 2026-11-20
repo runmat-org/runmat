@@ -16,14 +16,17 @@ impl RuntimeContext {
         operation: &'static str,
     ) -> Result<Self, crate::RuntimeError> {
         let captured = self.background_callback_services(requires_source_evaluation, operation)?;
-        Ok(self
+        let mut runtime = self
             .clone()
+            .with_effective_value_tracing()
             .without_debugger_warning_capture()
             .without_profiler_parent()
             .with_cleanup_completion(None)
             .with_graphics_callback_mutation(None)
             .with_language_policy(captured.policy)
-            .with_service_ports(captured.services))
+            .with_service_ports(captured.services);
+        runtime.script_secret_vault = None;
+        Ok(runtime)
     }
 
     fn background_callback_services(
@@ -116,6 +119,7 @@ impl RuntimeContext {
             debug_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
+            suppress_value_tracing: !self.allows_value_tracing(),
             debugger_observation: true,
             debugger_parent_can_catch: false,
             debugger_warning_capture: None,
@@ -137,6 +141,7 @@ impl RuntimeContext {
             tape_poll_authority: None,
             search_path: self.search_path.clone(),
             services: captured.services.without_graphics_presentation(),
+            script_secret_vault: None,
             state: self.state.clone(),
             parallel_random_scope: self.parallel_random_scope.clone(),
             invocation_language_policy: Some(Rc::new(Cell::new(captured.policy))),
@@ -190,6 +195,7 @@ impl RuntimeContext {
             source_selection,
             source_catalog_view,
             debug_projection,
+            suppress_value_tracing,
             debugger_observation,
             debugger_parent_can_catch: _,
             debugger_warning_capture: _,
@@ -205,6 +211,7 @@ impl RuntimeContext {
             tape_poll_authority,
             search_path,
             services,
+            script_secret_vault: _,
             state,
             parallel_random_scope,
             invocation_language_policy,
@@ -279,6 +286,8 @@ impl RuntimeContext {
                     source_selection: source_selection.clone(),
                     source_catalog_view: source_catalog_view.clone(),
                     debug_projection: debug_projection.clone(),
+                    suppress_value_tracing: suppress_value_tracing
+                        || !attachment.allows_value_tracing(),
                     debugger_observation,
                     debugger_parent_can_catch: false,
                     debugger_warning_capture: None,
@@ -294,6 +303,7 @@ impl RuntimeContext {
                     tape_poll_authority: tape_poll_authority.clone(),
                     search_path: search_path.clone(),
                     services,
+                    script_secret_vault: None,
                     state,
                     parallel_random_scope: parallel_random_scope.clone(),
                     invocation_language_policy: invocation_language_policy.clone(),

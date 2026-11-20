@@ -570,6 +570,67 @@ impl ExecutableUnit {
         ))?))
     }
 
+    /// Local approval identity for an already compiled script. The VM's
+    /// canonical code projection is shared with transport, but this digest
+    /// creates no envelope or portable authority (including for vault opcodes).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn local_script_vault_code_digest(
+        &self,
+        current: &std::collections::HashSet<runmat_hir::FunctionId>,
+        primary: runmat_types::ProgramSourceId,
+    ) -> Result<runmat_execution::Digest, String> {
+        use runmat_execution::Digest;
+
+        if !matches!(
+            super::SourceProductSelection::classify(self, current, Some(primary))?,
+            super::SourceProductSelection::Script
+        ) || current
+            .iter()
+            .any(|function| self.functions().get_current(*function).is_none())
+        {
+            return Err("vault approval requires a selected local script".into());
+        }
+        self.source_map().validate_content_revisions()?;
+        let source_revisions = self
+            .source_map()
+            .entries()
+            .iter()
+            .map(|entry| {
+                (
+                    entry.source_id,
+                    &entry.owner_identity,
+                    &entry.relative_path,
+                    entry.content_revision,
+                )
+            })
+            .collect::<Vec<_>>();
+        let (bytecode, functions) = self.project_component_code(Some(current), true)?;
+        // The native compiler's program identity alone does not necessarily
+        // select the same local body mapping or inherited binding layout.
+        let code = Digest::sha256(canonical_json(&(
+            &bytecode,
+            &functions,
+            self.vm_layout(),
+            self.mir(),
+        ))?);
+        let analysis = Digest::sha256(self.analysis().canonical_bytes()?);
+        let program = self
+            .revision()
+            .program_revision
+            .identity_digest()
+            .map_err(|error| error.to_string())?;
+        Ok(Digest::sha256(canonical_json(&(
+            "runmat-local-script-vault-approval-v1",
+            program,
+            &self.revision().source_digest,
+            self.component_revisions()?,
+            primary,
+            source_revisions,
+            code,
+            analysis,
+        ))?))
+    }
+
     /// Adapter families proven reachable from this immutable compiled unit.
     /// Artifact identities are attached by a frozen project issuer separately.
     pub fn inferred_interop_manifest(&self) -> runmat_types::InteropManifest {
@@ -677,6 +738,34 @@ impl ExecutableUnit {
                 })
                 .collect(),
         };
+        let (bytecode, functions) = self.project_component_code(included, include_script)?;
+        let instruction_revision = self
+            .imported_contract
+            .as_ref()
+            .map(|contract| contract.instruction_revision)
+            .unwrap_or_default();
+        instruction_revision.validate_bytecode(&bytecode)?;
+        instruction_revision.validate_registry(&functions)?;
+        [
+            (Kind::Mir, canonical_json(self.mir())?),
+            (Kind::Analysis, self.analysis().canonical_bytes()?),
+            (Kind::Bytecode, canonical_json(&bytecode)?),
+            (Kind::VmLayout, canonical_json(self.vm_layout())?),
+            (Kind::FunctionRegistry, canonical_json(&functions)?),
+            (Kind::SourceMap, canonical_json(&source_map)?),
+        ]
+        .into_iter()
+        .map(|(kind, bytes)| {
+            ExecutableComponentPayload::new(kind, bytes).map_err(|error| error.to_string())
+        })
+        .collect()
+    }
+
+    fn project_component_code(
+        &self,
+        included: Option<&std::collections::HashSet<runmat_hir::FunctionId>>,
+        include_script: bool,
+    ) -> Result<(runmat_vm::Bytecode, runmat_vm::FunctionRegistry), String> {
         let mut bytecode = if include_script {
             self.bytecode().clone()
         } else {
@@ -730,26 +819,7 @@ impl ExecutableUnit {
                 })
                 .map(|entry| entry.relative_path.clone());
         }
-        let instruction_revision = self
-            .imported_contract
-            .as_ref()
-            .map(|contract| contract.instruction_revision)
-            .unwrap_or_default();
-        instruction_revision.validate_bytecode(&bytecode)?;
-        instruction_revision.validate_registry(&functions)?;
-        [
-            (Kind::Mir, canonical_json(self.mir())?),
-            (Kind::Analysis, self.analysis().canonical_bytes()?),
-            (Kind::Bytecode, canonical_json(&bytecode)?),
-            (Kind::VmLayout, canonical_json(self.vm_layout())?),
-            (Kind::FunctionRegistry, canonical_json(&functions)?),
-            (Kind::SourceMap, canonical_json(&source_map)?),
-        ]
-        .into_iter()
-        .map(|(kind, bytes)| {
-            ExecutableComponentPayload::new(kind, bytes).map_err(|error| error.to_string())
-        })
-        .collect()
+        Ok((bytecode, functions))
     }
 }
 

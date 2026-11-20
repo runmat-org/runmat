@@ -228,6 +228,53 @@ impl HirStmt {
     pub fn span(&self) -> Span {
         self.span
     }
+
+    /// Classify an exact resolved builtin at the root of a statement before
+    /// MIR introduces implicit `ans` and statement-output operations. This is
+    /// source intent, separate from arity and the builtin's output policy.
+    /// Lowering a builtin that consumes this fact must carry it with the exact
+    /// call and handle its corresponding statement output. A missing fact
+    /// must not be reconstructed from bytecode output count or source spelling.
+    pub fn direct_builtin_result_use(&self, builtin: &str) -> Option<DirectBuiltinResultUse> {
+        let (expression, result_use) = match &self.kind {
+            HirStmtKind::ExprStmt(expression, suppressed) => (
+                expression,
+                DirectBuiltinResultUse::Statement {
+                    suppressed: *suppressed,
+                },
+            ),
+            HirStmtKind::Assign(HirPlace::Binding(_), expression, suppressed) => (
+                expression,
+                DirectBuiltinResultUse::Assignment {
+                    suppressed: *suppressed,
+                },
+            ),
+            _ => return None,
+        };
+        let HirExprKind::Call(call) = &expression.kind else {
+            return None;
+        };
+        if call.syntax != CallSyntax::Plain
+            || call.bare_identifier
+            || call.workspace_first_name.is_some()
+            || call
+                .args
+                .iter()
+                .any(HirExpr::expands_call_argument_sequence)
+            || !matches!(&call.callee, HirCallableRef::Builtin(selected) if selected.0 == builtin)
+        {
+            return None;
+        }
+        Some(result_use)
+    }
+}
+
+/// Syntactic result use for a proven direct builtin call. Nested expressions,
+/// indirect calls and aggregate assignments do not get this classification.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum DirectBuiltinResultUse {
+    Statement { suppressed: bool },
+    Assignment { suppressed: bool },
 }
 
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]

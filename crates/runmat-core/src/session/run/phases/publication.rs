@@ -79,16 +79,18 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
 
     let last_assign_var = display_context.last_assign_var;
     let last_expr_emits = display_context.last_expr_emits;
+    let console_only = matches!(final_stmt_emit, FinalStmtEmitDisposition::ConsoleOnly);
+    let may_recover_slot = crate::workspace::allows_implicit_slot_result(&bytecode);
     // Only a completed entry can supply its final public result. Earlier
     // statement output has already been recorded in the console stream;
     // an errored final assignment must not read its initialized VM slot.
-    if error.is_none() && !is_semicolon_suppressed && result_value.is_none() {
+    if error.is_none() && !console_only && !is_semicolon_suppressed && result_value.is_none() {
         let can_emit_from_context = !display_var_ids.is_empty() || last_expr_emits;
         if can_emit_from_context {
             if let Some(value) = runmat_runtime::console::take_last_value_output() {
                 result_value = Some(value);
             }
-            if result_value.is_none() {
+            if result_value.is_none() && may_recover_slot {
                 if let Some(var_id) = last_store_var_index(&bytecode) {
                     result_value = completed_value(
                         &completed_vm_root,
@@ -247,6 +249,8 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
     }
 
     if error.is_none()
+        && may_recover_slot
+        && !console_only
         && !is_expression_stmt
         && !is_semicolon_suppressed
         && last_assign_var.is_some()
@@ -303,8 +307,8 @@ pub(super) fn run(active: Active<'_>) -> std::result::Result<SessionExecution, R
 
     let diagnostics = session.command_diagnostics(&execution_runtime, error);
 
-    let suppress_public_value =
-        is_expression_stmt && matches!(final_stmt_emit, FinalStmtEmitDisposition::Suppressed);
+    let suppress_public_value = console_only
+        || (is_expression_stmt && matches!(final_stmt_emit, FinalStmtEmitDisposition::Suppressed));
     let public_value = if is_semicolon_suppressed || suppress_public_value {
         None
     } else {

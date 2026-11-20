@@ -30,6 +30,14 @@ pub(super) fn lower_rvalue(
     side_effect_epoch: &mut NativeValueId,
 ) -> NativeCodegenResult<NativeInstruction> {
     let construct = runmat_mir::rvalue_construct_kind(value);
+    if matches!(value, runmat_mir::MirRvalue::Call(call) if call.requires_local_script_secret()) {
+        return Err(NativeCodegenError::new(
+            "native.capability.local_script_vault",
+            "script vault calls require the local interpreter",
+        )
+        .at_point(site.point)
+        .for_construct(construct));
+    }
     if construct.native_lowering_class() == runmat_mir::NativeLoweringClass::CapabilityRejection {
         return Err(NativeCodegenError::new(
             "native.capability.distributed_core_pending",

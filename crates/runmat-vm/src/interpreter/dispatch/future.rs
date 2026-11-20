@@ -418,6 +418,7 @@ async fn dispatch_output(
         Instr::EmitVar { var_index, label } => {
             emit_var(context, vars, *var_index, label, meta.var_names).await?
         }
+        Instr::EmitLocalScriptSecretMask => super::stack::emit_script_secret_mask()?,
         _ => unreachable!("output route received another instruction"),
     }
     Ok(())

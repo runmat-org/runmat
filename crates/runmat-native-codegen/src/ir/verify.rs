@@ -990,6 +990,9 @@ fn consume_rvalue_sequence_locals(
     let mut consumed = BTreeSet::new();
     match value {
         runmat_mir::MirRvalue::Call(call) => {
+            if call.requires_local_script_secret() {
+                return Err("native IR cannot carry a local script vault call".into());
+            }
             for sequence in call.args.iter().filter_map(|argument| match argument {
                 runmat_mir::MirCallArg::CapturedSequence(sequence) => Some(*sequence),
                 _ => None,

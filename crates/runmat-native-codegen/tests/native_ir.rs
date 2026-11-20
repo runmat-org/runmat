@@ -1126,6 +1126,7 @@ fn generic_native_retains_unused_super_call_without_closing_external_parent() {
             fallback_policy: runmat_hir::CallableFallbackPolicy::None,
             workspace_first_name: None,
             bare_identifier: false,
+            local_script_secret: None,
             async_behavior: runmat_mir::AsyncBehaviorFact::NeverSuspends,
             effects: runmat_builtins::BuiltinEffects::none(),
             workspace_effect: None,
@@ -2485,6 +2486,7 @@ fn executor_builtin_call(name: &str) -> MirRvalue {
         fallback_policy: runmat_types::CallableFallbackPolicy::None,
         workspace_first_name: None,
         bare_identifier: false,
+        local_script_secret: None,
         async_behavior: match semantics.async_behavior {
             runmat_builtins::BuiltinAsyncBehavior::NeverSuspends => {
                 runmat_mir::AsyncBehaviorFact::NeverSuspends

@@ -72,6 +72,7 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CommitPreparedOutputTargets { .. } => PreparedOutput,
 
         Instr::CallBuiltinMulti(..)
+        | Instr::CallLocalScriptSecret(..)
         | Instr::CallBuiltinMultiUsingOutputSlot(..)
         | Instr::CallSuperConstructorMulti { .. }
         | Instr::CallSuperMethodMulti { .. }
@@ -164,7 +165,9 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::LogicalAnd
         | Instr::LogicalOr => Arithmetic,
 
-        Instr::EmitStackTop { .. } | Instr::EmitVar { .. } => Output,
+        Instr::EmitStackTop { .. } | Instr::EmitVar { .. } | Instr::EmitLocalScriptSecretMask => {
+            Output
+        }
         Instr::AndAnd(..) | Instr::OrOr(..) | Instr::JumpIfFalse(..) => Logical,
         Instr::CreateMatrixFromSequences { .. } | Instr::CreateRange(..) => Aggregate,
 

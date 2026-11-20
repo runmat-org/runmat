@@ -331,6 +331,7 @@ impl RuntimeContextGuard {
         }
     }
     pub(crate) fn enter(context: RuntimeContext) -> Self {
+        let context = context.with_effective_value_tracing();
         let state_identity = Some(context.state_identity());
         let display_format =
             runmat_value::select_display_format_owner(context.display_format_owner());
@@ -386,7 +387,8 @@ struct PollFutureScope {
 }
 
 impl<F> ContextFuture<F> {
-    pub(super) fn new(mut context: RuntimeContext, future: Pin<Box<F>>) -> Self {
+    pub(super) fn new(context: RuntimeContext, future: Pin<Box<F>>) -> Self {
+        let mut context = context.with_effective_value_tracing();
         context.capture_poll_projections();
         Self {
             scope: Some(PollFutureScope {
@@ -666,7 +668,7 @@ impl RuntimeContext {
 /// larger managed admission state. This function still runs synchronously at
 /// the caller's queue boundary, before the child future is constructed.
 fn prepare_unbounded_poll_scope(context: &RuntimeContext) -> PreparedRuntimeScope {
-    let mut context = context.clone();
+    let mut context = context.clone().with_effective_value_tracing();
     context.capture_poll_projections();
     PreparedRuntimeScope { context }
 }
@@ -715,6 +717,7 @@ fn prepare_managed_poll_scope(
     let scratch = receipt.retain_scratch_for_cpu_work();
     let prepared = context
         .clone()
+        .with_effective_value_tracing()
         .with_admitted_poll_source_catalog(&permit, scratch.clone())
         .and_then(|context| context.with_admitted_poll_debug_frames(&permit, scratch.clone()))
         .map_err(HostAllocationError::Numeric)
