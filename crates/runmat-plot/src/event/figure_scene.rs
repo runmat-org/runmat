@@ -1,6 +1,7 @@
 //! Figure snapshots and scenes: building them from a figure, and restoring a figure from them.
 
 use super::*;
+use crate::plots::figure::FigureKind;
 
 impl FigureSnapshot {
     /// Capture a snapshot from a [`Figure`] reference.
