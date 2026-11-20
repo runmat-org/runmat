@@ -1,7 +1,7 @@
 //! The finalized graph for one exact build-file task catalog.
 //!
 //! Plan construction resolves names and prerequisites. It never executes
-//! a callback, opens the root folder, or publishes a language object.
+//! a callback or opens the root folder.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -17,6 +17,7 @@ use runmat_runtime::{
     execution::RootedValue,
     source_context::SelectedProgramSourceOwner,
 };
+use runmat_value::Value;
 
 use super::{
     AdmittedBuildTaskFunction, AdmittedBuildTaskFunctions, BuildFileAccess, BuildTaskDeclaration,
@@ -113,8 +114,7 @@ impl<'a> BuildTaskRef<'a> {
         self.node.action.callable()
     }
 
-    /// The authored dependency list. Its order does not choose the order of
-    /// independent prerequisite tasks during a run.
+    /// The dependency list in authored order.
     pub fn dependencies(self) -> impl ExactSizeIterator<Item = &'a str> + 'a {
         self.node
             .dependencies
@@ -123,7 +123,91 @@ impl<'a> BuildTaskRef<'a> {
     }
 }
 
+/// One live, editable language Plan and the exact BuildFile callbacks from
+/// which it was authored. No raw Plan value can grant action authority.
+#[doc(hidden)]
+pub struct SelectedBuildPlanAuthoring {
+    selection: AdmittedBuildTaskFunctions,
+    value: RootedValue,
+}
+
+impl SelectedBuildPlanAuthoring {
+    pub fn value(&self) -> &RootedValue {
+        &self.value
+    }
+
+    /// Admit defaults from the returned language Plan. The graph continues to
+    /// own the original callbacks; it never executes a handle copied in from
+    /// an externally constructed object or another workspace.
+    pub fn finish(
+        self,
+        runtime: &RuntimeContext,
+        authored: &Value,
+    ) -> Result<SelectedBuildPlan, runmat_runtime::RuntimeError> {
+        let runtime = self
+            .selection
+            .source
+            .bind_runtime(runtime.clone())
+            .map_err(|_| authoring_error("build plan belongs to another or ended session"))?;
+        super::check_task_admission(&runtime)?;
+        super::require_task_admission_workspace(&runtime)?;
+        let defaults = runtime.authored_build_plan_defaults(self.value.value(), authored)?;
+        let defaults = defaults.iter().map(String::as_str).collect::<Vec<_>>();
+        self.selection
+            .into_plan(BuildPlanConfiguration {
+                default_tasks: &defaults,
+                dependencies: &[],
+            })
+            .map_err(|error| authoring_error(error.to_string()))
+    }
+}
+
 impl AdmittedBuildTaskFunctions {
+    /// Issue a typed Plan for authoring with the original ordered local
+    /// tasks. This bridge does not look up arbitrary functions or invoke any
+    /// part of the BuildFile. Dispatch must supply an already admitted task set.
+    #[doc(hidden)]
+    pub fn begin_plan_authoring(
+        self,
+        runtime: &RuntimeContext,
+    ) -> Result<SelectedBuildPlanAuthoring, runmat_runtime::RuntimeError> {
+        let runtime = self
+            .source
+            .bind_runtime(runtime.clone())
+            .map_err(|_| authoring_error("build plan belongs to another or ended session"))?;
+        super::check_task_admission(&runtime)?;
+        super::require_task_admission_workspace(&runtime)?;
+        let root = self
+            .captured
+            .as_ref()
+            .and_then(|capture| capture.path.parent())
+            .and_then(Path::to_str)
+            .ok_or_else(|| authoring_error("no captured BuildFile directory"))?;
+        let tasks = self
+            .tasks
+            .iter()
+            .map(|task| BuildTaskSnapshot {
+                name: task.declaration().name(),
+                description: task.declaration().description().unwrap_or_default(),
+                dependencies: &[],
+                action: task.callback.value(),
+            })
+            .collect::<Vec<_>>();
+        let value = runtime.prepare_build_plan_value(
+            &self.source,
+            self.build_file,
+            BuildPlanSnapshot {
+                root_folder: root,
+                defaults: &[],
+                tasks: &tasks,
+            },
+        )?;
+        Ok(SelectedBuildPlanAuthoring {
+            selection: self,
+            value,
+        })
+    }
+
     /// Consume one admitted local task list and resolve its finalized graph.
     /// The selected callback and source owners move into the plan unchanged.
     pub fn into_plan(
@@ -221,6 +305,7 @@ impl SelectedBuildPlan {
                 name: task.name(),
                 description: task.description(),
                 dependencies,
+                action: task.node.action.callback.value(),
             })
             .collect::<Vec<_>>();
         let defaults = self.default_tasks().collect::<Vec<_>>();
@@ -325,6 +410,12 @@ impl SelectedBuildPlan {
         }
         Ok(ordered)
     }
+}
+
+fn authoring_error(message: impl Into<String>) -> runmat_runtime::RuntimeError {
+    runmat_runtime::build_runtime_error(message)
+        .with_identifier("RunMat:BuildTool:PlanAuthoring")
+        .build()
 }
 
 fn validate_name(name: &str) -> Result<(), BuildPlanError> {

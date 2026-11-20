@@ -299,9 +299,12 @@ async fn captured_leaf_task_receives_typed_context_and_original_read_scope() {
         "/workspace",
     ));
     let source = br#"
-function plan = buildfile()
-plan = 0;
-error('the leaf runner must not call the constructor')
+function plan = buildfile(draft)
+if nargin ~= 1
+    error('the host runner must not call the constructor implicitly');
+end
+plan = draft;
+plan.DefaultTasks = {'generate'};
 end
 function observeTask(context)
 assert(isa(context,'matlab.buildtool.TaskContext'));
@@ -309,6 +312,9 @@ assert(isa(context,'handle'));
 assert(isa(context.Plan,'matlab.buildtool.Plan'));
 assert(isa(context.Task,'matlab.buildtool.Task'));
 assert(strcmp(context.Task.Name,'observe'));
+actions = context.Task.Actions;
+assert(isa(actions,'matlab.buildtool.TaskAction'));
+assert(strcmp(actions(1).Name,'observeTask'));
 assert(strcmp(context.Plan.RootFolder,'/workspace'));
 assert(strcmp(pwd(),context.Plan.RootFolder));
 assert(strcmp(fileread('marker.txt'),'original'));
@@ -461,6 +467,37 @@ end
     assert!(original
         .read_project_path("/workspace/outputs.txt")
         .is_err());
+    // Exercise normal language property assignment and return a real Plan
+    // before scheduling its defaults. The host still owns task admission.
+    let unit = graph_file.executable();
+    let runtime = session.execution_runtime_context(unit.revision().program_revision.clone());
+    let authoring = session
+        .discover_build_file_task_functions(&graph_file, &control)
+        .unwrap()
+        .begin_plan_authoring(&runtime)
+        .unwrap();
+    let mut invocation =
+        ProcedureInvocation::function("buildfile", vec![authoring.value().value().clone()]);
+    invocation.requested_outputs = 1;
+    let edited = session
+        .invoke_executable(unit, invocation, &control)
+        .await
+        .unwrap();
+    let [edited] = edited.as_slice() else {
+        panic!("author must return one Plan value");
+    };
+    let edited_plan = authoring.finish(&runtime, edited).unwrap();
+    assert!(edited_plan.default_tasks().eq(["generate"]));
+    session
+        .run_selected_build_plan(&graph_file, &edited_plan, &[], &control)
+        .await
+        .unwrap();
+    assert_eq!(
+        original
+            .read_project_path("/workspace/outputs.txt")
+            .unwrap(),
+        b"generate"
+    );
     session
         .run_selected_build_plan(&graph_file, &graph, &[], &control)
         .await

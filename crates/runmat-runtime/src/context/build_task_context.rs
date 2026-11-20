@@ -10,10 +10,12 @@ use runmat_value::{HandleRef, StringArray, Value};
 const CONTEXT: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskContext");
 const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Plan");
 const TASK: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Task");
+const ACTION: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskAction");
+const CALLBACK: &str = "__runmat_callback";
 static REGISTRATION: ClassRegistration = ClassRegistration::new(CONTEXT);
 
 pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> bool {
-    [CONTEXT, PLAN, TASK]
+    [CONTEXT, PLAN, TASK, ACTION]
         .into_iter()
         .any(|identity| class.is(identity))
         && crate::class_registry::is_registered_builtin_class(class)
@@ -23,6 +25,7 @@ pub struct BuildTaskSnapshot<'a> {
     pub name: &'a str,
     pub description: &'a str,
     pub dependencies: &'a [&'a str],
+    pub action: &'a Value,
 }
 
 pub struct BuildPlanSnapshot<'a> {
@@ -32,9 +35,8 @@ pub struct BuildPlanSnapshot<'a> {
 }
 
 impl RuntimeContext {
-    /// Construct a real TaskContext handle with read-only Plan and Task
-    /// snapshots. These values are descriptive and grant no task or filesystem
-    /// authority. Core independently admits the actual retained callback.
+    /// Construct a real TaskContext handle with detached Plan and Task values.
+    /// Core independently admits the actual retained callback for this task.
     pub fn prepare_build_task_context(
         &self,
         source: &crate::source_context::SelectedProgramSourceOwner,
@@ -42,70 +44,15 @@ impl RuntimeContext {
         plan: BuildPlanSnapshot<'_>,
         task: usize,
     ) -> BuiltinResult<RootedValue> {
-        if !source.is_bound_in(self)
-            || self
-                .program_revision()
-                .and_then(|r| r.identity_digest().ok())
-                != Some(binding.program)
-            || task >= plan.tasks.len()
-        {
-            return Err(invalid(
-                "build task does not belong to this selected source",
-            ));
-        }
-        super::host_allocation::require_unbounded_workspace(
-            Some(self),
-            "selected build task",
-            "task snapshots require unrestricted workspace",
-        )?;
+        let plan = self.prepare_build_plan_value(source, binding, plan)?;
+        let selected = task_array(plan.value())?
+            .get_linear(task)
+            .ok_or_else(|| invalid("build task is absent from the selected plan"))?;
         let _guard = self.enter();
-        ensure_classes(self)?;
-        let mut tasks = object_array::ObjectArrayConstruction::new(
-            Some(self),
-            object_array::Class::Name(TASK.display_name()),
-            plan.tasks.len(),
-            &[1, plan.tasks.len()],
-            std::iter::empty(),
-            true,
-        )?;
-        let mut selected = None;
-        for (index, record) in plan.tasks.iter().enumerate() {
-            if self.is_cancelled() {
-                return Err(crate::execution::ExecutionServiceError::Cancelled
-                    .into_runtime_error_in_context(Some(self)));
-            }
-            let value = fields(
-                self,
-                TASK,
-                &[
-                    ("Name", Value::string(record.name)),
-                    ("Description", Value::string(record.description)),
-                    ("Dependencies", string_row(record.dependencies)?),
-                ],
-            )?;
-            tasks.push(value.value().clone())?;
-            if index == task {
-                selected = Some(value);
-            }
-        }
-        let selected = selected.ok_or_else(|| invalid("build task snapshot disappeared"))?;
-        let tasks = tasks.finish()?;
-        let plan = fields(
-            self,
-            PLAN,
-            &[
-                ("RootFolder", Value::string(plan.root_folder)),
-                ("DefaultTasks", string_row(plan.defaults)?),
-                ("Tasks", tasks.value().clone()),
-            ],
-        )?;
         let context = fields(
             self,
             CONTEXT,
-            &[
-                ("Task", selected.value().clone()),
-                ("Plan", plan.value().clone()),
-            ],
+            &[("Task", selected.clone()), ("Plan", plan.value().clone())],
         )?;
         let root = runmat_gc::gc_allocate_rooted(context.value().clone())
             .map_err(|error| invalid(format!("cannot allocate TaskContext handle: {error}")))?;
@@ -117,6 +64,177 @@ impl RuntimeContext {
             }),
             self,
         )
+    }
+
+    /// Materialize the actual language Plan value for a retained BuildFile.
+    /// Merely returning or editing a Plan cannot select a different callback.
+    #[doc(hidden)]
+    pub fn prepare_build_plan_value(
+        &self,
+        source: &crate::source_context::SelectedProgramSourceOwner,
+        binding: runmat_execution::FunctionBindingOrigin,
+        plan: BuildPlanSnapshot<'_>,
+    ) -> BuiltinResult<RootedValue> {
+        if !source.is_bound_in(self)
+            || self
+                .program_revision()
+                .and_then(|r| r.identity_digest().ok())
+                != Some(binding.program)
+        {
+            return Err(invalid(
+                "build plan does not belong to this selected source",
+            ));
+        }
+        super::host_allocation::require_unbounded_workspace(
+            Some(self),
+            "selected build plan",
+            "plan values require unrestricted workspace",
+        )?;
+        let _guard = self.enter();
+        ensure_classes(self)?;
+        let mut tasks = object_array::ObjectArrayConstruction::new(
+            Some(self),
+            object_array::Class::Name(TASK.display_name()),
+            plan.tasks.len(),
+            &[1, plan.tasks.len()],
+            std::iter::empty(),
+            true,
+        )?;
+        for record in plan.tasks {
+            check_cancellation(self)?;
+            let Value::BoundFunctionHandle(handle) = record.action else {
+                return Err(invalid("build task has no selected local function handle"));
+            };
+            let action = fields(
+                self,
+                ACTION,
+                &[
+                    ("Name", Value::string(handle.name.as_str())),
+                    (CALLBACK, record.action.clone()),
+                ],
+            )?;
+            let mut actions = object_array::ObjectArrayConstruction::new(
+                Some(self),
+                object_array::Class::Name(ACTION.display_name()),
+                1,
+                &[1, 1],
+                std::iter::empty(),
+                true,
+            )?;
+            actions.push(action.value().clone())?;
+            let actions = actions.finish()?;
+            let value = fields(
+                self,
+                TASK,
+                &[
+                    ("Name", Value::string(record.name)),
+                    ("Description", Value::string(record.description)),
+                    ("Dependencies", string_row(record.dependencies)?),
+                    ("Actions", actions.value().clone()),
+                ],
+            )?;
+            tasks.push(value.value().clone())?;
+        }
+        let tasks = tasks.finish()?;
+        check_cancellation(self)?;
+        fields(
+            self,
+            PLAN,
+            &[
+                ("RootFolder", Value::string(plan.root_folder)),
+                ("DefaultTasks", string_row(plan.defaults)?),
+                ("Tasks", tasks.value().clone()),
+            ],
+        )
+    }
+
+    /// Extract already-authored defaults while requiring the retained initial
+    /// folder and exact task values. Until named indexing is enabled, the
+    /// authoring callback can edit DefaultTasks only.
+    #[doc(hidden)]
+    pub fn authored_build_plan_defaults(
+        &self,
+        initial: &Value,
+        authored: &Value,
+    ) -> BuiltinResult<Vec<String>> {
+        use crate::class_registry::issue_builtin_class_in_context;
+        check_cancellation(self)?;
+        if [PLAN, TASK, ACTION]
+            .map(StaticClassIdentity::owned)
+            .iter()
+            .any(|class| issue_builtin_class_in_context(self, class).is_none())
+        {
+            return Err(invalid("the selected plan classes are unavailable"));
+        }
+        let initial_tasks = task_array(initial)?;
+        let authored_tasks = task_array(authored)?;
+        let initial = plan_object(initial)?;
+        let authored = plan_object(authored)?;
+        if initial.property("RootFolder") != authored.property("RootFolder")
+            || initial_tasks != authored_tasks
+        {
+            return Err(invalid(
+                "the authored plan replaced its selected root or task set",
+            ));
+        }
+        let defaults = authored
+            .property("DefaultTasks")
+            .ok_or_else(|| invalid("the authored plan has no DefaultTasks property"))?;
+        let defaults = decode_task_names(defaults)?;
+        check_cancellation(self)?;
+        Ok(defaults)
+    }
+}
+
+fn check_cancellation(runtime: &RuntimeContext) -> BuiltinResult<()> {
+    if runtime.is_cancelled() {
+        return Err(crate::execution::ExecutionServiceError::Cancelled
+            .into_runtime_error_in_context(Some(runtime)));
+    }
+    Ok(())
+}
+
+fn plan_object(value: &Value) -> BuiltinResult<&runmat_value::ObjectInstance> {
+    match value {
+        Value::Object(object) if object.class_name().is(PLAN) => Ok(object),
+        _ => Err(invalid("expected an authored matlab.buildtool.Plan value")),
+    }
+}
+
+fn task_array(value: &Value) -> BuiltinResult<&runmat_value::ObjectArray> {
+    match plan_object(value)?.property("Tasks") {
+        Some(Value::ObjectArray(tasks)) if tasks.class_name().is(TASK) => Ok(tasks),
+        _ => Err(invalid("the selected plan has no typed task array")),
+    }
+}
+
+fn decode_task_names(value: &Value) -> BuiltinResult<Vec<String>> {
+    let error = || {
+        invalid("DefaultTasks must be a string vector, character vector, or cell vector of character vectors")
+    };
+    let vector = |shape: &[usize]| matches!(shape, [1, _] | [_, 1] | [0, 0]);
+    let char_row = |value: &Value| match value {
+        Value::CharArray(text) => text.row_string().ok_or_else(error),
+        _ => Err(error()),
+    };
+    match value {
+        Value::String(text) => text
+            .as_str()
+            .map(|text| vec![text.to_owned()])
+            .ok_or_else(error),
+        Value::StringArray(text)
+            if vector(text.shape.as_slice()) && text.validate_layout().is_ok() =>
+        {
+            text.data()
+                .iter()
+                .map(|name| name.as_str().map(str::to_owned).ok_or_else(error))
+                .collect()
+        }
+        Value::CharArray(_) => Ok(vec![char_row(value)?]),
+        Value::Cell(cell) if vector(cell.shape.as_slice()) && cell.validate_layout().is_ok() => {
+            cell.data().iter().map(char_row).collect()
+        }
+        _ => Err(error()),
     }
 }
 
@@ -147,7 +265,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
     use crate::class_registry::{
         get_class, issue_builtin_class_in_context, register_builtin_class,
     };
-    for class in [CONTEXT, PLAN, TASK].map(StaticClassIdentity::owned) {
+    for class in [CONTEXT, PLAN, TASK, ACTION].map(StaticClassIdentity::owned) {
         if get_class(&class).is_some() && issue_builtin_class_in_context(runtime, &class).is_none()
         {
             return Err(invalid(
@@ -157,7 +275,12 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
     }
     REGISTRATION.ensure(|| {
         for (identity, parent, fields) in [
-            (TASK, None, &["Name", "Description", "Dependencies"][..]),
+            (ACTION, None, &["Name", CALLBACK][..]),
+            (
+                TASK,
+                None,
+                &["Name", "Description", "Dependencies", "Actions"][..],
+            ),
             (PLAN, None, &["RootFolder", "DefaultTasks", "Tasks"][..]),
             (
                 CONTEXT,
@@ -174,6 +297,8 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                     properties: fields
                         .iter()
                         .map(|name| {
+                            let writable = identity == PLAN && *name == "DefaultTasks";
+                            let visible = *name != CALLBACK;
                             let name = runmat_types::MemberName((*name).to_owned());
                             (
                                 name.clone(),
@@ -183,8 +308,16 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                                     is_static: false,
                                     is_constant: false,
                                     is_dependent: false,
-                                    get_access: MemberAccess::Public,
-                                    set_access: MemberAccess::Private,
+                                    get_access: if visible {
+                                        MemberAccess::Public
+                                    } else {
+                                        MemberAccess::Private
+                                    },
+                                    set_access: if writable {
+                                        MemberAccess::Public
+                                    } else {
+                                        MemberAccess::Private
+                                    },
                                     default_value: None,
                                 },
                             )
@@ -196,7 +329,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
             );
         }
     });
-    for class in [CONTEXT, PLAN, TASK].map(StaticClassIdentity::owned) {
+    for class in [CONTEXT, PLAN, TASK, ACTION].map(StaticClassIdentity::owned) {
         if issue_builtin_class_in_context(runtime, &class).is_none() {
             return Err(invalid("the build task snapshot class is unavailable"));
         }

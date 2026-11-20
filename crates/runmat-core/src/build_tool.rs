@@ -25,6 +25,7 @@ use crate::ExecutableUnit;
 mod plan;
 pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
+    SelectedBuildPlanAuthoring,
 };
 
 /// A task name and description authored by one immutable local callable.
