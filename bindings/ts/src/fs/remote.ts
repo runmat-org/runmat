@@ -55,7 +55,10 @@ export function createRemoteWorkspaceTransport(options: RemoteProviderOptions): 
   const timeout = options.timeoutMs ?? 120_000;
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 0x7fff_ffff) throw new Error("Invalid workspace transfer timeout");
   const client = new RemoteHttpClient(base.href, timeout, options.authToken, { ...options.headers });
-  return makeRemoteWorkspaceTransport((route, request, signal) => client.streamedWorkspace(route, request, signal), timeout, insecureLoopback);
+  return makeRemoteWorkspaceTransport(
+    (route, request, signal) => client.streamedWorkspace(route, request, signal), timeout, insecureLoopback,
+    Boolean(options.authToken),
+  );
 }
 
 export function createRemoteFsProvider(options: RemoteProviderOptions): RunMatFilesystemProvider {
@@ -209,7 +212,8 @@ class RemoteHttpClient {
       await response.body?.cancel().catch(() => {});
       throw new Error("Invalid workspace control response type");
     }
-    return decodeStreamedWorkspace(await readWorkspaceResponse(response, MAX_WORKSPACE_CONTROL_BYTES));
+    const limit = operation === "authority" ? 1024 : MAX_WORKSPACE_CONTROL_BYTES;
+    return decodeStreamedWorkspace(await readWorkspaceResponse(response, limit));
   }
 
   async fetchMetadata(path: string): Promise<RunMatFilesystemMetadata> {
@@ -353,7 +357,10 @@ class RemoteHttpClient {
         headers,
         body: body === undefined ? undefined : toRequestBody(body),
         signal: streamedSignal ?? controller.signal,
-        ...(streamedSignal ? { redirect: "error" as const } : {})
+        ...(streamedSignal ? { redirect: "error" as const } : {}),
+        // An explicitly selected streamed principal must not be supplanted by
+        // same-origin cookies if its bearer token stops authorizing the scope.
+        ...(streamedSignal && this.authToken ? { credentials: "omit" as const } : {}),
       });
     } catch (error) {
       streamedSignal?.throwIfAborted();
