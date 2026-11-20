@@ -12,6 +12,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "The writer uses the table's variable order and preserves real numeric classes, logical values, and UTF-8 text. Missing strings become nulls. Set VariableNames to replace all column names. Exported names can contain spaces and non-ASCII characters.",
             "Duration columns use Parquet local TIME with microsecond precision. Use missing values or durations from zero up to, but not including, 24 hours. The writer stores missing durations as nulls and drops fractional microseconds. Display formats are not stored.",
             "Datetime columns use Parquet TIMESTAMP in microseconds. Unzoned datetimes keep their civil date and time at the precision available in RunMat's serial-day storage. Zoned datetimes store UTC instants and retain their original time zone in the Arrow schema. The writer stores NaT as null and leaves out datetime display formats.",
+            "Categorical columns use an Arrow UTF-8 dictionary with the ordinal flag. Undefined values become nulls. RunMat records the full level order, including unused levels, and preserves the Protected flag in Arrow field metadata. Readers that ignore Arrow metadata can still read the labels as text.",
             "Version accepts '2.0' or '1.0'. Version 1.0 writes uint32 columns as int64.",
         ] },
         BuiltinDocumentationSection { heading: "Compression and row groups", paragraphs: &[
@@ -19,7 +20,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "RowGroupHeights accepts a positive group height or a vector of group heights that add up to the number of rows. The last group may be shorter when you specify a scalar. This writer cannot create an explicitly empty group in a file with data.",
         ] },
         BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
-            "Use a native Runtime and a workspace with unbounded host memory. Use single-column variables. The writer does not yet support timetable row times, table row names, calendarDuration, categorical values, nested variables, or remote URLs.",
+            "Use a native Runtime and a workspace with unbounded host memory. Use single-column variables. The writer does not yet support timetable row times, table row names, calendarDuration, nested variables, or remote URLs.",
         ] },
     ],
     examples: &[BuiltinExample {

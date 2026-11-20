@@ -1,5 +1,6 @@
 use super::controls::{Encoding, Options, RowGroups};
 use super::{invalid, BuiltinResult, StructValue, Value, NAME};
+use crate::builtins::table::import::parquet_category;
 use crate::builtins::table::import::parquet_temporal::{
     duration_days_to_micros, instant_to_micros,
 };
@@ -27,28 +28,44 @@ pub(super) fn encode(
     if original_names.is_empty() {
         return Err(invalid("a Parquet file needs at least one variable"));
     }
+    if original_names.len() != options.names.len() {
+        return Err(invalid("Parquet column names do not match the table width"));
+    }
     let legacy = options.version == WriterVersion::PARQUET_1_0;
-    let columns = original_names
+    let analyzed = original_names
         .iter()
-        .map(|name| {
+        .zip(&options.names)
+        .map(|(original, name)| {
             let value = variables
                 .fields
-                .get(name)
-                .ok_or_else(|| invalid(format!("missing table variable '{name}'")))?;
-            column(value, height, legacy)
-                .map_err(|err| invalid(format!("variable '{name}': {}", err.message())))
+                .get(original)
+                .ok_or_else(|| invalid(format!("missing table variable '{original}'")))?;
+            let column_error = |cause: crate::RuntimeError| {
+                invalid(format!("variable '{original}': {}", cause.message()))
+            };
+            if let Value::Object(object) = value {
+                if object.is_class(runmat_types::standard::CATEGORICAL) {
+                    let categories =
+                        parquet_category::encode(object, height).map_err(column_error)?;
+                    let field = Field::new(
+                        name,
+                        categories.array.data_type().clone(),
+                        categories.array.is_nullable(),
+                    )
+                    .with_dict_is_ordered(categories.ordinal)
+                    .with_metadata(categories.metadata);
+                    return Ok((field, categories.array));
+                }
+            }
+            let array = column(value, height, legacy).map_err(column_error)?;
+            Ok((
+                Field::new(name, array.data_type().clone(), array.is_nullable()),
+                array,
+            ))
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
-    let schema = Arc::new(Schema::new(
-        options
-            .names
-            .iter()
-            .zip(&columns)
-            .map(|(name, column)| {
-                Field::new(name, column.data_type().clone(), column.is_nullable())
-            })
-            .collect::<Vec<_>>(),
-    ));
+    let (fields, columns): (Vec<_>, Vec<_>) = analyzed.into_iter().unzip();
+    let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(codec_error)?;
     let mut props = WriterProperties::builder()
         .set_writer_version(options.version)
@@ -282,7 +299,7 @@ mod tests {
     use arrow_schema::TimeUnit;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
     use parquet::basic::{Compression, LogicalType, TimeUnit as ParquetTimeUnit};
-    use runmat_value::{zoned_datetime::PosixInstant, NumericStorage, Tensor};
+    use runmat_value::{zoned_datetime::PosixInstant, NumericStorage, StringElement, Tensor};
 
     #[test]
     fn parquetwrite_emits_exact_columns_and_row_groups() {
@@ -313,20 +330,47 @@ mod tests {
         let zoned =
             futures::executor::block_on(datetime_object_from_zoned_instants(None, zone, &instants))
                 .unwrap();
+        let category_arguments: BuiltinArguments = RootedValues::new(vec![
+            Value::StringArray(
+                runmat_value::StringArray::from_elements_unbounded(
+                    vec![
+                        StringElement::text("late"),
+                        StringElement::Missing,
+                        StringElement::text("early"),
+                    ],
+                    vec![3, 1],
+                )
+                .unwrap(),
+            ),
+            Value::StringArray(
+                runmat_value::StringArray::new(
+                    ["early", "unused", "late"].map(str::to_owned).to_vec(),
+                    vec![1, 3],
+                )
+                .unwrap(),
+            ),
+            Value::string("Ordinal"),
+            Value::Bool(true),
+        ])
+        .unwrap()
+        .into();
+        let category =
+            crate::builtins::table::categorical_from_args(category_arguments.view()).unwrap();
         let vars = StructValue::from_fields_unbounded([
             ("original".into(), Value::Tensor(data)),
             ("elapsed".into(), elapsed),
             ("civil".into(), civil),
             ("zoned".into(), zoned),
+            ("category".into(), category),
         ]);
         let args: BuiltinArguments = RootedValues::new(vec![
             Value::string("VariableNames"),
             Value::StringArray(
                 runmat_value::StringArray::new(
-                    ["μ count", "elapsed", "civil", "zoned"]
+                    ["μ count", "elapsed", "civil", "zoned", "category"]
                         .map(str::to_owned)
                         .to_vec(),
-                    vec![1, 4],
+                    vec![1, 5],
                 )
                 .unwrap(),
             ),
@@ -341,7 +385,7 @@ mod tests {
         ])
         .unwrap()
         .into();
-        let names = ["original", "elapsed", "civil", "zoned"]
+        let names = ["original", "elapsed", "civil", "zoned", "category"]
             .map(str::to_owned)
             .to_vec();
         let opts = Options::parse(args.view(), names.clone(), 3).unwrap();
@@ -373,6 +417,16 @@ mod tests {
                 )),
             );
         }
+        assert_eq!(
+            reader.parquet_schema().column(4).logical_type(),
+            Some(LogicalType::String),
+        );
+        let category_field = reader.schema().field(4);
+        assert_eq!(
+            category_field.data_type(),
+            &DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Utf8)),
+        );
+        assert_eq!(category_field.dict_is_ordered(), Some(true));
         let groups = reader.metadata().row_groups();
         assert_eq!(
             groups
@@ -471,6 +525,22 @@ mod tests {
         assert_eq!(
             instants.at(2).unwrap(),
             PosixInstant::new(1_730_611_800, 123_456_000)
+        );
+        let Value::Object(category) = &values.fields["category"] else {
+            panic!("expected typed categorical");
+        };
+        assert!(category.is_class(runmat_types::standard::CATEGORICAL));
+        let view = crate::builtins::table::categorical_label_view(category).unwrap();
+        assert!(view.is_ordinal());
+        assert_eq!(view.shape(), &[3, 1]);
+        assert_eq!(category.property("Protected"), Some(&Value::Bool(true)));
+        assert_eq!(
+            crate::builtins::table::categorical_categories(category).unwrap(),
+            ["early", "unused", "late"],
+        );
+        assert_eq!(
+            [0, 1, 2].map(|row| view.observation_label_at(row).unwrap()),
+            [Some("late"), None, Some("early")],
         );
         for invalid_days in [-1.0 / day, 1.0, f64::INFINITY] {
             let duration = duration_object_from_days_tensor(

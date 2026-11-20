@@ -2,6 +2,8 @@ use super::*;
 use runmat_value::{IntValue, IntegerStorage, NumericScalar};
 
 mod controls;
+#[cfg(not(target_arch = "wasm32"))]
+use super::parquet_category::{self, CategoryColumn};
 pub(in crate::builtins::table) use controls::ParquetReadOptions;
 
 pub(in crate::builtins::table) async fn read_parquet_table(
@@ -48,9 +50,9 @@ async fn read_parquet_table_impl(
     use ::parquet::arrow::{arrow_reader::ParquetRecordBatchReaderBuilder, ProjectionMask};
     use ::parquet::basic::LogicalType;
     use arrow_array::{
-        types::{Date32Type, Date64Type, Int32Type},
-        Array, BooleanArray, DictionaryArray, Float32Array, Float64Array, Int16Array, Int32Array,
-        Int64Array, Int8Array, LargeStringArray, RecordBatch, StringArray as ArrowStringArray,
+        types::{Date32Type, Date64Type},
+        Array, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
+        Int8Array, LargeStringArray, RecordBatch, StringArray as ArrowStringArray,
         Time32MillisecondArray, Time64MicrosecondArray, Time64NanosecondArray,
         TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray,
         TimestampSecondArray, UInt16Array, UInt32Array, UInt64Array, UInt8Array,
@@ -74,6 +76,16 @@ async fn read_parquet_table_impl(
     let selected_projection =
         ProjectionMask::roots(builder.parquet_schema(), selected_indices.to_vec());
     let row_groups = selected_row_groups(builder.metadata().num_row_groups(), options)?;
+    let categorical = selected_indices
+        .iter()
+        .any(|&index| parquet_category::supports(schema.field(index).data_type()));
+    if categorical {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "parquetread",
+            "categorical Parquet decoding requires an unrestricted Arrow workspace",
+        )?;
+    }
     let mut columns = selected_names
         .iter()
         .map(|name| {
@@ -96,7 +108,7 @@ async fn read_parquet_table_impl(
                     }),
                 _ => None,
             };
-            ParquetColumnBuilder::from_arrow(field.data_type(), adjusted_to_utc)
+            ParquetColumnBuilder::from_arrow(field, adjusted_to_utc)
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
     let zoned = columns
@@ -110,11 +122,11 @@ async fn read_parquet_table_impl(
             source,
         )
     };
-    let selected = if zoned {
+    let selected = if zoned || categorical {
         crate::context::host_allocation::require_unbounded_workspace(
             runtime,
             "parquetread",
-            "zoned Parquet decoding requires an unrestricted Arrow workspace",
+            "typed Parquet decoding requires an unrestricted Arrow workspace",
         )?;
         let selected = runtime
             .map(crate::context::host_allocation::CapturedHostAllocation::capture)
@@ -348,32 +360,13 @@ async fn read_parquet_table_impl(
                         |a, i| a.value(i),
                     )?,
                 },
-                DataType::Dictionary(_, value_type)
-                    if matches!(value_type.as_ref(), DataType::Utf8) =>
-                {
-                    let values = array
-                        .as_any()
-                        .downcast_ref::<DictionaryArray<Int32Type>>()
-                        .ok_or_else(|| {
-                            invalid_variable(
-                                "parquetread: only int32-key UTF-8 dictionary columns are supported",
-                            )
-                        })?;
-                    let dictionary = values
-                        .values()
-                        .as_any()
-                        .downcast_ref::<ArrowStringArray>()
-                        .ok_or_else(|| {
-                            invalid_variable("parquetread: invalid dictionary values")
-                        })?;
-                    for row in 0..values.len() {
-                        if values.is_null(row) {
-                            builder.push_text(None);
-                        } else {
-                            let key = values.keys().value(row) as usize;
-                            builder.push_text(Some(dictionary.value(key).to_string()));
-                        }
-                    }
+                DataType::Dictionary(key, _) if parquet_category::supports(array.data_type()) => {
+                    let ParquetColumnBuilder::Categorical(builder) = builder else {
+                        return Err(invalid_variable(
+                            "parquetread: expected categorical dictionary storage",
+                        ));
+                    };
+                    builder.append(array, key)?;
                 }
                 other => {
                     return Err(invalid_variable(format!(
@@ -629,7 +622,6 @@ async fn parquet_file_info_impl(path: &Path) -> BuiltinResult<Value> {
     }
 }
 
-#[derive(Clone)]
 enum ParquetColumnBuilder {
     Number {
         values: Vec<f64>,
@@ -643,6 +635,8 @@ enum ParquetColumnBuilder {
     Text {
         values: Vec<String>,
     },
+    #[cfg(not(target_arch = "wasm32"))]
+    Categorical(CategoryColumn),
     DateTime {
         values: Vec<f64>,
     },
@@ -660,10 +654,11 @@ enum ParquetColumnBuilder {
 impl ParquetColumnBuilder {
     #[cfg(not(target_arch = "wasm32"))]
     fn from_arrow(
-        data_type: &arrow_schema::DataType,
+        field: &arrow_schema::Field,
         adjusted_to_utc: Option<bool>,
     ) -> BuiltinResult<Self> {
         use arrow_schema::DataType;
+        let data_type = field.data_type();
         let integer = match data_type {
             DataType::Int8 => Some(IntValue::I8(0)),
             DataType::Int16 => Some(IntValue::I16(0)),
@@ -684,11 +679,8 @@ impl ParquetColumnBuilder {
             DataType::Float32 | DataType::Float64 => Self::Number { values: Vec::new() },
             DataType::Boolean => Self::Logical { values: Vec::new() },
             DataType::Utf8 | DataType::LargeUtf8 => Self::Text { values: Vec::new() },
-            DataType::Dictionary(key, value)
-                if matches!(key.as_ref(), DataType::Int32)
-                    && matches!(value.as_ref(), DataType::Utf8) =>
-            {
-                Self::Text { values: Vec::new() }
+            data_type if parquet_category::supports(data_type) => {
+                Self::Categorical(CategoryColumn::new(field)?)
             }
             DataType::Timestamp(_, zone) => {
                 let zone = zone.as_ref().filter(|zone| !zone.is_empty());
@@ -773,6 +765,10 @@ impl ParquetColumnBuilder {
                 None => values.push(String::new()),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Categorical(..) => {
+                unreachable!("parquetread categorical columns use typed dictionary keys")
+            }
             Self::DateTime { values, .. } => match cell {
                 Some(ParquetCell::DateTime(value)) => values.push(value),
                 None => values.push(f64::NAN),
@@ -809,6 +805,8 @@ impl ParquetColumnBuilder {
             Self::Text { values } => StringArray::new(values.clone(), vec![values.len(), 1])
                 .map(Value::StringArray)
                 .map_err(|err| invalid_variable(format!("parquetread: {err}"))),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Categorical(column) => column.finish(runtime),
             Self::DateTime { values } => {
                 let tensor = Tensor::new(values.clone(), vec![values.len(), 1])
                     .map_err(|err| invalid_variable(format!("parquetread: {err}")))?;
