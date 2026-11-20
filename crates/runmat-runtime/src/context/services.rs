@@ -2375,6 +2375,12 @@ impl RuntimeServicePorts {
         self
     }
 
+    pub(super) fn allows_foreground_script_vault(&self) -> bool {
+        !self.shared.deny_ambient_local
+            && self.shared.selected_local.is_none()
+            && self.shared.selected_ui.is_none()
+    }
+
     pub fn host(&self) -> Option<&Rc<dyn RuntimeHostService>> {
         self.shared
             .selected_ui

@@ -106,6 +106,7 @@ target-lexicon = { workspace = true }
 image = { version = "0.24", default-features = false, features = ["png", "jpeg", "gif", "bmp", "tiff", "webp", "ico"] }
 calamine = { version = "0.37.0", features = ["chrono"] }
 zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
+zeroize.workspace = true
 
 # Platform-specific BLAS/LAPACK implementations
 [target.'cfg(target_os = "macos")'.dependencies]

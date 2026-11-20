@@ -44,6 +44,7 @@ mod host_clipboard;
 mod host_dialog;
 mod host_document;
 pub mod host_effect;
+mod host_script_vault;
 mod host_web;
 pub(crate) mod profiler;
 pub use profiler::{
@@ -196,6 +197,10 @@ pub use host_dialog::{
 };
 pub(crate) use host_document::request as request_document;
 pub use host_document::{HostDocumentRequest, HostTextLocation, HostTextSelection};
+pub use host_script_vault::{
+    RuntimeScriptSecretVault, ScriptSecretName, ScriptSecretValue, ScriptVaultError,
+    ScriptVaultQuery, ScriptVaultReply,
+};
 pub(crate) use host_web::invalid_viewer_close_handle;
 pub use host_web::{
     ExternalWebLaunch, ExternalWebTarget, PreparedWebViewerPresentation,

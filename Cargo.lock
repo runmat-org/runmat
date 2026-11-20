@@ -9307,6 +9307,7 @@ dependencies = [
  "wgpu",
  "whatlang",
  "windows-sys 0.59.0",
+ "zeroize",
  "zip",
 ]
 
