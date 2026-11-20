@@ -653,6 +653,37 @@ pub trait FsProvider: Send + Sync + 'static {
             "immutable version reads are unsupported by this provider",
         ))
     }
+    /// Read exactly one range of an immutable file version. The caller supplies
+    /// its total extent and snapshot. Requests are limited to the shared
+    /// workspace part bound; never download the whole file as a fallback.
+    async fn read_version_range(
+        &self,
+        _path: &Path,
+        _version: &str,
+        _size: u64,
+        _snapshot: &str,
+        _offset: u64,
+        _length: usize,
+    ) -> io::Result<Vec<u8>> {
+        Err(version_range_unavailable())
+    }
+
+    /// True only when bounded version handles can also serve std::io::Read.
+    fn supports_sync_version_ranges(&self) -> bool {
+        false
+    }
+
+    fn read_version_range_sync(
+        &self,
+        _path: &Path,
+        _version: &str,
+        _size: u64,
+        _snapshot: &str,
+        _offset: u64,
+        _length: usize,
+    ) -> io::Result<Vec<u8>> {
+        Err(version_range_unavailable())
+    }
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()>;
     /// Atomically create (None) or replace the exact previously published version.
     /// Implementations must never emulate this with a read followed by a write.
@@ -791,6 +822,13 @@ pub trait FsProvider: Send + Sync + 'static {
             "data chunk upload is unsupported by this provider",
         ))
     }
+}
+
+fn version_range_unavailable() -> io::Error {
+    io::Error::new(
+        ErrorKind::Unsupported,
+        "bounded immutable version reads are unsupported by this provider",
+    )
 }
 
 pub struct File {

@@ -354,6 +354,40 @@ impl FsProvider for SelectedFsProvider {
         self.require_absolute(path)?;
         self.inner.read_version(path, version, size, snapshot).await
     }
+    fn supports_sync_version_ranges(&self) -> bool {
+        self.read && self.inner.supports_sync_version_ranges()
+    }
+
+    fn read_version_range_sync(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.require_read()?;
+        self.require_absolute(path)?;
+        self.inner
+            .read_version_range_sync(path, version, size, snapshot, offset, length)
+    }
+
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.require_read()?;
+        self.require_absolute(path)?;
+        self.inner
+            .read_version_range(path, version, size, snapshot, offset, length)
+            .await
+    }
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.require_write()?;
         self.require_absolute(path)?;
