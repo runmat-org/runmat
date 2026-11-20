@@ -17,6 +17,8 @@ use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
 
 #[path = "portfolio/frontier.rs"]
 mod frontier;
+#[path = "portfolio/linear.rs"]
+mod linear;
 
 #[derive(Clone, Copy)]
 enum Property {
@@ -30,10 +32,14 @@ enum Property {
     UpperBound,
     LowerBudget,
     UpperBudget,
+    AEquality,
+    BEquality,
+    AInequality,
+    BInequality,
 }
 
 impl Property {
-    const ALL: [Self; 10] = [
+    const ALL: [Self; 14] = [
         Self::Name,
         Self::NumAssets,
         Self::AssetMean,
@@ -44,6 +50,10 @@ impl Property {
         Self::UpperBound,
         Self::LowerBudget,
         Self::UpperBudget,
+        Self::AEquality,
+        Self::BEquality,
+        Self::AInequality,
+        Self::BInequality,
     ];
     const VECTORS: [Self; 4] = [
         Self::AssetMean,
@@ -52,6 +62,10 @@ impl Property {
         Self::UpperBound,
     ];
     const SCALARS: [Self; 3] = [Self::RiskFreeRate, Self::LowerBudget, Self::UpperBudget];
+    const LINEAR: [(Self, Self); 2] = [
+        (Self::AEquality, Self::BEquality),
+        (Self::AInequality, Self::BInequality),
+    ];
 
     fn name(self) -> &'static str {
         match self {
@@ -65,6 +79,10 @@ impl Property {
             Self::UpperBound => "UpperBound",
             Self::LowerBudget => "LowerBudget",
             Self::UpperBudget => "UpperBudget",
+            Self::AEquality => "AEquality",
+            Self::BEquality => "bEquality",
+            Self::AInequality => "AInequality",
+            Self::BInequality => "bInequality",
         }
     }
 
@@ -77,6 +95,10 @@ impl Property {
                 Self::RiskFreeRate => &["rfr"],
                 Self::LowerBound => &["lb"],
                 Self::UpperBound => &["ub"],
+                Self::AEquality => &["ae"],
+                Self::BEquality => &["be"],
+                Self::AInequality => &["ai"],
+                Self::BInequality => &["bi"],
                 _ => &[],
             };
             if name.eq_ignore_ascii_case(property.name())
@@ -166,7 +188,11 @@ async fn construct(
         .flatten();
     let has_retained_extent = Property::VECTORS
         .into_iter()
-        .chain([Property::AssetCovar])
+        .chain([
+            Property::AssetCovar,
+            Property::AEquality,
+            Property::AInequality,
+        ])
         .any(|property| authored[property as usize].is_some_and(|v| !is_empty(v)));
     if let Some(update) = updates[Property::NumAssets as usize] {
         let requested =
@@ -211,6 +237,16 @@ async fn construct(
         .map(asset_count)
         .transpose()?
         .flatten();
+    let constraints = linear::Constraints::admit(&authored, &mut work).await?;
+    for pair in constraints.pairs().into_iter().flatten() {
+        let count = pair.columns();
+        if extent.is_some_and(|known| known != count) {
+            return Err(invalid(
+                "linear constraint column count differs from NumAssets",
+            ));
+        }
+        extent = Some(count);
+    }
     let mut numeric = [None; Property::ALL.len()];
     let mut has_asset_fields = false;
     for property in Property::VECTORS.into_iter().chain([Property::AssetCovar]) {
@@ -274,6 +310,12 @@ async fn construct(
         };
         let assets = extent.expect("numeric fields establish an asset extent");
         projected[property as usize] = view.project(property, assets, &mut work).await?;
+    }
+    for ((matrix_key, rhs_key), pair) in Property::LINEAR.into_iter().zip(constraints.pairs()) {
+        if let Some(pair) = pair {
+            projected[matrix_key as usize] = pair.matrix().clone();
+            projected[rhs_key as usize] = pair.project_rhs(rhs_key, &mut work).await?;
+        }
     }
     work.check()?;
     crate::execution::object::construct_object_with_metadata_in_captured_context(

@@ -78,6 +78,17 @@ pub(super) async fn estimate(
     let initial = retained_tensor(raw(Property::InitPort), [count, 1])?;
     let lower = retained_tensor(raw(Property::LowerBound), [count, 1])?;
     let upper = retained_tensor(raw(Property::UpperBound), [count, 1])?;
+    let authored = linear::Constraints::admit(&fields, &mut work).await?;
+    let [equalities, inequalities] = authored.pairs();
+    if [equalities, inequalities]
+        .into_iter()
+        .flatten()
+        .any(|rows| rows.columns() != count)
+    {
+        return Err(invalid(
+            "linear constraint column count differs from NumAssets",
+        ));
+    }
     let finite_scalar = |property: Property| -> BuiltinResult<Option<f64>> {
         Ok(optional_real(Some(raw(property)), property)?
             .map(|view| view.scalar_value(property))
@@ -112,6 +123,8 @@ pub(super) async fn estimate(
         upper: upper.map(doubles),
         lower_budget,
         upper_budget,
+        equalities,
+        inequalities,
     };
     let p = covariance_upper(count, doubles(covariance), &mut work).await?;
     work.check()?;
@@ -254,6 +267,8 @@ struct FeasibleSet<'a> {
     upper: Option<&'a [f64]>,
     lower_budget: Option<f64>,
     upper_budget: Option<f64>,
+    equalities: Option<&'a linear::Rows<'a>>,
+    inequalities: Option<&'a linear::Rows<'a>>,
 }
 
 impl FeasibleSet<'_> {
@@ -306,8 +321,22 @@ impl FeasibleSet<'_> {
                 self.upper_budget.map(|upper| (1., upper)),
             ]
         };
-        let (a_eq, b_eq) = sum_rows(self.count, [equality, None], cash.then_some(1.), work).await?;
-        let (a_ineq, b_ineq) = sum_rows(self.count, inequalities, cash.then_some(0.), work).await?;
+        let (a_eq, b_eq) = constraint_rows(
+            self.count,
+            self.equalities,
+            [equality, None],
+            cash.then_some(1.),
+            work,
+        )
+        .await?;
+        let (a_ineq, b_ineq) = constraint_rows(
+            self.count,
+            self.inequalities,
+            inequalities,
+            cash.then_some(0.),
+            work,
+        )
+        .await?;
         Ok((
             lp::Problem {
                 f,
@@ -364,7 +393,7 @@ async fn minimum(
     .await?;
     work.check()?;
     match outcome {
-        qp::Termination::Optimal(point) => checked_point(point, feasible.count, false, compact),
+        qp::Termination::Optimal(point) => checked_point(point, feasible, false, compact),
         qp::Termination::Infeasible => Err(infeasible()),
         qp::Termination::Nonconvex => Err(nonconvex()),
         qp::Termination::Unverified(message) => Err(failure("Unverified", message)),
@@ -397,7 +426,7 @@ async fn maximum(
     let outcome = lp::solve(problem, &mut work.cooperation).await?;
     work.check()?;
     match outcome {
-        lp::Termination::Optimal(point) => checked_point(point, feasible.count, cash, compact),
+        lp::Termination::Optimal(point) => checked_point(point, feasible, cash, compact),
         lp::Termination::Infeasible => Err(infeasible()),
         lp::Termination::Unbounded if !compact => Err(unbounded()),
         lp::Termination::Unbounded => Err(failure(
@@ -410,14 +439,20 @@ async fn maximum(
 
 fn checked_point(
     mut point: Vec<f64>,
-    count: usize,
+    feasible: &FeasibleSet<'_>,
     cash: bool,
     compact: bool,
 ) -> BuiltinResult<Vec<f64>> {
     if !compact {
+        if feasible.equalities.is_some() || feasible.inequalities.is_some() {
+            return Err(failure(
+                "UnsupportedCompactness",
+                "linear rows may bound the portfolio, but this path requires independently bounded asset weights",
+            ));
+        }
         return Err(unbounded());
     }
-    if point.len().checked_sub(usize::from(cash)) != Some(count) {
+    if point.len().checked_sub(usize::from(cash)) != Some(feasible.count) {
         return Err(failure(
             "Unverified",
             "solver result does not match NumAssets",
@@ -479,45 +514,78 @@ async fn bounds(
     Ok(Bounds { lb, ub, compact })
 }
 
-async fn sum_rows(
+async fn constraint_rows(
     assets: usize,
-    rows: [Option<(f64, f64)>; 2],
+    authored: Option<&linear::Rows<'_>>,
+    budget_rows: [Option<(f64, f64)>; 2],
     cash_coefficient: Option<f64>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<(CscMatrix<f64>, Vec<f64>)> {
-    let nrows = rows.iter().flatten().count();
+    let user_count = authored.map_or(0, linear::Rows::rows);
+    let nrows = user_count
+        .checked_add(budget_rows.iter().flatten().count())
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let columns = assets
         .checked_add(usize::from(cash_coefficient.is_some()))
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let has_cash_entry = cash_coefficient.is_some_and(|coefficient| coefficient != 0.);
-    let entries = assets
+    let budget_capacity = assets
         .checked_add(usize::from(has_cash_entry))
-        .and_then(|count| count.checked_mul(nrows))
+        .and_then(|count| count.checked_mul(nrows - user_count))
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let pointers = columns
         .checked_add(1)
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let mut pointers = backing(pointers, work.runtime)?;
-    let mut indices = backing(entries, work.runtime)?;
-    let mut coefficients = backing(entries, work.runtime)?;
-    let b = rows.iter().flatten().map(|&(_, rhs)| rhs).collect();
-    pointers.push(0);
-    for from in (0..assets).step_by(Work::CHUNK) {
-        let end = assets.min(from.saturating_add(Work::CHUNK));
-        for _ in from..end {
-            for (row, &(coefficient, _)) in rows.iter().flatten().enumerate() {
-                indices.push(row);
-                coefficients.push(coefficient);
-            }
-            pointers.push(coefficients.len());
+    let mut indices = backing(budget_capacity, work.runtime)?;
+    let mut coefficients = backing(budget_capacity, work.runtime)?;
+    let mut b = backing(nrows, work.runtime)?;
+    if let Some(authored) = authored {
+        for from in (0..user_count).step_by(Work::CHUNK) {
+            let end = user_count.min(from.saturating_add(Work::CHUNK));
+            b.extend((from..end).map(|row| authored.rhs(row)));
+            work.completed(end - from).await?;
         }
-        work.completed(end - from).await?;
     }
+    b.extend(budget_rows.iter().flatten().map(|&(_, rhs)| rhs));
+    pointers.push(0);
+    for column in 0..assets {
+        if let Some(authored) = authored {
+            let source = authored.column(column);
+            for from in (0..source.len()).step_by(Work::CHUNK) {
+                let end = source.len().min(from.saturating_add(Work::CHUNK));
+                for index in from..end {
+                    let (row, coefficient) = source.at(index);
+                    push_coefficient(
+                        &mut indices,
+                        &mut coefficients,
+                        row,
+                        coefficient,
+                        work.runtime,
+                    )?;
+                }
+                work.completed(end - from).await?;
+            }
+        }
+        for (row, &(coefficient, _)) in budget_rows.iter().flatten().enumerate() {
+            push_coefficient(
+                &mut indices,
+                &mut coefficients,
+                user_count + row,
+                coefficient,
+                work.runtime,
+            )?;
+        }
+        pointers.push(coefficients.len());
+        if column % Work::CHUNK == Work::CHUNK - 1 {
+            work.completed(Work::CHUNK).await?;
+        }
+    }
+    work.completed(assets % Work::CHUNK).await?;
     if let Some(cash) = cash_coefficient {
         if has_cash_entry {
-            for row in 0..nrows {
-                indices.push(row);
-                coefficients.push(cash);
+            for row in user_count..nrows {
+                push_coefficient(&mut indices, &mut coefficients, row, cash, work.runtime)?;
             }
         }
         pointers.push(coefficients.len());
@@ -526,6 +594,22 @@ async fn sum_rows(
         CscMatrix::new(nrows, columns, pointers, indices, coefficients),
         b,
     ))
+}
+
+fn push_coefficient(
+    indices: &mut Vec<usize>,
+    coefficients: &mut Vec<f64>,
+    row: usize,
+    coefficient: f64,
+    runtime: &RuntimeContext,
+) -> BuiltinResult<()> {
+    if coefficient != 0. {
+        indices.try_reserve(1).map_err(|_| reserve(runtime))?;
+        coefficients.try_reserve(1).map_err(|_| reserve(runtime))?;
+        indices.push(row);
+        coefficients.push(coefficient);
+    }
+    Ok(())
 }
 
 async fn covariance_upper(
@@ -539,18 +623,17 @@ async fn covariance_upper(
     let mut pointers = backing(pointers, work.runtime)?;
     let mut indices = Vec::new();
     let mut coefficients = Vec::new();
-    let runtime = work.runtime;
-    let failed = |_| reserve(runtime);
     pointers.push(0);
     for (column, values) in covariance.chunks_exact(n).enumerate() {
         for (chunk, values) in values[..=column].chunks(Work::CHUNK).enumerate() {
             for (offset, &value) in values.iter().enumerate() {
-                if value != 0.0 {
-                    indices.try_reserve(1).map_err(failed)?;
-                    coefficients.try_reserve(1).map_err(failed)?;
-                    indices.push(chunk * Work::CHUNK + offset);
-                    coefficients.push(value);
-                }
+                push_coefficient(
+                    &mut indices,
+                    &mut coefficients,
+                    chunk * Work::CHUNK + offset,
+                    value,
+                    work.runtime,
+                )?;
             }
             work.completed(values.len()).await?;
         }

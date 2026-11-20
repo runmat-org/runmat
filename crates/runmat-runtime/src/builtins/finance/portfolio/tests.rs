@@ -169,10 +169,15 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
             Value::Num(2.),
             Value::string("covar"),
             Value::Num(1.),
+            Value::string("ai"),
+            tensor([2, 2], &[1., 0., 0., 1.]),
+            Value::string("bi"),
+            Value::Num(1.),
         ],
     )
     .unwrap();
     expect_tensor(object(&result), "AssetCovar", [2, 2], &[1., 0., 0., 1.]);
+    expect_tensor(object(&result), "bInequality", [2, 1], &[1., 1.]);
     assert!(ledger.snapshot().free_bytes() < before);
     let retained = ledger.snapshot().free_bytes();
     let denied = block_on(frontier::estimate(&runtime, result.value(), None, 1))
@@ -229,12 +234,12 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         ],
     )
     .unwrap();
-    fn check(result: Option<RootedValue>, columns: usize, expected: &[f64]) {
+    fn check(result: Option<RootedValue>, shape: [usize; 2], expected: &[f64]) {
         let result = result.expect("requested output");
         let Value::Tensor(tensor) = result.value() else {
             panic!("portfolio column");
         };
-        assert_eq!(tensor.shape(), [2, columns]);
+        assert_eq!(tensor.shape(), shape);
         assert_eq!(tensor.len(), expected.len());
         for (actual, expected) in tensor.as_f64_slice().unwrap().iter().zip(expected) {
             assert!((actual - expected).abs() < 1e-5, "{actual} != {expected}");
@@ -249,9 +254,9 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
             3,
         ))
         .unwrap();
-        check(weights, 2, &[0.8, 0.2, 0.0, 1.0]);
-        check(purchases, 2, &[0.3, 0.0, 0.0, 0.5]);
-        check(sales, 2, &[0.0, 0.3, 0.5, 0.0]);
+        check(weights, [2, 2], &[0.8, 0.2, 0.0, 1.0]);
+        check(purchases, [2, 2], &[0.3, 0.0, 0.0, 0.5]);
+        check(sales, [2, 2], &[0.0, 0.3, 0.5, 0.0]);
     }
     // Sum >= .5 and per-asset upper bound .3: both must bind.
     let adjusted = run(
@@ -274,7 +279,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         1,
     ))
     .unwrap();
-    check(weights, 1, &[0.3, 0.2]);
+    check(weights, [2, 1], &[0.3, 0.2]);
     assert!(purchases.is_none() && sales.is_none());
 
     // The rate on idle cash exceeds both means. Max invests only the
@@ -297,9 +302,105 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         3,
     ))
     .unwrap();
-    check(weights, 1, &[0.2, 0.3]);
-    check(purchases, 1, &[0.2, 0.3]);
-    check(sales, 1, &[0.0, 0.0]);
+    check(weights, [2, 1], &[0.2, 0.3]);
+    check(purchases, [2, 1], &[0.2, 0.3]);
+    check(sales, [2, 1], &[0.0, 0.0]);
+
+    // Author a dense equality before specifying moments: A's exact column
+    // count owns NumAssets. Retain a sparse inequality and expand its scalar
+    // RHS to two rows. Both solvers must honor the independent constraints.
+    let a = tensor([1, 3], &[0., 0., 1.]);
+    let ai = Value::SparseTensor(
+        runmat_value::SparseTensor::new(2, 3, vec![0, 1, 2, 2], vec![1, 0], vec![-1., 1.]).unwrap(),
+    );
+    let constrained = run(
+        &runtime,
+        &[
+            Value::string("ae"),
+            a.clone(),
+            Value::string("be"),
+            Value::Num(0.25),
+            Value::string("AInequality"),
+            ai.clone(),
+            Value::string("bi"),
+            Value::Num(0.25),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        object(&constrained).property("NumAssets"),
+        Some(&Value::Num(3.))
+    );
+    assert_eq!(object(&constrained).property("AEquality"), Some(&a));
+    assert_eq!(object(&constrained).property("AInequality"), Some(&ai));
+    expect_tensor(object(&constrained), "bInequality", [2, 1], &[0.25, 0.25]);
+    let full = run(
+        &runtime,
+        &[
+            constrained.value().clone(),
+            Value::string("mean"),
+            tensor([3, 1], &[0.125, 0.375, 0.25]),
+            Value::string("covar"),
+            tensor([3, 1], &[1., 8., 4.]),
+            Value::string("lb"),
+            Value::Num(0.),
+            Value::string("budget"),
+            Value::Num(1.),
+        ],
+    )
+    .unwrap();
+    let [weights, _, _] = block_on(frontier::estimate(&runtime, full.value(), None, 1)).unwrap();
+    check(weights, [3, 2], &[2. / 3., 1. / 12., 0.25, 0.5, 0.25, 0.25]);
+    let cash_with_rows = run(
+        &runtime,
+        &[
+            full.value().clone(),
+            Value::string("LowerBudget"),
+            Value::Num(0.5),
+            Value::string("RiskFreeRate"),
+            Value::Num(0.5),
+        ],
+    )
+    .unwrap();
+    let [weights, _, _] = block_on(frontier::estimate(
+        &runtime,
+        cash_with_rows.value(),
+        Some(&max),
+        1,
+    ))
+    .unwrap();
+    check(weights, [3, 1], &[0., 0.25, 0.25]);
+    for (args, expected) in [
+        (
+            vec![
+                full.value().clone(),
+                Value::string("be"),
+                tensor([0, 0], &[]),
+            ],
+            "both its matrix",
+        ),
+        (
+            vec![
+                full.value().clone(),
+                Value::string("bi"),
+                tensor([3, 1], &[1., 1., 1.]),
+            ],
+            "one value per row",
+        ),
+        (
+            vec![
+                full.value().clone(),
+                Value::string("ae"),
+                tensor([1, 2], &[1., 1.]),
+            ],
+            "column count differs",
+        ),
+    ] {
+        let error = run(&runtime, &args)
+            .err()
+            .expect("inconsistent authored update");
+        assert!(error.message().contains(expected), "{}", error.message());
+    }
 
     for (key, value, choice, expected) in [
         (
