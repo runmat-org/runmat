@@ -54,7 +54,7 @@ impl UiTablePreviewText {
 
     pub fn from_utf16(
         units: &[runmat_value::Utf16CodeUnit],
-    ) -> Result<Self, char::DecodeUtf16Error> {
+    ) -> Result<Self, std::char::DecodeUtf16Error> {
         const EDGE: usize = UiTablePresentation::MAX_TEXT_BYTES + 1;
         let mut head = String::new();
         let mut overflowed = false;
