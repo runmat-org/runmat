@@ -858,6 +858,10 @@ export type ExternalWebHandler = (
   signal: AbortSignal
 ) => ExternalWebLaunch | Promise<ExternalWebLaunch>;
 
+/** Mount and return a new unbound canvas on this worker. Abort revokes the
+ * exact canvas, even after the mount acknowledges. */
+export type AppGraphicsSurfaceOpener = (signal: AbortSignal) => number | Promise<number>;
+
 export interface AxesInfo {
   handle: number;
   axesRows: number;
@@ -1423,6 +1427,8 @@ export interface RunMatSessionHandle {
   attachGraphicsSurface?(surfaceId: number): Promise<void>;
   /** Reserve one installed, unbound app canvas for a subsequent fresh Figure. */
   reserveAppGraphicsSurface?(surfaceId: number): Promise<void>;
+  /** Install a host that mounts a canvas only when an actual app Figure is requested. */
+  setAppGraphicsSurfaceOpener?(opener: AppGraphicsSurfaceOpener): Promise<void>;
   /** Capture this attachment for one installed DOM handler. Reattach invalidates it. */
   captureAppGraphicsPointer?(surfaceId: number): Promise<AppGraphicsPointerHandler>;
   /** Retire the selected presentation/callback owner without destroying the canvas. */
@@ -1557,6 +1563,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   currentFigureHandle?: () => number;
   attachGraphicsSurface?: (surfaceId: number) => void;
   reserveAppGraphicsSurface?: (surfaceId: number) => void;
+  setAppGraphicsSurfaceOpener?: (opener: AppGraphicsSurfaceOpener) => void;
   captureAppGraphicsPointerEpoch?: (surfaceId: number) => number;
   handleAppGraphicsPointer?: (surfaceId: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
   detachGraphicsSurface?: () => void;
@@ -3213,6 +3220,12 @@ class WebRunMatSession implements RunMatSessionHandle {
     this.ensureActive();
     requireNativeFunction(this.native, "reserveAppGraphicsSurface");
     this.native.reserveAppGraphicsSurface(surfaceId);
+  }
+
+  async setAppGraphicsSurfaceOpener(opener: AppGraphicsSurfaceOpener): Promise<void> {
+    this.ensureActive();
+    requireNativeFunction(this.native, "setAppGraphicsSurfaceOpener");
+    this.native.setAppGraphicsSurfaceOpener(opener);
   }
 
   async captureAppGraphicsPointer(surfaceId: number): Promise<AppGraphicsPointerHandler> {

@@ -1,13 +1,13 @@
-//! Explicit same-worker service for one already bound Figure/surface issuance.
+//! Explicit same-worker service for a selected Figure/surface issuance.
 use super::*;
 use crate::builtins::plotting::{state, web::WebSurfacePresentationPort};
 use crate::{build_runtime_error, RuntimeError};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     future::Future,
     num::NonZeroUsize,
     pin::Pin,
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::atomic::{AtomicU32, Ordering},
     task::{Context, Poll},
 };
@@ -17,25 +17,123 @@ fn error(message: &'static str) -> RuntimeError {
         .with_identifier("RunMat:graphics:WebPresentation")
         .build()
 }
-struct Inner {
+
+/// A newly mounted canvas issued by the selected embedding host. Its release
+/// closes only that mount, including if the first Figure never publishes.
+pub struct WebMountedAppSurface {
+    surface: u32,
+    release: Option<Box<dyn FnOnce()>>,
+}
+
+impl WebMountedAppSurface {
+    pub fn new(surface: u32, release: impl FnOnce() + 'static) -> Self {
+        Self {
+            surface,
+            release: Some(Box::new(release)),
+        }
+    }
+}
+
+impl Drop for WebMountedAppSurface {
+    fn drop(&mut self) {
+        if let Some(release) = self.release.take() {
+            release();
+        }
+    }
+}
+
+pub type WebAppSurfaceOpener =
+    Rc<dyn Fn() -> RuntimeServiceFuture<Result<WebMountedAppSurface, RuntimeError>>>;
+
+struct Selection {
     port: Rc<WebSurfacePresentationPort>,
+    input_epoch: u32,
+    mount: RefCell<Option<WebMountedAppSurface>>,
+}
+
+impl Selection {
+    fn new(
+        port: WebSurfacePresentationPort,
+        mount: Option<WebMountedAppSurface>,
+    ) -> Result<Rc<Self>, RuntimeError> {
+        // An event captured before a reattach must not address its successor,
+        // even if the reported surface ID and Figure look unchanged.
+        static NEXT_EPOCH: AtomicU32 = AtomicU32::new(1);
+        let input_epoch = NEXT_EPOCH
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+                next.checked_add(1)
+            })
+            .map_err(|_| error("web graphics attachment generations exhausted"))?;
+        Ok(Rc::new(Self {
+            port: Rc::new(port),
+            input_epoch,
+            mount: RefCell::new(mount),
+        }))
+    }
+
+    fn retire(&self) {
+        self.port.retire();
+        let mount = self.mount.borrow_mut().take();
+        drop(mount);
+    }
+}
+
+struct Inner {
+    identity: RuntimeContextLocalId,
+    selection: RefCell<Option<Rc<Selection>>>,
+    opener: Option<WebAppSurfaceOpener>,
+    opening: RefCell<Weak<()>>,
     callbacks: WeakRuntimeGraphicsCallbackQueue,
     maximum_snapshot_bytes: NonZeroUsize,
     pending: Cell<bool>,
     busy: Cell<bool>,
     retired: Cell<bool>,
-    input_epoch: u32,
 }
 impl Inner {
     fn check(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
-        if self.retired.get() {
+        if self.retired.get() || self.identity != runtime.local_identity() {
             return Err(error("web graphics attachment has retired"));
         }
-        self.port.check_context(runtime)
+        if let Some(selection) = self.selection.borrow().as_ref() {
+            return selection.port.check_context(runtime);
+        }
+        if runtime.is_cancelled() {
+            return Err(error("web graphics invocation was cancelled"));
+        }
+        super::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "selected web presentation",
+            "the existing Web renderer requires unrestricted workspace",
+        )
+    }
+    fn selection(&self) -> Result<Rc<Selection>, RuntimeError> {
+        self.selection
+            .borrow()
+            .clone()
+            .ok_or_else(|| error("no selected web surface"))
+    }
+    fn remove_if(&self, expected: &Rc<Selection>) {
+        // Release host-owned cleanup after dropping the RefCell borrow: a
+        // mounted host can synchronously observe its abort signal.
+        let removed = {
+            let mut selected = self.selection.borrow_mut();
+            if selected
+                .as_ref()
+                .is_some_and(|actual| Rc::ptr_eq(actual, expected))
+            {
+                selected.take()
+            } else {
+                None
+            }
+        };
+        if let Some(removed) = removed {
+            self.pending.set(false);
+            removed.retire();
+        }
     }
     fn scoped_runtime(&self) -> Result<RuntimeContext, RuntimeError> {
         let runtime = self.origin_runtime()?;
-        self.port.check_live(&runtime)?;
+        self.selection()?.port.check_live(&runtime)?;
         Ok(runtime)
     }
     fn origin_runtime(&self) -> Result<RuntimeContext, RuntimeError> {
@@ -59,6 +157,37 @@ impl WebGraphicsAttachment {
         } else {
             port.check_fresh(runtime)?;
         }
+        Self::install(
+            runtime,
+            Some(Selection::new(port, None)?),
+            None,
+            callbacks,
+            maximum_snapshot_bytes,
+        )
+    }
+
+    pub fn new_lazy(
+        runtime: &RuntimeContext,
+        opener: WebAppSurfaceOpener,
+        callbacks: WeakRuntimeGraphicsCallbackQueue,
+        maximum_snapshot_bytes: NonZeroUsize,
+    ) -> Result<Self, RuntimeError> {
+        Self::install(
+            runtime,
+            None,
+            Some(opener),
+            callbacks,
+            maximum_snapshot_bytes,
+        )
+    }
+
+    fn install(
+        runtime: &RuntimeContext,
+        selection: Option<Rc<Selection>>,
+        opener: Option<WebAppSurfaceOpener>,
+        callbacks: WeakRuntimeGraphicsCallbackQueue,
+        maximum_snapshot_bytes: NonZeroUsize,
+    ) -> Result<Self, RuntimeError> {
         if !callbacks
             .upgrade()
             .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
@@ -67,26 +196,27 @@ impl WebGraphicsAttachment {
                 "web graphics requires its original live callback queue",
             ));
         }
-        // An event closure captured before a reattach cannot address the
-        // successor, even when the surface ID and Figure remain unchanged.
-        static NEXT_EPOCH: AtomicU32 = AtomicU32::new(1);
-        let input_epoch = NEXT_EPOCH
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
-                next.checked_add(1)
-            })
-            .map_err(|_| error("web graphics attachment generations exhausted"))?;
+        let bound = selection
+            .as_ref()
+            .is_some_and(|selected| selected.port.receiver().is_some());
         Ok(Self(Rc::new(Inner {
-            port: Rc::new(port),
+            identity: runtime.local_identity(),
+            selection: RefCell::new(selection),
+            opener,
+            opening: RefCell::new(Weak::new()),
             callbacks,
             maximum_snapshot_bytes,
             pending: Cell::new(bound),
             busy: Cell::new(false),
             retired: Cell::new(false),
-            input_epoch,
         })))
     }
 }
 impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
+    fn is_selected_for_presentation(&self) -> bool {
+        self.0.opener.is_none() || self.0.selection.borrow().is_some()
+    }
+
     fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         // Zero-sized Box has no allocation. Bare legacy entry cannot admit a
         // current invocation; canonical Runtime consumers use preparation below.
@@ -112,7 +242,8 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         {
             return Err(error("web graphics callback owner has retired"));
         }
-        let receiver = self.0.port.receiver();
+        let selected = self.0.selection()?;
+        let receiver = selected.port.receiver();
         if receiver
             .as_ref()
             .is_none_or(|receiver| !state::graphics_receiver_valid(receiver))
@@ -120,7 +251,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             self.0.pending.set(false);
         }
         let scene = if self.0.pending.get() {
-            self.0.port.check_live(runtime)?;
+            selected.port.check_live(runtime)?;
             let receiver = receiver.ok_or_else(|| error("selected Figure is absent"))?;
             let runmat_value::GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
                 return Err(error("selected web port is not a Figure"));
@@ -146,6 +277,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         };
         Ok(Box::pin(Flush {
             owner: self.0.clone(),
+            selected,
             scene,
             frame: None,
             callbacks: None,
@@ -167,7 +299,10 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
                 "web property scene exceeds its selected retention bound",
             ));
         }
-        self.0.port.admit_scene_update(&runtime, proposal)
+        self.0
+            .selection()?
+            .port
+            .admit_scene_update(&runtime, proposal)
     }
     fn admit_fresh_app_figure(
         &self,
@@ -180,7 +315,58 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
                 "fresh app Figure exceeds its selected surface or retention capacity",
             ));
         }
-        self.0.port.check_fresh(runtime)
+        self.0.selection()?.port.check_fresh(runtime)
+    }
+
+    fn prepare_fresh_app_figure(
+        &self,
+        runtime: &RuntimeContext,
+        retained_bytes: usize,
+    ) -> Result<Option<RuntimeFreshAppFigurePreparation>, RuntimeError> {
+        let Some(opener) = self.0.opener.clone() else {
+            self.admit_fresh_app_figure(runtime, retained_bytes)?;
+            return Ok(None);
+        };
+        self.0.check(runtime)?;
+        if self.0.busy.get() || retained_bytes > self.0.maximum_snapshot_bytes.get() {
+            return Err(error(
+                "fresh app Figure exceeds selected retention capacity",
+            ));
+        }
+        if self.0.selection.borrow().is_some() || self.0.opening.borrow().upgrade().is_some() {
+            return Err(error(
+                "app Figure host already owns a selected or mounting surface",
+            ));
+        }
+        let opening = Rc::new(());
+        *self.0.opening.borrow_mut() = Rc::downgrade(&opening);
+        let runtime = runtime.clone();
+        let owner = self.0.clone();
+        let operation: RuntimeFreshAppFigurePreparation = Box::pin(async move {
+            owner.check(&runtime)?;
+            let mount = opener().await?;
+            owner.check(&runtime)?;
+            if owner.selection.borrow().is_some()
+                || !Weak::ptr_eq(&owner.opening.borrow(), &Rc::downgrade(&opening))
+            {
+                return Err(error(
+                    "fresh app canvas request was replaced while mounting",
+                ));
+            }
+            let port = crate::builtins::plotting::web::reserve_fresh_surface_presentation_port(
+                &runtime,
+                mount.surface,
+            )?;
+            let selected = Selection::new(port, Some(mount))?;
+            *owner.selection.borrow_mut() = Some(selected.clone());
+            let reservation: Box<dyn RuntimeFreshAppFigureReservation> = Box::new(WebReservation {
+                owner,
+                selected,
+                committed: false,
+            });
+            Ok(reservation)
+        });
+        Ok(Some(operation))
     }
 
     fn present_fresh_app_figure(
@@ -192,7 +378,11 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             .retained_byte_upper_bound()
             .ok_or_else(|| error("fresh app Figure retention overflowed"))?;
         self.admit_fresh_app_figure(&runtime, retained)?;
-        self.0.port.clone().present_first_scene(&runtime, scene)
+        self.0
+            .selection()?
+            .port
+            .clone()
+            .present_first_scene(&runtime, scene)
     }
     fn present_scene_update(
         &self,
@@ -205,7 +395,11 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         {
             return Err(error("web scene exceeds its selected retention bound"));
         }
-        self.0.port.clone().present_scene_update(&runtime, scene)
+        self.0
+            .selection()?
+            .port
+            .clone()
+            .present_scene_update(&runtime, scene)
     }
     fn presented_app_geometry(
         &self,
@@ -216,6 +410,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
     ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
         self.0.check(runtime)?;
         self.0
+            .selection()?
             .port
             .presented_app_geometry(runtime, figure, scene, slot)
     }
@@ -225,8 +420,9 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         surface: u32,
     ) -> Result<u32, RuntimeError> {
         self.0.check(runtime)?;
-        self.0.port.check_input_surface(runtime, surface)?;
-        Ok(self.0.input_epoch)
+        let selected = self.0.selection()?;
+        selected.port.check_input_surface(runtime, surface)?;
+        Ok(selected.input_epoch)
     }
 
     fn request_web_app_input(
@@ -237,7 +433,8 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         event: WebGraphicsPointerEvent,
     ) -> Result<Option<GraphicsCallbackHostTicket>, RuntimeError> {
         self.0.check(runtime)?;
-        if epoch != self.0.input_epoch {
+        let selected = self.0.selection()?;
+        if epoch != selected.input_epoch {
             return Err(error("pointer input belongs to a retired web attachment"));
         }
         let queue = self
@@ -246,7 +443,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             .upgrade()
             .filter(|queue| queue.belongs_to(runtime.local_identity()))
             .ok_or_else(|| error("selected app input callback queue retired"))?;
-        let Some(gesture) = self.0.port.render_app_input(runtime, surface, event)? else {
+        let Some(gesture) = selected.port.render_app_input(runtime, surface, event)? else {
             return Ok(None);
         };
         state::app_control::request_presented_activation(gesture, &queue.host_admission_token())
@@ -258,6 +455,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         self.0.scoped_runtime()?;
         if !self
             .0
+            .selection()?
             .port
             .receiver()
             .is_some_and(|current| receiver.shares_lease(&current))
@@ -270,18 +468,64 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
     fn retire(&self) {
         self.0.retired.set(true);
         self.0.pending.set(false);
-        self.0.port.retire();
+        let selection = self.0.selection.borrow_mut().take();
+        if let Some(selection) = selection {
+            selection.retire();
+        }
     }
     fn retire_scene(&self, receiver: &runmat_value::GraphicsReceiverRef) {
-        if self
-            .0
-            .port
-            .receiver()
-            .is_some_and(|current| receiver.shares_lease(&current))
+        if let Ok(selected) = self.0.selection() {
+            if selected
+                .port
+                .receiver()
+                .is_some_and(|current| receiver.shares_lease(&current))
+            {
+                if self.0.opener.is_none() {
+                    self.0.retired.set(true);
+                }
+                selected.port.retire_selected_figure(receiver);
+                self.0.remove_if(&selected);
+            }
+        }
+    }
+}
+
+struct WebReservation {
+    owner: Rc<Inner>,
+    selected: Rc<Selection>,
+    committed: bool,
+}
+
+impl RuntimeFreshAppFigureReservation for WebReservation {
+    fn check_presented(
+        &self,
+        runtime: &RuntimeContext,
+        receiver: &runmat_value::GraphicsReceiverRef,
+    ) -> Result<(), RuntimeError> {
+        self.owner.check(runtime)?;
+        if !Rc::ptr_eq(&self.owner.selection()?, &self.selected)
+            || !self
+                .selected
+                .port
+                .receiver()
+                .is_some_and(|current| current.shares_lease(receiver))
         {
-            self.0.retired.set(true);
-            self.0.pending.set(false);
-            self.0.port.retire_selected_figure(receiver);
+            return Err(error(
+                "fresh app frame does not belong to the mounted surface",
+            ));
+        }
+        self.selected.port.check_live(runtime)
+    }
+
+    fn commit(mut self: Box<Self>) {
+        self.committed = true;
+    }
+}
+
+impl Drop for WebReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.owner.remove_if(&self.selected);
         }
     }
 }
@@ -310,6 +554,7 @@ impl RuntimeGraphicsFlushOperation for ContextRequired {
 }
 struct Flush {
     owner: Rc<Inner>,
+    selected: Rc<Selection>,
     scene: Option<RuntimeGraphicsScene>,
     frame: Option<Pin<Box<dyn RuntimeGraphicsFlushOperation>>>,
     callbacks: Option<Pin<Box<dyn Future<Output = Result<(), RuntimeError>>>>>,
@@ -355,6 +600,15 @@ impl Future for Flush {
         if let Err(error) = this.owner.check(&this.runtime) {
             return this.fail(error);
         }
+        if !this
+            .owner
+            .selection
+            .borrow()
+            .as_ref()
+            .is_some_and(|selected| Rc::ptr_eq(selected, &this.selected))
+        {
+            return this.fail(error("selected surface changed during a web flush"));
+        }
         if this.phase == 0 {
             if this.owner.busy.replace(true) {
                 return this.fail(error("web graphics renderer is busy"));
@@ -362,7 +616,7 @@ impl Future for Flush {
             this.owns_busy = true;
             if let Some(scene) = this.scene.take() {
                 match this
-                    .owner
+                    .selected
                     .port
                     .clone()
                     .present_scene_update(&this.runtime, scene)

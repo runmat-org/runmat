@@ -41,16 +41,48 @@ impl RunMatSession {
         port: runmat_runtime::builtins::plotting::web::WebSurfacePresentationPort,
         gui: &runmat_config::runtime::GuiConfig,
     ) -> Result<(), runmat_runtime::RuntimeError> {
-        use runmat_runtime::context::{RuntimeGraphicsCallbackQueue, WebGraphicsAttachment};
+        self.install_web_graphics_owner(gui, move |runtime, queue, limit| {
+            runmat_runtime::context::WebGraphicsAttachment::new(runtime, port, queue, limit)
+        })
+    }
+
+    /// Install an inert selected host for future app Figure requests on this
+    /// session's own worker. It does not select or mount a canvas.
+    #[cfg(target_arch = "wasm32")]
+    pub fn install_lazy_web_app_surface_opener(
+        &mut self,
+        opener: runmat_runtime::context::WebAppSurfaceOpener,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        if self.runtime_context.service_ports().graphics_presentation().is_some() {
+            return Err(runmat_runtime::build_runtime_error(
+                "cannot replace an active graphics presentation with a lazy app opener",
+            ).build());
+        }
+        self.install_web_graphics_owner(gui, move |runtime, queue, limit| {
+            runmat_runtime::context::WebGraphicsAttachment::new_lazy(runtime, opener, queue, limit)
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn install_web_graphics_owner(
+        &mut self,
+        gui: &runmat_config::runtime::GuiConfig,
+        attachment: impl FnOnce(
+            &runmat_runtime::context::RuntimeContext,
+            runmat_runtime::context::WeakRuntimeGraphicsCallbackQueue,
+            std::num::NonZeroUsize,
+        ) -> Result<runmat_runtime::context::WebGraphicsAttachment, runmat_runtime::RuntimeError>,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        use runmat_runtime::context::RuntimeGraphicsCallbackQueue;
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
             &self.runtime_context,
             gui.maximum_pending_callbacks,
             gui.maximum_callback_registrations,
         );
         let presentation: Rc<dyn RuntimeGraphicsPresentationService> =
-            Rc::new(WebGraphicsAttachment::new(
+            Rc::new(attachment(
                 &self.runtime_context,
-                port,
                 queue.downgrade(),
                 gui.maximum_snapshot_bytes,
             )?);

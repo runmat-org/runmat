@@ -1519,6 +1519,21 @@ impl RunMatWasm {
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
+    /// Select the same-worker host callback before execution. The callback
+    /// is dormant until a real fresh app Figure request; its signal revokes
+    /// only that mount, even after the mount acknowledges.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = setAppGraphicsSurfaceOpener)]
+    pub fn set_app_graphics_surface_opener(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        let handler = handler.dyn_into::<js_sys::Function>()
+            .map_err(|_| js_error("setAppGraphicsSurfaceOpener expects a Function"))?;
+        let gui = self.config.borrow().runtime.plotting.gui.clone().unwrap_or_default();
+        self.take_session()?
+            .install_lazy_web_app_surface_opener(super::plot::app_surface_opener(handler), &gui)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = detachGraphicsSurface)]
     pub fn detach_graphics_surface(&self) -> Result<(), JsValue> {

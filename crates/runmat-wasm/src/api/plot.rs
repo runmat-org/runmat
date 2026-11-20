@@ -62,6 +62,56 @@ use crate::runtime::state::{
 use crate::wire::errors::{js_error, runtime_error_payload, runtime_error_to_js};
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) fn app_surface_opener(
+    handler: js_sys::Function,
+) -> runmat_runtime::context::WebAppSurfaceOpener {
+    use runmat_runtime::context::{RuntimeServiceFuture, WebMountedAppSurface};
+    use std::rc::Rc;
+
+    Rc::new(move || -> RuntimeServiceFuture<Result<WebMountedAppSurface, RuntimeError>> {
+        let handler = handler.clone();
+        Box::pin(async move {
+            let retirement = AppSurfaceMount(
+                web_sys::AbortController::new()
+                    .map_err(|_| app_surface_error("the host cannot retire a pending app mount"))?,
+            );
+            let pending = handler
+                .call1(&JsValue::UNDEFINED, retirement.0.signal().as_ref())
+                .map_err(|_| app_surface_error("the selected host refused the app surface request"))?;
+            let response =
+                wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
+                    .await
+                    .map_err(|_| app_surface_error("the selected host did not mount an app surface"))?;
+            let surface = response
+                .as_f64()
+                .filter(|id| *id >= 0.0 && *id <= f64::from(u32::MAX) && id.fract() == 0.0)
+                .ok_or_else(|| app_surface_error("the selected host returned an invalid surface id"))?
+                as u32;
+            // Keep the exact host abort signal across the first-frame
+            // transaction and for the lifetime of the selected surface.
+            Ok(WebMountedAppSurface::new(surface, move || drop(retirement)))
+        })
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn app_surface_error(message: &'static str) -> RuntimeError {
+    runmat_runtime::build_runtime_error(message)
+        .with_identifier("RunMat:graphics:AppSurfaceMount")
+        .build()
+}
+
+#[cfg(target_arch = "wasm32")]
+struct AppSurfaceMount(web_sys::AbortController);
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for AppSurfaceMount {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn ensure_figure_event_bridge() {
     FIGURE_EVENT_OBSERVER.get_or_init(|| {
         let observer: Arc<dyn for<'a> Fn(FigureEventView<'a>) + Send + Sync> =
@@ -808,6 +858,28 @@ fn figure_error_to_js(err: FigureError) -> JsValue {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod error_tests {
     use super::*;
+
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    async fn app_surface_opening_keeps_the_mount_signal_until_retirement() {
+        use std::{cell::RefCell, rc::Rc};
+
+        let received = Rc::new(RefCell::new(None::<web_sys::AbortSignal>));
+        let handler = {
+            let received = received.clone();
+            Closure::wrap(Box::new(move |signal: web_sys::AbortSignal| -> JsValue {
+                *received.borrow_mut() = Some(signal);
+                js_sys::Promise::resolve(&JsValue::from(19_u32)).into()
+            }) as Box<dyn FnMut(web_sys::AbortSignal) -> JsValue>)
+        };
+        let opener = app_surface_opener(handler.as_ref().unchecked_ref::<js_sys::Function>().clone());
+        let pending = opener();
+        assert!(received.borrow().is_none(), "mount must wait until the first poll");
+        let mount = pending.await.unwrap();
+        let signal = received.borrow().as_ref().unwrap().clone();
+        assert!(!signal.aborted());
+        drop(mount);
+        assert!(signal.aborted());
+    }
 
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn scene_and_axes_position_errors_keep_their_public_codes() {

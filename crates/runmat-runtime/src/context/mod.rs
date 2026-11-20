@@ -28,7 +28,7 @@ mod web_graphics;
 #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
 pub use runmat_plot::core::PlotEvent as WebGraphicsPointerEvent;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
-pub use web_graphics::WebGraphicsAttachment;
+pub use web_graphics::{WebAppSurfaceOpener, WebGraphicsAttachment, WebMountedAppSurface};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]

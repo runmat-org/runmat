@@ -188,6 +188,7 @@ interface NativeSession {
   cancelExecution?: () => void;
   attachGraphicsSurface?: (surface: number) => void;
   reserveAppGraphicsSurface?: (surface: number) => void;
+  setAppGraphicsSurfaceOpener?: (opener: (signal: AbortSignal) => number | Promise<number>) => void;
   detachGraphicsSurface?: () => void;
   captureAppGraphicsPointerEpoch?: (surface: number) => number;
   handleAppGraphicsPointer?: (surface: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
@@ -254,12 +255,14 @@ describe("initRunMat wiring", () => {
   it("selects graphics only by explicit session attachment and propagates refusal", async () => {
     const attachGraphicsSurface = vi.fn();
     const reserveAppGraphicsSurface = vi.fn();
+    const setAppGraphicsSurfaceOpener = vi.fn();
     const detachGraphicsSurface = vi.fn();
     const captureAppGraphicsPointerEpoch = vi.fn().mockReturnValueOnce(31).mockReturnValueOnce(32);
     const handleAppGraphicsPointer = vi.fn().mockResolvedValue(false);
     const native = createMockNativeSession({
       attachGraphicsSurface,
       reserveAppGraphicsSurface,
+      setAppGraphicsSurfaceOpener,
       detachGraphicsSurface,
       captureAppGraphicsPointerEpoch,
       handleAppGraphicsPointer,
@@ -271,6 +274,13 @@ describe("initRunMat wiring", () => {
     const session = await initRunMat({ enableGpu: false });
     expect(attachGraphicsSurface).not.toHaveBeenCalled();
     expect(reserveAppGraphicsSurface).not.toHaveBeenCalled();
+    const opener = vi.fn().mockResolvedValue(9);
+    await session.setAppGraphicsSurfaceOpener!(opener);
+    expect(opener).not.toHaveBeenCalled();
+    expect(setAppGraphicsSurfaceOpener).toHaveBeenCalledWith(opener);
+    const signal = new AbortController().signal;
+    await expect(setAppGraphicsSurfaceOpener.mock.calls[0]?.[0](signal)).resolves.toBe(9);
+    expect(opener).toHaveBeenCalledWith(signal);
     await session.reserveAppGraphicsSurface!(7);
     expect(reserveAppGraphicsSurface).toHaveBeenCalledWith(7);
     expect(attachGraphicsSurface).not.toHaveBeenCalled();
