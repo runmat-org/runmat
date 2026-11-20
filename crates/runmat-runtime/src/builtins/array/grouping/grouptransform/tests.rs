@@ -1,5 +1,7 @@
 use super::*;
-use crate::builtins::table::{table_variable_names_from_object, table_variables_ref};
+use crate::builtins::table::{
+    categorical_categories, table_variable_names_from_object, table_variables_ref,
+};
 use futures::executor::block_on;
 use runmat_value::{IntegerStorage, LogicalArray, StringArray, Tensor};
 
@@ -206,4 +208,58 @@ fn grouptransform_aligns_bins_and_keeps_tabular_columns() {
         labels("monthname_Date"),
         ["March", "March", "April", "March"].map(|s| Some(s.to_owned()))
     );
+}
+
+#[test]
+fn grouptransform_appends_ordinal_numeric_bins_to_tables() {
+    let groups = tensor(&[2., 3., 1., 5.], 4, 1);
+    let source = crate::builtins::table::table_from_columns(
+        vec!["Age".into(), "Score".into()],
+        vec![groups.clone(), tensor(&[3., 10., 7., 14.], 4, 1)],
+    )
+    .unwrap();
+    for (side, scores, categories) in [
+        ("left", [10., 24., 10., 24.], ["[1, 3)", "[3, 6)", "[6, 7]"]),
+        (
+            "right",
+            [20., 20., 20., 14.],
+            ["[1, 3]", "(3, 6]", "(6, 7]"],
+        ),
+    ] {
+        let out = transform(
+            source.clone(),
+            Value::string("Age"),
+            vec![
+                tensor(&[1., 3., 6., 7.], 1, 4),
+                Value::FunctionHandle("sum".into()),
+                Value::string("IncludedEdge"),
+                Value::string(side),
+            ],
+        )
+        .unwrap();
+        let Value::Object(table) = out.value() else {
+            panic!("expected table");
+        };
+        let fields = &table_variables_ref(table).unwrap().unwrap().fields;
+        assert_eq!(
+            table_variable_names_from_object(table).unwrap(),
+            ["Age", "Score", "disc_Age"]
+        );
+        assert_eq!(fields.get("Age").unwrap(), &groups);
+        assert_eq!(numeric(fields.get("Score").unwrap()), scores);
+        let Value::Object(labels) = fields.get("disc_Age").unwrap() else {
+            panic!("expected categorical bin column");
+        };
+        assert_eq!(labels.property("Ordinal"), Some(&Value::Bool(true)));
+        assert_eq!(categorical_categories(labels).unwrap(), categories);
+        let expected = if side == "left" {
+            [0, 1, 0, 1]
+        } else {
+            [0, 0, 0, 1]
+        };
+        assert_eq!(
+            crate::builtins::table::categorical_observation_labels(labels).unwrap(),
+            expected.map(|index| Some(categories[index].to_string()))
+        );
+    }
 }

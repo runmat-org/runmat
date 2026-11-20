@@ -111,9 +111,26 @@ async fn apply(
         out.labels
             .push((format!("{prefix}_{}", column.name), labels));
     } else if table {
-        return Err(invalid(
-            "grouptransform: numeric table binning is not supported",
-        ));
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "grouptransform",
+            "numeric bin planning needs an unrestricted workspace",
+        )?;
+        let labels = super::super::groupcounts::numeric_group_edge_categories(
+            column.value(),
+            scheme,
+            include_right,
+        )
+        .map_err(|source| {
+            let mut error = invalid("grouptransform: invalid numeric bin specification");
+            error.source = Some(Box::new(source));
+            error
+        })?;
+        let labels = RootedValue::in_optional_context(labels, runtime)?;
+        column
+            .replace_value(labels.value().clone())
+            .map_err(|cause| cause.attach(invalid("grouptransform: invalid numeric bin labels")))?;
+        out.labels.push((format!("disc_{}", column.name), labels));
     } else {
         super::super::groupcounts::apply_numeric_group_bins(
             std::slice::from_mut(&mut column),

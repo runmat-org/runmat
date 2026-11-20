@@ -4,6 +4,7 @@ use runmat_builtins::TABLE_ERRORS;
 pub(crate) const TABLE_VARIABLES_PROPERTY: &str = super::prelude::TABLE_VARIABLES_FIELD;
 
 pub(crate) use super::containers::append_categorical_category;
+pub(crate) use super::containers::categorical_bin_column;
 pub(crate) use super::containers::clip_categorical;
 pub(crate) use super::containers::extend_regular_duration_row_times;
 pub(crate) use super::containers::restore_categorical_mat;
