@@ -86,8 +86,7 @@ fn invoke(function: &str, requested_outputs: usize) -> ProcedureInvocation {
 fn with_native_unit(
     test: impl FnOnce(&mut RunMatSession, &crate::ExecutableUnit, Arc<AtomicUsize>),
 ) {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = super::super::cwd_lock();
+    crate::tests::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("native continuation source directory");
         std::fs::write(directory.path().join("PendingMember.m"), MEMBER_CLASS)
             .expect("write member overload");

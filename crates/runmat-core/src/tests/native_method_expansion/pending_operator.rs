@@ -52,8 +52,7 @@ fn invoke(function: &str) -> ProcedureInvocation {
 }
 
 fn with_operator(test: impl FnOnce(&mut RunMatSession, &crate::ExecutableUnit, Arc<AtomicUsize>)) {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = super::super::cwd_lock();
+    crate::tests::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("operator class directory");
         std::fs::write(directory.path().join("PendingOperator.m"), CLASS)
             .expect("write operator class");

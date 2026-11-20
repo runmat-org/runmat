@@ -177,13 +177,12 @@ impl runmat_runtime::context::RuntimeForeignService for UncalledForeign {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn selected_file_freeze_keeps_original_source_workspace_and_caller_authority() {
-    runmat_gc::gc_test_context(|| {
+    crate::tests::with_filesystem_and_gc(|| {
         use runmat_execution::value::{GraphNode, InlineValue, ValueLimits, ValuePayload};
         use runmat_runtime::builtins::io::repl_fs::run::resolve_selected_run_source_in_context;
         use runmat_runtime::context::{RuntimeServicePorts, RuntimeWorkspaceService};
         use runmat_runtime::workspace::{BaseWorkspaceService, WorkspaceDelta};
 
-        let _files = runmat_filesystem::provider_override_lock();
         let directory = tempfile::TempDir::new().unwrap();
         let path = directory.path().join("snapshot.m");
         let original = "created = input + 1; disp(created);\n";

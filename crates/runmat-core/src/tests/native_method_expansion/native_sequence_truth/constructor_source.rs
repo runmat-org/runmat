@@ -39,8 +39,7 @@ fn register_source_constructor(session: &RunMatSession, class_name: &str) {
 
 #[test]
 fn registered_plain_and_package_sources_execute_their_exact_constructor_bodies() {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = crate::tests::cwd_lock();
+    crate::tests::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("constructor source directory");
         let package = directory.path().join("+pkg");
         std::fs::create_dir(&package).expect("package source directory");
@@ -107,8 +106,7 @@ fn registered_plain_and_package_sources_execute_their_exact_constructor_bodies()
 
 #[test]
 fn registered_source_mismatch_cannot_execute_an_ordinary_same_named_function() {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = crate::tests::cwd_lock();
+    crate::tests::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("mismatched constructor source directory");
         std::fs::write(
             directory.path().join("MismatchCtor.m"),
