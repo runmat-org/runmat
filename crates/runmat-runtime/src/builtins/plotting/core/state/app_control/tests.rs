@@ -31,6 +31,7 @@ struct Host {
     fresh_admissions: Cell<usize>,
     first_app_frames: Cell<usize>,
     pending_frame: Rc<Cell<bool>>,
+    mount_explicit: Cell<bool>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     control_wait_admissions: Cell<usize>,
     lazy_surface: Option<Rc<LazySurface>>,
@@ -80,6 +81,10 @@ impl Drop for SurfaceReservation {
 }
 
 impl RuntimeGraphicsPresentationService for Host {
+    fn mounts_first_explicit_app_figure(&self) -> bool {
+        self.mount_explicit.get()
+    }
+
     fn is_selected_for_presentation(&self) -> bool {
         self.lazy_surface
             .as_ref()
@@ -311,11 +316,12 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
                     RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
                 );
         let _scope = runtime.enter();
-        let _app_figure = crate::builtins::plotting::uifigure::uifigure_builtin(
-            Some(runtime.clone()),
-            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
-        )
-        .unwrap();
+        let _app_figure =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
         let previous = current_figure_handle();
         let place =
             |args: &[Value]| futures::executor::block_on(runtime.place_native_figure_call(args));
@@ -381,11 +387,12 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 .with_source_evaluation(Rc::new(EvaluateCallback(executions.clone()))),
         );
         let _scope = runtime.enter();
-        let parent = crate::builtins::plotting::uifigure::uifigure_builtin(
-            Some(runtime.clone()),
-            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
-        )
-        .unwrap();
+        let parent =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
         let build = || {
             futures::executor::block_on(create(
                 &runtime,
@@ -2053,11 +2060,12 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             member(options.value(), "Row").unwrap().value(),
             &Value::Num(2.0)
         );
-        let foreign_figure = crate::builtins::plotting::uifigure::uifigure_builtin(
-            Some(runtime.clone()),
-            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
-        )
-        .unwrap();
+        let foreign_figure =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
         assert!(assign_parent(foreign_figure.value()).is_err());
         assert!(original_label.ensure_current().is_ok());
 
@@ -2181,6 +2189,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(plot.kind(), FigureKind::Plot);
         assert_eq!(plot.app_control_frames().len(), 1);
         close_figure_receiver("test", initial_group.figure_receiver()).unwrap();
+        assert_eq!(take_recent_figures(), vec![initial_group.figure_handle()]);
         let new_tab = make_tab(&[Value::from("Title"), Value::from("Results")]).unwrap();
         let tab = selected(new_tab.value());
         let plot = clone_figure(tab.figure_handle()).unwrap();
@@ -2194,6 +2203,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(take_recent_figures(), vec![tab.figure_handle()]);
         assert_eq!(host.first_app_frames.get(), paints + 3);
         close_figure_receiver("test", tab.figure_receiver()).unwrap();
+        assert_eq!(take_recent_figures(), vec![tab.figure_handle()]);
 
         let button = |args: &[Value]| {
             futures::executor::block_on(create_button(
@@ -2221,6 +2231,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(take_recent_figures(), vec![push.figure_handle()]);
         assert_eq!(host.first_app_frames.get(), paints + 1);
         close_figure_receiver("test", push.figure_receiver()).unwrap();
+        assert_eq!(take_recent_figures(), vec![push.figure_handle()]);
 
         let number = crate::builtins::plotting::figure::figure_builtin(
             Some(runtime.clone()),
@@ -2244,6 +2255,48 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         assert_eq!(clone_figure(current).unwrap().kind(), FigureKind::Plot);
         close_figure_receiver("test", state_button.figure_receiver()).unwrap();
+
+        reset_plot_state();
+        let previous = current_figure_handle();
+        let requests = lazy_surface.requests.get();
+        let committed = lazy_surface.committed.get();
+        let paints = host.first_app_frames.get();
+        let explicit = |values: &[Value]| {
+            let args =
+                crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap();
+            crate::builtins::plotting::uifigure::uifigure_builtin(Some(runtime.clone()), args)
+        };
+        host.mount_explicit.set(true);
+        let hidden =
+            futures::executor::block_on(explicit(&[Value::from("Visible"), Value::from("off")]))
+                .unwrap();
+        assert_eq!(lazy_surface.requests.get(), requests);
+        assert_eq!(host.first_app_frames.get(), paints);
+        let hidden = selected(hidden.value());
+        assert_eq!(take_recent_figures(), vec![hidden.figure_handle()]);
+        close_figure_receiver("test", hidden.figure_receiver()).unwrap();
+        assert_eq!(take_recent_figures(), vec![hidden.figure_handle()]);
+        host.pending_frame.set(true);
+        let receiver = {
+            let mut opening = std::pin::pin!(explicit(&[]));
+            let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+            assert!(opening.as_mut().poll(&mut cx).is_pending());
+            assert_eq!(current_figure_handle(), previous);
+            assert!(take_recent_figures().is_empty());
+            host.last_receiver.borrow().clone().unwrap()
+        };
+        assert!(!graphics_receiver_valid(&receiver));
+        assert_eq!(lazy_surface.committed.get(), committed);
+        host.pending_frame.set(false);
+        let visible =
+            futures::executor::block_on(explicit(&[Value::from("Name"), Value::from("Owned")]))
+                .unwrap();
+        let visible = selected(visible.value());
+        assert_eq!(current_figure_handle(), visible.figure_handle());
+        assert_eq!(take_recent_figures(), vec![visible.figure_handle()]);
+        assert_eq!(lazy_surface.requests.get(), requests + 2);
+        assert_eq!(lazy_surface.committed.get(), committed + 1);
+        close_figure_receiver("test", visible.figure_receiver()).unwrap();
     });
 }
 
@@ -2263,18 +2316,19 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap()
         };
         let position = [20.0, 30.0, 400.0, 300.0];
-        let figure = crate::builtins::plotting::uifigure::uifigure_builtin(
-            Some(runtime.clone()),
-            args(&[
-                Value::from("Name"),
-                Value::from("Controls"),
-                Value::from("Tag"),
-                Value::from("preserved"),
-                Value::from("Position"),
-                Value::Tensor(Tensor::new(position.to_vec(), vec![1, 4]).unwrap()),
-            ]),
-        )
-        .unwrap();
+        let figure =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                args(&[
+                    Value::from("Name"),
+                    Value::from("Controls"),
+                    Value::from("Tag"),
+                    Value::from("preserved"),
+                    Value::from("Position"),
+                    Value::Tensor(Tensor::new(position.to_vec(), vec![1, 4]).unwrap()),
+                ]),
+            ))
+            .unwrap();
         let grid = futures::executor::block_on(create_grid_layout(
             &runtime,
             FunctionArgumentView::from_slice(std::slice::from_ref(figure.value())),

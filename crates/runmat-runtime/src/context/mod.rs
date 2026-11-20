@@ -191,9 +191,9 @@ pub use graphics_callbacks::{
     WeakRuntimeGraphicsCallbackQueue,
 };
 #[cfg(feature = "plot-core")]
-pub(crate) use graphics_presentation::complete_selected as complete_selected_graphics;
-#[cfg(all(test, feature = "plot-core"))]
 pub(crate) use graphics_presentation::complete_fresh_selected as complete_fresh_graphics;
+#[cfg(feature = "plot-core")]
+pub(crate) use graphics_presentation::complete_selected as complete_selected_graphics;
 #[cfg(all(test, feature = "plot-core"))]
 pub(crate) use graphics_presentation::GraphicsFlushEffectSource;
 #[cfg(feature = "plot-core")]

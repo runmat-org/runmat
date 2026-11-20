@@ -17,7 +17,7 @@ pub(crate) use completion::{attach_disposition, await_completion};
 #[cfg(feature = "plot-core")]
 #[path = "graphics_presentation/selected.rs"]
 mod selected;
-#[cfg(all(test, feature = "plot-core"))]
+#[cfg(feature = "plot-core")]
 pub(crate) use selected::complete_fresh_selected;
 #[cfg(feature = "plot-core")]
 pub(crate) use selected::complete_selected;
@@ -183,6 +183,13 @@ pub trait RuntimeGraphicsPresentationService {
     ) -> Result<Option<RuntimeFreshAppFigurePreparation>, RuntimeError> {
         self.admit_fresh_app_figure(runtime, retained_bytes)?;
         Ok(None)
+    }
+
+    /// A dormant browser attachment may request its first selected surface
+    /// for an explicitly created, visible app Figure.
+    #[cfg(feature = "plot-core")]
+    fn mounts_first_explicit_app_figure(&self) -> bool {
+        false
     }
 
     /// Validate the actual retained output/resource bound before host effects;

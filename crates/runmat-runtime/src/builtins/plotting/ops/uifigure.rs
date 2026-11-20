@@ -8,7 +8,7 @@ use runmat_builtins::{UIFIGURE_DESCRIPTOR, UIFIGURE_ERROR_TOO_MANY_OUTPUTS};
 
 use super::coordinate_admission::{terminal, CoordinateWork};
 use super::properties::prepare_app_figure;
-use super::state::create_app_figure;
+use super::state::{create_app_figure, create_selected_app_figure};
 
 const BUILTIN: &str = "uifigure";
 
@@ -18,19 +18,37 @@ const BUILTIN: &str = "uifigure";
     context = true,
     builtin_path = "crate::builtins::plotting::uifigure"
 )]
-pub fn uifigure_builtin(
+pub async fn uifigure_builtin(
     runtime: Option<RuntimeContext>,
     arguments: BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
+    let (work, initial, tag) = {
+        let _scope = runtime.as_ref().map(RuntimeContext::enter);
+        crate::output_count::validate_fixed_outputs(
+            &UIFIGURE_DESCRIPTOR,
+            &UIFIGURE_ERROR_TOO_MANY_OUTPUTS,
+            BUILTIN,
+        )
+        .map_err(terminal)?;
+        let work = CoordinateWork::admit(runtime.as_ref(), BUILTIN)?;
+        let (initial, tag) = prepare_app_figure(arguments.view(), BUILTIN).map_err(terminal)?;
+        (work, initial, tag)
+    };
+    if let Some(runtime) = runtime.as_ref().filter(|_| initial.visible) {
+        if let Some(service) = runtime.service_ports().explicit_app_figure_presentation() {
+            return runtime
+                .scope(create_selected_app_figure(
+                    runtime,
+                    service.as_ref(),
+                    initial,
+                    tag,
+                    &work,
+                ))
+                .await
+                .map_err(terminal);
+        }
+    }
     let _scope = runtime.as_ref().map(RuntimeContext::enter);
-    crate::output_count::validate_fixed_outputs(
-        &UIFIGURE_DESCRIPTOR,
-        &UIFIGURE_ERROR_TOO_MANY_OUTPUTS,
-        BUILTIN,
-    )
-    .map_err(terminal)?;
-    let work = CoordinateWork::admit(runtime.as_ref(), BUILTIN)?;
-    let (initial, tag) = prepare_app_figure(arguments.view(), BUILTIN).map_err(terminal)?;
     create_app_figure(initial, tag, || work.check()).map_err(terminal)
 }
 

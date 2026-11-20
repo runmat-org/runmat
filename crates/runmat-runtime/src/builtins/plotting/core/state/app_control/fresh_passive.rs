@@ -1,7 +1,9 @@
 //! Admit and publish an implicit Figure and its first controls as one scene.
 
 use super::*;
-use crate::builtins::plotting::state::provisional_figure::ProvisionalFigure;
+use crate::builtins::plotting::state::provisional_figure::{
+    prepare_app_surface, ProvisionalFigure,
+};
 
 pub(super) async fn create(
     runtime: &RuntimeContext,
@@ -100,33 +102,7 @@ pub(super) async fn create(
     let child = entry.receiver.clone();
     state.app_controls.insert(slot, entry);
     let scene = ProvisionalFigure::scene_for_state(&state);
-    let bound = scene
-        .retained_byte_upper_bound()
-        .ok_or_else(|| failure(name, "fresh Figure retention overflowed"))?;
-    let preparation = {
-        let _scope = runtime.enter();
-        service.prepare_fresh_app_figure(runtime, bound)?
-    };
-    let reservation = if let Some(mut preparation) = preparation {
-        let reservation = runtime
-            .cpu_cooperation()
-            .await_cancellable(runtime.scope(std::future::poll_fn(|cx| {
-                if let Err(error) = work.check() {
-                    return std::task::Poll::Ready(Err(error));
-                }
-                preparation.as_mut().poll(cx)
-            })))
-            .await
-            .map_err(|error| {
-                failure(
-                    name,
-                    &format!("opening an app Figure was interrupted: {error}"),
-                )
-            })??;
-        Some(reservation)
-    } else {
-        None
-    };
+    let reservation = prepare_app_surface(runtime, service.as_ref(), &scene, work, name).await?;
     work.check()?;
     let pending = ProvisionalFigure::stage(runtime, service.as_ref(), scene, state, name, || {
         work.check()

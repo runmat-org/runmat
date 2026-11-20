@@ -560,7 +560,10 @@ mod tests {
         runmat_gc::gc_test_context(|| {
             state::reset_plot_state();
             let args = crate::call::BuiltinArguments::from_borrowed(&[], None).unwrap();
-            let figure = crate::builtins::plotting::uifigure::uifigure_builtin(None, args).unwrap();
+            let figure = futures::executor::block_on(
+                crate::builtins::plotting::uifigure::uifigure_builtin(None, args),
+            )
+            .unwrap();
             let coordinate = state::current_figure_handle();
             let expected = state::figure_graphics_receiver(coordinate)
                 .unwrap()

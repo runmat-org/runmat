@@ -36,7 +36,10 @@ fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
         .unwrap();
 
         let call = |values: &[Value]| {
-            uifigure_builtin(None, BuiltinArguments::from_borrowed(values, None).unwrap())
+            futures::executor::block_on(uifigure_builtin(
+                None,
+                BuiltinArguments::from_borrowed(values, None).unwrap(),
+            ))
         };
         assert!(call(&[
             Value::from("Name"),

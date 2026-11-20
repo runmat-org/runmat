@@ -375,6 +375,10 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         Ok(Some(operation))
     }
 
+    fn mounts_first_explicit_app_figure(&self) -> bool {
+        self.0.opener.is_some() && !self.0.retired.get() && self.0.selection.borrow().is_none()
+    }
+
     fn present_fresh_app_figure(
         &self,
         scene: RuntimeGraphicsScene,

@@ -2558,6 +2558,14 @@ impl RuntimeServicePorts {
             .filter(|service| service.is_selected_for_presentation())
     }
 
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn explicit_app_figure_presentation(
+        &self,
+    ) -> Option<&Rc<dyn RuntimeGraphicsPresentationService>> {
+        self.installed_graphics_presentation()
+            .filter(|service| service.mounts_first_explicit_app_figure())
+    }
+
     /// Retire the same selected scope's host even if it is still dormant.
     /// There is no getter granting an unselected or parent host to a caller.
     pub fn retire_graphics_presentation(&self) {

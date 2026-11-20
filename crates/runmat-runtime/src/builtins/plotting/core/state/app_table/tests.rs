@@ -106,11 +106,12 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 crate::builtins::common::path_state::SearchPath::new("/workspace/icons".into()),
             ));
         let _scope = runtime.enter();
-        let parent = crate::builtins::plotting::uifigure::uifigure_builtin(
-            Some(runtime.clone()),
-            BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
-        )
-        .unwrap();
+        let parent =
+            futures::executor::block_on(crate::builtins::plotting::uifigure::uifigure_builtin(
+                Some(runtime.clone()),
+                BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            ))
+            .unwrap();
         let owner = current_figure_handle();
         let data = Value::Tensor(
             runmat_value::Tensor::new_integer(

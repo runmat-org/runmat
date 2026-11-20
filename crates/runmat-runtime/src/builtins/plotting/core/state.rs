@@ -4481,9 +4481,9 @@ fn insert_reserved_figure(
     Ok(())
 }
 
-#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
 #[path = "state/provisional_figure.rs"]
 mod provisional_figure;
+pub(crate) use provisional_figure::create_selected_app_figure;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use provisional_figure::stage_fresh_native_plot;
 

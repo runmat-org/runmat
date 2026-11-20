@@ -1,10 +1,15 @@
 //! Exact cleanup for a Figure presented before it is returned to the caller.
 
+use super::super::coordinate_admission::CoordinateWork;
 use super::{
     close_figure_receiver_with_notice, insert_reserved_figure, notify_event, registry,
     FigureEventKind, FigureEventView, FigureSnapshotEntry, FigureState,
 };
-use crate::context::{RuntimeContext, RuntimeGraphicsPresentationService, RuntimeGraphicsScene};
+use crate::context::{
+    RuntimeContext, RuntimeFreshAppFigureReservation, RuntimeGraphicsPresentationService,
+    RuntimeGraphicsScene,
+};
+use crate::execution::RootedValue;
 use crate::{BuiltinResult, RuntimeError};
 
 pub(crate) struct ProvisionalFigure<'a> {
@@ -42,7 +47,6 @@ impl<'a> ProvisionalFigure<'a> {
         &self.scene
     }
 
-    #[cfg(test)]
     pub(super) async fn present_first_app_scene(&self) -> BuiltinResult<()> {
         self.runtime
             .scope(crate::context::complete_fresh_graphics(
@@ -115,6 +119,80 @@ impl<'a> ProvisionalFigure<'a> {
         });
         Ok(())
     }
+}
+
+pub(super) async fn prepare_app_surface(
+    runtime: &RuntimeContext,
+    service: &dyn RuntimeGraphicsPresentationService,
+    scene: &RuntimeGraphicsScene,
+    work: &CoordinateWork<'_>,
+    name: &'static str,
+) -> BuiltinResult<Option<Box<dyn RuntimeFreshAppFigureReservation>>> {
+    let bound = scene
+        .retained_byte_upper_bound()
+        .ok_or_else(|| failure(name, "fresh Figure retention overflowed"))?;
+    let preparation = {
+        let _scope = runtime.enter();
+        service.prepare_fresh_app_figure(runtime, bound)?
+    };
+    let Some(mut preparation) = preparation else {
+        return Ok(None);
+    };
+    runtime
+        .cpu_cooperation()
+        .await_cancellable(runtime.scope(std::future::poll_fn(|cx| {
+            if let Err(error) = work.check() {
+                return std::task::Poll::Ready(Err(error));
+            }
+            preparation.as_mut().poll(cx)
+        })))
+        .await
+        .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?
+        .map(Some)
+}
+
+pub(crate) async fn create_selected_app_figure(
+    runtime: &RuntimeContext,
+    service: &dyn RuntimeGraphicsPresentationService,
+    initial: runmat_plot::plots::figure::Figure,
+    tag: String,
+    work: &CoordinateWork<'_>,
+) -> BuiltinResult<RootedValue> {
+    const NAME: &str = "uifigure";
+    if runtime.graphics_callback_mutation().is_some() {
+        return Err(failure(
+            NAME,
+            "cannot open a fresh app Figure from a selected callback",
+        ));
+    }
+    work.check()?;
+    let (handle, (receiver, owner)) = super::reserve_figure(NAME)?;
+    let value = super::graphics_receiver::materialize_receiver_object(
+        runmat_types::standard::FIGURE,
+        receiver.clone(),
+    )
+    .map_err(|cause| super::plotting_error_with_source(NAME, cause.to_string(), cause))?;
+    let rooted = RootedValue::new(value).map_err(|cause| cause.into_runtime_error())?;
+    let mut state = FigureState::new_unowned(handle, Some((receiver, owner)), initial);
+    state.tag = tag;
+    let scene = ProvisionalFigure::scene_for_state(&state);
+    let reservation = prepare_app_surface(runtime, service, &scene, work, NAME).await?;
+    let pending = ProvisionalFigure::stage(runtime, service, scene, state, NAME, || work.check())?;
+    pending.present_first_app_scene().await?;
+    if let Some(reservation) = &reservation {
+        work.check()?;
+        reservation.check_presented(runtime, pending.scene().receiver())?;
+    }
+    pending.publish_if(
+        || work.check(),
+        |_| true,
+        || {
+            if let Some(reservation) = reservation {
+                reservation.commit();
+            }
+        },
+    )?;
+    Ok(rooted)
 }
 
 impl Drop for ProvisionalFigure<'_> {

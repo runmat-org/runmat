@@ -182,7 +182,6 @@ pub(crate) async fn complete_selected(
     complete_operation(runtime, visible, operation).await
 }
 
-#[cfg(test)]
 pub(crate) async fn complete_fresh_selected(
     runtime: &RuntimeContext,
     service: &dyn super::RuntimeGraphicsPresentationService,
