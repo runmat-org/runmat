@@ -78,6 +78,7 @@ export type {
   WorkspaceEdit as SourceWorkspaceEdit,
   WorkspaceRevision as SourceWorkspaceRevision,
   WorkspaceTransferScope,
+  WorkspaceDraftAuthority,
   WorkspaceContentDigest,
   WorkspaceContentIdentity,
   WorkspaceContentReadRequest,

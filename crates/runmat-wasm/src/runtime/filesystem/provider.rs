@@ -35,6 +35,13 @@ pub(crate) struct JsDialogHost {
 }
 
 impl JsDialogHost {
+    pub(crate) fn workspace_draft_provider(
+        &self,
+    ) -> Option<(Arc<JsFsProvider>, web_sys::AbortSignal)> {
+        let provider = self.provider.as_ref()?;
+        Some((provider.clone(), provider.workspace_draft_retirement()?))
+    }
+
     pub(crate) fn set_question_handler(&self, handler: Option<js_sys::Function>) {
         self.question.replace(handler);
     }

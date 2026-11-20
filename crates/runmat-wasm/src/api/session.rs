@@ -86,6 +86,7 @@ pub struct RunMatWasm {
     pub(crate) active_interrupt:
         RefCell<Option<runmat_execution::cancellation::CancellationSource>>,
     fea_draft_selection: RefCell<Option<runmat_execution::cancellation::CancellationSource>>,
+    browser_draft_identity: Cell<Option<[u8; 32]>>,
     telemetry_sink: Option<Arc<dyn TelemetrySink>>,
     package_cache: Option<Arc<dyn runmat_package_cache::CacheBackend>>,
     execution_service: std::rc::Rc<BrowserExecutionService>,
@@ -97,6 +98,43 @@ pub struct RunMatWasm {
 pub(crate) struct InFlightSession<'a> {
     host: &'a RunMatWasm,
     session: Option<RunMatSession>,
+}
+
+/// An authorization call and its draft operation share the selected broker
+/// lifetime, independently of an ordinary user interrupt.
+struct BrowserDraftSelection {
+    retired: web_sys::AbortSignal,
+    listener: wasm_bindgen::closure::Closure<dyn FnMut()>,
+    cancel: runmat_execution::cancellation::CancellationSource,
+}
+
+impl BrowserDraftSelection {
+    fn new(retired: web_sys::AbortSignal) -> Result<Self, JsValue> {
+        let cancel = runmat_execution::cancellation::CancellationSource::new();
+        let observer = cancel.clone();
+        let listener = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+            observer.cancel(runmat_execution::CancellationReason::Shutdown);
+        });
+        if retired.aborted() {
+            return Err(js_error("Workspace draft authority was retired"));
+        }
+        retired.add_event_listener_with_callback("abort", listener.as_ref().unchecked_ref())?;
+        Ok(Self {
+            retired,
+            listener,
+            cancel,
+        })
+    }
+}
+
+impl Drop for BrowserDraftSelection {
+    fn drop(&mut self) {
+        let _ = self
+            .retired
+            .remove_event_listener_with_callback("abort", self.listener.as_ref().unchecked_ref());
+        self.cancel
+            .cancel(runmat_execution::CancellationReason::Shutdown);
+    }
 }
 
 impl std::ops::Deref for InFlightSession<'_> {
@@ -298,6 +336,7 @@ impl RunMatWasm {
             disposed: Cell::new(false),
             active_interrupt: RefCell::new(None),
             fea_draft_selection: RefCell::new(None),
+            browser_draft_identity: Cell::new(None),
             telemetry_sink,
             package_cache,
             execution_service,
@@ -335,9 +374,81 @@ impl RunMatWasm {
     }
 
     fn revoke_fea_draft_selection(&self) {
+        self.browser_draft_identity.set(None);
         if let Some(selection) = self.fea_draft_selection.take() {
             selection.cancel(runmat_execution::CancellationReason::Shutdown);
         }
+    }
+
+    async fn prepare_browser_draft_selection(
+        &self,
+        session: &mut RunMatSession,
+    ) -> Result<Option<BrowserDraftSelection>, JsValue> {
+        let selected = self
+            .dialog_host
+            .borrow()
+            .as_ref()
+            .and_then(|host| host.workspace_draft_provider());
+        let Some((provider, retired)) = selected else {
+            return Ok(None);
+        };
+        let guard = BrowserDraftSelection::new(retired)?;
+        let selection = guard.cancel.token();
+        let request = runmat_execution::cancellation::CancellationSource::new();
+        let user = request.token();
+        let mounted: Arc<dyn runmat_filesystem::FsProvider> = provider.clone();
+        let mut check = || {
+            if self.disposed.get()
+                || selection.is_cancelled()
+                || !Arc::ptr_eq(&mounted, &runmat_filesystem::current_provider())
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Workspace draft authority was retired",
+                ));
+            }
+            if user.is_cancelled() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::Interrupted,
+                    "Workspace draft authority request was cancelled",
+                ));
+            }
+            Ok(())
+        };
+        // Do not cache Server attestation across operations, including a retry
+        // of an original receipt. The copied project authority is never a JS
+        // invocation argument, and does not survive a provider change.
+        let fresh = {
+            let _interrupt = install_wasm_interrupt(&self.active_interrupt, request.clone());
+            await_wasm_preparation(&request, async {
+                provider
+                    .resolve_workspace_draft_authority(&mut check)
+                    .await
+                    .map_err(|error| js_error(&error.to_string()))
+            })
+            .await?
+        };
+        check().map_err(|error| js_error(&error.to_string()))?;
+        if self
+            .browser_draft_identity
+            .get()
+            .is_some_and(|original| original != fresh.identity)
+        {
+            session.revoke_selected_fea_draft_authority();
+            return Err(js_error(
+                "Server workspace draft authority changed; reselect the authenticated project",
+            ));
+        }
+        let authority =
+            runmat_core::SelectedFeaDraftAuthority::new(mounted, fresh.identity, selection)
+                .map_err(|error| js_error(&error))?;
+        let revoker = authority.revocation_handle();
+        session
+            .install_selected_fea_draft_authority(authority)
+            .map_err(|error| js_error(&error))?;
+        self.fea_draft_selection.replace(Some(revoker));
+        self.browser_draft_identity.set(Some(fresh.identity));
+        Ok(Some(guard))
     }
 
     pub(crate) fn ensure_not_disposed(&self) -> Result<(), JsValue> {
@@ -1194,7 +1305,8 @@ impl RunMatWasm {
         let request: runmat_fea_source::FeaChangeSetReviewRequest =
             serde_wasm_bindgen::from_value(request)
                 .map_err(|error| js_error(&error.to_string()))?;
-        let session = self.take_session()?;
+        let mut session = self.take_session()?;
+        let _authority = self.prepare_browser_draft_selection(&mut session).await?;
         let result = session.review_fea_changes(request).await;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
@@ -1207,6 +1319,7 @@ impl RunMatWasm {
             serde_wasm_bindgen::from_value(request)
                 .map_err(|error| js_error(&error.to_string()))?;
         let mut session = self.take_session()?;
+        let _authority = self.prepare_browser_draft_selection(&mut session).await?;
         let _interrupt = session
             .selected_fea_draft_interrupt_handle()
             .map(|handle| install_wasm_interrupt(&self.active_interrupt, handle));
@@ -1221,6 +1334,7 @@ impl RunMatWasm {
         let id: runmat_fea_source::FeaChangeSetId =
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
         let mut session = self.take_session()?;
+        let _authority = self.prepare_browser_draft_selection(&mut session).await?;
         let _interrupt = session
             .selected_fea_draft_interrupt_handle()
             .map(|handle| install_wasm_interrupt(&self.active_interrupt, handle));
@@ -1234,7 +1348,8 @@ impl RunMatWasm {
         self.ensure_not_disposed()?;
         let id: runmat_fea_source::FeaChangeSetId =
             serde_wasm_bindgen::from_value(id).map_err(|error| js_error(&error.to_string()))?;
-        let session = self.take_session()?;
+        let mut session = self.take_session()?;
+        let _authority = self.prepare_browser_draft_selection(&mut session).await?;
         let result = session.discard_fea_changes(id).await;
         let result = result.map_err(|error| js_error(&error))?;
         crate::wire::json_contract_to_js(&result).map_err(|error| js_error(&error.to_string()))
