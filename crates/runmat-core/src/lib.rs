@@ -47,7 +47,7 @@ pub use session::{
     FeaTimingRoute, FeaWorkingCheckRequest, FeaWorkingSource, FeaWorkspaceCapture,
     FeaWorkspaceCheckRequest, FeaWorkspaceCheckResult, PreparedFeaWorkspacePublication,
     RunMatSession, SelectedNativeSourceEvaluator, SessionGraphicsHost, SessionRetirement,
-    NUMERICAL_BENCHMARK_RECIPE_V1,
+    StagedFeaWorkspacePublication, NUMERICAL_BENCHMARK_RECIPE_V1,
 };
 pub use telemetry::{
     TelemetryFailureInfo, TelemetryHost, TelemetryPlatformInfo, TelemetryRunConfig,

@@ -15,7 +15,9 @@ use std::{
 };
 
 mod local;
+mod publication;
 mod snapshot;
+pub use publication::{StreamedWorkspacePublication, StreamedWorkspaceReceiptKey};
 pub use snapshot::StreamedWorkspaceSnapshot;
 
 #[cfg(not(target_arch = "wasm32"))]

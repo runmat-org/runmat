@@ -49,6 +49,8 @@ struct Harness {
     edited: Arc<Mutex<Vec<String>>>,
     challenge_upload: Arc<AtomicBool>,
     rejected_control: Arc<Mutex<Option<Bytes>>>,
+    lose_finish_reply: Arc<AtomicBool>,
+    finish_requests: Arc<Mutex<Vec<(String, WorkspacePublicationFinish)>>>,
 }
 
 impl Harness {
@@ -188,22 +190,33 @@ async fn control(
         }
         "publication/append" => {
             let request: WorkspacePublicationAppend = wire::decode(&body).unwrap();
-            assert!(
-                matches!(&request.edits[0], StagedWorkspaceEdit::Write { upload, .. }
-                if upload.stage_id == "completed-test-stage")
-            );
             let mut paths = harness.edited.lock().unwrap();
             for edit in &request.edits {
                 match edit {
-                    StagedWorkspaceEdit::Write { path, .. } => paths.push(path.clone()),
+                    StagedWorkspaceEdit::Write { path, upload } => {
+                        assert_eq!(upload.stage_id, "completed-test-stage");
+                        paths.push(path.clone());
+                    }
                     StagedWorkspaceEdit::Remove { path } => paths.push(format!("remove:{path}")),
-                    StagedWorkspaceEdit::Rename { .. } => panic!("fixture expects no renames"),
+                    StagedWorkspaceEdit::Rename { from, to } => {
+                        paths.push(format!("rename:{from}->{to}"));
+                    }
                 }
             }
             reply(request.validate().unwrap())
         }
         "publication/finish" | "publication/lookup" => {
             let request: WorkspacePublicationFinish = wire::decode(&body).unwrap();
+            harness
+                .finish_requests
+                .lock()
+                .unwrap()
+                .push((operation.clone(), request));
+            if operation == "publication/finish"
+                && harness.lose_finish_reply.swap(false, Ordering::SeqCst)
+            {
+                return StatusCode::SERVICE_UNAVAILABLE.into_response();
+            }
             let outcome = WorkspacePublicationOutcome::Published {
                 receipt: WorkspacePublicationReceipt {
                     id: request.id,
@@ -383,6 +396,8 @@ fn spawn_streaming_server() -> (Harness, RemoteFsProvider, tokio::runtime::Runti
         edited: Arc::default(),
         challenge_upload: Arc::default(),
         rejected_control: Arc::default(),
+        lose_finish_reply: Arc::default(),
+        finish_requests: Arc::default(),
     };
     let server = Router::new()
         .route(
@@ -970,4 +985,153 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
         ["new-result.m", "remove:old.m"]
     );
     assert!(!sandbox_dir.path().join(".artifacts").exists());
+}
+
+#[test]
+fn checked_streamed_edits_keep_rename_and_recover_the_original_finish() {
+    use crate::{
+        workspace::{WorkspaceCaptureRequest, WorkspaceEdit, WorkspacePublicationRequest},
+        workspace_access::{StreamedWorkspaceReceiptKey, WorkspaceTransaction},
+    };
+
+    let (harness, provider, _rt) = spawn_streaming_server();
+    let provider: Arc<dyn FsProvider> = Arc::new(provider);
+    block_on(async {
+        let captured = WorkspaceTransaction::capture_streamed_snapshot(
+            &provider,
+            WorkspaceCaptureRequest {
+                root: "/design/.artifacts".into(),
+                excluded_subtrees: vec!["generated".into()],
+                max_files: 2,
+                max_bytes: (2 * FILE.len()) as u64,
+            },
+            Some(REVISION),
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let start = WorkspacePublicationStart {
+            id: WorkspacePublicationId([51; 16]),
+            selection: captured.wire_selection,
+            expected_revision: captured.snapshot.revision,
+        };
+        let checked = WorkspacePublicationRequest {
+            id: start.id,
+            root: captured.snapshot.root,
+            excluded_subtrees: captured.snapshot.excluded_subtrees,
+            expected_revision: start.expected_revision,
+            edits: vec![
+                WorkspaceEdit::Rename {
+                    from: "old.m".into(),
+                    to: "moved.m".into(),
+                },
+                WorkspaceEdit::Write {
+                    path: "new.m".into(),
+                    bytes: FILE.to_vec(),
+                },
+            ],
+        };
+        let old_calls = harness.observed.lock().unwrap().len();
+        let mut outside = checked.clone();
+        outside.edits.push(WorkspaceEdit::Remove {
+            path: "generated/excluded.m".into(),
+        });
+        let error = WorkspaceTransaction::stage_streamed_edits(
+            &provider,
+            &outside,
+            &start.selection,
+            &mut || Ok(()),
+        )
+        .await
+        .err()
+        .expect("excluded edit must be refused before staging");
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(harness.observed.lock().unwrap().len(), old_calls);
+        let mut moved_wire = start.selection.clone();
+        moved_wire.root = "/other-scope".into();
+        let error = WorkspaceTransaction::stage_streamed_edits(
+            &provider,
+            &checked,
+            &moved_wire,
+            &mut || Ok(()),
+        )
+        .await
+        .err()
+        .expect("checked mount must not be redirected");
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(harness.observed.lock().unwrap().len(), old_calls);
+
+        let staged = WorkspaceTransaction::stage_streamed_edits(
+            &provider,
+            &checked,
+            &start.selection,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            *harness.edited.lock().unwrap(),
+            ["rename:old.m->moved.m", "new.m"]
+        );
+        assert!(harness.finish_requests.lock().unwrap().is_empty());
+        let mut expected = WorkspacePublicationTranscript::new(&start).unwrap();
+        expected
+            .append(&WorkspacePublicationAppend {
+                id: start.id,
+                start: 0,
+                edits: vec![
+                    StagedWorkspaceEdit::Rename {
+                        from: "old.m".into(),
+                        to: "moved.m".into(),
+                    },
+                    StagedWorkspaceEdit::Write {
+                        path: "new.m".into(),
+                        upload: StagedWorkspaceContent {
+                            stage_id: "completed-test-stage".into(),
+                            content: identity(FILE),
+                        },
+                    },
+                ],
+            })
+            .unwrap();
+        let expected = expected.finish();
+        assert_eq!(*staged.receipt_key().finish_request(), expected);
+        let durable: StreamedWorkspaceReceiptKey =
+            serde_json::from_slice(&serde_json::to_vec(staged.receipt_key()).unwrap()).unwrap();
+        assert!(durable.matches_request(&checked).unwrap());
+        let mut changed = checked.clone();
+        changed.edits.swap(0, 1);
+        assert!(!durable.matches_request(&changed).unwrap());
+        assert_eq!(
+            staged
+                .finish(&mut || Err(std::io::Error::from(ErrorKind::Interrupted)))
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Interrupted,
+        );
+        assert!(harness.finish_requests.lock().unwrap().is_empty());
+        harness.lose_finish_reply.store(true, Ordering::SeqCst);
+        let published = staged.finish(&mut || Ok(())).await.unwrap();
+        assert!(matches!(
+            &published,
+            WorkspacePublicationOutcome::Published { .. }
+        ));
+        assert_eq!(
+            durable
+                .lookup(&provider, &checked, &mut || Ok(()))
+                .await
+                .unwrap(),
+            Some(published)
+        );
+        assert_eq!(
+            *harness.finish_requests.lock().unwrap(),
+            [
+                ("publication/finish".to_owned(), expected),
+                ("publication/lookup".to_owned(), expected),
+                ("publication/lookup".to_owned(), expected),
+            ]
+        );
+    });
 }

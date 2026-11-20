@@ -24,15 +24,7 @@ impl WorkspaceTransaction {
         if provider.path_namespace() != FsPathNamespace::VirtualRooted {
             return Err(missing_streaming());
         }
-        let logical = WorkspaceTransferScope {
-            root: wire_path(&request.root)?,
-            excluded_subtrees: request
-                .excluded_subtrees
-                .iter()
-                .map(|path| wire_path(path))
-                .collect::<io::Result<_>>()?,
-        };
-        validate_scope(&logical)?;
+        let logical = logical_selection(&request.root, &request.excluded_subtrees)?;
         let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
         let mut check = || {
             checkpoint()?;
@@ -115,10 +107,24 @@ impl WorkspaceTransaction {
     }
 }
 
-fn wire_path(path: &Path) -> io::Result<String> {
+pub(super) fn logical_selection(
+    root: &Path,
+    exclusions: &[PathBuf],
+) -> io::Result<WorkspaceTransferScope> {
+    let selection = WorkspaceTransferScope {
+        root: wire_path(root)?.to_owned(),
+        excluded_subtrees: exclusions
+            .iter()
+            .map(|path| wire_path(path).map(str::to_owned))
+            .collect::<io::Result<_>>()?,
+    };
+    validate_scope(&selection)?;
+    Ok(selection)
+}
+
+pub(super) fn wire_path(path: &Path) -> io::Result<&str> {
     path.to_str()
-        .map(str::to_owned)
-        .ok_or_else(|| invalid("workspace selection path must be UTF-8"))
+        .ok_or_else(|| invalid("workspace path must be UTF-8"))
 }
 
 /// Bind allocation and digest to the admitted entry, independent of the

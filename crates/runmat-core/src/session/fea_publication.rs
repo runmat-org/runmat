@@ -6,13 +6,20 @@ use super::{
     RunMatSession,
 };
 use runmat_filesystem::{
-    workspace::{streaming::WorkspaceTransferScope, *},
-    workspace_access::StreamedWorkspaceSnapshot,
+    workspace::{
+        streaming::{WorkspaceTransferCheckpoint, WorkspaceTransferScope},
+        *,
+    },
+    workspace_access::{
+        StreamedWorkspacePublication, StreamedWorkspaceReceiptKey, StreamedWorkspaceSnapshot,
+        WorkspaceTransaction,
+    },
     FsProvider,
 };
 use runmat_runtime::analysis::{FeaWorkspaceEdit, FeaWorkspaceFile, LogicalSourcePath};
 use std::{
     future::Future,
+    io,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -24,6 +31,17 @@ pub struct PreparedFeaWorkspacePublication {
     check: FeaWorkspaceCheckResult,
     pub(super) original_sources: std::collections::BTreeMap<LogicalSourcePath, String>,
     streamed_selection: Option<WorkspaceTransferScope>,
+}
+
+pub struct StagedFeaWorkspacePublication<'a> {
+    checked: &'a PreparedFeaWorkspacePublication,
+    streamed: StreamedWorkspacePublication,
+}
+
+impl StagedFeaWorkspacePublication<'_> {
+    pub fn receipt_key(&self) -> &StreamedWorkspaceReceiptKey {
+        self.streamed.receipt_key()
+    }
 }
 
 enum CheckedSourceCapture {
@@ -276,12 +294,85 @@ impl RunMatSession {
         &self,
         prepared: &PreparedFeaWorkspacePublication,
     ) -> Result<WorkspacePublicationOutcome, String> {
+        self.validate_prepared_fea_workspace(prepared)?;
+        if prepared.streamed_selection.is_some() {
+            return Err(
+                "streamed checked source publication requires a retained receipt key".into(),
+            );
+        }
+        prepared
+            .provider
+            .publish_workspace(prepared.request.clone())
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    /// Seal the original checked edits on the streamed authority without a
+    /// visible commit. The durable draft owner must retain its exact receipt
+    /// key before calling finish. Stock proposal publication stays off this path.
+    pub async fn stage_streamed_fea_workspace_publication<'a>(
+        &self,
+        prepared: &'a PreparedFeaWorkspacePublication,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> Result<StagedFeaWorkspacePublication<'a>, String> {
+        self.validate_prepared_fea_workspace(prepared)?;
+        let selection = prepared
+            .streamed_selection
+            .as_ref()
+            .ok_or("checked source plan did not capture a streamed workspace")?;
+        let streamed = WorkspaceTransaction::stage_streamed_edits(
+            &prepared.provider,
+            &prepared.request,
+            selection,
+            &mut || {
+                checkpoint()?;
+                self.validate_prepared_fea_authority(prepared)
+                    .map_err(io::Error::other)
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        Ok(StagedFeaWorkspacePublication {
+            checked: prepared,
+            streamed,
+        })
+    }
+
+    /// Finish a staged checked plan after its receipt key is durable.
+    pub async fn finish_streamed_fea_workspace_publication(
+        &self,
+        staged: &StagedFeaWorkspacePublication<'_>,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> Result<WorkspacePublicationOutcome, String> {
+        self.validate_prepared_fea_workspace(staged.checked)?;
+        staged
+            .streamed
+            .finish(&mut || {
+                checkpoint()?;
+                self.validate_prepared_fea_authority(staged.checked)
+                    .map_err(io::Error::other)
+            })
+            .await
+            .map_err(|error| error.to_string())
+    }
+
+    fn validate_prepared_fea_workspace(
+        &self,
+        prepared: &PreparedFeaWorkspacePublication,
+    ) -> Result<(), String> {
         if !prepared.check.publication_valid {
             return Err("source candidate did not pass checking; nothing was published".into());
         }
         if prepared.check.environment != crate::program_environment(self.compat_mode()) {
             return Err("the compiler environment changed after checking".into());
         }
+        self.validate_prepared_fea_authority(prepared)
+    }
+
+    fn validate_prepared_fea_authority(
+        &self,
+        prepared: &PreparedFeaWorkspacePublication,
+    ) -> Result<(), String> {
         if !Arc::ptr_eq(&prepared.provider, &runmat_filesystem::current_provider())
             || prepared.project_revision
                 != self
@@ -291,14 +382,7 @@ impl RunMatSession {
         {
             return Err("the admitted project or provider changed after checking".into());
         }
-        if prepared.streamed_selection.is_some() {
-            return Err("streamed checked source publication is not enabled".into());
-        }
-        prepared
-            .provider
-            .publish_workspace(prepared.request.clone())
-            .await
-            .map_err(|error| error.to_string())
+        Ok(())
     }
 }
 
@@ -352,7 +436,13 @@ mod tests {
             assert_eq!(prepared.original_sources[&path], "model original {}\n");
             assert!(block_on(session.publish_fea_workspace(&prepared))
                 .unwrap_err()
-                .contains("streamed checked source publication is not enabled"));
+                .contains("requires a retained receipt key"));
+            assert!(block_on(
+                session.stage_streamed_fea_workspace_publication(&prepared, &mut || Ok(()))
+            )
+            .err()
+            .expect("memory test host cannot stage a streamed plan")
+            .contains("no scoped workspace streaming authority"));
             assert_eq!(
                 provider.read_project_path("/project/model.fea").unwrap(),
                 b"model original {}\n"
