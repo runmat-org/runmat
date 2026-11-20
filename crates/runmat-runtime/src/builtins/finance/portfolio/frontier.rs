@@ -1,25 +1,53 @@
-//! Minimum-risk endpoint of a continuous mean–variance Portfolio.
+//! Endpoints of a continuous mean–variance Portfolio.
 //!
-//! The objective `w'Covar*w/2` has the same minimizers as variance and
-//! retains the original binary64 covariance, including subnormal entries.
-//! The generic QP owner validates the exact supplied model and certificates.
+//! The shared QP owner minimizes `w'Covar*w/2`, which preserves the exact
+//! supplied covariance and has the same minimizers as variance. The shared
+//! LP owner maximizes gross portfolio return. Each solver certifies its
+//! original supplied model.
 
 use super::*;
-use crate::builtins::math::optim::quadprog::supplied::{self, Problem, Termination};
+use crate::builtins::math::optim::{linprog::supplied as lp, quadprog::supplied as qp};
 use clarabel::algebra::CscMatrix;
 use runmat_value::ExactHostNumericAllocationError;
 
-// The caller selects the documented Min endpoint. The Max and Both paths
-// need an independently certified maximum-return endpoint.
-pub(super) async fn minimum(
+#[derive(Clone, Copy)]
+enum Choice {
+    Min,
+    Max,
+    Both,
+}
+
+impl Choice {
+    fn parse(value: Option<&Value>, work: &Work<'_>) -> BuiltinResult<Self> {
+        let Some(value) = value.filter(|value| !is_empty(value)) else {
+            return Ok(Self::Both);
+        };
+        if !is_text(value) {
+            return Err(invalid("Choice must be Min, Max, Both, or []"));
+        }
+        let value =
+            crate::call::argument_text::convert_captured(value, work.runtime, &work.captured)?;
+        let value = value.as_str();
+        if value.eq_ignore_ascii_case("Min") {
+            Ok(Self::Min)
+        } else if value.eq_ignore_ascii_case("Max") {
+            Ok(Self::Max)
+        } else if value.eq_ignore_ascii_case("Both") {
+            Ok(Self::Both)
+        } else {
+            Err(invalid("Choice must be Min, Max, Both, or []"))
+        }
+    }
+}
+
+pub(super) async fn estimate(
     runtime: &RuntimeContext,
     source: &Value,
+    choice: Option<&Value>,
     products: usize,
 ) -> BuiltinResult<[Option<RootedValue>; 3]> {
     if !(1..=3).contains(&products) {
-        return Err(invalid(
-            "minimum frontier endpoint expects one to three results",
-        ));
+        return Err(invalid("frontier endpoints expect one to three results"));
     }
     let mut work = Work::capture(runtime)?;
     // The existing QP workspace has no finite certificate. Refuse here,
@@ -27,34 +55,38 @@ pub(super) async fn minimum(
     crate::context::host_allocation::require_unbounded_workspace(
         Some(runtime),
         "estimateFrontierLimits",
-        "the selected QP solver requires an unbounded workspace",
+        "the selected frontier solvers require an unbounded workspace",
     )?;
     work.cooperation.pin_allocation_epoch()?;
-    let _roots =
-        RootedValueLease::for_values_iterator_in_context(std::iter::once(source), runtime)?;
+    let _roots = RootedValueLease::for_values_iterator_in_context(
+        std::iter::once(source).chain(choice),
+        runtime,
+    )?;
     work.check()?;
+    let choice = Choice::parse(choice, &work)?;
     let Value::Object(object) = source else {
         return Err(invalid("expected an authored Portfolio"));
     };
     let fields = authored_fields(object)?;
     let raw = |property: Property| fields[property as usize].expect("admitted authored fields");
     let count = asset_count(raw(Property::NumAssets))?
-        .ok_or_else(|| invalid("minimum frontier endpoint requires NumAssets"))?;
+        .ok_or_else(|| invalid("frontier endpoint requires NumAssets"))?;
     let covariance = retained_tensor(raw(Property::AssetCovar), [count, count])?
-        .ok_or_else(|| invalid("minimum frontier endpoint requires AssetCovar"))?;
+        .ok_or_else(|| invalid("frontier endpoint requires AssetCovar"))?;
     let mean = retained_tensor(raw(Property::AssetMean), [count, 1])?
-        .ok_or_else(|| invalid("minimum frontier endpoint requires AssetMean"))?;
+        .ok_or_else(|| invalid("frontier endpoint requires AssetMean"))?;
     let initial = retained_tensor(raw(Property::InitPort), [count, 1])?;
     let lower = retained_tensor(raw(Property::LowerBound), [count, 1])?;
     let upper = retained_tensor(raw(Property::UpperBound), [count, 1])?;
-    let budget_limit = |property: Property| -> BuiltinResult<Option<f64>> {
+    let finite_scalar = |property: Property| -> BuiltinResult<Option<f64>> {
         Ok(optional_real(Some(raw(property)), property)?
             .map(|view| view.scalar_value(property))
             .transpose()?
             .filter(|value| value.is_finite()))
     };
-    let lower_budget = budget_limit(Property::LowerBudget)?;
-    let upper_budget = budget_limit(Property::UpperBudget)?;
+    let risk_free = finite_scalar(Property::RiskFreeRate)?.unwrap_or(0.);
+    let lower_budget = finite_scalar(Property::LowerBudget)?;
+    let upper_budget = finite_scalar(Property::UpperBudget)?;
     if matches!((lower_budget, upper_budget), (Some(lower), Some(upper)) if lower > upper) {
         return Err(invalid("LowerBudget exceeds UpperBudget"));
     }
@@ -74,77 +106,50 @@ pub(super) async fn minimum(
                 .await?;
         }
     }
-    let lower = lower.map(doubles);
-    let upper = upper.map(doubles);
-    let Bounds { lb, ub, compact } =
-        bounds(count, lower, upper, lower_budget, upper_budget, &mut work).await?;
-    let equality = match (lower_budget, upper_budget) {
-        (Some(lower), Some(upper)) if lower == upper => Some((1.0, lower)),
-        _ => None,
+    let feasible = FeasibleSet {
+        count,
+        lower: lower.map(doubles),
+        upper: upper.map(doubles),
+        lower_budget,
+        upper_budget,
     };
-    let inequalities = if equality.is_some() {
-        [None, None]
-    } else {
-        [
-            lower_budget.map(|lower| (-1.0, -lower)),
-            upper_budget.map(|upper| (1.0, upper)),
-        ]
-    };
-    let (a_eq, b_eq) = sum_rows(count, [equality, None], &mut work).await?;
-    let (a_ineq, b_ineq) = sum_rows(count, inequalities, &mut work).await?;
     let p = covariance_upper(count, doubles(covariance), &mut work).await?;
-    let mut f = backing(count, runtime)?;
-    for from in (0..count).step_by(Work::CHUNK) {
-        let end = count.min(from.saturating_add(Work::CHUNK));
-        f.resize(end, 0.0);
-        work.completed(end - from).await?;
-    }
-    let problem = Problem {
-        p,
-        f,
-        a_ineq,
-        b_ineq,
-        a_eq,
-        b_eq,
-        lb,
-        ub,
+    work.check()?;
+    let (weights, columns) = match choice {
+        Choice::Min => (minimum(&feasible, p, &mut work).await?, 1),
+        Choice::Max => {
+            // A Portfolio still requires valid covariance even though the
+            // maximum-return LP itself has no quadratic term.
+            let valid = qp::certify_covariance(&p, &mut work.cooperation).await?;
+            work.check()?;
+            if !valid {
+                return Err(nonconvex());
+            }
+            drop(p);
+            (
+                maximum(&feasible, doubles(mean), risk_free, &mut work).await?,
+                1,
+            )
+        }
+        Choice::Both => {
+            let mut min = minimum(&feasible, p, &mut work).await?;
+            let max = maximum(&feasible, doubles(mean), risk_free, &mut work).await?;
+            min.try_reserve_exact(max.len())
+                .map_err(|_| reserve(runtime))?;
+            for chunk in max.chunks(Work::CHUNK) {
+                min.extend_from_slice(chunk);
+                work.completed(chunk.len()).await?;
+            }
+            (min, 2)
+        }
     };
     work.check()?;
-    let outcome = supplied::solve(problem, &mut work.cooperation).await?;
-    work.check()?;
-    let weights = match outcome {
-        Termination::Optimal(_) if !compact => {
-            return Err(failure(
-                "UnboundedSet",
-                "finite bounds or budgets must bound all asset weights",
-            ));
-        }
-        Termination::Optimal(weights) if weights.len() == count => weights,
-        Termination::Infeasible => {
-            return Err(failure(
-                "Infeasible",
-                "the original portfolio constraints are infeasible",
-            ));
-        }
-        Termination::Nonconvex => {
-            return Err(failure(
-                "Nonconvex",
-                "AssetCovar is not positive semidefinite",
-            ));
-        }
-        Termination::Unverified(message) => return Err(failure("Unverified", message)),
-        Termination::Optimal(_) => {
-            return Err(failure(
-                "Unverified",
-                "solver result does not match NumAssets",
-            ));
-        }
-    };
     let initial = initial.map(doubles);
-    let difference = |index: usize| weights[index] - initial.map_or(0., |values| values[index]);
+    let difference =
+        |index: usize| weights[index] - initial.map_or(0., |values| values[index % count]);
     if products >= 2 {
-        for from in (0..count).step_by(Work::CHUNK) {
-            let end = count.min(from.saturating_add(Work::CHUNK));
+        for from in (0..weights.len()).step_by(Work::CHUNK) {
+            let end = weights.len().min(from.saturating_add(Work::CHUNK));
             if !(from..end).all(|index| difference(index).is_finite()) {
                 return Err(failure(
                     "Unverified",
@@ -157,7 +162,7 @@ pub(super) async fn minimum(
     let mut result = [None, None, None];
     for (slot, target) in result.iter_mut().enumerate().take(products).skip(1) {
         let value = work
-            .tensor([count, 1], |index| {
+            .tensor([count, columns], |index| {
                 let delta = difference(index);
                 if slot == 1 {
                     delta.max(0.)
@@ -172,9 +177,9 @@ pub(super) async fn minimum(
             &work.captured,
         )?);
     }
-    let weights = Tensor::new(weights, vec![count, 1])
+    let weights = Tensor::new(weights, vec![count, columns])
         .map(Value::Tensor)
-        .map_err(|_| failure("Unverified", "invalid minimum-risk result shape"))?;
+        .map_err(|_| failure("Unverified", "invalid frontier result shape"))?;
     result[0] = Some(RootedValue::in_captured_context(
         weights,
         runtime,
@@ -218,6 +223,212 @@ fn backing<T>(count: usize, runtime: &RuntimeContext) -> BuiltinResult<Vec<T>> {
     runmat_value::exact_capacity_vec(count).map_err(|source| allocation(runtime, source.into()))
 }
 
+fn reserve(runtime: &RuntimeContext) -> RuntimeError {
+    allocation(
+        runtime,
+        ExactHostNumericAllocationError::AllocationFailed.into(),
+    )
+}
+
+fn infeasible() -> RuntimeError {
+    failure(
+        "Infeasible",
+        "the original portfolio constraints are infeasible",
+    )
+}
+
+fn nonconvex() -> RuntimeError {
+    failure("Nonconvex", "AssetCovar is not positive semidefinite")
+}
+
+fn unbounded() -> RuntimeError {
+    failure(
+        "UnboundedSet",
+        "finite bounds or budgets must bound all asset weights",
+    )
+}
+
+struct FeasibleSet<'a> {
+    count: usize,
+    lower: Option<&'a [f64]>,
+    upper: Option<&'a [f64]>,
+    lower_budget: Option<f64>,
+    upper_budget: Option<f64>,
+}
+
+impl FeasibleSet<'_> {
+    fn fixed_budget(&self) -> Option<f64> {
+        self.lower_budget
+            .filter(|lower| Some(*lower) == self.upper_budget)
+    }
+
+    async fn lower(
+        &self,
+        f: Vec<f64>,
+        cash: bool,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<(lp::Problem, bool)> {
+        let fixed = self.fixed_budget();
+        if cash && fixed.is_some() {
+            return Err(invalid("the cash column requires a variable risky budget"));
+        }
+        let Bounds {
+            mut lb,
+            mut ub,
+            compact,
+        } = bounds(
+            self.count,
+            self.lower,
+            self.upper,
+            self.lower_budget,
+            self.upper_budget,
+            work,
+        )
+        .await?;
+        if cash {
+            lb.try_reserve_exact(1).map_err(|_| reserve(work.runtime))?;
+            ub.try_reserve_exact(1).map_err(|_| reserve(work.runtime))?;
+            lb.push(f64::NEG_INFINITY);
+            ub.push(f64::INFINITY);
+        }
+        // With variable cash the original budget still constrains the risky
+        // holdings only. The extra row is sum(w) + cash = 1.
+        let equality = if cash {
+            Some((1., 1.))
+        } else {
+            fixed.map(|rhs| (1., rhs))
+        };
+        let inequalities = if fixed.is_some() {
+            [None, None]
+        } else {
+            [
+                self.lower_budget.map(|lower| (-1., -lower)),
+                self.upper_budget.map(|upper| (1., upper)),
+            ]
+        };
+        let (a_eq, b_eq) = sum_rows(self.count, [equality, None], cash.then_some(1.), work).await?;
+        let (a_ineq, b_ineq) = sum_rows(self.count, inequalities, cash.then_some(0.), work).await?;
+        Ok((
+            lp::Problem {
+                f,
+                a_ineq,
+                b_ineq,
+                a_eq,
+                b_eq,
+                lb,
+                ub,
+            },
+            compact,
+        ))
+    }
+}
+
+async fn minimum(
+    feasible: &FeasibleSet<'_>,
+    p: CscMatrix<f64>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Vec<f64>> {
+    let count = feasible.count;
+    let mut f = backing(count, work.runtime)?;
+    for from in (0..count).step_by(Work::CHUNK) {
+        let end = count.min(from.saturating_add(Work::CHUNK));
+        f.resize(end, 0.);
+        work.completed(end - from).await?;
+    }
+    let (
+        lp::Problem {
+            f,
+            a_ineq,
+            b_ineq,
+            a_eq,
+            b_eq,
+            lb,
+            ub,
+        },
+        compact,
+    ) = feasible.lower(f, false, work).await?;
+    work.check()?;
+    let outcome = qp::solve(
+        qp::Problem {
+            p,
+            f,
+            a_ineq,
+            b_ineq,
+            a_eq,
+            b_eq,
+            lb,
+            ub,
+        },
+        &mut work.cooperation,
+    )
+    .await?;
+    work.check()?;
+    match outcome {
+        qp::Termination::Optimal(point) => checked_point(point, feasible.count, false, compact),
+        qp::Termination::Infeasible => Err(infeasible()),
+        qp::Termination::Nonconvex => Err(nonconvex()),
+        qp::Termination::Unverified(message) => Err(failure("Unverified", message)),
+    }
+}
+
+async fn maximum(
+    feasible: &FeasibleSet<'_>,
+    mean: &[f64],
+    risk_free: f64,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Vec<f64>> {
+    // A fixed budget makes cash return constant. Otherwise a nonzero rate
+    // gets its own original coefficient rather than forming rounded m-rfr.
+    let cash = risk_free != 0. && feasible.fixed_budget().is_none();
+    let dimension = mean
+        .len()
+        .checked_add(usize::from(cash))
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
+    let mut f = backing(dimension, work.runtime)?;
+    for chunk in mean.chunks(Work::CHUNK) {
+        f.extend(chunk.iter().map(|mean| -mean));
+        work.completed(chunk.len()).await?;
+    }
+    if cash {
+        f.push(-risk_free);
+    }
+    let (problem, compact) = feasible.lower(f, cash, work).await?;
+    work.check()?;
+    let outcome = lp::solve(problem, &mut work.cooperation).await?;
+    work.check()?;
+    match outcome {
+        lp::Termination::Optimal(point) => checked_point(point, feasible.count, cash, compact),
+        lp::Termination::Infeasible => Err(infeasible()),
+        lp::Termination::Unbounded if !compact => Err(unbounded()),
+        lp::Termination::Unbounded => Err(failure(
+            "Unverified",
+            "unbounded certificate conflicts with finite portfolio bounds",
+        )),
+        lp::Termination::Unverified(message) => Err(failure("Unverified", &message)),
+    }
+}
+
+fn checked_point(
+    mut point: Vec<f64>,
+    count: usize,
+    cash: bool,
+    compact: bool,
+) -> BuiltinResult<Vec<f64>> {
+    if !compact {
+        return Err(unbounded());
+    }
+    if point.len().checked_sub(usize::from(cash)) != Some(count) {
+        return Err(failure(
+            "Unverified",
+            "solver result does not match NumAssets",
+        ));
+    }
+    if cash {
+        point.pop();
+    }
+    Ok(point)
+}
+
 // A missing component bound is finite if a finite sum bound and all the
 // other opposite component bounds imply it. For this slice (box plus sum),
 // this accounts for every recession direction without solving a second
@@ -255,7 +466,7 @@ async fn bounds(
     let mut compact = true;
     for (lowers, uppers) in lb.chunks(Work::CHUNK).zip(ub.chunks(Work::CHUNK)) {
         for (&lower, &upper) in lowers.iter().zip(uppers) {
-            // Inconsistent authored bounds still go to the QP certificate
+            // Inconsistent authored bounds still go to the solver certificate
             // path. This check only fences a feasible but unbounded set.
             let low = lower.is_finite()
                 || lower_budget.is_some() && upper_missing == usize::from(!upper.is_finite());
@@ -269,13 +480,19 @@ async fn bounds(
 }
 
 async fn sum_rows(
-    columns: usize,
+    assets: usize,
     rows: [Option<(f64, f64)>; 2],
+    cash_coefficient: Option<f64>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<(CscMatrix<f64>, Vec<f64>)> {
     let nrows = rows.iter().flatten().count();
-    let entries = columns
-        .checked_mul(nrows)
+    let columns = assets
+        .checked_add(usize::from(cash_coefficient.is_some()))
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
+    let has_cash_entry = cash_coefficient.is_some_and(|coefficient| coefficient != 0.);
+    let entries = assets
+        .checked_add(usize::from(has_cash_entry))
+        .and_then(|count| count.checked_mul(nrows))
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let pointers = columns
         .checked_add(1)
@@ -285,8 +502,8 @@ async fn sum_rows(
     let mut coefficients = backing(entries, work.runtime)?;
     let b = rows.iter().flatten().map(|&(_, rhs)| rhs).collect();
     pointers.push(0);
-    for from in (0..columns).step_by(Work::CHUNK) {
-        let end = columns.min(from.saturating_add(Work::CHUNK));
+    for from in (0..assets).step_by(Work::CHUNK) {
+        let end = assets.min(from.saturating_add(Work::CHUNK));
         for _ in from..end {
             for (row, &(coefficient, _)) in rows.iter().flatten().enumerate() {
                 indices.push(row);
@@ -295,6 +512,15 @@ async fn sum_rows(
             pointers.push(coefficients.len());
         }
         work.completed(end - from).await?;
+    }
+    if let Some(cash) = cash_coefficient {
+        if has_cash_entry {
+            for row in 0..nrows {
+                indices.push(row);
+                coefficients.push(cash);
+            }
+        }
+        pointers.push(coefficients.len());
     }
     Ok((
         CscMatrix::new(nrows, columns, pointers, indices, coefficients),
@@ -314,19 +540,14 @@ async fn covariance_upper(
     let mut indices = Vec::new();
     let mut coefficients = Vec::new();
     let runtime = work.runtime;
-    let reserve = |_| {
-        allocation(
-            runtime,
-            ExactHostNumericAllocationError::AllocationFailed.into(),
-        )
-    };
+    let failed = |_| reserve(runtime);
     pointers.push(0);
     for (column, values) in covariance.chunks_exact(n).enumerate() {
         for (chunk, values) in values[..=column].chunks(Work::CHUNK).enumerate() {
             for (offset, &value) in values.iter().enumerate() {
                 if value != 0.0 {
-                    indices.try_reserve(1).map_err(reserve)?;
-                    coefficients.try_reserve(1).map_err(reserve)?;
+                    indices.try_reserve(1).map_err(failed)?;
+                    coefficients.try_reserve(1).map_err(failed)?;
                     indices.push(chunk * Work::CHUNK + offset);
                     coefficients.push(value);
                 }

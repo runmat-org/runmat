@@ -175,7 +175,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     expect_tensor(object(&result), "AssetCovar", [2, 2], &[1., 0., 0., 1.]);
     assert!(ledger.snapshot().free_bytes() < before);
     let retained = ledger.snapshot().free_bytes();
-    let denied = block_on(frontier::minimum(&runtime, result.value(), 1))
+    let denied = block_on(frontier::estimate(&runtime, result.value(), None, 1))
         .err()
         .expect("solver workspace cannot be assumed finite");
     assert_eq!(
@@ -211,7 +211,7 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
 }
 
 #[test]
-fn minimum_frontier_solves_the_exact_budgets_and_checks_psd_and_feasibility() {
+fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
     let original = run(
         &runtime,
@@ -229,21 +229,30 @@ fn minimum_frontier_solves_the_exact_budgets_and_checks_psd_and_feasibility() {
         ],
     )
     .unwrap();
-    fn check(result: Option<RootedValue>, expected: [f64; 2]) {
+    fn check(result: Option<RootedValue>, columns: usize, expected: &[f64]) {
         let result = result.expect("requested output");
         let Value::Tensor(tensor) = result.value() else {
             panic!("portfolio column");
         };
-        assert_eq!(tensor.shape(), [2, 1]);
+        assert_eq!(tensor.shape(), [2, columns]);
+        assert_eq!(tensor.len(), expected.len());
         for (actual, expected) in tensor.as_f64_slice().unwrap().iter().zip(expected) {
             assert!((actual - expected).abs() < 1e-5, "{actual} != {expected}");
         }
     }
-    let [weights, purchases, sales] =
-        block_on(frontier::minimum(&runtime, original.value(), 3)).unwrap();
-    check(weights, [0.8, 0.2]);
-    check(purchases, [0.3, 0.0]);
-    check(sales, [0.0, 0.3]);
+    // Explicit Both, omitted Choice and [] all select min risk first.
+    for choice in [None, Some(Value::string("Both")), Some(tensor([0, 0], &[]))] {
+        let [weights, purchases, sales] = block_on(frontier::estimate(
+            &runtime,
+            original.value(),
+            choice.as_ref(),
+            3,
+        ))
+        .unwrap();
+        check(weights, 2, &[0.8, 0.2, 0.0, 1.0]);
+        check(purchases, 2, &[0.3, 0.0, 0.0, 0.5]);
+        check(sales, 2, &[0.0, 0.3, 0.5, 0.0]);
+    }
     // Sum >= .5 and per-asset upper bound .3: both must bind.
     let adjusted = run(
         &runtime,
@@ -256,28 +265,72 @@ fn minimum_frontier_solves_the_exact_budgets_and_checks_psd_and_feasibility() {
         ],
     )
     .unwrap();
-    let [weights, purchases, sales] =
-        block_on(frontier::minimum(&runtime, adjusted.value(), 1)).unwrap();
-    check(weights, [0.3, 0.2]);
+    let min = Value::string("Min");
+    let max = Value::CharArray(CharArray::new_row("Max"));
+    let [weights, purchases, sales] = block_on(frontier::estimate(
+        &runtime,
+        adjusted.value(),
+        Some(&min),
+        1,
+    ))
+    .unwrap();
+    check(weights, 1, &[0.3, 0.2]);
     assert!(purchases.is_none() && sales.is_none());
 
-    for (key, value, expected) in [
+    // The rate on idle cash exceeds both means. Max invests only the
+    // minimum budget, giving priority to the asset with the higher mean.
+    let with_cash = run(
+        &runtime,
+        &[
+            adjusted.value().clone(),
+            Value::string("rfr"),
+            Value::Num(0.375),
+            Value::string("InitPort"),
+            tensor([0, 0], &[]),
+        ],
+    )
+    .unwrap();
+    let [weights, purchases, sales] = block_on(frontier::estimate(
+        &runtime,
+        with_cash.value(),
+        Some(&max),
+        3,
+    ))
+    .unwrap();
+    check(weights, 1, &[0.2, 0.3]);
+    check(purchases, 1, &[0.2, 0.3]);
+    check(sales, 1, &[0.0, 0.0]);
+
+    for (key, value, choice, expected) in [
         (
             "covar",
             tensor([2, 2], &[1.0, 2.0, 2.0, 1.0]),
+            &max,
             "RunMat:Portfolio:Nonconvex",
         ),
-        ("lb", Value::Num(0.8), "RunMat:Portfolio:Infeasible"),
-        ("lb", tensor([0, 0], &[]), "RunMat:Portfolio:UnboundedSet"),
+        ("lb", Value::Num(0.8), &max, "RunMat:Portfolio:Infeasible"),
+        (
+            "lb",
+            tensor([0, 0], &[]),
+            &min,
+            "RunMat:Portfolio:UnboundedSet",
+        ),
     ] {
         let model = run(
             &runtime,
             &[original.value().clone(), Value::string(key), value],
         )
         .unwrap();
-        let error = block_on(frontier::minimum(&runtime, model.value(), 1))
+        let error = block_on(frontier::estimate(&runtime, model.value(), Some(choice), 1))
             .err()
             .expect("invalid original model cannot publish weights");
         assert_eq!(error.identifier(), Some(expected));
     }
+    assert!(block_on(frontier::estimate(
+        &runtime,
+        original.value(),
+        Some(&Value::string("MinMax")),
+        1,
+    ))
+    .is_err());
 }

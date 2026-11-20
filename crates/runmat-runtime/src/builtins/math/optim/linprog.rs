@@ -28,6 +28,8 @@ mod model;
 mod options;
 mod solve;
 #[cfg(test)]
+pub(in crate::builtins) mod supplied;
+#[cfg(test)]
 mod backend_tests;
 use crate::builtins::math::optim::common::ScalarCooperation;
 use matrix::MatrixInput;
