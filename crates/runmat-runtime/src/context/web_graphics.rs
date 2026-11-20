@@ -34,10 +34,14 @@ impl Inner {
         self.port.check_context(runtime)
     }
     fn scoped_runtime(&self) -> Result<RuntimeContext, RuntimeError> {
+        let runtime = self.origin_runtime()?;
+        self.port.check_live(&runtime)?;
+        Ok(runtime)
+    }
+    fn origin_runtime(&self) -> Result<RuntimeContext, RuntimeError> {
         let runtime = legacy::active()
             .ok_or_else(|| error("web graphics requires its selected invocation scope"))?;
         self.check(&runtime)?;
-        self.port.check_live(&runtime)?;
         Ok(runtime)
     }
 }
@@ -49,7 +53,12 @@ impl WebGraphicsAttachment {
         callbacks: WeakRuntimeGraphicsCallbackQueue,
         maximum_snapshot_bytes: NonZeroUsize,
     ) -> Result<Self, RuntimeError> {
-        port.check_live(runtime)?;
+        let bound = port.receiver().is_some();
+        if bound {
+            port.check_live(runtime)?;
+        } else {
+            port.check_fresh(runtime)?;
+        }
         if !callbacks
             .upgrade()
             .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
@@ -70,7 +79,7 @@ impl WebGraphicsAttachment {
             port: Rc::new(port),
             callbacks,
             maximum_snapshot_bytes,
-            pending: Cell::new(true),
+            pending: Cell::new(bound),
             busy: Cell::new(false),
             retired: Cell::new(false),
             input_epoch,
@@ -103,14 +112,17 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         {
             return Err(error("web graphics callback owner has retired"));
         }
-        if !state::graphics_receiver_valid(self.0.port.receiver()) {
+        let receiver = self.0.port.receiver();
+        if receiver
+            .as_ref()
+            .is_none_or(|receiver| !state::graphics_receiver_valid(receiver))
+        {
             self.0.pending.set(false);
         }
         let scene = if self.0.pending.get() {
             self.0.port.check_live(runtime)?;
-            let runmat_value::GraphicsReceiverKind::Figure { figure } =
-                self.0.port.receiver().kind()
-            else {
+            let receiver = receiver.ok_or_else(|| error("selected Figure is absent"))?;
+            let runmat_value::GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
                 return Err(error("selected web port is not a Figure"));
             };
             let snapshot = state::capture_figure_persistence_snapshot(
@@ -128,10 +140,7 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
                 .into_iter()
                 .next()
                 .ok_or_else(|| error("selected Figure has retired"))?;
-            Some(RuntimeGraphicsScene {
-                receiver: self.0.port.receiver().clone(),
-                snapshot,
-            })
+            Some(RuntimeGraphicsScene { receiver, snapshot })
         } else {
             None
         };
@@ -159,6 +168,31 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             ));
         }
         self.0.port.admit_scene_update(&runtime, proposal)
+    }
+    fn admit_fresh_app_figure(
+        &self,
+        runtime: &RuntimeContext,
+        retained_bytes: usize,
+    ) -> Result<(), RuntimeError> {
+        self.0.check(runtime)?;
+        if self.0.busy.get() || retained_bytes > self.0.maximum_snapshot_bytes.get() {
+            return Err(error(
+                "fresh app Figure exceeds its selected surface or retention capacity",
+            ));
+        }
+        self.0.port.check_fresh(runtime)
+    }
+
+    fn present_fresh_app_figure(
+        &self,
+        scene: RuntimeGraphicsScene,
+    ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+        let runtime = self.0.origin_runtime()?;
+        let retained = scene
+            .retained_byte_upper_bound()
+            .ok_or_else(|| error("fresh app Figure retention overflowed"))?;
+        self.admit_fresh_app_figure(&runtime, retained)?;
+        self.0.port.clone().present_first_scene(&runtime, scene)
     }
     fn present_scene_update(
         &self,
@@ -222,7 +256,12 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         receiver: runmat_value::GraphicsReceiverRef,
     ) -> Result<GraphicsSceneStaging, RuntimeError> {
         self.0.scoped_runtime()?;
-        if !receiver.shares_lease(self.0.port.receiver()) {
+        if !self
+            .0
+            .port
+            .receiver()
+            .is_some_and(|current| receiver.shares_lease(&current))
+        {
             return Ok(GraphicsSceneStaging::Unowned);
         }
         self.0.pending.set(true);
@@ -234,8 +273,15 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         self.0.port.retire();
     }
     fn retire_scene(&self, receiver: &runmat_value::GraphicsReceiverRef) {
-        if receiver.shares_lease(self.0.port.receiver()) {
-            self.retire();
+        if self
+            .0
+            .port
+            .receiver()
+            .is_some_and(|current| receiver.shares_lease(&current))
+        {
+            self.0.retired.set(true);
+            self.0.pending.set(false);
+            self.0.port.retire_selected_figure(receiver);
         }
     }
 }

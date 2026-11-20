@@ -179,6 +179,25 @@ pub(crate) async fn complete_selected(
 ) -> Result<(), RuntimeError> {
     let visible = scene.figure().visible;
     let operation = service.present_scene_update(scene)?;
+    complete_operation(runtime, visible, operation).await
+}
+
+#[cfg(test)]
+pub(crate) async fn complete_fresh_selected(
+    runtime: &RuntimeContext,
+    service: &dyn super::RuntimeGraphicsPresentationService,
+    scene: RuntimeGraphicsScene,
+) -> Result<(), RuntimeError> {
+    let visible = scene.figure().visible;
+    let operation = service.present_fresh_app_figure(scene)?;
+    complete_operation(runtime, visible, operation).await
+}
+
+async fn complete_operation(
+    runtime: &RuntimeContext,
+    visible: bool,
+    operation: std::pin::Pin<Box<dyn super::RuntimeGraphicsFlushOperation>>,
+) -> Result<(), RuntimeError> {
     let (receipt, disposition) = super::await_completion(
         runtime,
         operation,

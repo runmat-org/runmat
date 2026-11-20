@@ -1421,6 +1421,8 @@ export interface RunMatSessionHandle {
   currentFigureHandle?(): Promise<number>;
   /** Select an already bound, same-worker surface. Does not bind a Figure or create a canvas. */
   attachGraphicsSurface?(surfaceId: number): Promise<void>;
+  /** Reserve one installed, unbound app canvas for a subsequent fresh Figure. */
+  reserveAppGraphicsSurface?(surfaceId: number): Promise<void>;
   /** Capture this attachment for one installed DOM handler. Reattach invalidates it. */
   captureAppGraphicsPointer?(surfaceId: number): Promise<AppGraphicsPointerHandler>;
   /** Retire the selected presentation/callback owner without destroying the canvas. */
@@ -1554,6 +1556,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   importFigureSceneFromPath?: (path: string) => number | null | Promise<number | null>;
   currentFigureHandle?: () => number;
   attachGraphicsSurface?: (surfaceId: number) => void;
+  reserveAppGraphicsSurface?: (surfaceId: number) => void;
   captureAppGraphicsPointerEpoch?: (surfaceId: number) => number;
   handleAppGraphicsPointer?: (surfaceId: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
   detachGraphicsSurface?: () => void;
@@ -3204,6 +3207,12 @@ class WebRunMatSession implements RunMatSessionHandle {
     this.ensureActive();
     requireNativeFunction(this.native, "attachGraphicsSurface");
     this.native.attachGraphicsSurface(surfaceId);
+  }
+
+  async reserveAppGraphicsSurface(surfaceId: number): Promise<void> {
+    this.ensureActive();
+    requireNativeFunction(this.native, "reserveAppGraphicsSurface");
+    this.native.reserveAppGraphicsSurface(surfaceId);
   }
 
   async captureAppGraphicsPointer(surfaceId: number): Promise<AppGraphicsPointerHandler> {

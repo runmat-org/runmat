@@ -17,6 +17,8 @@ pub(crate) use completion::{attach_disposition, await_completion};
 #[cfg(feature = "plot-core")]
 #[path = "graphics_presentation/selected.rs"]
 mod selected;
+#[cfg(all(test, feature = "plot-core"))]
+pub(crate) use selected::complete_fresh_selected;
 #[cfg(feature = "plot-core")]
 pub(crate) use selected::complete_selected;
 #[cfg(feature = "plot-core")]
@@ -146,6 +148,17 @@ pub trait RuntimeGraphicsPresentationService {
         _scene: RuntimeGraphicsScene,
     ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
         Err(selected::unavailable())
+    }
+
+    /// Present the first scene of a provisional Figure admitted by
+    /// admit_fresh_app_figure. Existing native hosts use the usual exact
+    /// scene operation; a web host may consume one explicitly reserved canvas.
+    #[cfg(feature = "plot-core")]
+    fn present_fresh_app_figure(
+        &self,
+        scene: RuntimeGraphicsScene,
+    ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+        self.present_scene_update(scene)
     }
 
     /// Read a completed layout from the current selected viewport. Providers

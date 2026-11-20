@@ -740,6 +740,15 @@ impl WebRenderer {
                 "the selected surface has no interactive app overlay".into(),
             ));
         }
+        if matches!(event, PlotEvent::MouseLeave) {
+            // Cancel the original gesture, rather than treating DOM pointer
+            // cancellation as a synthetic button release on the app scene.
+            self.app_geometry.invalidate();
+            self.app_interaction_presented = false;
+            if let Some(overlay) = &mut self.overlay {
+                overlay.pointer_active = false;
+            }
+        }
         self.app_input = true;
         self.app_gesture = None;
         // A raw/replay event may not prime the selected host gesture.

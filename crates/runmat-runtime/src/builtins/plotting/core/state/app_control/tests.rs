@@ -28,6 +28,7 @@ struct Host {
     refuse: Cell<bool>,
     presented: Cell<usize>,
     fresh_admissions: Cell<usize>,
+    first_app_frames: Cell<usize>,
     pending_frame: Rc<Cell<bool>>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     control_wait_admissions: Cell<usize>,
@@ -84,6 +85,14 @@ impl RuntimeGraphicsPresentationService for Host {
             published: false,
             pending: self.pending_frame.clone(),
         }))
+    }
+    fn present_fresh_app_figure(
+        &self,
+        scene: RuntimeGraphicsScene,
+    ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
+        assert_eq!(scene.figure().kind(), FigureKind::Ui);
+        self.first_app_frames.set(self.first_app_frames.get() + 1);
+        self.present_scene_update(scene)
     }
     fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
         Ok(GraphicsSceneStaging::DeferredToFlush)
@@ -749,6 +758,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let previous = current_figure_handle();
         let previous_count = registry().figures.len();
         let fresh_count = host.fresh_admissions.get();
+        let first_frames = host.first_app_frames.get();
         reset_recent_figures();
         let label_args = [Value::from("Text"), Value::from("Implicit")];
         let make_implicit =
@@ -762,6 +772,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         host.refuse.set(true);
         assert!(futures::executor::block_on(make_implicit()).is_err());
         host.refuse.set(false);
+        assert_eq!(host.first_app_frames.get(), first_frames);
         assert_eq!(registry().figures.len(), previous_count);
         assert_eq!(current_figure_handle(), previous);
         assert!(take_recent_figures().is_empty());
@@ -774,6 +785,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             let mut future = std::pin::pin!(make_implicit());
             let mut context = Context::from_waker(futures::task::noop_waker_ref());
             assert!(future.as_mut().poll(&mut context).is_pending());
+            assert_eq!(host.first_app_frames.get(), first_frames + 1);
             let candidate = host.last_receiver.borrow().clone().unwrap();
             let GraphicsReceiverKind::Figure { figure } = candidate.kind() else {
                 panic!("fresh host request must select its Figure");
@@ -797,6 +809,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         host.pending_frame.set(false);
 
         let label = futures::executor::block_on(make_implicit()).unwrap();
+        assert_eq!(host.first_app_frames.get(), first_frames + 2);
         let label = selected(label.value());
         assert_ne!(label.figure_handle(), current.figure_handle());
         assert_eq!(current_figure_handle(), label.figure_handle());

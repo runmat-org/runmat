@@ -13,11 +13,35 @@ impl RunMatSession {
         surface: u32,
         gui: &runmat_config::runtime::GuiConfig,
     ) -> Result<(), runmat_runtime::RuntimeError> {
-        use runmat_runtime::context::{RuntimeGraphicsCallbackQueue, WebGraphicsAttachment};
         let port = runmat_runtime::builtins::plotting::web::capture_surface_presentation_port(
             &self.runtime_context,
             surface,
         )?;
+        self.install_web_graphics_port(port, gui)
+    }
+
+    /// Select an existing, owned unbound canvas for one new App Figure.
+    #[cfg(target_arch = "wasm32")]
+    pub fn reserve_web_graphics_surface(
+        &mut self,
+        surface: u32,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        let port =
+            runmat_runtime::builtins::plotting::web::reserve_fresh_surface_presentation_port(
+                &self.runtime_context,
+                surface,
+            )?;
+        self.install_web_graphics_port(port, gui)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn install_web_graphics_port(
+        &mut self,
+        port: runmat_runtime::builtins::plotting::web::WebSurfacePresentationPort,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        use runmat_runtime::context::{RuntimeGraphicsCallbackQueue, WebGraphicsAttachment};
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
             &self.runtime_context,
             gui.maximum_pending_callbacks,

@@ -73,7 +73,7 @@ pub(super) async fn create(
         activation::install(runtime, child.clone(), action, name)?;
         work.check()?;
     }
-    present(runtime, service.as_ref(), pending.scene()).await?;
+    pending.present_first_app_scene().await?;
     pending.publish_if(
         || work.check(),
         |state| {

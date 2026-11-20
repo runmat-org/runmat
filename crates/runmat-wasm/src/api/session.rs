@@ -1501,6 +1501,24 @@ impl RunMatWasm {
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
+    /// Select an existing unbound canvas before starting an app command.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = reserveAppGraphicsSurface)]
+    pub fn reserve_app_graphics_surface(&self, surface: u32) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        let gui = self
+            .config
+            .borrow()
+            .runtime
+            .plotting
+            .gui
+            .clone()
+            .unwrap_or_default();
+        self.take_session()?
+            .reserve_web_graphics_surface(surface, &gui)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = detachGraphicsSurface)]
     pub fn detach_graphics_surface(&self) -> Result<(), JsValue> {

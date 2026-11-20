@@ -42,6 +42,20 @@ impl<'a> ProvisionalFigure<'a> {
         &self.scene
     }
 
+    #[cfg(test)]
+    pub(super) async fn present_first_app_scene(&self) -> BuiltinResult<()> {
+        self.runtime
+            .scope(crate::context::complete_fresh_graphics(
+                self.runtime,
+                self.service,
+                RuntimeGraphicsScene {
+                    receiver: self.scene.receiver.clone(),
+                    snapshot: self.scene.snapshot.clone(),
+                },
+            ))
+            .await
+    }
+
     pub(super) fn scene_for_state(state: &FigureState) -> RuntimeGraphicsScene {
         let receiver = state
             .figure_receiver

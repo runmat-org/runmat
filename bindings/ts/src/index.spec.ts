@@ -187,6 +187,7 @@ interface NativeSession {
   gpuStatus(): GpuStatus;
   cancelExecution?: () => void;
   attachGraphicsSurface?: (surface: number) => void;
+  reserveAppGraphicsSurface?: (surface: number) => void;
   detachGraphicsSurface?: () => void;
   captureAppGraphicsPointerEpoch?: (surface: number) => number;
   handleAppGraphicsPointer?: (surface: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
@@ -252,11 +253,13 @@ describe("initRunMat wiring", () => {
 
   it("selects graphics only by explicit session attachment and propagates refusal", async () => {
     const attachGraphicsSurface = vi.fn();
+    const reserveAppGraphicsSurface = vi.fn();
     const detachGraphicsSurface = vi.fn();
     const captureAppGraphicsPointerEpoch = vi.fn().mockReturnValueOnce(31).mockReturnValueOnce(32);
     const handleAppGraphicsPointer = vi.fn().mockResolvedValue(false);
     const native = createMockNativeSession({
       attachGraphicsSurface,
+      reserveAppGraphicsSurface,
       detachGraphicsSurface,
       captureAppGraphicsPointerEpoch,
       handleAppGraphicsPointer,
@@ -266,6 +269,10 @@ describe("initRunMat wiring", () => {
       initRunMat: async () => native,
     } as NativeModule);
     const session = await initRunMat({ enableGpu: false });
+    expect(attachGraphicsSurface).not.toHaveBeenCalled();
+    expect(reserveAppGraphicsSurface).not.toHaveBeenCalled();
+    await session.reserveAppGraphicsSurface!(7);
+    expect(reserveAppGraphicsSurface).toHaveBeenCalledWith(7);
     expect(attachGraphicsSurface).not.toHaveBeenCalled();
     await session.attachGraphicsSurface!(7);
     expect(attachGraphicsSurface).toHaveBeenCalledTimes(1);
