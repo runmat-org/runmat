@@ -361,6 +361,13 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
             if object.deferred_tall().is_some() {
                 return Err(mat_deferred::refuse());
             }
+            if object.half_array().is_some() {
+                return Err(serialization_error(
+                    SAVEOBJ_METHOD.display_name(),
+                    &SERIALIZATION_ERROR_ARGUMENT,
+                    "half arrays require a typed MAT serializer",
+                ));
+            }
             if selected_facts.is_none() && object.is_class(runmat_types::standard::DATETIME) {
                 return datetime::prepare(
                     object,

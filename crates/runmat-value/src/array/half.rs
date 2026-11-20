@@ -1,0 +1,350 @@
+//! Host storage and conversion for the intrinsic half-precision value object.
+//! The components use IEEE 754 binary16; the containing array preserves its
+//! existing column-major dimensions and real/complex storage form.
+
+use super::BorrowedShapeAdmission;
+use crate::{
+    exact_capacity_vec_with, ComplexElement, ComplexTensor, ExactArrayStorage,
+    ExactHostAllocationPermit, ExactHostNumericAllocationError as AllocationError, LogicalArray,
+    NumericScalar, SharedShape, Tensor, Value,
+};
+use runmat_types::{standard, StaticClassIdentity};
+
+/// One IEEE 754 binary16 component. Explicit bit ingress preserves
+/// both zero signs and all NaN encodings for future typed codecs.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(transparent)]
+pub struct Binary16(u16);
+
+impl Binary16 {
+    pub const ZERO: Self = Self(0);
+    pub const ONE: Self = Self(0x3c00);
+    pub const INFINITY: Self = Self(0x7c00);
+
+    pub const fn from_bits(bits: u16) -> Self {
+        Self(bits)
+    }
+
+    pub const fn to_bits(self) -> u16 {
+        self.0
+    }
+
+    pub const fn is_nan(self) -> bool {
+        self.0 & 0x7fff > 0x7c00
+    }
+
+    /// Round all 53 significand bits directly to binary16, round-to-nearest
+    /// ties-to-even. No intermediate single rounding or host FP mode is used.
+    pub const fn from_f64(value: f64) -> Self {
+        let bits = value.to_bits();
+        let sign = ((bits >> 48) as u16) & 0x8000;
+        let exponent = ((bits >> 52) & 0x7ff) as i32 - 1023;
+        let fraction = bits & ((1 << 52) - 1);
+        if exponent == 1024 {
+            return if fraction == 0 {
+                Self(sign | 0x7c00)
+            } else {
+                // Quiet a NaN on conversion and retain the high payload bits.
+                Self(sign | 0x7e00 | ((fraction >> 42) as u16))
+            };
+        }
+        if exponent > 15 {
+            return Self(sign | 0x7c00);
+        }
+        if exponent < -25 {
+            // Includes binary64 subnormals, zeros and values strictly
+            // below half the least positive binary16 subnormal.
+            return Self(sign);
+        }
+        let significand = (1 << 52) | fraction;
+        let magnitude = if exponent < -14 {
+            // A subnormal's stored integer is the count of 2^-24 units.
+            round_shift_even(significand, (28 - exponent) as u32)
+        } else {
+            // Include the implicit leading bit in the rounded addend so
+            // that carry naturally reaches the next exponent (or infinity).
+            (((exponent + 14) as u16) << 10) + round_shift_even(significand, 42)
+        };
+        Self(sign | magnitude)
+    }
+
+    pub fn from_f32(value: f32) -> Self {
+        // Binary64 widening is exact for every finite binary32 value.
+        Self::from_f64(f64::from(value))
+    }
+
+    pub fn from_numeric(value: NumericScalar) -> Self {
+        match value {
+            NumericScalar::F64(number) => Self::from_f64(number),
+            NumericScalar::F32(number) => Self::from_f32(number),
+            integer => Self::from_integer(
+                integer
+                    .into_int_value()
+                    .expect("remaining classes are integers")
+                    .to_i128(),
+            ),
+        }
+    }
+
+    fn from_integer(value: i128) -> Self {
+        // Every integer that can round to finite binary16 is exactly
+        // representable as binary64. Classify overflow before narrowing.
+        if value >= 65_520 {
+            return Self::INFINITY;
+        }
+        if value <= -65_520 {
+            return Self(0xfc00);
+        }
+        Self::from_f64(f64::from(value as i32))
+    }
+
+    /// Widen the component exactly, keeping its original zero sign.
+    pub fn to_f64(self) -> f64 {
+        let sign = u64::from(self.0 & 0x8000) << 48;
+        let fraction = u64::from(self.0 & 0x03ff);
+        let exponent = u64::from((self.0 >> 10) & 0x001f);
+        let magnitude = match exponent {
+            0 => {
+                const SUBNORMAL_UNIT: f64 = f64::from_bits((1023_u64 - 24) << 52);
+                ((fraction as f64) * SUBNORMAL_UNIT).to_bits()
+            }
+            31 => (0x7ff_u64 << 52) | (fraction << 42),
+            _ => ((exponent + (1023 - 15)) << 52) | (fraction << 42),
+        };
+        f64::from_bits(sign | magnitude)
+    }
+
+    pub fn to_f32(self) -> f32 {
+        self.to_f64() as f32
+    }
+}
+
+impl PartialEq for Binary16 {
+    fn eq(&self, other: &Self) -> bool {
+        !self.is_nan() && !other.is_nan() && (self.0 == other.0 || (self.0 | other.0) & 0x7fff == 0)
+    }
+}
+
+const fn round_shift_even(significand: u64, shift: u32) -> u16 {
+    let whole = significand >> shift;
+    let remainder = significand & ((1 << shift) - 1);
+    let midpoint = 1 << (shift - 1);
+    (whole + (remainder > midpoint || (remainder == midpoint && whole & 1 != 0)) as u64) as u16
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Payload {
+    Real(ExactArrayStorage<Binary16>),
+    Complex(ExactArrayStorage<ComplexElement<Binary16>>),
+}
+
+/// Lossless host representation of one shaped half object.
+/// This does not publish a language constructor or select arithmetic rules.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HalfArray {
+    shape: SharedShape,
+    payload: Payload,
+}
+
+impl HalfArray {
+    pub const CLASS: StaticClassIdentity = standard::HALF;
+
+    /// Convert existing dense host numeric/logical storage directly.
+    /// Sparse, device and unrelated objects stay with their existing owners.
+    pub fn from_value_unbounded(source: &Value) -> Result<Self, AllocationError> {
+        Source::select(source)?.convert(None)
+    }
+
+    /// Quote exactly the retained shape and payload bytes. Claims themselves
+    /// have the overhead supplied by the selected permit owner.
+    pub fn requested_bytes(shape: &[usize], complex: bool) -> Result<usize, AllocationError> {
+        let len = checked_len(shape)?;
+        let payload = if complex {
+            ExactArrayStorage::<ComplexElement<Binary16>>::requested_bytes(len)?
+        } else {
+            ExactArrayStorage::<Binary16>::requested_bytes(len)?
+        };
+        SharedShape::requested_bytes_for_rank(shape.len())?
+            .checked_add(payload)
+            .ok_or(AllocationError::LayoutOverflow)
+    }
+
+    /// Convert into physically admitted final owners, with no temporary
+    /// numeric copy. Admission precedes each new allocation.
+    pub fn try_from_value_exact(
+        source: &Value,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<Self, AllocationError> {
+        Source::select(source)?.convert(Some(permit))
+    }
+
+    pub fn shape(&self) -> &[usize] {
+        self.shape.as_slice()
+    }
+
+    pub fn len(&self) -> usize {
+        match &self.payload {
+            Payload::Real(values) => values.len(),
+            Payload::Complex(values) => values.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn is_real(&self) -> bool {
+        matches!(&self.payload, Payload::Real(_))
+    }
+
+    pub fn as_real_slice(&self) -> Option<&[Binary16]> {
+        match &self.payload {
+            Payload::Real(values) => Some(values.as_slice()),
+            Payload::Complex(_) => None,
+        }
+    }
+
+    pub fn as_complex_slice(&self) -> Option<&[ComplexElement<Binary16>]> {
+        match &self.payload {
+            Payload::Real(_) => None,
+            Payload::Complex(values) => Some(values.as_slice()),
+        }
+    }
+
+    pub(crate) fn is_admitted(&self) -> bool {
+        self.shape.is_admitted()
+            && (self.is_empty()
+                || match &self.payload {
+                    Payload::Real(values) => values.has_retained_claim(),
+                    Payload::Complex(values) => values.has_retained_claim(),
+                })
+    }
+}
+
+enum Source<'a> {
+    Scalar(NumericScalar),
+    Logical(bool),
+    ComplexScalar(f64, f64),
+    NumericArray(&'a Tensor),
+    LogicalArray(&'a LogicalArray),
+    ComplexArray(&'a ComplexTensor),
+    Half(&'a HalfArray),
+}
+
+impl<'a> Source<'a> {
+    fn select(value: &'a Value) -> Result<Self, AllocationError> {
+        Ok(match value {
+            Value::Num(value) => Self::Scalar(NumericScalar::F64(*value)),
+            Value::Int(value) => Self::Scalar(value.clone().into()),
+            Value::Bool(value) => Self::Logical(*value),
+            Value::Complex(re, im) => Self::ComplexScalar(*re, *im),
+            Value::Tensor(value) => Self::NumericArray(value),
+            Value::LogicalArray(value) => Self::LogicalArray(value),
+            Value::ComplexTensor(value) => {
+                value
+                    .validate_shape()
+                    .map_err(|_| AllocationError::LayoutOverflow)?;
+                Self::ComplexArray(value)
+            }
+            Value::Object(value) => Self::Half(
+                value
+                    .half_array()
+                    .ok_or(AllocationError::UnsupportedClass)?,
+            ),
+            _ => return Err(AllocationError::UnsupportedClass),
+        })
+    }
+
+    fn convert(
+        self,
+        permit: Option<&dyn ExactHostAllocationPermit>,
+    ) -> Result<HalfArray, AllocationError> {
+        if let Self::Half(value) = &self {
+            if permit.is_none() {
+                return Ok((*value).clone());
+            }
+        }
+        let (shape, len) = match &self {
+            Self::Scalar(_) | Self::Logical(_) | Self::ComplexScalar(_, _) => (&[1, 1][..], 1),
+            Self::NumericArray(value) => (value.shape(), value.len()),
+            Self::LogicalArray(value) => (value.shape.as_slice(), value.len()),
+            Self::ComplexArray(value) => (value.shape(), value.len()),
+            Self::Half(value) => (value.shape(), value.len()),
+        };
+        if checked_len(shape)? != len {
+            return Err(AllocationError::LayoutOverflow);
+        }
+        let shape = match permit {
+            Some(permit) => SharedShape::new_admitted_from_slice(shape, permit)?,
+            None => SharedShape::new_unmanaged(shape.to_vec()),
+        };
+        let logical = |value| if value { Binary16::ONE } else { Binary16::ZERO };
+        let payload = match self {
+            Self::Scalar(value) => {
+                Payload::Real(collect(len, permit, |_| Binary16::from_numeric(value))?)
+            }
+            Self::Logical(value) => Payload::Real(collect(len, permit, |_| logical(value))?),
+            Self::ComplexScalar(re, im) => Payload::Complex(collect(len, permit, |_| {
+                ComplexElement(Binary16::from_f64(re), Binary16::from_f64(im))
+            })?),
+            Self::NumericArray(value) => Payload::Real(collect(len, permit, |index| {
+                Binary16::from_numeric(
+                    value
+                        .numeric_value_at(index)
+                        .expect("validated numeric extent"),
+                )
+            })?),
+            Self::LogicalArray(value) => Payload::Real(collect(len, permit, |index| {
+                logical(value.data[index] != 0)
+            })?),
+            Self::ComplexArray(value) => Payload::Complex(collect(len, permit, |index| {
+                let (re, im) = value
+                    .numeric_value_at(index)
+                    .expect("validated complex extent");
+                ComplexElement(Binary16::from_numeric(re), Binary16::from_numeric(im))
+            })?),
+            Self::Half(value) => match &value.payload {
+                Payload::Real(values) => {
+                    Payload::Real(collect(len, permit, |index| values[index])?)
+                }
+                Payload::Complex(values) => {
+                    Payload::Complex(collect(len, permit, |index| values[index])?)
+                }
+            },
+        };
+        Ok(HalfArray { shape, payload })
+    }
+}
+
+fn checked_len(shape: &[usize]) -> Result<usize, AllocationError> {
+    BorrowedShapeAdmission::new(shape)
+        .finish_synchronously(|_| "half array dimensions overflow".to_owned())
+        .map_err(|_| AllocationError::LayoutOverflow)
+}
+
+fn collect<T>(
+    len: usize,
+    permit: Option<&dyn ExactHostAllocationPermit>,
+    mut value: impl FnMut(usize) -> T,
+) -> Result<ExactArrayStorage<T>, AllocationError> {
+    if let Some(permit) = permit {
+        let mut builder = ExactArrayStorage::try_begin(len, permit)?;
+        for index in 0..len {
+            builder
+                .try_push(value(index))
+                .map_err(|_| AllocationError::LayoutOverflow)?;
+        }
+        builder
+            .try_finish()
+            .map_err(|_| AllocationError::LayoutOverflow)
+    } else if len == 0 {
+        Ok(ExactArrayStorage::empty())
+    } else {
+        Ok(ExactArrayStorage::shared_unbounded(
+            exact_capacity_vec_with(len, value)?,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests;

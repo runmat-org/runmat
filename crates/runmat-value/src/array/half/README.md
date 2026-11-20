@@ -1,0 +1,32 @@
+# Half-precision storage in RunMat
+
+`HalfArray` holds column-major binary16 components and the original dimensions.
+Real elements occupy two payload bytes. Complex elements hold adjacent real and
+imaginary binary16 components, including when the imaginary part rounds to zero.
+The shared shape, typed payload, and intrinsic object retain their own exact
+allocation claims in a managed construction. Copies of the object share these
+owners until the last alias drops.
+
+The host converter reads dense logical, single, double, and fixed-width integer
+storage, including canonical dense complex storage. It rounds directly to
+binary16 with ties to even. It preserves signed zeros, handles subnormals and
+rounds overflow to signed infinity. Raw bit ingress stays separate from numeric
+conversion so a future typed codec can preserve every stored pattern.
+
+The [R2023b MATLAB Coder reference](https://www.mathworks.com/help/releases/r2023b/pdf_doc/coder/coder_ref.pdf)
+documents `half(v)` as a shaped numeric object. The
+[current `half` reference](https://www.mathworks.com/help/fixedpoint/ref/half.html)
+also specifies complex input and `isobject` behavior for MATLAB simulation. The
+archived R2026a page and a runnable R2026a oracle were unavailable. The storage
+tests establish IEEE binary16 conversion, not a complete MATLAB language or
+code-generation contract.
+
+The language constructor remains unregistered. Runtime must connect the
+intrinsic to shape and numeric class queries, array indexing, mixed arithmetic,
+and checked conversion to other language values. The host conversion does not
+materialize sparse or device payloads. Those routes need their own compatibility
+evidence and selected owners. A language path also needs cooperative production
+checkpoints for large conversions. The current workspace codec refuses the
+native payload, and the MAT path refuses it before calling user serialization
+hooks. No dtype, cache, or wire representation silently stores half data as
+single, double, or an integer array.

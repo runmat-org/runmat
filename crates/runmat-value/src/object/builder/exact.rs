@@ -542,6 +542,18 @@ impl ExactObjectBuilder {
         let value = NativeObjectPayload::numeric_factor_exact(value, permit)?;
         Ok(self.try_set_native(value))
     }
+
+    pub(in crate::object) fn set_initial_half_array(
+        &mut self,
+        value: crate::HalfArray,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<(), ExactHostNumericAllocationError> {
+        let value = NativeObjectPayload::half_exact(value, permit)?;
+        if !self.try_set_native(value) {
+            return Err(ExactHostNumericAllocationError::UnsupportedClass);
+        }
+        Ok(())
+    }
     pub fn analyzer_report_native_requested_bytes(
         report: &super::super::AnalyzerReportEvidence,
     ) -> Result<usize, ExactHostNumericAllocationError> {

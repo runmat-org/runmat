@@ -42,6 +42,54 @@ impl ExactHostAllocationPermit for Permit {
 }
 
 #[test]
+fn exact_half_storage_and_intrinsic_object_retain_their_claims_through_the_final_alias() {
+    use crate::{HalfArray, ObjectPersistencePayloadKind};
+    use runmat_types::standard;
+
+    let source = Value::Complex(1.0, -0.0);
+    let expected = HalfArray::requested_bytes(&[1, 1], true).unwrap();
+    let live = Arc::new(AtomicUsize::new(0));
+    let too_small = Permit {
+        limit: expected - 1,
+        live: live.clone(),
+    };
+    assert_eq!(
+        HalfArray::try_from_value_exact(&source, &too_small).unwrap_err(),
+        ExactHostNumericAllocationError::ExceedsPermit,
+    );
+    assert_eq!(live.load(Ordering::SeqCst), 0);
+
+    let permit = Permit {
+        limit: usize::MAX,
+        live: live.clone(),
+    };
+    let ordinary = HalfArray::from_value_unbounded(&source).unwrap();
+    assert!(ObjectInstance::try_new_half_exact(ordinary, &permit).is_err());
+    assert_eq!(live.load(Ordering::SeqCst), 0);
+    let half = HalfArray::try_from_value_exact(&source, &permit).unwrap();
+    assert_eq!(live.load(Ordering::SeqCst), expected);
+    let object = ObjectInstance::try_new_half_exact(half, &permit).unwrap();
+    assert!(object.is_class(standard::HALF));
+    assert_eq!(
+        object.persistence_payload_kind(),
+        ObjectPersistencePayloadKind::Half
+    );
+    let total = live.load(Ordering::SeqCst);
+    assert!(total > expected);
+    let alias = object.clone();
+    drop(object);
+    assert_eq!(live.load(Ordering::SeqCst), total);
+    assert_eq!(
+        alias.half_array().unwrap().as_complex_slice().unwrap()[0]
+            .1
+            .to_bits(),
+        0x8000
+    );
+    drop(alias);
+    assert_eq!(live.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn one_generation_shares_children_and_retires_exact_claims_after_last_alias() {
     let permit = Permit {
         limit: usize::MAX,

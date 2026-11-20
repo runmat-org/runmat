@@ -16,7 +16,7 @@ use super::{
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
 use crate::{ExactHostAllocationClaim, ExactHostAllocationPermit, ExactHostNumericAllocationError};
-use crate::{ForeignRef, Value};
+use crate::{ForeignRef, HalfArray, Value};
 #[path = "native/warm_start.rs"]
 mod warm_start;
 
@@ -120,6 +120,7 @@ pub(super) enum NativeObjectPayload {
     ForeignHostControl(ForeignRef),
     DatasetAuthority(ForeignRef),
     DeferredTall(SharedNativeState<DeferredTallPlan>),
+    Half(SharedNativeState<HalfArray>),
     MatFileAuthority(ForeignRef),
     MemmapReceiver(SharedNativeState<MemmapReceiverState>),
     TcpAuthority(ForeignRef),
@@ -147,6 +148,16 @@ impl PartialEq for UiStyleIssuer {
 }
 
 impl NativeObjectPayload {
+    pub(super) fn half_exact(
+        value: HalfArray,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<Self, ExactHostNumericAllocationError> {
+        if !value.is_admitted() {
+            return Err(ExactHostNumericAllocationError::UnsupportedClass);
+        }
+        SharedNativeState::try_new_exact(value, 0, permit).map(Self::Half)
+    }
+
     pub(super) fn analyzer_report_requested_bytes(
         report: &AnalyzerReportEvidence,
     ) -> Result<usize, ExactHostNumericAllocationError> {
@@ -231,6 +242,7 @@ impl NativeObjectPayload {
             Self::ForeignHostControl(value) => Self::ForeignHostControl(value.clone()),
             Self::DatasetAuthority(value) => Self::DatasetAuthority(value.clone()),
             Self::DeferredTall(value) => Self::DeferredTall(value.clone()),
+            Self::Half(value) => Self::Half(value.clone()),
             Self::MatFileAuthority(value) => Self::MatFileAuthority(value.clone()),
             Self::TcpAuthority(value) => Self::TcpAuthority(value.clone()),
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
@@ -256,6 +268,7 @@ pub enum ObjectPersistencePayloadKind {
     ForeignHostControl,
     DatasetAuthority,
     DeferredTall,
+    Half,
     MatFileAuthority,
     MemmapReceiver,
     TcpAuthority,
@@ -284,7 +297,7 @@ impl Trace for NativeObjectPayload {
             | Self::GraphicsReceiver(_)
             | Self::UiStyle(_)
             | Self::WebViewerReceiver => {}
-            Self::NumericFactor(_) | Self::AnalyzerReport(_) => {}
+            Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_) => {}
             Self::DeferredTall(value) => value.get().source().trace(tracer),
             Self::OptimizationVariable(value) => value.get().trace(tracer),
             Self::OptimizationModel(value) => value.get().trace(tracer),
@@ -322,6 +335,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::ActiveSetWarmStart(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::EquationProblem(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::DeferredTall(_)) => false,
+            Some(NativeObjectPayload::Half(storage)) => storage.has_retained_claim(),
             _ => true,
         }
     }
@@ -334,6 +348,9 @@ impl ObjectInstance {
         };
         match native {
             NativeObjectPayload::DeferredTall(_) => {
+                Err(ExactHostNumericAllocationError::UnsupportedClass)
+            }
+            NativeObjectPayload::Half(storage) if !storage.has_retained_claim() => {
                 Err(ExactHostNumericAllocationError::UnsupportedClass)
             }
             NativeObjectPayload::EquationProblem(storage) if !storage.has_retained_claim() => {
@@ -389,6 +406,9 @@ impl ObjectInstance {
                 | NativeObjectPayload::DeferredTall(_),
             ) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.try_admit_exact(0, permit),
+            Some(NativeObjectPayload::Half(storage)) if !storage.has_retained_claim() => {
+                Err(ExactHostNumericAllocationError::UnsupportedClass)
+            }
             Some(NativeObjectPayload::AnalyzerReport(storage)) => {
                 storage.try_admit_exact(storage.get().retained_physical_bytes()?, permit)
             }
@@ -424,6 +444,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::DeferredTall(_)) => {
                 ObjectPersistencePayloadKind::DeferredTall
             }
+            Some(NativeObjectPayload::Half(_)) => ObjectPersistencePayloadKind::Half,
             Some(NativeObjectPayload::MatFileAuthority(_)) => {
                 ObjectPersistencePayloadKind::MatFileAuthority
             }
@@ -468,6 +489,41 @@ impl ObjectInstance {
         );
         payload.native_payload = Some(native);
         self
+    }
+
+    /// Issue the intrinsic object with immutable binary16 backing and no
+    /// public object properties that can masquerade as numeric data.
+    pub fn new_half_unbounded(array: HalfArray) -> Self {
+        Self::new(HalfArray::CLASS)
+            .with_native(NativeObjectPayload::Half(SharedNativeState::new(array)))
+    }
+
+    /// Issue the intrinsic object using an already admitted half array.
+    pub fn try_new_half_exact(
+        array: HalfArray,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<Self, ExactHostNumericAllocationError> {
+        let class =
+            super::PreparedObjectClassName::prepare(HalfArray::CLASS.display_name(), permit)
+                .map_err(|error| match error {
+                    super::ObjectClassPreparationError::Allocation(error) => error,
+                    super::ObjectClassPreparationError::Invalid(_) => {
+                        ExactHostNumericAllocationError::UnsupportedClass
+                    }
+                })?;
+        let mut builder = super::ExactObjectBuilder::try_new(class, 0, permit)?;
+        builder.set_initial_half_array(array, permit)?;
+        builder.finish()
+    }
+
+    pub fn half_array(&self) -> Option<&HalfArray> {
+        if !self.is_class(HalfArray::CLASS) {
+            return None;
+        }
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::Half(value) => Some(value.get()),
+            _ => None,
+        }
     }
 
     pub fn with_containers_map_payload(self, storage: ContainersMapStorage) -> Self {

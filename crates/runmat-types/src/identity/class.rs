@@ -254,6 +254,7 @@ pub mod standard {
 
     pub const DOUBLE: StaticClassIdentity = StaticClassIdentity::new("double");
     pub const SINGLE: StaticClassIdentity = StaticClassIdentity::new("single");
+    pub const HALF: StaticClassIdentity = StaticClassIdentity::new("half");
     pub const LOGICAL: StaticClassIdentity = StaticClassIdentity::new("logical");
     pub const CHAR: StaticClassIdentity = StaticClassIdentity::new("char");
     pub const STRING: StaticClassIdentity = StaticClassIdentity::new("string");
