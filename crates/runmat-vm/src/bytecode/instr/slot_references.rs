@@ -337,9 +337,11 @@ impl Instr {
             | Instr::Collective { .. }
             | Instr::Swap
             | Instr::LeaveTry(..)
+            | Instr::EmitLocalScriptSecretMask
             | Instr::Return
             | Instr::ReturnValue
             | Instr::CallBuiltinMulti(..)
+            | Instr::CallLocalScriptSecret(..)
             | Instr::CallSuperConstructorMulti { .. }
             | Instr::CallSuperMethodMulti { .. }
             | Instr::CallFunctionMulti { .. }

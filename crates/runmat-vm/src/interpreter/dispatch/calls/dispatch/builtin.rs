@@ -10,6 +10,8 @@ use super::*;
 mod feval;
 #[path = "builtin/ordinary.rs"]
 mod ordinary;
+#[path = "builtin/script_secret.rs"]
+mod script_secret;
 #[path = "builtin/superclass.rs"]
 mod superclass;
 
@@ -18,6 +20,7 @@ pub(super) fn dispatch<'a>(ctx: CallDispatchContext<'a>) -> CallFuture<'a> {
         Instr::CallBuiltinMulti(..) | Instr::CallBuiltinMultiUsingOutputSlot(..) => {
             suspend_ordinary(ctx)
         }
+        Instr::CallLocalScriptSecret(mode) => suspend_script_secret(ctx, *mode),
         Instr::CallSuperConstructorMulti { .. } | Instr::CallSuperMethodMulti { .. } => {
             suspend_superclass(ctx)
         }
@@ -33,6 +36,15 @@ pub(super) fn dispatch<'a>(ctx: CallDispatchContext<'a>) -> CallFuture<'a> {
 fn suspend_ordinary(ctx: CallDispatchContext<'_>) -> CallFuture<'_> {
     let context = ctx.context;
     control::admit(&context.runtime, move || ordinary::dispatch(ctx))
+}
+
+#[inline(never)]
+fn suspend_script_secret(
+    ctx: CallDispatchContext<'_>,
+    mode: runmat_mir::LocalScriptSecretUse,
+) -> CallFuture<'_> {
+    let context = ctx.context;
+    control::admit(&context.runtime, move || script_secret::dispatch(ctx, mode))
 }
 
 #[inline(never)]

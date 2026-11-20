@@ -21,6 +21,8 @@ pub struct MirCall {
     pub workspace_first_name: Option<runmat_types::SymbolName>,
     #[serde(default)]
     pub bare_identifier: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_script_secret: Option<LocalScriptSecretUse>,
     pub async_behavior: AsyncBehaviorFact,
     pub effects: BuiltinEffects,
     pub workspace_effect: Option<BuiltinWorkspaceEffect>,
@@ -29,7 +31,34 @@ pub struct MirCall {
     pub semantic_kind: BuiltinSemanticKind,
 }
 
+pub const SCRIPT_SECRET_BUILTIN: &str = "getSecret";
+
+/// Classification issued only for a direct, resolved local builtin call.
+/// Value use and visibility are determined before implicit output lowering.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Serialize, Deserialize)]
+pub enum LocalScriptSecretUse {
+    MaskedProbe,
+    SilentProbe,
+    ReadWithoutEcho,
+    ReadWithMaskedEcho,
+}
+
+impl LocalScriptSecretUse {
+    pub fn requested_outputs(self) -> usize {
+        match self {
+            Self::MaskedProbe | Self::SilentProbe => 0,
+            Self::ReadWithoutEcho | Self::ReadWithMaskedEcho => 1,
+        }
+    }
+}
+
 impl MirCall {
+    pub fn requires_local_script_secret(&self) -> bool {
+        self.local_script_secret.is_some()
+            || matches!(&self.callee, MirCallee::Static(CallableIdentity::Builtin(id))
+                if id.0 == SCRIPT_SECRET_BUILTIN)
+    }
+
     /// Executor semantics come from the selected builtin contract, not a
     /// spelling table in MIR. Dynamic/user calls retain ordinary dispatch.
     pub fn executor_intrinsic(&self) -> Option<runmat_builtins::BuiltinExecutorIntrinsic> {

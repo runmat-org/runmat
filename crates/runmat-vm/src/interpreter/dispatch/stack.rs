@@ -68,6 +68,17 @@ pub async fn emit_var(
     stack_ops::emit_var(&context.runtime, vars, var_index, label, var_names).await
 }
 
+pub(super) const SCRIPT_SECRET_STATEMENT_MASK: &str = "************";
+
+pub(super) fn emit_script_secret_mask() -> Result<(), RuntimeError> {
+    // This is a console line, not a value result. Do not touch the stack,
+    // workspace, last value, or implicit ans.
+    runmat_runtime::console::record_console_line(
+        runmat_runtime::console::ConsoleStream::Stdout,
+        SCRIPT_SECRET_STATEMENT_MASK,
+    )
+}
+
 pub fn load_const(
     stack: &mut crate::interpreter::stack::InterpreterStack,
     value: f64,

@@ -1080,7 +1080,24 @@ impl Compiler {
             }
             MirStmtKind::Assign { place, value } => {
                 let delete = self.take_assign_delete_flag(place)?;
-                self.compile_mir_assign(place, value, delete)
+                let masked_echo = matches!(value, MirRvalue::Call(call)
+                    if call.local_script_secret == Some(runmat_mir::LocalScriptSecretUse::ReadWithMaskedEcho));
+                if masked_echo
+                    && (delete || !matches!(place, MirPlace::Local(_) | MirPlace::Binding(_)))
+                {
+                    return Err(self
+                        .compile_error(
+                            "getSecret automatic output requires a simple binding assignment",
+                        )
+                        .with_identifier("RunMat:getSecret:OutputUse"));
+                }
+                self.compile_mir_assign(place, value, delete)?;
+                if masked_echo {
+                    // StoreVar publishes the ordinary string first. The next
+                    // instruction owns a fixed mask, never a read of the binding.
+                    self.emit(Instr::EmitLocalScriptSecretMask);
+                }
+                Ok(())
             }
             MirStmtKind::Expr(value) => {
                 self.pending_place_mutation = None;
@@ -3385,6 +3402,33 @@ impl Compiler {
         call: &MirCall,
         requested_outputs: ResolvedCallOutputCount,
     ) -> Result<(), CompileError> {
+        let script_secret = matches!(&call.callee, MirCallee::Static(CallableIdentity::Builtin(id))
+            if id.0 == runmat_mir::SCRIPT_SECRET_BUILTIN);
+        if script_secret || call.local_script_secret.is_some() {
+            let unsupported = || {
+                self.compile_error(
+                    "getSecret requires a direct local call with established result use",
+                )
+                .with_identifier("RunMat:getSecret:OutputUse")
+            };
+            let (true, Some(mode), [MirCallArg::Single(argument)]) = (
+                script_secret,
+                call.local_script_secret,
+                call.args.as_slice(),
+            ) else {
+                return Err(unsupported());
+            };
+            if !matches!(requested_outputs, ResolvedCallOutputCount::Fixed(count) if count == mode.requested_outputs())
+                || call.syntax != CallSyntax::Plain
+                || call.workspace_first_name.is_some()
+                || call.bare_identifier
+            {
+                return Err(unsupported());
+            }
+            self.compile_mir_operand(argument)?;
+            self.emit_call(Instr::CallLocalScriptSecret(mode), call);
+            return Ok(());
+        }
         let (specs, has_expansion) = self.mir_call_arg_specs(&call.args)?;
         if matches!(call.syntax, CallSyntax::Method | CallSyntax::DottedInvoke) {
             match &call.callee {

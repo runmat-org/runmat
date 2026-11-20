@@ -1,11 +1,12 @@
 use crate::{
-    MirOutputTarget, MirOutputTargetList, MirPlace, MirPlaceMutation, MirRvalue,
-    MirStatementOutput, MirStatementOutputLabel, MirStatementOutputSource, MirStmt, MirStmtKind,
+    LocalScriptSecretUse, MirOutputTarget, MirOutputTargetList, MirPlace, MirPlaceMutation,
+    MirRvalue, MirStatementOutput, MirStatementOutputLabel, MirStatementOutputSource, MirStmt,
+    MirStmtKind,
 };
 use runmat_hir::{
-    AssignmentShapePolicy, EnvironmentEffect, HirError, HirExpr, HirExprKind, HirSequenceTarget,
-    HirStmt, HirStmtKind, OutputTarget, PlaceMutationKind, RequestedOutputCount, Span,
-    WorkspaceEffect,
+    AssignmentShapePolicy, DirectBuiltinResultUse, EnvironmentEffect, HirError, HirExpr,
+    HirExprKind, HirSequenceTarget, HirStmt, HirStmtKind, OutputTarget, PlaceMutationKind,
+    RequestedOutputCount, Span, WorkspaceEffect,
 };
 
 use super::{
@@ -35,7 +36,8 @@ pub(crate) fn lower_stmt_with_replacements(
                 stmts.extend(target_steps);
                 (place, None)
             };
-            let value = lower_expr_with_replacements(ctx, expr, &mut stmts, await_replacements)?;
+            let mut value = lower_expr_with_replacements(ctx, expr, &mut stmts, await_replacements)?;
+            let secret = bind_local_script_secret_use(stmt, &mut value)?;
             stmts.extend(effect_stmts_for_rvalue(&value, stmt.span));
             let deletion = is_empty_array_deletion_place(&place, expr);
             if preparation.is_none() && (!matches!(place, crate::MirPlace::Local(_)) || deletion) {
@@ -51,7 +53,7 @@ pub(crate) fn lower_stmt_with_replacements(
                 },
                 span: stmt.span,
             });
-            if !*suppressed {
+            if !*suppressed && !secret {
                 if let Some(output) = output_for_place(ctx, &place) {
                     stmts.push(MirStmt {
                         kind: MirStmtKind::StatementOutput(output),
@@ -159,8 +161,9 @@ pub(crate) fn lower_stmt_with_replacements(
         HirStmtKind::ExprStmt(expr, suppressed) => {
             let mut stmts = Vec::new();
             let mut value = lower_expr_with_replacements(ctx, expr, &mut stmts, await_replacements)?;
+            let secret = bind_local_script_secret_use(stmt, &mut value)?;
             stmts.extend(effect_stmts_for_rvalue(&value, stmt.span));
-            if !*suppressed
+            if !secret && !*suppressed
                 && expr.emits_statement_output()
                 && !matches!(expr.kind, HirExprKind::Binding(_))
             {
@@ -190,7 +193,7 @@ pub(crate) fn lower_stmt_with_replacements(
                 kind: MirStmtKind::Expr(value),
                 span: stmt.span,
             });
-            if !*suppressed && expr.emits_statement_output() {
+            if !secret && !*suppressed && expr.emits_statement_output() {
                 let label = match &expr.kind {
                     HirExprKind::Binding(binding) => MirStatementOutputLabel::Binding(*binding),
                     _ => MirStatementOutputLabel::Ans,
@@ -283,6 +286,41 @@ pub(super) fn prepare_expanding_assignment(
     replacements: &crate::lowering::AwaitReplacements,
 ) -> Result<Option<(crate::MirPreparedAssignment, Vec<MirStmt>)>, HirError> {
     super::fixed_target::lower_completed(ctx, statement, replacements)
+}
+
+fn bind_local_script_secret_use(stmt: &HirStmt, value: &mut MirRvalue) -> Result<bool, HirError> {
+    let Some(result_use) = stmt.direct_builtin_result_use(crate::SCRIPT_SECRET_BUILTIN) else {
+        return Ok(false);
+    };
+    let MirRvalue::Call(call) = value else {
+        return Err(HirError::new(
+            "The selected script vault call lost its result use",
+        ));
+    };
+    let mode = match result_use {
+        DirectBuiltinResultUse::Statement { suppressed: false } => {
+            LocalScriptSecretUse::MaskedProbe
+        }
+        DirectBuiltinResultUse::Statement { suppressed: true } => LocalScriptSecretUse::SilentProbe,
+        DirectBuiltinResultUse::Assignment { suppressed: true } => {
+            LocalScriptSecretUse::ReadWithoutEcho
+        }
+        DirectBuiltinResultUse::Assignment { suppressed: false } => {
+            LocalScriptSecretUse::ReadWithMaskedEcho
+        }
+    };
+    call.local_script_secret = Some(mode);
+    call.requested_outputs = if mode.requested_outputs() == 0 {
+        RequestedOutputCount::Zero
+    } else {
+        RequestedOutputCount::Exactly(1)
+    };
+    // No optimizing or worker executor may infer a portable host route for
+    // this invocation-owned effect, independently of its output arity.
+    call.effects.host_callback = true;
+    call.async_behavior = crate::AsyncBehaviorFact::MaySuspend;
+    call.purity = runmat_builtins::BuiltinPurity::Impure;
+    Ok(true)
 }
 
 fn output_for_place(ctx: &MirLoweringContext, place: &MirPlace) -> Option<MirStatementOutput> {
