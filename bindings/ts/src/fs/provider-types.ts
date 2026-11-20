@@ -5,6 +5,7 @@ import type {
   WorkspaceContentReadRequest, WorkspaceContentIdentity, StagedWorkspaceContent,
   WorkspacePublicationStart, WorkspacePublicationAppend, WorkspacePublicationAppendAck,
   WorkspacePublicationFinish,
+  WorkspaceDraftAuthority,
 } from "../generated/fea-workspace-contracts.js";
 export type RunMatFsFileType = "file" | "dir" | "directory" | "symlink" | "other" | "unknown";
 
@@ -57,6 +58,12 @@ export interface RunMatWorkspaceUpload {
 export interface RunMatWorkspaceTransfer {
   /** Absolute virtual trees that belong to the host rather than the workspace. */
   readonly reservedWorkspaceRoots?: readonly string[];
+  /** This trusted provider port reauthorizes the selected writable project;
+   * it supplies no credential or reusable grant to Runtime callers. */
+  readonly draftAuthority?: {
+    readonly retired: AbortSignal;
+    resolve(signal: AbortSignal): RunMatMaybePromise<WorkspaceDraftAuthority>;
+  };
   manifest(request: WorkspaceManifestRequest, signal: AbortSignal): RunMatMaybePromise<WorkspaceManifestOutcome>;
   openDownload(request: WorkspaceContentReadRequest, identity: WorkspaceContentIdentity,
     signal: AbortSignal): RunMatMaybePromise<RunMatWorkspaceDownload>;

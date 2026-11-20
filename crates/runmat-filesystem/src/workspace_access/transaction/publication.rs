@@ -122,6 +122,17 @@ impl WorkspaceTransaction {
 }
 
 impl StreamedWorkspacePublication {
+    /// Check that a saved publication still belongs to this provider's exact
+    /// writable transfer scope, without issuing any transfer requests.
+    pub fn validate_selection(
+        provider: &Arc<dyn FsProvider>,
+        request: &WorkspacePublicationRequest,
+        wire: &WorkspaceTransferScope,
+    ) -> io::Result<()> {
+        let logical = logical_selection(&request.root, &request.excluded_subtrees)?;
+        reopen(provider, &logical, wire).map(|_| ())
+    }
+
     pub fn receipt_key(&self) -> &StreamedWorkspaceReceiptKey {
         &self.key
     }
@@ -132,6 +143,17 @@ impl StreamedWorkspacePublication {
     pub async fn finish(
         &self,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationOutcome> {
+        self.finish_with_recovery_authority(checkpoint, &mut || Ok(()))
+            .await
+    }
+
+    /// The caller can separately fence post-finish receipt lookup on its
+    /// original host authority, without treating user cancellation as a rollback.
+    pub async fn finish_with_recovery_authority(
+        &self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<WorkspacePublicationOutcome> {
         let mut check = || {
             checkpoint()?;
@@ -149,7 +171,10 @@ impl StreamedWorkspacePublication {
         match outcome {
             Ok(outcome) => Ok(outcome),
             Err(error) => {
-                let mut check = || check_resource(self.resource.as_ref());
+                let mut check = || {
+                    recovery_authority()?;
+                    check_resource(self.resource.as_ref())
+                };
                 if check().is_ok() {
                     if let Ok(Some(outcome)) =
                         lookup_exact(access.transfer, request, &mut check).await
@@ -166,6 +191,10 @@ impl StreamedWorkspacePublication {
 }
 
 impl StreamedWorkspaceReceiptKey {
+    pub fn wire_selection(&self) -> &WorkspaceTransferScope {
+        &self.start.selection
+    }
+
     pub fn finish_request(&self) -> &WorkspacePublicationFinish {
         &self.finish
     }

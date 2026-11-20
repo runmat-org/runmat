@@ -61,6 +61,7 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
   });
   const transfer: RunMatWorkspaceTransfer = {
     reservedWorkspaceRoots: ["/internal"],
+    draftAuthority: { retired: new AbortController().signal, resolve: wrongMethod },
     manifest,
     openDownload: wrongMethod, openUpload: wrongMethod,
     startPublication: wrongMethod, appendPublication: wrongMethod,
@@ -79,10 +80,12 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
     .toThrow(/read-only/);
   expect(manifest).not.toHaveBeenCalled();
   const nextManifest = vi.fn(wrongMethod);
-  workspace.workspaceTransfer = { ...transfer, manifest: nextManifest };
+  workspace.workspaceTransfer = { ...transfer, manifest: nextManifest,
+    draftAuthority: { retired: new AbortController().signal, resolve: wrongMethod } };
   await adapted.manifest(request, signal);
   expect(manifest).toHaveBeenCalledWith(request, signal);
   expect(nextManifest).not.toHaveBeenCalled();
+  expect(adapted.draftAuthority).toBe(transfer.draftAuthority);
   expect(mounted.workspaceTransfer).toBeUndefined();
 });
 

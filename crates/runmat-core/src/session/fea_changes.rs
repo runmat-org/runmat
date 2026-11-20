@@ -7,9 +7,16 @@ use runmat_fea_source::{
     FeaChangeSetReview, FeaChangeSetReviewRequest, FeaSourceChangeSummary, FeaSourceExcerpt,
     FeaWorkspaceEdit,
 };
-use runmat_filesystem::{workspace::*, AtomicCreateResult, FsProvider};
+use runmat_filesystem::{
+    workspace::{streaming::WorkspaceTransferCheckpoint, *},
+    AtomicCreateResult, FsProvider,
+};
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::Arc};
+use std::{ffi::OsStr, path::PathBuf, sync::Arc};
+
+mod streamed_attempt;
+pub use streamed_attempt::SelectedFeaDraftAuthority;
+use streamed_attempt::{check_draft_cancellation, StreamedDraftSelection, ATTEMPTS};
 
 const DIRECTORY: &str = ".artifacts/fea-change-sets";
 const MAX_RECORD_BYTES: u64 = 192 * 1024 * 1024;
@@ -23,10 +30,19 @@ struct Stage {
     publication: WorkspacePublicationRequest,
     project: Option<runmat_package::ProjectRevision>,
     environment: runmat_execution::ProgramEnvironment,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    streamed: Option<StreamedDraftSelection>,
     original_sources:
         std::collections::BTreeMap<runmat_runtime::analysis::LogicalSourcePath, String>,
 }
 impl Stage {
+    fn require_legacy(&self) -> Result<(), String> {
+        if self.streamed.is_some() {
+            return Err("this source draft requires its selected streamed workspace".into());
+        }
+        Ok(())
+    }
+
     fn source_edits(&self) -> Result<Vec<FeaWorkspaceEdit>, String> {
         self.publication
             .edits
@@ -87,7 +103,35 @@ impl RunMatSession {
     }
     async fn read_change_set(&self, id: FeaChangeSetId) -> Result<Stage, String> {
         let (provider, root, _) = self.change_set_scope();
-        let target = path(&root, id);
+        Self::read_change_set_on(provider.as_ref(), &root, id).await
+    }
+
+    async fn load_admitted_change_set(
+        &self,
+        id: FeaChangeSetId,
+    ) -> Result<(Arc<dyn FsProvider>, PathBuf, Stage), String> {
+        let authority = self.selected_fea_draft_authority.as_deref();
+        if let Some(authority) = authority {
+            authority
+                .check_selected()
+                .map_err(|error| error.to_string())?;
+        }
+        let (provider, root, _) = self.change_set_scope();
+        let stage = Self::read_change_set_on(provider.as_ref(), &root, id).await?;
+        if let Some(authority) = authority {
+            authority.check_draft(&stage)?;
+        } else {
+            stage.require_legacy()?;
+        }
+        Ok((provider, root, stage))
+    }
+
+    async fn read_change_set_on(
+        provider: &dyn FsProvider,
+        root: &std::path::Path,
+        id: FeaChangeSetId,
+    ) -> Result<Stage, String> {
+        let target = path(root, id);
         let metadata = provider
             .metadata(&target)
             .await
@@ -127,10 +171,59 @@ impl RunMatSession {
         &mut self,
         request: FeaChangeSetRequest,
     ) -> Result<FeaChangeSetCheck, String> {
+        if let Some(authority) = self.selected_fea_draft_authority.clone() {
+            let admission = self.admit_execution(None);
+            let cancellation = admission.token();
+            return self
+                .stage_fea_changes_in_streamed_workspace(request, &authority, &mut || {
+                    check_draft_cancellation(&cancellation)
+                })
+                .await;
+        }
+        self.stage_selected_fea_changes(request, None, &mut || Ok(()))
+            .await
+    }
+
+    /// Opt-in host path. The stock caller does not select streamed drafts.
+    async fn stage_fea_changes_in_streamed_workspace(
+        &mut self,
+        request: FeaChangeSetRequest,
+        authority: &SelectedFeaDraftAuthority,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> Result<FeaChangeSetCheck, String> {
+        self.stage_selected_fea_changes(request, Some(authority), checkpoint)
+            .await
+    }
+
+    async fn stage_selected_fea_changes(
+        &mut self,
+        request: FeaChangeSetRequest,
+        authority: Option<&SelectedFeaDraftAuthority>,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> Result<FeaChangeSetCheck, String> {
+        let (provider, root, project) = self.change_set_scope();
+        let mut check = || {
+            checkpoint()?;
+            if let Some(authority) = authority {
+                authority.check_selected()?;
+            }
+            Ok(())
+        };
+        check().map_err(|error: std::io::Error| error.to_string())?;
         let base = match request.base {
             Some(id) => {
-                let stage = self.read_change_set(id).await?;
+                let stage = Self::read_change_set_on(provider.as_ref(), &root, id).await?;
+                check().map_err(|error| error.to_string())?;
                 self.validate_change_set_environment(&stage)?;
+                match authority {
+                    Some(authority) => {
+                        authority.check_draft(&stage)?;
+                        authority
+                            .ensure_reviewable(&provider, &root, &stage)
+                            .await?;
+                    }
+                    None => stage.require_legacy()?,
+                }
                 Some(stage)
             }
             None => None,
@@ -140,21 +233,53 @@ impl RunMatSession {
             .into_iter()
             .map(FeaWorkspaceEdit::from)
             .collect::<Vec<_>>();
-        let prepared = self
-            .prepare_fea_workspace_publication_at(edits, base.as_ref().map(|prior| prior.publication.expected_revision))
-            .await?
+        let expected = base
+            .as_ref()
+            .map(|prior| prior.publication.expected_revision);
+        let prepared = match authority {
+            Some(_) => self.prepare_streamed_fea_workspace_publication_at(edits, expected, &mut check).await?,
+            None => self.prepare_fea_workspace_publication_at(edits, expected).await?,
+        }
             .map_err(|_| "the workspace changed after this proposal; inspect the changes and create a new proposal")?;
-        let (provider, root, project) = self.change_set_scope();
+        let streamed = if let Some(authority) = authority {
+            let selected = authority.selection_for(&prepared)?;
+            if base
+                .as_ref()
+                .is_some_and(|prior| prior.streamed.as_ref() != Some(&selected))
+            {
+                return Err("the streamed workspace selection changed after this proposal".into());
+            }
+            Some(selected)
+        } else {
+            None
+        };
+        // A captured draft must not be saved in a newly selected provider.
+        if authority.is_some()
+            && (!Arc::ptr_eq(&provider, &prepared.provider) || prepared.request.root != root)
+        {
+            return Err(
+                "the admitted project or provider changed before saving the source draft".into(),
+            );
+        }
+        let (provider, root, project) = if authority.is_some() {
+            (provider, root, project)
+        } else {
+            self.change_set_scope()
+        };
+        check().map_err(|error| error.to_string())?;
         let directory = root.join(DIRECTORY);
         provider
             .create_dir_all(&directory)
             .await
             .map_err(|error| error.to_string())?;
+        check().map_err(|error| error.to_string())?;
         if provider
             .read_dir(&directory)
             .await
             .map_err(|error| error.to_string())?
-            .len()
+            .iter()
+            .filter(|entry| entry.file_name().as_os_str() != OsStr::new(ATTEMPTS))
+            .count()
             >= MAX_STAGES
         {
             return Err(
@@ -164,17 +289,19 @@ impl RunMatSession {
         }
         let id = FeaChangeSetId(prepared.publication_id().0);
         let stage = Stage {
-            path_format_version: 2,
+            path_format_version: if streamed.is_some() { 3 } else { 2 },
             id,
             publication: prepared.request.clone(),
             original_sources: prepared.original_sources.clone(),
             project,
             environment: crate::program_environment(self.compat_mode()),
+            streamed,
         };
         let bytes = serde_json::to_vec(&stage).map_err(|error| error.to_string())?;
         if bytes.len() as u64 > MAX_RECORD_BYTES {
             return Err("source proposal exceeds its persisted record budget".into());
         }
+        check().map_err(|error| error.to_string())?;
         match provider
             .atomic_create_new(&path(&root, id), &bytes)
             .await
@@ -195,7 +322,17 @@ impl RunMatSession {
         &mut self,
         id: FeaChangeSetId,
     ) -> Result<FeaChangeSetPublication, String> {
+        if let Some(authority) = self.selected_fea_draft_authority.clone() {
+            let admission = self.admit_execution(None);
+            let cancellation = admission.token();
+            return self
+                .publish_fea_changes_in_streamed_workspace(id, &authority, &mut || {
+                    check_draft_cancellation(&cancellation)
+                })
+                .await;
+        }
         let stage = self.read_change_set(id).await?;
+        stage.require_legacy()?;
         // Recovered stage data is never an attestation. Check the current complete
         // candidate, then fence publication on the original captured workspace.
         let (provider, _, _) = self.change_set_scope();
@@ -236,6 +373,7 @@ impl RunMatSession {
         id: FeaChangeSetId,
     ) -> Result<FeaChangeSetCheck, String> {
         let stage = self.read_change_set(id).await?;
+        stage.require_legacy()?;
         self.validate_change_set_environment(&stage)?;
         let prepared = self.prepare_fea_workspace_publication_at(
             stage.source_edits()?, Some(stage.publication.expected_revision),
@@ -251,8 +389,13 @@ impl RunMatSession {
         &self,
         request: FeaChangeSetReviewRequest,
     ) -> Result<FeaChangeSetReview, String> {
-        let stage = self.read_change_set(request.id).await?;
+        let (provider, root, stage) = self.load_admitted_change_set(request.id).await?;
         self.validate_change_set_environment(&stage)?;
+        if let Some(authority) = self.selected_fea_draft_authority.as_deref() {
+            authority
+                .ensure_reviewable(&provider, &root, &stage)
+                .await?;
+        }
         let edit = stage
             .publication
             .edits
@@ -315,8 +458,10 @@ impl RunMatSession {
     }
 
     pub async fn discard_fea_changes(&self, id: FeaChangeSetId) -> Result<(), String> {
-        self.read_change_set(id).await?;
-        let (provider, root, _) = self.change_set_scope();
+        let (provider, root, stage) = self.load_admitted_change_set(id).await?;
+        if let Some(authority) = self.selected_fea_draft_authority.as_deref() {
+            return authority.discard_draft(&provider, &root, &stage).await;
+        }
         provider
             .remove_file(&path(&root, id))
             .await
@@ -372,8 +517,9 @@ fn legacy_path_format() -> u16 {
 impl Stage {
     fn migrate_paths(&mut self) -> Result<(), String> {
         match self.path_format_version {
-            2 => Ok(()),
-            1 => {
+            2 if self.streamed.is_none() => Ok(()),
+            3 if self.streamed.is_some() => Ok(()),
+            1 if self.streamed.is_none() => {
                 self.original_sources = std::mem::take(&mut self.original_sources)
                     .into_iter()
                     .map(|(path, bytes)| {

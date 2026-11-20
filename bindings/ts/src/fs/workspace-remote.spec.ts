@@ -82,6 +82,24 @@ describe("streamed remote workspace transport", () => {
     headers: { "X-Project-Policy": "policy", "X-RunMat-Client": "test" },
   });
 
+  it("resolves draft authority through the originally selected authenticated transport only", async () => {
+    const project_id = `proj_${"a".repeat(32)}`;
+    const identity = Array(32).fill(9);
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ project_id, identity }))
+      .mockResolvedValueOnce(response({ project_id, identity: Array(32).fill(0) }));
+    vi.stubGlobal("fetch", fetch);
+    const unauthenticated = createRemoteWorkspaceTransport({ baseUrl: "https://api.example/v1/projects/project" });
+    expect(unauthenticated.resolveDraftAuthority).toBeUndefined();
+    const remote = transport();
+    await expect(remote.resolveDraftAuthority!()).resolves.toEqual({ project_id, identity });
+    expect(fetch.mock.calls[0][0]).toBe("https://api.example/v1/projects/project/collaboration/workspace/authority");
+    expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "omit", redirect: "error", headers: { Authorization: "Bearer project-secret" } });
+    expect(decodeStreamedWorkspace(new Uint8Array(fetch.mock.calls[0][1].body))).toBeNull();
+    await expect(remote.resolveDraftAuthority!()).rejects.toThrow(/Invalid workspace draft authority/);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("uses exact 64-bit CBOR integers and reads bounded typed manifest frames", async () => {
     const bytes = encodeStreamedWorkspace({ size: 4_294_967_297 });
     expect(decodeWorkspace(bytes)).toEqual({ size: 4_294_967_297n });

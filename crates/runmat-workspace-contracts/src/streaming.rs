@@ -5,6 +5,15 @@
 //! Receiving a syntactically valid opaque token grants no authority.
 use crate::{WorkspacePublicationId, WorkspaceRevision};
 use serde::{Deserialize, Serialize};
+
+/// Server response for the authenticated writer and its selected project.
+/// The opaque digest is stable across sessions and contains no credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceDraftAuthority {
+    pub project_id: String,
+    pub identity: [u8; 32],
+}
 use sha2::{Digest, Sha256};
 
 pub mod transport;

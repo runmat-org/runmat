@@ -1,6 +1,6 @@
 import type {
   StagedWorkspaceContent, WorkspaceContentIdentity, WorkspaceContentReadRequest, WorkspaceContentUploadComplete,
-  WorkspaceManifestOutcome, WorkspaceManifestRequest, WorkspacePublicationAppend, WorkspacePublicationAppendAck,
+  WorkspaceDraftAuthority, WorkspaceManifestOutcome, WorkspaceManifestRequest, WorkspacePublicationAppend, WorkspacePublicationAppendAck,
   WorkspacePublicationFinish, WorkspacePublicationOutcome, WorkspacePublicationStart,
 } from "../generated/fea-workspace-contracts.js";
 import { MAX_WORKSPACE_CONTENT_CHUNK_BYTES } from "../generated/fea-workspace-contracts.js";
@@ -30,6 +30,8 @@ export interface WorkspaceUploadOptions {
 }
 
 export interface RemoteWorkspaceTransport {
+  /** Not available from local or unauthenticated transfer implementations. */
+  resolveDraftAuthority?(signal?: AbortSignal): Promise<WorkspaceDraftAuthority>;
   readManifestPage(request: WorkspaceManifestRequest, signal?: AbortSignal): Promise<WorkspaceManifestOutcome>;
   downloadFile(request: WorkspaceContentReadRequest, expected: WorkspaceContentIdentity,
     sink: WorkspaceDownloadSink, signal?: AbortSignal): Promise<void>;
@@ -51,12 +53,13 @@ export class WorkspaceUploadCompletionError extends Error {
 }
 
 type WorkspaceControlRoute =
-  | "manifest" | "content/read" | "content/start" | "content/chunk" | "content/complete" | "content/abort"
+  | "authority" | "manifest" | "content/read" | "content/start" | "content/chunk" | "content/complete" | "content/abort"
   | "publication/start" | "publication/append" | "publication/finish" | "publication/lookup";
 export type WorkspaceControlRequest = (route: WorkspaceControlRoute, request: unknown, signal: AbortSignal) => Promise<unknown>;
 
 export function makeRemoteWorkspaceTransport(
-  control: WorkspaceControlRequest, timeoutMs: number, allowInsecureLoopback: boolean
+  control: WorkspaceControlRequest, timeoutMs: number, allowInsecureLoopback: boolean,
+  authenticatedDraftAuthority = false,
 ): RemoteWorkspaceTransport {
   const request = (route: WorkspaceControlRoute, body: unknown, signal?: AbortSignal) =>
     withDeadline(timeoutMs, signal, active => control(route, body, active));
@@ -73,6 +76,11 @@ export function makeRemoteWorkspaceTransport(
   };
 
   return {
+    ...(authenticatedDraftAuthority ? {
+      resolveDraftAuthority: async (signal?: AbortSignal) =>
+        schema.draftAuthority.parse(await request("authority", null, signal)),
+    } : {}),
+
     async readManifestPage(input, signal) {
       input = schema.manifestRequest.parse(input);
       const outcome = schema.manifestOutcome.parse(await request("manifest", input, signal));

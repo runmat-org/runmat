@@ -29,6 +29,14 @@ pub(super) struct JsWorkspaceTransfer {
     append: Function,
     finish: Function,
     lookup: Function,
+    draft_authority: Option<JsDraftAuthority>,
+}
+
+#[derive(Clone)]
+struct JsDraftAuthority {
+    owner: JsValue,
+    retired: AbortSignal,
+    resolve: Function,
 }
 
 impl JsWorkspaceTransfer {
@@ -63,6 +71,21 @@ impl JsWorkspaceTransfer {
             reserved_roots.sort_unstable();
             reserved_roots.dedup();
         }
+        let draft = Reflect::get(&owner, &"draftAuthority".into())?;
+        let draft_authority = if draft.is_undefined() {
+            None
+        } else {
+            let retired = Reflect::get(&draft, &"retired".into())?
+                .dyn_into::<AbortSignal>()
+                .map_err(|_| {
+                    js_error("workspace draft authority requires a provider retirement signal")
+                })?;
+            Some(JsDraftAuthority {
+                resolve: method(&draft, "resolve")?,
+                owner: draft,
+                retired,
+            })
+        };
         Ok(Some(Self {
             reserved_roots,
             manifest: method(&owner, "manifest")?,
@@ -72,6 +95,7 @@ impl JsWorkspaceTransfer {
             append: method(&owner, "appendPublication")?,
             finish: method(&owner, "finishPublication")?,
             lookup: method(&owner, "lookupPublication")?,
+            draft_authority,
             owner,
         }))
     }
@@ -95,6 +119,67 @@ impl JsWorkspaceTransfer {
         checkpoint()?;
         call.complete();
         Ok(result)
+    }
+}
+
+impl JsFsProvider {
+    pub fn workspace_draft_retirement(&self) -> Option<AbortSignal> {
+        self.streaming_host()
+            .ok()?
+            .draft_authority
+            .as_ref()
+            .map(|port| port.retired.clone())
+    }
+
+    /// Ask this selected host to fetch the Server's authority. No runtime
+    /// invocation can supply an identity or make an absent port authoritative.
+    pub async fn resolve_workspace_draft_authority(
+        &self,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspaceDraftAuthority> {
+        let port = self
+            .streaming_host()?
+            .draft_authority
+            .as_ref()
+            .ok_or_else(|| {
+                io::Error::new(
+                    ErrorKind::Unsupported,
+                    "workspace draft authority is unavailable",
+                )
+            })?;
+        let mut check = || {
+            checkpoint()?;
+            if port.retired.aborted() {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "workspace draft authority was retired",
+                ));
+            }
+            Ok(())
+        };
+        let call = TransferCall::new()?;
+        let value = invoke(
+            &port.owner,
+            &port.resolve,
+            &[call.signal().into()],
+            &mut check,
+        )
+        .await?;
+        let authority: WorkspaceDraftAuthority = decode(value)?;
+        let project = authority.project_id.strip_prefix("proj_");
+        if authority.identity == [0; 32]
+            || !project.is_some_and(|project| {
+                project.len() == 32
+                    && project
+                        .bytes()
+                        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+            })
+        {
+            return Err(invalid("workspace draft authority is invalid"));
+        }
+        check()?;
+        call.complete();
+        Ok(authority)
     }
 }
 
@@ -510,6 +595,7 @@ mod tests {
     async fn exchange_bounded_parts_on_original_host_and_retire_a_cancelled_wait() {
         let inline_only = provider(&JsValue::UNDEFINED);
         assert!(inline_only.workspace_transfer().is_none());
+        assert!(inline_only.workspace_draft_retirement().is_none());
         assert!(!inline_only.supports_workspace_transactions());
         let host = Function::new_no_args(r#"
             return {
@@ -689,5 +775,49 @@ mod tests {
             .dyn_into()
             .unwrap();
         assert!(signal.aborted());
+    }
+
+    #[wasm_bindgen_test]
+    async fn selected_draft_port_reauthorizes_and_refuses_retired_calls() {
+        let host = Function::new_no_args(
+            r#"
+            const controller = new AbortController();
+            return {
+                revoke() { controller.abort(); },
+                draftAuthority: {
+                    retired: controller.signal,
+                    generation: 0,
+                    resolve(signal) {
+                        if (signal.aborted) throw new Error('cancelled');
+                        return Promise.resolve({project_id: 'proj_' + 'a'.repeat(32),
+                            identity: Array(32).fill(++this.generation)});
+                    }
+                },
+                manifest() {}, openDownload() {}, openUpload() {}, startPublication() {},
+                appendPublication() {}, finishPublication() {}, lookupPublication() {}
+            };
+        "#,
+        )
+        .call0(&JsValue::UNDEFINED)
+        .unwrap();
+        let fs = provider(&host);
+        assert!(!fs.workspace_draft_retirement().unwrap().aborted());
+        let first = fs
+            .resolve_workspace_draft_authority(&mut || Ok(()))
+            .await
+            .unwrap();
+        let next = fs
+            .resolve_workspace_draft_authority(&mut || Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(first.identity, [1; 32]);
+        assert_eq!(next.identity, [2; 32]);
+        method(&host, "revoke").unwrap().call0(&host).unwrap();
+        assert!(fs.workspace_draft_retirement().unwrap().aborted());
+        let error = fs
+            .resolve_workspace_draft_authority(&mut || Ok(()))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     }
 }

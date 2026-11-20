@@ -17,6 +17,7 @@ const body = renderReachable(registry, [
   "WorkspacePublicationRequest", "WorkspacePublicationOutcome", "WorkspaceManifestRequest",
   "WorkspaceManifestOutcome", "WorkspacePublicationStart", "WorkspacePublicationAppend",
   "WorkspacePublicationAppendAck", "WorkspacePublicationFinish",
+  "WorkspaceDraftAuthority",
   "WorkspaceContentReadRequest", "WorkspaceContentReadGrant",
   "WorkspaceContentUploadStart", "WorkspaceContentUploadSession", "WorkspaceContentUploadChunk",
   "WorkspaceContentUploadTarget", "WorkspaceContentUploadComplete", "WorkspaceContentUploadAbort",

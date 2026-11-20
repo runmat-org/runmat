@@ -328,6 +328,7 @@ impl RunMatSession {
             foreground_script_host: parent_context.is_none()
                 && startup_mode == RuntimeStartupMode::Standard,
             project_handoff: None,
+            selected_fea_draft_authority: None,
             checked_fea_sources: Default::default(),
             pinned_inputs: None,
             captured_project: None,

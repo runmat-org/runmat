@@ -4,7 +4,7 @@ import {
   MAX_WORKSPACE_CONTENT_CHUNK_BYTES, MAX_WORKSPACE_PAGE_ENTRIES, MAX_WORKSPACE_SCOPE_EXCLUSIONS,
   MAX_WORKSPACE_TRANSFER_PATH_BYTES, MAX_WORKSPACE_TRANSFER_TOKEN_BYTES,
   type WorkspaceContentDigest, type WorkspaceContentIdentity, type WorkspaceContentReadGrant,
-  type WorkspaceContentUploadSession, type WorkspaceContentUploadTarget, type WorkspaceManifestOutcome,
+  type WorkspaceContentUploadSession, type WorkspaceContentUploadTarget, type WorkspaceDraftAuthority, type WorkspaceManifestOutcome,
   type WorkspacePublicationAppend, type WorkspacePublicationFinish, type WorkspacePublicationStart
 } from "../generated/fea-workspace-contracts.js";
 import { workspaceRevisionSchema } from "./workspace-contracts.js";
@@ -38,6 +38,10 @@ const edit = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rename"), from: relative, to: relative }).strict(),
 ]);
 export const streamedWorkspaceSchemas = {
+  draftAuthority: z.object({
+    project_id: z.string().regex(/^proj_[0-9a-f]{32}$/),
+    identity: revision.refine(value => value.some(byte => byte !== 0), "Invalid workspace draft authority"),
+  }).strict() satisfies z.ZodType<WorkspaceDraftAuthority>,
   scope,
   content: workspaceContentSchema,
   staged,

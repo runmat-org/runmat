@@ -30,7 +30,7 @@ pub struct PreparedFeaWorkspacePublication {
     pub(super) request: WorkspacePublicationRequest,
     check: FeaWorkspaceCheckResult,
     pub(super) original_sources: std::collections::BTreeMap<LogicalSourcePath, String>,
-    streamed_selection: Option<WorkspaceTransferScope>,
+    pub(super) streamed_selection: Option<WorkspaceTransferScope>,
 }
 
 pub struct StagedFeaWorkspacePublication<'a> {
@@ -107,6 +107,27 @@ impl RunMatSession {
                     .await
                     .map_err(|error| error.to_string())?;
                 Ok(Ok(CheckedSourceCapture::Legacy(snapshot)))
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn prepare_streamed_fea_workspace_publication_at(
+        &mut self,
+        edits: Vec<FeaWorkspaceEdit>,
+        expected: Option<WorkspaceRevision>,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> Result<Result<PreparedFeaWorkspacePublication, WorkspaceRevision>, String> {
+        self.prepare_fea_workspace_publication_with_capture(
+            edits,
+            expected,
+            move |provider, request, expected| async move {
+                WorkspaceTransaction::capture_streamed_snapshot(
+                    &provider, request, expected, checkpoint,
+                )
+                .await
+                .map(|capture| capture.map(Into::into))
+                .map_err(|error| error.to_string())
             },
         )
         .await
@@ -343,15 +364,23 @@ impl RunMatSession {
         &self,
         staged: &StagedFeaWorkspacePublication<'_>,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
+        recovery_authority: WorkspaceTransferCheckpoint<'_>,
     ) -> Result<WorkspacePublicationOutcome, String> {
         self.validate_prepared_fea_workspace(staged.checked)?;
         staged
             .streamed
-            .finish(&mut || {
-                checkpoint()?;
-                self.validate_prepared_fea_authority(staged.checked)
-                    .map_err(io::Error::other)
-            })
+            .finish_with_recovery_authority(
+                &mut || {
+                    checkpoint()?;
+                    self.validate_prepared_fea_authority(staged.checked)
+                        .map_err(io::Error::other)
+                },
+                &mut || {
+                    recovery_authority()?;
+                    self.validate_prepared_fea_authority(staged.checked)
+                        .map_err(io::Error::other)
+                },
+            )
             .await
             .map_err(|error| error.to_string())
     }
