@@ -38,20 +38,11 @@ impl BuiltinObjectArrayFamily {
             ]
             .into_iter()
             .find(|&member| class.is(member)),
-            Self::GraphicsHandle => [
-                standard::FIGURE,
-                standard::AXES,
-                standard::UI_AXES,
-                standard::UI_LABEL,
-                standard::UI_PANEL,
-                standard::UI_TAB_GROUP,
-                standard::UI_TAB,
-                standard::UI_GRID_LAYOUT,
-                standard::UI_PUSH_BUTTON,
-                standard::UI_STATE_BUTTON,
-            ]
-            .into_iter()
-            .find(|&member| class.is(member)),
+            Self::GraphicsHandle => standard::app_control_graphics_leaf(class).or_else(|| {
+                [standard::FIGURE, standard::AXES, standard::UI_AXES]
+                    .into_iter()
+                    .find(|&member| class.is(member))
+            }),
         }
     }
 

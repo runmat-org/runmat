@@ -35,6 +35,7 @@ mod grid;
 mod reparent;
 #[path = "app_control/discovery.rs"]
 mod discovery;
+pub(crate) use discovery::find_subtree;
 pub use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
 
@@ -42,6 +43,7 @@ pub(super) struct Entry {
     pub(super) receiver: GraphicsReceiverRef,
     pub(super) owner: RuntimeContextLocalId,
     pub(super) app_data: AppData,
+    receiver_value: callbacks::GraphicsValueToken,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
     // Logical MATLAB values retained by the originating Runtime. Scene frames
@@ -140,6 +142,11 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
     }
+}
+
+fn graphics_type(kind: AppControlKind) -> &'static str {
+    runmat_types::standard::app_control_graphics_type(class(kind))
+        .expect("every live app-control class has a graphics Type")
 }
 
 fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
@@ -311,11 +318,14 @@ async fn create_with_action(
     let layout = has_grid_layout
         .then(|| new_layout_entry(runtime, figure, slot, NAME))
         .transpose()?;
-    let rooted = {
+    let (rooted, receiver_value) = {
         let _enter = runtime.enter();
         let object = graphics_receiver::materialize_receiver_object(identity, receiver.clone())
             .map_err(|source| plotting_error_with_source(NAME, source.to_string(), source))?;
-        RootedValue::new(object).map_err(|source| source.into_runtime_error())?
+        let rooted = RootedValue::new(object).map_err(|source| source.into_runtime_error())?;
+        let receiver_value =
+            callbacks::retain_value_in_context(Some(runtime), rooted.value().clone(), NAME)?;
+        (rooted, receiver_value)
     };
     work.check()?;
     let defer_paint = runtime.graphics_callback_mutation().is_some();
@@ -337,6 +347,7 @@ async fn create_with_action(
                 receiver: receiver.clone(),
                 owner: runtime.local_identity(),
                 app_data: AppData::default(),
+                receiver_value,
                 layout,
                 action: None,
                 label_values,
@@ -380,7 +391,7 @@ async fn create_with_action(
 /// parent slot, but it does not issue a handle or establish session ownership.
 struct HierarchyControl<'a> {
     frame: &'a AppControlFrame,
-    receiver: &'a GraphicsReceiverRef,
+    entry: &'a Entry,
 }
 
 impl<'a> HierarchyControl<'a> {
@@ -405,13 +416,12 @@ impl<'a> HierarchyControl<'a> {
         frame: &'a AppControlFrame,
         name: &'static str,
     ) -> BuiltinResult<Self> {
-        let receiver = &state
+        let entry = state
             .app_controls
             .get(&frame.slot)
             .filter(|entry| entry.owner == owner)
-            .ok_or_else(|| failure(name, "app control belongs to another runtime"))?
-            .receiver;
-        Ok(Self { frame, receiver })
+            .ok_or_else(|| failure(name, "app control belongs to another runtime"))?;
+        Ok(Self { frame, entry })
     }
 
     fn parent(
@@ -447,7 +457,7 @@ pub(crate) fn find_ancestor(
     let mut candidate = None;
     for _ in 0..runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE {
         if matches_control(class(control.frame.kind)) {
-            candidate = Some(control.receiver.clone());
+            candidate = Some(control.entry.receiver.clone());
             if closest {
                 return Ok(candidate);
             }
@@ -482,10 +492,9 @@ pub(crate) fn read(
         let control = HierarchyControl::at(state, owner, slot, builtin)?;
         let frame = control.frame.clone();
         let parent = if name.is_some_and(|name| name.eq_ignore_ascii_case("parent")) {
-            Some(control.parent(state, owner, builtin)?.map_or_else(
-                || selection.figure_receiver().clone(),
-                |parent| parent.receiver.clone(),
-            ))
+            control
+                .parent(state, owner, builtin)?
+                .map(|parent| parent.entry.receiver_value.clone())
         } else {
             None
         };
@@ -575,9 +584,18 @@ pub(crate) fn read(
         }
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
-        "parent" => graphics_receiver::graphics_receiver_object(parent.expect("parent requested"))
-            .map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))?
-            .ok_or_else(|| failure(builtin, "app parent retired"))?,
+        "parent" => match parent {
+            Some(parent) => parent
+                .resolve_in_context(Some(runtime))
+                .ok_or_else(|| failure(builtin, "app parent retired"))?,
+            None => {
+                graphics_receiver::graphics_receiver_object(selection.figure_receiver().clone())
+                    .map_err(|source| {
+                        plotting_error_with_source(builtin, source.to_string(), source)
+                    })?
+                    .ok_or_else(|| failure(builtin, "app parent retired"))?
+            }
+        },
         "position" | "outerposition" if frame.kind != AppControlKind::Tab => Value::Tensor(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
@@ -586,9 +604,7 @@ pub(crate) fn read(
             Tensor::new(frame.position.to_vec(), vec![1, 4])
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
-        "type" if frame.kind == AppControlKind::Label => {
-            Value::CharArray(runmat_value::CharArray::new_row("uilabel"))
-        }
+        "type" => Value::CharArray(runmat_value::CharArray::new_row(graphics_type(frame.kind))),
         "fontsize"
             if !matches!(frame.kind, AppControlKind::Tab | AppControlKind::GridLayout)
                 && !frame.kind.has_tab_header() =>

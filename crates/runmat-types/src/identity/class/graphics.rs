@@ -4,12 +4,40 @@
 //! https://www.mathworks.com/help/matlab/graphics-object-properties.html
 //! An identity is not a claim of every MATLAB property or callback capability.
 
-use super::StaticClassIdentity;
+use super::{standard, ClassIdentity, StaticClassIdentity};
 
 pub const GRAPHICS_HANDLE: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.Graphics");
 pub const GRAPHICS_PLACEHOLDER: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.GraphicsPlaceholder");
+
+const APP_CONTROL_GRAPHICS_TYPES: &[(&str, StaticClassIdentity)] = &[
+    ("uipanel", standard::UI_PANEL),
+    ("uitabgroup", standard::UI_TAB_GROUP),
+    ("uitab", standard::UI_TAB),
+    ("uigridlayout", standard::UI_GRID_LAYOUT),
+    ("uilabel", standard::UI_LABEL),
+    ("uibutton", standard::UI_PUSH_BUTTON),
+    ("uistatebutton", standard::UI_STATE_BUTTON),
+];
+
+pub fn app_control_graphics_leaf(class: &ClassIdentity) -> Option<StaticClassIdentity> {
+    APP_CONTROL_GRAPHICS_TYPES
+        .iter()
+        .find_map(|&(_, member)| class.is(member).then_some(member))
+}
+
+pub fn app_control_graphics_type(class: StaticClassIdentity) -> Option<&'static str> {
+    APP_CONTROL_GRAPHICS_TYPES
+        .iter()
+        .find_map(|&(name, member)| (class == member).then_some(name))
+}
+
+pub fn app_control_graphics_class(name: &str) -> Option<StaticClassIdentity> {
+    APP_CONTROL_GRAPHICS_TYPES
+        .iter()
+        .find_map(|&(type_name, member)| (name == type_name).then_some(member))
+}
 
 pub const GRAPHICS_COLOR_BAR: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.illustration.ColorBar");

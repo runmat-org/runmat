@@ -129,7 +129,11 @@ children as graphics handles, with stacking order for ordinary controls
 and display order for tabs. Mixed collections keep the concrete handle of
 each child. Empty containers return a graphics placeholder array. This does
 not change legacy numeric Figure children or `findobj` results. Reordering
-through `Children`, `Tag` searches, and `HandleVisibility` are not wired yet.
+through `Children` is not supported. `findobj` can search from one live app
+control with no filter or with `Type` predicates, using the same child order
+as `Children`. Numeric searches still use the legacy numeric hierarchy.
+Searching from a typed Figure or axes, `Tag` searches, and `HandleVisibility`
+are not supported by the typed search.
 
 Public `uilabel` still needs the remaining parent forms, text interpreters,
 and accessibility, appearance, and lifecycle properties. See the

@@ -503,7 +503,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(user_data(), Value::Bool(true));
         assert_eq!(
             runtime.state().graphics_values.borrow().len(),
-            roots_before_typed_label + 3,
+            roots_before_typed_label + 4,
             "replacement and refused updates must retire their old or unpublished roots"
         );
         let check_label_text = |expected: &Value, painted: &str| {
@@ -698,12 +698,74 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .receiver()
             .shares_lease(selected(nested.value()).receiver()));
         let selected_nested = selected(nested.value());
+        let search = |args: &[Value]| {
+            futures::executor::block_on(crate::builtins::plotting::findobj::findobj_builtin_async(
+                crate::call::BuiltinArguments::from_borrowed(args, Some(&runtime)).unwrap(),
+            ))
+        };
+        assert_eq!(
+            search(&[outer.value().clone(), Value::from("flat")]).unwrap(),
+            *outer.value()
+        );
+        assert_eq!(
+            mixed.data(),
+            &[outer_label.value().clone(), inner.value().clone()]
+        );
+        assert!(matches!(
+            search(&[outer.value().clone()]).unwrap(),
+            Value::ObjectArray(array) if array.data() == &[
+                outer.value().clone(), outer_label.value().clone(),
+                inner.value().clone(), nested.value().clone(),
+            ]
+        ));
+        let find_nested = [
+            outer.value().clone(),
+            Value::from("-depth"),
+            Value::Num(2.0),
+            Value::from("Type"),
+            Value::from("UISTATEBUTTON"),
+        ];
+        assert_eq!(search(&find_nested).unwrap(), *nested.value());
+        let mut too_shallow = find_nested;
+        too_shallow[2] = Value::Num(1.0);
+        assert!(matches!(
+            search(&too_shallow).unwrap(),
+            Value::ObjectArray(array) if array.is_empty() &&
+                array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER)
+        ));
+        assert_eq!(
+            search(&[
+                outer.value().clone(),
+                Value::from("-regexp"),
+                Value::from("Type"),
+                Value::from("^uilabel$"),
+            ])
+            .unwrap(),
+            *outer_label.value(),
+        );
+        assert_eq!(
+            search(&[
+                outer.value().clone(),
+                Value::from("Tag"),
+                Value::from("name")
+            ])
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:findobj:InvalidArgument")
+        );
+        assert!(search(std::slice::from_ref(parent.value())).is_err());
+        assert!(search(std::slice::from_ref(owned_children.value())).is_err());
+        {
+            let _foreign = other.enter();
+            assert!(search(std::slice::from_ref(outer.value())).is_err());
+        }
         assert!(futures::executor::block_on(create_label(
             &runtime,
             FunctionArgumentView::from_slice(std::slice::from_ref(nested.value())),
         ))
         .is_err());
         let direct_parent = read(Some(&runtime), &selected_nested, Some("Parent"), "test").unwrap();
+        assert_eq!(direct_parent, *inner.value());
         assert!(selected(&direct_parent)
             .receiver()
             .shares_lease(selected(inner.value()).receiver()));
@@ -772,6 +834,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(futures::executor::block_on(try_delete(Some(&runtime), outer.value())).unwrap());
         assert!(!graphics_receiver_valid(&inner_receiver));
         assert!(!graphics_receiver_valid(selected_nested.receiver()));
+        assert!(search(std::slice::from_ref(outer.value())).is_err());
         assert!(mixed.data().iter().all(|value| matches!(
             value,
             Value::HandleObject(handle) if !crate::is_handle_valid(handle)

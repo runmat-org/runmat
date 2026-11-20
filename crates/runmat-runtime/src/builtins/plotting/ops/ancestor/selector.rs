@@ -50,14 +50,9 @@ impl TypeName {
             "textscatter" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_TEXT_SCATTER)),
             "wordcloud" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_WORD_CLOUD)),
             "stackedplot" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_STACKED_LINE)),
-            "uipanel" => Self::Kind(AncestorKind::AppControl(class::UI_PANEL)),
-            "uitabgroup" => Self::Kind(AncestorKind::AppControl(class::UI_TAB_GROUP)),
-            "uitab" => Self::Kind(AncestorKind::AppControl(class::UI_TAB)),
-            "uigridlayout" => Self::Kind(AncestorKind::AppControl(class::UI_GRID_LAYOUT)),
-            "uilabel" => Self::Kind(AncestorKind::AppControl(class::UI_LABEL)),
-            "uibutton" => Self::Kind(AncestorKind::AppControl(class::UI_PUSH_BUTTON)),
-            "uistatebutton" => Self::Kind(AncestorKind::AppControl(class::UI_STATE_BUTTON)),
-            _ => Self::Unknown,
+            _ => class::app_control_graphics_class(name)
+                .map(|class| Self::Kind(AncestorKind::AppControl(class)))
+                .unwrap_or(Self::Unknown),
         }
     }
     pub(super) fn matches(&self, kind: AncestorKind) -> bool {
