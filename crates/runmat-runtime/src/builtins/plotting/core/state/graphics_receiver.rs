@@ -160,7 +160,7 @@ pub(crate) fn figure_scene_is_current(
         })
 }
 
-/// Return the retained language object for an exact live app axes, or
+/// Return the retained language object for an exact live entry, or
 /// materialize a handle from the lease for objects without a retained value.
 /// Future operations revalidate the lease.
 pub fn graphics_receiver_object(
@@ -177,12 +177,17 @@ pub fn graphics_receiver_object(
                 .get(&FigureHandle::from(figure))
                 .and_then(|state| state.axes_receivers.get(&index))
                 .and_then(|entry| entry.value.clone()),
+            GraphicsReceiverKind::PlotChild { id } => registry
+                .plot_children
+                .entries
+                .get(&id)
+                .and_then(|entry| entry.value.clone()),
             _ => None,
         };
         (class, value)
     };
     if let Some(value) = value {
-        // App axes already have a language object. Its value (including its
+        // This entry already has a language object. Its value (including its
         // GC identity) belongs to the issuing session and cannot be recreated
         // on a different owner lane.
         return Ok(value.resolve_in_context(crate::context::legacy::active().as_ref()));

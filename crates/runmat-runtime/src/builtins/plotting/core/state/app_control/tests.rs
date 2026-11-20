@@ -1336,7 +1336,15 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             matches!(children(figure.value()).unwrap(), Value::ObjectArray(array)
             if array.data() == &[panel.value().clone(), grid.value().clone(), axes.value().clone()])
         );
-        assert!(search(std::slice::from_ref(figure.value())).is_err());
+        let surface_search = [
+            figure.value().clone(),
+            Value::from("Type"),
+            Value::from("surface"),
+        ];
+        assert!(
+            matches!(search(&surface_search).unwrap(), Value::ObjectArray(array)
+            if array.is_empty())
+        );
         assert_eq!(
             search(&[
                 figure.value().clone(),
@@ -1370,7 +1378,58 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         let GraphicsReceiverKind::Axes { index, .. } = axes_selection.receiver().kind() else {
             panic!("expected exact uiaxes receiver");
         };
+        let target = PreparedPlotTarget::prepare(
+            resolve_axes_target(
+                PropertyMutationTarget::selected(axes_selection.clone())
+                    .with_runtime(Some(&runtime)),
+                Some((original.figure_handle(), index)),
+            )
+            .unwrap(),
+            false,
+        )
+        .unwrap();
+        let surface = runmat_plot::plots::surface::SurfacePlot::from_coordinate_grids(
+            vec![vec![0., 0.], vec![1., 1.]],
+            vec![vec![0., 1.], vec![0., 1.]],
+            vec![vec![1.; 2]; 2],
+        )
+        .unwrap();
+        let chart = target
+            .prepare_surfaces(Some(&runtime), "slice", vec![surface], vec![1, 1])
+            .unwrap()
+            .render_checked(
+                PlotRenderOptions {
+                    title: "Axes-owned title",
+                    ..PlotRenderOptions::default()
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(search(&surface_search).unwrap(), *chart.value());
+        let original = selected(figure.value());
         let numeric_figure = Value::Num(original.figure_handle().as_u32() as f64);
+        assert!(matches!(search(&[
+            figure.value().clone(), Value::from("Type"), Value::from("text"),
+        ]).unwrap(), Value::ObjectArray(array) if array.is_empty()));
+        assert_eq!(
+            search(&[
+                numeric_figure.clone(),
+                Value::from("Type"),
+                Value::from("text")
+            ])
+            .unwrap(),
+            Value::Tensor(
+                Tensor::new(
+                    vec![encode_plot_object_handle(
+                        original.figure_handle(),
+                        index,
+                        PlotObjectKind::Title,
+                    )],
+                    vec![1, 1]
+                )
+                .unwrap()
+            ),
+        );
         let alias = encode_axes_handle(original.figure_handle(), index);
         assert_eq!(
             children(&numeric_figure).unwrap(),

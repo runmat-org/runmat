@@ -4743,6 +4743,8 @@ fn close_figure_selected(
     target: Option<FigureHandle>,
     accepts: impl FnOnce(&FigureState) -> bool,
 ) -> Result<FigureHandle, FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = target.unwrap_or(reg.current);
     if !reg.figures.get(&handle).is_some_and(accepts) {
@@ -4758,6 +4760,7 @@ fn close_figure_selected(
     }
     purge_link_axes_for_figure(&mut reg, handle);
     purge_plot_children_for_figure(&mut reg, handle);
+    retirement.arm();
 
     if reg.current == handle {
         if let Some((&next_handle, _)) = reg.figures.iter().next() {

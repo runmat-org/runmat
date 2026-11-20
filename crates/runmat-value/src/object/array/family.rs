@@ -39,9 +39,14 @@ impl BuiltinObjectArrayFamily {
             .into_iter()
             .find(|&member| class.is(member)),
             Self::GraphicsHandle => standard::app_control_graphics_leaf(class).or_else(|| {
-                [standard::FIGURE, standard::AXES, standard::UI_AXES]
-                    .into_iter()
-                    .find(|&member| class.is(member))
+                [
+                    standard::FIGURE,
+                    standard::AXES,
+                    standard::UI_AXES,
+                    standard::GRAPHICS_SURFACE,
+                ]
+                .into_iter()
+                .find(|&member| class.is(member))
             }),
         }
     }

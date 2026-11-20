@@ -39,7 +39,7 @@ fn require_ui_figure(state: &FigureState, name: &'static str) -> BuiltinResult<(
 
 struct FigureChildren<'a> {
     controls: Vec<HierarchyControl<'a>>,
-    axes: Vec<callbacks::GraphicsValueToken>,
+    axes: Vec<(usize, callbacks::GraphicsValueToken)>,
 }
 
 fn direct_figure_children<'a>(
@@ -68,7 +68,7 @@ fn direct_figure_children<'a>(
             .and_then(|entry| entry.value.as_ref());
         match (metadata.presentation, metadata.overlay_parent, value) {
             (AxesPresentation::Ui, None, Some(value)) if value.is_visible_to(Some(runtime)) => {
-                axes.push(value.clone());
+                axes.push((index, value.clone()));
             }
             (AxesPresentation::Ui, None, Some(_)) => {
                 return Err(failure(
@@ -98,6 +98,73 @@ fn direct_figure_children<'a>(
         controls: direct_children(state, None, runtime.local_identity(), name)?,
         axes,
     }))
+}
+
+fn direct_axes_children(
+    guard: &PlotRegistry,
+    state: &FigureState,
+    figure: FigureHandle,
+    index: usize,
+    work: &CoordinateWork<'_>,
+    runtime: &RuntimeContext,
+    name: &'static str,
+) -> BuiltinResult<Vec<callbacks::GraphicsValueToken>> {
+    let metadata = state
+        .figure
+        .axes_metadata(index)
+        .ok_or_else(|| failure(name, "ui axes retired during discovery"))?;
+    // Rulers and title/label text are dedicated axes properties, not chart
+    // children of a typed UIAxes. Legacy numeric findobj still visits them.
+    if metadata.legend_enabled || !metadata.world_text_annotations.is_empty() {
+        return Err(failure(
+            name,
+            "typed axes search requires exact legend and annotation handles",
+        ));
+    }
+    let unsupported = || {
+        failure(
+            name,
+            "typed axes search requires exact handles for all charts",
+        )
+    };
+    let mut charts = Vec::new();
+    let plot_axes = state.figure.plot_axes_indices();
+    for entry in guard.plot_children.entries.values() {
+        work.check()?;
+        if entry.state.figure_axes() != (figure, index) {
+            continue;
+        }
+        let PlotChildHandleState::Surface(surface) = entry.state.as_ref() else {
+            return Err(unsupported());
+        };
+        let Some(value) = entry.value.as_ref() else {
+            return Err(unsupported());
+        };
+        if !value.is_visible_to(Some(runtime)) {
+            return Err(failure(name, "chart belongs to another or retired Runtime"));
+        }
+        if plot_axes.get(surface.plot_index) != Some(&index) {
+            return Err(unsupported());
+        }
+        charts.push((surface.plot_index, value.clone()));
+    }
+    // Dense scene order is the existing chart paint order. Require a complete
+    // one-to-one projection: a replay-only chart or duplicate registry entry
+    // cannot be silently omitted or substituted.
+    charts.sort_unstable_by_key(|&(plot_index, _)| plot_index);
+    let mut entries = charts.iter().map(|(plot_index, _)| *plot_index);
+    for (plot_index, plot) in state.figure.plots().enumerate() {
+        work.check()?;
+        if plot_axes.get(plot_index) == Some(&index)
+            && (!matches!(plot, PlotElement::Surface(_)) || entries.next() != Some(plot_index))
+        {
+            return Err(unsupported());
+        }
+    }
+    if entries.next().is_some() {
+        return Err(unsupported());
+    }
+    Ok(charts.into_iter().rev().map(|(_, chart)| chart).collect())
 }
 
 enum DiscoveryHandle<'a> {
@@ -134,7 +201,7 @@ pub(crate) fn read_figure_children(
             .controls
             .into_iter()
             .map(|child| child.entry.receiver_value.clone())
-            .chain(children.axes)
+            .chain(children.axes.into_iter().map(|(_, value)| value))
             .map(DiscoveryHandle::Retained)
             .collect()
     };
@@ -207,12 +274,6 @@ pub(crate) fn find_subtree(
                         "typed Figure search cannot include unowned plot children",
                     )
                 })?;
-                if !children.axes.is_empty() && max_depth != Some(1) {
-                    return Err(failure(
-                        name,
-                        "typed Figure search cannot descend into axes; use -depth 1 or numeric plot search",
-                    ));
-                }
                 axes = children.axes;
                 for child in children.controls.into_iter().rev() {
                     stack.push((child, 1));
@@ -241,10 +302,25 @@ pub(crate) fn find_subtree(
                 }
             }
         }
-        candidates.extend(
-            axes.into_iter()
-                .map(|value| (DiscoveryHandle::Retained(value), "axes")),
-        );
+        for (index, value) in axes {
+            candidates.push((DiscoveryHandle::Retained(value), "axes"));
+            if max_depth != Some(1) {
+                let charts = direct_axes_children(
+                    &guard,
+                    state,
+                    selection.figure_handle(),
+                    index,
+                    work,
+                    runtime,
+                    name,
+                )?;
+                candidates.extend(
+                    charts
+                        .into_iter()
+                        .map(|value| (DiscoveryHandle::Retained(value), "surface")),
+                );
+            }
+        }
         candidates
     };
     // Predicate matching (including regex evaluation) and value resolution
