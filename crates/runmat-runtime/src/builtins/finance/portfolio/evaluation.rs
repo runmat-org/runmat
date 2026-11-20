@@ -66,7 +66,8 @@ pub(super) async fn evaluate(
             .map(|value| value.scalar_value(Property::RiskFreeRate))
             .transpose()?
             .unwrap_or(0.);
-        Some((means, risk_free))
+        let costs = costs::Proportional::admit(&fields, assets, &mut work).await?;
+        Some((means, risk_free, costs))
     } else {
         None
     };
@@ -94,19 +95,19 @@ pub(super) async fn evaluate(
             &work.captured,
         )?);
     }
-    if let Some((means, risk_free)) = return_proxy {
+    if let Some((means, risk_free, costs)) = return_proxy {
         let value = work
             .write_double_tensor([columns, 1], async |work, start, output| {
                 for (offset, result) in output.iter_mut().enumerate() {
                     let from = (start + offset) * assets;
-                    let value = moments::gross_return(
-                        &weights[from..from + assets],
-                        means,
-                        risk_free,
-                        None,
-                        work,
-                    )
-                    .await?;
+                    let holdings = &weights[from..from + assets];
+                    let gross =
+                        moments::gross_return(holdings, means, risk_free, None, work).await?;
+                    let charge = match &costs {
+                        Some(costs) => costs.deduction(holdings, work).await?,
+                        None => 0.,
+                    };
+                    let value = gross - charge;
                     if !value.is_finite() {
                         return Err(unverified("portfolio return overflowed double storage"));
                     }

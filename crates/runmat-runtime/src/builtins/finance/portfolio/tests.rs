@@ -43,6 +43,10 @@ fn set_moments(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<Rooted
     ))
 }
 
+fn set_costs(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(costs::set(runtime, FunctionArgumentView::from_slice(args)))
+}
+
 fn measure(
     runtime: &RuntimeContext,
     model: &RootedValue,
@@ -783,17 +787,35 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     expect_tensor(object(&moments), "AssetCovar", [2, 2], &[1., 0., 0., 4.]);
     assert!(ledger.snapshot().free_bytes() < retained);
     let moment_storage = ledger.snapshot().free_bytes();
+    let with_costs = set_costs(
+        &runtime,
+        &[
+            moments.value().clone(),
+            Value::Num(0.125),
+            tensor([0, 0], &[]),
+            Value::Num(0.),
+        ],
+    )
+    .unwrap();
+    let cost_storage = ledger.snapshot().free_bytes();
+    assert!(cost_storage < moment_storage);
     let measured = measure(
         &runtime,
-        &moments,
+        &with_costs,
         &tensor([2, 1], &[0.5, 0.5]),
         evaluation::Measure::Moments,
         2,
     )
     .unwrap();
-    assert!(measured.iter().all(Option::is_some));
-    assert!(ledger.snapshot().free_bytes() < moment_storage);
+    let Value::Tensor(measured_return) = measured[1].as_ref().unwrap().value() else {
+        panic!("selected net return column");
+    };
+    assert!(measured[0].is_some());
+    assert_eq!(measured_return.as_f64_slice(), Some(&[0.125][..]));
+    assert!(ledger.snapshot().free_bytes() < cost_storage);
     drop(measured);
+    assert_eq!(ledger.snapshot().free_bytes(), cost_storage);
+    drop(with_costs);
     assert_eq!(ledger.snapshot().free_bytes(), moment_storage);
     drop(moments);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
@@ -1128,6 +1150,105 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     .unwrap();
     check(risk, [3, 1], &[0.5_f64.sqrt(), 0., 1.8125_f64.sqrt()]);
     check(ret, [3, 1], &[0.140625, 0.0625, 0.09375]);
+
+    let net = set_costs(
+        &runtime,
+        &[
+            cash_proxy.value().clone(),
+            tensor([1, 2], &[0.015625, -0.03125]),
+            tensor([2, 1], &[0.015625, 0.125]),
+            tensor([1, 2], &[0.5, 0.25]),
+            Value::Num(2.),
+        ],
+    )
+    .unwrap();
+    let [buy, sell] = costs::get(&runtime, receiver_args(&net), 2).unwrap();
+    check(buy, [2, 1], &[0.015625, -0.03125]);
+    check(sell, [2, 1], &[0.015625, 0.125]);
+    let rebalanced = tensor([2, 3], &[0.5, 0.25, 0.75, 0.125, 0.25, 0.5]);
+    let [risk, ret] =
+        measure(&runtime, &net, &rebalanced, evaluation::Measure::Moments, 2).unwrap();
+    // First column does not trade. The third earns a net credit from the
+    // negative second-asset buy rate. Risk is independent of these costs.
+    check(
+        risk,
+        [3, 1],
+        &[0.5_f64.sqrt(), 0.625_f64.sqrt(), 1.0625_f64.sqrt()],
+    );
+    check(ret, [3, 1], &[0.140625, 0.11328125, 0.17578125]);
+    let unresolved = block_on(frontier::estimate(&runtime, net.value(), None, 1))
+        .err()
+        .expect("do not solve a cost-bearing model using the gross frontier");
+    assert_eq!(
+        unresolved.identifier(),
+        Some("RunMat:Portfolio:UnsupportedTransactionCosts")
+    );
+    let empty = tensor([0, 0], &[]);
+    assert!(set_costs(
+        &runtime,
+        &[
+            net.value().clone(),
+            Value::Num(0.1),
+            empty.clone(),
+            empty.clone()
+        ],
+    )
+    .is_err());
+    let sales_only = set_costs(&runtime, &[net.value().clone(), empty.clone()]).unwrap();
+    expect_tensor(object(&sales_only), "BuyCost", [0, 0], &[]);
+    expect_tensor(object(&sales_only), "SellCost", [2, 1], &[0.015625, 0.125]);
+    expect_tensor(object(&sales_only), "InitPort", [2, 1], &[0.5, 0.25]);
+    let cleared = set_costs(
+        &runtime,
+        &[
+            sales_only.value().clone(),
+            empty.clone(),
+            empty.clone(),
+            empty,
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&cleared), "InitPort", [0, 0], &[]);
+    let [ret, _] = measure(
+        &runtime,
+        &cleared,
+        &rebalanced,
+        evaluation::Measure::Return,
+        1,
+    )
+    .unwrap();
+    check(ret, [3, 1], &[0.140625, 0.1328125, 0.171875]);
+    let default_holdings = run(
+        &runtime,
+        &[
+            Value::string("NumAssets"),
+            Value::Num(2.),
+            Value::string("AssetMean"),
+            Value::Num(0.125),
+            Value::string("BuyCost"),
+            Value::Num(0.0625),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&default_holdings), "InitPort", [2, 1], &[0., 0.]);
+    let [ret, _] = measure(
+        &runtime,
+        &default_holdings,
+        &tensor([2, 1], &[0.5, 0.25]),
+        evaluation::Measure::Return,
+        1,
+    )
+    .unwrap();
+    check(ret, [1, 1], &[0.046875]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:DefaultInitialHoldings"
+        );
+    }
     let [risk, not_requested] = measure(
         &runtime,
         &cash_proxy,

@@ -23,10 +23,12 @@ pub enum PortfolioProperty {
     AssetList,
     DefaultForAssetList,
     UppercaseAssetList,
+    BuyCost,
+    SellCost,
 }
 
 impl PortfolioProperty {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Name,
         Self::NumAssets,
         Self::AssetMean,
@@ -44,12 +46,16 @@ impl PortfolioProperty {
         Self::AssetList,
         Self::DefaultForAssetList,
         Self::UppercaseAssetList,
+        Self::BuyCost,
+        Self::SellCost,
     ];
-    pub const VECTORS: [Self; 4] = [
+    pub const VECTORS: [Self; 6] = [
         Self::AssetMean,
         Self::InitPort,
         Self::LowerBound,
         Self::UpperBound,
+        Self::BuyCost,
+        Self::SellCost,
     ];
     pub const SCALARS: [Self; 3] = [Self::RiskFreeRate, Self::LowerBudget, Self::UpperBudget];
     pub const LINEAR: [(Self, Self); 2] = [
@@ -76,6 +82,8 @@ impl PortfolioProperty {
             Self::AssetList => "AssetList",
             Self::DefaultForAssetList => "defaultforAssetList",
             Self::UppercaseAssetList => "uppercaseAssetList",
+            Self::BuyCost => "BuyCost",
+            Self::SellCost => "SellCost",
         }
     }
 

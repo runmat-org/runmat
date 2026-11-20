@@ -220,6 +220,12 @@ impl<'a> Model<'a> {
         let raw = |property: Property| fields[property as usize].expect("admitted authored fields");
         let count = asset_count(raw(Property::NumAssets))?
             .ok_or_else(|| invalid("frontier endpoint requires NumAssets"))?;
+        if costs::has_nonzero(&fields, count, work).await? {
+            return Err(failure(
+                "UnsupportedTransactionCosts",
+                "nonzero transaction costs need a net-return frontier model",
+            ));
+        }
         let covariance = retained_tensor(raw(Property::AssetCovar), [count, count])?
             .ok_or_else(|| invalid("frontier endpoint requires AssetCovar"))?;
         let mean = retained_tensor(raw(Property::AssetMean), [count, 1])?

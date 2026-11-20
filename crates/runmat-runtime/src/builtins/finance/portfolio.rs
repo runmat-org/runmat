@@ -30,6 +30,8 @@ mod linear;
 mod moments;
 #[path = "portfolio/evaluation.rs"]
 mod evaluation;
+#[path = "portfolio/costs.rs"]
+mod costs;
 
 use runmat_builtins::PortfolioProperty as Property;
 
@@ -210,6 +212,7 @@ async fn construct(
         }
     }
     let names_updated = updates[Property::AssetList as usize].is_some();
+    let clear_initial = updates[Property::InitPort as usize].is_some_and(is_empty);
     for (field, update) in authored.iter_mut().zip(updates) {
         if update.is_some() {
             *field = update;
@@ -274,6 +277,14 @@ async fn construct(
     if has_asset_fields && extent.is_none() {
         extent = Some(1);
     }
+    let has_costs = [Property::BuyCost, Property::SellCost]
+        .into_iter()
+        .any(|property| numeric[property as usize].is_some());
+    let derived_initial = costs::default_initial(
+        has_costs,
+        &mut numeric[Property::InitPort as usize],
+        clear_initial,
+    )?;
     if let (Some(lower), Some(upper)) = (
         numeric[Property::LowerBound as usize],
         numeric[Property::UpperBound as usize],
@@ -353,6 +364,9 @@ async fn construct(
     let result = publish_fields(&work, Property::ALL.into_iter().zip(&projected))?;
     if let (Some(names), Some(count)) = (names, extent) {
         names.warn_about_size(count, &work, "Portfolio")?;
+    }
+    if derived_initial {
+        costs::warn_about_initial("Portfolio", &work)?;
     }
     work.check()?;
     Ok(result)
