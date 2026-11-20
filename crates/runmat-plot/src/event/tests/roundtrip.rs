@@ -409,7 +409,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     let err = styled.clone().into_figure().unwrap_err();
     assert!(err.contains("schema version 10"));
     styled.schema_version = FigureScene::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION;
-    let expected_style = styled.app_controls[0].label_text_style;
+    let expected_style = styled.app_controls[0].label_text_style.clone();
     let styled = styled.into_figure().unwrap();
     let saved_style = FigureScene::capture(&styled);
     assert_eq!(
