@@ -40,14 +40,14 @@ pub enum LocalScriptSecretUse {
     MaskedProbe,
     SilentProbe,
     ReadWithoutEcho,
-    RefuseAssignmentEcho,
+    ReadWithMaskedEcho,
 }
 
 impl LocalScriptSecretUse {
     pub fn requested_outputs(self) -> usize {
         match self {
             Self::MaskedProbe | Self::SilentProbe => 0,
-            Self::ReadWithoutEcho | Self::RefuseAssignmentEcho => 1,
+            Self::ReadWithoutEcho | Self::ReadWithMaskedEcho => 1,
         }
     }
 }

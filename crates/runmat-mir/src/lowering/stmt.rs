@@ -306,7 +306,7 @@ fn bind_local_script_secret_use(stmt: &HirStmt, value: &mut MirRvalue) -> Result
             LocalScriptSecretUse::ReadWithoutEcho
         }
         DirectBuiltinResultUse::Assignment { suppressed: false } => {
-            LocalScriptSecretUse::RefuseAssignmentEcho
+            LocalScriptSecretUse::ReadWithMaskedEcho
         }
     };
     call.local_script_secret = Some(mode);

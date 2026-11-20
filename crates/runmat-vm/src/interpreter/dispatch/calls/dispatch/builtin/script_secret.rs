@@ -1,8 +1,7 @@
 use super::*;
+use crate::interpreter::dispatch::stack::emit_script_secret_mask;
 use runmat_mir::LocalScriptSecretUse;
 use std::future::Future;
-
-const STATEMENT_MASK: &str = "************";
 
 enum Publication<T> {
     Nothing,
@@ -28,11 +27,11 @@ where
             probe().await?;
             Ok(Publication::Nothing)
         }
-        LocalScriptSecretUse::ReadWithoutEcho => Ok(Publication::Value(read().await?)),
-        LocalScriptSecretUse::RefuseAssignmentEcho => Err(secret_error(
-            "RunMat:getSecret:OutputUse",
-            "Suppress automatic assignment output with a semicolon before reading a secret",
-        )),
+        LocalScriptSecretUse::ReadWithoutEcho | LocalScriptSecretUse::ReadWithMaskedEcho => {
+            // Both forms return the same ordinary value. The masked form's
+            // echo belongs to the instruction after the assignment store.
+            Ok(Publication::Value(read().await?))
+        }
     }
 }
 
@@ -43,11 +42,11 @@ fn secret_error(identifier: &'static str, text: &'static str) -> RuntimeError {
 fn publish<T>(
     publication: Publication<T>,
     push_value: impl FnOnce(T) -> Result<(), RuntimeError>,
-    emit: impl FnOnce(&'static str) -> Result<(), RuntimeError>,
+    emit_mask: impl FnOnce() -> Result<(), RuntimeError>,
 ) -> Result<(), RuntimeError> {
     match publication {
         Publication::Nothing => Ok(()),
-        Publication::Mask => emit(STATEMENT_MASK),
+        Publication::Mask => emit_mask(),
         Publication::Value(value) => push_value(value),
     }
 }
@@ -74,12 +73,7 @@ pub(super) async fn dispatch(
     publish(
         publication,
         |value: String| ctx.stack.try_push(Value::string(value)),
-        |text| {
-            runmat_runtime::console::record_console_line(
-                runmat_runtime::console::ConsoleStream::Stdout,
-                text,
-            )
-        },
+        emit_script_secret_mask,
     )?;
     Ok(Some(DispatchHandled::Generic(
         DispatchDecision::FallThrough,
@@ -89,6 +83,7 @@ pub(super) async fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::interpreter::dispatch::stack::SCRIPT_SECRET_STATEMENT_MASK;
     use std::cell::Cell;
 
     #[test]
@@ -102,7 +97,7 @@ mod tests {
             LocalScriptSecretUse::MaskedProbe,
             LocalScriptSecretUse::SilentProbe,
             LocalScriptSecretUse::ReadWithoutEcho,
-            LocalScriptSecretUse::RefuseAssignmentEcho,
+            LocalScriptSecretUse::ReadWithMaskedEcho,
         ] {
             let result = futures::executor::block_on(selected_publication(
                 mode,
@@ -115,27 +110,23 @@ mod tests {
                     std::future::ready(Ok(TEXT.to_owned()))
                 },
             ));
-            if mode == LocalScriptSecretUse::RefuseAssignmentEcho {
-                assert!(
-                    matches!(result, Err(error) if error.identifier() == Some("RunMat:getSecret:OutputUse"))
-                );
-                continue;
-            }
             publish(
                 result.unwrap(),
                 |value| {
                     values.push(value);
                     Ok(())
                 },
-                |text| {
-                    console.push(text);
+                || {
+                    console.push(SCRIPT_SECRET_STATEMENT_MASK);
                     Ok(())
                 },
             )
             .unwrap();
         }
-        assert_eq!((probes.get(), reads.get()), (2, 1));
-        assert_eq!(values, [TEXT]);
-        assert_eq!(console, [STATEMENT_MASK]);
+        assert_eq!((probes.get(), reads.get()), (2, 2));
+        assert_eq!(values, [TEXT, TEXT]);
+        // A successful read only publishes a value. Assignment echo is a
+        // distinct, fixed-mask instruction following the binding store.
+        assert_eq!(console, [SCRIPT_SECRET_STATEMENT_MASK]);
     }
 }

@@ -49,8 +49,11 @@ impl InstructionWireRevision {
 
     fn validate_instructions(self, instructions: &[Instr]) -> Result<(), &'static str> {
         for instruction in instructions {
-            if matches!(instruction, Instr::CallLocalScriptSecret(..)) {
-                return Err("interpreter transport cannot carry a local script vault call");
+            if matches!(
+                instruction,
+                Instr::CallLocalScriptSecret(..) | Instr::EmitLocalScriptSecretMask
+            ) {
+                return Err("interpreter transport cannot carry local script vault instructions");
             }
             if self == Self::DisplayFacts {
                 continue;

@@ -1225,6 +1225,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
         match bytecode.instructions[*pc].clone() {
             Instr::EmitStackTop { .. }
             | Instr::EmitVar { .. }
+            | Instr::EmitLocalScriptSecretMask
             | Instr::AndAnd(_)
             | Instr::OrOr(_)
             | Instr::JumpIfFalse(_)

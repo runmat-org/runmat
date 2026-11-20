@@ -207,6 +207,7 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::DeclarePersistentNamed(..)
             | crate::bytecode::Instr::EmitStackTop { .. }
             | crate::bytecode::Instr::EmitVar { .. }
+            | crate::bytecode::Instr::EmitLocalScriptSecretMask
             | crate::bytecode::Instr::LoadVarForStructAssignment(..) => {}
         }
     };

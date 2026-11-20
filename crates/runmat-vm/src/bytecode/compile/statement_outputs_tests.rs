@@ -170,7 +170,7 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
         ),
         (
             "x = figure('fixture-name')",
-            LocalScriptSecretUse::RefuseAssignmentEcho,
+            LocalScriptSecretUse::ReadWithMaskedEcho,
         ),
     ] {
         let mut hir = lower_source(source);
@@ -206,11 +206,50 @@ fn local_vault_call_carries_source_intent_without_a_value_echo() {
                 .any(|instruction| matches!(instruction, Instr::StoreVar(_))),
             expected.requested_outputs() == 1,
         );
+        assert_eq!(
+            bytecode
+                .instructions
+                .iter()
+                .filter(|instruction| matches!(instruction, Instr::EmitLocalScriptSecretMask))
+                .count(),
+            usize::from(expected == LocalScriptSecretUse::ReadWithMaskedEcho),
+        );
         assert!(bytecode
             .artifact_revision
             .validate_bytecode(&bytecode)
             .is_err());
     }
+
+    let mut hir = lower_source("x = figure('fixture-name')\ndisp(x);");
+    let entrypoint = &hir.entrypoints[0];
+    let HirStmtKind::Assign(_, expression, _) =
+        &mut hir.functions[entrypoint.target.0].body.statements[0].kind
+    else {
+        panic!("fixture must start with a simple assignment");
+    };
+    mark_direct_call(expression);
+    let mir = runmat_mir::lowering::lower_assembly(&hir).expect("lower MIR");
+    let bytecode = super::compile(&hir, &mir, entrypoint.id).expect("compile statement");
+    let triple = bytecode
+        .instructions
+        .windows(3)
+        .position(|instructions| {
+            matches!(
+                instructions,
+                [
+                    Instr::CallLocalScriptSecret(LocalScriptSecretUse::ReadWithMaskedEcho),
+                    Instr::StoreVar(_),
+                    Instr::EmitLocalScriptSecretMask
+                ]
+            )
+        })
+        .expect("mask must follow the ordinary store, with no value display in between");
+    assert!(bytecode.instructions[triple + 3..]
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            Instr::CallBuiltinMulti(name, 1, 0) if name == "disp"
+        )));
 
     let mut hir = lower_source("x = isempty(figure('fixture-name'));");
     let entrypoint = &hir.entrypoints[0];

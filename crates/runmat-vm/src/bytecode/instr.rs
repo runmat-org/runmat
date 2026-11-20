@@ -815,6 +815,8 @@ pub enum Instr {
         var_index: usize,
         label: EmitLabel,
     },
+    /// Fixed local vault echo following a successful basic binding store.
+    EmitLocalScriptSecretMask,
     /// Read an assignment root, creating an empty structure only when unassigned.
     LoadVarForStructAssignment(usize),
     /// Move one retained CSL window between frame receipt slots, without
@@ -1181,7 +1183,9 @@ impl Instr {
                 },
             ),
             Instr::EmitStackTop { .. } => effect(1, 1),
-            Instr::EmitVar { .. } | Instr::StochasticEvolution { .. } => effect(0, 0),
+            Instr::EmitVar { .. }
+            | Instr::EmitLocalScriptSecretMask
+            | Instr::StochasticEvolution { .. } => effect(0, 0),
         }
     }
 }
