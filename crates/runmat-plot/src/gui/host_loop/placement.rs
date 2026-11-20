@@ -27,9 +27,27 @@ pub enum NativePlacementDisposition {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum NativePlacementReceipt {
     /// OS-observed [left, top, right, bottom] in Win32 desktop coordinates.
-    Win32 { outer_rect: [i32; 4] },
+    Win32 {
+        outer_rect: [i32; 4],
+        content_pixels: Option<[f64; 4]>,
+    },
     /// OS-observed bottom-left origin and extent in AppKit screen points.
-    AppKit { origin: [f64; 2], size: [f64; 2] },
+    AppKit {
+        origin: [f64; 2],
+        size: [f64; 2],
+        content_pixels: [f64; 4],
+    },
+}
+
+impl NativePlacementReceipt {
+    /// Observed content rectangle in Figure's nominal pixels, relative to
+    /// the primary screen's bottom-left corner.
+    pub fn figure_content_pixels(self) -> Option<[f64; 4]> {
+        match self {
+            Self::Win32 { content_pixels, .. } => content_pixels,
+            Self::AppKit { content_pixels, .. } => Some(content_pixels),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -393,8 +411,40 @@ fn place_window(
     if (observed.left, observed.top) != (left, top) || extent(observed) != extent(frame) {
         return Err(NativePlacementError::Unconfirmed);
     }
+    let content_pixels = (|| {
+        let primary = window.primary_monitor()?;
+        let scale = window.scale_factor();
+        // Distances and extents have an unambiguous shared conversion when
+        // the selected and primary monitor use the same effective DPI.
+        if scale != primary.scale_factor() || scale != window.current_monitor()?.scale_factor() {
+            return None;
+        }
+        let position = window.inner_position().ok()?;
+        let size = window.inner_size();
+        let (left, top) = (f64::from(position.x), f64::from(position.y));
+        let primary_left = f64::from(primary.position().x);
+        let primary_bottom = f64::from(primary.position().y) + f64::from(primary.size().height);
+        let content = DesktopRect {
+            left,
+            top,
+            right: left + f64::from(size.width),
+            bottom: top + f64::from(size.height),
+        };
+        if window.inner_position().ok()? != position
+            || window.inner_size() != size
+            || window.scale_factor() != scale
+        {
+            return None;
+        }
+        content.figure_content_pixels(primary_left, primary_bottom, scale)
+    })();
+    let again = bounds(hwnd).ok_or(NativePlacementError::Unconfirmed)?;
+    if (again.left, again.top) != (left, top) || extent(again) != extent(observed) {
+        return Err(NativePlacementError::Unconfirmed);
+    }
     Ok(NativePlacementReceipt::Win32 {
         outer_rect: [observed.left, observed.top, observed.right, observed.bottom],
+        content_pixels,
     })
 }
 

@@ -58,12 +58,20 @@ pub(super) fn place_window(
         // the original invocation has won position-only dispatch.
         unsafe { native.setFrameOrigin(NSPoint::new(origin[0], origin[1])) };
     }
-    let observed = frame(native.frame());
+    let actual = native.frame();
+    let observed = frame(actual);
     if !still_owned() || !observed.observes(origin, before.size) {
+        return Err(NativePlacementError::Unconfirmed);
+    }
+    let content_pixels = frame(native.contentRectForFrameRect(actual))
+        .figure_content_pixels()
+        .ok_or(NativePlacementError::Unconfirmed)?;
+    if !still_owned() || !frame(native.frame()).observes(observed.origin, observed.size) {
         return Err(NativePlacementError::Unconfirmed);
     }
     Ok(NativePlacementReceipt::AppKit {
         origin: observed.origin,
         size: observed.size,
+        content_pixels,
     })
 }

@@ -102,6 +102,7 @@ impl RuntimeGraphicsPresentationService for Host {
         }
         let receipt = crate::context::NativeFigurePlacementReceipt::Win32 {
             outer_rect: [0, 0, 640, 480],
+            content_pixels: Some([16.0, 34.0, 608.0, 425.0]),
         };
         Ok(Box::pin(async move {
             request.check(runtime)?;
@@ -223,6 +224,19 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
             .shares_lease(&completed));
         assert!(!abandoned.shares_lease(&completed));
         assert_eq!(host.fresh_admissions.get(), 2);
+        let handle = current_figure_handle();
+        assert_eq!(
+            figure_property_snapshot_alias(handle).unwrap().position,
+            [16.0, 34.0, 608.0, 425.0],
+        );
+        assert_eq!(
+            GraphicsPropertySelection::capture(completed.clone())
+                .unwrap()
+                .figure_snapshot()
+                .unwrap()
+                .position,
+            [16.0, 34.0, 608.0, 425.0],
+        );
         reset_plot_state();
     });
 }

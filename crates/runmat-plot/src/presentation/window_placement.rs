@@ -45,6 +45,29 @@ impl DesktopRect {
             None
         }
     }
+
+    #[cfg(any(test, windows))]
+    pub(crate) fn figure_content_pixels(
+        self,
+        primary_left: f64,
+        primary_bottom: f64,
+        scale: f64,
+    ) -> Option<[f64; 4]> {
+        if !scale.is_finite() || scale <= 0.0 {
+            return None;
+        }
+        let [width, height] = self.size()?;
+        let result = [
+            (self.left - primary_left) / scale,
+            (primary_bottom - self.bottom) / scale,
+            width / scale,
+            height / scale,
+        ];
+        result
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(result)
+    }
 }
 
 impl WindowPlacement {
@@ -169,6 +192,16 @@ impl AppKitFrame {
             .all(|(actual, expected)| (actual - expected).abs() <= EPSILON)
             && self.size == unchanged_size
     }
+
+    /// AppKit screen points are already relative to the primary display's
+    /// bottom-left corner. Convert the observed content, not the outer frame.
+    pub(crate) fn figure_content_pixels(self) -> Option<[f64; 4]> {
+        let [left, bottom] = self.origin;
+        let [width, height] = self.size;
+        let result = [left, bottom, width, height].map(|value| value * (96.0 / 72.0));
+        (width > 0.0 && height > 0.0 && result.iter().all(|value| value.is_finite()))
+            .then_some(result)
+    }
 }
 
 #[test]
@@ -207,6 +240,14 @@ fn appkit_placement_converts_logical_offsets_and_checks_observed_outer_frame() {
         frame.placed_origin(area, WindowPlacement::Edges { x: 30000.0, y: 0.0 }),
         Err(PlacementError::InvalidGeometry)
     );
+    let content = AppKitFrame {
+        origin: [-900.0, 40.5],
+        size: [600.0, 300.0],
+    };
+    assert_eq!(
+        content.figure_content_pixels(),
+        Some([-1200.0, 54.0, 800.0, 400.0])
+    );
 }
 
 #[test]
@@ -240,6 +281,11 @@ fn placement_uses_work_area_edges_and_keeps_the_closest_onscreen_origin() {
         right: -900.0,
         ..frame
     };
+    assert_eq!(
+        frame.figure_content_pixels(0.0, 1000.0, 2.0),
+        Some([-650.0, 426.5, 100.0, 50.0])
+    );
+    assert_eq!(frame.figure_content_pixels(0.0, 1000.0, 0.0), None);
     assert_eq!(Onscreen.origin(area, already_inside), Ok([-1100.0, 47.0]));
     let oversize = DesktopRect {
         bottom: 1000.0,

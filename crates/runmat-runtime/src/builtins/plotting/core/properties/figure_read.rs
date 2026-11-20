@@ -48,6 +48,7 @@ fn render(
         selection,
         handle,
         figure,
+        position,
         axes,
         current_axes,
         has_sg_title,
@@ -89,7 +90,7 @@ fn render(
             );
             st.insert("NumberTitle", Value::Bool(figure.number_title));
             st.insert("Visible", Value::Bool(figure.visible));
-            st.insert("Position", figure_position_value(figure.position));
+            st.insert("Position", figure_position_value(position));
             st.insert("Color", rgb_triplet_value(figure.background_color));
             st.insert("Tag", Value::string(tag));
             if let Some(waitbar) = waitbar {
@@ -107,7 +108,7 @@ fn render(
         Some("name") => Ok(Value::string(figure.name.clone().unwrap_or_default())),
         Some("numbertitle") => Ok(Value::Bool(figure.number_title)),
         Some("visible") => Ok(Value::Bool(figure.visible)),
-        Some("position") => Ok(figure_position_value(figure.position)),
+        Some("position") => Ok(figure_position_value(position)),
         Some("color") => Ok(rgb_triplet_value(figure.background_color)),
         Some("theme") => {
             theme::admit_property_read(builtin)?;

@@ -29,9 +29,15 @@ Placement does not request a resize, activation, or Z-order change. Both hosts r
 Before exposing `movegui`, qualify opening and moving Figures on both hosts,
 with multiple display scales and an off-center secondary monitor. Check
 Windows invisible resize borders and AppKit rounding of fractional origins.
-Both adapters check the observed position and size before confirming a
-move. Oversized and maximized windows, app callbacks without an ordinary
-Figure, and ordinary Figure property readback still need work.
+Both adapters check the observed position and size before confirming a move.
+The placement receipt includes the window's content rectangle when it can
+be expressed in the Figure's nominal pixels relative to the primary display.
+The Runtime uses that observation for `Position` on the same selected Figure;
+a later explicit `Position` write supersedes it. AppKit converts the native
+content rect from screen points. The Windows adapter currently reports
+content pixels only when the selected and primary displays share the same
+effective DPI. Mixed-DPI Position behavior, oversized and maximized
+windows, and app callbacks without an ordinary Figure still need work.
 
 Linux does not yet have a native placement adapter. The X11 window manager's [EWMH work area](https://specifications.freedesktop.org/wm/latest/ar01s03.html) describes a virtual desktop viewport, not each monitor. Winit's X11 position request also does not acknowledge the final window-manager frame. An X11 adapter needs a work area for the selected window's monitor and a bounded configure/readback operation on the existing display connection. The Wayland host cannot report successful placement when its compositor does not grant a top-level absolute move. The browser and sessions without an attached native positioning owner refuse placement.
 

@@ -178,10 +178,35 @@ impl RuntimeContext {
             placement,
             callback,
         };
+        self.complete_native_placement(service, request).await
+    }
+
+    async fn complete_native_placement(
+        &self,
+        service: &dyn RuntimeGraphicsPresentationService,
+        request: NativeFigurePlacementRequest,
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
         request.check(self)?;
-        service
+        let generation = request.owner.cancellation_token();
+        let receiver = request.receiver.clone();
+        let scene = request.scene.clone();
+        let receipt = service
             .prepare_native_figure_placement(self, request)?
-            .await
+            .await?;
+        if generation.is_cancelled()
+            || !generation.same_generation(&self.cancellation())
+            || !state::record_native_window_position(
+                &receiver,
+                &scene,
+                receipt.figure_content_pixels(),
+            )
+        {
+            return Err(placement_failure(
+                NativePlacementDisposition::Observed,
+                error("the moved Figure retired before position readback"),
+            ));
+        }
+        Ok(receipt)
     }
 
     async fn open_and_place_native_figure(
@@ -213,10 +238,7 @@ impl RuntimeContext {
             placement,
             callback: None,
         };
-        request.check(self)?;
-        let receipt = service
-            .prepare_native_figure_placement(self, request)?
-            .await?;
+        let receipt = self.complete_native_placement(service, request).await?;
         pending.publish(|| {
             if generation.is_cancelled() || !generation.same_generation(&self.cancellation()) {
                 return Err(error("the placement invocation retired before publication"));

@@ -188,6 +188,29 @@ pub(crate) fn claim_native_window_placement(
         && !cancellation.is_cancelled()
 }
 
+/// Record an OS observation for the same window scene that was placed.
+/// This is readback metadata: it must not retire the presented scene or
+/// resubmit the position as a new graphics-property request.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn record_native_window_position(
+    receiver: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    position: Option<[f64; 4]>,
+) -> bool {
+    let mut guard = registry();
+    if !figure_scene_matches(&guard, receiver, scene) {
+        return false;
+    }
+    let figure = FigureHandle::from(scene.figure());
+    let Some(state) = guard.figures.get_mut(&figure) else {
+        return false;
+    };
+    state.observed_native_position = position.filter(|position| {
+        position.iter().all(|value| value.is_finite()) && position[2] > 0.0 && position[3] > 0.0
+    });
+    true
+}
+
 /// Return the retained language object for an exact live entry, or
 /// materialize a handle from the lease for objects without a retained value.
 /// Future operations revalidate the lease.

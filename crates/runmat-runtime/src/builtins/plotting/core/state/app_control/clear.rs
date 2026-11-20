@@ -136,6 +136,10 @@ pub(crate) fn clear_selected_figure(
         let state = guard.figures.get_mut(&handle).expect("selected app Figure");
         let mut successor =
             FigureState::new_unowned(handle, state.figure_receiver.take(), candidate);
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        {
+            successor.observed_native_position = state.observed_native_position;
+        }
         successor.revision = state.revision.wrapping_add(1);
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
         #[cfg(target_arch = "wasm32")]

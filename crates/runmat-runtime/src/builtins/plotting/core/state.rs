@@ -185,7 +185,7 @@ pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use graphics_receiver::claim_native_window_placement;
+pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_window_position};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(target_arch = "wasm32", feature = "plot-web")
@@ -507,6 +507,8 @@ struct FigureState {
     /// before this lease can be exposed to a host consumer.
     scene_lease: GraphicsSceneLease,
     figure_receiver: Option<GraphicsReceiverRef>,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    observed_native_position: Option<[f64; 4]>,
     figure_app_data: AppData,
     axes_receivers: HashMap<usize, AxesReceiverEntry>,
     ui_table_receivers: HashMap<u32, app_table::AppTableEntry>,
@@ -572,6 +574,8 @@ impl FigureState {
             invocation_owner: None,
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
             figure_receiver,
+            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            observed_native_position: None,
             figure_app_data: AppData::default(),
             axes_receivers: HashMap::new(),
             ui_table_receivers: HashMap::new(),
@@ -4758,6 +4762,10 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             state.figure_receiver.take(),
             FigureState::blank(state.figure.kind()),
         );
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        {
+            successor.observed_native_position = state.observed_native_position;
+        }
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
         #[cfg(target_arch = "wasm32")]
         {
