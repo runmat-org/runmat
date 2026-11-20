@@ -337,15 +337,38 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &original, Some("Value"), "test").unwrap(),
             Value::Bool(true)
         );
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &original,
+            FunctionArgumentView::from_slice(&[
+                Value::string("HandleVisibility"),
+                Value::string("callback"),
+            ]),
+            "test",
+        ))
+        .unwrap();
+        assert!(matches!(
+            read_figure_children(&runtime, &selected(parent.value()), "test").unwrap().unwrap().value(),
+            Value::ObjectArray(array) if array.is_empty()
+        ));
         let received = Rc::new(std::cell::Cell::new(0_u32));
         let ingress = attach_button_response(&runtime, control.value(), {
             let received = received.clone();
-            Rc::new(move |_, event, payload| {
+            let parent = parent.value().clone();
+            let control = control.value().clone();
+            Rc::new(move |callback, event, payload| {
                 assert_eq!(event.kind, GraphicsCallbackKind::AppButtonValueChanged);
                 assert!(matches!(
                     payload,
                     GraphicsCallbackRolePayload::AppButton { .. }
                 ));
+                assert_eq!(
+                    read_figure_children(&callback, &selected(&parent), "test")
+                        .unwrap()
+                        .unwrap()
+                        .value(),
+                    &control,
+                );
                 received.set(received.get() + 1);
                 Box::pin(async { Ok(GraphicsCallbackResult::Completed) })
             })
@@ -1887,23 +1910,48 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         ]
         .map(|value| selected(value).receiver().clone());
         let axes_receiver = selected(axes.value()).receiver().clone();
-        {
-            let mut guard = registry();
-            let state = guard.figures.get_mut(&original.figure_handle()).unwrap();
-            // Host fixture seeds protected entries without exposing a public
-            // HandleVisibility property. A protected descendant does not
-            // survive the deletion of its ordinary top-level parent.
-            for receiver in [&app_receivers[0], &app_receivers[3]] {
-                let GraphicsReceiverKind::AppControl { slot, .. } = receiver.kind() else {
-                    panic!("expected app-control receiver");
-                };
-                state
-                    .app_controls
-                    .get_mut(&slot)
-                    .unwrap()
-                    .keep_on_ordinary_clear = true;
-            }
+        let presented = host.presented.get();
+        // A protected descendant still retires if its visible parent clears.
+        for (control, visibility) in [(grid.value(), "off"), (removed_label.value(), "callback")] {
+            let selection = selected(control);
+            assert_eq!(
+                read(Some(&runtime), &selection, Some("HandleVisibility"), "test").unwrap(),
+                Value::string("on")
+            );
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selection,
+                FunctionArgumentView::from_slice(&[
+                    Value::string("HandleVisibility"),
+                    Value::string(visibility),
+                ]),
+                "test",
+            ))
+            .unwrap();
+            assert_eq!(
+                read(Some(&runtime), &selection, Some("HandleVisibility"), "test").unwrap(),
+                Value::string(visibility)
+            );
+            assert!(selection.ensure_current().is_ok());
         }
+        assert_eq!(host.presented.get(), presented);
+        assert!(
+            matches!(children(panel.value()).unwrap(), Value::ObjectArray(array) if array.is_empty())
+        );
+        let labels = [
+            figure.value().clone(),
+            Value::from("Type"),
+            Value::from("uilabel"),
+        ];
+        assert!(matches!(search(&labels).unwrap(), Value::ObjectArray(array) if array.is_empty()));
+        // The handle remains valid. ShowHiddenHandles exposes the original
+        // control and lets discovery reach its children.
+        assert!(graphics_receiver_valid(&app_receivers[0]));
+        set_root_show_hidden_handles(true);
+        assert!(matches!(search(&labels).unwrap(), Value::ObjectArray(array)
+            if array.data() == &[removed_label.value().clone(), kept_label.value().clone()]));
+        assert_eq!(children(panel.value()).unwrap(), *removed_label.value());
+        set_root_show_hidden_handles(false);
         let clear = |reset| {
             let mut call = vec![figure.value().clone()];
             if reset {
@@ -1937,7 +1985,12 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
                 .unwrap()
                 .is_none()
         );
+        assert!(
+            matches!(children(figure.value()).unwrap(), Value::ObjectArray(array) if array.is_empty())
+        );
+        set_root_show_hidden_handles(true);
         assert_eq!(children(figure.value()).unwrap(), *grid.value());
+        set_root_show_hidden_handles(false);
         assert_eq!(
             grid::layout_value(&runtime, &selected(kept_label.value()), "test").unwrap(),
             layout

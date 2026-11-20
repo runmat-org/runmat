@@ -303,6 +303,7 @@ fn retain_label_value(
 struct EditedControl<'a> {
     callback: Option<&'a Value>,
     tag: Option<String>,
+    handle_visibility: Option<GraphicsHandleVisibility>,
     label_text: Option<&'a Value>,
     label_tooltip: Option<&'a Value>,
     label_user_data: Option<&'a Value>,
@@ -320,6 +321,7 @@ impl EditedControl<'_> {
         {
             return Ok(ControlProperties {
                 tag: self.tag,
+                handle_visibility: self.handle_visibility,
                 ..ControlProperties::default()
             });
         }
@@ -328,6 +330,7 @@ impl EditedControl<'_> {
         retirement.arm();
         let values = ControlProperties {
             tag: self.tag,
+            handle_visibility: self.handle_visibility,
             text: retain_label_value(runtime, self.label_text, name)?,
             tooltip: retain_label_value(runtime, self.label_tooltip, name)?,
             user_data: retain_label_value(runtime, self.label_user_data, name)?,
@@ -361,6 +364,13 @@ fn edit<'a>(
         }
         match key.as_str() {
             "tag" => edited.tag = Some(text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?),
+            "handlevisibility" => {
+                let value = text(value, 16, name)?;
+                edited.handle_visibility =
+                    Some(GraphicsHandleVisibility::parse(&value).ok_or_else(|| {
+                        failure(name, "HandleVisibility must be 'on', 'callback' or 'off'")
+                    })?);
+            }
             "text" if frame.kind == AppControlKind::Label => {
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);

@@ -34,6 +34,11 @@ impl Drop for MutationSuspension {
 }
 
 impl GraphicsCallbackMutationScope {
+    #[cfg(feature = "plot-core")]
+    pub(crate) fn is_live(&self) -> bool {
+        self.0.live.get()
+    }
+
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     pub(crate) fn live_scene(&self) -> Option<GraphicsSceneLease> {
         (self.0.live.get() && !self.0.suspended.get()).then(|| self.0.current.borrow().clone())

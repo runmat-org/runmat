@@ -1013,6 +1013,41 @@ pub fn looks_like_generic_line_option_name(token: &str) -> bool {
     )
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum GraphicsHandleVisibility {
+    #[default]
+    On,
+    Callback,
+    Off,
+}
+
+impl GraphicsHandleVisibility {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        if text.eq_ignore_ascii_case("on") {
+            Some(Self::On)
+        } else if text.eq_ignore_ascii_case("callback") {
+            Some(Self::Callback)
+        } else if text.eq_ignore_ascii_case("off") {
+            Some(Self::Off)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Callback => "callback",
+            Self::Off => "off",
+        }
+    }
+
+    pub(crate) fn discoverable(self, in_callback: bool, show_hidden: bool) -> bool {
+        show_hidden || self == Self::On || (self == Self::Callback && in_callback)
+    }
+}
+
 pub(crate) fn parse_handle_visibility(
     opts: &LineStyleParseOptions,
     value: &Value,
@@ -1030,14 +1065,17 @@ pub(crate) fn parse_handle_visibility(
             "HandleVisibility must be a char array or string",
         ));
     };
-    let lower = text.trim().to_ascii_lowercase();
-    match lower.as_str() {
-        "on" | "off" | "callback" => Ok(lower),
-        other => Err(ctx_err(
-            opts,
-            format!("HandleVisibility must be 'on', 'off', or 'callback', got `{other}`"),
-        )),
-    }
+    GraphicsHandleVisibility::parse(&text)
+        .map(|visibility| visibility.as_str().to_owned())
+        .ok_or_else(|| {
+            ctx_err(
+                opts,
+                format!(
+                    "HandleVisibility must be 'on', 'off', or 'callback', got `{}`",
+                    text.trim().to_ascii_lowercase()
+                ),
+            )
+        })
 }
 
 pub fn value_as_string(value: &Value) -> Result<Option<String>, runmat_value::Utf16DecodeError> {

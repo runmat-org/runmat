@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::builtins::plotting::coordinate_admission::CoordinateWork;
+use crate::builtins::plotting::style::GraphicsHandleVisibility;
 #[cfg(test)]
 use crate::context::GraphicsCallbackIngress;
 use crate::context::{GraphicsCallbackKind, GraphicsSelectedBoundCallbackResponder};
@@ -60,8 +61,6 @@ pub(super) struct Entry {
     pub(super) owner: RuntimeContextLocalId,
     pub(super) app_data: AppData,
     receiver_value: callbacks::GraphicsValueToken,
-    // A nonvisual owner flag. Language HandleVisibility is not enabled yet.
-    keep_on_ordinary_clear: bool,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
     // Language properties belong to the control. Scene frames contain only
@@ -74,6 +73,7 @@ pub(super) struct Entry {
 #[derive(Default)]
 struct ControlProperties {
     tag: Option<String>,
+    handle_visibility: Option<GraphicsHandleVisibility>,
     text: Option<callbacks::GraphicsValueToken>,
     tooltip: Option<callbacks::GraphicsValueToken>,
     user_data: Option<callbacks::GraphicsValueToken>,
@@ -82,6 +82,7 @@ struct ControlProperties {
 impl ControlProperties {
     fn has_replacement(&self) -> bool {
         self.tag.is_some()
+            || self.handle_visibility.is_some()
             || self.text.is_some()
             || self.tooltip.is_some()
             || self.user_data.is_some()
@@ -90,6 +91,9 @@ impl ControlProperties {
     fn replace_present(self, current: &mut Self) -> Self {
         Self {
             tag: self.tag.and_then(|tag| current.tag.replace(tag)),
+            handle_visibility: self
+                .handle_visibility
+                .and_then(|visibility| current.handle_visibility.replace(visibility)),
             text: self.text.and_then(|text| current.text.replace(text)),
             tooltip: self
                 .tooltip
@@ -98,6 +102,10 @@ impl ControlProperties {
                 .user_data
                 .and_then(|user_data| current.user_data.replace(user_data)),
         }
+    }
+
+    fn handle_visibility(&self) -> GraphicsHandleVisibility {
+        self.handle_visibility.unwrap_or_default()
     }
 }
 
@@ -368,7 +376,6 @@ fn prepare_control_entry(
             owner: runtime.local_identity(),
             app_data: AppData::default(),
             receiver_value,
-            keep_on_ordinary_clear: false,
             layout,
             action: None,
             properties,
@@ -582,6 +589,12 @@ pub(crate) fn read(
             work.check()?;
             return Ok(Value::string(
                 control.entry.properties.tag.as_deref().unwrap_or_default(),
+            ));
+        }
+        if name.is_some_and(|name| name.eq_ignore_ascii_case("handlevisibility")) {
+            work.check()?;
+            return Ok(Value::string(
+                control.entry.properties.handle_visibility().as_str(),
             ));
         }
         let frame = control.frame.clone();

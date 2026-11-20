@@ -32,7 +32,11 @@ fn kept_subtrees(
             // protected descendants. The owner stores parent before child.
             let preserve = match frame.parent_slot {
                 Some(parent) => kept & slot_mask(parent, name)? != 0,
-                None => selected.entry.keep_on_ordinary_clear,
+                // Unlike discovery, clf retains callback-only handles even
+                // when the current invocation is itself a callback.
+                None => {
+                    selected.entry.properties.handle_visibility() != GraphicsHandleVisibility::On
+                }
             };
             if preserve {
                 kept |= slot_mask(frame.slot, name)?;

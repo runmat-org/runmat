@@ -5,10 +5,35 @@ use crate::execution::object_array::{Class, ObjectArrayConstruction};
 use runmat_plot::plots::figure::{AxesPresentation, FigureKind};
 use runmat_value::{BuiltinObjectArrayFamily, ObjectArray};
 
+#[derive(Clone, Copy)]
+struct HandleDiscovery {
+    in_callback: bool,
+    show_hidden: bool,
+}
+
+impl HandleDiscovery {
+    fn selected(guard: &PlotRegistry, runtime: &RuntimeContext) -> Self {
+        Self {
+            in_callback: runtime
+                .graphics_callback_mutation()
+                .is_some_and(|scope| scope.is_live()),
+            show_hidden: guard.root_show_hidden_handles,
+        }
+    }
+
+    fn includes(self, entry: &Entry) -> bool {
+        entry
+            .properties
+            .handle_visibility()
+            .discoverable(self.in_callback, self.show_hidden)
+    }
+}
+
 fn direct_children<'a>(
     state: &'a FigureState,
     parent: Option<&HierarchyControl<'a>>,
     owner: RuntimeContextLocalId,
+    visibility: HandleDiscovery,
     name: &'static str,
 ) -> BuiltinResult<Vec<HierarchyControl<'a>>> {
     let slot = parent.map(|parent| parent.frame.slot);
@@ -23,6 +48,7 @@ fn direct_children<'a>(
             HierarchyControl::from_frame(state, owner, frame, name)
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
+    children.retain(|child| visibility.includes(child.entry));
     if parent.is_none_or(|parent| !parent.frame.kind.has_tab_header()) {
         // Ordinary controls paint back-to-front. Tab children instead follow
         // the display order of the tab headers.
@@ -115,7 +141,13 @@ fn direct_figure_children<'a>(
         tables.push(entry.receiver_value.clone());
     }
     Ok(Some(FigureChildren {
-        controls: direct_children(state, None, runtime.local_identity(), name)?,
+        controls: direct_children(
+            state,
+            None,
+            runtime.local_identity(),
+            HandleDiscovery::selected(guard, runtime),
+            name,
+        )?,
         tables,
         axes,
     }))
@@ -291,10 +323,16 @@ pub(super) fn read_children(
         if !parent.frame.kind.accepts_children() {
             return Err(failure(name, "control has no Children property"));
         }
-        direct_children(state, Some(&parent), owner, name)?
-            .into_iter()
-            .map(|child| DiscoveryHandle::Retained(child.entry.receiver_value.clone()))
-            .collect()
+        direct_children(
+            state,
+            Some(&parent),
+            owner,
+            HandleDiscovery::selected(&guard, runtime),
+            name,
+        )?
+        .into_iter()
+        .map(|child| DiscoveryHandle::Retained(child.entry.receiver_value.clone()))
+        .collect()
     };
     Ok(publish_handles(Some(runtime), work, selection, children, name)?.with_owned(|value| value))
 }
@@ -316,6 +354,7 @@ pub(crate) fn find_subtree(
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
         let owner = runtime.local_identity();
+        let visibility = HandleDiscovery::selected(&guard, runtime);
         let mut stack = Vec::new();
         let mut candidates = Vec::new();
         let mut axes = Vec::new();
@@ -354,7 +393,10 @@ pub(crate) fn find_subtree(
             LIMIT + 1
         } else {
             let slot = owned_slot(runtime, selection, state, name)?;
-            stack.push((HierarchyControl::at(state, owner, slot, name)?, 0));
+            let root = HierarchyControl::at(state, owner, slot, name)?;
+            if visibility.includes(root.entry) {
+                stack.push((root, 0));
+            }
             LIMIT
         };
         while let Some((control, depth)) = stack.pop() {
@@ -367,7 +409,7 @@ pub(crate) fn find_subtree(
                 Some(control.entry.properties.tag.clone().unwrap_or_default()),
             ));
             if control.frame.kind.accepts_children() && max_depth.is_none_or(|max| depth < max) {
-                for child in direct_children(state, Some(&control), owner, name)?
+                for child in direct_children(state, Some(&control), owner, visibility, name)?
                     .into_iter()
                     .rev()
                 {

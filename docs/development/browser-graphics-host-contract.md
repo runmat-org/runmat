@@ -135,7 +135,15 @@ expressions and combinations with `Type` filters. `Tag` belongs to the live
 control; changing it leaves the painted scene unchanged. A search uses each
 live Figure or control's tag. Tables, axes and chart handles do not expose
 `Tag` through this route. Numeric searches still use the legacy hierarchy.
-A typed axes root and `HandleVisibility` are still unsupported.
+A typed axes root is still unsupported.
+
+`HandleVisibility` controls whether a live app-control handle appears in
+`Children` and `findobj`. Use `"off"` to hide it without hiding the control
+itself, or `"callback"` to expose it during a live graphics callback. A
+handle you already hold remains usable. `ShowHiddenHandles` on the root
+exposes hidden handles during discovery. `findobj` skips a hidden handle
+and its subtree. Ordinary `clf` keeps top-level controls marked `"off"`
+or `"callback"`; `clf(...,"reset")` clears them too.
 
 `clf(appFigure)` clears app Figure children and keeps the Figure settings.
 `clf(appFigure,'reset')` clears all children and resets the settings except
