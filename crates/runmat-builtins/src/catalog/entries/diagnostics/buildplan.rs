@@ -100,7 +100,7 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             "The host must select and evaluate the BuildFile. The constructor accepts a cell vector of handles from that file, and the BuildFile can set `Plan.DefaultTasks` before returning its Plan.",
             "Read a task by its exact name with `task = plan(\"taskName\")`. The result is a `matlab.buildtool.Task` value. Use one nonempty string scalar; numeric, colon, and multiple selectors are unavailable.",
             "Within the selected BuildFile, `plan(\"taskName\") = task` inserts or replaces a Task whose action was already admitted in that invocation. Edit `Description` or `Dependencies` through a detached Task value or with `plan(\"taskName\").Property`. Invalid dependencies leave the Plan unchanged.",
-            "A standalone Plan does not grant BuildFile execution authority or accept named Task insertion. Arbitrary Task actions and the `buildtool` command are unavailable.",
+            "A standalone Plan does not grant BuildFile execution authority or accept named Task insertion. In a selected BuildFile, use `matlab.buildtool.Task` to prepare one explicitly selected local function or closure. The `buildtool` command is unavailable.",
         ] }],
         example_exemption: Some("The standalone and selected-file constructor forms are exercised by the BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial),
@@ -278,9 +278,63 @@ pub const TASK_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     &SUBSASGN,
 );
 
+const TASK_CONSTRUCTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "task = matlab.buildtool.Task(Actions=action, Description=description, Dependencies=dependencies)",
+        inputs: &[BuiltinParamDescriptor { name: "options", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "Name-value pairs: Actions (one live local function handle or closure), Description (text), and Dependencies (task names)." }],
+        outputs: &[BuiltinParamDescriptor { name: "task", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Detached Task value with an admitted action." }],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::HiddenInternal,
+    errors: &[
+        BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_OPTIONS", identifier: Some("RunMat:buildplan:InvalidTaskOptions"), when: "A constructor option is unknown, repeated, or has invalid syntax.", message: "Specify Description, Dependencies, or Actions once each." },
+        BuiltinErrorDescriptor { code: "RM.BUILDPLAN.TASK_ACTION", identifier: Some("RunMat:buildplan:TaskActionRequired"), when: "An action is missing or is not a single function handle or closure.", message: "Task requires one live local function handle or closure." },
+    ],
+};
+
+fn infer_task(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::proven(
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: Some(StaticClassIdentity::new("matlab.buildtool.Task").owned()),
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(false),
+            }),
+            ShapeFact::Scalar,
+            StorageFact::Opaque,
+        ),
+        Vec::new(),
+    )
+}
+
+pub const TASK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
+    identity: BuiltinCatalogIdentity { name: "matlab.buildtool.Task" },
+    descriptor: &TASK_CONSTRUCTOR,
+    documentation: BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some("matlab.buildtool.Task"), slug: Some("matlab.buildtool.task"),
+        summary: "Construct a Task with one selected local action.",
+        description: "In a selected BuildFile, create a detached Task with `Actions` set to one local function handle or closure. Set `Description` and `Dependencies` through name-value arguments or edit those properties before inserting the task. The receiving Plan supplies `Name` and validates its dependencies.",
+        keywords: &["Task", "buildplan", "local function"], related: &["buildplan"],
+        sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
+            "The exact live local function or closure must belong to the selected BuildFile. Standalone construction, zero or multiple actions, setting `Actions` after construction, task I/O configuration, and incremental execution are unavailable.",
+        ] }],
+        example_exemption: Some("Action admission requires the selected BuildFile interpreter fixture."),
+        status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY
+    },
+    contract: BuiltinContractDeclaration { inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_task)), effects: &[EffectKind::HostCallback, EffectKind::MayThrow], ..BUILDPLAN_CATALOG_ENTRY.contract },
+    integer_audit: None,
+    ..BUILDPLAN_CATALOG_ENTRY
+};
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &BUILDPLAN_CATALOG_ENTRY,
     &PLAN_SUBSREF_CATALOG_ENTRY,
     &PLAN_SUBSASGN_CATALOG_ENTRY,
     &TASK_SUBSASGN_CATALOG_ENTRY,
+    &TASK_CATALOG_ENTRY,
 ];

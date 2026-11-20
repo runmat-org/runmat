@@ -144,6 +144,7 @@ impl SelectedBuildPlanAuthoring {
         runtime: &RuntimeContext,
         authored: &Value,
         drafts: &[Self],
+        explicit_actions: &[AdmittedBuildTaskFunction],
     ) -> Result<SelectedBuildPlan, runmat_runtime::RuntimeError> {
         let runtime = self
             .selection
@@ -154,6 +155,14 @@ impl SelectedBuildPlanAuthoring {
         super::require_task_admission_workspace(&runtime)?;
         let authored = runtime.authored_build_plan(self.value.value(), authored)?;
         let mut actions = HashMap::new();
+        for action in explicit_actions {
+            super::check_task_admission(&runtime)?;
+            if let Some(instance) =
+                runmat_runtime::context::build_task_callback_key(action.callback.value())
+            {
+                actions.insert(instance, action);
+            }
+        }
         for draft in std::iter::once(self).chain(drafts) {
             if !self.selection.source.same_issuance(&draft.selection.source)
                 || self.selection.build_file != draft.selection.build_file
@@ -172,9 +181,16 @@ impl SelectedBuildPlanAuthoring {
         let mut dependencies = Vec::with_capacity(authored.tasks.len());
         for task in &authored.tasks {
             super::check_task_admission(&runtime)?;
-            let original = actions.get(&task.callback.instance_id())
-                .filter(|original| matches!(original.callback.value(), Value::BoundFunctionHandle(callback) if callback == task.callback))
-                .ok_or_else(|| authoring_error("the Plan contains a task action not admitted by this BuildFile invocation"))?;
+            let instance = runmat_runtime::context::build_task_callback_key(task.callback)
+                .ok_or_else(|| authoring_error("Task action has no retained identity"))?;
+            let original = actions
+                .get(&instance)
+                .filter(|original| original.callback.value() == task.callback)
+                .ok_or_else(|| {
+                    authoring_error(
+                        "the Plan contains a task action not admitted by this BuildFile invocation",
+                    )
+                })?;
             tasks.push(AdmittedBuildTaskFunction {
                 declaration: BuildTaskDeclaration {
                     name: task.name.to_owned(),

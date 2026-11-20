@@ -95,6 +95,9 @@ pub struct AdmittedBuildTaskFunction {
 }
 
 impl AdmittedBuildTaskFunction {
+    pub(crate) fn callback(&self) -> &RootedValue {
+        &self.callback
+    }
     pub fn declaration(&self) -> &BuildTaskDeclaration {
         &self.declaration
     }
@@ -105,6 +108,67 @@ impl AdmittedBuildTaskFunction {
 }
 
 impl SelectedBuildFile {
+    pub(crate) fn admit_explicit_task_action(
+        &self,
+        runtime: &RuntimeContext,
+        source: &SelectedProgramSourceOwner,
+        registry: &runmat_vm::FunctionRegistry,
+        value: &Value,
+    ) -> Result<AdmittedBuildTaskFunction, RuntimeError> {
+        self.check_selected(runtime, source)?;
+        let authority = match value {
+            Value::BoundFunctionHandle(handle) => Some(&handle.authority),
+            Value::Closure(closure) => closure.binding.as_ref().map(|binding| &binding.authority),
+            _ => None,
+        }
+        .filter(|authority| authority.admits_local(&source.session_lease()))
+        .ok_or_else(|| {
+            task_error(
+                "Task actions require a live function or closure owned by the selected BuildFile",
+            )
+        })?;
+        let authored_origin = authority
+            .export_origin(&source.session_lease())
+            .ok_or_else(|| task_error("Task action has no immutable selected source origin"))?;
+        let callback = RootedValue::in_context(value.clone(), runtime)?;
+        let (callable, function) = crate::executable::callback::select_owned(
+            &self.executable,
+            runtime,
+            registry,
+            callback.clone(),
+        )?;
+        let body = registry
+            .get_current(function)
+            .ok_or_else(|| task_error("selected Task action body is unavailable"))?;
+        if authored_origin.program != self.primary.program
+            || body.binding_origin != Some(authored_origin)
+            || !matches!(
+                body.source_role,
+                FunctionSourceRole::Local
+                    | FunctionSourceRole::Nested
+                    | FunctionSourceRole::Anonymous
+            )
+            || body
+                .selected_source_owner
+                .as_ref()
+                .is_none_or(|owner| !owner.same_issuance(source))
+        {
+            return Err(task_error(
+                "Task action is not owned by this selected BuildFile",
+            ));
+        }
+        self.check_selected(runtime, source)?;
+        Ok(AdmittedBuildTaskFunction {
+            declaration: BuildTaskDeclaration {
+                name: String::new(),
+                description: None,
+                origin: authored_origin,
+            },
+            callable,
+            callback,
+        })
+    }
+
     /// Project declarations from an already captured, compiled build file.
     /// A filename, an ambient `localfunctions` result or a replacement on the
     /// search path never chooses the primary function or any of its helpers.

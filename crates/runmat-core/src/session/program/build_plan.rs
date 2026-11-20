@@ -3,7 +3,7 @@
 use super::{RuntimeContext, SessionProgramService};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::build_tool::SelectedBuildPlan;
-use crate::build_tool::{SelectedBuildFile, SelectedBuildPlanAuthoring};
+use crate::build_tool::{AdmittedBuildTaskFunction, SelectedBuildFile, SelectedBuildPlanAuthoring};
 use crate::ExecutableUnit;
 use runmat_runtime::{
     execution::RootedValue, source_context::SelectedProgramSourceOwner, RuntimeError,
@@ -14,6 +14,7 @@ use std::{cell::RefCell, rc::Rc};
 pub(super) struct BuildFileAuthoring {
     file: SelectedBuildFile,
     drafts: RefCell<Vec<SelectedBuildPlanAuthoring>>,
+    explicit_actions: RefCell<Vec<AdmittedBuildTaskFunction>>,
 }
 
 impl BuildFileAuthoring {
@@ -33,6 +34,23 @@ pub(super) struct ActiveBuildFile {
 }
 
 impl ActiveBuildFile {
+    pub(super) fn admit_action(
+        &self,
+        runtime: &RuntimeContext,
+        value: &Value,
+    ) -> Result<RootedValue, RuntimeError> {
+        self.check_runtime(runtime)?;
+        let action = self.selected.file.admit_explicit_task_action(
+            runtime,
+            &self.owner,
+            &self.registry,
+            value,
+        )?;
+        let callback = action.callback().clone();
+        self.selected.explicit_actions.borrow_mut().push(action);
+        Ok(callback)
+    }
+
     fn check_runtime(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         crate::build_tool::check_task_admission(runtime)?;
         crate::build_tool::require_task_admission_workspace(runtime)?;
@@ -57,7 +75,12 @@ impl ActiveBuildFile {
         let drafts = self.selected.drafts.borrow();
         self.selected
             .matching_draft(runtime, original, &drafts)?
-            .finalize(runtime, proposal, &drafts)?;
+            .finalize(
+                runtime,
+                proposal,
+                &drafts,
+                &self.selected.explicit_actions.borrow(),
+            )?;
         Ok(())
     }
 
@@ -81,7 +104,7 @@ impl ActiveBuildFile {
                 .admit_empty_task_list(runtime, &self.owner)?
         };
         let draft = selected.begin_plan_authoring(runtime)?;
-        draft.finalize(runtime, draft.value().value(), &[])?;
+        draft.finalize(runtime, draft.value().value(), &[], &[])?;
         let output = draft.value().clone();
         self.selected.drafts.borrow_mut().push(draft);
         Ok(output)
@@ -123,6 +146,7 @@ impl SessionProgramService {
         let selected = Rc::new(BuildFileAuthoring {
             file: file.clone(),
             drafts: RefCell::new(Vec::new()),
+            explicit_actions: RefCell::new(Vec::new()),
         });
         self.build_file_authoring
             .replace(Some(Rc::clone(&selected)));
@@ -157,7 +181,12 @@ impl BuildFileGuard {
         let drafts = self.selected.drafts.take();
         self.selected
             .matching_draft(runtime, value, &drafts)?
-            .finalize(runtime, value, &drafts)
+            .finalize(
+                runtime,
+                value,
+                &drafts,
+                &self.selected.explicit_actions.borrow(),
+            )
     }
 }
 

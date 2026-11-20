@@ -343,7 +343,18 @@ assert(isempty(empty.Tasks));
 assert(isempty(empty.DefaultTasks));
 assert(strcmp(empty.RootFolder,'/workspace'));
 empty("generate") = plan("generate");
-empty("package") = plan("package");
+captured = "generate";
+try
+    foreign = matlab.buildtool.Task(Actions=@sin);
+    error('an ambient builtin handle was accepted as a selected action');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:TaskActionRequired') || ...
+        strcmp(e.identifier,'RunMat:BuildTool:SelectedTaskFunction'));
+end
+replacement = matlab.buildtool.Task(Description="Checked constructor",Dependencies="generate",Actions=@(context) checkCaptured(context,captured));
+assert(strcmp(replacement.Name,''));
+assert(strcmp(replacement.Description,'Checked constructor'));
+empty("package") = replacement;
 empty.DefaultTasks = {'package'};
 plan = empty;
 end
@@ -389,6 +400,12 @@ fid = fopen('outputs.txt','a');
 assert(fid >= 0);
 fprintf(fid,' check');
 fclose(fid);
+end
+function ok = checkCaptured(context,captured)
+assert(strcmp(context.Task.Name,'package'));
+assert(strcmp(fileread('outputs.txt'),captured));
+checkTask(context);
+ok = true;
 end
 function packageTask(context)
 assert(strcmp(pwd(),context.Plan.RootFolder));

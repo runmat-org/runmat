@@ -65,6 +65,70 @@ fn required() -> crate::RuntimeError {
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.Task",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+fn buildtool_task(
+    runtime: Option<RuntimeContext>,
+    arguments: BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "Task construction",
+        "Task options require unrestricted workspace",
+    )?;
+    if arguments.len() % 2 != 0 {
+        return Err(invalid_task_options());
+    }
+    let mut description = None;
+    let mut dependencies = None;
+    let mut action = None;
+    let mut values = arguments.iter();
+    while let Some(name) = values.next() {
+        let name = value_text_scalar_string(name).ok_or_else(invalid_task_options)?;
+        let value = values.next().ok_or_else(invalid_task_options)?;
+        if name.eq_ignore_ascii_case("Description") && description.is_none() {
+            description = Some(value_text_scalar_string(value).ok_or_else(invalid_task_options)?);
+        } else if name.eq_ignore_ascii_case("Dependencies") && dependencies.is_none() {
+            dependencies = Some(value);
+        } else if name.eq_ignore_ascii_case("Actions") && action.is_none() {
+            action = Some(value);
+        } else {
+            return Err(invalid_task_options());
+        }
+    }
+    let action = action
+        .filter(|value| crate::context::build_task_callback_key(value).is_some())
+        .ok_or_else(|| {
+            error(
+                "RunMat:buildplan:TaskActionRequired",
+                "Task construction requires one live local function handle or closure",
+            )
+        })?;
+    let service = runtime
+        .service_ports()
+        .require_program("construct Task")
+        .map_err(|_| required())?;
+    let retained = service.admit_build_task_action(runtime, action)?;
+    runtime.construct_selected_task(
+        &retained,
+        description.as_deref().unwrap_or_default(),
+        dependencies,
+    )
+}
+
+fn invalid_task_options() -> crate::RuntimeError {
+    error(
+        "RunMat:buildplan:InvalidTaskOptions",
+        "Task accepts one each of Description, Dependencies, and Actions as name-value pairs",
+    )
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.buildtool.Plan.subsref",
     binding_variant = "default",
     context = true,

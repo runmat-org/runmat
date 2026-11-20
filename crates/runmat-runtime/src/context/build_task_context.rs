@@ -119,37 +119,7 @@ impl RuntimeContext {
         )?;
         for record in plan.tasks {
             check_cancellation(self)?;
-            let Value::BoundFunctionHandle(handle) = record.action else {
-                return Err(invalid("build task has no selected local function handle"));
-            };
-            let action = fields(
-                self,
-                ACTION,
-                &[
-                    ("Name", Value::string(handle.name.as_str())),
-                    (CALLBACK, record.action.clone()),
-                ],
-            )?;
-            let mut actions = object_array::ObjectArrayConstruction::new(
-                Some(self),
-                object_array::Class::Name(ACTION.display_name()),
-                1,
-                &[1, 1],
-                std::iter::empty(),
-                true,
-            )?;
-            actions.push(action.value().clone())?;
-            let actions = actions.finish()?;
-            let value = fields(
-                self,
-                TASK,
-                &[
-                    ("Name", Value::string(record.name)),
-                    ("Description", Value::string(record.description)),
-                    ("Dependencies", string_row(record.dependencies)?),
-                    ("Actions", actions.value().clone()),
-                ],
-            )?;
+            let value = self.materialize_build_task(record)?;
             tasks.push(value.value().clone())?;
         }
         let tasks = tasks.finish()?;
@@ -161,6 +131,67 @@ impl RuntimeContext {
                 ("RootFolder", Value::string(plan.root_folder)),
                 ("DefaultTasks", string_row(plan.defaults)?),
                 ("Tasks", tasks.value().clone()),
+            ],
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn construct_selected_task(
+        &self,
+        action: &RootedValue,
+        description: &str,
+        dependencies: Option<&Value>,
+    ) -> BuiltinResult<RootedValue> {
+        super::host_allocation::require_unbounded_workspace(
+            Some(self),
+            "Task construction",
+            "Task values require unrestricted workspace",
+        )?;
+        check_cancellation(self)?;
+        let deps = dependencies
+            .map(|value| decode_task_names(value, "Dependencies"))
+            .transpose()?
+            .unwrap_or_default();
+        let deps = deps.iter().map(String::as_str).collect::<Vec<_>>();
+        let _guard = self.enter();
+        ensure_classes(self)?;
+        self.materialize_build_task(&BuildTaskSnapshot {
+            name: "",
+            description,
+            dependencies: &deps,
+            action: action.value(),
+        })
+    }
+
+    fn materialize_build_task(&self, record: &BuildTaskSnapshot<'_>) -> BuiltinResult<RootedValue> {
+        build_task_callback_key(record.action)
+            .ok_or_else(|| invalid("Task needs an admitted local callable"))?;
+        let display_name = crate::builtins::introspection::function_handle_text::dispatch_func2str(
+            record.action.clone(),
+        )?;
+        let action = fields(
+            self,
+            ACTION,
+            &[("Name", display_name), (CALLBACK, record.action.clone())],
+        )?;
+        let mut actions = object_array::ObjectArrayConstruction::new(
+            Some(self),
+            object_array::Class::Name(ACTION.display_name()),
+            1,
+            &[1, 1],
+            std::iter::empty(),
+            true,
+        )?;
+        actions.push(action.value().clone())?;
+        let actions = actions.finish()?;
+        fields(
+            self,
+            TASK,
+            &[
+                ("Name", Value::string(record.name)),
+                ("Description", Value::string(record.description)),
+                ("Dependencies", string_row(record.dependencies)?),
+                ("Actions", actions.value().clone()),
             ],
         )
     }
@@ -249,7 +280,18 @@ pub struct AuthoredBuildTask<'a> {
     pub name: &'a str,
     pub description: &'a str,
     pub dependencies: Vec<String>,
-    pub callback: &'a runmat_value::BoundFunctionHandle,
+    pub callback: &'a Value,
+}
+
+/// Identify a physically retained callable. Callers must still validate its
+/// original executable authority before granting any task execution.
+#[doc(hidden)]
+pub fn build_task_callback_key(value: &Value) -> Option<runmat_value::CallableInstanceId> {
+    match value {
+        Value::BoundFunctionHandle(handle) => Some(handle.instance_id()),
+        Value::Closure(closure) if closure.binding.is_some() => Some(closure.instance_id()),
+        _ => None,
+    }
 }
 
 fn check_cancellation(runtime: &RuntimeContext) -> BuiltinResult<()> {
@@ -300,9 +342,7 @@ fn task_name(task: &runmat_value::ObjectInstance) -> BuiltinResult<&str> {
     string_scalar(task_property(task, "Name")?).ok_or_else(|| invalid("selected task has no name"))
 }
 
-fn action_callback(
-    task: &runmat_value::ObjectInstance,
-) -> BuiltinResult<&runmat_value::BoundFunctionHandle> {
+fn action_callback(task: &runmat_value::ObjectInstance) -> BuiltinResult<&Value> {
     let invalid_action = || invalid("replacement must retain one admitted local task action");
     let Value::ObjectArray(actions) = task_property(task, "Actions")? else {
         return Err(invalid_action());
@@ -317,7 +357,7 @@ fn action_callback(
         return Err(invalid_action());
     }
     match action.property(CALLBACK) {
-        Some(Value::BoundFunctionHandle(callback)) => Ok(callback),
+        Some(callback) if build_task_callback_key(callback).is_some() => Ok(callback),
         _ => Err(invalid_action()),
     }
 }
