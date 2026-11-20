@@ -75,6 +75,7 @@ impl SearchPath {
 
     /// Capture literal roots without copying an oversized directory list or
     /// consulting ambient environment state.
+    #[cfg(feature = "plot-core")]
     pub(crate) fn snapshot_bounded(
         &self,
         maximum_entries: usize,
