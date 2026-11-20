@@ -1170,8 +1170,9 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let grid = futures::executor::block_on(create_grid_layout(
             &runtime,
             FunctionArgumentView::from_slice(&[
-                parent.value().clone(),
                 Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
+                Value::from("Parent"),
+                parent.value().clone(),
                 Value::from("RowHeight"),
                 Value::Num(22.0),
             ]),
@@ -1460,6 +1461,47 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(member(options.value(), "Row").is_err());
         assert!(assign_parent(nested_grid.value()).is_err());
         assert!(graphics_receiver_valid(original_label.receiver()));
+
+        // The no-parent form creates and presents the Figure with its
+        // fully configured grid. Nothing becomes current on invalid input
+        // or refusal, even when the session already owns another Figure.
+        reset_recent_figures();
+        let previous = current_figure_handle();
+        let before = registry().figures.len();
+        let admissions = host.fresh_admissions.get();
+        let create_fresh_grid = |dimensions: [f64; 2]| {
+            let args = [
+                Value::Tensor(Tensor::new(dimensions.to_vec(), vec![1, 2]).unwrap()),
+                Value::from("RowSpacing"),
+                Value::Num(7.0),
+            ];
+            futures::executor::block_on(create_grid_layout(
+                &runtime,
+                FunctionArgumentView::from_slice(&args),
+            ))
+        };
+        assert!(create_fresh_grid([0.0, 3.0]).is_err());
+        assert_eq!(host.fresh_admissions.get(), admissions);
+        host.refuse.set(true);
+        assert!(create_fresh_grid([2.0, 3.0]).is_err());
+        host.refuse.set(false);
+        assert_eq!(current_figure_handle(), previous);
+        assert_eq!(registry().figures.len(), before);
+        assert!(take_recent_figures().is_empty());
+
+        let fresh = create_fresh_grid([2.0, 3.0]).unwrap();
+        let fresh = selected(fresh.value());
+        assert_ne!(fresh.figure_handle(), previous);
+        assert_eq!(current_figure_handle(), fresh.figure_handle());
+        assert_eq!(take_recent_figures(), vec![fresh.figure_handle()]);
+        assert_eq!(host.fresh_admissions.get(), admissions + 2);
+        let rendered = clone_figure(fresh.figure_handle()).unwrap();
+        let frames = rendered.app_control_frames();
+        let spec = frames[0].grid.as_ref().unwrap();
+        assert_eq!((spec.rows.len(), spec.columns.len()), (2, 3));
+        assert_eq!(spec.row_spacing, 7.0);
+        assert!(frames[0].parent_slot.is_none());
+        close_figure_receiver("test", fresh.figure_receiver()).unwrap();
     });
 }
 

@@ -19,8 +19,8 @@ use runmat_value::Value;
 #[path = "app_control/language.rs"]
 mod language;
 #[cfg(test)]
-#[path = "app_control/fresh_label.rs"]
-mod fresh_label;
+#[path = "app_control/fresh_passive.rs"]
+mod fresh_passive;
 #[path = "app_control/label_text.rs"]
 mod label_text;
 pub(crate) use language::set;

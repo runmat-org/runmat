@@ -1,4 +1,4 @@
-//! Admit and present an implicit parent together with its first Label.
+//! Commit a fresh app Figure and its first passive control as one scene.
 
 use super::*;
 use crate::builtins::plotting::state::provisional_figure::ProvisionalFigure;
@@ -15,8 +15,17 @@ pub(super) async fn create(
         action,
         ..
     } = prepared;
-    if frame.kind != AppControlKind::Label || action.is_some() {
-        return Err(failure(name, "fresh app Figure requires a prepared Label"));
+    let kind = frame.kind;
+    if !matches!(kind, AppControlKind::Label | AppControlKind::GridLayout)
+        || action.is_some()
+        || frame.parent_slot.is_some()
+        || frame.grid_cell.is_some()
+        || !frame.is_valid()
+    {
+        return Err(failure(
+            name,
+            "fresh app Figure requires a valid unparented Label or GridLayout",
+        ));
     }
     if runtime.graphics_callback_mutation().is_some() {
         return Err(failure(
@@ -43,15 +52,8 @@ pub(super) async fn create(
     let (handle, receiver) = reserve_figure(name)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
-    let (rooted, entry) = prepare_control_entry(
-        runtime,
-        handle,
-        AppControlKind::Label,
-        slot,
-        false,
-        label_values,
-        name,
-    )?;
+    let (rooted, entry) =
+        prepare_control_entry(runtime, handle, kind, slot, false, label_values, name)?;
     let mut state = FigureState::new_unowned(handle, Some(receiver), figure);
     state.tag = tag;
     let child = entry.receiver.clone();

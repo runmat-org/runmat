@@ -161,8 +161,8 @@ async fn construct(
     if let Some(parent) = parent {
         return create_with_action(runtime, &work, parent, prepared, name).await;
     }
-    if kind == AppControlKind::Label {
-        return fresh_label::create(runtime, &work, prepared, name).await;
+    if matches!(kind, AppControlKind::Label | AppControlKind::GridLayout) {
+        return fresh_passive::create(runtime, &work, prepared, name).await;
     }
 
     // Use the real uifigure owner. A host attached to a different Figure
@@ -372,10 +372,15 @@ fn edit<'a>(
             "title" if frame.kind.has_panel_title() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
-            "parent" if frame.kind == AppControlKind::Label => {
+            "parent"
+                if matches!(
+                    frame.kind,
+                    AppControlKind::Label | AppControlKind::GridLayout
+                ) =>
+            {
                 let parent = construction_parent
                     .as_deref_mut()
-                    .ok_or_else(|| failure(name, "assign Label.Parent separately"))?;
+                    .ok_or_else(|| failure(name, "assign Parent separately"))?;
                 if parent.is_some() {
                     return Err(failure(name, "provide the parent once"));
                 }
