@@ -7,8 +7,8 @@
 mod build_task_context;
 pub(crate) use build_task_context::is_installed_build_task_snapshot_class;
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use build_task_context::{plan_named_task, validate_plan_index_receiver};
-pub use build_task_context::{BuildPlanSnapshot, BuildTaskSnapshot};
+pub(crate) use build_task_context::{normalize_task_edit, plan_named_task, propose_named_task, validate_plan_index_receiver, validate_task_index_receiver};
+pub use build_task_context::{AuthoredBuildPlan, AuthoredBuildTask, BuildPlanSnapshot, BuildTaskSnapshot};
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;

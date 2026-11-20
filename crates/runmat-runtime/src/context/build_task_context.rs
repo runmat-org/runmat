@@ -12,6 +12,7 @@ const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Pla
 const TASK: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Task");
 const ACTION: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskAction");
 const CALLBACK: &str = "__runmat_callback";
+const ORIGINAL_TASKS: &str = "__runmat_original_tasks";
 static REGISTRATION: ClassRegistration = ClassRegistration::new(CONTEXT);
 
 pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> bool {
@@ -144,30 +145,46 @@ impl RuntimeContext {
                 ("RootFolder", Value::string(plan.root_folder)),
                 ("DefaultTasks", string_row(plan.defaults)?),
                 ("Tasks", tasks.value().clone()),
+                (ORIGINAL_TASKS, tasks.value().clone()),
             ],
         )
     }
 
-    /// Extract already-authored defaults while requiring the retained initial
-    /// folder and exact task values. Until named indexing is enabled, the
-    /// authoring callback can edit DefaultTasks only.
+    /// Read one authoring draft under its original retained folder and task
+    /// catalog. The returned handles are evidence, never execution authority.
     #[doc(hidden)]
-    pub fn authored_build_plan_defaults(
+    pub fn authored_build_plan<'a>(
         &self,
         initial: &Value,
-        authored: &Value,
-    ) -> BuiltinResult<Vec<String>> {
+        authored: &'a Value,
+    ) -> BuiltinResult<AuthoredBuildPlan<'a>> {
         if !self.matches_authored_build_plan(initial, authored)? {
             return Err(invalid(
-                "the authored plan replaced its selected root or task set",
+                "the authored plan differs from its selected root or original task catalog",
             ));
         }
         let defaults = plan_object(authored)?
             .property("DefaultTasks")
             .ok_or_else(|| invalid("the authored plan has no DefaultTasks property"))?;
-        let defaults = decode_task_names(defaults)?;
+        let defaults = decode_task_names(defaults, "DefaultTasks")?;
+        let array = task_array(authored)?;
+        let mut tasks = Vec::with_capacity(array.data().len());
+        for task in array.data() {
+            check_cancellation(self)?;
+            let task = task_object(task)?;
+            tasks.push(AuthoredBuildTask {
+                name: task_name(task)?,
+                description: string_scalar(task_property(task, "Description")?)
+                    .ok_or_else(|| invalid("Description must be a string scalar"))?,
+                dependencies: decode_task_names(
+                    task_property(task, "Dependencies")?,
+                    "Dependencies",
+                )?,
+                callback: action_callback(task)?,
+            });
+        }
         check_cancellation(self)?;
-        Ok(defaults)
+        Ok(AuthoredBuildPlan { defaults, tasks })
     }
 
     #[doc(hidden)]
@@ -185,15 +202,30 @@ impl RuntimeContext {
         {
             return Err(invalid("the selected plan classes are unavailable"));
         }
-        let initial_tasks = task_array(initial)?;
-        let authored_tasks = task_array(authored)?;
         let initial = plan_object(initial)?;
         let authored = plan_object(authored)?;
+        let initial_origin = initial
+            .property(ORIGINAL_TASKS)
+            .ok_or_else(|| invalid("plan has no authoring origin"))?;
         Ok(
             initial.property("RootFolder") == authored.property("RootFolder")
-                && initial_tasks == authored_tasks,
+                && Some(initial_origin) == authored.property(ORIGINAL_TASKS),
         )
     }
+}
+
+#[doc(hidden)]
+pub struct AuthoredBuildPlan<'a> {
+    pub defaults: Vec<String>,
+    pub tasks: Vec<AuthoredBuildTask<'a>>,
+}
+
+#[doc(hidden)]
+pub struct AuthoredBuildTask<'a> {
+    pub name: &'a str,
+    pub description: &'a str,
+    pub dependencies: Vec<String>,
+    pub callback: &'a runmat_value::BoundFunctionHandle,
 }
 
 fn check_cancellation(runtime: &RuntimeContext) -> BuiltinResult<()> {
@@ -218,6 +250,54 @@ fn task_array(value: &Value) -> BuiltinResult<&runmat_value::ObjectArray> {
     }
 }
 
+fn task_object(value: &Value) -> BuiltinResult<&runmat_value::ObjectInstance> {
+    match value {
+        Value::Object(task) if task.class_name().is(TASK) => Ok(task),
+        _ => Err(invalid("expected a selected matlab.buildtool.Task value")),
+    }
+}
+
+fn task_property<'a>(
+    task: &'a runmat_value::ObjectInstance,
+    name: &str,
+) -> BuiltinResult<&'a Value> {
+    task.property(name)
+        .ok_or_else(|| invalid(format!("selected task has no {name} property")))
+}
+
+fn string_scalar(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(text) => text.as_str(),
+        _ => None,
+    }
+}
+
+fn task_name(task: &runmat_value::ObjectInstance) -> BuiltinResult<&str> {
+    string_scalar(task_property(task, "Name")?).ok_or_else(|| invalid("selected task has no name"))
+}
+
+fn action_callback(
+    task: &runmat_value::ObjectInstance,
+) -> BuiltinResult<&runmat_value::BoundFunctionHandle> {
+    let invalid_action = || invalid("replacement must retain one admitted local task action");
+    let Value::ObjectArray(actions) = task_property(task, "Actions")? else {
+        return Err(invalid_action());
+    };
+    let [Value::Object(action)] = actions.data() else {
+        return Err(invalid_action());
+    };
+    if !actions.class_name().is(ACTION)
+        || !action.class_name().is(ACTION)
+        || actions.shape() != [1, 1]
+    {
+        return Err(invalid_action());
+    }
+    match action.property(CALLBACK) {
+        Some(Value::BoundFunctionHandle(callback)) => Ok(callback),
+        _ => Err(invalid_action()),
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn plan_named_task(
     runtime: &RuntimeContext,
@@ -227,16 +307,7 @@ pub(crate) fn plan_named_task(
     let mut found = None;
     for task in task_array(plan)?.data() {
         check_cancellation(runtime)?;
-        let Value::Object(value) = task else {
-            return Err(invalid("selected plan contains an invalid task value"));
-        };
-        if !value.class_name().is(TASK) {
-            return Err(invalid("selected plan contains an invalid task class"));
-        }
-        let Some(Value::String(task_name)) = value.property("Name") else {
-            return Err(invalid("selected plan contains a task without a name"));
-        };
-        if task_name.as_str() == Some(name) && found.replace(task).is_some() {
+        if task_name(task_object(task)?)? == name && found.replace(task).is_some() {
             return Err(crate::build_runtime_error(format!(
                 "more than one task is named `{name}`"
             ))
@@ -269,9 +340,109 @@ pub(crate) fn validate_plan_index_receiver(
     )
 }
 
-fn decode_task_names(value: &Value) -> BuiltinResult<Vec<String>> {
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn validate_task_index_receiver(
+    runtime: &RuntimeContext,
+    value: &Value,
+) -> BuiltinResult<()> {
+    check_cancellation(runtime)?;
+    action_callback(task_object(value)?)?;
+    if crate::class_registry::issue_builtin_class_in_context(runtime, &TASK.owned()).is_none() {
+        return Err(invalid("the selected task class is unavailable"));
+    }
+    super::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "Task editing",
+        "the selected Task editing route requires unrestricted workspace",
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn normalize_task_edit(
+    runtime: &RuntimeContext,
+    value: &Value,
+    key: Option<&str>,
+) -> BuiltinResult<RootedValue> {
+    use crate::builtins::common::validation::value_text_scalar_string;
+    validate_task_index_receiver(runtime, value)?;
+    let task = task_object(value)?;
+    let name = key.unwrap_or(task_name(task)?);
+    let description = value_text_scalar_string(task_property(task, "Description")?)
+        .ok_or_else(|| invalid("Description must be a string scalar or character row"))?;
+    let dependencies = decode_task_names(task_property(task, "Dependencies")?, "Dependencies")?;
+    let deps = dependencies.iter().map(String::as_str).collect::<Vec<_>>();
+    fields(
+        runtime,
+        TASK,
+        &[
+            ("Name", Value::string(name)),
+            ("Description", Value::string(description)),
+            ("Dependencies", string_row(&deps)?),
+            ("Actions", task_property(task, "Actions")?.clone()),
+        ],
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn propose_named_task(
+    runtime: &RuntimeContext,
+    plan: &Value,
+    key: &str,
+    rhs: &Value,
+) -> BuiltinResult<RootedValue> {
+    let authored = normalize_task_edit(runtime, rhs, Some(key))?;
+    let old = task_array(plan)?.data();
+    let mut replacement = None;
+    for (index, value) in old.iter().enumerate() {
+        check_cancellation(runtime)?;
+        if task_name(task_object(value)?)? == key && replacement.replace(index).is_some() {
+            return Err(invalid("replacement requires a unique task key"));
+        }
+    }
+    let count = old
+        .len()
+        .checked_add(usize::from(replacement.is_none()))
+        .ok_or_else(|| invalid("Plan task count overflows"))?;
+    let replacement = replacement.unwrap_or(old.len());
+    let mut tasks = object_array::ObjectArrayConstruction::new(
+        Some(runtime),
+        object_array::Class::Name(TASK.display_name()),
+        count,
+        &[1, count],
+        std::iter::empty(),
+        true,
+    )?;
+    for index in 0..count {
+        check_cancellation(runtime)?;
+        tasks.push(if index == replacement {
+            authored.value().clone()
+        } else {
+            old[index].clone()
+        })?;
+    }
+    let tasks = tasks.finish()?;
+    let source = plan_object(plan)?;
+    fields(
+        runtime,
+        PLAN,
+        &[
+            ("RootFolder", task_property(source, "RootFolder")?.clone()),
+            (
+                "DefaultTasks",
+                task_property(source, "DefaultTasks")?.clone(),
+            ),
+            ("Tasks", tasks.value().clone()),
+            (
+                ORIGINAL_TASKS,
+                task_property(source, ORIGINAL_TASKS)?.clone(),
+            ),
+        ],
+    )
+}
+
+fn decode_task_names(value: &Value, property: &str) -> BuiltinResult<Vec<String>> {
     let error = || {
-        invalid("DefaultTasks must be a string vector, character vector, or cell vector of character vectors")
+        invalid(format!("{property} must be a string vector, character vector, or cell vector of character vectors"))
     };
     let vector = |shape: &[usize]| matches!(shape, [1, _] | [_, 1] | [0, 0]);
     let char_row = |value: &Value| match value {
@@ -342,7 +513,11 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                 None,
                 &["Name", "Description", "Dependencies", "Actions"][..],
             ),
-            (PLAN, None, &["RootFolder", "DefaultTasks", "Tasks"][..]),
+            (
+                PLAN,
+                None,
+                &["RootFolder", "DefaultTasks", "Tasks", ORIGINAL_TASKS][..],
+            ),
             (
                 CONTEXT,
                 Some(runmat_types::standard::HANDLE.owned()),
@@ -358,8 +533,11 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                     properties: fields
                         .iter()
                         .map(|name| {
-                            let writable = identity == PLAN && *name == "DefaultTasks";
-                            let visible = *name != CALLBACK;
+                            let writable = identity == PLAN && *name == "DefaultTasks"
+                                || cfg!(not(target_arch = "wasm32"))
+                                    && identity == TASK
+                                    && matches!(*name, "Description" | "Dependencies");
+                            let visible = !matches!(*name, CALLBACK | ORIGINAL_TASKS);
                             let name = runmat_types::MemberName((*name).to_owned());
                             (
                                 name.clone(),
@@ -402,9 +580,10 @@ fn plan_index_methods(
     class: StaticClassIdentity,
 ) -> std::collections::HashMap<runmat_types::MethodName, crate::class_registry::RuntimeMethod> {
     #[cfg(not(target_arch = "wasm32"))]
-    if class == PLAN {
+    if class == PLAN || class == TASK {
         return [crate::OBJECT_SUBSREF_METHOD, crate::OBJECT_SUBSASGN_METHOD]
             .into_iter()
+            .filter(|method| class == PLAN || *method == crate::OBJECT_SUBSASGN_METHOD)
             .map(|method| {
                 let name = method.owned();
                 let declaration = crate::class_registry::RuntimeMethod {
@@ -414,7 +593,7 @@ fn plan_index_methods(
                     is_abstract: false,
                     is_sealed: true,
                     access: MemberAccess::Public,
-                    function_name: format!("{}.{name}", PLAN.display_name()),
+                    function_name: format!("{}.{name}", class.display_name()),
                     implicit_class_argument: None,
                     role: runmat_types::ClassMethodRole::Ordinary,
                 };

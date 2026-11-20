@@ -1818,6 +1818,13 @@ pub trait RuntimeAnalysisService {
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
 pub trait RuntimeProgramService {
+    /// Validate a proposed Plan value without publishing it. Only the
+    /// selected BuildFile authoring frame knows its admitted callbacks.
+    fn validate_build_plan_edit(&self, _runtime: &RuntimeContext, _original: &Value, _proposal: &Value) -> Result<(), RuntimeError> {
+        Err(crate::build_runtime_error("named Plan edits require an active selected BuildFile")
+            .with_identifier("RunMat:buildplan:BuildFileRequired").build())
+    }
+
     /// Construct a Plan from the live callbacks of the active BuildFile.
     /// Only an explicitly admitted interpreted BuildFile can supply this port.
     fn author_build_plan(

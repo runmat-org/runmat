@@ -318,13 +318,27 @@ try
 catch e
     assert(strcmp(e.identifier,'RunMat:buildplan:InvalidTaskSubscript'));
 end
+task.Description = 'Detached description';
+assert(~strcmp(plan("generate").Description,task.Description));
+plan("generate") = task;
+assert(strcmp(plan("generate").Description,'Detached description'));
+alternate = buildplan({@checkTask});
+plan("package") = alternate("check");
+plan("verify") = alternate("check");
+assert(strcmp(plan("package").Name,'package'));
+assert(strcmp(plan("verify").Name,'verify'));
+replacement = plan("package");
+actions = replacement.Actions;
+assert(strcmp(actions(1).Name,'checkTask'));
+plan("package").Dependencies = {'generate'};
 try
-    plan("generate") = task;
-    error('a named replacement was accepted');
+    plan("generate").Dependencies = "package";
+    error('a dependency cycle was accepted');
 catch e
-    assert(strcmp(e.identifier,'RunMat:buildplan:TaskAssignmentUnavailable'));
+    assert(strcmp(e.identifier,'RunMat:BuildTool:PlanAuthoring'));
 end
-plan.DefaultTasks = {'generate'};
+assert(isempty(plan("generate").Dependencies));
+plan.DefaultTasks = {'package'};
 end
 function observeTask(context)
 assert(isa(context,'matlab.buildtool.TaskContext'));
@@ -524,7 +538,12 @@ end
         .author_selected_build_file(&graph_file, &control)
         .await
         .unwrap();
-    assert!(edited_plan.default_tasks().eq(["generate"]));
+    assert!(edited_plan.default_tasks().eq(["package"]));
+    assert!(edited_plan
+        .task("package")
+        .unwrap()
+        .dependencies()
+        .eq(["generate"]));
     session
         .run_selected_build_plan(&graph_file, &edited_plan, &[], &control)
         .await
@@ -533,7 +552,7 @@ end
         original
             .read_project_path("/workspace/outputs.txt")
             .unwrap(),
-        b"generate"
+        b"generate check"
     );
     session
         .run_selected_build_plan(&graph_file, &graph, &[], &control)

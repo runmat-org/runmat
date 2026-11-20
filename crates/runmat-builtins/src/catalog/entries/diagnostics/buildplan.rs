@@ -91,7 +91,8 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
             "The host must select and evaluate the BuildFile. The constructor accepts a cell vector of handles from that file, and the BuildFile can set `Plan.DefaultTasks` before returning its Plan.",
             "Read a task by its exact name with `task = plan(\"taskName\")`. The result is a `matlab.buildtool.Task` value. Use one nonempty string scalar; numeric, colon, and multiple selectors are unavailable.",
-            "Standalone use, the no-input constructor, adding, replacing, or editing tasks by name, and the `buildtool` command are unavailable.",
+            "Within the selected BuildFile, `plan(\"taskName\") = task` inserts or replaces a Task whose action was already admitted in that invocation. Edit `Description` or `Dependencies` through a detached Task value or with `plan(\"taskName\").Property`. Invalid dependencies leave the Plan unchanged.",
+            "Standalone use, the no-input constructor, arbitrary new Task actions, and the `buildtool` command are unavailable.",
         ] }],
         example_exemption: Some("Standalone examples have no BuildFile selection; this constructor requires the native BuildFile host."),
         status: Some(BuiltinDocumentationStatus::Partial),
@@ -175,9 +176,15 @@ const INDEX_ERRORS: &[BuiltinErrorDescriptor] = &[
     },
     BuiltinErrorDescriptor {
         code: "RM.BUILDPLAN.TASK_ASSIGNMENT",
-        identifier: Some("RunMat:buildplan:TaskAssignmentUnavailable"),
-        when: "An assignment selects a Plan task by name.",
-        message: "Adding, replacing, or editing a Plan task by name is unavailable.",
+        identifier: Some("RunMat:buildplan:InvalidTaskAssignment"),
+        when: "The named assignment does not supply a single Task value.",
+        message: "Assign one selected Task value.",
+    },
+    BuiltinErrorDescriptor {
+        code: "RM.BUILDPLAN.TASK_PROPERTY_REQUIRED",
+        identifier: Some("RunMat:buildplan:TaskPropertyRequired"),
+        when: "Task assignment does not select a writable property.",
+        message: "Edit a selected Task through a writable property.",
     },
 ];
 const SUBSREF: BuiltinDescriptor = BuiltinDescriptor {
@@ -254,7 +261,13 @@ pub const PLAN_SUBSREF_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
 pub const PLAN_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     "matlab.buildtool.Plan.subsasgn",
     "matlab.buildtool.plan.subsasgn",
-    "Assign an editable Plan property. Named task replacement is unavailable.",
+    "Assign a Plan property or validate and replace a named Task in the selected BuildFile.",
+    &SUBSASGN,
+);
+pub const TASK_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
+    "matlab.buildtool.Task.subsasgn",
+    "matlab.buildtool.task.subsasgn",
+    "Edit a detached Task description or dependency list without replacing its action.",
     &SUBSASGN,
 );
 
@@ -262,4 +275,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &BUILDPLAN_CATALOG_ENTRY,
     &PLAN_SUBSREF_CATALOG_ENTRY,
     &PLAN_SUBSASGN_CATALOG_ENTRY,
+    &TASK_SUBSASGN_CATALOG_ENTRY,
 ];

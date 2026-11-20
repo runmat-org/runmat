@@ -33,11 +33,7 @@ pub(super) struct ActiveBuildFile {
 }
 
 impl ActiveBuildFile {
-    pub(super) fn author(
-        &self,
-        runtime: &RuntimeContext,
-        functions: &Value,
-    ) -> Result<RootedValue, RuntimeError> {
+    fn check_runtime(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
         crate::build_tool::check_task_admission(runtime)?;
         crate::build_tool::require_task_admission_workspace(runtime)?;
         let primary = runtime.program_source_id(runmat_types::ProgramSourceId(0));
@@ -48,15 +44,59 @@ impl ActiveBuildFile {
         {
             return Err(build_file_required());
         }
+        Ok(())
+    }
+
+    pub(super) fn validate_edit(
+        &self,
+        runtime: &RuntimeContext,
+        original: &Value,
+        proposal: &Value,
+    ) -> Result<(), RuntimeError> {
+        self.check_runtime(runtime)?;
+        let drafts = self.selected.drafts.borrow();
+        self.selected
+            .matching_draft(runtime, original, &drafts)?
+            .finalize(runtime, proposal, &drafts)?;
+        Ok(())
+    }
+
+    pub(super) fn author(
+        &self,
+        runtime: &RuntimeContext,
+        functions: &Value,
+    ) -> Result<RootedValue, RuntimeError> {
+        self.check_runtime(runtime)?;
         let functions = RootedValue::in_context(functions.clone(), runtime)?;
         let draft = self
             .selected
             .file
             .admit_task_functions(runtime, &self.owner, &self.registry, functions)?
             .begin_plan_authoring(runtime)?;
+        draft.finalize(runtime, draft.value().value(), &[])?;
         let output = draft.value().clone();
         self.selected.drafts.borrow_mut().push(draft);
         Ok(output)
+    }
+}
+
+impl BuildFileAuthoring {
+    fn matching_draft<'a>(
+        &self,
+        runtime: &RuntimeContext,
+        value: &Value,
+        drafts: &'a [SelectedBuildPlanAuthoring],
+    ) -> Result<&'a SelectedBuildPlanAuthoring, RuntimeError> {
+        for draft in drafts.iter().rev() {
+            if runtime.matches_authored_build_plan(draft.value().value(), value)? {
+                return Ok(draft);
+            }
+        }
+        Err(runmat_runtime::build_runtime_error(
+            "the Plan was not authored in the selected BuildFile invocation",
+        )
+        .with_identifier("RunMat:buildplan:ReturnedPlan")
+        .build())
     }
 }
 
@@ -107,16 +147,9 @@ impl BuildFileGuard {
     ) -> Result<SelectedBuildPlan, RuntimeError> {
         crate::build_tool::check_task_admission(runtime)?;
         let drafts = self.selected.drafts.take();
-        for draft in drafts.into_iter().rev() {
-            if runtime.matches_authored_build_plan(draft.value().value(), value)? {
-                return draft.finish(runtime, value);
-            }
-        }
-        Err(runmat_runtime::build_runtime_error(
-            "the BuildFile did not return a Plan authored in this invocation",
-        )
-        .with_identifier("RunMat:buildplan:ReturnedPlan")
-        .build())
+        self.selected
+            .matching_draft(runtime, value, &drafts)?
+            .finalize(runtime, value, &drafts)
     }
 }
 

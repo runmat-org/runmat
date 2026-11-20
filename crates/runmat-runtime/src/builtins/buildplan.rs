@@ -110,11 +110,16 @@ async fn plan_subsasgn(
     let first = path.steps().first().ok_or_else(invalid_key)?;
     match first.kind() {
         ObjectIndexKind::Paren => {
-            plan_key(first)?;
-            Err(error(
-                "RunMat:buildplan:TaskAssignmentUnavailable",
-                "adding, replacing, or editing a Plan task by name is not supported",
-            ))
+            protocol::execute_owned_subsasgn_in_context(
+                runtime,
+                plan,
+                path,
+                vec![rhs],
+                |plan, step| read_plan_first(runtime, plan, step),
+                |plan, step, values| write_named_task(runtime, plan, step, values),
+                None,
+            )
+            .await
         }
         ObjectIndexKind::Member => {
             protocol::assign_builtin_subscript_path(
@@ -128,6 +133,64 @@ async fn plan_subsasgn(
         }
         ObjectIndexKind::Brace => Err(invalid_key()),
     }
+}
+
+async fn write_named_task(
+    runtime: &RuntimeContext,
+    plan: Value,
+    step: ObjectSubscript,
+    values: Vec<Value>,
+) -> BuiltinResult<RootedValue> {
+    let key = plan_key(&step)?;
+    let [rhs] = values.as_slice() else {
+        return Err(error(
+            "RunMat:buildplan:InvalidTaskAssignment",
+            "assign a single selected Task value",
+        ));
+    };
+    let service = runtime
+        .service_ports()
+        .require_program("edit build plan")
+        .map_err(|_| required())?;
+    let proposal = crate::context::propose_named_task(runtime, &plan, key, rhs)?;
+    service.validate_build_plan_edit(runtime, &plan, proposal.value())?;
+    Ok(proposal)
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.buildtool.Task.subsasgn",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::buildplan"
+)]
+async fn task_subsasgn(
+    runtime: Option<RuntimeContext>,
+    task: Value,
+    subscripts: Value,
+    rhs: Value,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.as_ref().ok_or_else(required)?;
+    crate::context::validate_task_index_receiver(runtime, &task)?;
+    let path = parse_standard_substruct_with_context(Some(runtime), &subscripts)?;
+    if !path
+        .steps()
+        .first()
+        .is_some_and(|step| step.kind() == ObjectIndexKind::Member)
+    {
+        return Err(error(
+            "RunMat:buildplan:TaskPropertyRequired",
+            "edit a selected Task through a writable property",
+        ));
+    }
+    let proposal = protocol::assign_builtin_subscript_path(
+        Some(runtime),
+        task,
+        path,
+        vec![rhs],
+        ObjectAccessContext::default(),
+    )
+    .await?;
+    crate::context::normalize_task_edit(runtime, proposal.value(), None)
 }
 
 fn plan_key(step: &ObjectSubscript) -> BuiltinResult<&str> {

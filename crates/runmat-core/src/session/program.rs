@@ -65,6 +65,21 @@ impl SessionProgramService {
 }
 
 impl RuntimeProgramService for SessionProgramService {
+    fn validate_build_plan_edit(
+        &self,
+        runtime: &RuntimeContext,
+        original: &runmat_value::Value,
+        proposal: &runmat_value::Value,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        let build = self
+            .active
+            .borrow()
+            .last()
+            .and_then(|entry| entry.build.clone())
+            .ok_or_else(build_plan::build_file_required)?;
+        build.validate_edit(runtime, original, proposal)
+    }
+
     fn author_build_plan(
         &self,
         runtime: &RuntimeContext,

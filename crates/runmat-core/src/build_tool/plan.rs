@@ -136,13 +136,14 @@ impl SelectedBuildPlanAuthoring {
         &self.value
     }
 
-    /// Admit defaults from the returned language Plan. The graph continues to
-    /// own the original callbacks; it never executes a handle copied in from
-    /// an externally constructed object or another workspace.
-    pub fn finish(
-        self,
+    /// Resolve authored keys, properties and dependencies through the same
+    /// graph validation used by the runner. TaskAction values select only
+    /// exact rooted callbacks already admitted in this BuildFile invocation.
+    pub(crate) fn finalize(
+        &self,
         runtime: &RuntimeContext,
         authored: &Value,
+        drafts: &[Self],
     ) -> Result<SelectedBuildPlan, runmat_runtime::RuntimeError> {
         let runtime = self
             .selection
@@ -151,14 +152,74 @@ impl SelectedBuildPlanAuthoring {
             .map_err(|_| authoring_error("build plan belongs to another or ended session"))?;
         super::check_task_admission(&runtime)?;
         super::require_task_admission_workspace(&runtime)?;
-        let defaults = runtime.authored_build_plan_defaults(self.value.value(), authored)?;
-        let defaults = defaults.iter().map(String::as_str).collect::<Vec<_>>();
-        self.selection
-            .into_plan(BuildPlanConfiguration {
-                default_tasks: &defaults,
-                dependencies: &[],
+        let authored = runtime.authored_build_plan(self.value.value(), authored)?;
+        let mut actions = HashMap::new();
+        for draft in std::iter::once(self).chain(drafts) {
+            if !self.selection.source.same_issuance(&draft.selection.source)
+                || self.selection.build_file != draft.selection.build_file
+                || !matches!((&self.selection.captured, &draft.selection.captured), (Some(a), Some(b)) if Rc::ptr_eq(a,b))
+            {
+                continue;
+            }
+            for task in &draft.selection.tasks {
+                super::check_task_admission(&runtime)?;
+                if let Value::BoundFunctionHandle(callback) = task.callback.value() {
+                    actions.insert(callback.instance_id(), task);
+                }
+            }
+        }
+        let mut tasks = Vec::with_capacity(authored.tasks.len());
+        let mut dependencies = Vec::with_capacity(authored.tasks.len());
+        for task in &authored.tasks {
+            super::check_task_admission(&runtime)?;
+            let original = actions.get(&task.callback.instance_id())
+                .filter(|original| matches!(original.callback.value(), Value::BoundFunctionHandle(callback) if callback == task.callback))
+                .ok_or_else(|| authoring_error("the Plan contains a task action not admitted by this BuildFile invocation"))?;
+            tasks.push(AdmittedBuildTaskFunction {
+                declaration: BuildTaskDeclaration {
+                    name: task.name.to_owned(),
+                    description: Some(task.description.to_owned()),
+                    origin: original.declaration.origin(),
+                },
+                callable: original.callable.clone(),
+                callback: original.callback.clone(),
+            });
+            dependencies.push(
+                task.dependencies
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        let defaults = authored
+            .defaults
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        let dependencies = authored
+            .tasks
+            .iter()
+            .zip(&dependencies)
+            .map(|(task, dependencies)| BuildTaskDependencies {
+                task: task.name,
+                depends_on: dependencies,
             })
-            .map_err(|error| authoring_error(error.to_string()))
+            .collect::<Vec<_>>();
+        AdmittedBuildTaskFunctions {
+            tasks,
+            source: self.selection.source.clone(),
+            build_file: self.selection.build_file,
+            captured: self.selection.captured.clone(),
+        }
+        .into_plan(BuildPlanConfiguration {
+            default_tasks: &defaults,
+            dependencies: &dependencies,
+        })
+        .map_err(|error| authoring_error(error.to_string()))
+        .and_then(|plan| {
+            super::check_task_admission(&runtime)?;
+            Ok(plan)
+        })
     }
 }
 
