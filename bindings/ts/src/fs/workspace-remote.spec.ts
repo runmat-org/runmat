@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRemoteFsProvider, createRemoteWorkspaceTransport } from "./remote.js";
 import { encodeWorkspace, decodeWorkspace, encodeStreamedWorkspace, decodeStreamedWorkspace } from "./workspace-codec.js";
-import { WorkspacePublicationTranscript, workspaceDigest } from "./workspace-streamed-contracts.js";
+import { streamedWorkspaceSchemas, WorkspacePublicationTranscript, workspaceDigest } from "./workspace-streamed-contracts.js";
 import { createWorkspaceTransferBindings } from "./workspace-wasm.js";
 import { MAX_WORKSPACE_HOST_PART_BYTES } from "../generated/fea-workspace-contracts.js";
 import type { WorkspaceCaptureRequest } from "../generated/fea-workspace-contracts.js";
@@ -98,6 +98,33 @@ describe("streamed remote workspace transport", () => {
     expect(decodeStreamedWorkspace(new Uint8Array(fetch.mock.calls[0][1].body))).toBeNull();
     await expect(remote.resolveDraftAuthority!()).rejects.toThrow(/Invalid workspace draft authority/);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("checks the original attempt disposition without retrying a legacy route", async () => {
+    const attempt = streamedWorkspaceSchemas.publicationAttempt.parse({
+      start: { id: Array(16).fill(2), selection, expected_revision: revision },
+      authority: Array(32).fill(3), draft_digest: Array(32).fill(4),
+    });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ type: "open" }))
+      .mockResolvedValueOnce(response({ type: "indeterminate" }))
+      .mockResolvedValueOnce(new Response(null, { status: 409 }))
+      .mockResolvedValueOnce(response({ type: "aborted" }));
+    vi.stubGlobal("fetch", fetch);
+    const unauthenticated = createRemoteWorkspaceTransport({ baseUrl: "https://api.example/v1/projects/project" });
+    expect(unauthenticated.publicationAttempt).toBeUndefined();
+    const selected = transport();
+    await expect(selected.publicationAttempt!("bind", attempt)).resolves.toEqual({ type: "open" });
+    await expect(selected.publicationAttempt!("status", attempt)).resolves.toEqual({ type: "indeterminate" });
+    await expect(selected.publicationAttempt!("abort", attempt)).rejects.toThrow(/409/);
+    await expect(selected.publicationAttempt!("abort", attempt)).resolves.toEqual({ type: "aborted" });
+    expect(fetch.mock.calls.map(([url]) => url.split("/workspace/").at(-1))).toEqual([
+      "publication/attempt/bind", "publication/attempt/status", "publication/attempt/abort", "publication/attempt/abort",
+    ]);
+    for (const [, init] of fetch.mock.calls) {
+      expect(init).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer project-secret" } });
+      expect(decodeStreamedWorkspace(new Uint8Array(init.body))).toEqual(attempt);
+    }
   });
 
   it("uses exact 64-bit CBOR integers and reads bounded typed manifest frames", async () => {

@@ -79,6 +79,7 @@ export type {
   WorkspaceRevision as SourceWorkspaceRevision,
   WorkspaceTransferScope,
   WorkspaceDraftAuthority,
+  WorkspacePublicationAttempt, WorkspacePublicationAttemptAction, WorkspacePublicationAttemptStatus,
   WorkspaceContentDigest,
   WorkspaceContentIdentity,
   WorkspaceContentReadRequest,

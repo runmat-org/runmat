@@ -4,8 +4,14 @@ use super::*;
 use crate::PreparedFeaWorkspacePublication;
 use runmat_execution::{cancellation::CancellationSource, CancellationReason, CancellationToken};
 use runmat_filesystem::{
-    workspace::streaming::WorkspaceTransferScope,
-    workspace_access::{StreamedWorkspacePublication, StreamedWorkspaceReceiptKey},
+    workspace::streaming::{
+        WorkspacePublicationAttempt, WorkspacePublicationAttemptAction,
+        WorkspacePublicationAttemptStatus, WorkspacePublicationDigest, WorkspacePublicationStart,
+        WorkspaceTransferScope,
+    },
+    workspace_access::{
+        StreamedWorkspacePublication, StreamedWorkspaceReceiptKey, WorkspaceTransaction,
+    },
 };
 use serde::de::DeserializeOwned;
 use std::{io, path::Path};
@@ -159,13 +165,37 @@ impl SelectedFeaDraftAuthority {
         match state {
             AttemptState::Discarded => {}
             AttemptState::Sealed(sealed) => {
-                let outcome = lookup_sealed(provider, stage, &expected, sealed, &mut check).await?;
-                if !matches!(outcome, WorkspacePublicationOutcome::Published { .. }) {
-                    return Err("the original streamed publication has no confirmed final result; the source draft was kept".into());
+                match lookup_sealed(provider, stage, &expected, sealed, &mut check).await? {
+                    Some(WorkspacePublicationOutcome::Published { .. }) => {}
+                    None if expected
+                        .disposition(
+                            provider,
+                            stage,
+                            WorkspacePublicationAttemptAction::Status,
+                            &mut check,
+                        )
+                        .await?
+                        == WorkspacePublicationAttemptStatus::Aborted => {}
+                    _ => return Err(UNRESOLVED_RECEIPT.into()),
                 }
             }
-            AttemptState::Unsealed => return Err("the original streamed attempt has not sealed; discard requires an authoritative Server status or abort. The source draft was kept.".into()),
-            AttemptState::Unstarted => return Err("the original source attempt changed; the source draft was kept".into()),
+            AttemptState::Unsealed => {
+                if expected
+                    .disposition(
+                        provider,
+                        stage,
+                        WorkspacePublicationAttemptAction::Abort,
+                        &mut check,
+                    )
+                    .await?
+                    != WorkspacePublicationAttemptStatus::Aborted
+                {
+                    return Err("The Server could not confirm an abort of the original attempt. The source draft was kept.".into());
+                }
+            }
+            AttemptState::Unstarted => {
+                return Err("the original source attempt changed; the source draft was kept".into())
+            }
         }
         // Keep the original attempt, receipt and any discard fence intact.
         check().map_err(display_error)?;
@@ -199,6 +229,33 @@ impl StartedAttempt {
             draft_digest: publication_digest(&stage.publication).map_err(display_error)?,
         })
     }
+
+    async fn disposition(
+        &self,
+        provider: &Arc<dyn FsProvider>,
+        stage: &Stage,
+        action: WorkspacePublicationAttemptAction,
+        check: WorkspaceTransferCheckpoint<'_>,
+    ) -> Result<WorkspacePublicationAttemptStatus, String> {
+        let original = WorkspacePublicationAttempt {
+            start: WorkspacePublicationStart {
+                id: stage.publication.id,
+                selection: self.selection.wire.clone(),
+                expected_revision: stage.publication.expected_revision,
+            },
+            authority: self.selection.identity,
+            draft_digest: WorkspacePublicationDigest(self.draft_digest),
+        };
+        WorkspaceTransaction::streamed_edit_attempt(
+            provider,
+            &stage.publication,
+            &original,
+            action,
+            check,
+        )
+        .await
+        .map_err(display_error)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -230,6 +287,10 @@ enum AttemptState {
 
 const DISCARDED_DRAFT: &str = "the source draft was discarded before publication started";
 const UNSEALED_DRAFT: &str = "the original streamed attempt has not sealed; it was not restaged";
+const ABORTED_DRAFT: &str =
+    "the Server confirmed the original streamed attempt was aborted; it was not restaged";
+const UNRESOLVED_RECEIPT: &str =
+    "the original streamed publication receipt is unresolved; it was not restaged or discarded";
 
 fn attempt_path(root: &Path, id: FeaChangeSetId, phase: &str) -> PathBuf {
     root.join(DIRECTORY)
@@ -335,6 +396,20 @@ impl RunMatSession {
                 });
         }
 
+        match started
+            .disposition(
+                &provider,
+                &stage,
+                WorkspacePublicationAttemptAction::Bind,
+                &mut check,
+            )
+            .await?
+        {
+            WorkspacePublicationAttemptStatus::Open => {}
+            WorkspacePublicationAttemptStatus::Aborted => return Err(ABORTED_DRAFT.into()),
+            WorkspacePublicationAttemptStatus::Indeterminate => return Err(UNSEALED_DRAFT.into()),
+        }
+
         let staged = self
             .stage_streamed_fea_workspace_publication(&prepared, &mut check)
             .await?;
@@ -372,11 +447,49 @@ async fn recover_attempt(
     match read_attempt_state(provider, root, stage.id, expected, check).await? {
         AttemptState::Unstarted => Ok(None),
         AttemptState::Discarded => Err(DISCARDED_DRAFT.into()),
-        AttemptState::Unsealed => Err(UNSEALED_DRAFT.into()),
-        AttemptState::Sealed(sealed) => lookup_sealed(provider, stage, expected, sealed, check)
-            .await
-            .map(publication)
-            .map(Some),
+        AttemptState::Unsealed => Err(unsealed_message(
+            expected
+                .disposition(
+                    provider,
+                    stage,
+                    WorkspacePublicationAttemptAction::Status,
+                    check,
+                )
+                .await?,
+        )
+        .into()),
+        AttemptState::Sealed(sealed) => {
+            match lookup_sealed(provider, stage, expected, sealed, check).await? {
+                Some(outcome) => Ok(Some(publication(outcome))),
+                None => {
+                    // A concurrent explicit discard may prove a terminal abort
+                    // after this process saved its local key, before Server finish.
+                    let status = expected
+                        .disposition(
+                            provider,
+                            stage,
+                            WorkspacePublicationAttemptAction::Status,
+                            check,
+                        )
+                        .await?;
+                    Err(if status == WorkspacePublicationAttemptStatus::Aborted {
+                        ABORTED_DRAFT
+                    } else {
+                        UNRESOLVED_RECEIPT
+                    }
+                    .into())
+                }
+            }
+        }
+    }
+}
+
+fn unsealed_message(status: WorkspacePublicationAttemptStatus) -> &'static str {
+    match status {
+        WorkspacePublicationAttemptStatus::Aborted => ABORTED_DRAFT,
+        WorkspacePublicationAttemptStatus::Open => UNSEALED_DRAFT,
+        WorkspacePublicationAttemptStatus::Indeterminate =>
+            "the Server could not determine the original streamed attempt; the source draft was kept and nothing was restaged",
     }
 }
 
@@ -416,7 +529,7 @@ async fn lookup_sealed(
     expected: &StartedAttempt,
     sealed: SealedAttempt,
     check: WorkspaceTransferCheckpoint<'_>,
-) -> Result<WorkspacePublicationOutcome, String> {
+) -> Result<Option<WorkspacePublicationOutcome>, String> {
     if sealed.key.wire_selection() != &expected.selection.wire {
         return Err(
             "sealed source draft receipt key belongs to a different workspace scope".into(),
@@ -426,8 +539,7 @@ async fn lookup_sealed(
         .key
         .lookup(provider, &stage.publication, check)
         .await
-        .map_err(display_error)?
-        .ok_or_else(|| "the original streamed publication receipt is unresolved; it was not restaged or discarded".into())
+        .map_err(display_error)
 }
 
 async fn create_attempt<T: Serialize>(

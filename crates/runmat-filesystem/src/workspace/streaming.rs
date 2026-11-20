@@ -151,4 +151,18 @@ pub trait WorkspaceTransfer: Send + Sync {
         request: &WorkspacePublicationFinish,
         checkpoint: WorkspaceTransferCheckpoint<'_>,
     ) -> io::Result<Option<WorkspacePublicationOutcome>>;
+
+    /// Scoped draft recovery is optional and cannot be emulated with reads
+    /// or edits through the legacy publication path.
+    async fn publication_attempt(
+        &self,
+        _action: WorkspacePublicationAttemptAction,
+        _request: &WorkspacePublicationAttempt,
+        _checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationAttemptStatus> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "workspace draft attempt authority is unavailable",
+        ))
+    }
 }

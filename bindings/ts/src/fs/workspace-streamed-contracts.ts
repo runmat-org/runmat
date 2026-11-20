@@ -5,6 +5,7 @@ import {
   MAX_WORKSPACE_TRANSFER_PATH_BYTES, MAX_WORKSPACE_TRANSFER_TOKEN_BYTES,
   type WorkspaceContentDigest, type WorkspaceContentIdentity, type WorkspaceContentReadGrant,
   type WorkspaceContentUploadSession, type WorkspaceContentUploadTarget, type WorkspaceDraftAuthority, type WorkspaceManifestOutcome,
+  type WorkspacePublicationAttempt, type WorkspacePublicationAttemptAction, type WorkspacePublicationAttemptStatus,
   type WorkspacePublicationAppend, type WorkspacePublicationFinish, type WorkspacePublicationStart
 } from "../generated/fea-workspace-contracts.js";
 import { workspaceRevisionSchema } from "./workspace-contracts.js";
@@ -25,8 +26,10 @@ const token = z.string().min(1).refine(value => canonicalString(value, MAX_WORKS
 const byte = z.number().int().min(0).max(255);
 const id = z.tuple([byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte, byte]);
 const revision = workspaceRevisionSchema;
+const nonzeroDigest = revision.refine(value => value.some(byte => byte !== 0), "Invalid workspace attempt digest");
 const safeSize = z.number().int().nonnegative().safe();
 const scope = z.object({ root, excluded_subtrees: z.array(relative).max(MAX_WORKSPACE_SCOPE_EXCLUSIONS) }).strict();
+const publicationStart = z.object({ id, selection: scope, expected_revision: revision }).strict() satisfies z.ZodType<WorkspacePublicationStart>;
 const workspaceContentSchema = z.object({ size: safeSize, sha256: revision }).strict() satisfies z.ZodType<WorkspaceContentIdentity>;
 const staged = z.object({ stage_id: token, content: workspaceContentSchema }).strict();
 const cursor = z.object({ revision, token }).strict();
@@ -62,7 +65,14 @@ export const streamedWorkspaceSchemas = {
   }).strict() satisfies z.ZodType<WorkspaceContentUploadTarget>,
   uploadComplete: z.object({ session_id: token, chunk_count: safeSize }).strict(),
   abort: z.object({ session_id: token }).strict(),
-  publicationStart: z.object({ id, selection: scope, expected_revision: revision }).strict() satisfies z.ZodType<WorkspacePublicationStart>,
+  publicationStart,
+  publicationAttempt: z.object({ start: publicationStart, authority: nonzeroDigest, draft_digest: nonzeroDigest }).strict() satisfies z.ZodType<WorkspacePublicationAttempt>,
+  publicationAttemptAction: z.enum(["bind", "status", "abort"]) satisfies z.ZodType<WorkspacePublicationAttemptAction>,
+  publicationAttemptStatus: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("open") }).strict(),
+    z.object({ type: z.literal("aborted") }).strict(),
+    z.object({ type: z.literal("indeterminate") }).strict(),
+  ]) satisfies z.ZodType<WorkspacePublicationAttemptStatus>,
   append: z.object({ id, start: safeSize, edits: z.array(edit).min(1).max(MAX_WORKSPACE_PAGE_ENTRIES) }).strict() satisfies z.ZodType<WorkspacePublicationAppend>,
   ack: z.object({ next: safeSize }).strict(),
   finish: z.object({ id, edit_count: safeSize, fingerprint: revision }).strict() satisfies z.ZodType<WorkspacePublicationFinish>,

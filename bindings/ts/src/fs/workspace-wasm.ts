@@ -10,7 +10,9 @@ import type { RemoteWorkspaceTransport } from "./workspace-streamed.js";
  * Install it only on the provider for that selection. Its byte handles are local
  * to the owner; a worker bridge forwards the individual demands and acknowledgements. */
 export function createWorkspaceTransferBindings(transport: RemoteWorkspaceTransport): RunMatWorkspaceTransfer {
+  const publicationAttempt = transport.publicationAttempt;
   return {
+    ...(publicationAttempt ? { publicationAttempt: publicationAttempt.bind(transport) } : {}),
     manifest: (request, signal) => transport.readManifestPage(request, signal),
     openDownload: (request, identity, signal) => download(transport, request, identity, signal),
     openUpload: (identity, signal) => upload(transport, identity, signal),

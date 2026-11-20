@@ -16,6 +16,8 @@ struct Observed {
     finish: Option<WorkspacePublicationFinish>,
     lookups: usize,
     published: Option<WorkspacePublicationOutcome>,
+    attempt: Option<WorkspacePublicationAttempt>,
+    aborted: bool,
 }
 
 struct WorkspaceHost {
@@ -54,6 +56,60 @@ impl CapturedIo for WorkspaceHost {
 
 #[async_trait(?Send)]
 impl WorkspaceTransfer for WorkspaceHost {
+    async fn publication_attempt(
+        &self,
+        action: WorkspacePublicationAttemptAction,
+        request: &WorkspacePublicationAttempt,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationAttemptStatus> {
+        use WorkspacePublicationAttemptStatus::{Aborted, Indeterminate, Open};
+        let mut observed = self.observed.lock().unwrap();
+        let draft = observed.draft.unwrap();
+        let marker = std::fs::read(attempt_path(&self.root, draft, "started"))?;
+        let StartRecord::Publishing(started) =
+            serde_json::from_slice(&marker).map_err(io::Error::other)?
+        else {
+            panic!("the attempt must be recorded before calling the authority");
+        };
+        assert_eq!(started.draft_digest, request.draft_digest.0);
+        assert_eq!(started.selection.identity, request.authority);
+        assert_eq!(started.selection.wire, request.start.selection);
+        assert_eq!(request.start.expected_revision, BASE);
+        match action {
+            WorkspacePublicationAttemptAction::Bind => {
+                assert!(
+                    observed.attempt.replace(request.clone()).is_none(),
+                    "must not bind or restage again"
+                );
+                Ok(Open)
+            }
+            WorkspacePublicationAttemptAction::Status => {
+                assert_eq!(observed.attempt.as_ref(), Some(request));
+                Ok(if observed.aborted {
+                    Aborted
+                } else if observed.finish.is_some() {
+                    Indeterminate
+                } else {
+                    Open
+                })
+            }
+            WorkspacePublicationAttemptAction::Abort => {
+                assert_eq!(observed.attempt.as_ref(), Some(request));
+                if observed.finish.is_some() {
+                    return Ok(Indeterminate);
+                }
+                if observed.aborted {
+                    return Ok(Aborted);
+                }
+                observed.aborted = true;
+                Err(io::Error::new(
+                    io::ErrorKind::ConnectionReset,
+                    "fixture lost the abort reply",
+                ))
+            }
+        }
+    }
+
     async fn manifest(
         &self,
         request: &WorkspaceManifestRequest,
@@ -349,7 +405,14 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
                 assert!(recovered.unwrap_err().contains("has not sealed"));
                 assert!(block_on(session.discard_fea_changes(id))
                     .unwrap_err()
-                    .contains("has not sealed"));
+                    .contains("lost the abort reply"));
+                assert!(
+                    path(directory.path(), id).exists(),
+                    "an unknown abort outcome must preserve the draft"
+                );
+                assert!(block_on(session.publish_fea_changes(id))
+                    .unwrap_err()
+                    .contains("was aborted"));
             } else if interrupt_after_seal {
                 assert!(recovered.unwrap_err().contains("receipt is unresolved"));
                 assert!(block_on(session.discard_fea_changes(id))
@@ -387,6 +450,20 @@ fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() 
                 assert!(block_on(session.discard_fea_changes(id))
                     .unwrap_err()
                     .contains("original workspace mount changed"));
+            });
+            let original = provider();
+            runmat_filesystem::with_provider_override(original.clone(), || {
+                let mut session = RunMatSession::with_options(false, false).unwrap();
+                let generation = CancellationSource::new();
+                session
+                    .install_selected_fea_draft_authority(
+                        SelectedFeaDraftAuthority::new(original, [1; 32], generation.token())
+                            .unwrap(),
+                    )
+                    .unwrap();
+                block_on(session.discard_fea_changes(id)).unwrap();
+                assert!(!path(directory.path(), id).exists());
+                assert!(attempt_path(directory.path(), id, "started").exists());
             });
         }
         let facts = host.observed.lock().unwrap();

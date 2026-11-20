@@ -6,6 +6,7 @@ import type {
   WorkspacePublicationStart, WorkspacePublicationAppend, WorkspacePublicationAppendAck,
   WorkspacePublicationFinish,
   WorkspaceDraftAuthority,
+  WorkspacePublicationAttempt, WorkspacePublicationAttemptAction, WorkspacePublicationAttemptStatus,
 } from "../generated/fea-workspace-contracts.js";
 export type RunMatFsFileType = "file" | "dir" | "directory" | "symlink" | "other" | "unknown";
 
@@ -64,6 +65,8 @@ export interface RunMatWorkspaceTransfer {
     readonly retired: AbortSignal;
     resolve(signal: AbortSignal): RunMatMaybePromise<WorkspaceDraftAuthority>;
   };
+  publicationAttempt?(action: WorkspacePublicationAttemptAction, request: WorkspacePublicationAttempt,
+    signal: AbortSignal): RunMatMaybePromise<WorkspacePublicationAttemptStatus>;
   manifest(request: WorkspaceManifestRequest, signal: AbortSignal): RunMatMaybePromise<WorkspaceManifestOutcome>;
   openDownload(request: WorkspaceContentReadRequest, identity: WorkspaceContentIdentity,
     signal: AbortSignal): RunMatMaybePromise<RunMatWorkspaceDownload>;

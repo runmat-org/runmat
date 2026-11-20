@@ -170,6 +170,14 @@ pub enum WorkspacePublicationAttemptStatus {
     Indeterminate,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspacePublicationAttemptAction {
+    Bind,
+    Status,
+    Abort,
+}
+
 /// Append one bounded page at the exact next offset. An exact replay returns
 /// the original acknowledgement; reusing an offset for different edits or
 /// leaving a gap is an error.
