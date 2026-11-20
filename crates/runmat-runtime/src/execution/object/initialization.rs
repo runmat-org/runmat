@@ -12,6 +12,8 @@ pub(crate) enum ObjectNativeInitialization<'a> {
     TcpAuthority(ForeignRef),
     #[cfg(feature = "plot-core")]
     GraphicsReceiver(GraphicsReceiverRef),
+    #[cfg(test)]
+    AuthoredPortfolio,
     NumericFactor(&'a runmat_value::NumericFactorData),
     AnalyzerReport(runmat_value::AnalyzerReportEvidence),
     ParquetDatastoreCursor(runmat_value::ParquetDatastoreCursor),
@@ -49,6 +51,8 @@ impl ObjectNativeInitialization<'_> {
             Self::TcpAuthority(value) => builder.try_set_tcp_authority(value),
             #[cfg(feature = "plot-core")]
             Self::GraphicsReceiver(value) => builder.try_set_graphics_receiver(value),
+            #[cfg(test)]
+            Self::AuthoredPortfolio => builder.try_set_authored_portfolio(),
             Self::NumericFactor(value) => {
                 return builder.try_set_numeric_factor_data(value.clone(), permit)
             }
@@ -69,6 +73,8 @@ impl ObjectNativeInitialization<'_> {
             Self::TcpAuthority(value) => object.with_tcp_authority(value),
             #[cfg(feature = "plot-core")]
             Self::GraphicsReceiver(value) => object.with_graphics_receiver(value),
+            #[cfg(test)]
+            Self::AuthoredPortfolio => object.with_authored_portfolio(),
             Self::NumericFactor(value) => object.with_numeric_factor_data(value.clone()),
             Self::AnalyzerReport(report) => object.with_analyzer_report_evidence(report),
             Self::ParquetDatastoreCursor(cursor) => object.with_parquet_datastore_cursor(cursor),

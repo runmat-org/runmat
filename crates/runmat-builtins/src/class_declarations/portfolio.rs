@@ -84,11 +84,24 @@ impl PortfolioProperty {
     pub fn declaration(self) -> ExternalPropertyDeclaration {
         ExternalPropertyDeclaration {
             name: self.name().into(),
-            attributes: PropertyAttributes {
-                is_hidden: self.is_asset_list_control(),
-                ..PropertyAttributes::default()
-            },
+            attributes: self.attributes(),
         }
+    }
+
+    pub fn attributes(self) -> PropertyAttributes {
+        PropertyAttributes {
+            is_hidden: self.is_asset_list_control(),
+            ..PropertyAttributes::default()
+        }
+    }
+
+    /// Stored controls whose ordinary property protocol is already supported.
+    /// The other authored fields must not gain unrestricted write access.
+    pub fn stored_control(name: &str) -> Option<(usize, Self)> {
+        Self::ALL
+            .into_iter()
+            .enumerate()
+            .find(|(_, property)| property.is_asset_list_control() && property.name() == name)
     }
 
     const fn is_asset_list_control(self) -> bool {

@@ -43,14 +43,7 @@ fn admit(
     let selected = crate::class_registry::checked_receiver_projection(obj)?;
     let property = match &selected {
         Some(projection) => projection.receiver_property(obj.class_name(), &field.into()),
-        None => crate::class_registry::lookup_property(obj.class_name(), &field.into()).map(
-            |(property, owner)| {
-                (
-                    crate::class_registry::receiver_property_declaration(property),
-                    owner,
-                )
-            },
-        ),
+        None => crate::class_registry::lookup_value_receiver_property(obj, &field.into()),
     };
     if let Some((property, owner)) = property {
         if property.is_static {
@@ -122,7 +115,10 @@ fn admit(
         }
         return Ok(Store::Stored);
     }
-    if selected.is_some() || crate::class_registry::get_class(obj.class_name()).is_some() {
+    if selected.is_some()
+        || obj.is_authored_portfolio()
+        || crate::class_registry::get_class(obj.class_name()).is_some()
+    {
         Err(format!(
             "Undefined property '{field}' for class {}",
             obj.class_name()

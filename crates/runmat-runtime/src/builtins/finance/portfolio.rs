@@ -32,6 +32,7 @@ type Fields<'a> = [Option<&'a Value>; Property::ALL.len()];
 
 fn authored_fields(base: &ObjectInstance) -> BuiltinResult<Fields<'_>> {
     if !base.class_name().is(standard::PORTFOLIO)
+        || !base.is_authored_portfolio()
         || base.selected_class().is_some()
         || base.properties().len() != Property::ALL.len()
     {
@@ -94,7 +95,7 @@ fn publish_fields<'a>(
         standard::PORTFOLIO.display_name(),
         fields.map(|(property, value)| (property.name(), value)),
         None,
-        None,
+        Some(crate::execution::object::ObjectNativeInitialization::AuthoredPortfolio),
     )
 }
 

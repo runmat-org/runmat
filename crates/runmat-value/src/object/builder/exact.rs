@@ -556,6 +556,13 @@ impl ExactObjectBuilder {
     pub fn try_set_graphics_receiver(&mut self, value: super::super::GraphicsReceiverRef) -> bool {
         self.try_set_native(NativeObjectPayload::GraphicsReceiver(value))
     }
+    pub fn try_set_authored_portfolio(&mut self) -> bool {
+        self.class_name
+            .as_identity()
+            .is(runmat_types::standard::PORTFOLIO)
+            && self.selected_class.is_none()
+            && self.try_set_native(NativeObjectPayload::AuthoredPortfolio)
+    }
     pub fn try_set_numeric_factor_data(
         &mut self,
         value: super::super::NumericFactorData,

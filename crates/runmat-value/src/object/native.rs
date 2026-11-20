@@ -131,6 +131,7 @@ pub(super) enum NativeObjectPayload {
     GraphicsReceiver(GraphicsReceiverRef),
     UiStyle(UiStyleIssuer),
     WebViewerReceiver,
+    AuthoredPortfolio,
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
     FeaMeshLocations(std::sync::Arc<[super::FeaMeshLocation]>),
@@ -271,6 +272,7 @@ impl NativeObjectPayload {
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
             Self::UiStyle(value) => Self::UiStyle(value.clone()),
             Self::WebViewerReceiver => Self::WebViewerReceiver,
+            Self::AuthoredPortfolio => Self::AuthoredPortfolio,
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
             Self::FeaMeshLocations(value) => Self::FeaMeshLocations(value.clone()),
@@ -302,6 +304,7 @@ pub enum ObjectPersistencePayloadKind {
     GraphicsReceiver,
     UiStyle,
     WebViewerReceiver,
+    AuthoredPortfolio,
     NumericFactor,
     AnalyzerReport,
     FeaMeshLocations,
@@ -327,7 +330,8 @@ impl Trace for NativeObjectPayload {
             | Self::TcpAuthority(_)
             | Self::GraphicsReceiver(_)
             | Self::UiStyle(_)
-            | Self::WebViewerReceiver => {}
+            | Self::WebViewerReceiver
+            | Self::AuthoredPortfolio => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
             | Self::FeaMeshLocations(_) => {}
             Self::DeferredTall(value) => value.get().source().trace(tracer),
@@ -554,6 +558,9 @@ impl ObjectInstance {
             Some(NativeObjectPayload::UiStyle(_)) => ObjectPersistencePayloadKind::UiStyle,
             Some(NativeObjectPayload::WebViewerReceiver) => {
                 ObjectPersistencePayloadKind::WebViewerReceiver
+            }
+            Some(NativeObjectPayload::AuthoredPortfolio) => {
+                ObjectPersistencePayloadKind::AuthoredPortfolio
             }
             Some(NativeObjectPayload::NumericFactor(_)) => {
                 ObjectPersistencePayloadKind::NumericFactor
@@ -794,6 +801,25 @@ impl ObjectInstance {
         matches!(
             self.generation().native_payload.as_ref(),
             Some(NativeObjectPayload::WebViewerReceiver)
+        )
+    }
+
+    /// Retain builtin receiver provenance without additional payload or a
+    /// class-name registry entry. Generic decoding must not issue this mark.
+    pub fn with_authored_portfolio(self) -> Self {
+        assert!(
+            self.is_class(runmat_types::standard::PORTFOLIO)
+                && self.selected_class().is_none()
+                && !self.has_native_payload(),
+            "Portfolio origin requires a canonical, unowned receiver",
+        );
+        self.with_native(NativeObjectPayload::AuthoredPortfolio)
+    }
+
+    pub fn is_authored_portfolio(&self) -> bool {
+        matches!(
+            self.generation().native_payload.as_ref(),
+            Some(NativeObjectPayload::AuthoredPortfolio)
         )
     }
 

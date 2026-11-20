@@ -41,6 +41,7 @@ fn object(result: &RootedValue) -> &ObjectInstance {
         panic!("typed Portfolio object");
     };
     assert!(object.class_name().is(standard::PORTFOLIO));
+    assert!(object.is_authored_portfolio());
     object
 }
 
@@ -289,6 +290,20 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     let first = run(&runtime, &[Value::string("assetnames"), names.clone()]).unwrap();
     assert_eq!(object(&first).property("NumAssets"), Some(&Value::Num(2.)));
     assert!(runmat_builtins::standard_class_declaration(&standard::PORTFOLIO.owned()).is_none());
+    assert!(!runmat_builtins::builtin_name_is_known("Portfolio"));
+    {
+        let _scope = runtime.enter();
+        assert!(crate::class_registry::registered_constructor_identity("Portfolio").is_none());
+    }
+    let error = block_on(
+        crate::builtins::introspection::object_serialization::prepare_mat_object_element(
+            first.value().clone(),
+            Some(&runtime),
+        ),
+    )
+    .err()
+    .expect("staged receiver authority must not be silently dropped by MAT save");
+    assert!(error.message().contains("typed MAT serializer"));
     fn read_assets(runtime: &RuntimeContext, model: &RootedValue, expected: &[&str]) {
         let declaration = Property::AssetList.declaration();
         let path = ObjectSubscriptPath::single_in_context(
@@ -401,6 +416,36 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         ],
     )
     .unwrap();
+    // An object restored or created by name with the same stored slots is
+    // not the issued receiver. It cannot opt into the hidden control writes.
+    let mut plain = runmat_value::UnboundedObjectBuilder::new(standard::PORTFOLIO);
+    for property in Property::ALL {
+        plain.insert(
+            property.name().to_owned(),
+            object(&constrained)
+                .property(property.name())
+                .unwrap()
+                .clone(),
+        );
+    }
+    let plain = Value::Object(plain.finish());
+    let control = Property::DefaultForAssetList;
+    let path = ObjectSubscriptPath::single_in_context(
+        Some(&runtime),
+        ObjectSubscript::member(control.declaration().name),
+    )
+    .unwrap();
+    assert!(
+        block_on(crate::object::protocol::assign_subscript_path_in_context(
+            &runtime,
+            plain.clone(),
+            path,
+            vec![Value::CharArray(CharArray::new_row("Fund"))],
+            None,
+        ))
+        .is_err()
+    );
+    assert!(set_assets(&runtime, std::slice::from_ref(&plain)).is_err());
     let styled = write_control(
         &runtime,
         &constrained,
