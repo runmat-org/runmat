@@ -313,21 +313,25 @@ impl SelectedReceiverDisplayLayout<'_> {
         &self,
     ) -> impl Iterator<Item = (&EventDeclaration, &ClassIdentity)> + '_ {
         let declarations = self.declarations;
-        declarations.ancestry().iter().flat_map(move |owner| {
-            declarations.class_declarations()[owner]
-                .events
-                .iter()
-                .filter_map(move |(name, event)| {
-                    if event.attributes.is_hidden
-                        || event.attributes.listen_access != runmat_types::EventAccess::Public
-                    {
-                        return None;
-                    }
-                    let (_, effective_owner) =
-                        receiver_event(declarations, declarations.class(), name)?;
-                    (owner == effective_owner).then_some((event, owner))
-                })
-        })
+        declarations
+            .ancestry()
+            .iter()
+            .filter(move |_| declarations.is_handle_class())
+            .flat_map(move |owner| {
+                declarations.class_declarations()[owner]
+                    .events
+                    .iter()
+                    .filter_map(move |(name, event)| {
+                        if event.attributes.is_hidden
+                            || event.attributes.listen_access != runmat_types::EventAccess::Public
+                        {
+                            return None;
+                        }
+                        let (_, effective_owner) =
+                            receiver_event(declarations, declarations.class(), name)?;
+                        (owner == effective_owner).then_some((event, owner))
+                    })
+            })
     }
 
     /// Authored events do not describe the unrecorded intrinsic handle base.
@@ -393,20 +397,18 @@ fn method_display_admission(
     method: &runmat_value::SelectedReceiverMethodDeclaration,
 ) -> MethodDisplayAdmission {
     use MethodDisplayAdmission::{Exclude, Include, Unqualified};
-    if method.access != MemberAccess::Public {
+    if method.access != MemberAccess::Public
+        || method.owner.method.is_property_getter()
+        || method.owner.method.is_property_setter()
+    {
+        // Accessors are tied to their property, not directly callable
+        // public methods. Their visibility does not qualify a method row.
         return Exclude;
     }
     match method.display.and_then(|display| display.is_hidden) {
         Some(true) => Exclude,
-        Some(false)
-            if !method.owner.method.is_property_getter()
-                && !method.owner.method.is_property_setter() =>
-        {
-            Include
-        }
-        // The selected callable declares an accessor, but that alone does
-        // not tell us whether R2026a lists it under methods.
-        Some(false) | None => Unqualified,
+        Some(false) => Include,
+        None => Unqualified,
     }
 }
 

@@ -267,11 +267,16 @@ The staged public-method inventory borrows the effective ordinary declarations
 and the explicit constructor from the same sealed receiver. It keeps the
 declaring class, method identity, and static/constructor role. A private or
 hidden effective declaration cannot expose a same-named ancestor. The inventory
-selects proven public, nonhidden rows. It flags unresolved visibility, property
-accessor listing, missing or ambiguous constructor evidence, and missing
-intrinsic `handle` methods. It does not infer a public method from a missing
-attribute or a dispatch-only accessor. No presenter treats this projection
-as a complete list or assigns a MATLAB ordering to it.
+selects verified public, nonhidden rows. The
+[R2026a accessor reference](https://www.mathworks.com/help/releases/R2026a/matlab/matlab_oop/property-set-methods.html)
+describes `get.Property` and `set.Property` as property hooks that cannot
+be called directly. The authored callable section excludes them before
+testing method visibility. A missing method visibility flag or ambiguous
+constructor contributes no row. The inventory does not establish the
+complete MATLAB method list. For example, the
+[R2026a class metadata example](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.metadata.class-class.html)
+includes a synthesized default constructor and `empty` even for a value
+class. Those rows need their real runtime owners.
 
 Declared events use the same sealed ancestry and effective declaration as
 selected listener lookup. The inventory includes an event when it is visible
@@ -281,7 +286,28 @@ The [MathWorks events reference](https://www.mathworks.com/help/matlab/ref/event
 describes these visibility rules. The available page is R2026b; verify ordering
 and intrinsic handle events with the pinned R2026a executable. The inventory
 flags handle classes because their intrinsic base lacks retained declarations.
-This projection does not publish a partial event list or add a console link.
+The [R2026a handle reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/handle-class.html)
+defines `ObjectBeingDestroyed` with public listen access and private notify
+access. The runtime has no canonical event dispatch for this intrinsic
+before the destructor and on final-reference retirement. The staged report
+does not invent an event row for it.
+
+The test-gated RunMat console report now appends verified public method
+declarations and, for handle classes, verified public event declarations.
+It sorts the retained names for stable plain text and publishes them in the
+same guarded entry as the properties and superclass names. The section
+labels describe the evidence available; they are not clickable and do not
+claim complete lists. The scalar reader remains the only route that calls
+property getters, and the renderer never invokes a method or event to
+list it. The focused handle and value fixtures also verify that missing
+visibility, hidden and shadowed members, and getters do not appear. No
+language registration or finite-workspace admission changed.
+
+Full presentation still needs actual intrinsic method/event entries, the
+selected console link actions, and pinned display observations for arrays
+containing deleted handles. The accessor reference describes omitting
+properties whose getter errors during ordinary display; compare that rule
+against `details` before changing the current selected getter-error behavior.
 
 The report fixture checks an inherited static declaration, a private
 same-name override, a visible explicit constructor, and known display methods.

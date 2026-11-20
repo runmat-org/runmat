@@ -97,6 +97,30 @@ async fn object_lines(
     } else {
         ""
     };
+    // Only the retained declarations can supply facts for this receiver.
+    // Keep these plain-text sections scoped to verified authored rows, since
+    // the intrinsic and legacy visibility inventories are incomplete.
+    let layout = subject.selected.display_layout()?;
+    let inventory = layout.public_method_inventory();
+    let method_names = inventory
+        .declared_public_methods()
+        .map(|method| method.owner.method.display_name());
+    let event_names = layout
+        .declared_public_events()
+        .map(|(event, _owner)| event.name.display_name());
+    let mut members = Vec::new();
+    append_member_names(
+        &mut members,
+        "Verified public method declarations",
+        method_names,
+    );
+    append_member_names(
+        &mut members,
+        "Verified public event declarations",
+        event_names,
+    );
+    check_allocation(runtime, allocation)?;
+
     // This console transport has no typed link action. Present the actual
     // checked superclass list rather than an inert label or a command URL.
     let mut ancestry = String::new();
@@ -118,17 +142,32 @@ async fn object_lines(
         }
         _ => format!("{class}{handle}"),
     };
-    // Documentation, methods and events still need presentation owners.
+    // Documentation and complete inventories still need typed link actions.
     let header = if properties.is_empty() {
         qualifier
     } else {
         format!("{qualifier} with properties:")
     };
     properties.insert(0, header);
+    properties.extend(members);
     if !ancestry.is_empty() {
         properties.push(ancestry);
     }
     Ok(properties)
+}
+
+fn append_member_names<'a>(
+    lines: &mut Vec<String>,
+    title: &str,
+    names: impl Iterator<Item = &'a str>,
+) {
+    let mut names = names.collect::<Vec<_>>();
+    if names.is_empty() {
+        return;
+    }
+    names.sort_unstable();
+    names.dedup();
+    lines.push(format!("  {title}: {}", names.join(", ")));
 }
 
 fn publish(

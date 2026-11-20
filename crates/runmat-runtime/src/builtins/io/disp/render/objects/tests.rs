@@ -247,7 +247,7 @@ fn selected_receiver_with_ancestry(
                 .then(|| ancestor.clone())
                 .or_else(|| builtin_parent.clone()),
             properties,
-            events: if inherited {
+            events: if inherited && is_handle {
                 event_declarations([
                     ("DetailChanged", false, EventAccess::Public),
                     ("PrivateShadow", false, EventAccess::Private),
@@ -278,12 +278,16 @@ fn selected_receiver_with_ancestry(
                 constructor: SelectedReceiverConstructorDisplay::Absent,
                 parent: Some(hidden_ancestor.clone()),
                 properties,
-                events: event_declarations([
-                    ("InheritedChanged", false, EventAccess::Public),
-                    ("DetailChanged", false, EventAccess::Public),
-                    ("PrivateShadow", false, EventAccess::Public),
-                    ("HiddenShadow", false, EventAccess::Public),
-                ]),
+                events: if is_handle {
+                    event_declarations([
+                        ("InheritedChanged", false, EventAccess::Public),
+                        ("DetailChanged", false, EventAccess::Public),
+                        ("PrivateShadow", false, EventAccess::Public),
+                        ("HiddenShadow", false, EventAccess::Public),
+                    ])
+                } else {
+                    HashMap::new()
+                },
             },
         );
         classes.insert(
@@ -478,6 +482,8 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
         concat!(
             "1x2 example.DetailedObject (handle) array with properties:\n",
             "    alpha\n    zeta\n",
+            "  Verified public method declarations: DetailedObject, assemble, display\n",
+            "  Verified public event declarations: DetailChanged, InheritedChanged\n",
             "  Superclasses: example.DisplayBase, handle\n"
         )
     );
@@ -489,6 +495,8 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
             "    zeta: \"inherited\"\n",
             "    zDynamic: \"zDynamic\"\n",
             "    aDynamic: \"aDynamic\"\n",
+            "  Verified public method declarations: DetailedObject, assemble, display\n",
+            "  Verified public event declarations: DetailChanged, InheritedChanged\n",
             "  Superclasses: example.DisplayBase, handle\n"
         )
     );
@@ -529,6 +537,7 @@ fn selected_object_report_uses_exact_superclass_visibility_and_names_only_consta
         concat!(
             "1x2 example.DetailedObject array with properties:\n",
             "    alpha\n    sharedConstant\n    zeta\n",
+            "  Verified public method declarations: DetailedObject, assemble, display\n",
             "  Superclasses: example.DisplayBase\n"
         )
     );
@@ -834,7 +843,10 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
     assert_eq!(captured[0].stream, crate::console::ConsoleStream::Stdout);
     assert_eq!(
         captured[0].text,
-        "1x2 example.DetailedObject array with properties:\n    zeta\n    alpha\n"
+        concat!(
+            "1x2 example.DetailedObject array with properties:\n    zeta\n    alpha\n",
+            "  Verified public method declarations: display\n"
+        )
     );
     assert_eq!(captured[1].text.as_str(), ordinary_text);
 }
