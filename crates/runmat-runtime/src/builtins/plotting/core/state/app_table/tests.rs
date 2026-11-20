@@ -200,8 +200,13 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             let style = ui_style::materialize(&runtime, None, pairs)?;
             add_object(target, style.value())
         };
-        let remove = |order: Option<&[usize]>| {
-            futures::executor::block_on(styles::remove(&runtime, table.value(), order))
+        let remove = |order: Option<Value>| {
+            let mut args = vec![table.value().clone()];
+            args.extend(order);
+            futures::executor::block_on(styles::remove_arguments(
+                &runtime,
+                crate::call::FunctionArgumentView::from_slice(&args),
+            ))
         };
         let painted =
             |row, column| clone_figure(owner).unwrap().ui_tables()[0].cell_style(row, column);
@@ -391,7 +396,18 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             &[("FontAngle", &Value::from("oblique"))]
         )
         .is_err());
-        assert!(remove(Some(&[1, 4])).is_err());
+        for invalid_order in [
+            Value::Tensor(Tensor::new(vec![1.0, 4.0], vec![1, 2]).unwrap()),
+            Value::Tensor(Tensor::new(vec![1.0, 0.0], vec![1, 2]).unwrap()),
+            Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0, 1.0], vec![2, 2]).unwrap()),
+            Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).unwrap()),
+            Value::Num(1.5),
+            Value::Bool(true),
+        ] {
+            assert!(remove(Some(invalid_order)).is_err());
+        }
+        assert_eq!(host.admissions.get(), admitted);
+        assert_eq!(configurations(3).value(), applied.value());
         assert!(add(
             styles::Target::Table,
             &[("HorizontalClipping", &Value::Bool(false))]
@@ -403,13 +419,28 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert!(add_object(styles::Target::Table, foreign.value()).is_err());
         let forged = Value::Object(ObjectInstance::new(UI_STYLE));
         assert!(add_object(styles::Target::Table, &forged).is_err());
+        let two_orders = Value::Tensor(
+            Tensor::new_integer(IntegerStorage::I16(vec![3, 1]), vec![2, 1]).unwrap(),
+        );
         host.reject_before_commit.set(true);
-        assert!(remove(Some(&[1, 3])).is_err());
+        assert!(remove(Some(two_orders.clone())).is_err());
         assert_eq!(configurations(3).value(), applied.value());
         host.reject_before_commit.set(false);
-        remove(Some(&[1, 3])).unwrap();
+        remove(Some(two_orders)).unwrap();
         assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
-        configurations(1);
+        let surviving = configurations(1);
+        let Value::Object(surviving) = surviving.value() else {
+            unreachable!();
+        };
+        let surviving = table_variables(surviving).unwrap();
+        let Some(Value::Cell(surviving_indices)) = surviving.fields.get("TargetIndex") else {
+            panic!("expected a TargetIndex cell column");
+        };
+        assert_eq!(surviving_indices.data(), &indices.data()[1..2]);
+        let Some(Value::ObjectArray(surviving_styles)) = surviving.fields.get("Style") else {
+            panic!("expected the Style column to use typed object storage");
+        };
+        assert_eq!(surviving_styles.data(), &objects.data()[1..2]);
         assert_eq!(
             painted(0, 0),
             UiTableCellStyle {
@@ -425,10 +456,13 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             },
         );
         assert_eq!(painted(1, 1), UiTableCellStyle::default());
-        remove(None).unwrap();
+        remove(Some(Value::Num(1.0))).unwrap();
         assert!(styles::read(&runtime, table.value()).unwrap().is_empty());
         configurations(0);
         assert_eq!(painted(0, 0), UiTableCellStyle::default());
+        let admitted = host.admissions.get();
+        remove(None).unwrap();
+        assert_eq!(host.admissions.get(), admitted);
         let staged = host.staged.get();
         host.reject_presentation.set(true);
         let style = construct(&[Value::from("BackgroundColor"), red.clone()]).unwrap();
