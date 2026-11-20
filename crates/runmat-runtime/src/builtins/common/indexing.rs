@@ -323,6 +323,15 @@ pub fn matrix_get_col(tensor: &Tensor, col: usize) -> Result<Tensor, RuntimeErro
 /// - Single element: A(i) for vectors, A(i,j) for tensors
 /// - Multiple indices: A(i1, i2, ..., iN)
 pub async fn perform_indexing(base: &Value, indices: &[f64]) -> Result<Value, RuntimeError> {
+    if let Some(array) = crate::indexing::object::half::payload(base) {
+        let context = crate::context::legacy::active();
+        return crate::indexing::object::half::read_scalar_indices(
+            context.as_ref(),
+            array,
+            indices.len(),
+            |i| positive_integer_index(indices[i], "RunMat:IndexOutOfBounds"),
+        );
+    }
     match base {
         Value::GpuTensor(h) => {
             let provider = runmat_accelerate_api::provider_for_handle(h)

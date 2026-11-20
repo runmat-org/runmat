@@ -21,9 +21,12 @@ archived R2026a page and a runnable R2026a oracle were unavailable. The storage
 tests establish IEEE binary16 conversion, not a complete MATLAB language or
 code-generation contract.
 
-The language constructor remains unregistered. Runtime must connect the
-intrinsic to shape and numeric class queries, array indexing, mixed arithmetic,
-and checked conversion to other language values. The host conversion does not
+The language constructor remains unregistered. The shared Runtime index
+planner uses the issued object's shape for parenthesis reads and publishes a
+half value without widening any components. This works for scalar, empty,
+and N-D selections. Indexed assignment and deletion still need half rules.
+Numeric class queries, mixed arithmetic and casts also need dedicated
+language dispatch. The host conversion does not
 materialize sparse or device payloads. Those routes need their own compatibility
 evidence and selected owners. A language path also needs cooperative production
 checkpoints for large conversions. The current workspace codec refuses the

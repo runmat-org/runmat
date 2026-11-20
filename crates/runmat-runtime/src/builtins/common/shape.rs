@@ -107,6 +107,11 @@ pub fn stored_dimensions_borrowed(value: &Value) -> ValueDimensions<'_> {
         Value::CharArray(t) => ValueDimensions::Stored(t.shape()),
         Value::Cell(t) => ValueDimensions::Stored(&t.shape),
         Value::StructArray(t) => ValueDimensions::Stored(t.shape()),
+        Value::Object(t) => t
+            .half_array()
+            .map_or(ValueDimensions::Inline([1, 1]), |array| {
+                ValueDimensions::Stored(array.shape())
+            }),
         Value::ObjectArray(t) => ValueDimensions::Stored(t.shape()),
         Value::GpuTensor(t) => ValueDimensions::Stored(t.shape()),
         _ => ValueDimensions::Inline([1, 1]),
@@ -118,6 +123,9 @@ pub fn stored_dimensions_borrowed(value: &Value) -> ValueDimensions<'_> {
 pub fn value_dimensions_borrowed(value: &Value) -> Result<ValueDimensions<'_>, RuntimeError> {
     match value {
         Value::Object(object) => {
+            if let Some(half) = object.half_array() {
+                return Ok(ValueDimensions::Stored(half.shape()).normalized());
+            }
             if let Some(zoned) = runmat_value::zoned_datetime::ZonedArray::from_object(object)
                 .map_err(|error| crate::build_runtime_error(error).build())?
             {

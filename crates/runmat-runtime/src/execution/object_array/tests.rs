@@ -82,6 +82,94 @@ fn denied_and_cancelled_destinations_do_not_publish_or_leak() {
 }
 
 #[test]
+fn intrinsic_half_read_uses_nd_index_plan_and_retains_only_admitted_output() {
+    use crate::{
+        builtins::common::shape::{value_dimensions_borrowed, value_numel},
+        indexing::{
+            object,
+            plan::{build_index_plan, IndexPlan},
+            selectors::SliceSelector,
+            value,
+        },
+    };
+    use runmat_value::{ComplexTensor, HalfArray, ObjectInstance};
+    let source = Value::ComplexTensor(
+        ComplexTensor::new(
+            vec![(1.0, -0.0), (2.0, 0.0), (3.0, 0.0), (4.0, -0.0)],
+            vec![2, 1, 2],
+        )
+        .unwrap(),
+    );
+    let base = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_value_unbounded(&source).unwrap(),
+    ));
+    let shape = [2, 1, 2];
+    assert_eq!(value_dimensions_borrowed(&base).unwrap().as_slice(), &shape);
+    assert_eq!(futures::executor::block_on(value_numel(&base)).unwrap(), 4);
+    assert_eq!(object::shape(&base).unwrap(), shape);
+    assert_eq!(value::shape(&base).unwrap(), shape);
+
+    let plan = build_index_plan(
+        &[
+            SliceSelector::Colon,
+            SliceSelector::Scalar(1),
+            SliceSelector::Scalar(2),
+        ],
+        3,
+        &shape,
+    )
+    .unwrap();
+    let (runtime, ledger, _) = runtime(1 << 20);
+    let Value::Object(selected) =
+        value::read_with_plan_in_context(Some(&runtime), base.clone(), &plan).unwrap()
+    else {
+        panic!("half selection must return the intrinsic object");
+    };
+    let half = selected.half_array().unwrap();
+    assert_eq!(half.shape(), [2, 1]);
+    assert_eq!(half.as_complex_slice().unwrap()[0].0.to_f64(), 3.0);
+    assert_eq!(half.as_complex_slice().unwrap()[1].0.to_f64(), 4.0);
+    assert_eq!(half.as_complex_slice().unwrap()[1].1.to_bits(), 0x8000);
+    let retained = ledger.snapshot().live_reserved_bytes;
+    assert!(retained > 0);
+    let alias = selected.clone();
+    drop(selected);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+    drop(alias);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let scalar =
+        futures::executor::block_on(crate::perform_indexing(&base, &[2.0, 1.0, 2.0])).unwrap();
+    let Value::Object(scalar) = scalar else {
+        panic!("half scalar");
+    };
+    assert_eq!(scalar.half_array().unwrap().shape(), [1, 1]);
+    let empty_plan = IndexPlan::new(Vec::new(), vec![0, 1], vec![0], 1, shape.to_vec());
+    let Value::Object(empty) = object::read_with_plan_in_context(None, &base, &empty_plan).unwrap()
+    else {
+        panic!("empty half");
+    };
+    assert_eq!(empty.half_array().unwrap().shape(), [0, 1]);
+    assert!(!empty.half_array().unwrap().is_real());
+
+    let wrong_source = IndexPlan::new(vec![0], vec![1, 1], vec![1], 1, vec![1, 4]);
+    assert!(object::read_with_plan_in_context(Some(&runtime), &base, &wrong_source).is_err());
+    assert!(object::assign_with_plan_in_context(
+        Some(&runtime),
+        base.clone(),
+        &plan,
+        Value::Num(8.0)
+    )
+    .is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let (denied, ledger, cancellation) = self::runtime(1);
+    assert!(object::read_with_plan_in_context(Some(&denied), &base, &plan).is_err());
+    cancellation.cancel(CancellationReason::User);
+    assert!(object::read_with_plan_in_context(Some(&denied), &base, &plan).is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn builtin_families_preserve_concrete_slots_under_managed_admission() {
     use runmat_types::standard::{
         DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, UNIT_TEST_LOGGED_RECORD,

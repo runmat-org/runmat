@@ -149,6 +149,39 @@ pub struct HalfArray {
 impl HalfArray {
     pub const CLASS: StaticClassIdentity = standard::HALF;
 
+    /// Publish exact components produced by an existing shaped array owner.
+    /// Nonempty storage must share its backing so aliases cannot duplicate it.
+    pub fn from_shared_real(
+        shape: SharedShape,
+        values: ExactArrayStorage<Binary16>,
+    ) -> Result<Self, AllocationError> {
+        Self::from_shared(shape, values, Payload::Real)
+    }
+
+    pub fn from_shared_complex(
+        shape: SharedShape,
+        values: ExactArrayStorage<ComplexElement<Binary16>>,
+    ) -> Result<Self, AllocationError> {
+        Self::from_shared(shape, values, Payload::Complex)
+    }
+
+    fn from_shared<T>(
+        shape: SharedShape,
+        values: ExactArrayStorage<T>,
+        payload: impl FnOnce(ExactArrayStorage<T>) -> Payload,
+    ) -> Result<Self, AllocationError> {
+        if checked_len(&shape)? != values.len() {
+            return Err(AllocationError::LayoutOverflow);
+        }
+        let _unclaimed = values
+            .unclaimed_shared_bytes()
+            .map_err(|_| AllocationError::UnsupportedClass)?;
+        Ok(Self {
+            shape,
+            payload: payload(values),
+        })
+    }
+
     /// Convert existing dense host numeric/logical storage directly.
     /// Sparse, device and unrelated objects stay with their existing owners.
     pub fn from_value_unbounded(source: &Value) -> Result<Self, AllocationError> {
@@ -213,11 +246,11 @@ impl HalfArray {
 
     pub(crate) fn is_admitted(&self) -> bool {
         self.shape.is_admitted()
-            && (self.is_empty()
-                || match &self.payload {
-                    Payload::Real(values) => values.has_retained_claim(),
-                    Payload::Complex(values) => values.has_retained_claim(),
-                })
+            && match &self.payload {
+                Payload::Real(values) => values.unclaimed_shared_bytes(),
+                Payload::Complex(values) => values.unclaimed_shared_bytes(),
+            }
+            .is_ok_and(|quote| quote.is_none())
     }
 }
 

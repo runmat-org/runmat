@@ -12,10 +12,16 @@ use crate::runtime_error::semantic_error;
 use crate::RuntimeError;
 
 mod growth;
+pub(crate) mod half;
 
 pub fn shape(value: &Value) -> Option<Vec<usize>> {
     match value {
-        Value::Object(_) | Value::HandleObject(_) => Some(vec![1, 1]),
+        Value::Object(object) => Some(
+            object
+                .half_array()
+                .map_or_else(|| vec![1, 1], |array| array.shape().to_vec()),
+        ),
+        Value::HandleObject(_) => Some(vec![1, 1]),
         Value::ObjectArray(array) => Some(array.shape().to_vec()),
         _ => None,
     }
@@ -31,6 +37,9 @@ pub fn read_with_plan_in_context(
     value: &Value,
     plan: &IndexPlan,
 ) -> Result<Value, RuntimeError> {
+    if let Some(array) = half::payload(value) {
+        return half::read(context, array, plan);
+    }
     if plan
         .output_shape
         .iter()
@@ -182,6 +191,9 @@ pub fn assign_with_plan_in_context(
     plan: &IndexPlan,
     rhs: Value,
 ) -> Result<Value, RuntimeError> {
+    if half::payload(&base).is_some() {
+        return Err(half::unsupported_mutation());
+    }
     let array = as_array_in_context(context, base)?;
     growth::assign(context, &array, plan, &rhs)
 }
@@ -192,6 +204,9 @@ pub fn delete_with_plan_in_context(
     plan: &IndexPlan,
     rhs: &Value,
 ) -> Result<Value, RuntimeError> {
+    if half::payload(&base).is_some() {
+        return Err(half::unsupported_mutation());
+    }
     let owner = crate::indexing::plan::admission::Owner::new(context)?;
     let result = match base {
         Value::ObjectArray(array) => delete_array(context, array, plan, rhs),

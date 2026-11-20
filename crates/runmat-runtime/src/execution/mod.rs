@@ -31,6 +31,7 @@ pub(crate) mod scoped_callable;
 pub use future_handle::{FutureCompletionRef, FutureExecutionHandle, FutureExecutionIdentity};
 pub(crate) mod object;
 pub(crate) mod object_array;
+pub(crate) mod half;
 mod services;
 pub(crate) mod staged_file;
 mod storable;

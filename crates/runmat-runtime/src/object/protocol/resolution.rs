@@ -283,6 +283,11 @@ pub fn resolve_object_protocol(
     if is_deferred_tall_receiver(base) {
         return Err(deferred_tall_member_error());
     }
+    // The issued half intrinsic owns its numeric geometry. A same-named
+    // loaded class does not acquire its indexing or end protocol.
+    if crate::indexing::object::half::payload(base).is_some() {
+        return Ok(None);
+    }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {
         return Ok(None);
     };
@@ -420,7 +425,7 @@ fn resolve_declared_object_method_kind(
     access: &ObjectAccessContext,
     kind: DeclaredMethodKind,
 ) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
-    if is_deferred_tall_receiver(base) {
+    if is_deferred_tall_receiver(base) || crate::indexing::object::half::payload(base).is_some() {
         return Ok(None);
     }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {

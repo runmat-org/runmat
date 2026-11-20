@@ -14,6 +14,15 @@ use runmat_value::Value;
 /// route storage-aware values through the VM slice plan so both the selector and
 /// the selected integer payload retain their exact representation.
 pub async fn generic_index(base: &Value, indices: &[usize]) -> Result<Value, RuntimeError> {
+    if let Some(array) = super::object::half::payload(base) {
+        let context = crate::context::legacy::active();
+        return super::object::half::read_scalar_indices(
+            context.as_ref(),
+            array,
+            indices.len(),
+            |i| Ok(indices[i]),
+        );
+    }
     if matches!(base, Value::SparseTensor(sparse) if sparse.integer_storage().is_some()) {
         crate::compatibility::ensure_sparse_integer_extension_enabled("indexed access")?;
     }

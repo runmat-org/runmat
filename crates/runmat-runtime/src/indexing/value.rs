@@ -23,7 +23,8 @@ pub fn shape(value: &Value) -> Option<Vec<usize>> {
 
 /// Preserve the indexed-value family's exact supported-class boundary while
 /// borrowing its stored dimensions. In particular Symbolic remains unsupported
-/// here and Object retains scalar stored geometry rather than declared payload.
+/// here. Ordinary objects keep scalar geometry; the issued half intrinsic
+/// has a real numeric shape rather than a declared property payload.
 pub fn shape_borrowed(
     value: &Value,
 ) -> Option<crate::builtins::common::shape::ValueDimensions<'_>> {

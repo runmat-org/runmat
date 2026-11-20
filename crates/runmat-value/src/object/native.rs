@@ -148,6 +148,10 @@ impl PartialEq for UiStyleIssuer {
 }
 
 impl NativeObjectPayload {
+    pub(super) fn half_requested_bytes() -> usize {
+        ExactShared::<SharedNativePayload<HalfArray>>::requested_bytes()
+    }
+
     pub(super) fn half_exact(
         value: HalfArray,
         permit: &dyn ExactHostAllocationPermit,
@@ -514,6 +518,18 @@ impl ObjectInstance {
         let mut builder = super::ExactObjectBuilder::try_new(class, 0, permit)?;
         builder.set_initial_half_array(array, permit)?;
         builder.finish()
+    }
+
+    /// Quote the object envelope only; the caller has already admitted the
+    /// separately owned half payload and dimensions.
+    pub fn half_object_quote() -> Result<super::ExactObjectQuote, ExactHostNumericAllocationError> {
+        let mut quote = super::ExactObjectBuilder::quote(HalfArray::CLASS.display_name(), 0)?;
+        quote.requested_bytes = quote
+            .requested_bytes
+            .checked_add(NativeObjectPayload::half_requested_bytes())
+            .ok_or(ExactHostNumericAllocationError::LayoutOverflow)?;
+        quote.retained_claims += 1;
+        Ok(quote)
     }
 
     pub fn half_array(&self) -> Option<&HalfArray> {
