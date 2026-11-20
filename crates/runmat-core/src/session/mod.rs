@@ -81,6 +81,7 @@ pub use fea_source::CheckedFeaSessionSource;
 mod fea_changes;
 mod fea_publication;
 mod fea_workspace;
+pub use fea_changes::SelectedFeaDraftAuthority;
 pub use fea_publication::{PreparedFeaWorkspacePublication, StagedFeaWorkspacePublication};
 mod fea_working;
 pub use fea_working::{FeaWorkingCheckRequest, FeaWorkingSource};

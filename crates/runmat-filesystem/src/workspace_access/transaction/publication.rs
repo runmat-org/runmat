@@ -166,6 +166,10 @@ impl StreamedWorkspacePublication {
 }
 
 impl StreamedWorkspaceReceiptKey {
+    pub fn wire_selection(&self) -> &WorkspaceTransferScope {
+        &self.start.selection
+    }
+
     pub fn finish_request(&self) -> &WorkspacePublicationFinish {
         &self.finish
     }

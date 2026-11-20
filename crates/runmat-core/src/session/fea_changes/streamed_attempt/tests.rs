@@ -1,0 +1,293 @@
+use super::*;
+use async_trait::async_trait;
+use futures::executor::block_on;
+use runmat_fea_source::FeaSourceChange;
+use runmat_filesystem::{workspace::streaming::*, CapturedIo, FileHandle, SandboxFsProvider};
+use runmat_runtime::analysis::LogicalSourcePath;
+use std::sync::Mutex;
+
+const BASE: WorkspaceRevision = WorkspaceRevision([13; 32]);
+
+#[derive(Default)]
+struct Observed {
+    draft: Option<FeaChangeSetId>,
+    uploads: usize,
+    finish: Option<WorkspacePublicationFinish>,
+    lookups: usize,
+    published: Option<WorkspacePublicationOutcome>,
+}
+
+struct WorkspaceHost {
+    root: PathBuf,
+    interrupt_upload: bool,
+    observed: Mutex<Observed>,
+}
+
+#[async_trait(?Send)]
+impl CapturedIo for WorkspaceHost {
+    fn open_workspace_transfer(
+        &self,
+        logical: WorkspaceTransferScope,
+        wire: WorkspaceTransferScope,
+        writable: bool,
+    ) -> io::Result<Option<WorkspaceTransferAccess<'_>>> {
+        assert_eq!(logical.root, "/");
+        assert_eq!(wire.root, "/design");
+        WorkspaceTransferAccess::new(self, logical, wire, writable).map(Some)
+    }
+
+    async fn read_version(&self, _: &Path, _: &str, _: u64, _: &str) -> io::Result<Vec<u8>> {
+        panic!("streamed draft must not substitute ordinary version reads")
+    }
+
+    async fn publish_output(&self, _: &Path, _: &[u8], _: Option<&str>) -> io::Result<String> {
+        panic!("the draft must not publish the individual edited file")
+    }
+
+    async fn remove_output(&self, _: &Path, _: &str) -> io::Result<()> {
+        panic!("the draft must not delete individual files")
+    }
+}
+
+#[async_trait(?Send)]
+impl WorkspaceTransfer for WorkspaceHost {
+    async fn manifest(
+        &self,
+        request: &WorkspaceManifestRequest,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspaceManifestOutcome> {
+        assert_eq!(request.selection.root, "/design");
+        assert!(request.cursor.is_none());
+        Ok(WorkspaceManifestOutcome::Page {
+            page: WorkspaceManifestPage {
+                revision: BASE,
+                entries: Vec::new(),
+                next: None,
+            },
+        })
+    }
+
+    async fn read_file(
+        &self,
+        _: &WorkspaceContentReadRequest,
+        _: WorkspaceContentIdentity,
+        _: &mut dyn FileHandle,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<()> {
+        panic!("the original scope has no files")
+    }
+
+    async fn stage_file(
+        &self,
+        expected: WorkspaceContentIdentity,
+        source: &mut dyn FileHandle,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<StagedWorkspaceContent> {
+        let mut observed = self.observed.lock().unwrap();
+        let draft = observed.draft.unwrap();
+        assert!(attempt_path(&self.root, draft, "started").is_file());
+        assert!(!attempt_path(&self.root, draft, "sealed").exists());
+        observed.uploads += 1;
+        if self.interrupt_upload {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "fixture stopped before sealing",
+            ));
+        }
+        let mut bytes = Vec::new();
+        io::Read::read_to_end(source, &mut bytes)?;
+        assert_eq!(bytes, b"model edited {}\n");
+        assert_eq!(expected.size, bytes.len() as u64);
+        Ok(StagedWorkspaceContent {
+            stage_id: "fixture-stage".into(),
+            content: expected,
+        })
+    }
+
+    async fn start_publication(
+        &self,
+        request: &WorkspacePublicationStart,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationAppendAck> {
+        assert_eq!(request.id.0, self.observed.lock().unwrap().draft.unwrap().0);
+        assert_eq!(request.expected_revision, BASE);
+        assert_eq!(request.selection.root, "/design");
+        Ok(WorkspacePublicationAppendAck { next: 0 })
+    }
+
+    async fn append_publication(
+        &self,
+        request: &WorkspacePublicationAppend,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationAppendAck> {
+        assert_eq!(request.start, 0);
+        assert!(
+            matches!(&request.edits[..], [StagedWorkspaceEdit::Write { path, upload }]
+            if path == "new.fea" && upload.stage_id == "fixture-stage")
+        );
+        request.validate().map_err(io::Error::other)
+    }
+
+    async fn finish_publication(
+        &self,
+        request: &WorkspacePublicationFinish,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationOutcome> {
+        let mut observed = self.observed.lock().unwrap();
+        let draft = observed.draft.unwrap();
+        let record: SealedAttempt =
+            serde_json::from_slice(&std::fs::read(attempt_path(&self.root, draft, "sealed"))?)
+                .map_err(io::Error::other)?;
+        assert_eq!(record.started.id, draft);
+        assert_eq!(record.key.finish_request(), request);
+        assert!(
+            observed.finish.replace(*request).is_none(),
+            "must never send a second finish"
+        );
+        observed.published = Some(WorkspacePublicationOutcome::Published {
+            receipt: WorkspacePublicationReceipt {
+                id: request.id,
+                revision: WorkspaceRevision([14; 32]),
+            },
+        });
+        Err(io::Error::new(
+            io::ErrorKind::ConnectionReset,
+            "fixture lost the finish reply",
+        ))
+    }
+
+    async fn lookup_publication(
+        &self,
+        request: &WorkspacePublicationFinish,
+        _: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
+        let mut observed = self.observed.lock().unwrap();
+        if let Some(finish) = observed.finish.as_ref() {
+            assert_eq!(finish, request);
+        } else {
+            let draft = observed.draft.unwrap();
+            let bytes = std::fs::read(attempt_path(&self.root, draft, "sealed"))?;
+            let record: SealedAttempt = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+            assert_eq!(record.key.finish_request(), request);
+        }
+        observed.lookups += 1;
+        // The original caller cannot determine the result, even after an
+        // immediate exact lookup. The subsequent process observes the receipt.
+        Ok(if observed.lookups == 1 {
+            None
+        } else {
+            observed.published.clone()
+        })
+    }
+}
+
+#[test]
+fn streamed_draft_keeps_the_exact_receipt_across_restart_and_does_not_restage() {
+    let _lock = runmat_filesystem::provider_override_lock();
+    for (interrupt_upload, interrupt_after_seal) in [(true, false), (false, true), (false, false)] {
+        let directory = tempfile::tempdir().unwrap();
+        let host = Arc::new(WorkspaceHost {
+            root: directory.path().to_owned(),
+            interrupt_upload,
+            observed: Mutex::default(),
+        });
+        let provider = || -> Arc<dyn FsProvider> {
+            Arc::new(
+                SandboxFsProvider::new(directory.path().to_owned())
+                    .unwrap()
+                    .with_captured_io(host.clone())
+                    .with_workspace_transfer_prefix("/design".into())
+                    .unwrap(),
+            )
+        };
+        let selected = provider();
+        let id = runmat_filesystem::with_provider_override(selected.clone(), || {
+            let authority = SelectedFeaDraftAuthority::new(selected, [1; 32]).unwrap();
+            let mut session = RunMatSession::with_options(false, false).unwrap();
+            let draft = block_on(session.stage_fea_changes_in_streamed_workspace(
+                FeaChangeSetRequest {
+                    base: None,
+                    changes: vec![FeaSourceChange::Write {
+                        path: LogicalSourcePath::new("new.fea").unwrap(),
+                        source: "model edited {}\n".into(),
+                    }],
+                },
+                &authority,
+                &mut || Ok(()),
+            ))
+            .unwrap();
+            assert!(draft.publication_valid);
+            host.observed.lock().unwrap().draft = Some(draft.id);
+            let sealed = attempt_path(directory.path(), draft.id, "sealed");
+            let error = block_on(session.publish_fea_changes_in_streamed_workspace(
+                draft.id,
+                &authority,
+                &mut || {
+                    if interrupt_after_seal && sealed.is_file() {
+                        Err(io::Error::new(
+                            io::ErrorKind::Interrupted,
+                            "fixture stopped after sealing",
+                        ))
+                    } else {
+                        Ok(())
+                    }
+                },
+            ))
+            .unwrap_err();
+            assert!(error.contains(if interrupt_upload {
+                "before sealing"
+            } else if interrupt_after_seal {
+                "after sealing"
+            } else {
+                "finalization was not verified"
+            }));
+            draft.id
+        });
+
+        let restarted = provider();
+        runmat_filesystem::with_provider_override(restarted.clone(), || {
+            let mut session = RunMatSession::with_options(false, false).unwrap();
+            assert!(block_on(session.publish_fea_changes(id))
+                .unwrap_err()
+                .contains("selected streamed workspace"));
+            let other = SelectedFeaDraftAuthority::new(restarted.clone(), [2; 32]).unwrap();
+            assert!(block_on(session.publish_fea_changes_in_streamed_workspace(
+                id,
+                &other,
+                &mut || Ok(())
+            ))
+            .unwrap_err()
+            .contains("different streamed workspace authority"));
+            let authority = SelectedFeaDraftAuthority::new(restarted, [1; 32]).unwrap();
+            let recovered = block_on(session.publish_fea_changes_in_streamed_workspace(
+                id,
+                &authority,
+                &mut || Ok(()),
+            ));
+            if interrupt_upload {
+                assert!(recovered.unwrap_err().contains("has not sealed"));
+            } else if interrupt_after_seal {
+                assert!(recovered.unwrap_err().contains("receipt is unresolved"));
+            } else {
+                assert!(matches!(recovered.unwrap(),
+                    FeaChangeSetPublication::Published { id: original, .. } if original == id));
+            }
+        });
+        let facts = host.observed.lock().unwrap();
+        assert_eq!(facts.uploads, 1);
+        assert_eq!(
+            facts.finish.is_some(),
+            !interrupt_upload && !interrupt_after_seal
+        );
+        assert_eq!(
+            facts.lookups,
+            if interrupt_upload {
+                0
+            } else if interrupt_after_seal {
+                1
+            } else {
+                2
+            }
+        );
+    }
+}

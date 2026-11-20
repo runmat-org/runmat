@@ -30,7 +30,7 @@ pub struct PreparedFeaWorkspacePublication {
     pub(super) request: WorkspacePublicationRequest,
     check: FeaWorkspaceCheckResult,
     pub(super) original_sources: std::collections::BTreeMap<LogicalSourcePath, String>,
-    streamed_selection: Option<WorkspaceTransferScope>,
+    pub(super) streamed_selection: Option<WorkspaceTransferScope>,
 }
 
 pub struct StagedFeaWorkspacePublication<'a> {
@@ -107,6 +107,27 @@ impl RunMatSession {
                     .await
                     .map_err(|error| error.to_string())?;
                 Ok(Ok(CheckedSourceCapture::Legacy(snapshot)))
+            },
+        )
+        .await
+    }
+
+    pub(super) async fn prepare_streamed_fea_workspace_publication_at(
+        &mut self,
+        edits: Vec<FeaWorkspaceEdit>,
+        expected: Option<WorkspaceRevision>,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> Result<Result<PreparedFeaWorkspacePublication, WorkspaceRevision>, String> {
+        self.prepare_fea_workspace_publication_with_capture(
+            edits,
+            expected,
+            move |provider, request, expected| async move {
+                WorkspaceTransaction::capture_streamed_snapshot(
+                    &provider, request, expected, checkpoint,
+                )
+                .await
+                .map(|capture| capture.map(Into::into))
+                .map_err(|error| error.to_string())
             },
         )
         .await

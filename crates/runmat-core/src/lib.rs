@@ -46,8 +46,8 @@ pub use session::{
     FeaExecutionTimingKey, FeaExecutionTimingObservation, FeaExecutionTimingProfile,
     FeaTimingRoute, FeaWorkingCheckRequest, FeaWorkingSource, FeaWorkspaceCapture,
     FeaWorkspaceCheckRequest, FeaWorkspaceCheckResult, PreparedFeaWorkspacePublication,
-    RunMatSession, SelectedNativeSourceEvaluator, SessionGraphicsHost, SessionRetirement,
-    StagedFeaWorkspacePublication, NUMERICAL_BENCHMARK_RECIPE_V1,
+    RunMatSession, SelectedFeaDraftAuthority, SelectedNativeSourceEvaluator, SessionGraphicsHost,
+    SessionRetirement, StagedFeaWorkspacePublication, NUMERICAL_BENCHMARK_RECIPE_V1,
 };
 pub use telemetry::{
     TelemetryFailureInfo, TelemetryHost, TelemetryPlatformInfo, TelemetryRunConfig,
