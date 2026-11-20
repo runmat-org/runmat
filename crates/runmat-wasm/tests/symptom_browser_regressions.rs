@@ -397,6 +397,84 @@ assert(~isvalid(ax), 'Closing the exact parent retires the axes');
     runmat_wasm::destroy_plot_surface(surface);
 }
 
+#[wasm_bindgen_test(async)]
+async fn visible_uifigure_mounts_the_selected_canvas_during_its_original_run() {
+    use std::{cell::Cell, cell::RefCell, rc::Rc};
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct FigureExecution {
+        error: Option<shared::ExecError>,
+        figures_touched: Vec<u32>,
+    }
+
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let surface = runmat_wasm::create_plot_surface(create_canvas(640, 480).into())
+        .await
+        .expect("acceptance requires a canvas-compatible WebGPU adapter");
+    let committed = Rc::new(Cell::new(None));
+    let published = Closure::<dyn FnMut(u32)>::new({
+        let committed = committed.clone();
+        move |figure| {
+            assert!(committed.replace(Some(figure)).is_none());
+        }
+    });
+    let mount = js_sys::Object::new();
+    js_sys::Reflect::set(&mount, &"surfaceId".into(), &surface.into()).unwrap();
+    js_sys::Reflect::set(&mount, &"published".into(), published.as_ref()).unwrap();
+    let request = Rc::new(RefCell::new(None));
+    let opener = Closure::<dyn FnMut(JsValue) -> JsValue>::new({
+        let request = request.clone();
+        move |signal: JsValue| {
+            assert!(request
+                .replace(Some(signal.dyn_into::<web_sys::AbortSignal>().unwrap()))
+                .is_none());
+            mount.clone().into()
+        }
+    });
+    runtime
+        .set_app_graphics_surface_opener(opener.as_ref().clone())
+        .expect("select the dormant owner before executing the language");
+
+    let created: FigureExecution = shared::execute_script_payload(
+        &runtime,
+        r#"
+hidden = uifigure('Visible', 'off');
+close(hidden);
+fig = uifigure('Name', 'Selected app');
+ax = uiaxes(fig);
+plot(ax, 1:3, [1 3 2]);
+drawnow nocallbacks;
+assert(isvalid(fig) && isvalid(ax), 'Original app figure and axes remain live');
+"#,
+    )
+    .await;
+    assert!(created.error.is_none(), "{:?}", created.error);
+    let figure = committed
+        .get()
+        .expect("owner received the committed Figure");
+    assert!(created.figures_touched.contains(&figure));
+    assert!(!request.borrow().as_ref().unwrap().aborted());
+    let exported = runtime
+        .export_figure_scene(figure, None)
+        .await
+        .expect("export the selected Figure")
+        .expect("selected Figure has a scene");
+    let scene = runmat_runtime::replay::import_figure_scene_payload_async(&exported)
+        .await
+        .expect("decode selected Figure")
+        .into_figure()
+        .expect("rebuild selected Figure");
+    assert_eq!(scene.name.as_deref(), Some("Selected app"));
+    assert_eq!(scene.len(), 1);
+    runtime
+        .detach_graphics_surface()
+        .expect("retire the same mount");
+    assert!(request.borrow().as_ref().unwrap().aborted());
+    runtime.dispose();
+    runmat_wasm::destroy_plot_surface(surface);
+}
+
 fn create_canvas(width: u32, height: u32) -> HtmlCanvasElement {
     let document = web_sys::window()
         .expect("browser window")
