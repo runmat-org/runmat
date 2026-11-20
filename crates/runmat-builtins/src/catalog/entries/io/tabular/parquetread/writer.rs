@@ -37,7 +37,7 @@ const TABLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Table to encode.",
+    description: "Table or timetable to encode.",
 };
 const NAME: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "name",

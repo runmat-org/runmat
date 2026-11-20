@@ -27,7 +27,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    let mut output_type = None;
+    use super::{ParquetOutputType, ParquetReadControl};
+    let mut output_type = Some(ParquetOutputType::Auto);
+    let mut has_axis = false;
+    let mut unknown_option = false;
     for index in (1..request.arguments.len()).step_by(2) {
         if !super::scalar_text_input(&request.arguments[index]) {
             diagnostics.push(argument_error(
@@ -40,6 +43,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         let Some(name) = request.literals.literal_string_at(index) else {
             // A later dynamic option may replace an earlier OutputType.
             output_type = None;
+            unknown_option = true;
             continue;
         };
         match super::ParquetReadControl::parse(&name) {
@@ -48,52 +52,54 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 "unsupported Parquet option",
                 index,
             )),
-            Some(super::ParquetReadControl::RowFilter | super::ParquetReadControl::RowTimes) => {
-                diagnostics.push(argument_error(
-                    "RM-PARQUETREAD-UNSUPPORTED",
-                    "RowFilter and RowTimes are not implemented",
-                    index,
-                ))
-            }
-            Some(super::ParquetReadControl::OutputType) => {
-                output_type = Some(index + 1);
-                if request
-                    .literals
-                    .literal_string_at(index + 1)
-                    .is_some_and(|kind| super::ParquetOutputType::parse_label(&kind).is_none())
-                {
-                    diagnostics.push(argument_error(
-                        "RM-PARQUETREAD-OUTPUT-TYPE",
-                        "only table output is implemented",
-                        index + 1,
-                    ));
+            Some(ParquetReadControl::RowFilter) => diagnostics.push(argument_error(
+                "RM-PARQUETREAD-UNSUPPORTED",
+                "RowFilter is not implemented",
+                index,
+            )),
+            Some(ParquetReadControl::OutputType) => {
+                if let Some(label) = request.literals.literal_string_at(index + 1) {
+                    output_type = ParquetOutputType::parse_label(&label);
+                    if output_type.is_none() {
+                        diagnostics.push(argument_error(
+                            "RM-PARQUETREAD-OUTPUT-TYPE",
+                            "OutputType must be auto, table, or timetable",
+                            index + 1,
+                        ));
+                    }
+                } else {
+                    output_type = None;
                 }
             }
+            Some(
+                ParquetReadControl::RowTimes
+                | ParquetReadControl::StartTime
+                | ParquetReadControl::SampleRate
+                | ParquetReadControl::TimeStep,
+            ) => has_axis = true,
             _ => {}
         }
     }
-    if let Some(index) = output_type {
-        if request
-            .literals
-            .literal_string_at(index)
-            .is_some_and(|kind| {
-                super::ParquetOutputType::parse_label(&kind)
-                    == Some(super::ParquetOutputType::Timetable)
-            })
-        {
-            diagnostics.push(argument_error(
-                "RM-PARQUETREAD-TIMETABLE",
-                "timetable row-time synthesis is not implemented",
-                index,
-            ));
-        }
+    if output_type == Some(ParquetOutputType::Table) && has_axis {
+        diagnostics.push(argument_error(
+            "RM-PARQUETREAD-TIMETABLE",
+            "timetable row-time options require OutputType auto or timetable",
+            0,
+        ));
     }
-    // The scalar value is a table object, not a scalar struct or a matrix of
+    let class = match output_type {
+        Some(ParquetOutputType::Table) => Some(standard::TABLE.owned()),
+        Some(ParquetOutputType::Timetable) => Some(standard::TIMETABLE.owned()),
+        Some(ParquetOutputType::Auto) if has_axis => Some(standard::TIMETABLE.owned()),
+        Some(ParquetOutputType::Auto) if !unknown_option => Some(standard::TABLE.owned()),
+        _ => None,
+    };
+    // The scalar value is a tabular object, not a scalar struct or a matrix of
     // the external file's unknown row/column geometry.
     let output = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
-            runtime_class: Some(standard::TABLE.owned()),
+            runtime_class: class,
             properties: BTreeMap::new(),
             properties_complete: false,
             handle_semantics: Some(false),

@@ -4,6 +4,7 @@ use crate::builtins::table::import::parquet_category;
 use crate::builtins::table::import::parquet_temporal::{
     duration_days_to_micros, instant_to_micros,
 };
+use crate::builtins::table::import::{ParquetWriteAxis, PARQUET_AXIS_METADATA};
 use arrow_array::{
     ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
     Int8Array, RecordBatch, StringArray, Time64MicrosecondArray, TimestampMicrosecondArray,
@@ -11,6 +12,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
+use parquet::basic::Compression;
 use parquet::file::properties::{WriterProperties, WriterVersion};
 use parquet::schema::types::ColumnPath;
 use runmat_value::{
@@ -24,15 +26,16 @@ pub(super) fn encode(
     original_names: &[String],
     variables: &StructValue,
     options: Options,
+    axis: Option<ParquetWriteAxis<'_>>,
 ) -> BuiltinResult<Vec<u8>> {
-    if original_names.is_empty() {
+    if original_names.is_empty() && axis.is_none() {
         return Err(invalid("a Parquet file needs at least one variable"));
     }
     if original_names.len() != options.names.len() {
         return Err(invalid("Parquet column names do not match the table width"));
     }
     let legacy = options.version == WriterVersion::PARQUET_1_0;
-    let analyzed = original_names
+    let mut analyzed = original_names
         .iter()
         .zip(&options.names)
         .map(|(original, name)| {
@@ -64,6 +67,21 @@ pub(super) fn encode(
             ))
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
+    let axis_count = usize::from(axis.is_some());
+    if let Some(axis) = axis {
+        if options.names.contains(&axis.name) {
+            return Err(invalid(
+                "row-time column name conflicts with an exported variable name",
+            ));
+        }
+        let array = column(axis.value, height, legacy)?;
+        let field = Field::new(axis.name, array.data_type().clone(), array.is_nullable())
+            .with_metadata(std::collections::HashMap::from([(
+                PARQUET_AXIS_METADATA.to_owned(),
+                "true".to_owned(),
+            )]));
+        analyzed.insert(0, (field, array));
+    }
     let (fields, columns): (Vec<_>, Vec<_>) = analyzed.into_iter().unzip();
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(codec_error)?;
@@ -73,7 +91,10 @@ pub(super) fn encode(
         .set_max_row_group_row_count(None);
     for (index, field) in schema.fields().iter().enumerate() {
         let path = ColumnPath::new(vec![field.name().clone()]);
-        let dictionary = match options.encoding[index] {
+        let data_index = index.checked_sub(axis_count);
+        let encoding = data_index.map_or(Encoding::Auto, |i| options.encoding[i]);
+        let compression = data_index.map_or(Compression::SNAPPY, |i| options.compression[i]);
+        let dictionary = match encoding {
             Encoding::Auto => field.data_type() != &DataType::Boolean,
             Encoding::Plain => false,
             Encoding::Dictionary if field.data_type() != &DataType::Boolean => true,
@@ -84,7 +105,7 @@ pub(super) fn encode(
             }
         };
         props = props
-            .set_column_compression(path.clone(), options.compression[index])
+            .set_column_compression(path.clone(), compression)
             .set_column_dictionary_enabled(path, dictionary);
     }
     let mut writer =
@@ -298,7 +319,7 @@ mod tests {
     use arrow_array::Array;
     use arrow_schema::TimeUnit;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-    use parquet::basic::{Compression, LogicalType, TimeUnit as ParquetTimeUnit};
+    use parquet::basic::{LogicalType, TimeUnit as ParquetTimeUnit};
     use runmat_value::{zoned_datetime::PosixInstant, NumericStorage, StringElement, Tensor};
 
     #[test]
@@ -389,7 +410,7 @@ mod tests {
             .map(str::to_owned)
             .to_vec();
         let opts = Options::parse(args.view(), names.clone(), 3).unwrap();
-        let encoded = encode(3, &names, &vars, opts).unwrap();
+        let encoded = encode(3, &names, &vars, opts, None).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("time.parquet");
         std::fs::write(&path, &encoded).unwrap();
@@ -554,5 +575,182 @@ mod tests {
                 Err(error) if error.identifier() == Some("RunMat:parquetwrite:InvalidArgument")
             ));
         }
+        check_timetable_forms(directory.path(), &path);
+    }
+
+    fn check_timetable_forms(directory: &std::path::Path, ordinary_file: &std::path::Path) {
+        use crate::builtins::table::{
+            containers::set_timetable_row_times,
+            object::{
+                replace_struct_fields, sync_table_properties,
+                table_from_retained_columns_with_class_and_height, table_public_properties,
+            },
+            table_height, table_variable_names_from_object, timetable_row_times, TIMETABLE_CLASS,
+        };
+        let row_times = duration_object_from_days_tensor(
+            None,
+            Tensor::new(vec![0.125, 0.25, 0.375], vec![3, 1]).unwrap(),
+            "hh:mm:ss",
+        )
+        .unwrap();
+        let numbers = Value::Tensor(Tensor::new(vec![4., 5., 6.], vec![3, 1]).unwrap());
+        let mut source = table_from_retained_columns_with_class_and_height(
+            None,
+            TIMETABLE_CLASS,
+            vec!["sample".into()],
+            std::iter::once(&numbers),
+            None,
+            Some(3),
+        )
+        .unwrap();
+        let Value::Object(object) = &mut source else {
+            panic!("expected timetable");
+        };
+        set_timetable_row_times(None, object, Some(row_times)).unwrap();
+        let properties = table_public_properties(object).unwrap();
+        let dimensions = Value::StringArray(
+            runmat_value::StringArray::new(
+                vec!["CaptureTime".into(), "Variables".into()],
+                vec![1, 2],
+            )
+            .unwrap(),
+        );
+        let (properties, _roots) =
+            replace_struct_fields(None, &properties, &[("DimensionNames", dimensions)]).unwrap();
+        sync_table_properties(None, object, properties).unwrap();
+        let path = directory.join("timetable.parquet");
+        let args: BuiltinArguments = RootedValues::new(vec![
+            source,
+            Value::string("RowGroupHeights"),
+            Value::Num(1.),
+        ])
+        .unwrap()
+        .into();
+        futures::executor::block_on(super::super::parquetwrite_builtin(
+            None,
+            Value::string(path.to_string_lossy().into_owned()),
+            args,
+        ))
+        .unwrap();
+        let read = |path: &std::path::Path, args: &[Value]| {
+            let options = futures::executor::block_on(ParquetReadOptions::parse(
+                crate::call::FunctionArgumentView::from_slice(args),
+            ))
+            .unwrap();
+            let value =
+                futures::executor::block_on(read_parquet_table(None, path, &options)).unwrap();
+            let Value::Object(value) = value else {
+                panic!("expected tabular result");
+            };
+            value
+        };
+        let text = Value::string;
+        let plain = read(&path, &[]);
+        assert_eq!(
+            table_variable_names_from_object(&plain).unwrap(),
+            ["CaptureTime", "sample"]
+        );
+        let projected = read(
+            &path,
+            &[
+                text("OutputType"),
+                text("timetable"),
+                text("SelectedVariableNames"),
+                text("sample"),
+                text("RowGroups"),
+                Value::Num(2.),
+            ],
+        );
+        assert!(projected.is_class(TIMETABLE_CLASS));
+        assert_eq!(
+            table_variable_names_from_object(&projected).unwrap(),
+            ["sample"]
+        );
+        assert_eq!(table_height(&projected).unwrap(), 1);
+        let row_times = timetable_row_times(&projected).unwrap().unwrap();
+        let Value::Tensor(days) = duration_host_component(&row_times).unwrap() else {
+            panic!("typed duration");
+        };
+        assert_eq!(days.as_f64_slice().unwrap(), &[0.25]);
+        let named = read(
+            ordinary_file,
+            &[
+                text("RowTimes"),
+                text("civil"),
+                text("SelectedVariableNames"),
+                text("elapsed"),
+            ],
+        );
+        assert_eq!(
+            table_variable_names_from_object(&named).unwrap(),
+            ["elapsed"]
+        );
+        let properties = table_public_properties(&named).unwrap();
+        let Value::StringArray(dims) = &properties.fields["DimensionNames"] else {
+            panic!("dimension names");
+        };
+        assert_eq!(dims.data()[0].as_str(), Some("civil"));
+        let explicit = duration_object_from_days_tensor(
+            None,
+            Tensor::new(vec![0.25, 0.125, 0.25], vec![1, 3]).unwrap(),
+            "hh:mm:ss",
+        )
+        .unwrap();
+        let explicit = read(
+            &path,
+            &[
+                text("RowTimes"),
+                explicit,
+                text("SelectedVariableNames"),
+                text("sample"),
+            ],
+        );
+        let axis = timetable_row_times(&explicit).unwrap().unwrap();
+        let Value::Tensor(days) = duration_host_component(&axis).unwrap() else {
+            panic!("typed duration");
+        };
+        assert_eq!(days.shape(), &[3, 1]);
+        assert_eq!(days.as_f64_slice().unwrap(), &[0.25, 0.125, 0.25]);
+        let generated = read(
+            &path,
+            &[
+                text("SampleRate"),
+                Value::Num(2.),
+                text("SelectedVariableNames"),
+                text("sample"),
+            ],
+        );
+        let axis = timetable_row_times(&generated).unwrap().unwrap();
+        let Value::Tensor(days) = duration_host_component(&axis).unwrap() else {
+            panic!("typed duration");
+        };
+        assert_eq!(
+            days.as_f64_slice().unwrap(),
+            &[0., 1. / 172_800., 2. / 172_800.]
+        );
+        let duration_scalar = |days| {
+            duration_object_from_days_tensor(
+                None,
+                Tensor::new(vec![days], vec![1, 1]).unwrap(),
+                "hh:mm:ss",
+            )
+            .unwrap()
+        };
+        let generated = read(
+            &path,
+            &[
+                text("TimeStep"),
+                duration_scalar(0.125),
+                text("StartTime"),
+                duration_scalar(0.25),
+                text("SelectedVariableNames"),
+                text("sample"),
+            ],
+        );
+        let axis = timetable_row_times(&generated).unwrap().unwrap();
+        let Value::Tensor(days) = duration_host_component(&axis).unwrap() else {
+            panic!("typed duration");
+        };
+        assert_eq!(days.as_f64_slice().unwrap(), &[0.25, 0.375, 0.5]);
     }
 }

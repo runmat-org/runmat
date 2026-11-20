@@ -3,8 +3,14 @@ use runmat_value::{IntValue, IntegerStorage, NumericScalar};
 
 mod controls;
 #[cfg(not(target_arch = "wasm32"))]
+mod timetable;
+#[cfg(not(target_arch = "wasm32"))]
 use super::parquet_category::{self, CategoryColumn};
 pub(in crate::builtins::table) use controls::ParquetReadOptions;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::builtins::table) use timetable::{
+    parquet_write_axis, ParquetWriteAxis, PARQUET_AXIS_METADATA,
+};
 
 pub(in crate::builtins::table) async fn read_parquet_table(
     runtime: Option<&crate::context::RuntimeContext>,
@@ -59,7 +65,41 @@ async fn read_parquet_table_impl(
     };
     use arrow_schema::{DataType, TimeUnit};
 
+    let authority_error = |source| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            runtime,
+            "RunMat:parquetread:HostAllocation",
+            "parquetread: the selected Arrow workspace changed",
+            source,
+        )
+    };
+    let capture_workspace = |purpose| -> BuiltinResult<_> {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "parquetread",
+            purpose,
+        )?;
+        let selected = runtime
+            .map(crate::context::host_allocation::CapturedHostAllocation::capture)
+            .transpose()
+            .map_err(authority_error)?;
+        if selected.as_ref().is_some_and(|owner| owner.is_managed()) {
+            return Err(authority_error(
+                crate::context::host_allocation::HostAllocationError::StaleAuthority,
+            ));
+        }
+        Ok(selected)
+    };
+    let timetable_requested = options.timetable_requested();
+    let timetable_workspace = if timetable_requested {
+        capture_workspace("timetable decoding requires an unrestricted Arrow workspace")?
+    } else {
+        None
+    };
     let bytes = bytes::Bytes::from(read_file_bytes(path).await?);
+    if let Some((runtime, selected)) = runtime.zip(timetable_workspace.as_ref()) {
+        selected.check(runtime).map_err(authority_error)?;
+    }
     let builder = ParquetRecordBatchReaderBuilder::try_new(bytes).map_err(|err| {
         table_error_with_source(
             &TABLE_ERROR_UNSUPPORTED_FILE,
@@ -71,8 +111,19 @@ async fn read_parquet_table_impl(
         )
     })?;
     let schema = builder.schema().clone();
-    let (selected_indices, selected_names) =
+    let (mut selected_indices, mut selected_names) =
         selected_columns(schema.fields().iter().map(|field| field.name()), options)?;
+    let axis_name = timetable::select_axis_column(schema.as_ref(), &selected_names, options)?;
+    if let Some(name) = axis_name
+        .as_ref()
+        .filter(|name| !selected_names.contains(name))
+    {
+        let (index, _) = schema
+            .column_with_name(name)
+            .expect("selected timetable field");
+        selected_indices.push(index);
+        selected_names.push(name.clone());
+    }
     let selected_projection =
         ProjectionMask::roots(builder.parquet_schema(), selected_indices.to_vec());
     let row_groups = selected_row_groups(builder.metadata().num_row_groups(), options)?;
@@ -114,33 +165,10 @@ async fn read_parquet_table_impl(
     let zoned = columns
         .iter()
         .any(|column| matches!(column, ParquetColumnBuilder::ZonedDateTime { .. }));
-    let authority_error = |source| {
-        crate::context::host_allocation::host_allocation_runtime_error(
-            runtime,
-            "RunMat:parquetread:HostAllocation",
-            "parquetread: the selected Arrow workspace changed",
-            source,
-        )
-    };
-    let selected = if zoned || categorical {
-        crate::context::host_allocation::require_unbounded_workspace(
-            runtime,
-            "parquetread",
-            "typed Parquet decoding requires an unrestricted Arrow workspace",
-        )?;
-        let selected = runtime
-            .map(crate::context::host_allocation::CapturedHostAllocation::capture)
-            .transpose()
-            .map_err(authority_error)?;
-        if selected
-            .as_ref()
-            .is_some_and(|owner| owner.control_owner().is_some())
-        {
-            return Err(authority_error(
-                crate::context::host_allocation::HostAllocationError::StaleAuthority,
-            ));
-        }
-        selected
+    let selected = if timetable_requested {
+        timetable_workspace
+    } else if zoned || categorical {
+        capture_workspace("typed Parquet decoding requires an unrestricted Arrow workspace")?
     } else {
         None
     };
@@ -165,6 +193,7 @@ async fn read_parquet_table_impl(
             )
         })?;
 
+    let mut height = 0usize;
     loop {
         check_authority()?;
         let Some(batch) = batch_reader.next() else {
@@ -180,6 +209,9 @@ async fn read_parquet_table_impl(
                 err,
             )
         })?;
+        height = height
+            .checked_add(batch.num_rows())
+            .ok_or_else(|| invalid_variable("parquetread: row count exceeds platform limits"))?;
         check_authority()?;
         append_record_batch(&batch, &selected_names, &mut columns)?;
     }
@@ -202,7 +234,11 @@ async fn read_parquet_table_impl(
             values.push(value);
         }
     }
-    let table = table_from_columns_with_properties(selected_names, values, None)?;
+    let table = if timetable_requested {
+        timetable::publish(runtime, selected_names, values, height, axis_name, options)?
+    } else {
+        table_from_columns_with_properties(selected_names, values, None)?
+    };
     check_authority()?;
     return Ok(table);
 

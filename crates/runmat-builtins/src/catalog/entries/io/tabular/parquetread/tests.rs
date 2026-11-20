@@ -41,6 +41,18 @@ fn file_schema_is_a_host_table_not_a_guessed_scalar_struct() {
     assert!(inference::infer(&valid, &PARQUETREAD_CATALOG_ENTRY)
         .diagnostics
         .is_empty());
+    for forms in [
+        [text("OutputType"), text("timetable")],
+        [text("RowTimes"), text("CaptureTime")],
+    ] {
+        let subject = request([text("f.parquet")].into_iter().chain(forms).collect());
+        let inferred = inference::infer(&subject, &PARQUETREAD_CATALOG_ENTRY);
+        assert!(inferred.diagnostics.is_empty());
+        assert!(
+            matches!(&inferred.outputs[0].kind, ValueKindFact::Object(fact)
+            if fact.runtime_class == Some(standard::TIMETABLE.owned()))
+        );
+    }
     let mut paged_text = valid.clone();
     for index in [0, 1, 3] {
         let length = paged_text
@@ -66,7 +78,13 @@ fn file_schema_is_a_host_table_not_a_guessed_scalar_struct() {
         vec![],
         vec![text("f"), text("RowGroups")],
         vec![text("f"), text("Unknown"), LiteralValue::Unknown],
-        vec![text("f"), text("OutputType"), text("timetable")],
+        vec![
+            text("f"),
+            text("OutputType"),
+            text("table"),
+            text("RowTimes"),
+            text("Time"),
+        ],
         vec![text("f"), text("RowFilter"), LiteralValue::Unknown],
     ] {
         assert!(
