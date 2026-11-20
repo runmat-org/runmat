@@ -3,7 +3,8 @@ use runmat_core::{
     ProcedureTarget, RunMatSession,
 };
 use runmat_parser::debugger::DebugStopLocation;
-use runmat_value::Value;
+use runmat_runtime::execution::RootedValue;
+use runmat_value::{CellArray, Value};
 
 const SOURCE: &str = r#"function handles = metadata_file()
 handles = localfunctions();
@@ -82,6 +83,44 @@ async fn function_file_excludes_primary_from_localfunctions() {
             function: compile_task.origin().function,
         })
         .is_err());
+
+    // Use actual handles issued by the selected file. A column vector can
+    // request an order different from source order and include local helpers.
+    let requested =
+        ["packageTask", "child_local", "compileTaSk"].map(|name| {
+            handles.data().iter().find(|value| {
+                matches!(value, Value::BoundFunctionHandle(handle) if handle.name == name)
+            }).expect("actual local handle").clone()
+        });
+    let runtime = session.execution_runtime_context(unit.revision().program_revision.clone());
+    let functions = RootedValue::in_context(
+        Value::Cell(CellArray::new(requested.into(), 3, 1).unwrap()),
+        &runtime,
+    )
+    .unwrap();
+    let selected = session
+        .admit_build_task_functions(&build, functions.clone(), &InvocationControl::default())
+        .expect("admit live calls in the issuing session");
+    assert!(selected.source_is_live());
+    let declarations = selected
+        .tasks()
+        .iter()
+        .map(|task| task.declaration())
+        .collect::<Vec<_>>();
+    assert_eq!(declarations, vec![package_task, compile_task]);
+
+    let mut other_session = RunMatSession::with_options(false, false).expect("other session");
+    let Err(error) =
+        other_session.admit_build_task_functions(&build, functions, &InvocationControl::default())
+    else {
+        panic!("a live handle from another session cannot select a build task");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("not local to the selected session"),
+        "{error}"
+    );
 
     // This is the ordinary exact compiler invocation seam, with a scalar
     // test input. A language-level TaskContext and runner are separate.

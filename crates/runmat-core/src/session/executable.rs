@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ready_route;
+mod build_tool;
 mod selected_product;
 mod selection;
 mod benchmark;
@@ -54,6 +55,12 @@ enum StatementStopBody {
 enum SelectedStatementStop<'a> {
     Script(runmat_vm::PreparedScriptStatementStop<'a>),
     Function(selection::FunctionStopSelection<'a>),
+}
+
+struct PreparedDirectExecutable {
+    runtime: runmat_runtime::context::RuntimeContext,
+    bytecode: runmat_vm::Bytecode,
+    selected: Rc<super::source_evaluation::SelectedGraphPrimary>,
 }
 
 impl RunMatSession {
@@ -1002,15 +1009,10 @@ impl RunMatSession {
         }
     }
 
-    async fn invoke_executable_inner(
+    fn prepare_direct_executable(
         &mut self,
         unit: &crate::ExecutableUnit,
-        invocation: crate::executable::AdmittedProcedureInvocation,
-        control: &crate::InvocationControl,
-        statement_stop: Option<StatementStopRequest>,
-    ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
-        ensure_invocation_allowed(control, &self.runtime_context)?;
-        self.ensure_user_path_hydrated().await?;
+    ) -> std::result::Result<PreparedDirectExecutable, RunError> {
         let runtime = self.execution_runtime_context(unit.revision().program_revision.clone());
         let runtime = unit
             .bind_runtime_sources(runtime)
@@ -1036,6 +1038,27 @@ impl RunMatSession {
         if let Some(host) = runtime.service_ports().host() {
             host.check_execution()?;
         }
+        Ok(PreparedDirectExecutable {
+            runtime,
+            bytecode: runtime_bytecode,
+            selected,
+        })
+    }
+
+    async fn invoke_executable_inner(
+        &mut self,
+        unit: &crate::ExecutableUnit,
+        invocation: crate::executable::AdmittedProcedureInvocation,
+        control: &crate::InvocationControl,
+        statement_stop: Option<StatementStopRequest>,
+    ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
+        ensure_invocation_allowed(control, &self.runtime_context)?;
+        self.ensure_user_path_hydrated().await?;
+        let PreparedDirectExecutable {
+            runtime,
+            bytecode: runtime_bytecode,
+            selected,
+        } = self.prepare_direct_executable(unit)?;
         let statement_stop = statement_stop
             .filter(|request| {
                 !matches!(&request.sites, runmat_vm::StatementStopSites::Registered(_))

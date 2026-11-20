@@ -9,8 +9,14 @@ use runmat_execution::{
     ExecutableEntrypointKind, FunctionBindingOrigin, LanguageCompatibilityMode,
 };
 use runmat_parser::{parse_with_function_help, CompatMode, ParserOptions, Stmt};
+use runmat_runtime::call::descriptor::RepeatableCallable;
+use runmat_runtime::context::RuntimeContext;
+use runmat_runtime::execution::RootedValue;
+use runmat_runtime::source_context::SelectedProgramSourceOwner;
+use runmat_runtime::RuntimeError;
 use runmat_static_analysis::project::composition::function_leaf_name;
 use runmat_types::{FunctionId, FunctionKind, FunctionSourceRole, ProgramSourceId, Span};
+use runmat_value::{BoundFunctionAuthority, LocalExport, Value};
 
 use crate::ExecutableUnit;
 
@@ -45,6 +51,39 @@ pub struct SelectedBuildFile {
     primary: FunctionBindingOrigin,
     locals: HashMap<FunctionBindingOrigin, Option<usize>>,
     tasks: Vec<BuildTaskDeclaration>,
+}
+
+/// A selected build file's live task callables in caller-supplied order.
+/// Retains source and callable leases; it cannot be reconstructed from a
+/// serialized task name, function ID or portable origin.
+pub struct AdmittedBuildTaskFunctions {
+    tasks: Vec<AdmittedBuildTaskFunction>,
+    source: SelectedProgramSourceOwner,
+}
+
+impl AdmittedBuildTaskFunctions {
+    pub fn tasks(&self) -> &[AdmittedBuildTaskFunction] {
+        &self.tasks
+    }
+
+    pub fn source_is_live(&self) -> bool {
+        self.source.is_live()
+    }
+}
+
+pub struct AdmittedBuildTaskFunction {
+    declaration: BuildTaskDeclaration,
+    callable: RepeatableCallable,
+}
+
+impl AdmittedBuildTaskFunction {
+    pub fn declaration(&self) -> &BuildTaskDeclaration {
+        &self.declaration
+    }
+
+    pub fn callable(&self) -> &RepeatableCallable {
+        &self.callable
+    }
 }
 
 impl SelectedBuildFile {
@@ -190,6 +229,122 @@ impl SelectedBuildFile {
             .ok_or("the callable is not a local function of the selected build file")?;
         Ok(index.map(|index| &self.tasks[index]))
     }
+
+    /// Authenticate cell elements against the already selected invocation
+    /// and retain the original callable descriptors for later plan ownership.
+    pub(crate) fn admit_task_functions(
+        &self,
+        runtime: &RuntimeContext,
+        source: &SelectedProgramSourceOwner,
+        registry: &runmat_vm::FunctionRegistry,
+        functions: RootedValue,
+    ) -> Result<AdmittedBuildTaskFunctions, RuntimeError> {
+        require_task_admission_workspace(runtime)?;
+        check_task_admission(runtime)?;
+        if !source.is_bound_in(runtime)
+            || runtime.program_revision() != Some(&self.executable.revision().program_revision)
+        {
+            return Err(task_error("build file is not selected in this invocation"));
+        }
+        let Value::Cell(functions_cell) = functions.value() else {
+            return Err(task_error("build task functions must be a cell vector"));
+        };
+        functions_cell.validate_layout().map_err(task_error)?;
+        if !matches!(functions_cell.shape.as_slice(), [1, _] | [_, 1] | [0, 0]) {
+            return Err(task_error("build task functions must be a cell vector"));
+        }
+
+        let session = source.session_lease();
+        let mut tasks = Vec::new();
+        for value in functions_cell.data() {
+            check_task_admission(runtime)?;
+            let Value::BoundFunctionHandle(handle) = value else {
+                return Err(task_error(
+                    "expected a bound local build-file function handle",
+                ));
+            };
+            let BoundFunctionAuthority::Local {
+                export: LocalExport::Exact(origin),
+                ..
+            } = &handle.authority
+            else {
+                return Err(task_error(
+                    "build task requires a live local function handle",
+                ));
+            };
+            if handle.source_role != FunctionSourceRole::Local
+                || !handle.authority.admits_local(&session)
+            {
+                return Err(task_error(
+                    "build task handle is not local to the selected session",
+                ));
+            }
+            let declaration = self.local_task_declaration(*origin).map_err(task_error)?;
+            // This selector checks the original definition, dependent body
+            // and static-site leases against the selected graph. Names and
+            // portable or lexical callback normalization are not admitted here.
+            let callback = RootedValue::in_context(value.clone(), runtime)?;
+            let (callable, function) = crate::executable::callback::select_owned(
+                &self.executable,
+                runtime,
+                registry,
+                callback,
+            )?;
+            let body = registry
+                .get_current(function)
+                .ok_or_else(|| task_error("selected build-file definition is absent"))?;
+            if body.binding_origin != Some(*origin)
+                || body.source_role != FunctionSourceRole::Local
+                || body
+                    .selected_source_owner
+                    .as_ref()
+                    .is_none_or(|owner| !owner.same_issuance(source))
+            {
+                return Err(task_error(
+                    "build task handle differs from the selected source definition",
+                ));
+            }
+            if let Some(declaration) = declaration {
+                tasks.push(AdmittedBuildTaskFunction {
+                    declaration: declaration.clone(),
+                    callable,
+                });
+            }
+        }
+        check_task_admission(runtime)?;
+        require_task_admission_workspace(runtime)?;
+        Ok(AdmittedBuildTaskFunctions {
+            tasks,
+            source: source.clone(),
+        })
+    }
+}
+
+pub(crate) fn require_task_admission_workspace(
+    runtime: &RuntimeContext,
+) -> Result<(), RuntimeError> {
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "build task admission",
+        "retaining selected build declarations and their callable graph requires unrestricted workspace",
+    )
+}
+
+fn check_task_admission(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+    if runtime.is_cancelled() {
+        return Err(runmat_runtime::execution::ExecutionServiceError::Cancelled
+            .into_runtime_error_in_context(Some(runtime)));
+    }
+    if let Some(host) = runtime.service_ports().host() {
+        host.check_execution()?;
+    }
+    Ok(())
+}
+
+fn task_error(message: impl Into<String>) -> RuntimeError {
+    runmat_runtime::build_runtime_error(message)
+        .with_identifier("RunMat:BuildTool:SelectedTaskFunction")
+        .build()
 }
 
 fn exact_source_origin(
