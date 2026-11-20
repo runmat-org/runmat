@@ -3,8 +3,10 @@ use super::{
     parse_datenum_text_borrowed, Datelike, NaiveDate, Value,
 };
 use crate::call::BuiltinArguments;
-use crate::context::RuntimeContext;
+use crate::context::{RuntimeContext, ZonedCivilCalendar};
 use crate::{BuiltinResult, RuntimeError};
+use runmat_types::standard::{DATETIME, DATETIME_SERIAL_PROPERTY};
+use runmat_value::zoned_datetime::ZonedArray;
 use std::io::Write;
 
 const WEEKS: usize = 6;
@@ -35,10 +37,7 @@ pub(super) fn calendar_builtin(
             let date = current_naive_local(runtime.as_ref())?;
             (date.year(), date.month())
         }
-        1 => {
-            let date = naive_from_datenum(timestamp(&args[0], runtime.as_ref())?)?;
-            (date.year(), date.month())
-        }
+        1 => timestamp_month(&args[0], runtime.as_ref())?,
         2 => (year_number(&args[0])?, month_number(&args[1])?),
         _ => {
             return Err(error(
@@ -84,20 +83,36 @@ fn month_number(value: &Value) -> BuiltinResult<u32> {
     Ok(month as u32)
 }
 
-fn timestamp(value: &Value, runtime: Option<&RuntimeContext>) -> BuiltinResult<f64> {
-    match value {
-        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
-            runmat_value::zoned_datetime::civil_serial(object)
-                .map_err(error)?
+fn timestamp_month(value: &Value, runtime: Option<&RuntimeContext>) -> BuiltinResult<(i32, u32)> {
+    let serial = match value {
+        Value::Object(object) if object.is_class(DATETIME) => {
+            if let Some(zoned) = ZonedArray::from_object(object).map_err(error)? {
+                if zoned.len() != 1 {
+                    return Err(error("expected a datetime scalar"));
+                }
+                let instant = zoned
+                    .at(0)
+                    .map_err(error)?
+                    .ok_or_else(|| error("datetime must contain a date"))?;
+                let calendar = ZonedCivilCalendar::capture(zoned.time_zone(), runtime)?;
+                let date = calendar
+                    .at(instant)
+                    .ok_or_else(|| error("datetime is outside the supported calendar range"))?;
+                return Ok((date.year(), date.month()));
+            }
+            object
+                .property(DATETIME_SERIAL_PROPERTY)
                 .and_then(number)
-                .ok_or_else(|| error("expected a datetime scalar"))
+                .ok_or_else(|| error("expected a datetime scalar"))?
         }
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             let text = crate::call::argument_text::convert(value, runtime)?;
-            parse_datenum_text_borrowed(text.as_str(), runtime)
+            parse_datenum_text_borrowed(text.as_str(), runtime)?
         }
-        value => number(value).ok_or_else(|| error("expected a scalar timestamp")),
-    }
+        value => number(value).ok_or_else(|| error("expected a scalar timestamp"))?,
+    };
+    let date = naive_from_datenum(serial)?;
+    Ok((date.year(), date.month()))
 }
 
 // MATLAB stores rows for weeks and columns for weekdays, starting on Sunday.
@@ -174,12 +189,16 @@ mod tests {
     #[test]
     fn timestamp_forms_agree_and_display_formats_the_same_grid() {
         let text = Value::CharArray(runmat_value::CharArray::new_row("2024-02-29"));
-        let serial = timestamp(&text, None).unwrap();
-        assert_eq!(serial, timestamp(&Value::Num(serial), None).unwrap());
-        let date = naive_from_datenum(serial).unwrap();
-        let grid = month_grid(date.year(), date.month()).unwrap();
+        let serial = parse_datenum_text_borrowed("2024-02-29", None).unwrap();
+        let (year, month) = timestamp_month(&text, None).unwrap();
+        assert_eq!((year, month), (2024, 2));
+        assert_eq!(
+            (year, month),
+            timestamp_month(&Value::Num(serial), None).unwrap()
+        );
+        let grid = month_grid(year, month).unwrap();
         let mut buffer = [0; 512];
-        let rendered = write_month(&mut buffer, date.year(), date.month(), &grid).unwrap();
+        let rendered = write_month(&mut buffer, year, month, &grid).unwrap();
         assert_eq!(rendered.lines().count(), 8);
         assert_eq!(rendered.lines().next().unwrap().trim(), "Feb 2024");
         assert!(rendered.contains("     0     0     0     0     1     2     3\n"));
