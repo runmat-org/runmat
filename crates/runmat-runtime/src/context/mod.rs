@@ -235,7 +235,9 @@ pub use host_script_vault::{
     RuntimeScriptSecretVault, ScriptSecretName, ScriptSecretValue, ScriptVaultError,
     ScriptVaultLease, ScriptVaultQuery, ScriptVaultReply,
 };
-pub(crate) use host_web::{invalid_viewer_close_handle, MAX_VIEWER_DOCUMENT_BYTES};
+pub(crate) use host_web::{
+    invalid_viewer_close_handle, SelectedWebViewer, MAX_VIEWER_DOCUMENT_BYTES,
+};
 pub use host_web::{
     ExternalWebLaunch, ExternalWebTarget, GeneratedWebViewerReport, PreparedWebViewerPresentation,
     RuntimeExternalWebService, RuntimePreparedWebViewer, RuntimeWebViewerService, RuntimeWebViewerTab,

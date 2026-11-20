@@ -15,6 +15,7 @@ pub use document::SelectedWebDocument;
 pub use invocation::ExternalWebFile;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
 pub(super) use viewer::{viewer_unavailable, WebViewerReceivers};
+pub(crate) use viewer::SelectedWebViewer;
 pub use viewer::{
     GeneratedWebViewerReport, PreparedWebViewerPresentation, RuntimePreparedWebViewer,
     RuntimeWebViewerService, RuntimeWebViewerTab, WebViewerCommitOutcome, WebViewerContent,

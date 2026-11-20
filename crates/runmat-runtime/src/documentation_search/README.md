@@ -42,27 +42,36 @@ this search indexer does not consume those presentation files.
 
 ### Connect a selected application viewer
 
-An app can call `search_toolbox_documentation_index` for the chosen folder
-and retain the result list in the selected Rust session. It can display the
-relative paths and pass a row number to `present_toolbox_documentation_result`.
+An app can call `present_toolbox_documentation_search` with the chosen
+folder and query to open a results tab in the selected viewer. The tab
+shows up to 50 titles and relative source paths. Expand a result to read
+an excerpt from its current HTML text. The viewer does not fetch the source
+file. Runtime checks each result's title and query terms before opening the
+tab. If a result no longer matches, rebuild the index and search again.
+
+For an app with its own results list, call `search_toolbox_documentation_index`
+for the chosen folder and retain the result list in the selected Rust session.
+Display the relative paths and pass a row number to
+`present_toolbox_documentation_result` to open one full text snapshot.
 Each open supplies a fresh authorized invocation in the same session and an
 explicitly selected folder. Runtime checks that the original folder, search
 path and filesystem still match. It then verifies the exact index result and
 the actual HTML title and text before asking the installed viewer to open a tab.
 
-The viewer receives an escaped text snapshot of one bounded HTML page, with
-its exact relative source path. Source HTML, links, styling, images, scripts,
-and file URLs do not pass to the renderer. The viewer never resolves a stored
-root or fetches a URL. A product UI still needs to select the toolbox and wire
-its search list and click handling to these calls; native Desktop viewer
-presentation also needs a current selected run. Full document and asset
-navigation needs a separate scoped viewer capability.
+Source HTML, links, styling, images, scripts and file URLs do not pass to
+the renderer. The product still needs an entry point that selects the toolbox
+and invokes these calls. Native Desktop viewer presentation also needs a
+current selected run. Navigation through authored links and assets needs a
+scoped document viewer.
 
-This is a RunMat index, not MATLAB's version-specific `helpsearch-v4` database.
-The [MathWorks reference](https://www.mathworks.com/help/matlab/ref/builddocsearchdb.html)
-documents creating an index another copy of the same MATLAB version can read.
-It does not specify the storage format. This implementation does not generate,
-read or replace that database.
+RunMat writes `runmat-helpsearch-v1.json`. The
+[MathWorks reference](https://www.mathworks.com/help/matlab/ref/builddocsearchdb.html)
+documents one folder argument and no return value. Its documented side effect
+is a version-matched `helpsearch-v4` database for MATLAB's own documentation
+search. MathWorks does not publish the database format there. A toolbox can
+build a separate index from the same HTML on each product. RunMat does not
+generate, read or replace MATLAB's database or claim that MATLAB can read
+RunMat's index.
 
 These Rust entry points do not register `builddocsearchdb` or `docsearch`.
 Language integration still needs a selected product documentation view that

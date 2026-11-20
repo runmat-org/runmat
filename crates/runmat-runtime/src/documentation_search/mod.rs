@@ -239,10 +239,20 @@ impl Index {
 }
 
 fn words(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|character: char| !(character.is_alphanumeric() || character == '_'))
-        .filter(|word| !word.is_empty() && word.len() <= MAX_TERM_BYTES)
-        .map(str::to_lowercase)
-        .filter(|word| word.len() <= MAX_TERM_BYTES)
+    text.split(|character| !word_character(character))
+        .filter_map(normalize_word)
+}
+
+fn word_character(character: char) -> bool {
+    character.is_alphanumeric() || character == '_'
+}
+
+fn normalize_word(word: &str) -> Option<String> {
+    if word.is_empty() || word.len() > MAX_TERM_BYTES {
+        return None;
+    }
+    let word = word.to_lowercase();
+    (word.len() <= MAX_TERM_BYTES).then_some(word)
 }
 
 fn query_terms(query: &str) -> BuiltinResult<BTreeSet<String>> {

@@ -223,6 +223,46 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
             .present_toolbox_documentation_result(other_folder, &results, 0)
             .await
             .is_err());
+
+        let second_file = root.path().join("reference.html");
+        fs::write(
+            &second_file,
+            format!(
+                "<title>Reference</title><p>{} CALIBRATE {} <a href='https://elsewhere.invalid'>links</a></p>",
+                "début ".repeat(90),
+                "fin ".repeat(100)
+            ),
+        )
+        .unwrap();
+        runtime
+            .build_local_documentation_index(root.path())
+            .await
+            .unwrap();
+        let query = "<calibrate>";
+        runtime
+            .present_toolbox_documentation_search(folder, query)
+            .await
+            .unwrap();
+        {
+            let viewer = state.borrow();
+            let (report_title, html) = &viewer.reports[1];
+            assert_eq!(report_title, "Toolbox Documentation Search");
+            assert!(html.contains("Query: <code>&lt;calibrate&gt;</code>"));
+            assert_eq!(html.matches("<details><summary>").count(), 2);
+            let first = html.find("examples/lift &amp; turn#1.HTM").unwrap();
+            let second = html.find("reference.html").unwrap();
+            assert!(first < second);
+            assert!(html[first..second].contains("Calibrate &amp; turn."));
+            assert!(html[second..].contains("CALIBRATE"));
+            assert!(html[second..].contains("<p>…") && html[second..].contains("…</p>"));
+            assert!(!html.contains("<img") && !html.contains("privateRunner"));
+            assert!(!html.contains("href=") && !html.contains("elsewhere.invalid"));
+        }
+        runtime
+            .present_toolbox_documentation_search(folder, "idonotoccur")
+            .await
+            .unwrap();
+        assert!(state.borrow().reports[2].1.contains("No matching pages."));
         fs::write(
             &file,
             "<title>&lt;img src=no&gt; Fixture</title><p>Removed the matching text.</p>",
@@ -232,13 +272,17 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
             .present_toolbox_documentation_result(folder, &results, 0)
             .await
             .is_err());
+        assert!(runtime
+            .present_toolbox_documentation_search(folder, query)
+            .await
+            .is_err());
         fs::write(file, text).unwrap();
         state.borrow_mut().revoke_on_prepare = true;
         assert!(runtime
             .present_toolbox_documentation_result(folder, &results, 0)
             .await
             .is_err());
-        assert_eq!(state.borrow().reports.len(), 1);
+        assert_eq!(state.borrow().reports.len(), 3);
     });
 }
 
