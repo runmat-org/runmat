@@ -43,6 +43,7 @@ pub(crate) async fn negate(
         .map_err(|cause| error(cause.into()))?;
     let plan = output_plan(
         runtime,
+        0,
         payload_bytes
             .checked_add(shape_bytes.unwrap_or(0))
             .ok_or_else(|| error(HostAllocationError::Overflow))?,
@@ -170,14 +171,16 @@ pub(super) async fn initialize(
     check()
 }
 
-fn capture(runtime: Option<&RuntimeContext>) -> BuiltinResult<Option<CapturedHostAllocation>> {
+pub(super) fn capture(
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<Option<CapturedHostAllocation>> {
     runtime
         .map(CapturedHostAllocation::capture)
         .transpose()
         .map_err(|cause| allocation(runtime, cause))
 }
 
-fn validate(
+pub(super) fn validate(
     runtime: Option<&RuntimeContext>,
     captured: Option<&CapturedHostAllocation>,
 ) -> BuiltinResult<()> {

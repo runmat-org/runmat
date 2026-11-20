@@ -12,8 +12,10 @@ use crate::{
 };
 use runmat_value::{HalfArray, ObjectInstance, Value};
 
+mod binary;
 mod ingress;
 mod output;
+pub(crate) use binary::HalfAdditive;
 #[cfg(test)]
 pub(super) use ingress::construct_with_budget;
 pub(crate) use output::{identity, negate};
@@ -22,7 +24,7 @@ pub(crate) fn issue(
     context: Option<&RuntimeContext>,
     array: HalfArray,
 ) -> Result<Value, RuntimeError> {
-    let plan = output_plan(context, 0, 0)?;
+    let plan = output_plan(context, 0, 0, 0)?;
     let receipt =
         HostAllocationReceipt::admit(context, plan).map_err(|error| allocation(context, error))?;
     issue_with_receipt(context, receipt.as_ref(), array)
@@ -30,6 +32,7 @@ pub(crate) fn issue(
 
 fn output_plan(
     context: Option<&RuntimeContext>,
+    scratch_bytes: u64,
     array_bytes: usize,
     array_claims: usize,
 ) -> Result<HostAllocationPlan, RuntimeError> {
@@ -45,7 +48,7 @@ fn output_plan(
         quote.retained_claims + array_claims,
     )
     .map_err(|error| allocation(context, error))?;
-    HostAllocationPlan::new(0, retained).map_err(|error| allocation(context, error))
+    HostAllocationPlan::new(scratch_bytes, retained).map_err(|error| allocation(context, error))
 }
 
 fn issue_with_receipt(

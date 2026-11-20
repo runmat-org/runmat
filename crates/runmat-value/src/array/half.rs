@@ -136,6 +136,43 @@ impl std::ops::Neg for Binary16 {
     }
 }
 
+impl std::ops::Add for Binary16 {
+    type Output = Self;
+
+    fn add(self, rhs: Self) -> Self::Output {
+        self.rounded_additive(rhs, |left, right| left + right)
+    }
+}
+
+impl std::ops::Sub for Binary16 {
+    type Output = Self;
+
+    fn sub(self, rhs: Self) -> Self::Output {
+        self.rounded_additive(rhs, |left, right| left - right)
+    }
+}
+
+impl Binary16 {
+    fn rounded_additive(self, rhs: Self, apply: impl FnOnce(f64, f64) -> f64) -> Self {
+        // Preserve the first NaN's payload and sign, quieting signaling NaNs.
+        // Invalid operations on infinities return a deterministic quiet NaN.
+        for operand in [self, rhs] {
+            if operand.is_nan() {
+                return Self(operand.0 | 0x0200);
+            }
+        }
+        // Every finite half component is an integer multiple of 2^-24.
+        // The sum/difference of two such components needs at most 41
+        // significand bits, so binary64 is exact before the one half round.
+        let result = apply(self.to_f64(), rhs.to_f64());
+        if result.is_nan() {
+            Self(0x7e00)
+        } else {
+            Self::from_f64(result)
+        }
+    }
+}
+
 impl PartialEq for Binary16 {
     fn eq(&self, other: &Self) -> bool {
         !self.is_nan() && !other.is_nan() && (self.0 == other.0 || (self.0 | other.0) & 0x7fff == 0)

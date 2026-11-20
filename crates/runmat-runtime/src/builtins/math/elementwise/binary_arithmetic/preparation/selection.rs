@@ -3,10 +3,12 @@ use super::*;
 use crate::builtins::common::broadcast::BroadcastPlan;
 use crate::builtins::math::host_route::{self, NumericHostRoute};
 use crate::context::preparation::BuiltinPreparationAdmission;
+use crate::execution::half::HalfAdditive;
 use crate::execution::RootedValueLease;
 use runmat_builtins::{BuiltinBindingIdentity, BuiltinPreparationFormId};
 
 pub(super) enum Branch {
+    HalfAdditive(HalfAdditive),
     Host(NumericHostRoute),
     Admitted(BuiltinPreparationAdmission),
     Ordinary,
@@ -75,6 +77,27 @@ pub(super) fn prepare(
     }
     let inputs = RootedValueLease::for_values([&left, &right].into_iter())
         .map_err(|cause| cause.into_runtime_error())?;
+    let half = match operator {
+        runmat_types::OperatorKind::Add => Some(HalfAdditive::Add),
+        runmat_types::OperatorKind::Subtract => Some(HalfAdditive::Subtract),
+        _ => None,
+    };
+    if let Some(half) = half {
+        if half.accepts(&left, &right, input_count)? {
+            if context.is_some_and(|runtime| {
+                runtime.vm_fusion_host_route().is_some()
+                    || runtime.prepared_host_execution().is_some()
+            }) {
+                return Err(managed::invalid());
+            }
+            return Ok(Selected {
+                left,
+                right,
+                branch: Branch::HalfAdditive(half),
+                inputs,
+            });
+        }
+    }
     if input_count == 2 {
         if let Some(route) = host_route::canonical(
             context,

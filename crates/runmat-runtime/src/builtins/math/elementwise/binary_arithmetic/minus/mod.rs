@@ -139,6 +139,7 @@ async fn minus_builtin(
         &runmat_builtins::MINUS_ERROR_TOO_MANY_OUTPUTS,
         BUILTIN_NAME,
     )?;
+    crate::execution::half::HalfAdditive::Subtract.accepts(&lhs, &rhs, 2 + rest.len())?;
     if crate::builtins::common::validation::is_typed_complex_integer(&lhs)
         || crate::builtins::common::validation::is_typed_complex_integer(&rhs)
         || rest

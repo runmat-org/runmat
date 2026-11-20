@@ -66,7 +66,12 @@ pub(in crate::execution) async fn construct_with_budget(
         .map_err(|cause| error(cause.into()))?;
     // The shape always has one claim. An empty typed array has no payload
     // backing or payload claim; its shape and complexity still survive.
-    let plan = output_plan(Some(runtime), payload, 1 + usize::from(!input.is_empty()))?;
+    let plan = output_plan(
+        Some(runtime),
+        0,
+        payload,
+        1 + usize::from(!input.is_empty()),
+    )?;
     let receipt = captured.admit(runtime, plan).map_err(error)?;
     let check = || {
         captured.check(runtime).map_err(error)?;

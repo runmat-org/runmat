@@ -2744,7 +2744,11 @@ pub async fn promote_binary(
     a: &Value,
     b: &Value,
 ) -> ProviderExecutionResult<(Value, Value)> {
-    if !auto_enabled() {
+    let intrinsic_half =
+        |value: &Value| matches!(value, Value::Object(object) if object.half_array().is_some());
+    if intrinsic_half(a) || intrinsic_half(b) || !auto_enabled() {
+        // The runtime owns this host representation; auto promotion cannot
+        // infer a resident half dtype or upload the other operand of a mixed pair.
         return Ok((a.clone(), b.clone()));
     }
     if let Some(auto) = global().await {

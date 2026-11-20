@@ -28,6 +28,9 @@ where
         inputs,
     } = selected;
     match branch {
+        Branch::HalfAdditive(operation) => admit_selected(context, inputs, || async move {
+            operation.execute(context, &left, &right).await
+        }),
         Branch::Ordinary => admit_selected(context, inputs, || body(left, right)),
         Branch::Host(route) => admit_selected(context, inputs, || {
             host(

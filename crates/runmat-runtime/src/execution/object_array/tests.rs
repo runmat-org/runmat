@@ -555,6 +555,95 @@ fn intrinsic_half_unary_signs_preserve_bits_and_charge_selected_output() {
 }
 
 #[test]
+fn intrinsic_half_additive_broadcast_rounds_once_and_owns_selected_output() {
+    use crate::dispatcher::call_builtin_async_in_context;
+    use futures::executor::block_on;
+    use runmat_value::{Binary16, ComplexElement, ExactArrayStorage, HalfArray, ObjectInstance};
+
+    let real = |values: &[u16], shape: Vec<usize>| {
+        Value::Object(ObjectInstance::new_half_unbounded(
+            HalfArray::from_shared_real(
+                SharedShape::new_unmanaged(shape),
+                ExactArrayStorage::shared_unbounded(
+                    values.iter().copied().map(Binary16::from_bits).collect(),
+                ),
+            )
+            .unwrap(),
+        ))
+    };
+    let args = [
+        real(&[0x3c00, 0x3c01], vec![2, 1]),
+        real(&[0x1000, 0x0001], vec![1, 1, 2]),
+    ];
+    let (selected, ledger, _) = runtime(1 << 20);
+    let call =
+        |name: &str, args: &[Value]| block_on(call_builtin_async_in_context(&selected, name, args));
+    for (name, expected) in [
+        ("plus", [0x3c00, 0x3c02, 0x3c00, 0x3c01]),
+        ("minus", [0x3bff, 0x3c00, 0x3c00, 0x3c01]),
+    ] {
+        let result = call(name, &args).unwrap();
+        let Value::Object(half) = result.value() else {
+            panic!("binary16 arithmetic must preserve the half class");
+        };
+        let half = half.half_array().unwrap();
+        assert_eq!(half.shape(), [2, 1, 2]);
+        for (component, bits) in half.as_real_slice().unwrap().iter().zip(expected) {
+            assert_eq!(component.to_bits(), bits);
+        }
+        assert!(ledger.snapshot().live_claimed_bytes > 0);
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let complex = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_shared_complex(
+            SharedShape::new_unmanaged(vec![1, 1]),
+            ExactArrayStorage::shared_unbounded(vec![ComplexElement(
+                Binary16::from_bits(0x7d13),
+                Binary16::ONE,
+            )]),
+        )
+        .unwrap(),
+    ));
+    let complex_args = [args[0].clone(), complex];
+    let result = call("minus", &complex_args).unwrap();
+    let Value::Object(half) = result.value() else {
+        panic!("complex binary16 arithmetic must preserve the half class");
+    };
+    let half = half.half_array().unwrap();
+    assert_eq!(half.shape(), [2, 1]);
+    for component in half.as_complex_slice().unwrap() {
+        assert_eq!(component.0.to_bits(), 0x7f13);
+        assert_eq!(component.1.to_bits(), 0xbc00);
+    }
+    drop(result);
+    let empty_args = [real(&[], vec![0, 1]), args[1].clone()];
+    let result = call("plus", &empty_args).unwrap();
+    let Value::Object(half) = result.value() else {
+        panic!("empty binary16 arithmetic must preserve the half class");
+    };
+    let half = half.half_array().unwrap();
+    assert_eq!(half.shape(), [0, 1, 2]);
+    assert!(half.as_real_slice().unwrap().is_empty());
+    drop(result);
+
+    let mixed = [args[0].clone(), Value::Num(1.0)];
+    assert_eq!(
+        call("plus", &mixed).unwrap_err().identifier(),
+        Some("RunMat:plus:InvalidInput")
+    );
+    let invalid = [args[0].clone(), real(&[0, 0, 0], vec![3, 1])];
+    assert_eq!(
+        call("minus", &invalid).unwrap_err().identifier(),
+        Some("RunMat:minus:SizeMismatch")
+    );
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let (denied, ledger, _) = runtime(1);
+    assert!(block_on(call_builtin_async_in_context(&denied, "plus", &args)).is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn builtin_families_preserve_concrete_slots_under_managed_admission() {
     use runmat_types::standard::{
         DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, UNIT_TEST_LOGGED_RECORD,
