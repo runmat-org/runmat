@@ -3,7 +3,8 @@
 use super::*;
 use crate::call::FunctionArgumentView;
 use runmat_plot::plots::app_control::{
-    AppFontWeight, AppVerticalAlignment, TabLocation, MAX_APP_CONTROL_TEXT_BYTES,
+    valid_app_label_font_name, AppFontWeight, AppVerticalAlignment, TabLocation,
+    MAX_APP_CONTROL_TEXT_BYTES, MAX_APP_LABEL_FONT_NAME_BYTES,
 };
 
 #[cfg(test)]
@@ -456,6 +457,16 @@ fn edit<'a>(
                         "bold" => AppFontWeight::Bold,
                         _ => return Err(failure(name, "FontWeight must be 'normal' or 'bold'")),
                     };
+            }
+            "fontname" if frame.kind == AppControlKind::Label => {
+                let font = text(value, MAX_APP_LABEL_FONT_NAME_BYTES, name)?;
+                if !valid_app_label_font_name(&font) {
+                    return Err(failure(
+                        name,
+                        "FontName must be a nonempty font family name",
+                    ));
+                }
+                frame.label_text_style.font_name = Some(font);
             }
             "titleposition" if frame.kind == AppControlKind::Panel => {
                 frame.alignment = match text(value, 9, name)?.to_ascii_lowercase().as_str() {

@@ -297,6 +297,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             char_row("normal")
         );
         assert_eq!(
+            read(Some(&runtime), &label, Some("FontName"), "test").unwrap(),
+            char_row("proportional")
+        );
+        assert_eq!(
             read(Some(&runtime), &label, Some("Tooltip"), "test").unwrap(),
             char_row("")
         );
@@ -324,6 +328,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("italic"),
                 Value::from("FontWeight"),
                 Value::from("bold"),
+                Value::from("FontName"),
+                Value::from("Fixture Mono"),
             ]),
         ))
         .unwrap();
@@ -363,6 +369,19 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &selection, Some("FontWeight"), "test").unwrap(),
             char_row("bold")
         );
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
+            char_row("Fixture Mono")
+        );
+        let attempts = host.presented.get();
+        assert!(futures::executor::block_on(set(
+            Some(&runtime),
+            &selection,
+            FunctionArgumentView::from_slice(&[Value::from("FontName"), Value::from("\n")]),
+            "test",
+        ))
+        .is_err());
+        assert_eq!(host.presented.get(), attempts);
         let changed_position = rect([50.0, 75.0, 90.0, 24.0]);
         futures::executor::block_on(set(
             Some(&runtime),
@@ -378,11 +397,17 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("normal"),
                 Value::from("FontWeight"),
                 Value::from("normal"),
+                Value::from("FontName"),
+                Value::from("monospace"),
             ]),
             "test",
         ))
         .unwrap();
         let selection = selected(named_label.value());
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
+            char_row("monospace")
+        );
         assert_eq!(
             read(Some(&runtime), &selection, Some("Position"), "test").unwrap(),
             changed_position
@@ -1516,7 +1541,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(!graphics_receiver_valid(&app_receivers[3]));
         assert!(!graphics_receiver_valid(&axes_receiver));
         assert!(!graphics_receiver_valid(&table_receiver));
-        assert!(clone_figure(original.figure_handle()).unwrap().ui_tables().is_empty());
+        assert!(clone_figure(original.figure_handle())
+            .unwrap()
+            .ui_tables()
+            .is_empty());
         assert!(children(axes.value()).is_err());
         assert!(
             graphics_receiver::graphics_receiver_object(axes_receiver.clone())
