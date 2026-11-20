@@ -43,8 +43,11 @@ this search indexer does not consume those presentation files.
 
 ### Connect a selected application viewer
 
-An app can call `present_toolbox_documentation_search` with the chosen
-folder and query to open a results tab in the selected viewer. The tab
+An app that owns a `RunMatSession` can install its viewer with
+`install_web_viewer_service`, then call
+`RunMatSession::present_toolbox_documentation_search` with the chosen folder
+and query. Keep the session in the owning worker until the viewer
+acknowledges the request. The tab
 shows up to 50 titles and relative source paths. Expand a result to read
 an excerpt from its current HTML text. The viewer does not fetch the source
 file. Runtime checks each result's title and query terms before opening the
@@ -59,11 +62,11 @@ explicitly selected folder. Runtime checks that the original folder, search
 path and filesystem still match. It then verifies the exact index result and
 the actual HTML title and text before asking the installed viewer to open a tab.
 
-Source HTML, links, styling, images, scripts and file URLs do not pass to
-the renderer. The product still needs an entry point that selects the toolbox
-and invokes these calls. Native Desktop viewer presentation also needs a
-current selected run. Navigation through authored links and assets needs a
-scoped document viewer.
+The viewer receives generated text reports. It does not receive source
+HTML, links, styling, images, scripts or file URLs. The Desktop UI still
+needs a toolbox picker and a worker request that owns the viewer for the
+duration of the search. Navigation through authored links and assets needs
+a viewer that can authorize each resource under the selected toolbox.
 
 RunMat writes `runmat-helpsearch-v1.json`. The
 [MathWorks reference](https://www.mathworks.com/help/matlab/ref/builddocsearchdb.html)
@@ -75,6 +78,5 @@ generate, read or replace MATLAB's database or claim that MATLAB can read
 RunMat's index.
 
 The native builtin builds the index and returns without opening a viewer.
-The app still needs an entry point to consume the index through the selected
-viewer; there is no `docsearch` language binding. The website's prepared
-page catalog and Desktop's remote project search do not read this index.
+There is no `docsearch` language binding. The website's prepared page catalog
+and Desktop's remote project search do not read this index.

@@ -309,6 +309,19 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
     }
 
+    /// Search the toolbox folder selected by the application and open the
+    /// verified results in this session's viewer. The caller must own the
+    /// session while the viewer acknowledges the request.
+    pub async fn present_toolbox_documentation_search(
+        &mut self,
+        folder: &str,
+        query: &str,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        self.runtime_context
+            .present_toolbox_documentation_search(folder, query)
+            .await
+    }
+
     /// Install the owning application's frame-presentation and callback-pump
     /// service. A host must supply actual completion receipts; merely having
     /// a plot registry or numeric figure handle does not grant this port.
