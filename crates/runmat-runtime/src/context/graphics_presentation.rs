@@ -22,6 +22,12 @@ pub(crate) use selected::complete_selected;
 #[cfg(feature = "plot-core")]
 pub use selected::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
 
+/// Borrow the original invocation and the exact host selected for the wait.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub type NativeFigureWaitCompletion<'a> =
+    Pin<Box<dyn Future<Output = Result<super::FigureWaitOutcome, RuntimeError>> + 'a>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsFlushRate {
     Immediate,
@@ -178,6 +184,25 @@ pub trait RuntimeGraphicsPresentationService {
         _retained_bytes: usize,
     ) -> Result<(), RuntimeError> {
         Err(native_placement_unavailable())
+    }
+
+    /// Select an existing native Figure without opening a window or using a
+    /// registry identity as presentation authority.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    fn prepare_native_figure_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _receiver: runmat_value::GraphicsReceiverRef,
+        _scene: runmat_value::GraphicsSceneLease,
+        _condition: super::FigureWaitCondition,
+    ) -> Result<NativeFigureWaitCompletion<'a>, RuntimeError> {
+        Err(
+            crate::build_runtime_error("the selected graphics host cannot wait on a native Figure")
+                .with_builtin("waitfor")
+                .with_identifier("RunMat:waitfor:NativeFigureWaitUnavailable")
+                .build(),
+        )
     }
 
     /// Transfer a selected scene's presentation to this host without presenting

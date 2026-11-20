@@ -137,6 +137,9 @@ pub(crate) mod imagesc;
 pub(crate) mod imshow;
 #[path = "ops/isgraphics.rs"]
 pub(crate) mod isgraphics;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[path = "ops/waitfor.rs"]
+mod waitfor;
 #[path = "ops/ishandle.rs"]
 pub(crate) mod ishandle;
 #[path = "ops/legend.rs"]

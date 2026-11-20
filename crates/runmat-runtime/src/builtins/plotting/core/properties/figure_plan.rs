@@ -106,6 +106,47 @@ impl PreparedFigureProperties {
     }
 }
 
+/// Build a wait only for the properties observed in the Figure commit path.
+/// Equality uses the same scalar normalization as the canonical setter.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn figure_wait_condition(
+    property: &Value,
+    expected: Option<&Value>,
+) -> BuiltinResult<crate::context::FigureWaitCondition> {
+    use crate::context::FigureWaitCondition;
+    let key = property_name(property, "waitfor")?;
+    let change = match key.as_str() {
+        "name" => FigureWaitCondition::Name(None),
+        "tag" => FigureWaitCondition::Tag(None),
+        "numbertitle" => FigureWaitCondition::NumberTitle(None),
+        "visible" => FigureWaitCondition::Visible(None),
+        _ => return Err(wait_property_unavailable(&key)),
+    };
+    let Some(expected) = expected else {
+        return Ok(change);
+    };
+    Ok(
+        match FigurePropertyEdit::parse_name(&key, expected, None, "waitfor")? {
+            FigurePropertyEdit::Name(name) => FigureWaitCondition::Name(Some(name)),
+            FigurePropertyEdit::Tag(tag) => FigureWaitCondition::Tag(Some(tag)),
+            FigurePropertyEdit::NumberTitle(title) => FigureWaitCondition::NumberTitle(Some(title)),
+            FigurePropertyEdit::Visible(visible) => FigureWaitCondition::Visible(Some(visible)),
+            _ => return Err(wait_property_unavailable(&key)),
+        },
+    )
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn wait_property_unavailable(property: &str) -> crate::RuntimeError {
+    crate::build_runtime_error(format!(
+        "waitfor: no commit-time observer for Figure property `{property}`"
+    ))
+    .with_builtin("waitfor")
+    .with_identifier("RunMat:waitfor:PropertyUnavailable")
+    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+    .build()
+}
+
 impl FigurePropertyEdit {
     fn parse(
         key: &Value,
@@ -113,9 +154,17 @@ impl FigurePropertyEdit {
         target: Option<FigureHandle>,
         builtin: &'static str,
     ) -> BuiltinResult<Self> {
-        let key = property_name(key, builtin)?;
+        Self::parse_name(&property_name(key, builtin)?, value, target, builtin)
+    }
+
+    fn parse_name(
+        key: &str,
+        value: &Value,
+        target: Option<FigureHandle>,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
         let opts = LineStyleParseOptions::generic(builtin);
-        Ok(match key.as_str() {
+        Ok(match key {
             "name" => Self::Name(
                 value_as_text_string(value)
                     .map_err(|source| {

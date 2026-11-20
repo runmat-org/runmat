@@ -20,6 +20,9 @@ mod cleanup_lifecycle;
 pub use cleanup_completion::RuntimeFunctionCleanup;
 mod current_class_product;
 mod graphics_presentation;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub use graphics_presentation::NativeFigureWaitCompletion;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 mod web_graphics;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]

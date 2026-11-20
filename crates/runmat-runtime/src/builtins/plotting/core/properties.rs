@@ -28,6 +28,8 @@ mod app_axes_plan;
 pub(crate) use app_axes_plan::{prepare_app_axes, AppAxesEdits};
 #[path = "properties/figure_plan.rs"]
 mod figure_plan;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use figure_plan::figure_wait_condition;
 pub(crate) use figure_plan::prepare_app_figure;
 #[path = "properties/figure_read.rs"]
 mod figure_read;

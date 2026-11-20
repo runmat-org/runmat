@@ -388,6 +388,19 @@ impl Inner {
 }
 
 impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
+    fn prepare_native_figure_wait<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        receiver: GraphicsReceiverRef,
+        scene: GraphicsSceneLease,
+        condition: FigureWaitCondition,
+    ) -> Result<super::NativeFigureWaitCompletion<'a>, RuntimeError> {
+        Ok(Box::pin(async move {
+            self.wait_for_selected_figure(runtime, &receiver, &scene, condition)
+                .await
+        }))
+    }
+
     fn prepare_native_figure_placement<'a>(
         &'a self,
         runtime: &'a super::RuntimeContext,
