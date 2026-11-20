@@ -25,6 +25,8 @@ mod bounds;
 mod box_budget;
 #[path = "portfolio/linear.rs"]
 mod linear;
+#[path = "portfolio/moments.rs"]
+mod moments;
 
 use runmat_builtins::PortfolioProperty as Property;
 

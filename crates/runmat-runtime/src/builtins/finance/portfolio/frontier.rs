@@ -70,14 +70,7 @@ pub(super) async fn estimate(
         Choice::Max => {
             // A Portfolio still requires valid covariance even though the
             // maximum-return LP itself has no quadratic term.
-            let p =
-                covariance_upper(model.feasible.count, model.covariance, false, &mut work).await?;
-            let valid = qp::certify_covariance(&p, &mut work.cooperation).await?;
-            work.check()?;
-            if !valid {
-                return Err(nonconvex());
-            }
-            drop(p);
+            verify_covariance(model.feasible.count, model.covariance, LIMITS, &mut work).await?;
             (model.maximum(&mut work).await?, 1)
         }
         Choice::Both => {
@@ -514,6 +507,31 @@ fn infeasible() -> RuntimeError {
 
 fn nonconvex() -> RuntimeError {
     failure("Nonconvex", "AssetCovar is not positive semidefinite")
+}
+
+/// Verify previously validated symmetric covariance with the same owner as
+/// the frontier. Admit its workspace before creating the sparse projection.
+pub(super) async fn verify_covariance(
+    assets: usize,
+    covariance: &[f64],
+    method: &'static str,
+    work: &mut Work<'_>,
+) -> BuiltinResult<()> {
+    work.check()?;
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(work.runtime),
+        method,
+        "the selected covariance certificate requires an unbounded workspace",
+    )?;
+    work.cooperation.pin_allocation_epoch()?;
+    work.check()?;
+    let upper = covariance_upper(assets, covariance, false, work).await?;
+    let valid = qp::certify_covariance(&upper, &mut work.cooperation).await?;
+    work.check()?;
+    if !valid {
+        return Err(nonconvex());
+    }
+    Ok(())
 }
 
 fn unbounded() -> RuntimeError {

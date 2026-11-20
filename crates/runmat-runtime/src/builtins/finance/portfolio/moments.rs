@@ -1,0 +1,96 @@
+//! Authored mean and covariance for the exact selected Portfolio.
+
+use super::*;
+
+const SET: &str = "setAssetMoments";
+const MEAN: Property = Property::AssetMean;
+const COVAR: Property = Property::AssetCovar;
+
+/// Update moments together, preserving other properties and the established
+/// asset universe. An omitted covariance retains its original storage; an
+/// explicit double [] clears it.
+pub(super) async fn set(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    let mut work = Work::capture_for(runtime, SET)?;
+    let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
+    work.check()?;
+    let Some((Value::Object(receiver), supplied)) = args.split_first() else {
+        return Err(invalid(
+            "setAssetMoments requires an authored Portfolio receiver",
+        ));
+    };
+    if !(1..=3).contains(&supplied.len()) {
+        return Err(invalid(
+            "setAssetMoments expects AssetMean and optional AssetCovar and NumAssets",
+        ));
+    }
+    let mut fields = authored_fields(receiver)?;
+    let mean = optional_real(supplied.first(), MEAN)?
+        .ok_or_else(|| invalid("setAssetMoments requires a nonempty AssetMean"))?;
+    let covariance_input = supplied.get(1);
+    let covariance = optional_real(covariance_input, COVAR)?;
+    let requested = supplied.get(2);
+    if requested.is_some_and(is_empty) {
+        return Err(invalid(
+            "clearing NumAssets with supplied or retained asset data is not supported",
+        ));
+    }
+    let mut assets = fixed_asset_count(&fields, requested)?;
+    for (property, value) in [(MEAN, Some(mean)), (COVAR, covariance)] {
+        if let Some(value) = value {
+            let size = value.asset_extent(property)?;
+            if size != 1 {
+                if assets.is_some_and(|assets| assets != size) {
+                    return Err(invalid("asset moments do not match NumAssets"));
+                }
+                assets = Some(size);
+            }
+            value.validate(property, &mut work).await?;
+        }
+    }
+    let assets = assets.unwrap_or(1);
+    if let Some(covariance) = covariance {
+        verify_covariance(covariance, &mut work).await?;
+    }
+    let count = Value::Num(assets as f64);
+    let new_mean = mean.project(MEAN, assets, &mut work).await?;
+    let new_covariance = match covariance {
+        Some(value) => Some(value.project(COVAR, assets, &mut work).await?),
+        None => None,
+    };
+    fields[Property::NumAssets as usize] = Some(&count);
+    fields[MEAN as usize] = Some(&new_mean);
+    if let Some(input) = covariance_input {
+        fields[COVAR as usize] = Some(new_covariance.as_ref().unwrap_or(input));
+    }
+    publish_authored_fields(&work, fields)
+}
+
+async fn verify_covariance(value: Real<'_>, work: &mut Work<'_>) -> BuiltinResult<()> {
+    let (data, [rows, columns]) = value.parts();
+    // The validated scalar and vector inputs expand to a nonnegative
+    // diagonal, so they need no solver workspace to certify.
+    if rows == 1 || columns == 1 {
+        return Ok(());
+    }
+    for (column, values) in data.chunks_exact(rows).enumerate() {
+        // Symmetry is already checked; test only the strict upper triangle.
+        for chunk in values[..column].chunks(Work::CHUNK) {
+            if chunk.iter().any(|&value| value != 0.) {
+                return frontier::verify_covariance(rows, data, SET, work).await;
+            }
+            work.completed(chunk.len()).await?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn get(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    products: usize,
+) -> BuiltinResult<[Option<RootedValue>; 2]> {
+    read_authored_pair(runtime, args, "getAssetMoments", [MEAN, COVAR], products)
+}

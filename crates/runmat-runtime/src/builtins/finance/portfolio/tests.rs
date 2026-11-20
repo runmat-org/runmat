@@ -36,6 +36,13 @@ fn set_bounds(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedV
     ))
 }
 
+fn set_moments(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(moments::set(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+    ))
+}
+
 fn set_linear(
     runtime: &RuntimeContext,
     args: &[Value],
@@ -92,6 +99,24 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetCovar", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetList", [0, 0], &[]);
+    let expanded = set_moments(
+        &runtime,
+        &[
+            empty.value().clone(),
+            Value::Num(0.125),
+            Value::Num(0.25),
+            Value::Num(2.),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&expanded), "AssetMean", [2, 1], &[0.125; 2]);
+    expect_tensor(
+        object(&expanded),
+        "AssetCovar",
+        [2, 2],
+        &[0.25, 0., 0., 0.25],
+    );
+    expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
     let single = set_defaults(&runtime, &[empty.value().clone()]).unwrap();
     assert_eq!(object(&single).property("NumAssets"), Some(&Value::Num(1.)));
     expect_tensor(object(&single), "LowerBound", [1, 1], &[0.]);
@@ -729,6 +754,35 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     assert!(ledger.snapshot().free_bytes() < retained);
     drop(default_constraints);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
+    let moments = set_moments(
+        &runtime,
+        &[
+            result.value().clone(),
+            Value::Num(0.25),
+            tensor([1, 2], &[1., 4.]),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&moments), "AssetMean", [2, 1], &[0.25; 2]);
+    expect_tensor(object(&moments), "AssetCovar", [2, 2], &[1., 0., 0., 4.]);
+    assert!(ledger.snapshot().free_bytes() < retained);
+    drop(moments);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
+    let denied = set_moments(
+        &runtime,
+        &[
+            result.value().clone(),
+            Value::Num(0.25),
+            tensor([2, 2], &[1., 0.25, 0.25, 4.]),
+        ],
+    )
+    .err()
+    .expect("an uncertified solver workspace must not be allocated");
+    assert_eq!(
+        denied.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let updated = set_linear(
         &runtime,
         &[
@@ -881,19 +935,26 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
 #[test]
 fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
-    let original = run(
+    let constraints = run(
         &runtime,
         &[
-            Value::string("mean"),
-            tensor([2, 1], &[0.125, 0.25]),
-            Value::string("covar"),
-            tensor([2, 1], &[1.0, 4.0]),
+            Value::string("NumAssets"),
+            Value::Num(2.),
             Value::string("lb"),
             Value::Num(0.0),
             Value::string("budget"),
             Value::Num(1.0),
             Value::string("InitPort"),
             Value::Num(0.5),
+        ],
+    )
+    .unwrap();
+    let original = set_moments(
+        &runtime,
+        &[
+            constraints.value().clone(),
+            tensor([1, 2], &[0.125, 0.25]),
+            tensor([2, 1], &[1.0, 4.0]),
         ],
     )
     .unwrap();
@@ -907,6 +968,66 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         for (actual, expected) in tensor.as_f64_slice().unwrap().iter().zip(expected) {
             assert!((actual - expected).abs() < 1e-5, "{actual} != {expected}");
         }
+    }
+    let [mean, covariance] = moments::get(&runtime, receiver_args(&original), 2).unwrap();
+    check(mean, [2, 1], &[0.125, 0.25]);
+    check(covariance, [2, 2], &[1., 0., 0., 4.]);
+    let [mean, covariance] = moments::get(&runtime, receiver_args(&original), 1).unwrap();
+    check(mean, [2, 1], &[0.125, 0.25]);
+    assert!(covariance.is_none());
+    let correlated = set_moments(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::Num(0.125),
+            tensor([2, 2], &[1., 0.25, 0.25, 4.]),
+        ],
+    )
+    .unwrap();
+    let [mean, covariance] = moments::get(&runtime, receiver_args(&correlated), 2).unwrap();
+    check(mean, [2, 1], &[0.125; 2]);
+    check(covariance, [2, 2], &[1., 0.25, 0.25, 4.]);
+    let retained = set_moments(&runtime, &[correlated.value().clone(), Value::Num(0.25)]).unwrap();
+    let field = |model: &RootedValue| {
+        let Some(Value::Tensor(covariance)) = object(model).property("AssetCovar") else {
+            panic!("retained covariance");
+        };
+        covariance.as_f64_slice().unwrap().as_ptr()
+    };
+    assert_eq!(field(&retained), field(&correlated));
+    let cleared = set_moments(
+        &runtime,
+        &[
+            retained.value().clone(),
+            Value::Num(0.25),
+            tensor([0, 0], &[]),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&cleared), "AssetCovar", [0, 0], &[]);
+    expect_tensor(
+        object(&retained),
+        "AssetCovar",
+        [2, 2],
+        &[1., 0.25, 0.25, 4.],
+    );
+    let nonconvex = set_moments(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::Num(0.125),
+            tensor([2, 2], &[1., 2., 2., 1.]),
+        ],
+    )
+    .err()
+    .expect("symmetric but indefinite covariance must fail the same certificate as frontiers");
+    assert_eq!(nonconvex.identifier(), Some("RunMat:Portfolio:Nonconvex"));
+    for malformed in [tensor([2, 2], &[1., 0., 1., 4.]), tensor([3, 1], &[1.0; 3])] {
+        assert!(set_moments(
+            &runtime,
+            &[original.value().clone(), Value::Num(0.125), malformed],
+        )
+        .is_err());
     }
     // Explicit Both, omitted Choice and [] all select min risk first.
     for choice in [None, Some(Value::string("Both")), Some(tensor([0, 0], &[]))] {
@@ -980,15 +1101,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
 
     // All allocations have zero expected return, but variance still gives
     // a unique minimum-risk point. All ten default columns select it.
-    let flat = run(
-        &runtime,
-        &[
-            original.value().clone(),
-            Value::string("AssetMean"),
-            Value::Num(0.),
-        ],
-    )
-    .unwrap();
+    let flat = set_moments(&runtime, &[original.value().clone(), Value::Num(0.)]).unwrap();
     let [weights, _, _] =
         block_on(frontier::estimate_frontier(&runtime, flat.value(), None, 1)).unwrap();
     check(weights, [2, 10], &[0.8, 0.2].repeat(10));
