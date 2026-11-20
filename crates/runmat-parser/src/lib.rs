@@ -1,4 +1,5 @@
 mod ast;
+pub mod build_tool;
 pub mod debugger;
 mod error;
 pub mod fea;

@@ -35,6 +35,10 @@ const COLORMAP_COMMAND_KEYWORDS: &[&str] = &[
 
 const COMMAND_VERBS: &[CommandVerb] = &[
     CommandVerb {
+        name: "buildtool",
+        arg_kind: REQUIRED_PATH_WORDS,
+    },
+    CommandVerb {
         name: "hold",
         arg_kind: CommandArgKind::Keyword {
             allowed: &["on", "off", "all", "reset"],

@@ -19,6 +19,78 @@ fn basic_command_syntax_to_func_call() {
 }
 
 #[test]
+fn buildtool_command_preserves_task_order_options_and_path_literals() {
+    use runmat_parser::build_tool::{
+        parse_build_tool_arguments, BuildToolAction, BuildToolCommand,
+    };
+
+    fn command(
+        source: &str,
+    ) -> Result<BuildToolCommand, runmat_parser::build_tool::BuildToolArgumentError> {
+        let parsed = parse_with_options(source, ParserOptions::new(CompatMode::Matlab)).unwrap();
+        match parsed.body.as_slice() {
+            [Stmt::ExprStmt(Expr::CommandCall(name, args, _), _, _)] => {
+                assert_eq!(name, "buildtool");
+                parse_build_tool_arguments(args)
+            }
+            other => panic!("expected one command for {source:?}; got {other:?}"),
+        }
+    }
+
+    assert_eq!(
+        command("buildtool release smoke smoke -buildFile ../buildfile.m"),
+        Ok(BuildToolCommand {
+            build_file: Some("../buildfile.m".into()),
+            action: BuildToolAction::Run(vec!["release".into(), "smoke".into(), "smoke".into()]),
+        }),
+    );
+    assert_eq!(
+        command("buildtool -tasks -buildFile 'local tools/with''quote.m'"),
+        Ok(BuildToolCommand {
+            build_file: Some("local tools/with'quote.m".into()),
+            action: BuildToolAction::List,
+        }),
+    );
+    assert_eq!(
+        parse_build_tool_arguments(&[]),
+        Ok(BuildToolCommand {
+            build_file: None,
+            action: BuildToolAction::Run(Vec::new()),
+        }),
+    );
+
+    for (source, expected_word) in [
+        ("buildtool -tasks all", "all"),
+        ("buildtool -tasks smoke", "smoke"),
+        ("buildtool smoke -tasks", "-tasks"),
+        ("buildtool -buildFile", "-buildFile"),
+        ("buildtool -buildFile -tasks", "-tasks"),
+        ("buildtool -buildFile ''", "''"),
+        (
+            "buildtool -buildFile first.m -buildFile second.m",
+            "-buildFile",
+        ),
+        ("buildtool -parallel", "-parallel"),
+    ] {
+        let error = command(source).unwrap_err();
+        assert_eq!(&source[error.span.start..error.span.end], expected_word);
+    }
+    for source in ["buildtool", "buildtool('smoke')", "buildtool - tasks"] {
+        let parsed = parse_with_options(source, ParserOptions::new(CompatMode::Matlab)).unwrap();
+        assert!(
+            !matches!(
+                parsed.body.as_slice(),
+                [Stmt::ExprStmt(Expr::CommandCall(..), _, _)]
+            ),
+            "{source:?} must keep normal expression resolution",
+        );
+    }
+    assert!(
+        parse_with_options("buildtool -tasks", ParserOptions::new(CompatMode::Strict),).is_err()
+    );
+}
+
+#[test]
 fn debugger_command_keeps_file_markers_locations_and_condition_source() {
     use runmat_parser::debugger::{
         parse_debug_stop_request, DebugStopEvent, DebugStopFile, DebugStopLocation,

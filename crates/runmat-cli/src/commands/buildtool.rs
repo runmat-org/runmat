@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use runmat_config::runtime::RunMatRuntimeConfig;
+use runmat_core::build_tool::{BuildToolAction, BuildToolOutcome};
 use runmat_core::InvocationControl;
 use runmat_execution::{CancellationReason, CancellationSource};
 
@@ -12,7 +13,7 @@ use crate::commands::{package::install_project_for_source, session::create_sessi
 pub(crate) async fn execute(
     path: Option<&Path>,
     list: bool,
-    task_names: &[String],
+    task_names: Vec<String>,
     cli: &Cli,
     config: &RunMatRuntimeConfig,
 ) -> Result<()> {
@@ -36,25 +37,24 @@ pub(crate) async fn execute(
         .drive_until(async {
             let selected = session.select_build_file_source(path, &control).await?;
             let _project = install_project_for_source(&mut session, selected.path(), cli).await?;
-            let file = session
-                .compile_selected_build_file_source(selected, &control)
-                .await?;
-            let plan = session.author_selected_build_file(&file, &control).await?;
-            if list {
+            let action = if list {
+                BuildToolAction::List
+            } else {
+                BuildToolAction::Run(task_names)
+            };
+            if let BuildToolOutcome::Listed(tasks) = session
+                .execute_captured_build_tool(selected, action, &control)
+                .await?
+            {
                 let mut stdout = std::io::stdout().lock();
-                for task in plan.tasks() {
-                    if task.description().is_empty() {
-                        writeln!(stdout, "{}", task.name())?;
+                for task in tasks {
+                    if task.description.is_empty() {
+                        writeln!(stdout, "{}", task.name)?;
                     } else {
-                        writeln!(stdout, "{} - {}", task.name(), task.description())?;
+                        writeln!(stdout, "{} - {}", task.name, task.description)?;
                     }
                 }
                 stdout.flush()?;
-            } else {
-                let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
-                session
-                    .run_selected_build_plan(&file, &plan, &requested, &control)
-                    .await?;
             }
             Ok::<(), anyhow::Error>(())
         })

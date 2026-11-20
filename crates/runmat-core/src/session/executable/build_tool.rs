@@ -7,17 +7,65 @@ use std::path::PathBuf;
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValue;
 
-#[cfg(not(target_arch = "wasm32"))]
-use crate::build_tool::SelectedBuildFileSource;
 use crate::build_tool::{
     check_task_admission, require_task_admission_workspace, AdmittedBuildTaskFunctions,
     SelectedBuildFile, SelectedBuildPlan,
+};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::build_tool::{
+    BuildToolAction, BuildToolListedTask, BuildToolOutcome, SelectedBuildFileSource,
 };
 use crate::{ExecutableSource, InvocationControl, RunError, RunMatSession};
 
 use super::{ensure_invocation_allowed, runtime_error};
 
 impl RunMatSession {
+    /// Execute a foreground command after the host has selected immutable
+    /// BuildFile bytes and installed the appropriate project configuration.
+    /// This borrows the session; it is not a reentrant call into a running VM.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn execute_captured_build_tool(
+        &mut self,
+        selected: SelectedBuildFileSource,
+        action: BuildToolAction,
+        control: &InvocationControl,
+    ) -> Result<BuildToolOutcome, RunError> {
+        ensure_invocation_allowed(control, &self.runtime_context)?;
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let runtime = self
+            .runtime_context
+            .clone()
+            .with_cancellation_token(admission.token());
+        let file = self
+            .compile_selected_build_file_source(selected, control)
+            .await?;
+        let plan = self.author_selected_build_file(&file, control).await?;
+        match action {
+            BuildToolAction::List => {
+                let mut tasks = Vec::new();
+                for task in plan.tasks() {
+                    ensure_invocation_allowed(control, &runtime)?;
+                    check_task_admission(&runtime)?;
+                    tasks.push(BuildToolListedTask {
+                        name: task.name().to_owned(),
+                        description: task.description().to_owned(),
+                    });
+                }
+                ensure_invocation_allowed(control, &runtime)?;
+                check_task_admission(&runtime)?;
+                Ok(BuildToolOutcome::Listed(tasks))
+            }
+            BuildToolAction::Run(task_names) => {
+                let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
+                self.run_selected_build_plan(&file, &plan, &requested, control)
+                    .await?;
+                Ok(BuildToolOutcome::Ran)
+            }
+        }
+    }
+
     /// Capture an explicit .m file or a directory's buildfile.m. If no path is
     /// supplied, capture the nearest buildfile.m through the selected CWD.
     /// The native host may now install its frozen package graph for this path

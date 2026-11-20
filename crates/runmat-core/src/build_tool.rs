@@ -27,6 +27,18 @@ pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
     SelectedBuildPlanAuthoring,
 };
+pub use runmat_parser::build_tool::BuildToolAction;
+
+/// The foreground BuildFile command's result after successful execution.
+pub enum BuildToolOutcome {
+    Ran,
+    Listed(Vec<BuildToolListedTask>),
+}
+
+pub struct BuildToolListedTask {
+    pub name: String,
+    pub description: String,
+}
 
 /// A task name and description authored by one immutable local callable.
 /// The origin identifies source and code; the invoking session must separately
