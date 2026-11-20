@@ -16,10 +16,17 @@ use runmat_value::Value;
 
 const BUILTIN: &str = "uitable";
 
+// The live table owns the style transaction; language registration waits for
+// the full typed Style object and target contract.
+#[allow(dead_code)]
+#[path = "app_table/styles.rs"]
+pub(crate) mod styles;
+
 pub(super) struct AppTableEntry {
     pub(super) receiver: GraphicsReceiverRef,
     pub(super) data: GraphicsValueToken,
     pub(super) app_data: AppData,
+    styles: Arc<[styles::AppliedStyle]>,
 }
 
 /// Withdraw an unpublished result on rejection or drop of its presenting
@@ -113,7 +120,7 @@ pub(crate) async fn create(
         service.admit_scene_update(&proposal)?;
     }
     work.check()?;
-    let candidate = source.clone_with_ui_table_insertion(insertion);
+    let candidate = source.clone_with_ui_table_projection(insertion);
     if candidate
         .retained_snapshot_bytes()
         .is_none_or(|actual| actual > bytes)
@@ -156,6 +163,7 @@ pub(crate) async fn create(
                 receiver: receiver.clone(),
                 data: retained,
                 app_data: AppData::default(),
+                styles: Arc::default(),
             },
         );
         state.revision = state.revision.wrapping_add(1);
@@ -276,35 +284,36 @@ pub(crate) async fn try_delete(
     drop(removed);
     drop(retirement);
     drop(source);
-    let mut repaint = RemovalRepaint {
+    let mut repaint = CommittedTableRepaint {
         runtime,
         entry,
         parent: selection.figure_receiver().clone(),
         acknowledged: false,
+        builtin: DELETE,
     };
     present(runtime, service.as_ref(), &repaint.entry, &repaint.parent).await?;
     repaint.acknowledged = true;
     Ok(true)
 }
 
-/// If the future is cancelled or a host cannot acknowledge the new frame,
-/// keep the removal and stage the current Figure for correction. Success is
-/// returned only after the selected renderer's real receipt.
-struct RemovalRepaint<'a> {
+/// Repaint the authoritative committed table scene after a failed or cancelled
+/// presentation. Return success only after the selected renderer's receipt.
+struct CommittedTableRepaint<'a> {
     runtime: &'a RuntimeContext,
     entry: FigureSnapshotEntry,
     parent: GraphicsReceiverRef,
     acknowledged: bool,
+    builtin: &'static str,
 }
 
-impl Drop for RemovalRepaint<'_> {
+impl Drop for CommittedTableRepaint<'_> {
     fn drop(&mut self) {
         let _scope = self.runtime.enter();
         if !self.acknowledged {
             if let Ok(service) = self
                 .runtime
                 .service_ports()
-                .require_graphics_presentation(DELETE)
+                .require_graphics_presentation(self.builtin)
             {
                 let _ = service.stage_scene(self.parent.clone());
             }

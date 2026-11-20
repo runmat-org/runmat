@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use runmat_plot::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
 use runmat_value::Value;
 
 use super::super::style::rgb8_from_name_or_token;
@@ -171,6 +172,37 @@ impl<'a> UiStyleFields<'a> {
         }
         Ok(style)
     }
+}
+
+/// Prepare the style fields implemented by the existing table renderer.
+/// Refuse styles the renderer cannot honor before changing a live table.
+#[allow(dead_code)] // Live transaction is staged until Style handle registration.
+pub(crate) fn prepare_table_style(pairs: &[(&str, &Value)]) -> BuiltinResult<UiTableCellStyle> {
+    let fields = UiStyleFields::parse(pairs)?;
+    if fields.font_name.is_some()
+        || fields.font_weight.is_some()
+        || fields.font_angle.is_some()
+        || fields.horizontal_clipping.is_some()
+        || fields.interpreter.is_some()
+        || fields.icon.is_some()
+        || fields.icon_alignment.is_some()
+    {
+        return Err(plotting_error(
+            "addStyle",
+            "addStyle: the selected table renderer only supports background color, font color, and horizontal alignment",
+        ));
+    }
+    Ok(UiTableCellStyle {
+        background: fields.background_color,
+        foreground: fields.font_color,
+        alignment: fields
+            .horizontal_alignment
+            .map(|alignment| match alignment {
+                HorizontalAlignment::Left => UiTableTextAlignment::Left,
+                HorizontalAlignment::Center => UiTableTextAlignment::Center,
+                HorizontalAlignment::Right => UiTableTextAlignment::Right,
+            }),
+    })
 }
 
 fn one_of<P: Copy>(

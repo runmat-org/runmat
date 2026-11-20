@@ -18,6 +18,7 @@ struct Host {
     reject_presentation: Cell<bool>,
     admissions: Cell<u32>,
     presentations: Cell<u32>,
+    staged: Cell<u32>,
     expected_tables: Cell<usize>,
 }
 
@@ -50,6 +51,15 @@ impl RuntimeGraphicsPresentationService for Host {
             return Err(error("test selected host refused presentation"));
         }
         Ok(Box::pin(Paint(false)))
+    }
+
+    fn stage_scene(
+        &self,
+        receiver: GraphicsReceiverRef,
+    ) -> BuiltinResult<crate::context::GraphicsSceneStaging> {
+        assert!(graphics_receiver_valid(&receiver));
+        self.staged.set(self.staged.get() + 1);
+        Ok(crate::context::GraphicsSceneStaging::DeferredToFlush)
     }
 }
 
@@ -99,7 +109,13 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         )
         .unwrap();
         let owner = current_figure_handle();
-        let data = Value::Int(runmat_value::IntValue::U64(u64::MAX));
+        let data = Value::Tensor(
+            runmat_value::Tensor::new_integer(
+                runmat_value::IntegerStorage::U64(vec![u64::MAX, 1, 2, 3]),
+                vec![2, 2],
+            )
+            .unwrap(),
+        );
         let arguments = [parent.value().clone(), Value::from("Data"), data.clone()];
         let create_table = || {
             futures::executor::block_on(crate::builtins::table::builtins::uitable_builtin(
@@ -132,6 +148,89 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(host.admissions.get(), 3);
         assert_eq!(host.presentations.get(), 2);
 
+        use runmat_plot::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
+        let add = |target, pairs: &[(&str, &Value)]| {
+            futures::executor::block_on(styles::add(&runtime, table.value(), target, pairs))
+        };
+        let remove = |order: Option<&[usize]>| {
+            futures::executor::block_on(styles::remove(&runtime, table.value(), order))
+        };
+        let painted =
+            |row, column| clone_figure(owner).unwrap().ui_tables()[0].cell_style(row, column);
+        let red = Value::from("#ff0000");
+        let green = Value::from("#00ff00");
+        let blue = Value::from("#0000ff");
+        let yellow = Value::from("#ffff00");
+        let right = Value::from("right");
+        add(
+            styles::Target::Table,
+            &[("BackgroundColor", &red), ("FontColor", &blue)],
+        )
+        .unwrap();
+        add(
+            styles::Target::Cells(&[[1, 1]]),
+            &[("BackgroundColor", &green), ("HorizontalAlignment", &right)],
+        )
+        .unwrap();
+        add(
+            styles::Target::Rows(&[1, 2]),
+            &[("BackgroundColor", &yellow)],
+        )
+        .unwrap();
+        let ordered = styles::read(&runtime, table.value()).unwrap();
+        assert_eq!(ordered.len(), 3, "the row vector is one style application");
+        assert_eq!(ordered[2].targets.len(), 2);
+        assert_eq!(
+            painted(0, 0),
+            UiTableCellStyle {
+                background: Some([1.0, 1.0, 0.0]),
+                foreground: Some([0.0, 0.0, 1.0]),
+                alignment: Some(UiTableTextAlignment::Right),
+            },
+            "later rows override an earlier cell only for properties they specify",
+        );
+        assert_eq!(painted(1, 1).background, Some([1.0, 1.0, 0.0]));
+        assert!(add(styles::Target::Columns(&[3]), &[("FontColor", &red)]).is_err());
+        assert!(add(styles::Target::Table, &[("Icon", &Value::from("success"))]).is_err());
+        assert!(remove(Some(&[1, 4])).is_err());
+        let other = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        assert!(styles::read(&other, table.value()).is_err());
+        host.reject_before_commit.set(true);
+        assert!(remove(Some(&[1, 3])).is_err());
+        assert_eq!(
+            styles::read(&runtime, table.value()).unwrap().as_ref(),
+            ordered.as_ref()
+        );
+        host.reject_before_commit.set(false);
+        remove(Some(&[1, 3])).unwrap();
+        assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
+        assert_eq!(
+            painted(0, 0),
+            UiTableCellStyle {
+                background: Some([0.0, 1.0, 0.0]),
+                foreground: None,
+                alignment: Some(UiTableTextAlignment::Right),
+            },
+        );
+        assert_eq!(painted(1, 1), UiTableCellStyle::default());
+        remove(None).unwrap();
+        assert!(styles::read(&runtime, table.value()).unwrap().is_empty());
+        assert_eq!(painted(0, 0), UiTableCellStyle::default());
+        let staged = host.staged.get();
+        host.reject_presentation.set(true);
+        assert!(add(styles::Target::Table, &[("BackgroundColor", &red)]).is_err());
+        assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
+        assert_eq!(painted(0, 0).background, Some([1.0, 0.0, 0.0]));
+        assert_eq!(
+            host.staged.get(),
+            staged + 1,
+            "a committed style retains its ordered state and stages corrective repaint"
+        );
+        host.reject_presentation.set(false);
+        remove(None).unwrap();
+        let after_styles = host.presentations.get();
+        assert_eq!(after_styles, 9);
+
         let alias = table.value().clone();
         let delete = |target: &Value| {
             futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
@@ -144,15 +243,16 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         host.reject_before_commit.set(true);
         assert!(delete(&alias).is_err());
         assert!(graphics_receiver_valid(selection.receiver()));
-        assert_eq!(host.presentations.get(), 2);
+        assert_eq!(host.presentations.get(), after_styles);
         assert_eq!(clone_figure(owner).unwrap().ui_tables().len(), 1);
         host.reject_before_commit.set(false);
         host.expected_tables.set(0);
         assert!(delete(&alias).is_ok());
-        assert_eq!(host.presentations.get(), 3);
+        assert_eq!(host.presentations.get(), after_styles + 1);
         assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
         assert!(!graphics_receiver_valid(selection.receiver()));
         assert!(read_data(&selection, Some(&runtime), "get").is_err());
+        assert!(styles::read(&runtime, &alias).is_err());
         let Value::HandleObject(original) = table.value() else {
             panic!("expected native table handle");
         };
@@ -170,7 +270,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert!(!selection.receiver().shares_lease(replacement.receiver()));
         assert!(delete(&alias).is_err());
         assert!(graphics_receiver_valid(replacement.receiver()));
-        assert_eq!(host.presentations.get(), 4);
+        assert_eq!(host.presentations.get(), after_styles + 2);
         clear_figure(Some(owner)).unwrap();
         assert!(!graphics_receiver_valid(replacement.receiver()));
         assert!(read_data(&replacement, Some(&runtime), "get").is_err());

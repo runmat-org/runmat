@@ -511,12 +511,12 @@ pub use ui_table::{
 
 /// One bounded replacement of the table presentation list. Preparation does
 /// not clone the Figure's plot or axes state.
-pub struct PreparedUiTableInsertion {
+pub struct PreparedUiTableProjection {
     tables: Vec<UiTablePresentation>,
     retained_bytes: usize,
 }
 
-impl PreparedUiTableInsertion {
+impl PreparedUiTableProjection {
     pub fn retained_snapshot_bytes(&self) -> usize {
         self.retained_bytes
     }
@@ -727,24 +727,47 @@ impl Figure {
     pub fn prepare_ui_table_insertion(
         &self,
         table: UiTablePresentation,
-    ) -> Result<PreparedUiTableInsertion, &'static str> {
+    ) -> Result<PreparedUiTableProjection, &'static str> {
         self.check_ui_table_insert(&table)?;
         let mut tables = self.ui_tables.clone();
         tables.push(table);
+        self.prepare_ui_table_projection(tables)
+    }
+
+    /// Budget the complete replacement using the same retained table list as
+    /// insertion. The scene owner admits it before cloning the Figure.
+    pub fn prepare_ui_table_style_replacement(
+        &self,
+        id: u32,
+        styles: Vec<UiTableStyleLayer>,
+    ) -> Result<PreparedUiTableProjection, &'static str> {
+        let mut tables = self.ui_tables.clone();
+        tables
+            .iter_mut()
+            .find(|table| table.id() == id)
+            .ok_or("no table projection with that id")?
+            .replace_styles(styles)?;
+        self.prepare_ui_table_projection(tables)
+    }
+
+    fn prepare_ui_table_projection(
+        &self,
+        tables: Vec<UiTablePresentation>,
+    ) -> Result<PreparedUiTableProjection, &'static str> {
         let retained_bytes = (|| {
             self.retained_snapshot_bytes()?
                 .checked_sub(retained_ui_table_bytes(&self.ui_tables, self.ui_tables.capacity())?)?
                 .checked_add(retained_ui_table_bytes(&tables, tables.capacity())?)
         })()
         .ok_or("app table scene retention overflowed")?;
-        Ok(PreparedUiTableInsertion { tables, retained_bytes })
+        Ok(PreparedUiTableProjection { tables, retained_bytes })
     }
 
     /// Materialize only after the selected host admits the prepared bound.
     /// The caller authenticates the unchanged source Figure before publishing.
-    pub fn clone_with_ui_table_insertion(&self, insertion: PreparedUiTableInsertion) -> Self {
+    pub fn clone_with_ui_table_projection(&self, projection: PreparedUiTableProjection) -> Self {
         let mut candidate = self.clone();
-        candidate.ui_tables = insertion.tables;
+        candidate.ui_tables = projection.tables;
         candidate
     }
 
