@@ -12,31 +12,47 @@ pub(super) fn pinned_hook_paths(
     value: &Value,
     runtime: &RuntimeContext,
 ) -> Result<Vec<PathBuf>, RuntimeError> {
-    runmat_runtime::context::host_allocation::require_unbounded_workspace(
-        Some(runtime),
-        "batch",
-        "AttachedFiles path capture needs unrestricted workspace",
-    )?;
-    paths(value)
+    paths(value, || {
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "batch",
+            "AttachedFiles path capture needs unrestricted workspace",
+        )
+    })
 }
 
-fn paths(value: &Value) -> Result<Vec<PathBuf>, RuntimeError> {
+fn paths(
+    value: &Value,
+    admit: impl FnOnce() -> Result<(), RuntimeError>,
+) -> Result<Vec<PathBuf>, RuntimeError> {
     match value {
         Value::Cell(cell) => {
             cell.validate_layout().map_err(|_| invalid())?;
             bounded_vector(cell.shape(), cell.data().len())?;
+            if cell.data().is_empty() {
+                return Ok(Vec::new());
+            }
+            admit()?;
             cell.data().iter().map(scalar_path).collect()
         }
         Value::StringArray(array) => {
             array.validate_layout().map_err(|_| invalid())?;
             bounded_vector(array.shape(), array.data().len())?;
+            if array.data().is_empty() {
+                return Ok(Vec::new());
+            }
+            admit()?;
             array
                 .data()
                 .iter()
                 .map(|value| text_path(value.as_str()))
                 .collect()
         }
-        value => scalar_path(value).map(|path| vec![path]),
+        Value::String(_) | Value::CharArray(_) => {
+            admit()?;
+            scalar_path(value).map(|path| vec![path])
+        }
+        _ => Err(invalid()),
     }
 }
 
@@ -112,11 +128,21 @@ mod tests {
             )
             .unwrap(),
         );
-        assert_eq!(paths(&row).unwrap(), expected);
-        assert_eq!(paths(&column).unwrap(), expected);
-        assert_eq!(paths(&startup).unwrap(), expected[..1]);
+        let project = |value: &Value| paths(value, || Ok(()));
+        assert_eq!(project(&row).unwrap(), expected);
+        assert_eq!(project(&column).unwrap(), expected);
+        assert_eq!(project(&startup).unwrap(), expected[..1]);
         let empty = Value::Cell(CellArray::new(vec![], 0, 0).unwrap());
-        assert!(paths(&empty).unwrap().is_empty());
+        assert!(paths(&empty, || panic!(
+            "empty attachments must not require allocation"
+        ))
+        .unwrap()
+        .is_empty());
+        let denied = paths(&row, || Err(invalid()));
+        assert_eq!(
+            denied.unwrap_err().identifier(),
+            Some("RunMat:batch:InvalidAttachedFiles")
+        );
 
         let too_many =
             Value::Cell(CellArray::new(vec![startup, finish.clone(), finish], 1, 3).unwrap());
@@ -130,7 +156,7 @@ mod tests {
             Value::string(""),
         ] {
             assert_eq!(
-                paths(&value).unwrap_err().identifier(),
+                project(&value).unwrap_err().identifier(),
                 Some("RunMat:batch:InvalidAttachedFiles")
             );
         }
