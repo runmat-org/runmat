@@ -120,25 +120,24 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-const INDEX_INPUTS: &[BuiltinParamDescriptor] = &[
-    BuiltinParamDescriptor {
-        name: "obj",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Selected RunMat Plan value.",
-    },
-    BuiltinParamDescriptor {
-        name: "S",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "Standard object subscript path.",
-    },
-];
+const INDEX_PLAN: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "obj",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Selected RunMat Plan value.",
+};
+const INDEX_PATH: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "S",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Standard object subscript path.",
+};
+const INDEX_INPUTS: &[BuiltinParamDescriptor] = &[INDEX_PLAN, INDEX_PATH];
 const ASSIGN_INPUTS: &[BuiltinParamDescriptor] = &[
-    INDEX_INPUTS[0],
-    INDEX_INPUTS[1],
+    INDEX_PLAN,
+    INDEX_PATH,
     BuiltinParamDescriptor {
         name: "rhs",
         ty: BuiltinParamType::Any,
