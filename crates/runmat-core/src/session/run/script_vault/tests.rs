@@ -21,6 +21,7 @@ use crate::{CompatMode, RunMatSession};
 // dispatch implementation must remain unreachable; this test requires the
 // frontend to reach the dedicated local operation and its selected provider.
 runmat_builtins::inventory::submit! {
+    #![crate = runmat_builtins]
     BuiltinFunction::new(
         runmat_mir::SCRIPT_SECRET_BUILTIN,
         "Core test fixture",
