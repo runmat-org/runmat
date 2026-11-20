@@ -218,6 +218,57 @@ fn task_array(value: &Value) -> BuiltinResult<&runmat_value::ObjectArray> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn plan_named_task(
+    runtime: &RuntimeContext,
+    plan: &Value,
+    name: &str,
+) -> BuiltinResult<RootedValue> {
+    let mut found = None;
+    for task in task_array(plan)?.data() {
+        check_cancellation(runtime)?;
+        let Value::Object(value) = task else {
+            return Err(invalid("selected plan contains an invalid task value"));
+        };
+        if !value.class_name().is(TASK) {
+            return Err(invalid("selected plan contains an invalid task class"));
+        }
+        let Some(Value::String(task_name)) = value.property("Name") else {
+            return Err(invalid("selected plan contains a task without a name"));
+        };
+        if task_name.as_str() == Some(name) && found.replace(task).is_some() {
+            return Err(crate::build_runtime_error(format!(
+                "more than one task is named `{name}`"
+            ))
+            .with_identifier("RunMat:buildplan:DuplicateTaskName")
+            .build());
+        }
+    }
+    let task = found.ok_or_else(|| {
+        crate::build_runtime_error(format!("no task is named `{name}`"))
+            .with_identifier("RunMat:buildplan:UnknownTask")
+            .build()
+    })?;
+    RootedValue::in_context(task.clone(), runtime)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn validate_plan_index_receiver(
+    runtime: &RuntimeContext,
+    plan: &Value,
+) -> BuiltinResult<()> {
+    check_cancellation(runtime)?;
+    plan_object(plan)?;
+    if crate::class_registry::issue_builtin_class_in_context(runtime, &PLAN.owned()).is_none() {
+        return Err(invalid("the selected plan class is unavailable"));
+    }
+    super::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "Plan indexing",
+        "the selected Plan indexing route requires unrestricted workspace",
+    )
+}
+
 fn decode_task_names(value: &Value) -> BuiltinResult<Vec<String>> {
     let error = || {
         invalid("DefaultTasks must be a string vector, character vector, or cell vector of character vectors")
@@ -334,7 +385,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                         })
                         .collect(),
                     events: Default::default(),
-                    methods: Default::default(),
+                    methods: plan_index_methods(identity),
                 },
             );
         }
@@ -345,6 +396,34 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
         }
     }
     Ok(())
+}
+
+fn plan_index_methods(
+    class: StaticClassIdentity,
+) -> std::collections::HashMap<runmat_types::MethodName, crate::class_registry::RuntimeMethod> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if class == PLAN {
+        return [crate::OBJECT_SUBSREF_METHOD, crate::OBJECT_SUBSASGN_METHOD]
+            .into_iter()
+            .map(|method| {
+                let name = method.owned();
+                let declaration = crate::class_registry::RuntimeMethod {
+                    name: name.clone(),
+                    display: None,
+                    is_static: false,
+                    is_abstract: false,
+                    is_sealed: true,
+                    access: MemberAccess::Public,
+                    function_name: format!("{}.{name}", PLAN.display_name()),
+                    implicit_class_argument: None,
+                    role: runmat_types::ClassMethodRole::Ordinary,
+                };
+                (name, declaration)
+            })
+            .collect();
+    }
+    let _ = class;
+    Default::default()
 }
 
 fn invalid(message: impl Into<String>) -> RuntimeError {

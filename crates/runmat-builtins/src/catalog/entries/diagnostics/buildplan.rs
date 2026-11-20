@@ -90,7 +90,8 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         keywords: &["build plan", "BuildFile", "localfunctions"], related: &["localfunctions"],
         sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
             "The host must select and evaluate the BuildFile. The constructor accepts a cell vector of handles from that file, and the BuildFile can set `Plan.DefaultTasks` before returning its Plan.",
-            "Standalone use, the no-input constructor, adding or editing tasks by name, and the `buildtool` command are unavailable.",
+            "Read a task by its exact name with `task = plan(\"taskName\")`. The result is a `matlab.buildtool.Task` value. Use one nonempty string scalar; numeric, colon, and multiple selectors are unavailable.",
+            "Standalone use, the no-input constructor, adding, replacing, or editing tasks by name, and the `buildtool` command are unavailable.",
         ] }],
         example_exemption: Some("Standalone examples have no BuildFile selection; this constructor requires the native BuildFile host."),
         status: Some(BuiltinDocumentationStatus::Partial),
@@ -118,4 +119,147 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     suppress_auto_output: false,
 };
 
-pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&BUILDPLAN_CATALOG_ENTRY];
+const INDEX_INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "obj",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Selected RunMat Plan value.",
+    },
+    BuiltinParamDescriptor {
+        name: "S",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Standard object subscript path.",
+    },
+];
+const ASSIGN_INPUTS: &[BuiltinParamDescriptor] = &[
+    INDEX_INPUTS[0],
+    INDEX_INPUTS[1],
+    BuiltinParamDescriptor {
+        name: "rhs",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Replacement value for an editable Plan property.",
+    },
+];
+const INDEX_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "value",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Result of an object subscript read or updated Plan value after property assignment.",
+}];
+const INDEX_ERRORS: &[BuiltinErrorDescriptor] = &[
+    BuiltinErrorDescriptor {
+        code: "RM.BUILDPLAN.TASK_SUBSCRIPT",
+        identifier: Some("RunMat:buildplan:InvalidTaskSubscript"),
+        when: "Task lookup does not use one nonempty string scalar.",
+        message: "Index a Plan with one task name.",
+    },
+    BuiltinErrorDescriptor {
+        code: "RM.BUILDPLAN.TASK_NOT_FOUND",
+        identifier: Some("RunMat:buildplan:UnknownTask"),
+        when: "The task name does not occur in the Plan.",
+        message: "No task matches the name.",
+    },
+    BuiltinErrorDescriptor {
+        code: "RM.BUILDPLAN.TASK_NAME_DUPLICATE",
+        identifier: Some("RunMat:buildplan:DuplicateTaskName"),
+        when: "More than one task has the requested name.",
+        message: "The task name is not unique.",
+    },
+    BuiltinErrorDescriptor {
+        code: "RM.BUILDPLAN.TASK_ASSIGNMENT",
+        identifier: Some("RunMat:buildplan:TaskAssignmentUnavailable"),
+        when: "An assignment selects a Plan task by name.",
+        message: "Adding, replacing, or editing a Plan task by name is unavailable.",
+    },
+];
+const SUBSREF: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "value = subsref(obj, S)",
+        inputs: INDEX_INPUTS,
+        outputs: INDEX_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::HiddenInternal,
+    errors: INDEX_ERRORS,
+};
+const SUBSASGN: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "obj = subsasgn(obj, S, rhs)",
+        inputs: ASSIGN_INPUTS,
+        outputs: INDEX_OUTPUT,
+    }],
+    ..SUBSREF
+};
+
+fn infer_index(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut contract =
+        runmat_types::CallContract::dynamic(runmat_types::DynamicReason::DynamicDispatch);
+    contract.effects = entry.contract.effect_set();
+    contract.capabilities = entry.contract.capability_set();
+    runmat_types::infer_call(&contract, request)
+}
+
+const fn index_method(
+    name: &'static str,
+    slug: &'static str,
+    summary: &'static str,
+    descriptor: &'static BuiltinDescriptor,
+) -> BuiltinCatalogEntry {
+    let base = BUILDPLAN_CATALOG_ENTRY;
+    BuiltinCatalogEntry {
+        identity: BuiltinCatalogIdentity { name },
+        documentation: BuiltinDocumentation {
+            authority: BuiltinDocumentationAuthority::Catalog,
+            title: Some(name),
+            slug: Some(slug),
+            summary,
+            description: summary,
+            keywords: &["buildplan", "object indexing"],
+            related: &["buildplan"],
+            example_exemption: Some("This method implements the ordinary Plan indexing syntax."),
+            status: Some(BuiltinDocumentationStatus::Partial),
+            ..BuiltinDocumentation::EMPTY
+        },
+        descriptor,
+        contract: BuiltinContractDeclaration {
+            maturity: BuiltinContractMaturity::DynamicByDesign,
+            inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer_index)),
+            async_behavior: BuiltinAsyncBehavior::MaySuspend,
+            effects: &[
+                EffectKind::MaySuspend,
+                EffectKind::MayThrow,
+                EffectKind::Unknown,
+            ],
+            ..base.contract
+        },
+        integer_audit: None,
+        ..base
+    }
+}
+
+pub const PLAN_SUBSREF_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
+    "matlab.buildtool.Plan.subsref",
+    "matlab.buildtool.plan.subsref",
+    "Read a task by name or a readable Plan property.",
+    &SUBSREF,
+);
+pub const PLAN_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
+    "matlab.buildtool.Plan.subsasgn",
+    "matlab.buildtool.plan.subsasgn",
+    "Assign an editable Plan property. Named task replacement is unavailable.",
+    &SUBSASGN,
+);
+
+pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
+    &BUILDPLAN_CATALOG_ENTRY,
+    &PLAN_SUBSREF_CATALOG_ENTRY,
+    &PLAN_SUBSASGN_CATALOG_ENTRY,
+];

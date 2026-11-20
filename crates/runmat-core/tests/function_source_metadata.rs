@@ -301,6 +301,29 @@ async fn captured_leaf_task_receives_typed_context_and_original_read_scope() {
     let source = br#"
 function plan = buildfile()
 plan = buildplan(localfunctions);
+task = plan("generate");
+assert(isa(task,'matlab.buildtool.Task'));
+assert(~isa(task,'handle'));
+assert(strcmp(task.Name,'generate'));
+assert(strcmp(plan("generate").Name,'generate'));
+try
+    missing = plan("absent");
+    error('an unknown task name was accepted');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:UnknownTask'));
+end
+try
+    numeric = plan(1);
+    error('a numeric selector was accepted');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:InvalidTaskSubscript'));
+end
+try
+    plan("generate") = task;
+    error('a named replacement was accepted');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:TaskAssignmentUnavailable'));
+end
 plan.DefaultTasks = {'generate'};
 end
 function observeTask(context)
@@ -309,6 +332,7 @@ assert(isa(context,'handle'));
 assert(isa(context.Plan,'matlab.buildtool.Plan'));
 assert(isa(context.Task,'matlab.buildtool.Task'));
 assert(strcmp(context.Task.Name,'observe'));
+assert(strcmp(context.Plan("observe").Name,'observe'));
 actions = context.Task.Actions;
 assert(isa(actions,'matlab.buildtool.TaskAction'));
 assert(strcmp(actions(1).Name,'observeTask'));

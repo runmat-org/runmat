@@ -6,6 +6,8 @@
 
 mod build_task_context;
 pub(crate) use build_task_context::is_installed_build_task_snapshot_class;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use build_task_context::{plan_named_task, validate_plan_index_receiver};
 pub use build_task_context::{BuildPlanSnapshot, BuildTaskSnapshot};
 mod cancellation_context;
 mod capability;
