@@ -21,13 +21,14 @@ page must contain every query term. Search terms are case-insensitive Unicode
 letters, numbers or underscores. The index contains postings and titles, not
 copies of the HTML. Read it only through the original selected filesystem.
 
-## Scope of the engine interface
+## Build the index from RunMat
 
-The staged toolbox entry accepts one string scalar or row character vector and
-zero outputs. An absolute folder must be a selected search-path entry or match
-the `help_location` declared by an on-path toolbox's `info.xml`. A relative
-folder is resolved from the selected working directory; it must match that
-declaration. The display name in `info.xml` is metadata, not a folder alias.
+In a native session, call `builddocsearchdb(folder)` with one string scalar or
+character row vector and no outputs. An absolute folder must be a selected
+search-path entry or match the `help_location` declared by an on-path
+toolbox's `info.xml`. A relative folder is resolved from the selected working
+directory and must match that declaration. The display name in `info.xml`
+does not act as a folder alias.
 The engine keeps the selected search-path generation and filesystem authority
 through publication. It rejects conflicting declarations and protects the
 recorded installation root even if it was removed from the live search path.
@@ -73,8 +74,7 @@ build a separate index from the same HTML on each product. RunMat does not
 generate, read or replace MATLAB's database or claim that MATLAB can read
 RunMat's index.
 
-These Rust entry points do not register `builddocsearchdb` or `docsearch`.
-Language integration still needs a selected product documentation view that
-consumes this local index and follows the intended toolbox discovery policy.
-The website's prepared page catalog and Desktop's remote project search do
-not read toolbox-local HTML. Neither is a fallback for this engine interface.
+The native builtin builds the index and returns without opening a viewer.
+The app still needs an entry point to consume the index through the selected
+viewer; there is no `docsearch` language binding. The website's prepared
+page catalog and Desktop's remote project search do not read this index.

@@ -65,9 +65,8 @@ impl RuntimeContext {
         self.build_documentation_index_on(selected, None).await
     }
 
-    /// Stage the documented one-folder, zero-output argument form for a
-    /// selected toolbox. The language entry remains unregistered.
-    pub async fn build_toolbox_documentation_from_arguments(
+    /// Execute the one-folder, zero-output native builtin in this session.
+    pub(crate) async fn build_toolbox_documentation_from_arguments(
         &self,
         arguments: crate::call::FunctionArgumentView<'_>,
         requested_outputs: usize,

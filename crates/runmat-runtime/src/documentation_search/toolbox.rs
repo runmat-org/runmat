@@ -61,6 +61,9 @@ pub(super) async fn resolve(
             "toolbox documentation folder must be nonempty literal path text",
         ));
     }
+    runtime
+        .service_ports()
+        .require_selected_local_effect(runmat_types::EffectKind::EnvironmentRead)?;
     let owner = runtime
         .search_path()
         .ok_or_else(|| limit("no selected toolbox search path is available"))?;

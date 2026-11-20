@@ -1,5 +1,6 @@
 //! Filesystem mutation identities.
 
+mod builddocsearchdb;
 mod delete;
 
 pub use delete::{
@@ -9,4 +10,5 @@ pub use delete::{
     DELETE_ERROR_RUNTIME_CONTEXT, DELETE_INTEGER_CAPABILITIES,
 };
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[&DELETE_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] =
+    &[&builddocsearchdb::ENTRY, &DELETE_CATALOG_ENTRY];

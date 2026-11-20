@@ -290,7 +290,7 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
 fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() {
     use crate::{
         builtins::common::path_state::{PathEntry, PathOrigin, ResolvedUserPath, SearchPath},
-        call::FunctionArgumentView,
+        context::RuntimeServicePorts,
     };
     use runmat_value::{CharArray, Value};
     use std::sync::Arc;
@@ -307,12 +307,14 @@ fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() 
     }
 
     async fn build(runtime: &RuntimeContext, folder: Value, outputs: usize) -> BuiltinResult<()> {
-        runtime
-            .build_toolbox_documentation_from_arguments(
-                FunctionArgumentView::from_slice(&[folder]),
-                outputs,
-            )
-            .await?;
+        let result = crate::call_builtin_sequence_async_with_outputs_in_context(
+            runtime,
+            "builddocsearchdb",
+            &[folder],
+            outputs,
+        )
+        .await?;
+        assert!(result.is_empty());
         Ok(())
     }
 
@@ -350,8 +352,15 @@ fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() 
             ))
         };
 
-        build(&runtime, relative(&docs), 0).await.unwrap();
         let index_file = docs.join(INDEX_FILE_NAME);
+        let denied = runtime
+            .clone()
+            .with_service_ports(RuntimeServicePorts::default().for_isolated_script_worker());
+        assert!(build(&denied, relative(&docs), 0).await.is_err());
+        assert!(!index_file.exists());
+        assert!(build(&runtime, relative(&docs), 1).await.is_err());
+        assert!(!index_file.exists());
+        build(&runtime, relative(&docs), 0).await.unwrap();
         let first = fs::read(&index_file).unwrap();
         let index: Index = serde_json::from_slice(&first).unwrap();
         assert_eq!(
@@ -364,7 +373,13 @@ fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() 
         );
         build(&runtime, absolute(&docs), 0).await.unwrap();
         assert_eq!(fs::read(&index_file).unwrap(), first);
-        assert!(build(&runtime, absolute(&docs), 1).await.is_err());
+        assert!(crate::call_builtin_sequence_async_with_outputs(
+            "builddocsearchdb",
+            &[absolute(&docs)],
+            0,
+        )
+        .await
+        .is_err());
         assert!(build(&runtime, Value::Num(12.0), 0).await.is_err());
         assert!(build(&runtime, relative(&unregistered), 0).await.is_err());
         assert!(build(&runtime, absolute(&unregistered), 0).await.is_err());

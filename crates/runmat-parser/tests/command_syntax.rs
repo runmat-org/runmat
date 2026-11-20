@@ -679,6 +679,11 @@ fn filesystem_path_command_forms_stringify_path_words() {
         ("cd ..", "cd", &[".."]),
         ("cd ./SourceCode", "cd", &["./SourceCode"]),
         (
+            "builddocsearchdb ./upslope/html",
+            "builddocsearchdb",
+            &["./upslope/html"],
+        ),
+        (
             "rmpath ./SourceCode:../lib",
             "rmpath",
             &["./SourceCode:../lib"],

@@ -1,5 +1,8 @@
 //! Compatibility filesystem, path, process, preference, and environment helpers.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod builddocsearchdb;
+
 use runmat_builtins::{
     FileAttributeControl, FileAttributeControlError, RehashMode, FILEATTRIB_ERROR_TOO_MANY_OUTPUTS,
     FILEATTRIB_ERROR_UNSUPPORTED_PERMISSION, MEMMAPFILE_CLASS, MEMMAPFILE_DESCRIPTOR,
