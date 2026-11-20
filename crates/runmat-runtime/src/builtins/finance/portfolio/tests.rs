@@ -581,6 +581,18 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         denied.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence"),
     );
+    let denied = block_on(frontier::estimate_frontier(
+        &runtime,
+        result.value(),
+        None,
+        1,
+    ))
+    .err()
+    .expect("even the default frontier grid needs the admitted solver workspace");
+    assert_eq!(
+        denied.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence"),
+    );
     assert_eq!(ledger.snapshot().free_bytes(), retained);
     drop(result);
     assert_eq!(ledger.snapshot().free_bytes(), before);
@@ -723,6 +735,58 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
             &runtime,
             original.value(),
             &invalid_target,
+            1,
+        ))
+        .is_err());
+    }
+    let [weights, purchases, sales] = block_on(frontier::estimate_frontier(
+        &runtime,
+        original.value(),
+        Some(&Value::Num(3.)),
+        3,
+    ))
+    .unwrap();
+    // Gross returns .15, .20, .25 are evenly spaced. Invested weight
+    // changes by the same amount here because the budget is exactly one.
+    check(weights, [2, 3], &[0.8, 0.2, 0.4, 0.6, 0., 1.]);
+    check(purchases, [2, 3], &[0.3, 0., 0., 0.1, 0., 0.5]);
+    check(sales, [2, 3], &[0., 0.3, 0.1, 0., 0.5, 0.]);
+    let [weights, purchases, sales] = block_on(frontier::estimate_frontier(
+        &runtime,
+        original.value(),
+        Some(&Value::Num(1.)),
+        1,
+    ))
+    .unwrap();
+    check(weights, [2, 1], &[0.8, 0.2]);
+    assert!(purchases.is_none() && sales.is_none());
+
+    // All allocations have zero expected return, but variance still gives
+    // a unique minimum-risk point. All ten default columns select it.
+    let flat = run(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::string("AssetMean"),
+            Value::Num(0.),
+        ],
+    )
+    .unwrap();
+    let [weights, _, _] =
+        block_on(frontier::estimate_frontier(&runtime, flat.value(), None, 1)).unwrap();
+    check(weights, [2, 10], &[0.8, 0.2].repeat(10));
+    for invalid_count in [
+        Value::Num(0.),
+        Value::Num(-1.),
+        Value::Num(2.5),
+        Value::Num(f64::INFINITY),
+        Value::Num(f64::MAX),
+        tensor([1, 2], &[1., 2.]),
+    ] {
+        assert!(block_on(frontier::estimate_frontier(
+            &runtime,
+            original.value(),
+            Some(&invalid_count),
             1,
         ))
         .is_err());

@@ -12,6 +12,10 @@ use runmat_value::ExactHostNumericAllocationError;
 
 const LIMITS: &str = "estimateFrontierLimits";
 const BY_RETURN: &str = "estimateFrontierByReturn";
+const ESTIMATE: &str = "estimateFrontier";
+// MATLAB names this defaultNumPorts. Hidden property override semantics
+// have not been established for the staged Portfolio class.
+const DEFAULT_POINTS: usize = 10;
 type Products = [Option<RootedValue>; 3];
 
 #[derive(Clone, Copy)]
@@ -107,45 +111,15 @@ pub(super) async fn estimate_by_return(
     work.check()?;
     let targets = optional_real(Some(targets), Property::AssetMean)?
         .ok_or_else(|| invalid("TargetReturn must be a nonempty real double vector"))?;
-    let columns = targets
+    targets
         .asset_extent(Property::AssetMean)
         .map_err(|_| invalid("TargetReturn must be a real double vector"))?;
     targets.validate(Property::AssetMean, &mut work).await?;
 
     let mut model = Model::admit(source, &mut work).await?;
-    let len = model
-        .feasible
-        .count
-        .checked_mul(columns)
-        .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
-    let mut weights = backing(len, runtime)?;
-    let min = model.minimum(None, &mut work).await?;
-    let max = model.maximum(&mut work).await?;
-    let min_return = model.gross_return(&min, &mut work).await?;
-    let max_return = model.gross_return(&max, &mut work).await?;
-    if min_return > max_return {
-        return Err(failure(
-            "Unverified",
-            "the certified frontier endpoints have reversed returns",
-        ));
-    }
-    let mut clamped = false;
-    for &target in targets.parts().0 {
-        work.check()?;
-        // Endpoint choice follows the existing frontier solver. Exact MATLAB
-        // tie selection for a flat/nonunique frontier has not been established.
-        if target <= min_return {
-            clamped |= target < min_return;
-            append_weights(&mut weights, &min, &mut work).await?;
-        } else if target >= max_return {
-            clamped |= target > max_return;
-            append_weights(&mut weights, &max, &mut work).await?;
-        } else {
-            let point = model.minimum(Some(target), &mut work).await?;
-            append_weights(&mut weights, &point, &mut work).await?;
-        }
-    }
-    let result = publish(weights, columns, &model, products, &mut work).await?;
+    let targets = Targets::Explicit(targets.parts().0);
+    let (weights, clamped) = model.sample(targets, &mut work).await?;
+    let result = publish(weights, targets.count(), &model, products, &mut work).await?;
     if clamped {
         work.check()?;
         let _scope = runtime.enter();
@@ -158,6 +132,70 @@ pub(super) async fn estimate_by_return(
     }
     work.check()?;
     Ok(result)
+}
+
+pub(super) async fn estimate_frontier(
+    runtime: &RuntimeContext,
+    source: &Value,
+    count: Option<&Value>,
+    products: usize,
+) -> BuiltinResult<Products> {
+    if !(1..=3).contains(&products) {
+        return Err(invalid("estimateFrontier expects one to three results"));
+    }
+    let mut work = capture(runtime, ESTIMATE)?;
+    let _roots = RootedValueLease::for_values_iterator_in_context(
+        std::iter::once(source).chain(count),
+        runtime,
+    )?;
+    work.check()?;
+    let columns = match count {
+        None => DEFAULT_POINTS,
+        Some(value) => asset_count(value)
+            .ok()
+            .flatten()
+            .ok_or_else(|| invalid("NumPorts must be a representable positive double integer"))?,
+    };
+    let mut model = Model::admit(source, &mut work).await?;
+    let (weights, _) = model.sample(Targets::Grid(columns), &mut work).await?;
+    publish(weights, columns, &model, products, &mut work).await
+}
+
+#[derive(Clone, Copy)]
+enum Targets<'a> {
+    Explicit(&'a [f64]),
+    Grid(usize),
+}
+
+impl Targets<'_> {
+    fn count(self) -> usize {
+        match self {
+            Self::Explicit(values) => values.len(),
+            Self::Grid(count) => count,
+        }
+    }
+
+    fn at(self, index: usize, min: f64, max: f64) -> f64 {
+        match self {
+            Self::Explicit(values) => values[index],
+            Self::Grid(count) => {
+                if index == 0 || min == max {
+                    return min;
+                }
+                if index == count - 1 {
+                    return max;
+                }
+                let fraction = index as f64 / (count - 1) as f64;
+                // Opposite-sign endpoints can have an overflowing difference.
+                // A convex combination stays in range and needs no target array.
+                if min.is_sign_negative() != max.is_sign_negative() {
+                    ((1. - fraction) * min + fraction * max).clamp(min, max)
+                } else {
+                    fraction.mul_add(max - min, min).clamp(min, max)
+                }
+            }
+        }
+    }
 }
 
 fn capture<'a>(runtime: &'a RuntimeContext, name: &'static str) -> BuiltinResult<Work<'a>> {
@@ -272,6 +310,55 @@ impl<'a> Model<'a> {
 
     async fn maximum(&mut self, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>> {
         maximum(&mut self.feasible, self.mean, self.risk_free, work).await
+    }
+
+    async fn sample(
+        &mut self,
+        targets: Targets<'_>,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<(Vec<f64>, bool)> {
+        // A single grid point uses the documented defaultFrontierLimit=min;
+        // the maximum-return solver is unnecessary in this case.
+        if matches!(targets, Targets::Grid(1)) {
+            return self
+                .minimum(None, work)
+                .await
+                .map(|weights| (weights, false));
+        }
+        let len = self
+            .feasible
+            .count
+            .checked_mul(targets.count())
+            .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
+        let mut weights = backing(len, work.runtime)?;
+        let min = self.minimum(None, work).await?;
+        let max = self.maximum(work).await?;
+        let min_return = self.gross_return(&min, work).await?;
+        let max_return = self.gross_return(&max, work).await?;
+        if min_return > max_return {
+            return Err(failure(
+                "Unverified",
+                "the certified frontier endpoints have reversed returns",
+            ));
+        }
+        let mut clamped = false;
+        for index in 0..targets.count() {
+            work.check()?;
+            let target = targets.at(index, min_return, max_return);
+            // A grid over an exactly collapsed interval repeats the minimum
+            // risk point. Do not assume an undocumented near-flat tolerance.
+            if target <= min_return {
+                clamped |= target < min_return;
+                append_weights(&mut weights, &min, work).await?;
+            } else if target >= max_return {
+                clamped |= target > max_return;
+                append_weights(&mut weights, &max, work).await?;
+            } else {
+                let point = self.minimum(Some(target), work).await?;
+                append_weights(&mut weights, &point, work).await?;
+            }
+        }
+        Ok((weights, clamped))
     }
 
     async fn gross_return(&self, weights: &[f64], work: &mut Work<'_>) -> BuiltinResult<f64> {
