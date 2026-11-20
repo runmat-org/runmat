@@ -5,19 +5,21 @@ use super::*;
 #[test]
 fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     use crate::plots::figure::{
-        FigureKind, UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTablePresentation,
-        UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
+        FigureKind, UiTableCellStyle, UiTableFontAngle, UiTableFontWeight,
+        UiTableHorizontalClipping, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer,
+        UiTableStyleTarget, UiTableTextAlignment,
     };
 
     let figure = Figure::new_with_kind(FigureKind::Ui);
     let before = figure.retained_snapshot_bytes().unwrap();
-    let preview = UiTablePresentation::new(
+    let literal = format!("<fixed text> {} 18446744073709551615", "x".repeat(270));
+    let preview = UiTablePresentation::from_cell_previews(
         7,
         [20.0, 20.0, 400.0, 180.0],
         100_000,
         1,
         vec!["Amount".into()],
-        vec![vec!["<fixed text> 18446744073709551615".into()]],
+        vec![vec![UiTablePreviewText::from_literal(&literal)]],
     )
     .unwrap();
     let insertion = figure.prepare_ui_table_insertion(preview.clone()).unwrap();
@@ -46,6 +48,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             alignment: None,
             font_weight: Some(UiTableFontWeight::Bold),
             font_angle: None,
+            horizontal_clipping: None,
         },
     };
     let mut cell_style = UiTableStyleLayer {
@@ -56,6 +59,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             alignment: Some(UiTableTextAlignment::Right),
             font_weight: None,
             font_angle: None,
+            horizontal_clipping: None,
         },
     };
     figure
@@ -77,6 +81,22 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     figure
         .replace_ui_table_styles(7, vec![table_style, cell_style])
         .unwrap();
+    let angle_scene = FigureScene::capture(&figure);
+    assert_eq!(
+        angle_scene.schema_version,
+        FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION
+    );
+    let mut downgraded = angle_scene.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table font angle"));
+    assert!(angle_scene.into_figure().is_ok());
+    cell_style.style.horizontal_clipping = Some(UiTableHorizontalClipping::Left);
+    figure
+        .replace_ui_table_styles(7, vec![table_style, cell_style])
+        .unwrap();
     let expected = UiTableCellStyle {
         background: table_style.style.background,
         font_weight: table_style.style.font_weight,
@@ -93,19 +113,23 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     let scene = FigureScene::capture(&figure);
     assert_eq!(
         scene.schema_version,
-        FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION
+        FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION
     );
     let mut downgraded = scene.clone();
-    downgraded.schema_version = FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION;
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION;
     assert!(downgraded
         .into_figure()
         .unwrap_err()
-        .contains("app table font angle"));
+        .contains("app table horizontal clipping"));
     let content = serde_json::to_vec(&scene).unwrap();
     let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
     let mut reopened = reopened.into_figure().unwrap();
     assert_eq!(reopened.ui_tables(), &[before_refusal]);
     assert_eq!(reopened.ui_tables()[0].cell_style(0, 0), expected);
+    assert!(reopened.ui_tables()[0]
+        .cell_text_tail(0, 0)
+        .unwrap()
+        .ends_with("18446744073709551615"));
     reopened.replace_ui_table_styles(7, vec![]).unwrap();
     assert_eq!(reopened.ui_tables(), &[preview]);
 }

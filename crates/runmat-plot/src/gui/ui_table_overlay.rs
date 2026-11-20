@@ -1,10 +1,15 @@
 //! Literal table cells painted by the shared native/browser product overlay.
 
 use crate::plots::figure::{
-    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableTextAlignment,
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
+    UiTableTextAlignment,
 };
 use crate::plots::Figure;
 use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
+use std::{borrow::Cow, sync::Arc};
+use unicode_segmentation::UnicodeSegmentation;
+
+const CELL_HORIZONTAL_PAD: f32 = 6.0;
 
 pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
     const ROW: f32 = 21.0;
@@ -46,6 +51,7 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
                         &painter,
                         rect,
                         &values[col],
+                        table.cell_text_tail(row, col),
                         table.cell_style(row, col),
                         visuals.text_color(),
                     );
@@ -79,13 +85,21 @@ pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
 }
 
 fn cell(painter: &Painter, rect: Rect, text: &str, color: egui::Color32) {
-    paint_styled_cell(painter, rect, text, UiTableCellStyle::default(), color);
+    paint_styled_cell(
+        painter,
+        rect,
+        text,
+        None,
+        UiTableCellStyle::default(),
+        color,
+    );
 }
 
 fn paint_styled_cell(
     painter: &Painter,
     rect: Rect,
     text: &str,
+    tail: Option<&str>,
     style: UiTableCellStyle,
     default_text_color: egui::Color32,
 ) {
@@ -98,42 +112,130 @@ fn paint_styled_cell(
         painter.rect_filled(rect, 0.0, rgb(background));
     }
     let (x, anchor) = match style.alignment.unwrap_or(UiTableTextAlignment::Left) {
-        UiTableTextAlignment::Left => (rect.left() + 6.0, Align2::LEFT_CENTER),
+        UiTableTextAlignment::Left => (rect.left() + CELL_HORIZONTAL_PAD, Align2::LEFT_CENTER),
         UiTableTextAlignment::Center => (rect.center().x, Align2::CENTER_CENTER),
-        UiTableTextAlignment::Right => (rect.right() - 6.0, Align2::RIGHT_CENTER),
+        UiTableTextAlignment::Right => (rect.right() - CELL_HORIZONTAL_PAD, Align2::RIGHT_CENTER),
     };
     let position = pos2(x, rect.center().y);
     let font = FontId::proportional(12.0);
     let color = style.foreground.map_or(default_text_color, rgb);
     let bold = style.font_weight == Some(UiTableFontWeight::Bold);
     let italic = style.font_angle == Some(UiTableFontAngle::Italic);
-    if !bold && !italic {
+    if !bold && !italic && style.horizontal_clipping.is_none() {
         painter.text(position, anchor, text, font, color);
         return;
     }
     let offsets = crate::overlay::text_fill_offsets(bold);
-    let galley = if italic {
-        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, f32::INFINITY);
-        job.sections[0].format.italics = true;
-        painter.layout_job(job)
-    } else {
-        painter.layout_no_wrap(text.to_owned(), font, color)
+    let layout = |text: String| {
+        if italic {
+            let mut job = egui::text::LayoutJob::simple(text, font.clone(), color, f32::INFINITY);
+            job.sections[0].format.italics = true;
+            painter.layout_job(job)
+        } else {
+            painter.layout_no_wrap(text, font.clone(), color)
+        }
     };
     let expansion = offsets
         .iter()
         .copied()
         .fold(egui::Vec2::ZERO, |extent, offset| extent.max(offset));
-    // Italic glyphs can extend past logical advances. Keep the overhang
-    // inside the same anchored extent used for the shared bold treatment.
-    let extent = if italic {
-        galley.rect.union(galley.mesh_bounds)
-    } else {
-        galley.rect
+    let galley = match style.horizontal_clipping {
+        Some(side) => {
+            let body = if side == UiTableHorizontalClipping::Left {
+                tail.unwrap_or(text)
+            } else {
+                text
+            };
+            let fits = |galley: &egui::Galley| {
+                text_bounds(galley, italic).width() + expansion.x
+                    <= rect.width() - 2.0 * CELL_HORIZONTAL_PAD
+            };
+            let Some(galley) = clipped_galley(body, tail.is_some(), side, &layout, fits) else {
+                return;
+            };
+            galley
+        }
+        None => layout(text.to_owned()),
     };
+    let extent = text_bounds(&galley, italic);
     let origin = anchor.anchor_size(position, extent.size() + expansion).min - extent.min.to_vec2();
     for &offset in offsets {
         painter.galley(origin + offset, galley.clone(), color);
     }
+}
+
+/// Include actual italic overhang when both measuring and anchoring cells.
+fn text_bounds(galley: &egui::Galley, italic: bool) -> Rect {
+    if italic {
+        galley.rect.union(galley.mesh_bounds)
+    } else {
+        galley.rect
+    }
+}
+
+fn clipped_galley(
+    text: &str,
+    clipped_source_edge: bool,
+    side: UiTableHorizontalClipping,
+    layout: impl Fn(String) -> Arc<egui::Galley>,
+    fits: impl Fn(&egui::Galley) -> bool,
+) -> Option<Arc<egui::Galley>> {
+    const ELLIPSIS: &str = "…";
+    let entire = layout(text.to_owned());
+    if !clipped_source_edge && fits(&entire) {
+        return Some(entire);
+    }
+    let ellipsis = layout(ELLIPSIS.into());
+    if !fits(&ellipsis) {
+        return None;
+    }
+    let lines = text.split('\n');
+    let final_line = lines.clone().count() - 1;
+    let mut visible = String::new();
+    for (index, line) in lines.enumerate() {
+        if index > 0 {
+            visible.push('\n');
+        }
+        let omitted = clipped_source_edge
+            && match side {
+                UiTableHorizontalClipping::Left => index == 0,
+                UiTableHorizontalClipping::Right => index == final_line,
+            };
+        let fits_text = |value: &str| fits(&layout(value.to_owned()));
+        let shown = if !omitted && (line.is_empty() || fits_text(line)) {
+            Cow::Borrowed(line)
+        } else {
+            Cow::Owned(elided_line(line, side, fits_text))
+        };
+        visible.push_str(&shown);
+    }
+    Some(layout(visible))
+}
+
+fn elided_line(line: &str, side: UiTableHorizontalClipping, fits: impl Fn(&str) -> bool) -> String {
+    let mut boundaries = line
+        .grapheme_indices(true)
+        .map(|(start, _)| start)
+        .collect::<Vec<_>>();
+    boundaries.push(line.len());
+    let n = boundaries.len() - 1;
+    // Remove at least one cluster. In a bounded source window this also
+    // keeps a potentially incomplete end cluster on the omitted side.
+    let candidate = |count| match side {
+        UiTableHorizontalClipping::Left => format!("…{}", &line[boundaries[n - count]..]),
+        UiTableHorizontalClipping::Right => format!("{}…", &line[..boundaries[count]]),
+    };
+    let mut low = 0;
+    let mut high = n.saturating_sub(1);
+    while low < high {
+        let mid = low + (high - low).div_ceil(2);
+        if fits(&candidate(mid)) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    candidate(low)
 }
 
 fn rgb([r, g, b]: [f64; 3]) -> egui::Color32 {
@@ -145,20 +247,24 @@ fn rgb([r, g, b]: [f64; 3]) -> egui::Color32 {
 #[test]
 fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     use crate::plots::figure::{
-        FigureKind, UiTablePresentation, UiTableStyleLayer, UiTableStyleTarget,
+        FigureKind, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer, UiTableStyleTarget,
     };
 
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
-    let position = [20.0, 20.0, 200.0, 90.0];
+    let position = [20.0, 20.0, 115.0, 155.0];
+    let oversized = format!("start-A {} tail-e\u{301}", "middle ".repeat(60));
     figure
         .insert_ui_table(
-            UiTablePresentation::new(
+            UiTablePresentation::from_cell_previews(
                 0,
                 position,
-                2,
+                5,
                 1,
                 vec!["Amount".into()],
-                vec![vec!["10".into()], vec!["10".into()]],
+                ["10", "10", &oversized, &oversized, "stays intact"]
+                    .into_iter()
+                    .map(|text| vec![UiTablePreviewText::from_literal(text)])
+                    .collect(),
             )
             .unwrap(),
         )
@@ -172,6 +278,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                     target: UiTableStyleTarget::Table,
                     style: UiTableCellStyle {
                         font_angle: Some(UiTableFontAngle::Italic),
+                        horizontal_clipping: Some(UiTableHorizontalClipping::Left),
                         ..Default::default()
                     },
                 },
@@ -187,6 +294,13 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                     target: UiTableStyleTarget::Cell { row: 1, column: 0 },
                     style: UiTableCellStyle {
                         font_angle: Some(UiTableFontAngle::Normal),
+                        ..Default::default()
+                    },
+                },
+                UiTableStyleLayer {
+                    target: UiTableStyleTarget::Row { row: 3 },
+                    style: UiTableCellStyle {
+                        horizontal_clipping: Some(UiTableHorizontalClipping::Right),
                         ..Default::default()
                     },
                 },
@@ -237,4 +351,24 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     };
     assert!(shear(bold[0]) > 0.0);
     assert_eq!(shear(upright[0]), 0.0);
+    let display_text = result
+        .shapes
+        .iter()
+        .filter_map(|clip| match &clip.shape {
+            egui::Shape::Text(shape) => Some(shape.galley.job.text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(display_text
+        .iter()
+        .any(|text| text.starts_with('…') && text.ends_with("tail-e\u{301}")));
+    assert!(display_text
+        .iter()
+        .any(|text| text.starts_with("start-A") && text.ends_with('…')));
+    assert!(display_text.contains(&"stays intact"));
+    assert!(figure.ui_tables()[0].rows()[2][0].starts_with("start-A"));
+    assert!(figure.ui_tables()[0]
+        .cell_text_tail(2, 0)
+        .unwrap()
+        .ends_with("tail-e\u{301}"));
 }

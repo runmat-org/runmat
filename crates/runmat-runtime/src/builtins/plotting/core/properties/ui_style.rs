@@ -3,7 +3,8 @@
 use std::borrow::Cow;
 
 use runmat_plot::plots::figure::{
-    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableTextAlignment,
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
+    UiTableTextAlignment,
 };
 use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 
@@ -35,12 +36,6 @@ fn canonical_property(name: &str) -> Option<&'static str> {
 enum HorizontalAlignment {
     Left,
     Center,
-    Right,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HorizontalClipping {
-    Left,
     Right,
 }
 
@@ -82,7 +77,7 @@ struct UiStyleFields<'a> {
     font_weight: Option<UiTableFontWeight>,
     font_angle: Option<UiTableFontAngle>,
     horizontal_alignment: Option<HorizontalAlignment>,
-    horizontal_clipping: Option<HorizontalClipping>,
+    horizontal_clipping: Option<UiTableHorizontalClipping>,
     interpreter: Option<Interpreter>,
     icon: Option<Icon>,
     icon_alignment: Option<IconAlignment>,
@@ -137,8 +132,8 @@ impl<'a> UiStyleFields<'a> {
                         "HorizontalClipping",
                         value,
                         &[
-                            ("left", HorizontalClipping::Left),
-                            ("right", HorizontalClipping::Right),
+                            ("left", UiTableHorizontalClipping::Left),
+                            ("right", UiTableHorizontalClipping::Right),
                         ],
                     )?
                 }
@@ -255,14 +250,13 @@ pub(crate) fn prepare_table_style(
     let pairs = object.properties().iter().collect::<Vec<_>>();
     let fields = UiStyleFields::parse(&pairs)?;
     if fields.font_name.is_some()
-        || fields.horizontal_clipping.is_some()
         || fields.interpreter.is_some()
         || fields.icon.is_some()
         || fields.icon_alignment.is_some()
     {
         return Err(plotting_error(
             "addStyle",
-            "addStyle: the selected table renderer supports background color, font color, font weight, font angle, and horizontal alignment",
+            "addStyle: the selected table renderer supports background color, font color, font weight, font angle, horizontal alignment, and horizontal clipping",
         ));
     }
     Ok(UiTableCellStyle {
@@ -270,6 +264,7 @@ pub(crate) fn prepare_table_style(
         foreground: fields.font_color,
         font_weight: fields.font_weight,
         font_angle: fields.font_angle,
+        horizontal_clipping: fields.horizontal_clipping,
         alignment: fields
             .horizontal_alignment
             .map(|alignment| match alignment {
@@ -395,7 +390,7 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
             font_weight: Some(UiTableFontWeight::Bold),
             font_angle: Some(UiTableFontAngle::Italic),
             horizontal_alignment: Some(HorizontalAlignment::Center),
-            horizontal_clipping: Some(HorizontalClipping::Left),
+            horizontal_clipping: Some(UiTableHorizontalClipping::Left),
             interpreter: Some(Interpreter::Html),
             icon: Some(Icon::Hidden),
             icon_alignment: Some(IconAlignment::RightMargin),
@@ -404,7 +399,12 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
     let color_clear = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
     let empty = Value::CharArray(CharArray::new_row(""));
     assert_eq!(
-        UiStyleFields::parse(&[("FontColor", &color_clear), ("Icon", &empty)]).unwrap(),
+        UiStyleFields::parse(&[
+            ("FontColor", &color_clear),
+            ("Icon", &empty),
+            ("HorizontalClipping", &empty),
+        ])
+        .unwrap(),
         UiStyleFields::default()
     );
     let column = Value::Tensor(Tensor::new(vec![0.25, 0.1, 1.0], vec![3, 1]).unwrap());

@@ -9,7 +9,7 @@ use crate::builtins::plotting::{
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 use crate::RuntimeError;
-use runmat_plot::plots::figure::UiTablePresentation as Preview;
+use runmat_plot::plots::figure::{UiTablePresentation as Preview, UiTablePreviewText};
 
 const BUILTIN: &str = "uitable";
 
@@ -183,7 +183,7 @@ fn preview(
     height: usize,
     width: usize,
     labels: Vec<String>,
-    cell: impl Fn(usize, usize) -> BuiltinResult<String>,
+    cell: impl Fn(usize, usize) -> BuiltinResult<UiTablePreviewText>,
 ) -> BuiltinResult<Preview> {
     let mut rows = Vec::new();
     for row in 0..height.min(Preview::MAX_ROWS) {
@@ -193,7 +193,7 @@ fn preview(
         }
         rows.push(values);
     }
-    Preview::new(id, position, height, width, labels, rows).map_err(invalid_argument)
+    Preview::from_cell_previews(id, position, height, width, labels, rows).map_err(invalid_argument)
 }
 
 fn matrix_shape(value: &Value) -> BuiltinResult<[usize; 2]> {
@@ -214,7 +214,7 @@ fn matrix_shape(value: &Value) -> BuiltinResult<[usize; 2]> {
     }
 }
 
-fn matrix_cell(value: &Value, index: usize) -> BuiltinResult<String> {
+fn matrix_cell(value: &Value, index: usize) -> BuiltinResult<UiTablePreviewText> {
     match value {
         Value::Tensor(tensor) => tensor
             .numeric_value_at(index)
@@ -225,16 +225,18 @@ fn matrix_cell(value: &Value, index: usize) -> BuiltinResult<String> {
                     number.materialize_f64().to_string()
                 }
             })
+            .map(UiTablePreviewText::from)
             .ok_or_else(unsupported),
         Value::StringArray(array) => array
             .data()
             .get(index)
-            .map(|text| bounded_text(text.as_str().unwrap_or("<missing>")))
+            .map(|text| UiTablePreviewText::from_literal(text.as_str().unwrap_or("<missing>")))
             .ok_or_else(unsupported),
         Value::LogicalArray(array) => array
             .data
             .get(index)
             .map(|&state| (state != 0).to_string())
+            .map(UiTablePreviewText::from)
             .ok_or_else(unsupported),
         Value::Cell(array) => scalar_cell(array.get_column_major(index).ok_or_else(unsupported)?),
         scalar if index == 0 => scalar_cell(scalar),
@@ -242,23 +244,17 @@ fn matrix_cell(value: &Value, index: usize) -> BuiltinResult<String> {
     }
 }
 
-fn scalar_cell(value: &Value) -> BuiltinResult<String> {
+fn scalar_cell(value: &Value) -> BuiltinResult<UiTablePreviewText> {
     Ok(match value {
-        Value::Num(number) => number.to_string(),
-        Value::Int(integer) => integer.decimal_string(),
-        Value::Bool(logical) => logical.to_string(),
-        Value::String(text) => bounded_text(text.as_str().unwrap_or("<missing>")),
+        Value::Num(number) => number.to_string().into(),
+        Value::Int(integer) => integer.decimal_string().into(),
+        Value::Bool(logical) => logical.to_string().into(),
+        Value::String(text) => {
+            UiTablePreviewText::from_literal(text.as_str().unwrap_or("<missing>"))
+        }
         Value::CharArray(text) if matches!(text.shape(), [1, _] | [0, 0]) => {
-            let mut result = String::new();
-            for scalar in char::decode_utf16(text.data().iter().map(|unit| unit.raw())) {
-                let scalar =
-                    scalar.map_err(|_| invalid_argument("uitable: invalid UTF-16 cell text"))?;
-                if result.len() + scalar.len_utf8() > Preview::MAX_TEXT_BYTES {
-                    break;
-                }
-                result.push(scalar);
-            }
-            result
+            UiTablePreviewText::from_utf16(text.data())
+                .map_err(|_| invalid_argument("uitable: invalid UTF-16 cell text"))?
         }
         _ => return Err(unsupported()),
     })
@@ -303,6 +299,26 @@ fn live_table_projection_keeps_exact_integers_and_caps_padding_and_geometry() {
     let long = "é".repeat(1000);
     assert_eq!(bounded_text(&long).len(), Preview::MAX_TEXT_BYTES);
     assert!(long.starts_with(&bounded_text(&long)));
+    let long = format!("start {} suffix🧪", "é".repeat(500));
+    let text = Value::Cell(
+        CellArray::new(
+            vec![
+                Value::from(long.as_str()),
+                Value::CharArray(CharArray::new_row(&long)),
+            ],
+            2,
+            1,
+        )
+        .unwrap(),
+    );
+    let projected = project(0, bounds, &text).unwrap();
+    for row in 0..2 {
+        assert!(long.starts_with(projected.rows()[row][0].as_str()));
+        let tail = projected.cell_text_tail(row, 0).unwrap();
+        assert!(tail.len() <= Preview::MAX_TEXT_BYTES);
+        assert!(long.ends_with(tail));
+        assert!(tail.ends_with("suffix🧪"));
+    }
 
     let table = table_from_columns(
         vec!["Amount".into()],

@@ -13,7 +13,97 @@ pub struct UiTablePresentation {
     columns: Vec<String>,
     rows: Vec<Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    text_tails: Vec<UiTableTextTail>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     styles: Vec<UiTableStyleLayer>,
+}
+
+/// Two bounded windows of an oversized literal, or the complete small cell.
+/// The logical Data value itself remains with the runtime.
+pub struct UiTablePreviewText {
+    head: String,
+    tail: Option<String>,
+}
+
+impl UiTablePreviewText {
+    pub fn from_literal(text: &str) -> Self {
+        Self::from_windows(text, text, text.len() > UiTablePresentation::MAX_TEXT_BYTES)
+    }
+
+    pub fn from_utf16(
+        units: &[runmat_value::Utf16CodeUnit],
+    ) -> Result<Self, char::DecodeUtf16Error> {
+        const EDGE: usize = UiTablePresentation::MAX_TEXT_BYTES + 1;
+        let mut head = String::new();
+        let mut overflowed = false;
+        for scalar in char::decode_utf16(units.iter().map(|unit| unit.raw())) {
+            let scalar = scalar?;
+            if head.len() + scalar.len_utf8() >= EDGE {
+                overflowed = true;
+                break;
+            }
+            head.push(scalar);
+        }
+        if !overflowed {
+            return Ok(Self { head, tail: None });
+        }
+        // Include one adjacent unit when the suffix window would bisect a
+        // surrogate pair. Undisplayed malformed units do not prevent the
+        // original prefix from being painted.
+        let start = units.len().saturating_sub(EDGE);
+        let start = if start > 0
+            && (0xd800..=0xdbff).contains(&units[start - 1].raw())
+            && (0xdc00..=0xdfff).contains(&units[start].raw())
+        {
+            start - 1
+        } else {
+            start
+        };
+        let tail = char::decode_utf16(units[start..].iter().map(|unit| unit.raw()))
+            .map(|scalar| scalar.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect::<String>();
+        Ok(Self::from_windows(&head, &tail, true))
+    }
+
+    fn from_windows(head: &str, tail: &str, overflowed: bool) -> Self {
+        let cap = UiTablePresentation::MAX_TEXT_BYTES;
+        let mut end = head.len().min(cap);
+        while !head.is_char_boundary(end) {
+            end -= 1;
+        }
+        let tail = overflowed.then(|| {
+            let mut start = tail.len().saturating_sub(cap);
+            while !tail.is_char_boundary(start) {
+                start += 1;
+            }
+            tail[start..].to_owned()
+        });
+        Self {
+            head: head[..end].to_owned(),
+            tail,
+        }
+    }
+}
+
+impl From<String> for UiTablePreviewText {
+    fn from(text: String) -> Self {
+        if text.len() <= UiTablePresentation::MAX_TEXT_BYTES {
+            Self {
+                head: text,
+                tail: None,
+            }
+        } else {
+            Self::from_literal(&text)
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UiTableTextTail {
+    row: usize,
+    column: usize,
+    text: String,
 }
 
 /// A zero-based selector within the admitted preview. The renderer still
@@ -49,6 +139,13 @@ pub enum UiTableFontAngle {
     Italic,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiTableHorizontalClipping {
+    Left,
+    Right,
+}
+
 /// Fields implemented by the shared renderer. Missing fields leave the
 /// current cell style unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -61,6 +158,8 @@ pub struct UiTableCellStyle {
     pub font_weight: Option<UiTableFontWeight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_angle: Option<UiTableFontAngle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub horizontal_clipping: Option<UiTableHorizontalClipping>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,11 +191,48 @@ impl UiTablePresentation {
             total_columns,
             columns,
             rows,
+            text_tails: Vec::new(),
             styles: Vec::new(),
         };
         if !frame.is_valid() {
             return Err("table projection exceeds its admitted geometry or text bounds");
         }
+        Ok(frame)
+    }
+
+    pub fn from_cell_previews(
+        id: u32,
+        position: [f64; 4],
+        total_rows: usize,
+        total_columns: usize,
+        columns: Vec<String>,
+        previews: Vec<Vec<UiTablePreviewText>>,
+    ) -> Result<Self, &'static str> {
+        if previews.len() > total_rows.min(Self::MAX_ROWS)
+            || columns.len() > total_columns.min(Self::MAX_COLUMNS)
+            || previews.iter().any(|row| row.len() != columns.len())
+        {
+            return Err("table projection exceeds its admitted geometry or text bounds");
+        }
+        let mut tails = Vec::new();
+        let rows = previews
+            .into_iter()
+            .enumerate()
+            .map(|(row, values)| {
+                values
+                    .into_iter()
+                    .enumerate()
+                    .map(|(column, value)| {
+                        if let Some(text) = value.tail {
+                            tails.push(UiTableTextTail { row, column, text });
+                        }
+                        value.head
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut frame = Self::new(id, position, total_rows, total_columns, columns, rows)?;
+        frame.text_tails = tails;
         Ok(frame)
     }
 
@@ -114,6 +250,17 @@ impl UiTablePresentation {
                 .iter()
                 .chain(self.rows.iter().flatten())
                 .all(|text| text.len() <= Self::MAX_TEXT_BYTES)
+            && self.text_tails.len() <= self.rows.len() * self.columns.len()
+            && self.text_tails.iter().all(|tail| {
+                tail.row < self.rows.len()
+                    && tail.column < self.columns.len()
+                    && !tail.text.is_empty()
+                    && tail.text.len() <= Self::MAX_TEXT_BYTES
+            })
+            && self
+                .text_tails
+                .windows(2)
+                .all(|pair| (pair[0].row, pair[0].column) < (pair[1].row, pair[1].column))
             && self.styles_valid(&self.styles)
     }
 
@@ -172,6 +319,10 @@ impl UiTablePresentation {
                 result.alignment = layer.style.alignment.or(result.alignment);
                 result.font_weight = layer.style.font_weight.or(result.font_weight);
                 result.font_angle = layer.style.font_angle.or(result.font_angle);
+                result.horizontal_clipping = layer
+                    .style
+                    .horizontal_clipping
+                    .or(result.horizontal_clipping);
             }
         }
         result
@@ -201,6 +352,20 @@ impl UiTablePresentation {
         &self.rows
     }
 
+    pub fn cell_text_tail(&self, row: usize, column: usize) -> Option<&str> {
+        let index = self
+            .text_tails
+            .binary_search_by_key(&(row, column), |tail| (tail.row, tail.column))
+            .ok()?;
+        Some(self.text_tails[index].text.as_str())
+    }
+
+    pub(crate) fn has_horizontal_clipping(&self) -> bool {
+        self.styles
+            .iter()
+            .any(|layer| layer.style.horizontal_clipping.is_some())
+    }
+
     pub(crate) fn has_font_weight(&self) -> bool {
         self.styles
             .iter()
@@ -221,6 +386,13 @@ impl UiTablePresentation {
             vec::<UiTableStyleLayer>(self.styles.capacity())?,
         )?;
         add(&mut total, vec::<Vec<String>>(self.rows.capacity())?)?;
+        add(
+            &mut total,
+            vec::<UiTableTextTail>(self.text_tails.capacity())?,
+        )?;
+        for tail in &self.text_tails {
+            add(&mut total, tail.text.capacity())?;
+        }
         for row in &self.rows {
             add(&mut total, vec::<String>(row.capacity())?)?;
         }

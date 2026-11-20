@@ -153,7 +153,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             table_height, table_variable_names_from_object, table_variables,
         };
         use runmat_plot::plots::figure::{
-            UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableTextAlignment,
+            UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
+            UiTableTextAlignment,
         };
         use runmat_types::standard::UI_STYLE;
         use runmat_value::ObjectInstance;
@@ -174,6 +175,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let blue = Value::from("#0000ff");
         let yellow = Value::from("#ffff00");
         let right = Value::from("right");
+        let left = Value::from("left");
         let bold = Value::from("bold");
         let italic = Value::from("italic");
         let normal = Value::from("normal");
@@ -215,6 +217,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 ("HorizontalAlignment", &right),
                 ("FontWeight", &bold),
                 ("FontAngle", &italic),
+                ("HorizontalClipping", &left),
             ],
         )
         .unwrap();
@@ -226,6 +229,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 ("BackgroundColor", &yellow),
                 ("FontWeight", &normal),
                 ("FontAngle", &normal),
+                ("HorizontalClipping", &right),
             ],
         )
         .unwrap();
@@ -271,6 +275,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 alignment: Some(UiTableTextAlignment::Right),
                 font_weight: Some(UiTableFontWeight::Normal),
                 font_angle: Some(UiTableFontAngle::Normal),
+                horizontal_clipping: Some(UiTableHorizontalClipping::Right),
             },
             "later rows override an earlier cell only for properties they specify",
         );
@@ -283,6 +288,11 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         )
         .is_err());
         assert!(remove(Some(&[1, 4])).is_err());
+        assert!(add(
+            styles::Target::Table,
+            &[("HorizontalClipping", &Value::Bool(false))]
+        )
+        .is_err());
         let other = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         assert!(styles::read(&other, table.value()).is_err());
         let foreign = ui_style::materialize(&other, None, &[]).unwrap();
@@ -304,6 +314,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 alignment: Some(UiTableTextAlignment::Right),
                 font_weight: Some(UiTableFontWeight::Bold),
                 font_angle: Some(UiTableFontAngle::Italic),
+                horizontal_clipping: Some(UiTableHorizontalClipping::Left),
             },
         );
         assert_eq!(painted(1, 1), UiTableCellStyle::default());
