@@ -4,6 +4,8 @@
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
 
 pub mod abi;
+#[doc(hidden)]
+pub mod build_tool;
 mod callable_selection;
 mod diagnostic_path;
 mod error;
