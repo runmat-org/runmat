@@ -14,7 +14,7 @@ mod request_scope;
 #[cfg(not(target_arch = "wasm32"))]
 mod script_vault;
 #[cfg(not(target_arch = "wasm32"))]
-pub use script_vault::ApprovedForegroundScriptVault;
+pub use script_vault::{ApprovedForegroundScriptVault, ForegroundScriptVaultChallenge};
 #[path = "run/selected_class_product.rs"]
 mod selected_class_product;
 #[path = "run/selected_source_owner.rs"]
@@ -419,6 +419,16 @@ impl RunMatSession {
         request: crate::abi::ExecutionRequest,
         vault: ApprovedForegroundScriptVault,
     ) -> crate::abi::ExecutionResponse {
+        if let Err(error) = self
+            .check_foreground_script_vault_host(&request)
+            .and_then(|()| vault.check_owner(self.runtime_context.local_identity(), &request))
+        {
+            return crate::abi::ExecutionResponse {
+                dependency_lock: None,
+                source_context: unresolved_source_context(&request.source),
+                result: Err(error),
+            };
+        }
         self.execute_request_selected(request, SourceSelection::ApprovedForegroundVault(vault))
             .await
     }
@@ -594,42 +604,25 @@ impl RunMatSession {
                 }
             }
         }
-        let source_input = request.source.clone();
-        let source_resolution = match source_input_text(request.source).await {
+        let resolved = match source_input_text(request.source.clone()).await {
             Ok(resolved) => resolved,
             Err(err) => {
                 return crate::abi::ExecutionResponse {
                     dependency_lock: None,
-                    source_context: unresolved_source_context(&source_input),
+                    source_context: unresolved_source_context(&request.source),
                     result: Err(err),
                 };
             }
         };
-        let source_name = source_resolution.display_name;
-        #[cfg(not(target_arch = "wasm32"))]
-        let source_is_canonical = source_resolution.path_was_canonicalized;
-        let source_fullpath_name = source_resolution.fullpath_name;
-        let source_text = source_resolution.text;
         #[cfg(not(target_arch = "wasm32"))]
         let vault = match selection {
             SourceSelection::ApprovedForegroundVault(vault) => {
-                let result = if self.verbose {
-                    Err(script_vault::denied(
-                        "A script vault is unavailable while debug output is enabled",
-                    ))
-                } else if !source_is_canonical {
-                    Err(script_vault::denied(
-                        "Vault approval requires a verified physical script path",
-                    ))
-                } else {
-                    vault.check_source(&source_input, source_fullpath_name.as_deref())
-                };
-                if let Err(error) = result {
+                if let Err(error) = vault.check_source(&request, &resolved) {
                     return crate::abi::ExecutionResponse {
                         dependency_lock: None,
                         source_context: crate::abi::ExecutionSourceContext {
-                            name: source_name,
-                            text: Some(source_text),
+                            name: resolved.display_name,
+                            text: Some(resolved.text),
                             identity: None,
                         },
                         result: Err(error),
@@ -639,64 +632,33 @@ impl RunMatSession {
             }
             _ => None,
         };
-        let (primary_source, admitted_fullpath) = match (
-            &source_input,
-            source_fullpath_name.as_deref(),
-            self.project_handoff.as_ref(),
-        ) {
-            (
-                crate::abi::SourceInput::Path(_) | crate::abi::SourceInput::CapturedPath(_),
-                Some(path),
-                Some(handoff),
-            ) => {
-                match crate::executable::AdmittedProjectPrimary::issue(
-                    &handoff.project,
-                    std::path::Path::new(path),
-                    &source_text,
-                )
-                .await
-                {
-                    Ok(source) => {
-                        let (captured, access_path) = source.into_request_parts();
-                        (captured, Some(access_path))
-                    }
-                    Err(error) => {
-                        return crate::abi::ExecutionResponse {
-                            dependency_lock: None,
-                            source_context: crate::abi::ExecutionSourceContext {
-                                name: source_name,
-                                text: Some(source_text),
-                                identity: None,
-                            },
-                            result: Err(RunError::Runtime(
-                                build_runtime_error(error)
-                                    .with_identifier("RunMat:ExecutableSourceIdentity")
-                                    .build(),
-                            )),
-                        };
-                    }
-                }
+        let mut scope = match request_scope::RequestExecutionScope::for_request(
+            self, &request, &resolved,
+        )
+        .await
+        {
+            Ok(scope) => scope,
+            Err(error) => {
+                return crate::abi::ExecutionResponse {
+                    dependency_lock: None,
+                    source_context: crate::abi::ExecutionSourceContext {
+                        name: resolved.display_name,
+                        text: Some(resolved.text),
+                        identity: None,
+                    },
+                    result: Err(error),
+                };
             }
-            _ => (None, source_fullpath_name.clone()),
         };
-        let source_identity = resolve_source_identity(&source_input, &source_text);
-        let mut scope = request_scope::RequestExecutionScope::enter(self);
         let session = scope.session();
-        session.compat_mode = request.compatibility;
-        session.top_level_await_enabled = request.host_policy.top_level_await;
-        session.dynamic_eval_enabled = request.host_policy.dynamic_eval;
-        session.active_source_name = source_name.clone();
-        session.active_source_fullpath_name = admitted_fullpath;
-        session.abi_workspace_handle = request.workspace;
-        session.active_source_identity = source_identity.clone();
-        session.active_primary_source = primary_source;
+        let source_identity = session.active_source_identity.clone();
 
         let result = match named_function {
-            Some(function) => session.run_batch_function(&source_text, function).await,
+            Some(function) => session.run_batch_function(&resolved.text, function).await,
             None => {
                 session
                     .run(
-                        &source_text,
+                        &resolved.text,
                         #[cfg(not(target_arch = "wasm32"))]
                         vault,
                     )
@@ -708,8 +670,8 @@ impl RunMatSession {
         crate::abi::ExecutionResponse {
             dependency_lock: None,
             source_context: crate::abi::ExecutionSourceContext {
-                name: source_name,
-                text: Some(source_text),
+                name: resolved.display_name,
+                text: Some(resolved.text),
                 identity: source_identity,
             },
             result: result.and_then(|outcome| {

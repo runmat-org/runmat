@@ -55,26 +55,8 @@ fn test_simple_arithmetic_execution() {
 }
 
 #[test]
-fn foreground_vault_refuses_a_changed_product_before_running_code() {
+fn foreground_vault_preflight_leaves_an_ordinary_script_unexecuted() {
     use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
-    use runmat_core::ApprovedForegroundScriptVault;
-    use runmat_execution::{CancellationToken, Digest};
-    use runmat_runtime::context::{
-        RuntimeScriptSecretVault, RuntimeServiceFuture, ScriptSecretName, ScriptVaultError,
-        ScriptVaultQuery, ScriptVaultReply,
-    };
-
-    struct NoVaultCalls;
-    impl RuntimeScriptSecretVault for NoVaultCalls {
-        fn query(
-            &self,
-            _: ScriptSecretName,
-            _: ScriptVaultQuery,
-            _: CancellationToken,
-        ) -> RuntimeServiceFuture<Result<ScriptVaultReply, ScriptVaultError>> {
-            panic!("the grant must be rejected before a lookup")
-        }
-    }
 
     gc_test_context(|| {
         let mut session = RunMatSession::new().unwrap();
@@ -89,17 +71,10 @@ fn foreground_vault_refuses_a_changed_product_before_running_code() {
             HostExecutionPolicy::default(),
             session.workspace_handle(),
         );
-        let grant = ApprovedForegroundScriptVault::new(
-            path,
-            Digest::sha256(b"an unrelated executable"),
-            std::rc::Rc::new(NoVaultCalls),
-        )
-        .unwrap();
-        let response = futures::executor::block_on(
-            session.execute_request_with_approved_script_vault(request.clone(), grant),
-        );
-        let Err(RunError::Runtime(error)) = response.result else {
-            panic!("expected an identity refusal")
+        let approval =
+            futures::executor::block_on(session.preflight_foreground_script_vault(&request));
+        let Err(RunError::Runtime(error)) = approval else {
+            panic!("a script with no vault operation must not request approval")
         };
         assert_eq!(error.identifier(), Some("RunMat:getSecret:Denied"));
         assert!(!session

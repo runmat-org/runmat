@@ -324,6 +324,9 @@ impl RunMatSession {
             generic_native_cache: crate::generic_native::GenericNativeCache::default(),
             #[cfg(not(target_arch = "wasm32"))]
             native_tiering_enabled,
+            #[cfg(not(target_arch = "wasm32"))]
+            foreground_script_host: parent_context.is_none()
+                && startup_mode == RuntimeStartupMode::Standard,
             project_handoff: None,
             checked_fea_sources: Default::default(),
             pinned_inputs: None,

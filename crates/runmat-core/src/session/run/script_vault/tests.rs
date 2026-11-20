@@ -10,12 +10,7 @@ use runmat_runtime::context::{
 };
 use runmat_value::Value;
 
-use super::super::{
-    request_scope::RequestExecutionScope, resolve_source_identity, source_input_text,
-};
 use super::*;
-use crate::abi::{ExecutionRequest, HostExecutionPolicy};
-use crate::{CompatMode, RunMatSession};
 
 // Only the native Core unit-test binary advertises this spelling. The normal
 // dispatch implementation must remain unreachable; this test requires the
@@ -71,32 +66,12 @@ impl RuntimeScriptSecretVault for MemoryVault {
     }
 }
 
-// Derive the approval from normal interactive compiler preparation before
-// executing any code. The fixture has no project or companion selections.
-fn prepare_approval(session: &mut RunMatSession, request: &ExecutionRequest) -> Digest {
-    let resolved = block_on(source_input_text(request.source.clone())).unwrap();
-    let mut scope = RequestExecutionScope::enter(session);
-    let session = scope.session();
-    session.compat_mode = request.compatibility;
-    session.top_level_await_enabled = request.host_policy.top_level_await;
-    session.dynamic_eval_enabled = request.host_policy.dynamic_eval;
-    session.active_source_name = resolved.display_name;
-    session.active_source_fullpath_name = resolved.fullpath_name;
-    session.abi_workspace_handle = request.workspace;
-    session.active_source_identity = resolve_source_identity(&request.source, &resolved.text);
-    let (prepared, lease) = session
-        .prepare_interactive_product(&resolved.text, None)
-        .unwrap();
-    assert!(lease.is_none());
-    let unit = prepared.unit;
-    let current = unit.compiled_current_body_ids().unwrap();
-    assert!(current.is_empty());
-    unit.local_script_vault_code_digest(&current, unit.primary_source_id().unwrap())
-        .unwrap()
-}
-
 #[test]
 fn approved_foreground_vault_masks_reads_and_rejects_a_changed_script() {
+    crate::tests::with_filesystem_and_gc(exercise_foreground_vault);
+}
+
+fn exercise_foreground_vault() {
     let source = format!(
         "getSecret('{ALIAS}')\n\
          getSecret(\"{ALIAS}\");\n\
@@ -122,10 +97,25 @@ fn approved_foreground_vault_masks_reads_and_rejects_a_changed_script() {
     };
     let mut session = RunMatSession::with_options(true, false).unwrap();
     let request = request_for(&session);
-    let approved_product = prepare_approval(&mut session, &request);
+    let runtime = session.runtime_context.clone();
+    {
+        let _callback = runtime.enter();
+        let refused = block_on(session.preflight_foreground_script_vault(&request));
+        assert!(matches!(refused, Err(RunError::Runtime(ref cause))
+            if cause.identifier() == Some("RunMat:getSecret:Denied")));
+    }
+    let challenge = block_on(session.preflight_foreground_script_vault(&request)).unwrap();
+    assert!(challenge.canonical_path() == path.as_path());
+    assert_eq!(session.stats().total_executions, 0);
+    assert!(session.get_variables().unwrap().is_empty());
+    assert_eq!(
+        block_on(runtime.query_script_secret(ALIAS, ScriptVaultQuery::Probe))
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:getSecret:Unavailable"),
+    );
     let vault = Rc::new(MemoryVault::default());
-    let approval =
-        ApprovedForegroundScriptVault::new(path.clone(), approved_product, vault.clone()).unwrap();
+    let approval = challenge.approve(vault.clone());
     let response = block_on(session.execute_request_with_approved_script_vault(request, approval));
     // Do not format the outcome or any value even if a future regression
     // accidentally sends the fixture text to a public output channel.
@@ -167,11 +157,12 @@ fn approved_foreground_vault_masks_reads_and_rejects_a_changed_script() {
 
     // A fresh session rules out incidental prior workspace bindings as the
     // reason the same path is refused. A replacement must reach no provider.
-    std::fs::write(&path, format!("changed = true;\n{source}")).unwrap();
     let mut fresh = RunMatSession::with_options(true, false).unwrap();
     let changed = request_for(&fresh);
-    let old =
-        ApprovedForegroundScriptVault::new(path.clone(), approved_product, vault.clone()).unwrap();
+    let old = block_on(fresh.preflight_foreground_script_vault(&changed))
+        .unwrap()
+        .approve(vault.clone());
+    std::fs::write(&path, format!("changed = true;\n{source}")).unwrap();
     let denied = block_on(fresh.execute_request_with_approved_script_vault(changed, old));
     assert!(
         matches!(denied.result, Err(RunError::Runtime(ref cause))

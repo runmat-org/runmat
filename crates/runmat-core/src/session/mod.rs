@@ -111,7 +111,7 @@ mod project;
 mod retirement;
 mod run;
 #[cfg(not(target_arch = "wasm32"))]
-pub use run::ApprovedForegroundScriptVault;
+pub use run::{ApprovedForegroundScriptVault, ForegroundScriptVaultChallenge};
 #[cfg(test)]
 mod s1_compiled_call_tests;
 pub(crate) mod semantic_definition;
@@ -122,9 +122,9 @@ pub(crate) use source_evaluation::SelectedStaticTarget;
 mod source_scope;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker_task_hooks;
+pub use source_evaluation::SelectedNativeSourceEvaluator;
 #[cfg(not(target_arch = "wasm32"))]
 pub use worker_task_hooks::PreparedWorkerTaskHook;
-pub use source_evaluation::SelectedNativeSourceEvaluator;
 #[cfg(not(target_arch = "wasm32"))]
 mod tcp_host;
 mod user_path;
@@ -181,6 +181,8 @@ pub struct RunMatSession {
     generic_native_cache: crate::generic_native::GenericNativeCache,
     #[cfg(not(target_arch = "wasm32"))]
     native_tiering_enabled: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    foreground_script_host: bool,
     /// Optional host-frozen project snapshot used by every compilation in this session.
     project_handoff: Option<runmat_package::FrozenProjectHandoff>,
     checked_fea_sources: fea_queries::CheckedSourceCache,

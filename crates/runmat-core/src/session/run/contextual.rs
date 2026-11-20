@@ -66,6 +66,20 @@ pub(super) async fn prepare<'a>(
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) async fn prepare_vault_product(
+    session: &mut RunMatSession,
+    input: &str,
+) -> Result<runmat_execution::Digest, RunError> {
+    let Prepared {
+        session,
+        input,
+        services: _services,
+        ..
+    } = prepare(session, input, None).await?;
+    session.prepare_interactive_vault_digest(input)
+}
+
 pub(super) async fn execute(
     prepared: Prepared<'_>,
 ) -> Result<runmat_runtime::execution::RootedResult<crate::abi::ExecutionOutcome>, RunError> {

@@ -9,6 +9,18 @@ type PreparedProduct = (
 #[cfg(target_arch = "wasm32")]
 type PreparedProduct = PreparedInteractiveProduct;
 
+enum Intent {
+    Execute,
+    #[cfg(not(target_arch = "wasm32"))]
+    VaultPreflight,
+}
+
+enum SelectedPreparation {
+    Execute(PreparedProduct),
+    #[cfg(not(target_arch = "wasm32"))]
+    VaultPreflight(runmat_execution::Digest),
+}
+
 pub(in crate::session::run) struct PreparedInteractiveProduct {
     pub unit: Rc<crate::ExecutableUnit>,
     pub runtime: runmat_runtime::context::RuntimeContext,
@@ -31,6 +43,37 @@ impl RunMatSession {
             crate::session::ApprovedForegroundScriptVault,
         >,
     ) -> std::result::Result<PreparedProduct, RunError> {
+        match self.prepare_selected_interactive(
+            input,
+            Intent::Execute,
+            #[cfg(not(target_arch = "wasm32"))]
+            vault,
+        )? {
+            SelectedPreparation::Execute(product) => Ok(product),
+            #[cfg(not(target_arch = "wasm32"))]
+            SelectedPreparation::VaultPreflight(_) => unreachable!("execute selected preparation"),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::session::run) fn prepare_interactive_vault_digest(
+        &mut self,
+        input: &str,
+    ) -> Result<runmat_execution::Digest, RunError> {
+        match self.prepare_selected_interactive(input, Intent::VaultPreflight, None)? {
+            SelectedPreparation::VaultPreflight(digest) => Ok(digest),
+            SelectedPreparation::Execute(_) => unreachable!("vault selected preparation"),
+        }
+    }
+
+    fn prepare_selected_interactive(
+        &mut self,
+        input: &str,
+        #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] intent: Intent,
+        #[cfg(not(target_arch = "wasm32"))] vault: Option<
+            crate::session::ApprovedForegroundScriptVault,
+        >,
+    ) -> Result<SelectedPreparation, RunError> {
         let source_span = tracing::info_span!("runtime.prepare_product.source").entered();
         let source = self.canonical_interactive_source(input)?;
         // This is the exact bound-function table supplied to HIR lowering.
@@ -90,28 +133,50 @@ impl RunMatSession {
             )
         })?;
         #[cfg(not(target_arch = "wasm32"))]
-        let prepared_foreign = self
-            .prepare_selected_project_foreign(&draft.inferred_interop_manifest())
+        let inferred_interop = draft.inferred_interop_manifest();
+        #[cfg(not(target_arch = "wasm32"))]
+        let prepared_foreign = match intent {
+            Intent::Execute => self
+                .prepare_selected_project_foreign(&inferred_interop)
+                .map_err(|error| {
+                    RunError::Runtime(
+                        build_runtime_error(error)
+                            .with_identifier("RunMat:SelectedForeignPreparation")
+                            .build(),
+                    )
+                })?,
+            Intent::VaultPreflight => {
+                let configured = self.project_handoff.as_ref().is_some_and(|handoff| {
+                    !handoff.project.native_interfaces.is_empty()
+                        || !handoff.project.mex_artifacts.is_empty()
+                        || !handoff.project.java_artifacts.is_empty()
+                        || !handoff.project.python_artifacts.is_empty()
+                });
+                if configured || inferred_interop != runmat_types::InteropManifest::empty() {
+                    return Err(crate::session::run::script_vault::denied(
+                        "Vault approval does not yet cover foreign executable products",
+                    ));
+                }
+                None
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let foreign_issuance_source = if matches!(intent, Intent::VaultPreflight) {
+            None
+        } else {
+            crate::foreign_artifacts::ForeignIssuanceSource::capture(
+                self.project_handoff.as_ref(),
+                self.selected_foreign_config.as_ref(),
+                self.prepared_selected_foreign_input.as_ref(),
+            )
             .map_err(|error| {
                 RunError::Runtime(
-                    build_runtime_error(error)
-                        .with_identifier("RunMat:SelectedForeignPreparation")
+                    build_runtime_error(error.to_string())
+                        .with_identifier("RunMat:SelectedForeignSource")
                         .build(),
                 )
-            })?;
-        #[cfg(not(target_arch = "wasm32"))]
-        let foreign_issuance_source = crate::foreign_artifacts::ForeignIssuanceSource::capture(
-            self.project_handoff.as_ref(),
-            self.selected_foreign_config.as_ref(),
-            self.prepared_selected_foreign_input.as_ref(),
-        )
-        .map_err(|error| {
-            RunError::Runtime(
-                build_runtime_error(error.to_string())
-                    .with_identifier("RunMat:SelectedForeignSource")
-                    .build(),
-            )
-        })?;
+            })?
+        };
         #[cfg(not(target_arch = "wasm32"))]
         let selected_interop = prepared_foreign
             .as_ref()
@@ -379,6 +444,12 @@ impl RunMatSession {
         };
         #[cfg(target_arch = "wasm32")]
         let interpreter_local = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(intent, Intent::VaultPreflight) && !interpreter_local {
+            return Err(crate::session::run::script_vault::denied(
+                "The selected local script has no supported script vault call",
+            ));
+        }
         // A declaration-only class may still own method bodies. Its methods
         // retain their callable artifact while class metadata retains the
         // declaration product; neither role manufactures a script entrypoint.
@@ -519,6 +590,19 @@ impl RunMatSession {
         } else {
             None
         };
+        #[cfg(not(target_arch = "wasm32"))]
+        if matches!(intent, Intent::VaultPreflight) {
+            let digest = selected_graph
+                .as_ref()
+                .ok_or_else(|| {
+                    crate::session::run::script_vault::denied(
+                        "Vault approval requires a selected local script",
+                    )
+                })?
+                .script_vault_product_digest()
+                .map_err(crate::session::run::script_vault::denied)?;
+            return Ok(SelectedPreparation::VaultPreflight(digest));
+        }
         let selected_declaration = if let Some(class) = declaration_class {
             let primary_source = lowering.assembly.primary_source.ok_or_else(|| {
                 RunError::Runtime(
@@ -705,6 +789,6 @@ impl RunMatSession {
         };
         #[cfg(not(target_arch = "wasm32"))]
         let product = (product, vault_lease);
-        Ok(product)
+        Ok(SelectedPreparation::Execute(product))
     }
 }

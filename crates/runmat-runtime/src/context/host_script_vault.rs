@@ -477,7 +477,7 @@ impl RuntimeContext {
         owner: Rc<dyn RuntimeScriptSecretVault>,
     ) -> Result<(Self, ScriptVaultLease), ScriptVaultError> {
         let generation = self.cancellation();
-        if !self.allows_script_secret_lookup()
+        if !self.allows_foreground_script_vault()
             || !generation.has_execution_generation()
             || self.script_secret_vault.is_some()
         {
@@ -497,14 +497,17 @@ impl RuntimeContext {
         Ok((self.without_value_tracing(), ScriptVaultLease(revoked)))
     }
 
-    fn allows_script_secret_lookup(&self) -> bool {
-        self.service_ports().allows_foreground_script_vault()
+    /// Whether this Runtime owner represents a native foreground host. This
+    /// reports eligibility only; it never admits a vault or reads a value.
+    pub fn allows_foreground_script_vault(&self) -> bool {
+        self.startup_mode() == super::RuntimeStartupMode::Standard
+            && self.service_ports().allows_foreground_script_vault()
             && self.execution_assignment().is_none()
             && self.execution_job().is_none()
     }
 
     fn owns_script_vault(&self, vault: &InvocationScriptVault) -> bool {
-        self.allows_script_secret_lookup()
+        self.allows_foreground_script_vault()
             && !vault.revoked.is_cancelled()
             && vault.generation.same_generation(&self.cancellation())
             && self.program_revision() == Some(vault.revision.as_ref())
@@ -530,7 +533,7 @@ impl RuntimeContext {
         let vault = self
             .script_secret_vault
             .as_ref()
-            .filter(|_| self.allows_script_secret_lookup())
+            .filter(|_| self.allows_foreground_script_vault())
             .ok_or_else(|| ScriptVaultError::Unavailable.into_runtime_error())?;
         if !self.owns_script_vault(vault) {
             return Err(ScriptVaultError::Denied.into_runtime_error());
