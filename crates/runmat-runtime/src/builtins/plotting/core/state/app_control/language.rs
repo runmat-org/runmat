@@ -3,7 +3,7 @@
 use super::*;
 use crate::call::FunctionArgumentView;
 use runmat_plot::plots::app_control::{
-    AppVerticalAlignment, TabLocation, MAX_APP_CONTROL_TEXT_BYTES,
+    AppFontWeight, AppVerticalAlignment, TabLocation, MAX_APP_CONTROL_TEXT_BYTES,
 };
 
 pub async fn create_label(
@@ -404,6 +404,14 @@ fn edit<'a>(
                         "normal" => false,
                         "italic" => true,
                         _ => return Err(failure(name, "FontAngle must be 'normal' or 'italic'")),
+                    };
+            }
+            "fontweight" if frame.kind == AppControlKind::Label => {
+                frame.label_text_style.font_weight =
+                    match text(value, 6, name)?.to_ascii_lowercase().as_str() {
+                        "normal" => AppFontWeight::Normal,
+                        "bold" => AppFontWeight::Bold,
+                        _ => return Err(failure(name, "FontWeight must be 'normal' or 'bold'")),
                     };
             }
             "titleposition" if frame.kind == AppControlKind::Panel => {

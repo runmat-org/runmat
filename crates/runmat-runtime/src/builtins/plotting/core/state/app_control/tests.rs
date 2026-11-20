@@ -292,6 +292,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             char_row("normal")
         );
         assert_eq!(
+            read(Some(&runtime), &label, Some("FontWeight"), "test").unwrap(),
+            char_row("normal")
+        );
+        assert_eq!(
             read(Some(&runtime), &label, Some("BackgroundColor"), "test").unwrap(),
             char_row("none")
         );
@@ -309,6 +313,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("top"),
                 Value::from("FontAngle"),
                 Value::from("italic"),
+                Value::from("FontWeight"),
+                Value::from("bold"),
             ]),
         ))
         .unwrap();
@@ -344,6 +350,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &selection, Some("FontAngle"), "test").unwrap(),
             char_row("italic")
         );
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontWeight"), "test").unwrap(),
+            char_row("bold")
+        );
         let changed_position = rect([50.0, 75.0, 90.0, 24.0]);
         futures::executor::block_on(set(
             Some(&runtime),
@@ -356,6 +366,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("VerticalAlignment"),
                 Value::from("bottom"),
                 Value::from("FontAngle"),
+                Value::from("normal"),
+                Value::from("FontWeight"),
                 Value::from("normal"),
             ]),
             "test",
@@ -384,6 +396,17 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &selection, Some("FontAngle"), "test").unwrap(),
             char_row("normal")
         );
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontWeight"), "test").unwrap(),
+            char_row("normal")
+        );
+        assert!(futures::executor::block_on(set(
+            Some(&runtime),
+            &selection,
+            FunctionArgumentView::from_slice(&[Value::from("FontWeight"), Value::from("light")]),
+            "test",
+        ))
+        .is_err());
         for readonly in ["Type", "OuterPosition"] {
             assert!(futures::executor::block_on(set(
                 Some(&runtime),

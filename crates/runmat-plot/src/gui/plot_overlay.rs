@@ -197,11 +197,8 @@ impl PlotOverlay {
         // One fill per glyph: a drop shadow doubles text on a light page, so plot
         // text draws without one.
         let font = FontId::proportional(font_size);
-        painter.text(pos, align, text, font.clone(), color);
-        if bold {
-            painter.text(pos + egui::vec2(0.6, 0.0), align, text, font.clone(), color);
-            painter.text(pos + egui::vec2(0.0, 0.6), align, text, font.clone(), color);
-            painter.text(pos + egui::vec2(0.6, 0.6), align, text, font, color);
+        for &offset in crate::overlay::text_fill_offsets(bold) {
+            painter.text(pos + offset, align, text, font.clone(), color);
         }
     }
 

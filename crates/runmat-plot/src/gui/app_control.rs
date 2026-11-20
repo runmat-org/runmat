@@ -1,12 +1,12 @@
 //! RunMat-styled controls in the common native/browser overlay.
 
 use crate::plots::app_control::{
-    direct_tabs, AppControlFrame, AppControlKind, AppTextAlignment, AppVerticalAlignment,
-    TabLocation, MAX_APP_CONTROLS_PER_FIGURE,
+    direct_tabs, AppControlFrame, AppControlKind, AppFontWeight, AppTextAlignment,
+    AppVerticalAlignment, TabLocation, MAX_APP_CONTROLS_PER_FIGURE,
 };
 use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
 use crate::plots::app_grid::{GridCell, GridMeasure};
-use egui::{pos2, vec2, Align, Align2, Color32, FontId, Id, Pos2, Rect, Sense};
+use egui::{pos2, vec2, Align, Align2, Color32, FontId, Id, Pos2, Rect, Sense, Vec2};
 
 /// Describes a click in the painted frame. The host must resolve this slot
 /// under its original surface/scene/child selection before invoking anything.
@@ -450,8 +450,10 @@ fn paint_clipped(
         rgb,
     );
     let galley = control_galley(&painter, frame, color, Some(rect.width()));
-    let origin = control_text_origin(rect, frame, galley.rect);
-    painter.galley(origin, galley, color);
+    let origin = control_text_origin(rect, frame, styled_text_bounds(frame, &galley));
+    for &offset in crate::overlay::text_fill_offsets(is_bold(frame)) {
+        painter.galley(origin + offset, galley.clone(), color);
+    }
     // State changes are performed by the Runtime owner. Painting a pressed
     // appearance never writes a value or fires a callback on its own.
     response
@@ -497,6 +499,25 @@ fn control_padding(frame: &AppControlFrame) -> f32 {
     }
 }
 
+fn is_bold(frame: &AppControlFrame) -> bool {
+    frame.label_text_style.font_weight == AppFontWeight::Bold
+}
+
+fn text_fill_expansion(frame: &AppControlFrame) -> Vec2 {
+    crate::overlay::text_fill_offsets(is_bold(frame))
+        .iter()
+        .copied()
+        .fold(Vec2::ZERO, |extent, offset| extent.max(offset))
+}
+
+fn styled_text_bounds(frame: &AppControlFrame, galley: &egui::Galley) -> Rect {
+    let mut bounds = galley.rect;
+    if !galley.is_empty() {
+        bounds.max += text_fill_expansion(frame);
+    }
+    bounds
+}
+
 /// Painting and fit sizing use the same proportional font, padding and
 /// wrapped line layout. Color does not change the metrics.
 fn control_galley(
@@ -509,7 +530,9 @@ fn control_galley(
     if frame.kind == AppControlKind::Label {
         let wrap_width = allocated_width
             .filter(|_| frame.wrap)
-            .map_or(f32::INFINITY, |width| width.max(1.0));
+            .map_or(f32::INFINITY, |width| {
+                (width - text_fill_expansion(frame).x).max(1.0)
+            });
         let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
         job.halign = horizontal_alignment(frame.alignment);
         job.sections[0].format.italics = frame.label_text_style.italic;
@@ -538,7 +561,8 @@ fn measure_control(
                 GridMeasure::NaturalWidth => None,
                 GridMeasure::HeightAtWidth(width) => Some(width as f32),
             };
-            let size = control_galley(painter, frame, Color32::WHITE, width).size();
+            let galley = control_galley(painter, frame, Color32::WHITE, width);
+            let size = styled_text_bounds(frame, &galley).size();
             Some(match query {
                 GridMeasure::NaturalWidth => f64::from(size.x + 2.0 * control_padding(frame)),
                 GridMeasure::HeightAtWidth(_) => f64::from(size.y),
@@ -690,6 +714,50 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     ] {
         label.label_text_style.vertical_alignment = alignment;
         assert_eq!(control_text_origin(bounds, label, galley), origin);
+    }
+    label.text = "Styled label".into();
+    let probe_weight = |frame: &AppControlFrame| {
+        let mut measured = None;
+        let context = egui::Context::default();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 200.0));
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    measured = measure_control(ui.painter(), frame, GridMeasure::NaturalWidth);
+                    assert!(paint_clipped(
+                        ui,
+                        bounds,
+                        screen,
+                        Id::new("label-weight"),
+                        frame,
+                        false
+                    )
+                    .is_none());
+                });
+            },
+        );
+        let positions = output
+            .shapes
+            .into_iter()
+            .filter_map(|clipped| match clipped.shape {
+                egui::Shape::Text(text) if text.galley.job.text == frame.text => Some(text.pos),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        (measured.unwrap(), positions)
+    };
+    let (normal_width, normal) = probe_weight(label);
+    label.label_text_style.font_weight = AppFontWeight::Bold;
+    let (bold_width, bold) = probe_weight(label);
+    assert_eq!(normal.len(), 1);
+    assert_eq!(bold.len(), 4);
+    assert!(bold_width > normal_width);
+    for (position, &offset) in bold.iter().zip(crate::overlay::text_fill_offsets(true)) {
+        assert!(((*position - bold[0]) - offset).length() < 0.001);
     }
 
     let mut fitted = frames;

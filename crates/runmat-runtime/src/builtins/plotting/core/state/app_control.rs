@@ -506,6 +506,9 @@ pub(crate) fn read(
                 "normal"
             }),
         ),
+        "fontweight" if frame.kind == AppControlKind::Label => Value::CharArray(
+            runmat_value::CharArray::new_row(frame.label_text_style.font_weight.as_str()),
+        ),
         "titleposition" if frame.kind == AppControlKind::Panel => {
             Value::from(match frame.alignment {
                 AppTextAlignment::Left => "lefttop",

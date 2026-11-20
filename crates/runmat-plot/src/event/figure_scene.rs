@@ -57,10 +57,17 @@ impl FigureScene {
     pub const SCHEMA_VERSION: u32 = 8;
     pub const APP_CONTROL_SCHEMA_VERSION: u32 = 9;
     pub const APP_LABEL_TEXT_STYLE_SCHEMA_VERSION: u32 = 10;
+    pub const APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION: u32 = 11;
 
     fn scene_version(controls: &[crate::plots::app_control::AppControlFrame]) -> u32 {
+        use crate::plots::app_control::AppFontWeight;
         if controls.is_empty() {
             Self::SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|control| control.label_text_style.font_weight != AppFontWeight::Normal)
+        {
+            Self::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
         } else if controls
             .iter()
             .any(|control| !control.label_text_style.is_default())
@@ -340,6 +347,11 @@ impl FigureScene {
             && self.schema_version < Self::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
         {
             return Err("app label text styles require figure scene schema version 10".into());
+        }
+        if current == Self::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
+            && self.schema_version < Self::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
+        {
+            return Err("app label font weight requires figure scene schema version 11".into());
         }
         if self.schema_version < 2
             && self

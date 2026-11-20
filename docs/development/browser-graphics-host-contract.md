@@ -87,7 +87,9 @@ the assigned rectangle. It uses the same italic text layout for painting
 and grid fit measurements. Transparent label backgrounds read back as
 `'none'`. Figure scenes with nondefault label text styling use scene
 version 10; ordinary controls retain version 9 and restore without the new
-fields.
+fields. `FontWeight` defaults to `'normal'`. For `'bold'`, the renderer
+uses the same heavier glyph fill as plot text, and grid fit measures those
+painted bounds. Scenes that use bold label text require version 11.
 
 The live label retains the class and shape of its assigned `Text` value.
 The renderer receives plain text: string and character-cell arrays contribute

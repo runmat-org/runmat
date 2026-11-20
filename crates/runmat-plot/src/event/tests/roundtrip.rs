@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn app_controls_roundtrip_without_a_runtime_receiver() {
     use crate::plots::app_control::{
-        AppControlFrame, AppControlKind, AppVerticalAlignment, TabLocation,
+        AppControlFrame, AppControlKind, AppFontWeight, AppVerticalAlignment, TabLocation,
     };
     use crate::plots::app_grid::{GridCell, GridTrack};
     use crate::plots::figure::FigureKind;
@@ -97,6 +97,30 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     assert_eq!(
         restored_style.app_control_frames()[0].label_text_style,
         expected_style
+    );
+    let mut bold = saved_style;
+    bold.app_controls[0].label_text_style.font_weight = AppFontWeight::Bold;
+    assert!(bold
+        .clone()
+        .into_figure()
+        .unwrap_err()
+        .contains("schema version 11"));
+    bold.schema_version = FigureScene::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION;
+    let bold = bold.into_figure().unwrap();
+    let bold = FigureScene::capture(&bold);
+    assert_eq!(
+        bold.schema_version,
+        FigureScene::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
+    );
+    let restored_bold = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&bold).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(
+        restored_bold.app_control_frames()[0]
+            .label_text_style
+            .font_weight,
+        AppFontWeight::Bold
     );
     let restored = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&saved).unwrap())
         .unwrap()

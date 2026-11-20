@@ -109,10 +109,28 @@ impl AppVerticalAlignment {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppFontWeight {
+    #[default]
+    Normal,
+    Bold,
+}
+
+impl AppFontWeight {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Bold => "bold",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppLabelTextStyle {
     pub vertical_alignment: AppVerticalAlignment,
     pub italic: bool,
+    pub font_weight: AppFontWeight,
 }
 
 impl AppLabelTextStyle {
