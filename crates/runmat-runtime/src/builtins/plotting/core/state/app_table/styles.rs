@@ -14,6 +14,7 @@ const ADD: &str = "addStyle";
 const REMOVE: &str = "removeStyle";
 const READ: &str = "StyleConfigurations";
 const MAX_SELECTORS: usize = UiTablePresentation::MAX_ROWS * UiTablePresentation::MAX_COLUMNS;
+const MAX_EXACT_INDEX: u64 = 1 << 53;
 
 /// Staged target arguments; numeric coordinates are one-based.
 #[derive(Clone, Copy)]
@@ -262,6 +263,146 @@ fn read_error(detail: String) -> crate::RuntimeError {
     style_error(READ, &detail)
 }
 
+/// Staged language boundary for the documented UI table call forms. Named
+/// columns are still resolved only after the table's actual Data is selected.
+#[cfg(test)]
+pub(crate) async fn add_arguments(
+    runtime: &RuntimeContext,
+    args: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<()> {
+    let work = CoordinateWork::admit(Some(runtime), ADD)?;
+    let invalid = || {
+        style_error(
+            ADD,
+            "expected a table and Style, with optional target and index",
+        )
+    };
+    let Some((table, args)) = args.split_first() else {
+        return Err(invalid());
+    };
+    let Some((style, args)) = args.split_first() else {
+        return Err(invalid());
+    };
+    let positions;
+    let cells;
+    let target = match args.len() {
+        0 => Target::Table,
+        2 => {
+            let selector = ui_style::text("table target", &args[0])
+                .map_err(|_| style_error(ADD, "expected 'table', 'row', 'column' or 'cell'"))?;
+            let index = &args[1];
+            if selector.eq_ignore_ascii_case("table") {
+                if !ui_style::text("table index", index).is_ok_and(|index| index.is_empty()) {
+                    return Err(style_error(ADD, "a whole-table index must be empty text"));
+                }
+                Target::Table
+            } else if selector.eq_ignore_ascii_case("row") {
+                positions = position_vector(index)?;
+                Target::Rows(&positions)
+            } else if selector.eq_ignore_ascii_case("column") {
+                if matches!(
+                    index,
+                    Value::String(_) | Value::StringArray(_) | Value::CharArray(_) | Value::Cell(_)
+                ) {
+                    Target::ColumnNames(index)
+                } else {
+                    positions = position_vector(index)?;
+                    Target::Columns(&positions)
+                }
+            } else if selector.eq_ignore_ascii_case("cell") {
+                cells = cell_coordinates(index)?;
+                Target::Cells(&cells)
+            } else {
+                return Err(style_error(
+                    ADD,
+                    "expected 'table', 'row', 'column' or 'cell'",
+                ));
+            }
+        }
+        _ => return Err(invalid()),
+    };
+    add_selected(runtime, &work, table, target, style).await
+}
+
+#[cfg(test)]
+fn numeric_coordinate(value: runmat_value::NumericScalar) -> Option<usize> {
+    // Keep exact integers exact, and use the same representable ceiling as
+    // ordered readback. No conversion rounds a fractional or wide index.
+    if let Some(integer) = value.into_int_value() {
+        return integer
+            .try_to_usize()
+            .filter(|&index| index != 0 && (index as u64) <= MAX_EXACT_INDEX);
+    }
+    let number = value.materialize_f64();
+    (number >= 1.0
+        && number <= MAX_EXACT_INDEX.min(usize::MAX as u64) as f64
+        && number.fract() == 0.0)
+        .then(|| number as usize)
+}
+
+#[cfg(test)]
+fn position_vector(value: &Value) -> BuiltinResult<Vec<usize>> {
+    let invalid = || {
+        style_error(
+            ADD,
+            "expected a bounded nonempty vector of positive integer indices",
+        )
+    };
+    match value {
+        Value::Num(number) => numeric_coordinate(runmat_value::NumericScalar::F64(*number))
+            .map(|index| vec![index])
+            .ok_or_else(invalid),
+        Value::Int(integer) => numeric_coordinate(integer.clone().into())
+            .map(|index| vec![index])
+            .ok_or_else(invalid),
+        Value::Tensor(indices)
+            if (1..=MAX_SELECTORS).contains(&indices.len()) && is_vector_shape(indices.shape()) =>
+        {
+            (0..indices.len())
+                .map(|index| {
+                    indices
+                        .numeric_value_at(index)
+                        .and_then(numeric_coordinate)
+                        .ok_or_else(invalid)
+                })
+                .collect()
+        }
+        _ => Err(invalid()),
+    }
+}
+
+#[cfg(test)]
+fn cell_coordinates(value: &Value) -> BuiltinResult<Vec<[usize; 2]>> {
+    let invalid = || {
+        style_error(
+            ADD,
+            "expected a bounded n-by-2 matrix of positive integer indices",
+        )
+    };
+    let Value::Tensor(indices) = value else {
+        return Err(invalid());
+    };
+    let [rows, 2, trailing @ ..] = indices.shape() else {
+        return Err(invalid());
+    };
+    let rows = *rows;
+    if !(1..=MAX_SELECTORS).contains(&rows)
+        || rows.checked_mul(2) != Some(indices.len())
+        || trailing.iter().any(|&extent| extent != 1)
+    {
+        return Err(invalid());
+    }
+    let index = |offset| {
+        indices
+            .numeric_value_at(offset)
+            .and_then(numeric_coordinate)
+            .ok_or_else(invalid)
+    };
+    (0..rows)
+        .map(|row| Ok([index(row)?, index(row + rows)?]))
+        .collect()
+}
+
 pub(crate) async fn add(
     runtime: &RuntimeContext,
     table: &Value,
@@ -269,6 +410,17 @@ pub(crate) async fn add(
     style: &Value,
 ) -> BuiltinResult<()> {
     let work = CoordinateWork::admit(Some(runtime), ADD)?;
+    add_selected(runtime, &work, table, target, style).await
+}
+
+async fn add_selected(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    table: &Value,
+    target: Target<'_>,
+    style: &Value,
+) -> BuiltinResult<()> {
+    work.check()?;
     let selected = SelectedTable::capture(runtime, table, ADD)?;
     if selected.ordered.len() >= UiTablePresentation::MAX_STYLE_LAYERS {
         return Err(style_error(
@@ -283,12 +435,12 @@ pub(crate) async fn add(
     };
     let targets = if let Some(names) = named {
         let data = read_data(&selected.selection, Some(runtime), ADD)?;
-        checked_named_targets(&work, names, &data, preview.total_columns())?
+        checked_named_targets(work, names, &data, preview.total_columns())?
     } else {
         checked_targets(target, preview)?
     };
     let check_table = || selected.validate_original(&registry(), runtime, ADD);
-    let paint = ui_style::prepare_table_style(runtime, &work, style, check_table).await?;
+    let paint = ui_style::prepare_table_style(runtime, work, style, check_table).await?;
     work.check()?;
     let mut retirement = retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
@@ -308,7 +460,7 @@ pub(crate) async fn add(
         object,
         column_names,
     });
-    commit(runtime, &work, selected, ordered, ADD).await
+    commit(runtime, work, selected, ordered, ADD).await
 }
 
 pub(crate) async fn remove(
@@ -373,7 +525,7 @@ fn checked_targets(
     }
     let mut targets = Vec::with_capacity(count);
     let index = |value: usize, bound: usize| {
-        if (1..=bound).contains(&value) && (value as u64) <= (1u64 << 53) {
+        if (1..=bound).contains(&value) && (value as u64) <= MAX_EXACT_INDEX {
             Ok(value - 1)
         } else {
             Err(invalid())

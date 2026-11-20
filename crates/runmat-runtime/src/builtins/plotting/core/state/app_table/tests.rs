@@ -160,7 +160,26 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             UiTableIcon, UiTableIconAlignment, UiTableTextAlignment,
         };
         use runmat_types::standard::UI_STYLE;
-        use runmat_value::ObjectInstance;
+        use runmat_value::{
+            CellArray, CharArray, IntegerStorage, ObjectInstance, StringArray, Tensor,
+        };
+        let construct = |args| {
+            ui_style::construct(
+                &runtime,
+                crate::call::FunctionArgumentView::from_slice(args),
+            )
+        };
+        let apply = |table: &Value, style: &Value, target: Option<(&str, &Value)>| {
+            let mut args = vec![table.clone(), style.clone()];
+            if let Some((tag, index)) = target {
+                args.push(Value::string(tag));
+                args.push(index.clone());
+            }
+            futures::executor::block_on(styles::add_arguments(
+                &runtime,
+                crate::call::FunctionArgumentView::from_slice(&args),
+            ))
+        };
         let add_object = |target, style: &Value| {
             futures::executor::block_on(styles::add(&runtime, table.value(), target, style))
         };
@@ -195,14 +214,26 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             .is_err(),
             "a matrix Data value does not acquire named columns"
         );
-        let empty_style = ui_style::materialize(&runtime, None, &[]).unwrap();
-        let whole_style = ui_style::materialize(
-            &runtime,
-            Some(empty_style.value()),
-            &[("backgroundColor", &red), ("FontColor", &blue)],
-        )
+        let empty_style = construct(&[]).unwrap();
+        assert!(
+            ui_style::style_object(&runtime, empty_style.value(), "test")
+                .unwrap()
+                .property("FontColor")
+                .is_none()
+        );
+        assert!(construct(&[Value::from("FontColor")]).is_err());
+        assert!(construct(&[Value::Bool(true), red.clone()]).is_err());
+        let literal = Value::from("none");
+        let whole_style = construct(&[
+            Value::CharArray(CharArray::new_row("backgroundColor")),
+            red.clone(),
+            Value::string("FontColor"),
+            blue.clone(),
+            Value::string("Interpreter"),
+            literal.clone(),
+        ])
         .unwrap();
-        add_object(styles::Target::Table, whole_style.value()).unwrap();
+        apply(table.value(), whole_style.value(), None).unwrap();
         let successor = ui_style::materialize(
             &runtime,
             Some(whole_style.value()),
@@ -216,9 +247,9 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             Some(&green),
         );
         drop(whole_style);
-        drop(empty_style);
-        add(
-            styles::Target::Cells(&[[1, 1]]),
+        let cells_style = ui_style::materialize(
+            &runtime,
+            None,
             &[
                 ("BackgroundColor", &green),
                 ("HorizontalAlignment", &right),
@@ -231,10 +262,18 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             ],
         )
         .unwrap();
+        // [1 1; 2 1], encoded in MATLAB column-major order with exact integers.
+        let cells = Value::Tensor(
+            Tensor::new_integer(IntegerStorage::I16(vec![1, 2, 1, 1]), vec![2, 2]).unwrap(),
+        );
+        apply(table.value(), cells_style.value(), Some(("cell", &cells))).unwrap();
         assert_eq!(painted(0, 0).font_weight, Some(UiTableFontWeight::Bold));
         assert_eq!(painted(0, 0).font_angle, Some(UiTableFontAngle::Italic));
-        add(
-            styles::Target::Rows(&[1, 2]),
+        assert_eq!(painted(1, 0).font_weight, Some(UiTableFontWeight::Bold));
+        assert_eq!(painted(0, 1).font_weight, None);
+        let rows_style = ui_style::materialize(
+            &runtime,
+            None,
             &[
                 ("BackgroundColor", &yellow),
                 ("FontWeight", &normal),
@@ -245,6 +284,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             ],
         )
         .unwrap();
+        let rows = Value::Tensor(Tensor::from_f32(vec![1.0, 2.0], vec![2, 1]).unwrap());
+        apply(table.value(), rows_style.value(), Some(("row", &rows))).unwrap();
         let ordered = styles::read(&runtime, table.value()).unwrap();
         assert_eq!(ordered.len(), 3, "the row vector is one style application");
         assert_eq!(ordered[2].targets.len(), 2);
@@ -272,6 +313,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(objects.shape(), [3, 1]);
         let stored = ui_style::style_object(&runtime, &objects.data()[0], "test").unwrap();
         assert_eq!(stored.property("BackgroundColor"), Some(&red));
+        assert_eq!(stored.property("Interpreter"), Some(&literal));
         let cell_style = ui_style::style_object(&runtime, &objects.data()[1], "test").unwrap();
         assert_eq!(cell_style.property("FontName"), Some(&monospace));
         let Some(Value::Cell(indices)) = variables.fields.get("TargetIndex") else {
@@ -299,12 +341,26 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(painted(1, 1).background, Some([1.0, 1.0, 0.0]));
         assert!(add(styles::Target::Columns(&[3]), &[("FontColor", &red)]).is_err());
         let admitted = host.admissions.get();
+        for (target, index) in [
+            ("row", Value::Num(1.0 + f64::EPSILON)),
+            ("row", cells),
+            ("cell", rows),
+            (
+                "column",
+                Value::Int(runmat_value::IntValue::U64((1 << 53) + 1)),
+            ),
+            ("table", Value::Bool(false)),
+        ] {
+            assert!(apply(table.value(), empty_style.value(), Some((target, &index))).is_err());
+        }
+        drop(empty_style);
+        let markup = construct(&[Value::from("Interpreter"), Value::from("html")]).unwrap();
+        assert!(apply(table.value(), markup.value(), None).is_err());
         assert!(add(
             styles::Target::Table,
             &[("Icon", &Value::from("custom.svg"))]
         )
         .is_err());
-        use runmat_value::{IntegerStorage, Tensor};
         for invalid_icon in [
             Value::Tensor(Tensor::new(vec![f64::NAN], vec![1, 1]).unwrap()),
             Value::Tensor(Tensor::new(vec![1.01], vec![1, 1]).unwrap()),
@@ -362,7 +418,13 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(painted(0, 0), UiTableCellStyle::default());
         let staged = host.staged.get();
         host.reject_presentation.set(true);
-        assert!(add(styles::Target::Table, &[("BackgroundColor", &red)]).is_err());
+        let style = construct(&[Value::from("BackgroundColor"), red.clone()]).unwrap();
+        assert!(apply(
+            table.value(),
+            style.value(),
+            Some(("table", &Value::from("")))
+        )
+        .is_err());
         assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
         assert_eq!(painted(0, 0).background, Some([1.0, 0.0, 0.0]));
         assert_eq!(
@@ -555,7 +617,6 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
 
         host.expected_tables.set(1);
         use runmat_plot::plots::figure::UiTableStyleTarget;
-        use runmat_value::{CellArray, CharArray, StringArray};
         let mut names = vec!["Torque".to_owned(), "Mass".to_owned()];
         names.extend((2..UiTablePresentation::MAX_COLUMNS).map(|n| format!("Variable{n}")));
         names.push("BeyondPreview".into());
@@ -584,12 +645,11 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
 
         let named = |selector: &Value, color: &Value| {
             let style = ui_style::materialize(&runtime, None, &[("BackgroundColor", color)])?;
-            futures::executor::block_on(styles::add(
-                &runtime,
+            apply(
                 replacement_table.value(),
-                styles::Target::ColumnNames(selector),
                 style.value(),
-            ))
+                Some(("column", selector)),
+            )
         };
         let cell_vector = |names: &[&str]| {
             Value::Cell(

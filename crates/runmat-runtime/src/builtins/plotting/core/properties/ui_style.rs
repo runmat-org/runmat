@@ -21,6 +21,8 @@ use icon_array::IconArray;
 use icon_file::IconFile;
 
 const MAX_STYLE_TEXT_BYTES: usize = 1024;
+#[cfg(test)]
+const MAX_STYLE_ARGUMENT_PAIRS: usize = 32;
 
 fn canonical_property(name: &str) -> Option<&'static str> {
     [
@@ -199,6 +201,31 @@ impl<'a> UiStyleFields<'a> {
 /// Staged constructor/property-edit boundary. The resulting immutable object
 /// preserves whether property values were specified. The language route stays
 /// gated pending the reference's post-application alias/edit behavior.
+#[cfg(test)]
+pub(crate) fn construct(
+    runtime: &RuntimeContext,
+    args: crate::call::FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    let work = CoordinateWork::admit(Some(runtime), "uistyle")?;
+    // Name=Value lowers to the same alternating value view as 'Name', Value.
+    if !args.len().is_multiple_of(2) || args.len() / 2 > MAX_STYLE_ARGUMENT_PAIRS {
+        return Err(plotting_error(
+            "uistyle",
+            "uistyle: expected a bounded list of name-value property pairs",
+        ));
+    }
+    let pairs = args
+        .chunks_exact(2)
+        .map(|pair| {
+            let name = text("property name", pair.get(0).expect("property pair"))?;
+            let name = canonical_property(&name)
+                .ok_or_else(|| plotting_error("uistyle", "uistyle: unknown Style property"))?;
+            Ok((name, pair.get(1).expect("property pair")))
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    materialize_with_work(runtime, &work, None, &pairs)
+}
+
 #[allow(dead_code)]
 pub(crate) fn materialize(
     runtime: &RuntimeContext,
@@ -206,8 +233,18 @@ pub(crate) fn materialize(
     pairs: &[(&str, &Value)],
 ) -> BuiltinResult<RootedValue> {
     let work = CoordinateWork::admit(Some(runtime), "uistyle")?;
+    materialize_with_work(runtime, &work, original, pairs)
+}
+
+fn materialize_with_work(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    original: Option<&Value>,
+    pairs: &[(&str, &Value)],
+) -> BuiltinResult<RootedValue> {
     let _scope = runtime.enter();
-    UiStyleFields::parse(pairs, &work)?;
+    work.check()?;
+    UiStyleFields::parse(pairs, work)?;
     let mut builder = match original {
         Some(value) => style_object(runtime, value, "uistyle")?
             .clone()
@@ -263,7 +300,10 @@ pub(crate) async fn prepare_table_style(
     let object = style_object(runtime, style, "addStyle")?;
     let pairs = object.properties().iter().collect::<Vec<_>>();
     let fields = UiStyleFields::parse(&pairs, work)?;
-    if fields.interpreter.is_some() {
+    if fields
+        .interpreter
+        .is_some_and(|interpreter| interpreter != Interpreter::Literal)
+    {
         return Err(plotting_error(
             "addStyle",
             "addStyle: the selected table renderer does not support the requested text interpreter",
@@ -312,7 +352,7 @@ fn one_of<P: Clone>(
         .ok_or_else(|| invalid_property(property, "a documented Style option"))
 }
 
-fn text<'a>(property: &str, value: &'a Value) -> BuiltinResult<Cow<'a, str>> {
+pub(crate) fn text<'a>(property: &str, value: &'a Value) -> BuiltinResult<Cow<'a, str>> {
     let text = match value {
         Value::String(text) => text.as_str().map(Cow::Borrowed),
         Value::StringArray(array) if array.data().len() == 1 && array.validate_layout().is_ok() => {
