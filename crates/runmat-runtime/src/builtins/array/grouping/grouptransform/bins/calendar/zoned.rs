@@ -1,4 +1,4 @@
-//! Exact instant comparisons for datetime bins that start on a civil date.
+//! Exact instant comparisons for calendar-aligned datetime bins.
 
 use super::{
     invalid, invalid_component, regular, BuiltinResult, Observation, RootedValue, RuntimeContext,
@@ -20,8 +20,10 @@ pub(super) async fn project(
         "grouptransform",
         "temporal bin planning needs an unrestricted workspace",
     )?;
-    let calendar = ZonedCivilCalendar::capture(values.time_zone(), runtime)?;
-    let boundary = |period| date_boundary(&calendar, unit, period);
+    let zone = values.time_zone();
+    let fixed_offset = zone.fixed_offset();
+    let calendar = ZonedCivilCalendar::capture(zone, runtime)?;
+    let boundary = |period| period_boundary(&calendar, fixed_offset, unit, period);
     let observations = regular::observe_indices(runtime, values.len(), |index| {
         let Some(instant) = values.at(index).map_err(invalid)? else {
             return Ok(None);
@@ -51,12 +53,31 @@ fn local_period(unit: Unit, civil: NaiveDateTime) -> i64 {
     }
 }
 
-fn date_boundary(calendar: &ZonedCivilCalendar, unit: Unit, period: i64) -> Option<PosixInstant> {
+fn period_boundary(
+    calendar: &ZonedCivilCalendar,
+    fixed_offset: Option<i32>,
+    unit: Unit,
+    period: i64,
+) -> Option<PosixInstant> {
     let date = match unit {
-        Unit::Clock(unit) => unit.start(period).ok()?.date(),
+        Unit::Clock(clock) => {
+            let opening = clock.start(period).ok()?;
+            if !unit.uses_civil_dates() {
+                return fixed_clock_boundary(opening, fixed_offset?);
+            }
+            opening.date()
+        }
         Unit::Months(unit) => unit.date(period)?,
     };
     calendar.date_boundary(date)
+}
+
+fn fixed_clock_boundary(opening: NaiveDateTime, offset: i32) -> Option<PosixInstant> {
+    let seconds = opening
+        .and_utc()
+        .timestamp()
+        .checked_sub(i64::from(offset))?;
+    PosixInstant::new(seconds, 0)
 }
 
 fn locate(
