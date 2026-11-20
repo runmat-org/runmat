@@ -30,6 +30,40 @@ pub struct StreamedWorkspaceReceiptKey {
 }
 
 impl WorkspaceTransaction {
+    /// Use only the original provider, authority and mapped scope of the
+    /// checked draft. Its unsealed disposition never replays edit pages.
+    pub async fn streamed_edit_attempt(
+        provider: &Arc<dyn FsProvider>,
+        checked: &WorkspacePublicationRequest,
+        attempt: &WorkspacePublicationAttempt,
+        action: WorkspacePublicationAttemptAction,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationAttemptStatus> {
+        attempt.validate().map_err(invalid)?;
+        if attempt.start.id != checked.id
+            || attempt.start.expected_revision != checked.expected_revision
+            || attempt.draft_digest.0 != publication_digest(checked)?
+        {
+            return Err(invalid(
+                "workspace publication attempt differs from the checked edits",
+            ));
+        }
+        let logical = logical_selection(&checked.root, &checked.excluded_subtrees)?;
+        let resource = capture_resource_lease_for_effect(Arc::clone(provider))?;
+        let mut check = || {
+            checkpoint()?;
+            check_resource(resource.as_ref())
+        };
+        check()?;
+        let access = reopen(provider, &logical, &attempt.start.selection)?;
+        let outcome = access
+            .transfer
+            .publication_attempt(action, attempt, &mut check)
+            .await?;
+        check()?;
+        Ok(outcome)
+    }
+
     /// Upload and seal the original ordered edit transcript without committing.
     /// Keep the checked ID, base revision, and effective mount unchanged.
     pub async fn stage_streamed_edits(

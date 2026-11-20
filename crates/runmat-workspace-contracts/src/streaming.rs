@@ -139,6 +139,45 @@ pub struct WorkspacePublicationStart {
     pub expected_revision: WorkspaceRevision,
 }
 
+/// Identifies a saved draft before its upload-dependent finish key exists.
+/// The authority is checked against the selected server, project and writer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspacePublicationAttempt {
+    pub start: WorkspacePublicationStart,
+    pub authority: [u8; 32],
+    pub draft_digest: WorkspacePublicationDigest,
+}
+
+impl WorkspacePublicationAttempt {
+    pub fn validate(&self) -> Result<(), WorkspaceTransferError> {
+        if self.authority == [0; 32] || self.draft_digest.0 == [0; 32] {
+            return Err(WorkspaceTransferError::Identity);
+        }
+        self.start.selection.validate()
+    }
+}
+
+/// Only `Aborted` proves the original attempt can never finish. A sealed
+/// or published attempt requires the separate, exact finish-key lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum WorkspacePublicationAttemptStatus {
+    /// The registered attempt is still eligible for abort. This does not
+    /// attest to the presence or completeness of uploads or edit pages.
+    Open,
+    Aborted,
+    Indeterminate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspacePublicationAttemptAction {
+    Bind,
+    Status,
+    Abort,
+}
+
 /// Append one bounded page at the exact next offset. An exact replay returns
 /// the original acknowledgement; reusing an offset for different edits or
 /// leaving a gap is an error.

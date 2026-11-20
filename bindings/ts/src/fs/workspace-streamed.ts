@@ -1,6 +1,7 @@
 import type {
   StagedWorkspaceContent, WorkspaceContentIdentity, WorkspaceContentReadRequest, WorkspaceContentUploadComplete,
   WorkspaceDraftAuthority, WorkspaceManifestOutcome, WorkspaceManifestRequest, WorkspacePublicationAppend, WorkspacePublicationAppendAck,
+  WorkspacePublicationAttempt, WorkspacePublicationAttemptAction, WorkspacePublicationAttemptStatus,
   WorkspacePublicationFinish, WorkspacePublicationOutcome, WorkspacePublicationStart,
 } from "../generated/fea-workspace-contracts.js";
 import { MAX_WORKSPACE_CONTENT_CHUNK_BYTES } from "../generated/fea-workspace-contracts.js";
@@ -32,6 +33,8 @@ export interface WorkspaceUploadOptions {
 export interface RemoteWorkspaceTransport {
   /** Not available from local or unauthenticated transfer implementations. */
   resolveDraftAuthority?(signal?: AbortSignal): Promise<WorkspaceDraftAuthority>;
+  publicationAttempt?(action: WorkspacePublicationAttemptAction, request: WorkspacePublicationAttempt,
+    signal?: AbortSignal): Promise<WorkspacePublicationAttemptStatus>;
   readManifestPage(request: WorkspaceManifestRequest, signal?: AbortSignal): Promise<WorkspaceManifestOutcome>;
   downloadFile(request: WorkspaceContentReadRequest, expected: WorkspaceContentIdentity,
     sink: WorkspaceDownloadSink, signal?: AbortSignal): Promise<void>;
@@ -54,7 +57,8 @@ export class WorkspaceUploadCompletionError extends Error {
 
 type WorkspaceControlRoute =
   | "authority" | "manifest" | "content/read" | "content/start" | "content/chunk" | "content/complete" | "content/abort"
-  | "publication/start" | "publication/append" | "publication/finish" | "publication/lookup";
+  | "publication/start" | "publication/append" | "publication/finish" | "publication/lookup"
+  | `publication/attempt/${WorkspacePublicationAttemptAction}`;
 export type WorkspaceControlRequest = (route: WorkspaceControlRoute, request: unknown, signal: AbortSignal) => Promise<unknown>;
 
 export function makeRemoteWorkspaceTransport(
@@ -79,6 +83,9 @@ export function makeRemoteWorkspaceTransport(
     ...(authenticatedDraftAuthority ? {
       resolveDraftAuthority: async (signal?: AbortSignal) =>
         schema.draftAuthority.parse(await request("authority", null, signal)),
+      publicationAttempt: async (action: WorkspacePublicationAttemptAction, input: WorkspacePublicationAttempt, signal?: AbortSignal) =>
+        schema.publicationAttemptStatus.parse(await request(`publication/attempt/${schema.publicationAttemptAction.parse(action)}`,
+          schema.publicationAttempt.parse(input), signal)),
     } : {}),
 
     async readManifestPage(input, signal) {

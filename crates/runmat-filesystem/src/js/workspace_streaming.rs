@@ -29,6 +29,7 @@ pub(super) struct JsWorkspaceTransfer {
     append: Function,
     finish: Function,
     lookup: Function,
+    publication_attempt: Option<Function>,
     draft_authority: Option<JsDraftAuthority>,
 }
 
@@ -86,6 +87,15 @@ impl JsWorkspaceTransfer {
                 retired,
             })
         };
+        let disposition = Reflect::get(&owner, &"publicationAttempt".into())?;
+        let publication_attempt =
+            if disposition.is_undefined() {
+                None
+            } else {
+                Some(disposition.dyn_into().map_err(|_| {
+                    js_error("workspaceTransfer.publicationAttempt must be a function")
+                })?)
+            };
         Ok(Some(Self {
             reserved_roots,
             manifest: method(&owner, "manifest")?,
@@ -95,6 +105,7 @@ impl JsWorkspaceTransfer {
             append: method(&owner, "appendPublication")?,
             finish: method(&owner, "finishPublication")?,
             lookup: method(&owner, "lookupPublication")?,
+            publication_attempt,
             draft_authority,
             owner,
         }))
@@ -185,6 +196,45 @@ impl JsFsProvider {
 
 #[async_trait(?Send)]
 impl WorkspaceTransfer for JsFsProvider {
+    async fn publication_attempt(
+        &self,
+        action: WorkspacePublicationAttemptAction,
+        request: &WorkspacePublicationAttempt,
+        checkpoint: WorkspaceTransferCheckpoint<'_>,
+    ) -> io::Result<WorkspacePublicationAttemptStatus> {
+        request.validate().map_err(input_error)?;
+        let host = self.streaming_host()?;
+        let (Some(port), Some(operation)) = (&host.draft_authority, &host.publication_attempt)
+        else {
+            return Err(io::Error::new(
+                ErrorKind::Unsupported,
+                "workspace draft attempt authority is unavailable",
+            ));
+        };
+        let mut check = || {
+            checkpoint()?;
+            if port.retired.aborted() {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    "workspace draft authority was retired",
+                ));
+            }
+            Ok(())
+        };
+        let call = TransferCall::new()?;
+        let value = invoke(
+            &host.owner,
+            operation,
+            &[encode(&action)?, encode(request)?, call.signal().into()],
+            &mut check,
+        )
+        .await?;
+        let result = decode(value)?;
+        check()?;
+        call.complete();
+        Ok(result)
+    }
+
     async fn manifest(
         &self,
         request: &WorkspaceManifestRequest,

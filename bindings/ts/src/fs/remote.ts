@@ -212,7 +212,7 @@ class RemoteHttpClient {
       await response.body?.cancel().catch(() => {});
       throw new Error("Invalid workspace control response type");
     }
-    const limit = operation === "authority" ? 1024 : MAX_WORKSPACE_CONTROL_BYTES;
+    const limit = operation === "authority" || operation.startsWith("publication/attempt/") ? 1024 : MAX_WORKSPACE_CONTROL_BYTES;
     return decodeStreamedWorkspace(await readWorkspaceResponse(response, limit));
   }
 
