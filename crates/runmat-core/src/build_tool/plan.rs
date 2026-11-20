@@ -1,0 +1,265 @@
+//! The finalized graph for one exact build-file task catalog.
+//!
+//! Plan construction resolves names and prerequisites. It never executes
+//! a callback, opens the root folder, or publishes a language object.
+
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    path::{Path, PathBuf},
+};
+
+use runmat_execution::FunctionBindingOrigin;
+use runmat_runtime::{
+    call::descriptor::RepeatableCallable, context::RuntimeContext,
+    source_context::SelectedProgramSourceOwner,
+};
+
+use super::{AdmittedBuildTaskFunction, AdmittedBuildTaskFunctions, BuildTaskDeclaration};
+
+/// Edits captured from authoring before the plan is finalized. Empty
+/// defaults do not select a task. Task names use their authored spelling.
+#[derive(Default)]
+pub struct BuildPlanConfiguration<'a> {
+    pub default_tasks: &'a [&'a str],
+    pub dependencies: &'a [BuildTaskDependencies<'a>],
+}
+
+pub struct BuildTaskDependencies<'a> {
+    pub task: &'a str,
+    pub depends_on: &'a [&'a str],
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BuildPlanError {
+    RetiredSource,
+    InvalidTaskName(String),
+    DuplicateTaskName(String),
+    UnknownTaskName(String),
+    DuplicateDependencyEdit(String),
+    DependencyCycle,
+}
+
+impl fmt::Display for BuildPlanError {
+    fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RetiredSource => write!(fmt, "the selected BuildFile session has ended"),
+            Self::InvalidTaskName(name) => write!(fmt, "invalid build task name `{name}`"),
+            Self::DuplicateTaskName(name) => write!(fmt, "duplicate build task name `{name}`"),
+            Self::UnknownTaskName(name) => write!(fmt, "no build task named `{name}`"),
+            Self::DuplicateDependencyEdit(name) => write!(
+                fmt,
+                "more than one dependency assignment for build task `{name}`"
+            ),
+            Self::DependencyCycle => write!(fmt, "the build plan contains a dependency cycle"),
+        }
+    }
+}
+
+impl std::error::Error for BuildPlanError {}
+
+#[derive(Clone, Copy)]
+struct TaskIndex(usize);
+
+struct TaskNode {
+    action: AdmittedBuildTaskFunction,
+    dependencies: Vec<TaskIndex>,
+}
+
+impl TaskNode {
+    fn name(&self) -> &str {
+        self.action.declaration().name()
+    }
+}
+
+/// A build plan owns its exact selected task callbacks. Its slots and source
+/// owner are local to this instance and cannot be rebuilt from names or IDs.
+pub struct SelectedBuildPlan {
+    tasks: Vec<TaskNode>,
+    by_name: HashMap<String, TaskIndex>,
+    defaults: Vec<TaskIndex>,
+    primary: FunctionBindingOrigin,
+    root_folder: Option<PathBuf>,
+    source: SelectedProgramSourceOwner,
+}
+
+/// Borrow one task and its admitted callback from this plan.
+#[derive(Clone, Copy)]
+pub struct BuildTaskRef<'a> {
+    plan: &'a SelectedBuildPlan,
+    node: &'a TaskNode,
+}
+
+impl<'a> BuildTaskRef<'a> {
+    pub fn name(self) -> &'a str {
+        self.node.name()
+    }
+
+    pub fn description(self) -> &'a str {
+        self.declaration().description().unwrap_or_default()
+    }
+
+    pub fn declaration(self) -> &'a BuildTaskDeclaration {
+        self.node.action.declaration()
+    }
+
+    pub fn action(self) -> &'a RepeatableCallable {
+        self.node.action.callable()
+    }
+
+    /// The authored dependency list. Its order does not choose the order of
+    /// independent prerequisite tasks during a run.
+    pub fn dependencies(self) -> impl ExactSizeIterator<Item = &'a str> + 'a {
+        self.node
+            .dependencies
+            .iter()
+            .map(move |slot| self.plan.tasks[slot.0].name())
+    }
+}
+
+impl AdmittedBuildTaskFunctions {
+    /// Consume one admitted local task list and resolve its finalized graph.
+    /// The selected callback and source owners move into the plan unchanged.
+    pub fn into_plan(
+        self,
+        configuration: BuildPlanConfiguration<'_>,
+    ) -> Result<SelectedBuildPlan, BuildPlanError> {
+        if !self.source.is_live() {
+            return Err(BuildPlanError::RetiredSource);
+        }
+        let mut by_name = HashMap::with_capacity(self.tasks.len());
+        for (index, task) in self.tasks.iter().enumerate() {
+            let name = task.declaration().name();
+            validate_name(name)?;
+            if by_name.insert(name.to_owned(), TaskIndex(index)).is_some() {
+                return Err(BuildPlanError::DuplicateTaskName(name.to_owned()));
+            }
+        }
+        let resolve = |name: &str| {
+            validate_name(name)?;
+            by_name
+                .get(name)
+                .copied()
+                .ok_or_else(|| BuildPlanError::UnknownTaskName(name.to_owned()))
+        };
+        let defaults = configuration
+            .default_tasks
+            .iter()
+            .map(|name| resolve(name))
+            .collect::<Result<_, _>>()?;
+        let mut tasks: Vec<_> = self
+            .tasks
+            .into_iter()
+            .map(|action| TaskNode {
+                action,
+                dependencies: Vec::new(),
+            })
+            .collect();
+        let mut edited = HashSet::new();
+        for edge in configuration.dependencies {
+            let task = resolve(edge.task)?;
+            if !edited.insert(task.0) {
+                return Err(BuildPlanError::DuplicateDependencyEdit(
+                    edge.task.to_owned(),
+                ));
+            }
+            tasks[task.0].dependencies = edge
+                .depends_on
+                .iter()
+                .map(|name| resolve(name))
+                .collect::<Result<_, _>>()?;
+        }
+        validate_acyclic(&tasks)?;
+        Ok(SelectedBuildPlan {
+            tasks,
+            by_name,
+            defaults,
+            primary: self.build_file,
+            root_folder: self.root_folder,
+            source: self.source,
+        })
+    }
+}
+
+impl SelectedBuildPlan {
+    pub fn build_file(&self) -> FunctionBindingOrigin {
+        self.primary
+    }
+
+    /// Descriptive folder of the captured BuildFile, if it had a host path.
+    /// The path grants no filesystem access and is absent for portable input.
+    pub fn root_folder(&self) -> Option<&Path> {
+        self.root_folder.as_deref()
+    }
+
+    pub fn source_is_live(&self) -> bool {
+        self.source.is_live()
+    }
+
+    /// Session lifetime check. Executing a task still requires its original
+    /// callback and the selected executable, not just a matching session.
+    pub fn is_issued_in(&self, runtime: &RuntimeContext) -> bool {
+        self.source.is_issued_in(runtime)
+    }
+
+    pub fn tasks(&self) -> impl ExactSizeIterator<Item = BuildTaskRef<'_>> {
+        self.tasks
+            .iter()
+            .map(move |node| BuildTaskRef { plan: self, node })
+    }
+
+    pub fn task(&self, name: &str) -> Option<BuildTaskRef<'_>> {
+        let index = self.by_name.get(name)?;
+        Some(BuildTaskRef {
+            plan: self,
+            node: &self.tasks[index.0],
+        })
+    }
+
+    pub fn default_tasks(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.defaults
+            .iter()
+            .map(move |slot| self.tasks[slot.0].name())
+    }
+}
+
+fn validate_name(name: &str) -> Result<(), BuildPlanError> {
+    // Ungrouped task names. Group paths need their own selected group owner.
+    if name.is_empty()
+        || name.starts_with('-')
+        || !name
+            .bytes()
+            .all(|part| part.is_ascii_alphanumeric() || matches!(part, b'_' | b'-' | b'.'))
+    {
+        return Err(BuildPlanError::InvalidTaskName(name.into()));
+    }
+    Ok(())
+}
+
+fn validate_acyclic(tasks: &[TaskNode]) -> Result<(), BuildPlanError> {
+    // Validate the finalized graph without recursion or choosing execution order.
+    let mut remaining: Vec<_> = tasks.iter().map(|task| task.dependencies.len()).collect();
+    let mut dependents = vec![Vec::new(); tasks.len()];
+    for (index, task) in tasks.iter().enumerate() {
+        for prerequisite in &task.dependencies {
+            dependents[prerequisite.0].push(index);
+        }
+    }
+    let mut ready: Vec<_> = (0..tasks.len())
+        .filter(|index| remaining[*index] == 0)
+        .collect();
+    let mut visited = 0;
+    while let Some(done) = ready.pop() {
+        visited += 1;
+        for dependent in &dependents[done] {
+            remaining[*dependent] -= 1;
+            if remaining[*dependent] == 0 {
+                ready.push(*dependent);
+            }
+        }
+    }
+    if visited != tasks.len() {
+        return Err(BuildPlanError::DependencyCycle);
+    }
+    Ok(())
+}

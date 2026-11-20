@@ -21,6 +21,11 @@ use runmat_value::{BoundFunctionAuthority, LocalExport, Value};
 
 use crate::ExecutableUnit;
 
+mod plan;
+pub use plan::{
+    BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
+};
+
 /// A task name and description authored by one immutable local callable.
 /// The origin identifies source and code; the invoking session must separately
 /// admit the original callable's live authority.
@@ -61,6 +66,8 @@ pub struct SelectedBuildFile {
 pub struct AdmittedBuildTaskFunctions {
     tasks: Vec<AdmittedBuildTaskFunction>,
     source: SelectedProgramSourceOwner,
+    build_file: FunctionBindingOrigin,
+    root_folder: Option<PathBuf>,
 }
 
 impl AdmittedBuildTaskFunctions {
@@ -271,10 +278,7 @@ impl SelectedBuildFile {
             }
         }
         self.check_selected(runtime, source)?;
-        Ok(AdmittedBuildTaskFunctions {
-            tasks,
-            source: source.clone(),
-        })
+        Ok(self.admitted_tasks(source, tasks))
     }
 
     /// Enumerate the file's declared local tasks without executing its
@@ -309,10 +313,23 @@ impl SelectedBuildFile {
             tasks.push(task);
         }
         self.check_selected(runtime, source)?;
-        Ok(AdmittedBuildTaskFunctions {
+        Ok(self.admitted_tasks(source, tasks))
+    }
+
+    fn admitted_tasks(
+        &self,
+        source: &SelectedProgramSourceOwner,
+        tasks: Vec<AdmittedBuildTaskFunction>,
+    ) -> AdmittedBuildTaskFunctions {
+        AdmittedBuildTaskFunctions {
             tasks,
             source: source.clone(),
-        })
+            build_file: self.primary,
+            root_folder: self
+                .captured_path()
+                .and_then(Path::parent)
+                .map(Path::to_path_buf),
+        }
     }
 
     fn check_selected(

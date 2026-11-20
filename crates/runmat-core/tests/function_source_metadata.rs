@@ -1,6 +1,9 @@
 use runmat_core::{
-    build_tool::SelectedBuildFile, ExecutableSource, ExecutableUnit, InvocationControl,
-    ProcedureInvocation, ProcedureTarget, RunMatSession,
+    build_tool::{
+        BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, SelectedBuildFile,
+    },
+    ExecutableSource, ExecutableUnit, InvocationControl, ProcedureInvocation, ProcedureTarget,
+    RunMatSession,
 };
 use runmat_parser::debugger::DebugStopLocation;
 use runmat_runtime::call::descriptor::CallableTarget;
@@ -59,6 +62,15 @@ async fn function_file_excludes_primary_from_localfunctions() {
             } if *origin == task.declaration().origin()))
         );
     }
+    let default_plan = discovered
+        .into_plan(BuildPlanConfiguration::default())
+        .unwrap();
+    assert_eq!(
+        default_plan.default_tasks().len(),
+        0,
+        "no inferred default task"
+    );
+    assert!(default_plan.root_folder().is_none());
     let unit = build.executable();
     let mut invocation = ProcedureInvocation::function("metadata_file", Vec::new());
     invocation.requested_outputs = 1;
@@ -141,7 +153,64 @@ async fn function_file_excludes_primary_from_localfunctions() {
         .collect::<Vec<_>>();
     assert_eq!(declarations, vec![package_task, compile_task]);
 
+    let plan = selected
+        .into_plan(BuildPlanConfiguration {
+            default_tasks: &["compile", "package"],
+            dependencies: &[BuildTaskDependencies {
+                task: "package",
+                depends_on: &["compile"],
+            }],
+        })
+        .unwrap();
+    assert_eq!(plan.build_file(), build.primary());
+    assert!(plan.source_is_live());
+    assert!(plan.is_issued_in(&runtime));
+    assert!(plan
+        .tasks()
+        .map(|task| task.name())
+        .eq(["package", "compile"]));
+    assert!(plan.default_tasks().eq(["compile", "package"]));
+    let package = plan.task("package").unwrap();
+    assert_eq!(package.description(), "");
+    assert!(package.dependencies().eq(["compile"]));
+    let compile = plan.task("compile").unwrap();
+    assert_eq!(compile.description(), "Compile selected source.");
+    assert_eq!(compile.declaration().origin(), compile_task.origin());
+    assert!(
+        matches!(compile.action().selected_target(), CallableTarget::Bound(binding)
+        if matches!(&binding.authority, BoundFunctionAuthority::Local {
+            export: LocalExport::Exact(origin), ..
+        } if *origin == compile_task.origin()))
+    );
+
+    let mut catalog =
+        || session.discover_build_file_task_functions(&build, &InvocationControl::default());
+    let cyclic = catalog().unwrap().into_plan(BuildPlanConfiguration {
+        default_tasks: &[],
+        dependencies: &[
+            BuildTaskDependencies {
+                task: "package",
+                depends_on: &["compile"],
+            },
+            BuildTaskDependencies {
+                task: "compile",
+                depends_on: &["package"],
+            },
+        ],
+    });
+    assert!(matches!(cyclic, Err(BuildPlanError::DependencyCycle)));
+    let missing = catalog().unwrap().into_plan(BuildPlanConfiguration {
+        default_tasks: &["absent-capability"],
+        dependencies: &[],
+    });
+    assert!(
+        matches!(missing, Err(BuildPlanError::UnknownTaskName(name)) if name == "absent-capability")
+    );
+
     let mut other_session = RunMatSession::with_options(false, false).expect("other session");
+    let other_runtime =
+        other_session.execution_runtime_context(unit.revision().program_revision.clone());
+    assert!(!plan.is_issued_in(&other_runtime));
     let Err(error) =
         other_session.admit_build_task_functions(&build, functions, &InvocationControl::default())
     else {
@@ -176,7 +245,7 @@ async fn function_file_excludes_primary_from_localfunctions() {
         let path = directory.path().join("metadata_file.m");
         let text = SOURCE.replace(
             "handles = localfunctions();",
-            "error('catalog must not run the build file constructor');",
+            "handles = 0; error('catalog must not run the build file constructor');",
         );
         std::fs::write(&path, &text).expect("write selected build file");
         let control = InvocationControl::default();
@@ -197,9 +266,14 @@ async fn function_file_excludes_primary_from_localfunctions() {
         let earlier = session
             .discover_build_file_task_functions(&captured, &control)
             .expect("original file stays selected, and primary is never called");
+        let earlier = earlier
+            .into_plan(BuildPlanConfiguration::default())
+            .unwrap();
+        let root = path.canonicalize().unwrap();
+        assert_eq!(earlier.root_folder(), root.parent());
         assert_eq!(
-            earlier.tasks()[0].declaration().description(),
-            Some("Compile selected source.")
+            earlier.task("compile").unwrap().description(),
+            "Compile selected source."
         );
         let fresh = session
             .capture_build_file(&path, &control)
@@ -211,7 +285,7 @@ async fn function_file_excludes_primary_from_localfunctions() {
         );
         assert_ne!(
             fresh.task_declarations()[0].origin(),
-            earlier.tasks()[0].declaration().origin()
+            earlier.task("compile").unwrap().declaration().origin()
         );
     }
 }
