@@ -111,6 +111,7 @@ impl RuntimeContext {
             selected_static_site_resolver: self.selected_static_site_resolver.clone(),
             selected_static_caller: self.selected_static_caller,
             native_resolution_scope: self.native_resolution_scope.clone(),
+            session_source_lookup: self.session_source_lookup,
             program_revision: self.program_revision.clone(),
             program_sources: self.program_sources.clone(),
             source_current: self.source_current.clone(),
@@ -189,6 +190,7 @@ impl RuntimeContext {
             selected_static_site_resolver,
             selected_static_caller,
             native_resolution_scope,
+            session_source_lookup,
             program_revision,
             program_sources,
             source_current,
@@ -280,6 +282,9 @@ impl RuntimeContext {
                     selected_static_site_resolver: selected_static_site_resolver.clone(),
                     selected_static_caller,
                     native_resolution_scope: native_resolution_scope.clone(),
+                    // The registering invocation owns source lookup. Reusing a
+                    // canvas or a queue cannot widen its allowed lookup scope.
+                    session_source_lookup,
                     program_revision: program_revision.clone(),
                     program_sources: program_sources.clone(),
                     source_current: source_current.clone(),

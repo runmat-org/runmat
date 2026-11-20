@@ -177,6 +177,11 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
     let state = Rc::downgrade(original.state());
     let execution = Rc::downgrade(original.execution());
     let selected = original.capture_background_callback(false).unwrap();
+    let restricted = original
+        .clone()
+        .without_session_source_lookup()
+        .capture_background_callback(false)
+        .unwrap();
     let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
         &original,
         NonZeroUsize::new(1).unwrap(),
@@ -205,6 +210,11 @@ fn background_selection_keeps_original_policy_cancellation_and_weak_session() {
     assert!(!restored.runmat_extensions_enabled());
     assert!(!restored.top_level_await_enabled());
     assert!(!restored.dynamic_eval_enabled());
+    assert!(restored.session_source_lookup_allowed());
+    assert!(attachment.session_source_lookup_allowed());
+    assert!(!restricted(&attachment)
+        .unwrap()
+        .session_source_lookup_allowed());
     assert!(restored
         .service_ports()
         .graphics_callback_queue()
