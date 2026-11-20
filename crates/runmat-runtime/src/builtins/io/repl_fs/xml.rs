@@ -31,6 +31,16 @@ async fn gather_args(
 mod cooperation;
 use cooperation::XmlCooperation;
 
+pub(crate) async fn parse_flat_metadata_from_bytes(
+    runtime: &RuntimeContext,
+    bytes: &[u8],
+    root_name: &str,
+    maximum_fields: usize,
+) -> BuiltinResult<Vec<(String, String)>> {
+    let mut cooperation = XmlCooperation::new(Some(runtime), XmlOperation::XmlRead);
+    parser::parse_flat_metadata(bytes, root_name, maximum_fields, &mut cooperation).await
+}
+
 fn xml_error(
     operation: XmlOperation,
     kind: XmlDiagnosticKind,

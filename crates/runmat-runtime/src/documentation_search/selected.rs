@@ -1,5 +1,6 @@
 //! Selected filesystem effects for one local documentation root.
 use super::*;
+use crate::builtins::common::path_state::SearchPath;
 use crate::context::host_allocation::CapturedHostAllocation;
 use crate::context::selected_file_input::CapturedFileInput;
 use runmat_filesystem::{self as fs, FsFileType, FsProvider};
@@ -18,31 +19,48 @@ pub(super) struct Directory {
     provider: Arc<dyn FsProvider>,
     input: CapturedFileInput,
     allocation: CapturedHostAllocation,
+    cwd: Option<PathBuf>,
+    search_path: Option<PathFence>,
+}
+
+pub(super) struct PathFence {
+    pub(super) owner: Arc<SearchPath>,
+    pub(super) generation: u64,
 }
 
 impl Directory {
     pub(super) async fn capture(runtime: &RuntimeContext, root: &Path) -> BuiltinResult<Self> {
-        let allocation = CapturedHostAllocation::capture(runtime)
-            .map_err(|error| failure(io::Error::other(error.to_string())))?;
-        if allocation.is_managed() {
-            return Err(failure(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "local documentation index has no managed parser and cursor accounting",
-            )));
-        }
-        let (provider, root, input) = {
+        let allocation = capture_allocation(runtime)?;
+        Self::capture_with_paths(runtime, allocation, root, &[root], None).await
+    }
+
+    pub(super) async fn capture_with_paths(
+        runtime: &RuntimeContext,
+        allocation: CapturedHostAllocation,
+        root: &Path,
+        known_paths: &[&Path],
+        search_path: Option<PathFence>,
+    ) -> BuiltinResult<Self> {
+        runtime
+            .service_ports()
+            .require_selected_local_effect(runmat_types::EffectKind::FilesystemRead)?;
+        let (provider, root, input, cwd) = {
             let _selected = runtime.enter();
-            let (provider, root) = fs::capture_provider_path(root).map_err(failure)?;
+            let (provider, cwd) = fs::capture_provider_for_paths(known_paths).map_err(failure)?;
+            let root =
+                resolve_path(provider.path_namespace(), cwd.as_deref(), root).map_err(failure)?;
             let input =
                 CapturedFileInput::from_selected(provider.clone(), root.clone(), "documentation")
                     .map_err(failure)?;
-            (provider, root, input)
+            (provider, root, input, cwd)
         };
         let mut selected = Self {
             root,
             provider,
             input,
             allocation,
+            cwd,
+            search_path,
         };
         // Admit an ordinary directory. Use its canonical path for subsequent
         // exact member checks, never the process CWD or a different provider.
@@ -66,7 +84,88 @@ impl Directory {
         self.allocation
             .check(runtime)
             .map_err(|error| failure(io::Error::other(error.to_string())))?;
-        self.input.check().map_err(failure)
+        self.input.check().map_err(failure)?;
+        if self.search_path.as_ref().is_some_and(|fence| {
+            runtime
+                .search_path()
+                .is_none_or(|owner| !Arc::ptr_eq(owner, &fence.owner))
+                || fence.owner.generation() != fence.generation
+                || !fence.owner.source_authority_current()
+        }) {
+            return Err(failure(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "selected toolbox search path changed during documentation indexing",
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(super) fn namespace(&self) -> fs::FsPathNamespace {
+        self.provider.path_namespace()
+    }
+
+    pub(super) async fn search_root(
+        &self,
+        runtime: &RuntimeContext,
+        path: &Path,
+        protect_alias: bool,
+    ) -> BuiltinResult<Option<PathBuf>> {
+        let path = resolve_path(self.namespace(), self.cwd.as_deref(), path).map_err(failure)?;
+        let metadata = match self
+            .io(runtime, self.provider.symlink_metadata(&path))
+            .await
+        {
+            Ok(metadata) => metadata,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(None)
+            }
+            Err(error) if !protect_alias && error.kind() == io::ErrorKind::PermissionDenied => {
+                return Ok(None)
+            }
+            Err(error) => return Err(failure(error)),
+        };
+        if !metadata.is_dir() && !(protect_alias && metadata.is_symlink()) {
+            return Ok(None);
+        }
+        self.io(runtime, self.provider.canonicalize(&path))
+            .await
+            .map(Some)
+            .map_err(failure)
+    }
+
+    pub(super) async fn read_info_xml(
+        &self,
+        runtime: &RuntimeContext,
+        toolbox: &Path,
+        maximum: usize,
+    ) -> BuiltinResult<Option<Vec<u8>>> {
+        self.check_member(runtime, toolbox, FsFileType::Directory)
+            .await?;
+        let metadata = toolbox.join("info.xml");
+        match self
+            .io(runtime, self.provider.symlink_metadata(&metadata))
+            .await
+        {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(failure(error)),
+            Ok(source) if source.is_file() => {
+                self.check_member(runtime, &metadata, FsFileType::File)
+                    .await?;
+                self.bounded_read(runtime, &metadata, maximum)
+                    .await
+                    .map(Some)
+            }
+            Ok(_) => Err(limit("selected info.xml must be an ordinary file")),
+        }
     }
 
     pub(super) fn require_atomic_replace(&self) -> BuiltinResult<()> {
@@ -271,4 +370,51 @@ fn is_html(name: &str) -> bool {
         .is_some_and(|extension| {
             extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm")
         })
+}
+
+pub(super) fn capture_allocation(
+    runtime: &RuntimeContext,
+) -> BuiltinResult<CapturedHostAllocation> {
+    let allocation = CapturedHostAllocation::capture(runtime)
+        .map_err(|error| failure(io::Error::other(error.to_string())))?;
+    if allocation.is_managed() {
+        return Err(failure(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "local documentation index has no managed parser and cursor accounting",
+        )));
+    }
+    Ok(allocation)
+}
+
+fn resolve_path(
+    namespace: fs::FsPathNamespace,
+    cwd: Option<&Path>,
+    path: &Path,
+) -> io::Result<PathBuf> {
+    use std::path::Component;
+    if path.as_os_str().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "expected a nonempty folder path",
+        ));
+    }
+    if namespace.is_absolute(path) {
+        return Ok(path.to_path_buf());
+    }
+    if path
+        .components()
+        .any(|component| matches!(component, Component::Prefix(_) | Component::RootDir))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "folder path is not absolute in the selected filesystem",
+        ));
+    }
+    let cwd = cwd.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::Unsupported,
+            "selected filesystem has no working directory",
+        )
+    })?;
+    Ok(cwd.join(path))
 }

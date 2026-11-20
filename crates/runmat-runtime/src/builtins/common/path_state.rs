@@ -106,6 +106,41 @@ impl SearchPath {
         Ok((self.generation(), guard.current.clone()))
     }
 
+    /// The installation stays protected even after a user changes the live list.
+    pub(crate) fn installation_root_at(
+        &self,
+        generation: u64,
+        maximum_path_bytes: usize,
+    ) -> std::io::Result<Option<String>> {
+        use std::io::{Error, ErrorKind};
+        let guard = self
+            .paths
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if self.generation() != generation
+            || guard.user_authority == layers::UserAuthorityState::Stale
+        {
+            return Err(Error::new(
+                ErrorKind::Interrupted,
+                "selected search path changed while reading its installation root",
+            ));
+        }
+        let installation = guard
+            .factory
+            .iter()
+            .find(|entry| entry.origin == PathOrigin::Installation);
+        match installation {
+            Some(entry) if entry.path.len() > maximum_path_bytes || entry.path.contains('\0') => {
+                Err(Error::new(
+                    ErrorKind::InvalidData,
+                    "selected installation root is invalid",
+                ))
+            }
+            Some(entry) => Ok(Some(entry.path.clone())),
+            None => Ok(None),
+        }
+    }
+
     fn install_factory_at_revision(&self, entries: Vec<PathEntry>, revision: u64) -> bool {
         let mut guard = self
             .paths

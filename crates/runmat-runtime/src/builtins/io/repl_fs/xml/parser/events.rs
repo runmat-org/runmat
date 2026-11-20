@@ -11,23 +11,37 @@ pub(in crate::builtins::io::repl_fs::xml) async fn parse_xml_document_with_conte
     text: &str,
     cooperation: &mut XmlCooperation,
 ) -> BuiltinResult<XmlNode> {
-    parse_events(text, cooperation).await.map_err(|error| {
-        if cooperation.is_execution_error(&error) {
-            return error;
-        }
-        let operation = cooperation.operation();
-        let message = error
-            .message()
-            .replace("xmlread:", &format!("{}:", operation.name()));
-        build_runtime_error(message)
-            .with_identifier(operation.identifier(XmlDiagnosticKind::MalformedXml))
-            .with_builtin(operation.name())
-            .with_source(error)
-            .build()
-    })
+    parse_xml_document_with_depth(text, cooperation, usize::MAX).await
 }
 
-async fn parse_events(text: &str, cooperation: &mut XmlCooperation) -> BuiltinResult<XmlNode> {
+pub(in crate::builtins::io::repl_fs::xml) async fn parse_xml_document_with_depth(
+    text: &str,
+    cooperation: &mut XmlCooperation,
+    maximum_depth: usize,
+) -> BuiltinResult<XmlNode> {
+    parse_events(text, cooperation, maximum_depth)
+        .await
+        .map_err(|error| {
+            if cooperation.is_execution_error(&error) {
+                return error;
+            }
+            let operation = cooperation.operation();
+            let message = error
+                .message()
+                .replace("xmlread:", &format!("{}:", operation.name()));
+            build_runtime_error(message)
+                .with_identifier(operation.identifier(XmlDiagnosticKind::MalformedXml))
+                .with_builtin(operation.name())
+                .with_source(error)
+                .build()
+        })
+}
+
+async fn parse_events(
+    text: &str,
+    cooperation: &mut XmlCooperation,
+    maximum_depth: usize,
+) -> BuiltinResult<XmlNode> {
     let source = CooperativeXmlBuf::new(text.as_bytes(), cooperation.budget_owner());
     let mut reader = Reader::from_reader(source);
     reader.config_mut().check_end_names = true;
@@ -59,6 +73,11 @@ async fn parse_events(text: &str, cooperation: &mut XmlCooperation) -> BuiltinRe
                 });
             }
         };
+        if matches!(&event, Event::Start(_) | Event::Empty(_)) && stack.len() >= maximum_depth {
+            return Err(malformed(
+                "element nesting exceeds the selected metadata schema",
+            ));
+        }
         match event {
             Event::Start(start) => {
                 declaration_position_open = false;

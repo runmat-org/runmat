@@ -23,6 +23,23 @@ copies of the HTML. Read it only through the original selected filesystem.
 
 ## Scope of the engine interface
 
+The staged toolbox entry accepts one string scalar or row character vector and
+zero outputs. An absolute folder must be a selected search-path entry or match
+the `help_location` declared by an on-path toolbox's `info.xml`. A relative
+folder is resolved from the selected working directory; it must match that
+declaration. The display name in `info.xml` is metadata, not a folder alias.
+The engine keeps the selected search-path generation and filesystem authority
+through publication. It rejects conflicting declarations and protects the
+recorded installation root even if it was removed from the live search path.
+An XML declaration cannot grant access outside its toolbox; an external help
+folder needs its own explicit absolute path entry.
+
+The optional toolbox metadata records the authored name, product type, and
+release. The XML parser does not fetch schemas or execute stylesheets. The
+[MathWorks toolbox authoring guide](https://www.mathworks.com/help/matlab/matlab_prog/display-custom-documentation.html)
+also describes `helptoc.xml` and product icons for the documentation viewer;
+this search indexer does not consume those presentation files.
+
 This is a RunMat index, not MATLAB's version-specific `helpsearch-v4` database.
 The [MathWorks reference](https://www.mathworks.com/help/matlab/ref/builddocsearchdb.html)
 documents creating an index another copy of the same MATLAB version can read.
@@ -30,7 +47,7 @@ It does not specify the storage format. This implementation does not generate,
 read or replace that database.
 
 These Rust entry points do not register `builddocsearchdb` or `docsearch`.
-The language integration needs toolbox search-path and `info.xml` resolution
-plus a selected product documentation view that consumes this local index.
+Language integration still needs a selected product documentation view that
+consumes this local index and follows the intended toolbox discovery policy.
 The website's prepared page catalog and Desktop's remote project search do
 not read toolbox-local HTML. Neither is a fallback for this engine interface.

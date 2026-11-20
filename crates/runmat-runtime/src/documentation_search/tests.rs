@@ -3,6 +3,7 @@ use std::{fs, rc::Rc};
 
 #[test]
 fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index() {
+    let _provider = runmat_filesystem::provider_override_lock();
     futures::executor::block_on(async {
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
@@ -82,5 +83,140 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
         index_data["pages"][0]["path"] = "../unselected.html".into();
         fs::write(&index, serde_json::to_vec(&index_data).unwrap()).unwrap();
         assert!(search("calibrate").await.is_err());
+    });
+}
+
+#[test]
+fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() {
+    use crate::{
+        builtins::common::path_state::{PathEntry, PathOrigin, ResolvedUserPath, SearchPath},
+        call::FunctionArgumentView,
+    };
+    use runmat_value::{CharArray, Value};
+    use std::sync::Arc;
+
+    fn info(name: &str, location: &str) -> String {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+            <productinfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                         xsi:noNamespaceSchemaLocation="http://example.invalid/productinfo.xsd">
+            <matlabrelease>R2026a</matlabrelease><name>{name}</name>
+            <type>package</type><icon/><help_location>{location}</help_location>
+            <help_contents_icon/></productinfo>"#
+        )
+    }
+
+    async fn build(runtime: &RuntimeContext, folder: Value, outputs: usize) -> BuiltinResult<()> {
+        runtime
+            .build_toolbox_documentation_from_arguments(
+                FunctionArgumentView::from_slice(&[folder]),
+                outputs,
+            )
+            .await?;
+        Ok(())
+    }
+
+    let _provider = runmat_filesystem::provider_override_lock();
+    futures::executor::block_on(async {
+        // Use a unique relative folder beneath the actual CWD; do not change
+        // process CWD or the global filesystem provider for a fixture.
+        let cwd = std::env::current_dir().unwrap();
+        let fixture = tempfile::Builder::new()
+            .prefix(".test-toolbox-")
+            .tempdir_in(&cwd)
+            .unwrap();
+        let toolbox = fixture.path().join("toolbox");
+        let docs = toolbox.join("docs");
+        let sibling = fixture.path().join("foreign");
+        let unregistered = toolbox.join("other");
+        for folder in [&docs, &sibling, &unregistered] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(
+                folder.join("page.html"),
+                "<title>Toolbox Example</title><p>Real searchable example.</p>",
+            )
+            .unwrap();
+        }
+        let descriptor = toolbox.join("info.xml");
+        fs::write(&descriptor, info("Exact &amp; Toolbox", "docs")).unwrap();
+        let path = Arc::new(SearchPath::new(toolbox.to_str().unwrap().to_owned()));
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_search_path(path.clone());
+        let absolute = |folder: &Path| Value::String(folder.to_str().unwrap().to_owned().into());
+        let relative = |folder: &Path| {
+            Value::CharArray(CharArray::new_row(
+                folder.strip_prefix(&cwd).unwrap().to_str().unwrap(),
+            ))
+        };
+
+        build(&runtime, relative(&docs), 0).await.unwrap();
+        let index_file = docs.join(INDEX_FILE_NAME);
+        let first = fs::read(&index_file).unwrap();
+        let index: Index = serde_json::from_slice(&first).unwrap();
+        assert_eq!(
+            index.toolbox,
+            Some(LocalToolboxDocumentation {
+                name: "Exact & Toolbox".to_owned(),
+                kind: LocalToolboxKind::Package,
+                authored_release: "R2026a".to_owned(),
+            }),
+        );
+        build(&runtime, absolute(&docs), 0).await.unwrap();
+        assert_eq!(fs::read(&index_file).unwrap(), first);
+        assert!(build(&runtime, absolute(&docs), 1).await.is_err());
+        assert!(build(&runtime, Value::Num(12.0), 0).await.is_err());
+        assert!(build(&runtime, relative(&unregistered), 0).await.is_err());
+        assert!(build(&runtime, absolute(&unregistered), 0).await.is_err());
+        assert!(!unregistered.join(INDEX_FILE_NAME).exists());
+
+        // A second selected ancestor cannot silently claim the same folder.
+        fs::write(
+            fixture.path().join("info.xml"),
+            info("Other", "toolbox/docs"),
+        )
+        .unwrap();
+        path.replace_entries(vec![
+            PathEntry::new(toolbox.to_str().unwrap().to_owned(), PathOrigin::Manual),
+            PathEntry::new(
+                fixture.path().to_str().unwrap().to_owned(),
+                PathOrigin::Manual,
+            ),
+        ]);
+        assert!(build(&runtime, absolute(&docs), 0).await.is_err());
+        assert_eq!(fs::read(&index_file).unwrap(), first);
+
+        // XML metadata cannot grant a folder outside its selected toolbox.
+        // A separately selected absolute folder works with no adopted name.
+        path.replace_entries(vec![
+            PathEntry::new(toolbox.to_str().unwrap().to_owned(), PathOrigin::Manual),
+            PathEntry::new(sibling.to_str().unwrap().to_owned(), PathOrigin::Manual),
+        ]);
+        fs::write(&descriptor, info("Exact Toolbox", "../foreign")).unwrap();
+        assert!(build(&runtime, relative(&sibling), 0).await.is_err());
+        assert!(!sibling.join(INDEX_FILE_NAME).exists());
+        build(&runtime, absolute(&sibling), 0).await.unwrap();
+        let index: Index =
+            serde_json::from_slice(&fs::read(sibling.join(INDEX_FILE_NAME)).unwrap()).unwrap();
+        assert!(index.toolbox.is_none());
+
+        // Protect the factory root even if manually removed from the live list.
+        assert!(path.install_captured_factory(
+            ResolvedUserPath {
+                presentation: String::new(),
+                search_segment: None,
+            },
+            1,
+            "",
+            Some(toolbox.to_str().unwrap().to_owned()),
+        ));
+        path.replace_entries(vec![PathEntry::new(
+            docs.to_str().unwrap().to_owned(),
+            PathOrigin::Manual,
+        )]);
+        assert!(build(&runtime, absolute(&docs), 0).await.is_err());
+        path.mark_user_authority_stale();
+        assert!(build(&runtime, absolute(&sibling), 0).await.is_err());
+        assert_eq!(fs::read(index_file).unwrap(), first);
     });
 }

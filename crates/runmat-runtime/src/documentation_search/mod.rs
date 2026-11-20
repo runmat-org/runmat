@@ -3,6 +3,8 @@
 
 mod html;
 mod selected;
+mod toolbox;
+pub use toolbox::{LocalToolboxDocumentation, LocalToolboxKind};
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 
@@ -43,6 +45,8 @@ struct Index {
     format: String,
     pages: Vec<LocalDocumentationHit>,
     terms: BTreeMap<String, Vec<usize>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    toolbox: Option<LocalToolboxDocumentation>,
 }
 
 impl RuntimeContext {
@@ -53,12 +57,46 @@ impl RuntimeContext {
         &self,
         root: &Path,
     ) -> BuiltinResult<AtomicReplaceOutcome> {
+        self.service_ports()
+            .require_selected_local_effect(runmat_types::EffectKind::FilesystemWrite)?;
         let selected = selected::Directory::capture(self, root).await?;
+        self.build_documentation_index_on(selected, None).await
+    }
+
+    /// Stage the documented one-folder, zero-output argument form for a
+    /// selected toolbox. The language entry remains unregistered.
+    pub async fn build_toolbox_documentation_from_arguments(
+        &self,
+        arguments: crate::call::FunctionArgumentView<'_>,
+        requested_outputs: usize,
+    ) -> BuiltinResult<AtomicReplaceOutcome> {
+        use runmat_value::Value;
+        let (Some(folder @ (Value::String(_) | Value::StringArray(_) | Value::CharArray(_))), 1, 0) =
+            (arguments.first(), arguments.len(), requested_outputs)
+        else {
+            return Err(limit(
+                "expected one string scalar or character-vector folder and zero outputs",
+            ));
+        };
+        self.service_ports()
+            .require_selected_local_effect(runmat_types::EffectKind::FilesystemWrite)?;
+        let allocation = selected::capture_allocation(self)?;
+        let folder = crate::call::argument_text::convert_captured(folder, self, &allocation)?;
+        let (selected, metadata) = toolbox::resolve(self, allocation, folder.as_str()).await?;
+        self.build_documentation_index_on(selected, metadata).await
+    }
+
+    async fn build_documentation_index_on(
+        &self,
+        selected: selected::Directory,
+        toolbox: Option<LocalToolboxDocumentation>,
+    ) -> BuiltinResult<AtomicReplaceOutcome> {
         selected.require_atomic_replace()?;
         let mut index = Index {
             format: FORMAT.to_owned(),
             pages: Vec::new(),
             terms: BTreeMap::new(),
+            toolbox,
         };
         let mut postings = 0;
         let mut remaining_bytes = MAX_HTML_BYTES;
@@ -162,6 +200,10 @@ impl Index {
         let mut postings = 0;
         if self.format != FORMAT
             || self.pages.len() > MAX_PAGES
+            || self
+                .toolbox
+                .as_ref()
+                .is_some_and(|metadata| !metadata.is_valid())
             || self
                 .pages
                 .windows(2)

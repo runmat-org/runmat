@@ -338,3 +338,38 @@ mod reader;
 pub(super) use declaration::{document_declaration_prefix, normalize_utf8_output};
 pub(super) use encoding::decode_document_bytes;
 pub(super) use events::parse_xml_document_with_context;
+
+pub(super) async fn parse_flat_metadata(
+    bytes: &[u8],
+    root_name: &str,
+    maximum_fields: usize,
+    cooperation: &mut XmlCooperation,
+) -> BuiltinResult<Vec<(String, String)>> {
+    let text = decode_document_bytes(bytes, cooperation).await?;
+    let root = events::parse_xml_document_with_depth(&text, cooperation, 2).await?;
+    let malformed = |message| {
+        xml_error(
+            XmlOperation::XmlRead,
+            XmlDiagnosticKind::MalformedXml,
+            message,
+        )
+    };
+    if root.name != root_name || !root.direct_text(cooperation).await?.trim().is_empty() {
+        return Err(malformed("unexpected XML metadata root or free text"));
+    }
+    let mut fields = Vec::new();
+    for content in root.content {
+        cooperation.completed(1).await?;
+        let XmlContent::Element(field) = content else {
+            continue;
+        };
+        if fields.len() == maximum_fields || !field.attributes.is_empty() {
+            return Err(malformed(
+                "XML metadata fields exceed the schema or contain attributes",
+            ));
+        }
+        let text = field.direct_text(cooperation).await?;
+        fields.push((field.name, text));
+    }
+    Ok(fields)
+}
