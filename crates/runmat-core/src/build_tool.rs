@@ -4,6 +4,7 @@
 //! session authority to invoke a task or publish a language-level build plan.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use runmat_execution::{
     ExecutableEntrypointKind, FunctionBindingOrigin, LanguageCompatibilityMode,
@@ -51,6 +52,7 @@ pub struct SelectedBuildFile {
     primary: FunctionBindingOrigin,
     locals: HashMap<FunctionBindingOrigin, Option<usize>>,
     tasks: Vec<BuildTaskDeclaration>,
+    captured_path: Option<PathBuf>,
 }
 
 /// A selected build file's live task callables in caller-supplied order.
@@ -200,7 +202,20 @@ impl SelectedBuildFile {
             primary,
             locals,
             tasks,
+            captured_path: None,
         })
+    }
+
+    pub(crate) fn with_captured_path(mut self, path: PathBuf) -> Self {
+        self.captured_path = Some(path);
+        self
+    }
+
+    /// The descriptive host path captured by Core from the selected provider.
+    /// It does not grant future I/O. A portable executable or an inline
+    /// display name cannot supply a BuildFile path.
+    pub fn captured_path(&self) -> Option<&Path> {
+        self.captured_path.as_deref()
     }
 
     pub fn executable(&self) -> &ExecutableUnit {
@@ -239,13 +254,7 @@ impl SelectedBuildFile {
         registry: &runmat_vm::FunctionRegistry,
         functions: RootedValue,
     ) -> Result<AdmittedBuildTaskFunctions, RuntimeError> {
-        require_task_admission_workspace(runtime)?;
-        check_task_admission(runtime)?;
-        if !source.is_bound_in(runtime)
-            || runtime.program_revision() != Some(&self.executable.revision().program_revision)
-        {
-            return Err(task_error("build file is not selected in this invocation"));
-        }
+        self.check_selected(runtime, source)?;
         let Value::Cell(functions_cell) = functions.value() else {
             return Err(task_error("build task functions must be a cell vector"));
         };
@@ -254,69 +263,129 @@ impl SelectedBuildFile {
             return Err(task_error("build task functions must be a cell vector"));
         }
 
-        let session = source.session_lease();
         let mut tasks = Vec::new();
         for value in functions_cell.data() {
             check_task_admission(runtime)?;
-            let Value::BoundFunctionHandle(handle) = value else {
-                return Err(task_error(
-                    "expected a bound local build-file function handle",
-                ));
-            };
-            let BoundFunctionAuthority::Local {
-                export: LocalExport::Exact(origin),
-                ..
-            } = &handle.authority
-            else {
-                return Err(task_error(
-                    "build task requires a live local function handle",
-                ));
-            };
-            if handle.source_role != FunctionSourceRole::Local
-                || !handle.authority.admits_local(&session)
-            {
-                return Err(task_error(
-                    "build task handle is not local to the selected session",
-                ));
-            }
-            let declaration = self.local_task_declaration(*origin).map_err(task_error)?;
-            // This selector checks the original definition, dependent body
-            // and static-site leases against the selected graph. Names and
-            // portable or lexical callback normalization are not admitted here.
-            let callback = RootedValue::in_context(value.clone(), runtime)?;
-            let (callable, function) = crate::executable::callback::select_owned(
-                &self.executable,
-                runtime,
-                registry,
-                callback,
-            )?;
-            let body = registry
-                .get_current(function)
-                .ok_or_else(|| task_error("selected build-file definition is absent"))?;
-            if body.binding_origin != Some(*origin)
-                || body.source_role != FunctionSourceRole::Local
-                || body
-                    .selected_source_owner
-                    .as_ref()
-                    .is_none_or(|owner| !owner.same_issuance(source))
-            {
-                return Err(task_error(
-                    "build task handle differs from the selected source definition",
-                ));
-            }
-            if let Some(declaration) = declaration {
-                tasks.push(AdmittedBuildTaskFunction {
-                    declaration: declaration.clone(),
-                    callable,
-                });
+            if let Some(task) = self.admit_task_function(runtime, source, registry, value)? {
+                tasks.push(task);
             }
         }
-        check_task_admission(runtime)?;
-        require_task_admission_workspace(runtime)?;
+        self.check_selected(runtime, source)?;
         Ok(AdmittedBuildTaskFunctions {
             tasks,
             source: source.clone(),
         })
+    }
+
+    /// Enumerate the file's declared local tasks without executing its
+    /// primary. Issue each callable from the selected registry, then admit
+    /// it with the same selector used for supplied localfunctions handles.
+    pub(crate) fn admit_declared_task_functions(
+        &self,
+        runtime: &RuntimeContext,
+        source: &SelectedProgramSourceOwner,
+        registry: &runmat_vm::FunctionRegistry,
+    ) -> Result<AdmittedBuildTaskFunctions, RuntimeError> {
+        self.check_selected(runtime, source)?;
+        let mut tasks = Vec::with_capacity(self.tasks.len());
+        for declaration in &self.tasks {
+            check_task_admission(runtime)?;
+            let info = registry
+                .execution_source_fact_for_origin_in(runtime, declaration.origin)
+                .ok_or_else(|| task_error("selected build task has no exact issued source"))?;
+            let binding = registry
+                .exact_bound_binding(FunctionId(info.function))
+                .ok_or_else(|| task_error("selected build task has no live callable binding"))?;
+            let value = Value::bound_function_handle(
+                info.name,
+                binding.function,
+                binding.authority,
+                info.role,
+                info.source_file,
+            );
+            let task = self
+                .admit_task_function(runtime, source, registry, &value)?
+                .ok_or_else(|| task_error("selected build task has no authored declaration"))?;
+            tasks.push(task);
+        }
+        self.check_selected(runtime, source)?;
+        Ok(AdmittedBuildTaskFunctions {
+            tasks,
+            source: source.clone(),
+        })
+    }
+
+    fn check_selected(
+        &self,
+        runtime: &RuntimeContext,
+        source: &SelectedProgramSourceOwner,
+    ) -> Result<(), RuntimeError> {
+        check_task_admission(runtime)?;
+        require_task_admission_workspace(runtime)?;
+        if !source.is_bound_in(runtime)
+            || runtime.program_revision() != Some(&self.executable.revision().program_revision)
+        {
+            return Err(task_error("build file is not selected in this invocation"));
+        }
+        Ok(())
+    }
+
+    fn admit_task_function(
+        &self,
+        runtime: &RuntimeContext,
+        source: &SelectedProgramSourceOwner,
+        registry: &runmat_vm::FunctionRegistry,
+        value: &Value,
+    ) -> Result<Option<AdmittedBuildTaskFunction>, RuntimeError> {
+        let Value::BoundFunctionHandle(handle) = value else {
+            return Err(task_error(
+                "expected a bound local build-file function handle",
+            ));
+        };
+        let BoundFunctionAuthority::Local {
+            export: LocalExport::Exact(origin),
+            ..
+        } = &handle.authority
+        else {
+            return Err(task_error(
+                "build task requires a live local function handle",
+            ));
+        };
+        if handle.source_role != FunctionSourceRole::Local
+            || !handle.authority.admits_local(&source.session_lease())
+        {
+            return Err(task_error(
+                "build task handle is not local to the selected session",
+            ));
+        }
+        let declaration = self.local_task_declaration(*origin).map_err(task_error)?;
+        // The selector checks the original definition, dependent bodies and
+        // static sites before selecting a repeatable executable callback.
+        let callback = RootedValue::in_context(value.clone(), runtime)?;
+        let (callable, function) = crate::executable::callback::select_owned(
+            &self.executable,
+            runtime,
+            registry,
+            callback,
+        )?;
+        let body = registry
+            .get_current(function)
+            .ok_or_else(|| task_error("selected build-file definition is absent"))?;
+        if body.binding_origin != Some(*origin)
+            || body.source_role != FunctionSourceRole::Local
+            || body
+                .selected_source_owner
+                .as_ref()
+                .is_none_or(|owner| !owner.same_issuance(source))
+        {
+            return Err(task_error(
+                "build task handle differs from the selected source definition",
+            ));
+        }
+        Ok(declaration.map(|declaration| AdmittedBuildTaskFunction {
+            declaration: declaration.clone(),
+            callable,
+        }))
     }
 }
 
@@ -330,7 +399,7 @@ pub(crate) fn require_task_admission_workspace(
     )
 }
 
-fn check_task_admission(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+pub(crate) fn check_task_admission(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
     if runtime.is_cancelled() {
         return Err(runmat_runtime::execution::ExecutionServiceError::Cancelled
             .into_runtime_error_in_context(Some(runtime)));

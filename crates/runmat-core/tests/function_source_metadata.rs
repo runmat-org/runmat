@@ -1,10 +1,11 @@
 use runmat_core::{
-    build_tool::SelectedBuildFile, ExecutableSource, InvocationControl, ProcedureInvocation,
-    ProcedureTarget, RunMatSession,
+    build_tool::SelectedBuildFile, ExecutableSource, ExecutableUnit, InvocationControl,
+    ProcedureInvocation, ProcedureTarget, RunMatSession,
 };
 use runmat_parser::debugger::DebugStopLocation;
+use runmat_runtime::call::descriptor::CallableTarget;
 use runmat_runtime::execution::RootedValue;
-use runmat_value::{CellArray, Value};
+use runmat_value::{BoundFunctionAuthority, CellArray, LocalExport, Value};
 
 const SOURCE: &str = r#"function handles = metadata_file()
 handles = localfunctions();
@@ -37,6 +38,27 @@ async fn function_file_excludes_primary_from_localfunctions() {
         .await
         .expect("function file compiles");
     let build = SelectedBuildFile::from_executable(unit).expect("selected build declarations");
+    assert!(
+        build.captured_path().is_none(),
+        "inline text grants no host path"
+    );
+    let discovered = session
+        .discover_build_file_task_functions(&build, &InvocationControl::default())
+        .expect("select the compiled tasks without running the primary");
+    assert!(discovered.source_is_live());
+    assert!(discovered
+        .tasks()
+        .iter()
+        .map(|task| task.declaration())
+        .eq(build.task_declarations()));
+    for task in discovered.tasks() {
+        assert!(
+            matches!(task.callable().selected_target(), CallableTarget::Bound(binding)
+            if matches!(&binding.authority, BoundFunctionAuthority::Local {
+                export: LocalExport::Exact(origin), ..
+            } if *origin == task.declaration().origin()))
+        );
+    }
     let unit = build.executable();
     let mut invocation = ProcedureInvocation::function("metadata_file", Vec::new());
     invocation.requested_outputs = 1;
@@ -83,6 +105,16 @@ async fn function_file_excludes_primary_from_localfunctions() {
             function: compile_task.origin().function,
         })
         .is_err());
+    let portable = unit.portable_envelope().expect("exact portable build file");
+    let imported = SelectedBuildFile::from_executable(
+        ExecutableUnit::from_portable_envelope(&portable).expect("admit retained build file"),
+    )
+    .expect("its authored sources still select the task declarations");
+    assert_eq!(imported.task_declarations(), build.task_declarations());
+    assert!(
+        imported.captured_path().is_none(),
+        "portable bytes grant no host path"
+    );
 
     // Use actual handles issued by the selected file. A column vector can
     // request an order different from source order and include local helpers.
@@ -137,4 +169,49 @@ async fn function_file_excludes_primary_from_localfunctions() {
         .await
         .expect("invoke the exact selected compiler body");
     assert_eq!(output.as_slice(), &[Value::Num(42.0)]);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let directory = tempfile::tempdir().expect("build file fixture folder");
+        let path = directory.path().join("metadata_file.m");
+        let text = SOURCE.replace(
+            "handles = localfunctions();",
+            "error('catalog must not run the build file constructor');",
+        );
+        std::fs::write(&path, &text).expect("write selected build file");
+        let control = InvocationControl::default();
+        let captured = session
+            .capture_build_file(&path, &control)
+            .await
+            .expect("exact file capture");
+        assert_eq!(
+            captured.captured_path(),
+            Some(path.canonicalize().unwrap().as_path())
+        );
+
+        std::fs::write(
+            &path,
+            text.replace("Compile selected source.", "Replacement help."),
+        )
+        .expect("replace the path after selection");
+        let earlier = session
+            .discover_build_file_task_functions(&captured, &control)
+            .expect("original file stays selected, and primary is never called");
+        assert_eq!(
+            earlier.tasks()[0].declaration().description(),
+            Some("Compile selected source.")
+        );
+        let fresh = session
+            .capture_build_file(&path, &control)
+            .await
+            .expect("capture replacement");
+        assert_eq!(
+            fresh.task_declarations()[0].description(),
+            Some("Replacement help.")
+        );
+        assert_ne!(
+            fresh.task_declarations()[0].origin(),
+            earlier.tasks()[0].declaration().origin()
+        );
+    }
 }

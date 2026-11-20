@@ -174,11 +174,39 @@ impl ExecutableSource {
         project: &runmat_package::FrozenProject,
         access_path: &Path,
     ) -> Result<Self, String> {
+        Self::capture_selected_path(access_path, Some(project))
+            .await
+            .map(|(_, source)| source)
+    }
+
+    /// Capture an already selected host path once and retain its original
+    /// source identity. A display name is never a new lookup request.
+    pub(crate) async fn capture_selected_path(
+        access_path: &Path,
+        project: Option<&runmat_package::FrozenProject>,
+    ) -> Result<(PathBuf, Self), String> {
         let selected = canonical_access_path(access_path).await?;
         let text = runmat_runtime::builtins::io::repl_fs::pcode::read_source_text_async(&selected)
             .await
             .map_err(|error| format!("cannot read selected primary source: {error}"))?;
-        Self::from_project_primary_text(project, &selected, text).await
+        let source = match project {
+            Some(project) => Self::from_project_primary_text(project, &selected, text).await?,
+            None => {
+                let path = selected
+                    .to_str()
+                    .ok_or("selected source path is not UTF-8")?;
+                let name = selected
+                    .file_name()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .ok_or("selected source must have a file name")?;
+                let directory = selected
+                    .parent()
+                    .and_then(Path::to_str)
+                    .ok_or("selected source must have an owning directory")?;
+                Self::frozen(format!("path:{directory}"), name, path, text)
+            }
+        };
+        Ok((selected, source))
     }
 
     pub(crate) async fn from_project_primary_text(
