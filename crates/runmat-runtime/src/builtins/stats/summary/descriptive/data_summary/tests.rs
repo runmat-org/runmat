@@ -505,7 +505,20 @@ fn invalid_forms_and_unbounded_workspace_frontier_fail_without_partial_results()
     };
     let view = crate::builtins::table::categorical_label_view(object).unwrap();
     assert!(block_on(view.checked_dictionary(Some(&runtime))).is_err());
-    assert!(block_on(view.observation_mask(Some(&runtime), None)).is_err());
+    let before = ledger.snapshot().free_bytes();
+    let mask = block_on(view.observation_mask(Some(&runtime), None))
+        .expect("the observation mask has a managed output owner");
+    let Value::LogicalArray(result) = mask.value() else {
+        panic!("categorical observation mask must be logical");
+    };
+    assert_eq!(result.shape.as_slice(), &[2, 1]);
+    assert_eq!(result.data.as_slice(), &[0, 1]);
+    let bytes =
+        crate::context::host_allocation::HostAllocationPlan::retained_logical_tensor_bytes(&[2, 1])
+            .unwrap();
+    assert_eq!(before - ledger.snapshot().free_bytes(), bytes);
+    drop(mask);
+    assert_eq!(ledger.snapshot().free_bytes(), before);
     let ordinal = category_array(&["red", "green"], &[2, 1], &["red", "green"], true);
     let arguments = crate::builtins::common::test_support::builtin_arguments(vec![]);
     let failure = block_on(crate::builtins::math::reduction::median::median_builtin(

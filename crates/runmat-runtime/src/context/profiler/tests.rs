@@ -490,13 +490,22 @@ fn language_dispatch_projects_status_and_refuses_missing_report_metadata_after_s
     let runtime = runtime();
     let status = [Value::String("status".into())];
     let unselected = crate::call::BuiltinArguments::from_borrowed(&status, Some(&runtime)).unwrap();
-    match block_on(runtime.dispatch_selected_profile_arguments(unselected, 1)) {
+    assert!(matches!(
+        block_on(runtime.dispatch_selected_profile_arguments(unselected, 1)),
+        Ok(ProfilerLanguageProjection::Status(_))
+    ));
+    assert!(runtime.profiler_control_budget().is_none());
+    assert!(runtime.profiler_collector_status().is_none());
+    let on = [Value::String("on".into())];
+    let unselected = crate::call::BuiltinArguments::from_borrowed(&on, Some(&runtime)).unwrap();
+    match block_on(runtime.dispatch_selected_profile_arguments(unselected, 0)) {
         Err(error) => assert_eq!(
             error.identifier(),
             Some("RunMat:Profiler:ControlUnavailable")
         ),
         Ok(_) => panic!("unselected session must not gain profiler controls"),
     }
+    assert!(runtime.profiler_collector_status().is_none());
     let selected = ProfilerControlBudget {
         invocations: 4,
         lines: 0,

@@ -80,17 +80,26 @@ fn numeric_resident_text_control_rejects_without_download() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
 fn finite_save_without_complete_resource_evidence_rejects_before_workspace_gather_or_write() {
+    use crate::context::host_effect::ManagedHostEffectLedger;
+
     let _state = crate::builtins::io::mat::tests::state_guard();
-    struct Finite;
+    struct Finite(Option<ManagedHostEffectLedger>);
     impl crate::context::RuntimeParallelService for Finite {
         fn supports(&self, _: crate::context::ParallelCapability) -> bool {
             false
         }
         fn placement_resources(&self) -> crate::context::RuntimeParallelResources {
+            let quota = self.0.as_ref().map(ManagedHostEffectLedger::snapshot);
             crate::context::RuntimeParallelResources {
-                memory_available_bytes: Some(1024),
+                memory_available_bytes: Some(
+                    quota.as_ref().map_or(1024, |value| value.free_bytes()),
+                ),
+                epoch: quota.as_ref().map_or(0, |value| value.epoch),
                 ..Default::default()
             }
+        }
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            self.0.clone()
         }
     }
     let filesystem = std::sync::Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
@@ -101,28 +110,34 @@ fn finite_save_without_complete_resource_evidence_rejects_before_workspace_gathe
     let owner = Box::leak(Box::new(super::super::tests::CountingProvider::new()));
     let _provider = runmat_accelerate_api::ThreadProviderGuard::set(Some(owner));
     set_workspace(&[("gpu_data", Value::GpuTensor(owner.resident()))]);
-    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
-        crate::execution::RuntimeExecutionService::new(),
-    ))
-    .with_service_ports(
-        crate::context::RuntimeServicePorts::default().with_parallel(std::rc::Rc::new(Finite)),
-    );
-    let error = block_on(super::save_builtin(
-        Some(runtime),
-        crate::builtins::common::test_support::builtin_arguments(vec![
-            Value::from("blocked.mat"),
-            Value::from("gpu_data"),
-        ]),
-    ))
-    .expect_err("unknown complete-call memory cannot enter finite route");
-    assert_eq!(
-        error.identifier(),
-        Some("RunMat:Placement:InsufficientResourceEvidence")
-    );
-    assert_eq!(owner.downloads(), 0);
-    let missing = block_on(filesystem.read(std::path::Path::new("/mat/blocked.mat")))
-        .expect_err("no destination effect");
-    assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+    for (ledger, identifier) in [
+        (None, "RunMat:parallel:InfrastructureFailure"),
+        (
+            Some(ManagedHostEffectLedger::new(1024 * 1024)),
+            "RunMat:Placement:InsufficientResourceEvidence",
+        ),
+    ] {
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ))
+        .with_service_ports(
+            crate::context::RuntimeServicePorts::default()
+                .with_parallel(std::rc::Rc::new(Finite(ledger))),
+        );
+        let error = block_on(super::save_builtin(
+            Some(runtime),
+            crate::builtins::common::test_support::builtin_arguments(vec![
+                Value::from("blocked.mat"),
+                Value::from("gpu_data"),
+            ]),
+        ))
+        .expect_err("unknown complete-call memory cannot enter finite route");
+        assert_eq!(error.identifier(), Some(identifier));
+        assert_eq!(owner.downloads(), 0);
+        let missing = block_on(filesystem.read(std::path::Path::new("/mat/blocked.mat")))
+            .expect_err("no destination effect");
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+    }
 }
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

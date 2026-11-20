@@ -361,13 +361,15 @@ mod tests {
                 "yyyy-MM-dd",
             )
             .unwrap();
-            assert!(
-                futures::executor::block_on(super::super::second_builtin::second_builtin(
-                    Some(runtime.clone()),
-                    input
-                ))
-                .is_err()
-            );
+            let result = futures::executor::block_on(super::super::second_builtin::second_builtin(
+                Some(runtime.clone()),
+                input,
+            ));
+            if serial.is_nan() {
+                assert!(matches!(result, Ok(runmat_value::Value::Num(value)) if value.is_nan()));
+            } else {
+                assert!(result.is_err(), "infinity is not a missing datetime");
+            }
             assert_eq!(ledger.snapshot().free_bytes(), before);
         }
     }
