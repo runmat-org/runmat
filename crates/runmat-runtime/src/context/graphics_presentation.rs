@@ -155,6 +155,31 @@ pub trait RuntimeGraphicsPresentationService {
         Ok(None)
     }
 
+    /// Admit placement of one already-owned native Figure. Providers without
+    /// a desktop window with acknowledged placement refuse before effects.
+    /// Check the request's original authority before each effect poll and
+    /// before returning an observed result. Preparing or dropping an
+    /// unpolled operation must never move a window.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    fn prepare_native_figure_placement<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::NativeFigurePlacementRequest,
+    ) -> Result<super::NativeFigurePlacementCompletion<'a>, RuntimeError> {
+        Err(native_placement_unavailable())
+    }
+
+    /// Admit the first native window of an implicit placement before Runtime
+    /// inserts or presents a candidate Figure.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    fn admit_fresh_native_figure_placement(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _retained_bytes: usize,
+    ) -> Result<(), RuntimeError> {
+        Err(native_placement_unavailable())
+    }
+
     /// Transfer a selected scene's presentation to this host without presenting
     /// pixels. The exact receiver is runtime-only authority, not a handle grant.
     fn stage_scene(
@@ -168,6 +193,16 @@ pub trait RuntimeGraphicsPresentationService {
     fn retire(&self) {}
 
     fn retire_scene(&self, _receiver: &runmat_value::GraphicsReceiverRef) {}
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(super) fn native_placement_unavailable() -> RuntimeError {
+    crate::build_runtime_error(
+        "the selected graphics host does not support native Figure placement",
+    )
+    .with_builtin("movegui")
+    .with_identifier("RunMat:graphics:NativeWindowPlacementUnavailable")
+    .build()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

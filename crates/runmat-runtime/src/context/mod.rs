@@ -22,9 +22,15 @@ pub use web_graphics::WebGraphicsAttachment;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub use native_graphics::window_placement::{
+    NativeFigurePlacementCompletion, NativeFigurePlacementRequest,
+};
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use native_graphics::NativeGraphicsAttachment;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub use runmat_plot::gui::host_loop::WindowOpenPort as NativeWindowOpenPort;
+pub use runmat_plot::gui::host_loop::{
+    NativePlacementReceipt as NativeFigurePlacementReceipt, WindowOpenPort as NativeWindowOpenPort,
+};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use runmat_plot::gui::WindowConfig as NativeWindowConfig;
 mod graphics_callbacks;

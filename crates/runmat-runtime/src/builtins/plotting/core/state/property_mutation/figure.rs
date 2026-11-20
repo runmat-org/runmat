@@ -81,6 +81,10 @@ pub(crate) fn set_figure_position_for_property(
 ) -> Result<(), FigureError> {
     let ((), figure_clone) = with_figure_mut_for_property(property, handle, |state| {
         state.figure.set_position(position);
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        {
+            state.observed_native_position = None;
+        }
     })?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(())

@@ -184,13 +184,13 @@ pub use clear_axes::clear_axes_target;
 pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_window_position};
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
-#[cfg(all(feature = "gui", target_os = "macos"))]
-pub(crate) use graphics_receiver::claim_appkit_window_move;
 pub(crate) use graphics_receiver::graphics_receiver_class;
 use graphics_receiver::issue_graphics_receiver;
 pub use graphics_receiver::{
@@ -507,6 +507,8 @@ struct FigureState {
     /// before this lease can be exposed to a host consumer.
     scene_lease: GraphicsSceneLease,
     figure_receiver: Option<GraphicsReceiverRef>,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    observed_native_position: Option<[f64; 4]>,
     figure_app_data: AppData,
     axes_receivers: HashMap<usize, AxesReceiverEntry>,
     ui_table_receivers: HashMap<u32, app_table::AppTableEntry>,
@@ -572,6 +574,8 @@ impl FigureState {
             invocation_owner: None,
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
             figure_receiver,
+            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            observed_native_position: None,
             figure_app_data: AppData::default(),
             axes_receivers: HashMap::new(),
             ui_table_receivers: HashMap::new(),
@@ -4327,7 +4331,7 @@ fn publish_app_figure(
     builtin: &'static str,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    let (handle, receiver) = reserve_app_figure(builtin)?;
+    let (handle, receiver) = reserve_figure(builtin)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
     let (class, output_receiver) = match axes_output {
         Some(index) => (
@@ -4358,7 +4362,7 @@ fn publish_app_figure(
     {
         let mut reg = registry();
         check()?;
-        insert_reserved_app_figure(&mut reg, handle, state, builtin)?;
+        insert_reserved_figure(&mut reg, handle, state, builtin)?;
         reg.current = handle;
     }
     notify_event(FigureEventView {
@@ -4372,7 +4376,7 @@ fn publish_app_figure(
     Ok(rooted)
 }
 
-fn reserve_app_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, GraphicsReceiverRef)> {
+fn reserve_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, GraphicsReceiverRef)> {
     let handle = {
         let mut reg = registry();
         let mut candidate = reg.next_handle;
@@ -4396,7 +4400,7 @@ fn reserve_app_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, Gra
     Ok((handle, receiver))
 }
 
-fn insert_reserved_app_figure(
+fn insert_reserved_figure(
     registry: &mut PlotRegistry,
     handle: FigureHandle,
     state: FigureState,
@@ -4418,6 +4422,12 @@ fn insert_reserved_app_figure(
     Ok(())
 }
 
+#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+#[path = "state/provisional_figure.rs"]
+mod provisional_figure;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use provisional_figure::stage_fresh_native_plot;
+
 pub fn current_figure_handle() -> FigureHandle {
     registry().current
 }
@@ -4426,6 +4436,41 @@ pub fn current_figure_handle_if_exists() -> Option<FigureHandle> {
     let reg = registry();
     if reg.figures.contains_key(&reg.current) {
         Some(reg.current)
+    } else {
+        None
+    }
+}
+
+/// Pin the ordinary Figure selected by an implicit native placement call.
+/// A callback scene is exact authority; never fall back to the current
+/// Figure if it has retired or belongs to an app Figure.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn implicit_native_figure_receiver(
+    callback: Option<&GraphicsSceneLease>,
+) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    let handle = callback.map_or(reg.current, |scene| FigureHandle::from(scene.figure()));
+    let selected = reg.figures.get(&handle)?;
+    if callback.is_some_and(|scene| !selected.scene_lease.shares_lease(scene)) {
+        return None;
+    }
+    ordinary_figure_receiver(selected)
+}
+
+/// Resolve a RunMat figure coordinate once to the current ordinary Figure
+/// issuance. The selected native host must independently own its open window.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn native_figure_coordinate_receiver(
+    handle: FigureHandle,
+) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    ordinary_figure_receiver(reg.figures.get(&handle)?)
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn ordinary_figure_receiver(state: &FigureState) -> Option<GraphicsReceiverRef> {
+    if state.figure.kind() == FigureKind::Plot {
+        state.figure_receiver.clone()
     } else {
         None
     }
@@ -4717,6 +4762,10 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             state.figure_receiver.take(),
             FigureState::blank(state.figure.kind()),
         );
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        {
+            successor.observed_native_position = state.observed_native_position;
+        }
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
         #[cfg(target_arch = "wasm32")]
         {

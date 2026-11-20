@@ -174,8 +174,8 @@ fn figure_scene_matches(
 
 /// Admit the native effect while scene mutation is excluded. The supplied
 /// claim is only the host ticket's atomic transition, never an OS call.
-#[cfg(all(feature = "gui", target_os = "macos"))]
-pub(crate) fn claim_appkit_window_move(
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn claim_native_window_placement(
     receiver: &GraphicsReceiverRef,
     scene: &GraphicsSceneLease,
     cancellation: &runmat_execution::cancellation::CancellationToken,
@@ -186,6 +186,29 @@ pub(crate) fn claim_appkit_window_move(
         && !cancellation.is_cancelled()
         && claim()
         && !cancellation.is_cancelled()
+}
+
+/// Record an OS observation for the same window scene that was placed.
+/// This is readback metadata: it must not retire the presented scene or
+/// resubmit the position as a new graphics-property request.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn record_native_window_position(
+    receiver: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    position: Option<[f64; 4]>,
+) -> bool {
+    let mut guard = registry();
+    if !figure_scene_matches(&guard, receiver, scene) {
+        return false;
+    }
+    let figure = FigureHandle::from(scene.figure());
+    let Some(state) = guard.figures.get_mut(&figure) else {
+        return false;
+    };
+    state.observed_native_position = position.filter(|position| {
+        position.iter().all(|value| value.is_finite()) && position[2] > 0.0 && position[3] > 0.0
+    });
+    true
 }
 
 /// Return the retained language object for an exact live entry, or

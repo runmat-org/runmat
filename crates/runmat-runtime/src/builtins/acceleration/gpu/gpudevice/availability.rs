@@ -31,7 +31,6 @@ pub(super) fn can_use_gpu_builtin(
     // without allocating a list of providers or changing the selection.
     let _scope = runtime.enter();
     Ok(Value::Bool(
-        runmat_accelerate_api::provider_without_registry_allocation()
-            .is_some_and(|provider| provider.gpu_compute_available()),
+        runmat_accelerate_api::selected_gpu_compute_is_available(),
     ))
 }

@@ -26,6 +26,11 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy}
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+mod placement;
+pub use placement::{
+    NativePlacementDisposition, NativePlacementError, NativePlacementReceipt, NativePlacementTicket,
+};
+
 const QUEUED: u8 = 0;
 const RETIRED: u8 = 1;
 const DISPATCHED: u8 = 2;
@@ -61,10 +66,15 @@ struct OpenRequest {
     state: Arc<AtomicU8>,
 }
 
+enum HostRequest {
+    Open(OpenRequest),
+    Place(placement::PlacementRequest),
+}
+
 /// Send-only opener; polling the returned ticket admits a window request.
 #[derive(Clone)]
 pub struct WindowOpenPort {
-    sender: SyncSender<OpenRequest>,
+    sender: SyncSender<HostRequest>,
     shutdown: Arc<AtomicBool>,
     host_lifetime: Weak<()>,
 }
@@ -99,7 +109,7 @@ impl WindowOpenPort {
 
 /// Dropping a queued open ticket atomically excludes later window creation.
 pub struct WindowOpenTicket {
-    sender: SyncSender<OpenRequest>,
+    sender: SyncSender<HostRequest>,
     request: Option<OpenRequest>,
     receiver: oneshot::Receiver<Result<WindowOpenReceipt, WindowOpenError>>,
     state: Arc<AtomicU8>,
@@ -145,7 +155,7 @@ impl Future for WindowOpenTicket {
                 self.abandon();
                 return Poll::Ready(Err(WindowOpenError::InvalidHandle));
             }
-            match self.sender.try_send(request) {
+            match self.sender.try_send(HostRequest::Open(request)) {
                 Ok(()) => {}
                 Err(TrySendError::Full(_)) => {
                     self.abandon();
@@ -204,8 +214,8 @@ struct HostedWindow {
 /// has been transferred; no session-local Rc may be moved into this owner.
 pub struct NativeGraphicsHost {
     event_loop: EventLoop<NativeWindowRequest>,
-    opens: Receiver<OpenRequest>,
-    sender: SyncSender<OpenRequest>,
+    opens: Receiver<HostRequest>,
+    sender: SyncSender<HostRequest>,
     shutdown: Arc<AtomicBool>,
     maximum_windows: NonZeroUsize,
     host_lifetime: Arc<()>,
@@ -266,7 +276,7 @@ impl NativeGraphicsHost {
 }
 
 struct HostApplication {
-    opens: Receiver<OpenRequest>,
+    opens: Receiver<HostRequest>,
     proxy: EventLoopProxy<NativeWindowRequest>,
     shutdown: Arc<AtomicBool>,
     maximum_windows: usize,
@@ -287,19 +297,6 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
                         command.read(&lifetime, window.presented_scene.as_ref(), || {
                             NativeWindowGeometry::observe(&window.window.window)
                         });
-                    }
-                }
-                return;
-            }
-            #[cfg(target_os = "macos")]
-            NativeWindowRequest::AppKitMove(command) => {
-                if let Some(window) = command.window_id().and_then(|id| self.windows.get(&id)) {
-                    if let Some(lifetime) = window._lifecycle_registration.signal() {
-                        command.apply(
-                            &lifetime,
-                            window.presented_scene.as_ref(),
-                            &window.window.window,
-                        );
                     }
                 }
                 return;
@@ -396,13 +393,14 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
         self.windows.retain(|_, hosted| !hosted.close_requested());
         loop {
             match self.opens.try_recv() {
-                Ok(request) => open_window(
+                Ok(HostRequest::Open(request)) => open_window(
                     request,
                     target,
                     &self.proxy,
                     &mut self.windows,
                     self.maximum_windows,
                 ),
+                Ok(HostRequest::Place(request)) => placement::place(request, &self.windows),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.opens_disconnected = true;

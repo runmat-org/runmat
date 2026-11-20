@@ -6,6 +6,7 @@ pub(crate) struct FigurePropertySnapshot {
     pub(crate) selection: Option<GraphicsPropertySelection>,
     pub(crate) handle: FigureHandle,
     pub(crate) figure: super::shared_figure::FigureOwner,
+    pub(crate) position: [f64; 4],
     pub(crate) axes: Vec<f64>,
     pub(crate) current_axes: Option<f64>,
     pub(crate) has_sg_title: bool,
@@ -117,6 +118,12 @@ fn figure_snapshot_from_registry(
         selection,
         handle,
         figure: state.figure.snapshot(),
+        position: {
+            let authored = state.figure.position;
+            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            let authored = state.observed_native_position.unwrap_or(authored);
+            authored
+        },
         axes,
         current_axes: state
             .figure
