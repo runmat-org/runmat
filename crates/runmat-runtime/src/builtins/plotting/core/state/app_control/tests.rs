@@ -886,7 +886,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert_eq!(current_figure_handle(), previous);
             assert_eq!(host.first_app_frames.get(), first_frames);
             assert!(take_recent_figures().is_empty());
-            assert!(cancel.cancel(runmat_execution::cancellation::CancellationReason::User));
+            assert!(cancel.cancel(runmat_execution::CancellationReason::User));
             assert!(matches!(
                 future.as_mut().poll(&mut context),
                 Poll::Ready(Err(_))
