@@ -83,15 +83,18 @@ impl RuntimeProgramService for SessionProgramService {
     fn author_build_plan(
         &self,
         runtime: &RuntimeContext,
-        functions: &runmat_value::Value,
-    ) -> Result<runmat_runtime::execution::RootedValue, runmat_runtime::RuntimeError> {
+        functions: Option<&runmat_value::Value>,
+    ) -> Result<Option<runmat_runtime::execution::RootedValue>, runmat_runtime::RuntimeError> {
         let build = self
             .active
             .borrow()
             .last()
-            .and_then(|entry| entry.build.clone())
-            .ok_or_else(build_plan::build_file_required)?;
-        build.author(runtime, functions)
+            .and_then(|entry| entry.build.clone());
+        match build {
+            Some(build) => build.author(runtime, functions).map(Some),
+            None if functions.is_none() && self.build_file_authoring.borrow().is_none() => Ok(None),
+            None => Err(build_plan::build_file_required()),
+        }
     }
 
     fn freeze_executable(

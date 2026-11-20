@@ -64,15 +64,23 @@ impl ActiveBuildFile {
     pub(super) fn author(
         &self,
         runtime: &RuntimeContext,
-        functions: &Value,
+        functions: Option<&Value>,
     ) -> Result<RootedValue, RuntimeError> {
         self.check_runtime(runtime)?;
-        let functions = RootedValue::in_context(functions.clone(), runtime)?;
-        let draft = self
-            .selected
-            .file
-            .admit_task_functions(runtime, &self.owner, &self.registry, functions)?
-            .begin_plan_authoring(runtime)?;
+        let selected = if let Some(functions) = functions {
+            let functions = RootedValue::in_context(functions.clone(), runtime)?;
+            self.selected.file.admit_task_functions(
+                runtime,
+                &self.owner,
+                &self.registry,
+                functions,
+            )?
+        } else {
+            self.selected
+                .file
+                .admit_empty_task_list(runtime, &self.owner)?
+        };
+        let draft = selected.begin_plan_authoring(runtime)?;
         draft.finalize(runtime, draft.value().value(), &[])?;
         let output = draft.value().clone();
         self.selected.drafts.borrow_mut().push(draft);

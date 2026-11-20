@@ -303,6 +303,17 @@ impl SelectedBuildFile {
         Ok(self.admitted_tasks(source, tasks))
     }
 
+    /// An empty authoring value still retains the exact selected source and
+    /// captured BuildFile. It can later receive tasks from this invocation.
+    pub(crate) fn admit_empty_task_list(
+        &self,
+        runtime: &RuntimeContext,
+        source: &SelectedProgramSourceOwner,
+    ) -> Result<AdmittedBuildTaskFunctions, RuntimeError> {
+        self.check_selected(runtime, source)?;
+        Ok(self.admitted_tasks(source, Vec::new()))
+    }
+
     /// Enumerate the file's declared local tasks without executing its
     /// primary. Issue each callable from the selected registry, then admit
     /// it with the same selector used for supplied localfunctions handles.

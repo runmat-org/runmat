@@ -20,24 +20,41 @@ fn buildplan_builtin(
     runtime: Option<RuntimeContext>,
     arguments: BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
-    if arguments.is_empty() {
-        return Err(error(
-            "RunMat:buildplan:EmptyPlanUnavailable",
-            "building an empty editable Plan is not supported",
-        ));
-    }
-    if arguments.len() != 1 || !matches!(arguments.first(), Some(Value::Cell(_))) {
+    if arguments.len() > 1
+        || arguments
+            .first()
+            .is_some_and(|value| !matches!(value, Value::Cell(_)))
+    {
         return Err(error(
             "RunMat:buildplan:InvalidInput",
-            "buildplan expects a cell vector of local BuildFile function handles",
+            "buildplan expects no input or a cell vector of local BuildFile function handles",
         ));
     }
     let context = runtime.as_ref().ok_or_else(required)?;
-    let program = context
+    if let Ok(program) = context.service_ports().require_program("buildplan") {
+        if let Some(plan) = program.author_build_plan(context, arguments.first())? {
+            return Ok(plan);
+        }
+    }
+    if !arguments.is_empty() {
+        return Err(required());
+    }
+    context
         .service_ports()
-        .require_program("buildplan")
-        .map_err(|_| required())?;
-    program.author_build_plan(context, arguments.first().expect("validated one argument"))
+        .require_selected_local_effect(runmat_types::EffectKind::EnvironmentRead)?;
+    let _scope = context.enter();
+    let root = runmat_filesystem::current_dir().map_err(|source| {
+        build_runtime_error(format!("cannot read the Plan root folder: {source}"))
+            .with_identifier("RunMat:buildplan:RootFolderUnavailable")
+            .with_builtin("buildplan")
+            .build()
+    })?;
+    context.empty_build_plan_at(root.to_str().ok_or_else(|| {
+        error(
+            "RunMat:buildplan:RootFolderUnavailable",
+            "the current folder is not valid UTF-8",
+        )
+    })?)
 }
 
 fn required() -> crate::RuntimeError {

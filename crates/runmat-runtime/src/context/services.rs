@@ -1825,13 +1825,17 @@ pub trait RuntimeProgramService {
             .with_identifier("RunMat:buildplan:BuildFileRequired").build())
     }
 
-    /// Construct a Plan from the live callbacks of the active BuildFile.
-    /// Only an explicitly admitted interpreted BuildFile can supply this port.
+    /// Construct an authored Plan in the active BuildFile. With no handle
+    /// input, an ordinary invocation may decline and construct a standalone
+    /// empty value. A selected BuildFile must use its captured root instead.
     fn author_build_plan(
         &self,
         _runtime: &RuntimeContext,
-        _functions: &Value,
-    ) -> Result<crate::execution::RootedValue, RuntimeError> {
+        functions: Option<&Value>,
+    ) -> Result<Option<crate::execution::RootedValue>, RuntimeError> {
+        if functions.is_none() {
+            return Ok(None);
+        }
         Err(crate::build_runtime_error("buildplan requires an active selected BuildFile")
             .with_identifier("RunMat:buildplan:BuildFileRequired")
             .build())

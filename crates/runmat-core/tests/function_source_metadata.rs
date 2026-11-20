@@ -338,7 +338,14 @@ catch e
     assert(strcmp(e.identifier,'RunMat:BuildTool:PlanAuthoring'));
 end
 assert(isempty(plan("generate").Dependencies));
-plan.DefaultTasks = {'package'};
+empty = buildplan;
+assert(isempty(empty.Tasks));
+assert(isempty(empty.DefaultTasks));
+assert(strcmp(empty.RootFolder,'/workspace'));
+empty("generate") = plan("generate");
+empty("package") = plan("package");
+empty.DefaultTasks = {'package'};
+plan = empty;
 end
 function observeTask(context)
 assert(isa(context,'matlab.buildtool.TaskContext'));
@@ -510,6 +517,40 @@ end
     runmat_filesystem::set_current_dir_async("/parent")
         .await
         .unwrap();
+    let standalone = session
+        .compile_executable_unit(
+            ExecutableSource::new(
+                "path:standalone-plan-fixture",
+                "standalone.m",
+                r#"
+function [first, second] = standalone()
+first = buildplan();
+second = buildplan;
+assert(isa(first,'matlab.buildtool.Plan'));
+assert(isempty(first.Tasks));
+assert(isempty(first.DefaultTasks));
+assert(strcmp(first.RootFolder,'/parent'));
+assert(strcmp(first.RootFolder,second.RootFolder));
+end
+"#,
+            ),
+            None,
+        )
+        .await
+        .unwrap();
+    let mut request = ProcedureInvocation::function("standalone", vec![]);
+    request.requested_outputs = 2;
+    let plans = session
+        .invoke_executable(&standalone, request, &control)
+        .await
+        .unwrap();
+    let [first, second] = plans.as_slice() else {
+        panic!("expected both standalone values");
+    };
+    let runtime = session.execution_runtime_context(standalone.revision().program_revision.clone());
+    let alias = (*first).clone();
+    assert!(runtime.matches_authored_build_plan(first, &alias).unwrap());
+    assert!(!runtime.matches_authored_build_plan(first, second).unwrap());
     assert!(session
         .run_selected_build_plan(&graph_file, &graph, &["generate", "unknown"], &control)
         .await

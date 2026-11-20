@@ -8,23 +8,24 @@ use runmat_types::{
 const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Plan");
 
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "plan = buildplan(fcns)",
-        inputs: &[BuiltinParamDescriptor {
-            name: "fcns",
-            ty: BuiltinParamType::Any,
-            arity: BuiltinParamArity::Required,
-            default: None,
-            description: "Cell vector of local function handles from the selected BuildFile.",
-        }],
-        outputs: &[BuiltinParamDescriptor {
-            name: "plan",
-            ty: BuiltinParamType::Any,
-            arity: BuiltinParamArity::Required,
-            default: None,
-            description: "Typed matlab.buildtool.Plan value.",
-        }],
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "plan = buildplan()",
+            inputs: &[],
+            outputs: PLAN_OUTPUT,
+        },
+        BuiltinSignatureDescriptor {
+            label: "plan = buildplan(fcns)",
+            inputs: &[BuiltinParamDescriptor {
+                name: "fcns",
+                ty: BuiltinParamType::Any,
+                arity: BuiltinParamArity::Required,
+                default: None,
+                description: "Cell vector of local function handles from the selected BuildFile.",
+            }],
+            outputs: PLAN_OUTPUT,
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::HiddenInternal,
     errors: &[
@@ -41,25 +42,32 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             message: "buildplan requires an active selected BuildFile.",
         },
         BuiltinErrorDescriptor {
-            code: "RM.BUILDPLAN.EMPTY_PLAN_UNAVAILABLE",
-            identifier: Some("RunMat:buildplan:EmptyPlanUnavailable"),
-            when: "No input was supplied.",
-            message: "Building an empty editable Plan is not supported.",
+            code: "RM.BUILDPLAN.ROOT_FOLDER",
+            identifier: Some("RunMat:buildplan:RootFolderUnavailable"),
+            when: "The current folder is unavailable to standalone Plan construction.",
+            message: "Cannot read the Plan root folder.",
         },
     ],
 };
 
+const PLAN_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "plan",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Typed matlab.buildtool.Plan value.",
+}];
+
 fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1
-        || !matches!(
-            request.arguments.first().map(|input| &input.kind),
-            Some(ValueKindFact::Cell(_) | ValueKindFact::Unknown)
-        )
+    if request.arguments.len() > 1
+        || request.arguments.first().is_some_and(|input| {
+            !matches!(&input.kind, ValueKindFact::Cell(_) | ValueKindFact::Unknown)
+        })
     {
         diagnostics.push(argument_error(
             "RM-CATALOG-BUILDPLAN-INPUT",
-            "buildplan expects one cell vector of local BuildFile function handles",
+            "buildplan expects no inputs or one cell vector of local BuildFile function handles",
             0,
         ));
     }
@@ -85,16 +93,16 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     documentation: BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("buildplan"), slug: Some("buildplan"),
-        summary: "Create a plan from local task functions in a selected BuildFile.",
-        description: "In a BuildFile selected by the native interpreter host, `buildplan(localfunctions)` returns a Plan containing the file's local functions whose names end in `Task`. The suffix is case-insensitive. Each task keeps the function's original action and uses its first help line as its description.",
+        summary: "Create an empty build plan or collect local tasks from a selected BuildFile.",
+        description: "Use `buildplan()` to create a Plan with no tasks or defaults. Its root is the captured BuildFile folder or, for a standalone value, the current folder. In a selected BuildFile, `buildplan(localfunctions)` adds local functions whose names end in `Task` (case-insensitive) and uses their first help line as the description.",
         keywords: &["build plan", "BuildFile", "localfunctions"], related: &["localfunctions"],
         sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
             "The host must select and evaluate the BuildFile. The constructor accepts a cell vector of handles from that file, and the BuildFile can set `Plan.DefaultTasks` before returning its Plan.",
             "Read a task by its exact name with `task = plan(\"taskName\")`. The result is a `matlab.buildtool.Task` value. Use one nonempty string scalar; numeric, colon, and multiple selectors are unavailable.",
             "Within the selected BuildFile, `plan(\"taskName\") = task` inserts or replaces a Task whose action was already admitted in that invocation. Edit `Description` or `Dependencies` through a detached Task value or with `plan(\"taskName\").Property`. Invalid dependencies leave the Plan unchanged.",
-            "Standalone use, the no-input constructor, arbitrary new Task actions, and the `buildtool` command are unavailable.",
+            "A standalone Plan does not grant BuildFile execution authority or accept named Task insertion. Arbitrary Task actions and the `buildtool` command are unavailable.",
         ] }],
-        example_exemption: Some("Standalone examples have no BuildFile selection; this constructor requires the native BuildFile host."),
+        example_exemption: Some("The standalone and selected-file constructor forms are exercised by the BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial),
         ..BuiltinDocumentation::EMPTY
     },
@@ -103,7 +111,7 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         maturity: BuiltinContractMaturity::Incomplete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
         compatibility: BuiltinCompatibility::Matlab, async_behavior: BuiltinAsyncBehavior::NeverSuspends,
         purity: BuiltinPurity::Impure, semantic_kind: BuiltinSemanticKind::General, workspace_effect: None, environment_effect: None,
-        effects: &[EffectKind::HostCallback, EffectKind::MayThrow], capabilities: &[CapabilityRequirement::HostRuntime],
+        effects: &[EffectKind::EnvironmentRead, EffectKind::HostCallback, EffectKind::MayThrow], capabilities: &[CapabilityRequirement::HostRuntime],
     },
     placement: BuiltinPlacementContract {
         preparation: BuiltinOperandPreparation::RuntimeOwned, portability: BuiltinPortability::NativeOnly,

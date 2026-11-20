@@ -12,7 +12,6 @@ const PLAN: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Pla
 const TASK: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.Task");
 const ACTION: StaticClassIdentity = StaticClassIdentity::new("matlab.buildtool.TaskAction");
 const CALLBACK: &str = "__runmat_callback";
-const ORIGINAL_TASKS: &str = "__runmat_original_tasks";
 static REGISTRATION: ClassRegistration = ClassRegistration::new(CONTEXT);
 
 pub(crate) fn is_installed_build_task_snapshot_class(class: &ClassIdentity) -> bool {
@@ -86,11 +85,28 @@ impl RuntimeContext {
                 "build plan does not belong to this selected source",
             ));
         }
+        self.materialize_build_plan(plan)
+    }
+
+    /// Construct an empty Plan value without granting BuildFile execution.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn empty_build_plan_at(&self, root: &str) -> BuiltinResult<RootedValue> {
+        self.materialize_build_plan(BuildPlanSnapshot {
+            root_folder: root,
+            defaults: &[],
+            tasks: &[],
+        })
+    }
+
+    fn materialize_build_plan(&self, plan: BuildPlanSnapshot<'_>) -> BuiltinResult<RootedValue> {
         super::host_allocation::require_unbounded_workspace(
             Some(self),
             "selected build plan",
             "plan values require unrestricted workspace",
         )?;
+        if plan.root_folder.is_empty() {
+            return Err(invalid("a Plan requires an admitted root folder"));
+        }
         let _guard = self.enter();
         ensure_classes(self)?;
         let mut tasks = object_array::ObjectArrayConstruction::new(
@@ -145,13 +161,12 @@ impl RuntimeContext {
                 ("RootFolder", Value::string(plan.root_folder)),
                 ("DefaultTasks", string_row(plan.defaults)?),
                 ("Tasks", tasks.value().clone()),
-                (ORIGINAL_TASKS, tasks.value().clone()),
             ],
         )
     }
 
-    /// Read one authoring draft under its original retained folder and task
-    /// catalog. The returned handles are evidence, never execution authority.
+    /// Read one authoring draft under its original retained folder owner.
+    /// The returned handles are evidence, never execution authority.
     #[doc(hidden)]
     pub fn authored_build_plan<'a>(
         &self,
@@ -160,7 +175,7 @@ impl RuntimeContext {
     ) -> BuiltinResult<AuthoredBuildPlan<'a>> {
         if !self.matches_authored_build_plan(initial, authored)? {
             return Err(invalid(
-                "the authored plan differs from its selected root or original task catalog",
+                "the authored plan differs from its selected root owner",
             ));
         }
         let defaults = plan_object(authored)?
@@ -204,14 +219,23 @@ impl RuntimeContext {
         }
         let initial = plan_object(initial)?;
         let authored = plan_object(authored)?;
-        let initial_origin = initial
-            .property(ORIGINAL_TASKS)
-            .ok_or_else(|| invalid("plan has no authoring origin"))?;
-        Ok(
-            initial.property("RootFolder") == authored.property("RootFolder")
-                && Some(initial_origin) == authored.property(ORIGINAL_TASKS),
-        )
+        let origin = plan_root_text(initial)
+            .and_then(runmat_value::Utf8Text::shared_storage_identity)
+            .ok_or_else(|| invalid("plan has no retained root owner"))?;
+        // Every Plan has its own immutable RootFolder allocation. A value
+        // copy keeps that owner, while another Plan at the same path does not.
+        Ok(plan_root_text(authored)
+            .and_then(runmat_value::Utf8Text::shared_storage_identity)
+            .is_some_and(|candidate| candidate == origin))
     }
+}
+
+fn plan_root_text(plan: &runmat_value::ObjectInstance) -> Option<&runmat_value::Utf8Text> {
+    let Value::String(runmat_value::StringElement::Text(root)) = plan.property("RootFolder")?
+    else {
+        return None;
+    };
+    Some(root)
 }
 
 #[doc(hidden)]
@@ -432,10 +456,6 @@ pub(crate) fn propose_named_task(
                 task_property(source, "DefaultTasks")?.clone(),
             ),
             ("Tasks", tasks.value().clone()),
-            (
-                ORIGINAL_TASKS,
-                task_property(source, ORIGINAL_TASKS)?.clone(),
-            ),
         ],
     )
 }
@@ -513,11 +533,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                 None,
                 &["Name", "Description", "Dependencies", "Actions"][..],
             ),
-            (
-                PLAN,
-                None,
-                &["RootFolder", "DefaultTasks", "Tasks", ORIGINAL_TASKS][..],
-            ),
+            (PLAN, None, &["RootFolder", "DefaultTasks", "Tasks"][..]),
             (
                 CONTEXT,
                 Some(runmat_types::standard::HANDLE.owned()),
@@ -537,7 +553,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                                 || cfg!(not(target_arch = "wasm32"))
                                     && identity == TASK
                                     && matches!(*name, "Description" | "Dependencies");
-                            let visible = !matches!(*name, CALLBACK | ORIGINAL_TASKS);
+                            let visible = *name != CALLBACK;
                             let name = runmat_types::MemberName((*name).to_owned());
                             (
                                 name.clone(),
