@@ -157,6 +157,25 @@ impl RuntimeContext {
         initial: &Value,
         authored: &Value,
     ) -> BuiltinResult<Vec<String>> {
+        if !self.matches_authored_build_plan(initial, authored)? {
+            return Err(invalid(
+                "the authored plan replaced its selected root or task set",
+            ));
+        }
+        let defaults = plan_object(authored)?
+            .property("DefaultTasks")
+            .ok_or_else(|| invalid("the authored plan has no DefaultTasks property"))?;
+        let defaults = decode_task_names(defaults)?;
+        check_cancellation(self)?;
+        Ok(defaults)
+    }
+
+    #[doc(hidden)]
+    pub fn matches_authored_build_plan(
+        &self,
+        initial: &Value,
+        authored: &Value,
+    ) -> BuiltinResult<bool> {
         use crate::class_registry::issue_builtin_class_in_context;
         check_cancellation(self)?;
         if [PLAN, TASK, ACTION]
@@ -170,19 +189,10 @@ impl RuntimeContext {
         let authored_tasks = task_array(authored)?;
         let initial = plan_object(initial)?;
         let authored = plan_object(authored)?;
-        if initial.property("RootFolder") != authored.property("RootFolder")
-            || initial_tasks != authored_tasks
-        {
-            return Err(invalid(
-                "the authored plan replaced its selected root or task set",
-            ));
-        }
-        let defaults = authored
-            .property("DefaultTasks")
-            .ok_or_else(|| invalid("the authored plan has no DefaultTasks property"))?;
-        let defaults = decode_task_names(defaults)?;
-        check_cancellation(self)?;
-        Ok(defaults)
+        Ok(
+            initial.property("RootFolder") == authored.property("RootFolder")
+                && initial_tasks == authored_tasks,
+        )
     }
 }
 

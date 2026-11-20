@@ -14,6 +14,45 @@ use crate::{ExecutableSource, InvocationControl, RunError, RunMatSession};
 use super::{ensure_invocation_allowed, runtime_error};
 
 impl RunMatSession {
+    /// Evaluate the exact BuildFile primary with no inputs and admit the Plan
+    /// it returns. This host entrypoint selects the interpreter and keeps the
+    /// original filesystem read policy; it does not discover or run tasks.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn author_selected_build_file(
+        &mut self,
+        file: &SelectedBuildFile,
+        control: &InvocationControl,
+    ) -> Result<SelectedBuildPlan, RunError> {
+        ensure_invocation_allowed(control, &self.runtime_context)?;
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let unit = file.executable();
+        let runtime = self
+            .execution_runtime_context(unit.revision().program_revision.clone())
+            .with_cancellation_token(admission.token());
+        check_task_admission(&runtime)?;
+        require_task_admission_workspace(&runtime)?;
+        let filesystem = file
+            .read_scope()
+            .ok_or_else(|| build_file_error("selected BuildFile has no captured filesystem"))?;
+        let scope = self.program_service.select_build_file(file)?;
+        let invocation = crate::ProcedureInvocation {
+            target: crate::ProcedureTarget::SemanticFunction(file.primary().function),
+            arguments: Vec::new().into(),
+            requested_outputs: 1,
+        };
+        let output = filesystem
+            .run(self.invoke_executable(unit, invocation, control))
+            .await
+            .map_err(|error| build_file_error(error.to_string()))??;
+        ensure_invocation_allowed(control, &runtime)?;
+        let [plan] = output.as_slice() else {
+            return Err(build_file_error("BuildFile must return one Plan value"));
+        };
+        Ok(scope.finish(&runtime, plan)?)
+    }
+
     /// Compile an explicit build file through the selected filesystem.
     /// The caller chooses the file; this method never searches parent
     /// folders or the language path. Its primary function does not run.

@@ -1123,7 +1123,7 @@ impl RunMatSession {
         statement_stop: Option<SelectedStatementStop<'_>>,
     ) -> std::result::Result<runmat_runtime::execution::RootedValueSequence, RunError> {
         let (_input_guard, _input_events) = self.install_execution_input();
-        let _program_guard = self.program_service.enter(unit);
+        let _program_guard = self.program_service.enter_exact_execution(unit, runtime, &runtime_bytecode.function_registry)?;
         let _dependency_guard = self
             .program_service
             .install_dependency_invoker(unit, runtime.clone());

@@ -1818,6 +1818,18 @@ pub trait RuntimeAnalysisService {
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
 pub trait RuntimeProgramService {
+    /// Construct a Plan from the live callbacks of the active BuildFile.
+    /// Only an explicitly admitted interpreted BuildFile can supply this port.
+    fn author_build_plan(
+        &self,
+        _runtime: &RuntimeContext,
+        _functions: &Value,
+    ) -> Result<crate::execution::RootedValue, RuntimeError> {
+        Err(crate::build_runtime_error("buildplan requires an active selected BuildFile")
+            .with_identifier("RunMat:buildplan:BuildFileRequired")
+            .build())
+    }
+
     /// Freeze this function's original product after validating its active caller.
     fn freeze_executable(
         &self,

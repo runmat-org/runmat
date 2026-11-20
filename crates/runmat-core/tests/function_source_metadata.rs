@@ -299,11 +299,8 @@ async fn captured_leaf_task_receives_typed_context_and_original_read_scope() {
         "/workspace",
     ));
     let source = br#"
-function plan = buildfile(draft)
-if nargin ~= 1
-    error('the host runner must not call the constructor implicitly');
-end
-plan = draft;
+function plan = buildfile()
+plan = buildplan(localfunctions);
 plan.DefaultTasks = {'generate'};
 end
 function observeTask(context)
@@ -367,6 +364,12 @@ end
         .write_project_path("/workspace/marker.txt", b"original")
         .unwrap();
     original
+        .write_project_path(
+            "/workspace/badbuild.m",
+            b"function plan = badbuild()\nplan = buildplan({@sin});\nend\n",
+        )
+        .unwrap();
+    original
         .create_dir_project_path("/workspace/child", true)
         .unwrap();
     let _provider = runmat_filesystem::replace_provider(original.clone());
@@ -390,6 +393,21 @@ end
         .capture_build_file(Path::new("/workspace/buildfile.m"), &control)
         .await
         .unwrap();
+    let foreign_handle_file = session
+        .capture_build_file(Path::new("/workspace/badbuild.m"), &control)
+        .await
+        .unwrap();
+    let Err(failure) = session
+        .author_selected_build_file(&foreign_handle_file, &control)
+        .await
+    else {
+        panic!("an external function must not become a BuildFile task");
+    };
+    assert!(
+        matches!(&failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:BuildTool:SelectedTaskFunction")),
+        "{failure:?}"
+    );
     let graph = session
         .discover_build_file_task_functions(&graph_file, &control)
         .unwrap()
@@ -467,26 +485,21 @@ end
     assert!(original
         .read_project_path("/workspace/outputs.txt")
         .is_err());
-    // Exercise normal language property assignment and return a real Plan
-    // before scheduling its defaults. The host still owns task admission.
+    // Calling the exact same executable directly cannot manufacture an
+    // authoring capability; the BuildFile selection belongs to the host.
     let unit = graph_file.executable();
-    let runtime = session.execution_runtime_context(unit.revision().program_revision.clone());
-    let authoring = session
-        .discover_build_file_task_functions(&graph_file, &control)
-        .unwrap()
-        .begin_plan_authoring(&runtime)
-        .unwrap();
-    let mut invocation =
-        ProcedureInvocation::function("buildfile", vec![authoring.value().value().clone()]);
+    let mut invocation = ProcedureInvocation::function("buildfile", vec![]);
     invocation.requested_outputs = 1;
-    let edited = session
+    let failure = session
         .invoke_executable(unit, invocation, &control)
         .await
+        .unwrap_err();
+    assert!(matches!(failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:buildplan:BuildFileRequired")));
+    let edited_plan = session
+        .author_selected_build_file(&graph_file, &control)
+        .await
         .unwrap();
-    let [edited] = edited.as_slice() else {
-        panic!("author must return one Plan value");
-    };
-    let edited_plan = authoring.finish(&runtime, edited).unwrap();
     assert!(edited_plan.default_tasks().eq(["generate"]));
     session
         .run_selected_build_plan(&graph_file, &edited_plan, &[], &control)

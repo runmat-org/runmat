@@ -1,0 +1,134 @@
+//! Connect the language constructor and returned value to one live BuildFile.
+
+use super::{RuntimeContext, SessionProgramService};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::build_tool::SelectedBuildPlan;
+use crate::build_tool::{SelectedBuildFile, SelectedBuildPlanAuthoring};
+use crate::ExecutableUnit;
+use runmat_runtime::{
+    execution::RootedValue, source_context::SelectedProgramSourceOwner, RuntimeError,
+};
+use runmat_value::Value;
+use std::{cell::RefCell, rc::Rc};
+
+pub(super) struct BuildFileAuthoring {
+    file: SelectedBuildFile,
+    drafts: RefCell<Vec<SelectedBuildPlanAuthoring>>,
+}
+
+impl BuildFileAuthoring {
+    pub(super) fn matches(&self, unit: &ExecutableUnit) -> bool {
+        // `ExecutableUnit::clone` keeps the same immutable compiler source
+        // owner. Revision equality alone does not select a host capture.
+        std::ptr::eq(self.file.executable().source(), unit.source())
+            && std::ptr::eq(self.file.executable().functions(), unit.functions())
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct ActiveBuildFile {
+    pub(super) selected: Rc<BuildFileAuthoring>,
+    pub(super) owner: SelectedProgramSourceOwner,
+    pub(super) registry: runmat_vm::FunctionRegistry,
+}
+
+impl ActiveBuildFile {
+    pub(super) fn author(
+        &self,
+        runtime: &RuntimeContext,
+        functions: &Value,
+    ) -> Result<RootedValue, RuntimeError> {
+        crate::build_tool::check_task_admission(runtime)?;
+        crate::build_tool::require_task_admission_workspace(runtime)?;
+        let primary = runtime.program_source_id(runmat_types::ProgramSourceId(0));
+        if !self.owner.is_bound_in(runtime)
+            || primary.is_none()
+            || runmat_runtime::source_context::current_source_info().and_then(|info| info.source_id)
+                != primary
+        {
+            return Err(build_file_required());
+        }
+        let functions = RootedValue::in_context(functions.clone(), runtime)?;
+        let draft = self
+            .selected
+            .file
+            .admit_task_functions(runtime, &self.owner, &self.registry, functions)?
+            .begin_plan_authoring(runtime)?;
+        let output = draft.value().clone();
+        self.selected.drafts.borrow_mut().push(draft);
+        Ok(output)
+    }
+}
+
+impl SessionProgramService {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::session) fn select_build_file(
+        self: &Rc<Self>,
+        file: &SelectedBuildFile,
+    ) -> Result<BuildFileGuard, RuntimeError> {
+        if file.captured_path().is_none()
+            || self.build_file_authoring.borrow().is_some()
+            || !self.active.borrow().is_empty()
+        {
+            return Err(build_file_required());
+        }
+        let selected = Rc::new(BuildFileAuthoring {
+            file: file.clone(),
+            drafts: RefCell::new(Vec::new()),
+        });
+        self.build_file_authoring
+            .replace(Some(Rc::clone(&selected)));
+        Ok(BuildFileGuard {
+            service: Rc::clone(self),
+            selected,
+        })
+    }
+
+    pub(in crate::session) fn is_authoring_build_file(&self, unit: &ExecutableUnit) -> bool {
+        self.build_file_authoring
+            .borrow()
+            .as_ref()
+            .is_some_and(|entry| entry.matches(unit))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session) struct BuildFileGuard {
+    service: Rc<SessionProgramService>,
+    selected: Rc<BuildFileAuthoring>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl BuildFileGuard {
+    pub(in crate::session) fn finish(
+        self,
+        runtime: &RuntimeContext,
+        value: &Value,
+    ) -> Result<SelectedBuildPlan, RuntimeError> {
+        crate::build_tool::check_task_admission(runtime)?;
+        let drafts = self.selected.drafts.take();
+        for draft in drafts.into_iter().rev() {
+            if runtime.matches_authored_build_plan(draft.value().value(), value)? {
+                return draft.finish(runtime, value);
+            }
+        }
+        Err(runmat_runtime::build_runtime_error(
+            "the BuildFile did not return a Plan authored in this invocation",
+        )
+        .with_identifier("RunMat:buildplan:ReturnedPlan")
+        .build())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for BuildFileGuard {
+    fn drop(&mut self) {
+        self.service.build_file_authoring.borrow_mut().take();
+    }
+}
+
+pub(super) fn build_file_required() -> RuntimeError {
+    runmat_runtime::build_runtime_error("buildplan requires the active selected BuildFile")
+        .with_identifier("RunMat:buildplan:BuildFileRequired")
+        .build()
+}

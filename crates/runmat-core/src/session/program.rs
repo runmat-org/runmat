@@ -3,21 +3,61 @@ use std::rc::Rc;
 
 mod invocation;
 mod retained;
+mod build_plan;
 
 use runmat_execution::FunctionBindingOrigin;
-use runmat_runtime::context::{RuntimeProgramCallable, RuntimeProgramService};
+use runmat_runtime::context::{RuntimeContext, RuntimeProgramCallable, RuntimeProgramService};
 
 use crate::ExecutableUnit;
 
 #[derive(Default)]
 pub(super) struct SessionProgramService {
-    active: RefCell<Vec<ExecutableUnit>>,
+    active: RefCell<Vec<ActiveProgram>>,
     retained: RefCell<retained::RetainedPrograms>,
+    build_file_authoring: RefCell<Option<Rc<build_plan::BuildFileAuthoring>>>,
+}
+
+struct ActiveProgram {
+    unit: ExecutableUnit,
+    build: Option<build_plan::ActiveBuildFile>,
 }
 
 impl SessionProgramService {
     pub(super) fn enter(self: &Rc<Self>, unit: &ExecutableUnit) -> ActiveProgramGuard {
-        self.active.borrow_mut().push(unit.clone());
+        self.push(unit, None)
+    }
+
+    pub(super) fn enter_exact_execution(
+        self: &Rc<Self>,
+        unit: &ExecutableUnit,
+        runtime: &RuntimeContext,
+        registry: &runmat_vm::FunctionRegistry,
+    ) -> Result<ActiveProgramGuard, runmat_runtime::RuntimeError> {
+        let selected = self.build_file_authoring.borrow();
+        let build = selected
+            .as_ref()
+            .filter(|entry| entry.matches(unit))
+            .map(|entry| {
+                let owner = unit.selected_source_owner(runtime).map_err(program_error)?;
+                Ok::<_, runmat_runtime::RuntimeError>(build_plan::ActiveBuildFile {
+                    selected: Rc::clone(entry),
+                    owner,
+                    registry: registry.clone(),
+                })
+            })
+            .transpose()?;
+        Ok(self.push(unit, build))
+    }
+
+    fn push(
+        self: &Rc<Self>,
+        unit: &ExecutableUnit,
+        build: Option<build_plan::ActiveBuildFile>,
+    ) -> ActiveProgramGuard {
+        self.active.borrow_mut().push(ActiveProgram {
+            unit: unit.clone(),
+            build,
+        });
         ActiveProgramGuard {
             service: Rc::clone(self),
         }
@@ -25,6 +65,20 @@ impl SessionProgramService {
 }
 
 impl RuntimeProgramService for SessionProgramService {
+    fn author_build_plan(
+        &self,
+        runtime: &RuntimeContext,
+        functions: &runmat_value::Value,
+    ) -> Result<runmat_runtime::execution::RootedValue, runmat_runtime::RuntimeError> {
+        let build = self
+            .active
+            .borrow()
+            .last()
+            .and_then(|entry| entry.build.clone())
+            .ok_or_else(build_plan::build_file_required)?;
+        build.author(runtime, functions)
+    }
+
     fn freeze_executable(
         &self,
         origin: FunctionBindingOrigin,
@@ -33,6 +87,7 @@ impl RuntimeProgramService for SessionProgramService {
         let active = self.active.borrow();
         let caller = active
             .last()
+            .map(|entry| &entry.unit)
             .ok_or_else(|| program_error("no executable is active"))?;
         if &caller.revision().program_revision != invocation_revision {
             return Err(program_error(
@@ -52,6 +107,7 @@ impl RuntimeProgramService for SessionProgramService {
         let active = self.active.borrow();
         let caller = active
             .last()
+            .map(|entry| &entry.unit)
             .ok_or_else(|| program_error("no executable is active"))?;
         let unit = self.resolve(caller, origin)?;
         let function = unit

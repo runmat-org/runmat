@@ -54,6 +54,7 @@ impl BuildTaskDeclaration {
 
 /// Build-file compiler product selected by a host through its normal project
 /// or explicit source policy. This projection does not discover or open files.
+#[derive(Clone)]
 pub struct SelectedBuildFile {
     executable: ExecutableUnit,
     primary: FunctionBindingOrigin,

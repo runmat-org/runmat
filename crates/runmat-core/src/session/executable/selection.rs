@@ -279,6 +279,9 @@ impl RunMatSession {
                 ),
             );
         }
+        if self.program_service.is_authoring_build_file(context.unit) {
+            return self.construct_interpreted_procedure(context, target);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         {
             // The native cache's public entry lookup is name-based. Never

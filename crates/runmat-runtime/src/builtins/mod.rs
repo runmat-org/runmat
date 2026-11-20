@@ -35,6 +35,8 @@ pub mod strings;
 pub mod structs;
 pub mod table;
 pub mod testing;
+#[cfg(not(target_arch = "wasm32"))]
+mod buildplan;
 pub mod timing;
 pub mod wasm_registry;
 mod value_classes;
