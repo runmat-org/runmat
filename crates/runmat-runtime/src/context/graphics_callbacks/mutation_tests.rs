@@ -165,9 +165,42 @@ fn dropping_pending_callback_revokes_retained_invocation_authority() {
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 #[test]
 fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
+    use crate::call::BuiltinArguments;
+    use crate::context::{
+        GraphicsFlushRequest, NativeOrdinaryHandleWaitCompletion, OrdinaryHandleWaitRequest,
+        RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService,
+    };
     use futures::channel::oneshot;
     use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+    use std::pin::Pin;
     use std::task::Poll;
+
+    struct SelectedWaitHost(WeakRuntimeGraphicsCallbackQueue);
+    impl RuntimeGraphicsPresentationService for SelectedWaitHost {
+        fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+            panic!("ordinary wait never opens or paints a window")
+        }
+
+        fn prepare_native_nested_handle_wait<'a>(
+            &'a self,
+            runtime: &'a RuntimeContext,
+            request: OrdinaryHandleWaitRequest,
+        ) -> Result<NativeOrdinaryHandleWaitCompletion<'a>, RuntimeError> {
+            let (receiver, scene) = runtime
+                .graphics_callback_mutation()
+                .and_then(|scope| scope.live_selection())
+                .expect("the exact bound parent supplies the selection");
+            assert!(crate::builtins::plotting::state::figure_scene_is_current(
+                &receiver, &scene
+            ));
+            let queue = self.0.upgrade().expect("the existing selected queue");
+            Ok(Box::pin(async move {
+                queue
+                    .drive_selected_graphics_wait(runtime, request.wait(runtime))
+                    .await
+            }))
+        }
+    }
 
     let _guard = lock_plot_registry();
     ensure_plot_test_env();
@@ -175,7 +208,13 @@ fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
         let (figure, receiver, payload) = source();
         let (queue, base) = owner();
         let cancellation = CancellationSource::new();
-        let selected = base.with_cancellation_token(cancellation.token());
+        let ports = base
+            .service_ports()
+            .clone()
+            .with_graphics_presentation(Rc::new(SelectedWaitHost(queue.downgrade())));
+        let selected = base
+            .with_cancellation_token(cancellation.token())
+            .with_service_ports(ports);
         let foreground = || queue.drive_selected_graphics_wait(&selected, async { Ok(()) });
         assert_eq!(
             futures::executor::block_on(foreground())
@@ -190,37 +229,39 @@ fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
             GraphicsCallbackRolePayload::Action { axes, .. } => axes.clone(),
             _ => unreachable!(),
         };
-        let (matched, wait) = oneshot::channel::<()>();
+        let ordinary = Rc::new(
+            futures::executor::block_on(selected.scope(async {
+                let object = crate::new_handle_object_builtin("handle".to_owned()).await?;
+                crate::execution::RootedValue::new(object).map_err(|error| error.into_runtime_error())
+            }))
+            .unwrap(),
+        );
         let (release_child, child_gate) = oneshot::channel::<()>();
-        let parent_wait = Rc::new(RefCell::new(Some(wait)));
-        let child = Rc::new(RefCell::new(Some((matched, child_gate))));
+        let child = Rc::new(RefCell::new(Some(child_gate)));
         let resumed = Rc::new(Cell::new(false));
         let weak = queue.downgrade();
         let outer: Rc<GraphicsSelectedBoundCallbackResponder> = {
             let resumed = Rc::clone(&resumed);
             let axes = axes.clone();
             let forged = selected.clone();
+            let ordinary = ordinary.clone();
             Rc::new(move |runtime, _, _| {
-                let wait = parent_wait
-                    .borrow_mut()
-                    .take()
-                    .expect("parent only runs once");
                 let queue = weak.upgrade().expect("selected queue");
                 let forged = forged.clone();
                 let resumed = Rc::clone(&resumed);
                 let axes = axes.clone();
+                let ordinary = ordinary.clone();
                 Box::pin(async move {
                     let error = queue
                         .drive_selected_graphics_wait(&forged, async { Ok(()) })
                         .await
                         .expect_err("same Runtime without exact callback scope must not drain");
                     assert_eq!(error.identifier(), Some("RunMat:waitfor:CallbackSelection"));
-                    queue
-                        .drive_selected_graphics_wait(&runtime, async move {
-                            wait.await.unwrap();
-                            Ok(())
-                        })
-                        .await?;
+                    let arguments = BuiltinArguments::from_borrowed(
+                        std::slice::from_ref(ordinary.value()),
+                        Some(&runtime),
+                    )?;
+                    runtime.wait_for_selected_ordinary_handle(arguments).await?;
                     resumed.set(true);
                     let object = crate::builtins::plotting::state::graphics_receiver_object(axes)
                         .unwrap()
@@ -238,7 +279,8 @@ fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
         };
         let inner: Rc<GraphicsSelectedBoundCallbackResponder> = Rc::new(move |runtime, _, _| {
             let axes = axes.clone();
-            let (matched, gate) = child.borrow_mut().take().expect("child only runs once");
+            let ordinary = ordinary.clone();
+            let gate = child.borrow_mut().take().expect("child only runs once");
             Box::pin(async move {
                 let object = crate::builtins::plotting::state::graphics_receiver_object(axes)
                     .unwrap()
@@ -250,7 +292,13 @@ fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
                 ];
                 crate::call_builtin_async_with_outputs_in_context(&runtime, "set", &args, 0)
                     .await?;
-                matched.send(()).unwrap();
+                crate::call_builtin_async_with_outputs_in_context(
+                    &runtime,
+                    "delete",
+                    std::slice::from_ref(ordinary.value()),
+                    0,
+                )
+                .await?;
                 gate.await.unwrap();
                 Ok(GraphicsCallbackResult::Completed)
             })

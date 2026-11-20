@@ -34,6 +34,9 @@ impl RuntimeGraphicsCallbackQueue {
         }
         let frames = self.0.active.borrow();
         let Some(frame) = frames.last() else {
+            if runtime.graphics_callback_mutation().is_some() {
+                return Err(selection_lost());
+            }
             // A foreground wait relies on the existing session driver; an
             // installed queue without that driver would leave it pending.
             if !self.0.driving.get() || self.drain_in_progress() {

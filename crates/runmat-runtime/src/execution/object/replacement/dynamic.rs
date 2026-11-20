@@ -53,6 +53,7 @@ fn write_dynamic_property(
     error: impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
     presentation: impl Fn(String) -> crate::RuntimeError,
 ) -> Result<(), crate::RuntimeError> {
+    crate::object::handle_validity::require_language_property(&definition.name)?;
     let additional = usize::from(matches!(&edit, Edit::Add(_)));
     if matches!(&edit, Edit::Replace) && !object.has_dynamic_property(&definition.name) {
         return Err(presentation(format!(

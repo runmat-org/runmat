@@ -3,6 +3,7 @@ use crate::call::BuiltinArguments;
 use crate::context::RuntimeContext;
 use crate::execution::{await_cancellable_with_token, RootedValue};
 use crate::{RuntimeError, Value, HANDLE_VALID_FLAG_PROPERTY};
+use runmat_execution::cancellation::CancellationToken;
 use runmat_types::standard::HTML_VIEWER;
 use runmat_value::HandleRef;
 
@@ -43,11 +44,10 @@ pub(crate) fn set(
         return Ok(false);
     };
     let mut replacement = snapshot.clone();
-    crate::execution::object::replacement::replace_property(
+    crate::execution::object::replacement::replace_handle_validity(
         runtime,
         &mut replacement,
-        HANDLE_VALID_FLAG_PROPERTY,
-        Value::Bool(valid),
+        valid,
         |message, source| {
             crate::context::host_allocation::host_allocation_runtime_error(
                 runtime,
@@ -71,7 +71,7 @@ pub(crate) fn set(
     let Value::Object(current) = &*target else {
         return Ok(false);
     };
-    if !current.shares_generation_with(&snapshot) {
+    if !current.shares_generation_with(&snapshot) || valid && target.is_retired() {
         return Ok(false);
     }
     runmat_gc::gc_record_handle_write(&handle.target, replacement.value());
@@ -86,6 +86,20 @@ pub(crate) fn set(
 }
 
 const WAITFOR: &str = "waitfor";
+
+pub(crate) fn require_language_property(name: &str) -> Result<(), RuntimeError> {
+    if name == HANDLE_VALID_FLAG_PROPERTY {
+        return Err(reserved_property_error());
+    }
+    Ok(())
+}
+
+fn reserved_property_error() -> RuntimeError {
+    crate::build_runtime_error("handle validity is reserved for Runtime lifecycle operations")
+        .with_identifier("RunMat:ReservedHandleProperty")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+}
 
 fn ordinary_wait_error(detail: &'static str) -> RuntimeError {
     crate::build_runtime_error(detail)
@@ -122,32 +136,73 @@ fn observe(handle: &HandleRef) -> Result<Option<runmat_gc::GcValueRetirement>, R
             "waitfor: expected a selected handle class",
         ));
     }
-    crate::class_registry::checked_receiver_projection(object)?;
-    if !crate::object_handle_flag_valid(object) {
-        return Ok(None);
+    if crate::class_registry::checked_receiver_projection(object)?.is_some_and(|selected| {
+        selected
+            .receiver_property(object.class_name(), &HANDLE_VALID_FLAG_PROPERTY.into())
+            .is_some()
+    }) || object.has_dynamic_property(HANDLE_VALID_FLAG_PROPERTY)
+    {
+        return Err(reserved_property_error());
     }
-    if !handle.valid {
+    let live = crate::object_handle_flag_valid(object);
+    if live && !handle.valid {
         return Err(ordinary_wait_error(
             "waitfor: handle validity differs from its target",
         ));
     }
-    target.observe_retirement().map(Some).map_err(|_| {
+    let observation = target.observe_retirement().map_err(|_| {
         ordinary_wait_error("waitfor: the original handle allocation is no longer available")
-    })
+    })?;
+    if live != observation.is_some() {
+        return Err(ordinary_wait_error(
+            "waitfor: the stored flag does not prove exact handle retirement",
+        ));
+    }
+    Ok(observation)
+}
+
+/// The original rooted handle, retirement signal, and invocation. Obtaining
+/// this request does not confer any authority over a graphics callback.
+#[doc(hidden)]
+pub struct OrdinaryHandleWaitRequest {
+    arguments: BuiltinArguments,
+    retirement: runmat_gc::GcValueRetirement,
+    runtime: crate::context::RuntimeContextLocalId,
+    generation: CancellationToken,
+}
+
+impl OrdinaryHandleWaitRequest {
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn generation(&self) -> &CancellationToken {
+        &self.generation
+    }
+
+    pub(crate) async fn wait(self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        if self.runtime != runtime.local_identity()
+            || !self.generation.same_generation(&runtime.cancellation())
+        {
+            return Err(ordinary_wait_error(
+                "waitfor: the selected ordinary handle invocation changed",
+            ));
+        }
+        let result = await_cancellable_with_token(&self.generation, self.retirement.retired())
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(Some(runtime)));
+        drop(self.arguments);
+        result
+    }
 }
 
 impl RuntimeContext {
     /// Observe semantic deletion of an ordinary handle on the existing
     /// Runtime lane. This does not register a language builtin or acquire
-    /// native callback dispatch authority.
+    /// native callback dispatch authority from the handle. A nested call
+    /// borrows only its already-selected callback's native authority.
     #[doc(hidden)]
     pub async fn wait_for_selected_ordinary_handle(
         &self,
         arguments: BuiltinArguments,
     ) -> Result<(), RuntimeError> {
-        let (1, Some(Value::HandleObject(handle))) = (arguments.len(), arguments.first()) else {
-            return Err(ordinary_wait_error("waitfor: expected one ordinary handle"));
-        };
         crate::context::host_allocation::require_unbounded_workspace(
             Some(self),
             WAITFOR,
@@ -158,32 +213,46 @@ impl RuntimeContext {
                 "waitfor: ordinary handle has no remote wait owner",
             ));
         }
-        #[cfg(feature = "plot-core")]
-        if self.graphics_callback_mutation().is_some() {
-            return Err(ordinary_wait_error(
-                "waitfor: ordinary handle has no nested graphics wait owner",
-            ));
-        }
         let cancellation = self.cancellation();
-        self.scope(async {
-            let cancelled = |error: crate::execution::ExecutionServiceError| {
-                error.into_runtime_error_in_context(Some(self))
-            };
+        self.scope(async move {
             if cancellation.is_cancelled() {
-                return Err(cancelled(
-                    crate::execution::ExecutionServiceError::Cancelled,
+                return Err(crate::execution::ExecutionServiceError::Cancelled
+                    .into_runtime_error_in_context(Some(self)));
+            }
+            let (1, Some(Value::HandleObject(handle))) = (arguments.len(), arguments.first())
+            else {
+                return Err(ordinary_wait_error("waitfor: expected one ordinary handle"));
+            };
+            let Some(retirement) = observe(handle)? else {
+                return Ok(());
+            };
+            let request = OrdinaryHandleWaitRequest {
+                arguments,
+                retirement,
+                runtime: self.local_identity(),
+                generation: cancellation,
+            };
+            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            if self.graphics_callback_mutation().is_some() {
+                let host = self
+                    .service_ports()
+                    .require_graphics_presentation(WAITFOR)
+                    .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+                return host.prepare_native_nested_handle_wait(self, request)?.await;
+            }
+            if self
+                .service_ports()
+                .graphics_callback_queue()
+                .and_then(|queue| queue.upgrade())
+                .is_some_and(|queue| queue.has_active_callback())
+            {
+                return Err(ordinary_wait_error(
+                    "waitfor: this callback does not have a selected native wait owner",
                 ));
             }
-            if let Some(retirement) = observe(handle)? {
-                await_cancellable_with_token(&cancellation, retirement.retired())
-                    .await
-                    .map_err(cancelled)?;
-            }
-            Ok(())
+            request.wait(self).await
         })
-        .await?;
-        drop(arguments);
-        Ok(())
+        .await
     }
 }
 
@@ -253,6 +322,37 @@ mod tests {
                 valid: false,
                 ..handle.clone()
             });
+            let error = futures::executor::block_on(
+                crate::object::resolve::store_member_traced_in_context(
+                    &runtime,
+                    object.value().clone(),
+                    HANDLE_VALID_FLAG_PROPERTY.into(),
+                    Value::Bool(false),
+                    None,
+                ),
+            )
+            .expect_err("language assignment cannot publish lifecycle state");
+            assert_eq!(error.identifier(), Some("RunMat:ReservedHandleProperty"));
+            let unproven = new_handle();
+            let Value::HandleObject(unproven_handle) = unproven.value() else {
+                unreachable!()
+            };
+            // A malformed imported payload cannot synthesize the separate
+            // allocation-owned retirement proof.
+            runmat_gc::gc_with_value_mut(&unproven_handle.target, |target| {
+                let Value::Object(target) = target else {
+                    unreachable!()
+                };
+                target.replace_property_unbounded(
+                    HANDLE_VALID_FLAG_PROPERTY.into(),
+                    Value::Bool(false),
+                );
+            })
+            .unwrap();
+            assert!(matches!(
+                poll_wait(wait(unproven.value()).as_mut()),
+                Poll::Ready(Err(_))
+            ));
             assert!(matches!(
                 poll_wait(wait(&wrong_class).as_mut()),
                 Poll::Ready(Err(_))
@@ -283,6 +383,7 @@ mod tests {
             assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
             assert!(matches!(poll_wait(waiting.as_mut()), Poll::Ready(Ok(()))));
             assert!(matches!(poll_wait(sibling.as_mut()), Poll::Ready(Ok(()))));
+            assert!(!set(Some(&runtime), handle, true).unwrap());
             assert!(matches!(
                 poll_wait(wait(&invalid_alias).as_mut()),
                 Poll::Ready(Ok(()))

@@ -45,6 +45,11 @@ impl GraphicsCallbackMutationScope {
     }
 
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn live_selection(&self) -> Option<(GraphicsReceiverRef, GraphicsSceneLease)> {
+        Some((self.0.receiver.clone(), self.live_scene()?))
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     pub(crate) fn same_scope(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
     }

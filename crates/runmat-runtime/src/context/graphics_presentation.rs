@@ -28,6 +28,11 @@ pub use selected::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
 pub type NativeFigureWaitCompletion<'a> =
     Pin<Box<dyn Future<Output = Result<super::FigureWaitOutcome, RuntimeError>> + 'a>>;
 
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub type NativeOrdinaryHandleWaitCompletion<'a> =
+    Pin<Box<dyn Future<Output = Result<(), RuntimeError>> + 'a>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsFlushRate {
     Immediate,
@@ -219,6 +224,23 @@ pub trait RuntimeGraphicsPresentationService {
         )
         .with_builtin("waitfor")
         .with_identifier("RunMat:waitfor:NativeAppControlWaitUnavailable")
+        .build())
+    }
+
+    /// Observe an ordinary object only through the current physical callback
+    /// owner. The opaque request does not choose a Figure or callback.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    fn prepare_native_nested_handle_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::OrdinaryHandleWaitRequest,
+    ) -> Result<NativeOrdinaryHandleWaitCompletion<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "the selected host cannot drive this nested ordinary handle wait",
+        )
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:NativeNestedHandleWaitUnavailable")
         .build())
     }
 

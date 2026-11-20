@@ -42,6 +42,7 @@ pub(in super::super) async fn write_property(
     name: &str,
     rhs: Value,
 ) -> BuiltinResult<Option<RootedValue>> {
+    crate::object::handle_validity::require_language_property(name)?;
     if obj.selected_class().is_some() {
         // Metadata writes can publish through a second handle before ordinary
         // property admission. Validate the receiver's exact selected product

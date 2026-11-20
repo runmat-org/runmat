@@ -68,6 +68,9 @@ fn merge(
     object: &mut ObjectInstance,
     fields: &StructValue,
 ) -> Result<(), RuntimeError> {
+    for (name, _) in fields.fields.iter() {
+        crate::object::handle_validity::require_language_property(name)?;
+    }
     crate::execution::object::replacement::replace_properties(
         runtime,
         object,

@@ -165,19 +165,39 @@ impl NativeGraphicsAttachment {
         .await
     }
 
-    /// Both observations borrow the same physical parent selection and the
+    async fn wait_inside_selected_callback(
+        &self,
+        runtime: &super::RuntimeContext,
+        request: super::OrdinaryHandleWaitRequest,
+    ) -> Result<(), RuntimeError> {
+        let (receiver, scene) = runtime
+            .graphics_callback_mutation()
+            .and_then(|scope| scope.live_selection())
+            .ok_or_else(|| error("the ordinary handle's native callback selection retired"))?;
+        let generation = request.generation().clone();
+        self.drive_selected_wait(
+            runtime,
+            &receiver,
+            &scene,
+            generation,
+            move |invocation| async move { request.wait(&invocation).await },
+        )
+        .await
+    }
+
+    /// These observations borrow the same physical parent selection and the
     /// same invocation-scoped callback lane. The wait body itself cannot
     /// start a presentation or admit a second dispatcher.
-    async fn drive_selected_wait<F>(
+    async fn drive_selected_wait<F, T>(
         &self,
         runtime: &super::RuntimeContext,
         receiver: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
         generation: CancellationToken,
         observe: impl FnOnce(super::RuntimeContext) -> F,
-    ) -> Result<FigureWaitOutcome, RuntimeError>
+    ) -> Result<T, RuntimeError>
     where
-        F: Future<Output = Result<FigureWaitOutcome, RuntimeError>>,
+        F: Future<Output = Result<T, RuntimeError>>,
     {
         super::host_allocation::require_unbounded_workspace(
             Some(runtime),
@@ -450,6 +470,14 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         request: super::NativeAppControlWaitRequest,
     ) -> Result<super::NativeFigureWaitCompletion<'a>, RuntimeError> {
         Ok(Box::pin(self.wait_for_selected_app_control(runtime, request)))
+    }
+
+    fn prepare_native_nested_handle_wait<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: super::OrdinaryHandleWaitRequest,
+    ) -> Result<super::NativeOrdinaryHandleWaitCompletion<'a>, RuntimeError> {
+        Ok(Box::pin(self.wait_inside_selected_callback(runtime, request)))
     }
 
     fn prepare_native_figure_placement<'a>(

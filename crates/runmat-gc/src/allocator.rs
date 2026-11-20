@@ -313,6 +313,7 @@ pub(crate) enum GcAllocationKind {
 struct LiveAllocation {
     epoch: usize,
     kind: GcAllocationKind,
+    semantically_retired: bool,
     // Allocated only by an active observer. All waiters share this one
     // read-only signal until the semantic owner retires the value.
     retirement: Option<Weak<CancellationSource>>,
@@ -323,6 +324,7 @@ impl LiveAllocation {
         Self {
             epoch,
             kind,
+            semantically_retired: false,
             retirement: None,
         }
     }
@@ -610,21 +612,36 @@ impl GenerationalAllocator {
     pub(crate) fn observe_value_retirement(
         &mut self,
         handle: &GcHandle,
-    ) -> Option<Arc<CancellationSource>> {
+    ) -> Option<Option<Arc<CancellationSource>>> {
         let record = self.live_value_record(handle)?;
+        if record.semantically_retired {
+            return Some(None);
+        }
         if let Some(source) = record.retirement.as_ref().and_then(Weak::upgrade) {
-            return Some(source);
+            return Some(Some(source));
         }
         let source = Arc::new(CancellationSource::new());
         record.retirement = Some(Arc::downgrade(&source));
-        Some(source)
+        Some(Some(source))
     }
 
-    pub(crate) fn take_value_retirement(
+    pub(crate) fn retire_value(
         &mut self,
         handle: &GcHandle,
     ) -> Option<Arc<CancellationSource>> {
-        self.live_value_record(handle)?.retirement.take()?.upgrade()
+        let record = self.live_value_record(handle)?;
+        record.semantically_retired = true;
+        record.retirement.take()?.upgrade()
+    }
+
+    pub(crate) fn is_value_retired(&self, handle: &GcHandle) -> bool {
+        self.live_epochs
+            .get(&(handle.addr() as *const u8))
+            .is_some_and(|record| {
+                record.epoch == handle.epoch()
+                    && record.kind == GcAllocationKind::Value
+                    && record.semantically_retired
+            })
     }
 
     pub fn has_live_allocations(&self) -> bool {

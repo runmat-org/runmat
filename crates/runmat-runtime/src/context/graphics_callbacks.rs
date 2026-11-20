@@ -425,6 +425,10 @@ impl Drop for GraphicsCallbackRegistration {
 }
 
 impl RuntimeGraphicsCallbackQueue {
+    pub(crate) fn has_active_callback(&self) -> bool {
+        !self.0.active.borrow().is_empty()
+    }
+
     pub(crate) fn belongs_to(&self, selected: RuntimeContextLocalId) -> bool {
         self.0.owner == Some(selected) && !self.0.closed.load(Ordering::Acquire)
     }

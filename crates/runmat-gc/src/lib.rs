@@ -284,13 +284,14 @@ impl GcValueRetirement {
 impl GcValueRef<'_> {
     /// Subscribe after validating the live receiver under this same read
     /// guard. No write can slip between the caller's check and subscription.
-    pub fn observe_retirement(&self) -> Result<GcValueRetirement> {
+    /// None is the exact allocation owner's record of a completed retirement.
+    pub fn observe_retirement(&self) -> Result<Option<GcValueRetirement>> {
         self._borrow
             .gc
             .allocator
             .lock()
             .observe_value_retirement(&self.owner)
-            .map(GcValueRetirement)
+            .map(|source| source.map(GcValueRetirement))
             .ok_or_else(|| GcError::InvalidPointer("retirement receiver is not live".into()))
     }
 }
@@ -316,6 +317,10 @@ pub struct GcValueMut<'gc> {
 }
 
 impl GcValueMut<'_> {
+    pub fn is_retired(&self) -> bool {
+        self._borrow.gc.allocator.lock().is_value_retired(&self.owner)
+    }
+
     /// Complete an already committed semantic retirement, such as object
     /// deletion. Release the exclusive value borrow before waking observers.
     pub fn publish_retirement(self) {
@@ -324,7 +329,7 @@ impl GcValueMut<'_> {
             .gc
             .allocator
             .lock()
-            .take_value_retirement(&self.owner);
+            .retire_value(&self.owner);
         drop(self);
         if let Some(signal) = signal {
             signal.cancel(runmat_execution::CancellationReason::Shutdown);

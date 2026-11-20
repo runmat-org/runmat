@@ -23,11 +23,31 @@ pub(crate) fn replace_property(
     allocation_error: impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
     presentation_error: impl Fn(String) -> crate::RuntimeError,
 ) -> Result<Option<Value>, crate::RuntimeError> {
+    crate::object::handle_validity::require_language_property(name)?;
     edit_property(
         runtime,
         obj,
         name,
         Some(value),
+        false,
+        allocation_error,
+        presentation_error,
+    )
+}
+
+/// Change the Runtime-owned lifecycle slot, never a caller-selected property.
+pub(crate) fn replace_handle_validity(
+    runtime: Option<&crate::context::RuntimeContext>,
+    obj: &mut ObjectInstance,
+    valid: bool,
+    allocation_error: impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
+    presentation_error: impl Fn(String) -> crate::RuntimeError,
+) -> Result<Option<Value>, crate::RuntimeError> {
+    edit_property(
+        runtime,
+        obj,
+        crate::HANDLE_VALID_FLAG_PROPERTY,
+        Some(Value::Bool(valid)),
         false,
         allocation_error,
         presentation_error,
@@ -44,6 +64,7 @@ pub(crate) fn remove_property(
     allocation_error: impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
     presentation_error: impl Fn(String) -> crate::RuntimeError,
 ) -> Result<Value, crate::RuntimeError> {
+    crate::object::handle_validity::require_language_property(name)?;
     if obj.property(name).is_none() {
         return Err(presentation_error(format!(
             "object has no property `{name}`"
@@ -68,6 +89,7 @@ pub(crate) fn remove_dynamic_property(
     allocation_error: impl Fn(&'static str, HostAllocationError) -> crate::RuntimeError,
     presentation_error: impl Fn(String) -> crate::RuntimeError,
 ) -> Result<(Value, runmat_value::DynamicPropertyDef), crate::RuntimeError> {
+    crate::object::handle_validity::require_language_property(name)?;
     let definition = obj
         .dynamic_property(name)
         .cloned()

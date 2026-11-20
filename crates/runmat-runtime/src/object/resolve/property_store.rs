@@ -14,6 +14,7 @@ fn admit(
     field: &str,
     caller: MemberCaller<'_>,
 ) -> Result<Store, RuntimeError> {
+    crate::object::handle_validity::require_language_property(field)?;
     if obj.deferred_tall().is_some() {
         return Err(crate::object::protocol::deferred_tall_member_error());
     }
