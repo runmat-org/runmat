@@ -37,6 +37,7 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     let empty = run(&runtime, &[]).unwrap();
     expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetCovar", [0, 0], &[]);
+    expect_tensor(object(&empty), "AssetList", [0, 0], &[]);
     let original = run(
         &runtime,
         &[
@@ -131,6 +132,78 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
             .expect("invalid property must refuse");
         assert!(error.message().contains(expected), "{}", error.message());
     }
+    use crate::object::indexing::{ObjectSubscript, ObjectSubscriptPath};
+    let names = Value::StringArray(
+        runmat_value::StringArray::new(vec!["ETF🧪".to_owned(), "Ω".to_owned()], vec![2, 1])
+            .unwrap(),
+    );
+    let first = run(&runtime, &[Value::string("assetnames"), names.clone()]).unwrap();
+    assert_eq!(object(&first).property("NumAssets"), Some(&Value::Num(2.)));
+    assert!(runmat_builtins::standard_class_declaration(&standard::PORTFOLIO.owned()).is_none());
+    fn read_assets(runtime: &RuntimeContext, model: &RootedValue, expected: &[&str]) {
+        let declaration = Property::AssetList.declaration();
+        let path = ObjectSubscriptPath::single_in_context(
+            Some(runtime),
+            ObjectSubscript::member(declaration.name),
+        )
+        .unwrap();
+        let actual = block_on(crate::object::protocol::read_subscript_path_in_context(
+            runtime,
+            model.value().clone(),
+            path,
+            None,
+        ))
+        .unwrap();
+        let Value::Cell(cell) = actual.value() else {
+            panic!("ordinary AssetList property must read as a Cell");
+        };
+        assert_eq!(cell.shape.as_slice(), [1, expected.len()]);
+        for (actual, &expected) in cell.data().iter().zip(expected) {
+            assert_eq!(actual, &Value::CharArray(CharArray::new_row(expected)));
+        }
+    }
+    read_assets(&runtime, &first, &["ETF🧪", "Ω"]);
+    let three = run(&runtime, &[Value::string("n"), Value::Num(3.)]).unwrap();
+    let padded = run(
+        &runtime,
+        &[
+            three.value().clone(),
+            Value::string("assets"),
+            object(&first).property("AssetList").unwrap().clone(),
+        ],
+    )
+    .unwrap();
+    read_assets(&runtime, &padded, &["ETF🧪", "Ω", "Asset3"]);
+    expect_tensor(object(&three), "AssetList", [0, 0], &[]);
+    let shortened = run(
+        &runtime,
+        &[
+            Value::string("n"),
+            Value::Num(1.),
+            Value::string("AssetList"),
+            names,
+        ],
+    )
+    .unwrap();
+    read_assets(&runtime, &shortened, &["ETF🧪"]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings
+            .iter()
+            .all(|warning| warning.identifier == "RunMat:Portfolio:AssetListLength"));
+        assert!(warnings[0].message.contains("1 too few"));
+        assert!(warnings[1].message.contains("1 too many"));
+    }
+    assert!(run(
+        &runtime,
+        &[
+            Value::string("AssetList"),
+            Value::String(runmat_value::StringElement::Missing)
+        ]
+    )
+    .is_err());
 }
 
 struct Finite(ManagedHostEffectLedger);
@@ -173,11 +246,29 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
             tensor([2, 2], &[1., 0., 0., 1.]),
             Value::string("bi"),
             Value::Num(1.),
+            Value::string("AssetList"),
+            Value::StringArray(
+                runmat_value::StringArray::new(
+                    vec!["ETF🧪".to_owned(), "Ω".to_owned()],
+                    vec![2, 1],
+                )
+                .unwrap(),
+            ),
         ],
     )
     .unwrap();
     expect_tensor(object(&result), "AssetCovar", [2, 2], &[1., 0., 0., 1.]);
     expect_tensor(object(&result), "bInequality", [2, 1], &[1., 1.]);
+    let Some(Value::Cell(names)) = object(&result).property("AssetList") else {
+        panic!("AssetList cell");
+    };
+    assert!(names.data_owner().is_exact());
+    for name in names.data() {
+        let Value::CharArray(name) = name else {
+            panic!("AssetList character row");
+        };
+        assert!(name.data_owner().is_exact());
+    }
     assert!(ledger.snapshot().free_bytes() < before);
     let retained = ledger.snapshot().free_bytes();
     let denied = block_on(frontier::estimate(&runtime, result.value(), None, 1))
@@ -203,6 +294,23 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     .expect("large covariance cannot be expanded under this selected budget");
     assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
     assert_eq!(ledger.snapshot().free_bytes(), before);
+    let error = run(
+        &runtime,
+        &[
+            Value::string("n"),
+            Value::Num(1_000_000.),
+            Value::string("AssetList"),
+            Value::string("Only1"),
+        ],
+    )
+    .err()
+    .expect("cell slots must be admitted before producing default labels");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
+    assert_eq!(ledger.snapshot().free_bytes(), before);
+    {
+        let _scope = runtime.enter();
+        assert!(crate::warning_store::take_all().is_empty());
+    }
 
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
     let runtime = runtime.with_cancellation_token(cancellation.token());

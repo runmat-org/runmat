@@ -1,0 +1,122 @@
+//! Immutable authored Portfolio member metadata shared with its Runtime owner.
+//! This subset does not expose a standard class or a callable while the
+//! remaining Financial Toolbox property and method contracts are gated.
+
+use runmat_types::{ExternalPropertyDeclaration, PropertyAttributes};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortfolioProperty {
+    Name,
+    NumAssets,
+    AssetMean,
+    AssetCovar,
+    InitPort,
+    RiskFreeRate,
+    LowerBound,
+    UpperBound,
+    LowerBudget,
+    UpperBudget,
+    AEquality,
+    BEquality,
+    AInequality,
+    BInequality,
+    AssetList,
+}
+
+impl PortfolioProperty {
+    pub const ALL: [Self; 15] = [
+        Self::Name,
+        Self::NumAssets,
+        Self::AssetMean,
+        Self::AssetCovar,
+        Self::InitPort,
+        Self::RiskFreeRate,
+        Self::LowerBound,
+        Self::UpperBound,
+        Self::LowerBudget,
+        Self::UpperBudget,
+        Self::AEquality,
+        Self::BEquality,
+        Self::AInequality,
+        Self::BInequality,
+        Self::AssetList,
+    ];
+    pub const VECTORS: [Self; 4] = [
+        Self::AssetMean,
+        Self::InitPort,
+        Self::LowerBound,
+        Self::UpperBound,
+    ];
+    pub const SCALARS: [Self; 3] = [Self::RiskFreeRate, Self::LowerBudget, Self::UpperBudget];
+    pub const LINEAR: [(Self, Self); 2] = [
+        (Self::AEquality, Self::BEquality),
+        (Self::AInequality, Self::BInequality),
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Name => "Name",
+            Self::NumAssets => "NumAssets",
+            Self::AssetMean => "AssetMean",
+            Self::AssetCovar => "AssetCovar",
+            Self::InitPort => "InitPort",
+            Self::RiskFreeRate => "RiskFreeRate",
+            Self::LowerBound => "LowerBound",
+            Self::UpperBound => "UpperBound",
+            Self::LowerBudget => "LowerBudget",
+            Self::UpperBudget => "UpperBudget",
+            Self::AEquality => "AEquality",
+            Self::BEquality => "bEquality",
+            Self::AInequality => "AInequality",
+            Self::BInequality => "bInequality",
+            Self::AssetList => "AssetList",
+        }
+    }
+
+    /// The property metadata used by ordinary stored-member dispatch when
+    /// the complete Portfolio class is admitted to the standard registry.
+    pub fn declaration(self) -> ExternalPropertyDeclaration {
+        ExternalPropertyDeclaration {
+            name: self.name().into(),
+            attributes: PropertyAttributes::default(),
+        }
+    }
+
+    pub fn targets(name: &str) -> ([Self; 2], usize) {
+        for property in Self::ALL {
+            let shortcuts: &[&str] = match property {
+                Self::NumAssets => &["n", "num"],
+                Self::AssetMean => &["mean"],
+                Self::AssetCovar => &["covar"],
+                Self::RiskFreeRate => &["rfr"],
+                Self::LowerBound => &["lb"],
+                Self::UpperBound => &["ub"],
+                Self::AEquality => &["ae"],
+                Self::BEquality => &["be"],
+                Self::AInequality => &["ai"],
+                Self::BInequality => &["bi"],
+                Self::AssetList => &["assetnames", "assets"],
+                _ => &[],
+            };
+            if name.eq_ignore_ascii_case(property.name())
+                || shortcuts
+                    .iter()
+                    .any(|short| name.eq_ignore_ascii_case(short))
+            {
+                return ([property, property], 1);
+            }
+        }
+        if name.eq_ignore_ascii_case("budget") {
+            return ([Self::LowerBudget, Self::UpperBudget], 2);
+        }
+        ([Self::Name; 2], 0)
+    }
+
+    pub fn finite(self, x: f64) -> bool {
+        match self {
+            Self::LowerBound | Self::LowerBudget => x.is_finite() || x == f64::NEG_INFINITY,
+            Self::UpperBound | Self::UpperBudget => x.is_finite() || x == f64::INFINITY,
+            _ => x.is_finite(),
+        }
+    }
+}

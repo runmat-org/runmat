@@ -17,112 +17,12 @@ use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
 
 #[path = "portfolio/frontier.rs"]
 mod frontier;
+#[path = "portfolio/asset_names.rs"]
+mod asset_names;
 #[path = "portfolio/linear.rs"]
 mod linear;
 
-#[derive(Clone, Copy)]
-enum Property {
-    Name,
-    NumAssets,
-    AssetMean,
-    AssetCovar,
-    InitPort,
-    RiskFreeRate,
-    LowerBound,
-    UpperBound,
-    LowerBudget,
-    UpperBudget,
-    AEquality,
-    BEquality,
-    AInequality,
-    BInequality,
-}
-
-impl Property {
-    const ALL: [Self; 14] = [
-        Self::Name,
-        Self::NumAssets,
-        Self::AssetMean,
-        Self::AssetCovar,
-        Self::InitPort,
-        Self::RiskFreeRate,
-        Self::LowerBound,
-        Self::UpperBound,
-        Self::LowerBudget,
-        Self::UpperBudget,
-        Self::AEquality,
-        Self::BEquality,
-        Self::AInequality,
-        Self::BInequality,
-    ];
-    const VECTORS: [Self; 4] = [
-        Self::AssetMean,
-        Self::InitPort,
-        Self::LowerBound,
-        Self::UpperBound,
-    ];
-    const SCALARS: [Self; 3] = [Self::RiskFreeRate, Self::LowerBudget, Self::UpperBudget];
-    const LINEAR: [(Self, Self); 2] = [
-        (Self::AEquality, Self::BEquality),
-        (Self::AInequality, Self::BInequality),
-    ];
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Name => "Name",
-            Self::NumAssets => "NumAssets",
-            Self::AssetMean => "AssetMean",
-            Self::AssetCovar => "AssetCovar",
-            Self::InitPort => "InitPort",
-            Self::RiskFreeRate => "RiskFreeRate",
-            Self::LowerBound => "LowerBound",
-            Self::UpperBound => "UpperBound",
-            Self::LowerBudget => "LowerBudget",
-            Self::UpperBudget => "UpperBudget",
-            Self::AEquality => "AEquality",
-            Self::BEquality => "bEquality",
-            Self::AInequality => "AInequality",
-            Self::BInequality => "bInequality",
-        }
-    }
-
-    fn targets(name: &str) -> ([Self; 2], usize) {
-        for property in Self::ALL {
-            let shortcuts: &[&str] = match property {
-                Self::NumAssets => &["n", "num"],
-                Self::AssetMean => &["mean"],
-                Self::AssetCovar => &["covar"],
-                Self::RiskFreeRate => &["rfr"],
-                Self::LowerBound => &["lb"],
-                Self::UpperBound => &["ub"],
-                Self::AEquality => &["ae"],
-                Self::BEquality => &["be"],
-                Self::AInequality => &["ai"],
-                Self::BInequality => &["bi"],
-                _ => &[],
-            };
-            if name.eq_ignore_ascii_case(property.name())
-                || shortcuts
-                    .iter()
-                    .any(|short| name.eq_ignore_ascii_case(short))
-            {
-                return ([property, property], 1);
-            }
-        }
-        if name.eq_ignore_ascii_case("budget") {
-            return ([Self::LowerBudget, Self::UpperBudget], 2);
-        }
-        ([Self::Name; 2], 0)
-    }
-
-    fn finite(self, x: f64) -> bool {
-        match self {
-            Self::LowerBound | Self::LowerBudget => x.is_finite() || x == f64::NEG_INFINITY,
-            Self::UpperBound | Self::UpperBudget => x.is_finite() || x == f64::INFINITY,
-            _ => x.is_finite(),
-        }
-    }
-}
+use runmat_builtins::PortfolioProperty as Property;
 
 type Fields<'a> = [Option<&'a Value>; Property::ALL.len()];
 
@@ -192,6 +92,7 @@ async fn construct(
             Property::AssetCovar,
             Property::AEquality,
             Property::AInequality,
+            Property::AssetList,
         ])
         .any(|property| authored[property as usize].is_some_and(|v| !is_empty(v)));
     if let Some(update) = updates[Property::NumAssets as usize] {
@@ -263,6 +164,11 @@ async fn construct(
         }
         numeric[property as usize] = view;
     }
+    let names =
+        asset_names::Names::admit(authored[Property::AssetList as usize], &mut work).await?;
+    if extent.is_none() {
+        extent = names.as_ref().map(asset_names::Names::len);
+    }
     if has_asset_fields && extent.is_none() {
         extent = Some(1);
     }
@@ -317,8 +223,19 @@ async fn construct(
             projected[rhs_key as usize] = pair.project_rhs(rhs_key, &mut work).await?;
         }
     }
+    let list = match names.as_ref() {
+        Some(names) => Some(
+            names
+                .project(extent.expect("asset names establish the extent"), &mut work)
+                .await?,
+        ),
+        None => None,
+    };
+    if let Some(list) = &list {
+        projected[Property::AssetList as usize] = list.value().clone();
+    }
     work.check()?;
-    crate::execution::object::construct_object_with_metadata_in_captured_context(
+    let result = crate::execution::object::construct_object_with_metadata_in_captured_context(
         runtime,
         &work.captured,
         standard::PORTFOLIO.display_name(),
@@ -328,7 +245,12 @@ async fn construct(
             .map(|(property, value)| (property.name(), value)),
         None,
         None,
-    )
+    )?;
+    if let (Some(names), Some(count)) = (names, extent) {
+        names.warn_about_size(count, &work)?;
+    }
+    work.check()?;
+    Ok(result)
 }
 
 fn invalid(detail: &'static str) -> RuntimeError {
