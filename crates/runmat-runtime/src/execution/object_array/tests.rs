@@ -199,6 +199,65 @@ fn intrinsic_half_read_uses_nd_index_plan_and_retains_only_admitted_output() {
 }
 
 #[test]
+fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_turn() {
+    use crate::{
+        call::FunctionArgumentView,
+        execution::{half::construct_with_budget, CpuCooperationBudget, CpuCooperationPolicy},
+    };
+    use futures::executor::block_on;
+    use runmat_value::{ComplexTensor, ObjectInstance};
+    use std::{
+        future::Future,
+        num::NonZeroU64,
+        task::{Context, Poll},
+    };
+
+    let (runtime, ledger, cancellation) = runtime(1 << 20);
+    let input =
+        Value::ComplexTensor(ComplexTensor::from_f32(vec![(1.0, -0.0); 6], vec![1, 2, 3]).unwrap());
+    let args = FunctionArgumentView::from_slice(std::slice::from_ref(&input));
+    assert!(block_on(runtime.construct_half_value(args, 2)).is_err());
+    let unissued = [Value::Object(ObjectInstance::new(
+        runmat_types::standard::HALF,
+    ))];
+    assert!(
+        block_on(runtime.construct_half_value(FunctionArgumentView::from_slice(&unissued), 1))
+            .is_err()
+    );
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let value = block_on(runtime.construct_half_value(args, 1)).unwrap();
+    let Value::Object(half) = value.value() else {
+        panic!("intrinsic half");
+    };
+    let half = half.half_array().unwrap();
+    assert_eq!(half.shape(), [1, 2, 3]);
+    assert_eq!(half.as_complex_slice().unwrap()[5].1.to_bits(), 0x8000);
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(value);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    // Three dimension writes and one element fill the original quantum.
+    // Cancel while the final typed payload is staged but not yet published.
+    let budget = CpuCooperationBudget::with_test_turn(
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(4).unwrap()),
+        cancellation.token(),
+        || Box::pin(futures::future::pending()),
+    );
+    let mut pending = std::pin::pin!(construct_with_budget(&runtime, &input, budget));
+    let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+    assert!(pending.as_mut().poll(&mut cx).is_pending());
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    cancellation.cancel(CancellationReason::User);
+    let Poll::Ready(Err(error)) = pending.as_mut().poll(&mut cx) else {
+        panic!("cancellation must retire the pending half output");
+    };
+    assert!(error
+        .identifier()
+        .is_some_and(|id| id.ends_with(":Cancelled")));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn builtin_families_preserve_concrete_slots_under_managed_admission() {
     use runmat_types::standard::{
         DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, UNIT_TEST_LOGGED_RECORD,

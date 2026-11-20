@@ -185,7 +185,7 @@ impl HalfArray {
     /// Convert existing dense host numeric/logical storage directly.
     /// Sparse, device and unrelated objects stay with their existing owners.
     pub fn from_value_unbounded(source: &Value) -> Result<Self, AllocationError> {
-        Source::select(source)?.convert(None)
+        HalfArraySource::select(source)?.convert(None)
     }
 
     /// Quote exactly the retained shape and payload bytes. Claims themselves
@@ -208,7 +208,7 @@ impl HalfArray {
         source: &Value,
         permit: &dyn ExactHostAllocationPermit,
     ) -> Result<Self, AllocationError> {
-        Source::select(source)?.convert(Some(permit))
+        HalfArraySource::select(source)?.convert(Some(permit))
     }
 
     pub fn shape(&self) -> &[usize] {
@@ -264,86 +264,126 @@ enum Source<'a> {
     Half(&'a HalfArray),
 }
 
-impl<'a> Source<'a> {
-    fn select(value: &'a Value) -> Result<Self, AllocationError> {
-        Ok(match value {
-            Value::Num(value) => Self::Scalar(NumericScalar::F64(*value)),
-            Value::Int(value) => Self::Scalar(value.clone().into()),
-            Value::Bool(value) => Self::Logical(*value),
-            Value::Complex(re, im) => Self::ComplexScalar(*re, *im),
-            Value::Tensor(value) => Self::NumericArray(value),
-            Value::LogicalArray(value) => Self::LogicalArray(value),
+/// One checked dense input for the half converter. Its borrow carries no
+/// allocation authority. A suspending caller must keep the input rooted.
+pub struct HalfArraySource<'a>(Source<'a>);
+
+impl<'a> HalfArraySource<'a> {
+    pub fn select(value: &'a Value) -> Result<Self, AllocationError> {
+        let source = Self(match value {
+            Value::Num(value) => Source::Scalar(NumericScalar::F64(*value)),
+            Value::Int(value) => Source::Scalar(value.clone().into()),
+            Value::Bool(value) => Source::Logical(*value),
+            Value::Complex(re, im) => Source::ComplexScalar(*re, *im),
+            Value::Tensor(value) => Source::NumericArray(value),
+            Value::LogicalArray(value) => Source::LogicalArray(value),
             Value::ComplexTensor(value) => {
                 value
                     .validate_shape()
                     .map_err(|_| AllocationError::LayoutOverflow)?;
-                Self::ComplexArray(value)
+                Source::ComplexArray(value)
             }
-            Value::Object(value) => Self::Half(
+            Value::Object(value) => Source::Half(
                 value
                     .half_array()
                     .ok_or(AllocationError::UnsupportedClass)?,
             ),
             _ => return Err(AllocationError::UnsupportedClass),
-        })
+        });
+        if checked_len(source.shape())? != source.len() {
+            return Err(AllocationError::LayoutOverflow);
+        }
+        Ok(source)
+    }
+
+    pub fn shape(&self) -> &[usize] {
+        match &self.0 {
+            Source::Scalar(_) | Source::Logical(_) | Source::ComplexScalar(_, _) => &[1, 1],
+            Source::NumericArray(value) => value.shape(),
+            Source::LogicalArray(value) => value.shape.as_slice(),
+            Source::ComplexArray(value) => value.shape(),
+            Source::Half(value) => value.shape(),
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match &self.0 {
+            Source::Scalar(_) | Source::Logical(_) | Source::ComplexScalar(_, _) => 1,
+            Source::NumericArray(value) => value.len(),
+            Source::LogicalArray(value) => value.len(),
+            Source::ComplexArray(value) => value.len(),
+            Source::Half(value) => value.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn is_real(&self) -> bool {
+        match &self.0 {
+            Source::ComplexScalar(_, _) | Source::ComplexArray(_) => false,
+            Source::Half(value) => value.is_real(),
+            _ => true,
+        }
+    }
+
+    /// Read one binary16 element in column-major order using the original
+    /// numeric class's value, with no intermediate rounded array.
+    pub fn real_at(&self, index: usize) -> Option<Binary16> {
+        let logical = |value| if value { Binary16::ONE } else { Binary16::ZERO };
+        match &self.0 {
+            Source::Scalar(value) if index == 0 => Some(Binary16::from_numeric(*value)),
+            Source::Logical(value) if index == 0 => Some(logical(*value)),
+            Source::NumericArray(value) => {
+                value.numeric_value_at(index).map(Binary16::from_numeric)
+            }
+            Source::LogicalArray(value) => value.data.get(index).map(|&value| logical(value != 0)),
+            Source::Half(value) => value.as_real_slice()?.get(index).copied(),
+            _ => None,
+        }
+    }
+
+    pub fn complex_at(&self, index: usize) -> Option<ComplexElement<Binary16>> {
+        match &self.0 {
+            Source::ComplexScalar(re, im) if index == 0 => Some(ComplexElement(
+                Binary16::from_f64(*re),
+                Binary16::from_f64(*im),
+            )),
+            Source::ComplexArray(value) => {
+                let (re, im) = value.numeric_value_at(index)?;
+                Some(ComplexElement(
+                    Binary16::from_numeric(re),
+                    Binary16::from_numeric(im),
+                ))
+            }
+            Source::Half(value) => value.as_complex_slice()?.get(index).copied(),
+            _ => None,
+        }
     }
 
     fn convert(
         self,
         permit: Option<&dyn ExactHostAllocationPermit>,
     ) -> Result<HalfArray, AllocationError> {
-        if let Self::Half(value) = &self {
+        if let Source::Half(value) = &self.0 {
             if permit.is_none() {
-                return Ok((*value).clone());
+                return Ok((**value).clone());
             }
         }
-        let (shape, len) = match &self {
-            Self::Scalar(_) | Self::Logical(_) | Self::ComplexScalar(_, _) => (&[1, 1][..], 1),
-            Self::NumericArray(value) => (value.shape(), value.len()),
-            Self::LogicalArray(value) => (value.shape.as_slice(), value.len()),
-            Self::ComplexArray(value) => (value.shape(), value.len()),
-            Self::Half(value) => (value.shape(), value.len()),
-        };
-        if checked_len(shape)? != len {
-            return Err(AllocationError::LayoutOverflow);
-        }
+        let len = self.len();
         let shape = match permit {
-            Some(permit) => SharedShape::new_admitted_from_slice(shape, permit)?,
-            None => SharedShape::new_unmanaged(shape.to_vec()),
+            Some(permit) => SharedShape::new_admitted_from_slice(self.shape(), permit)?,
+            None => SharedShape::new_unmanaged(self.shape().to_vec()),
         };
-        let logical = |value| if value { Binary16::ONE } else { Binary16::ZERO };
-        let payload = match self {
-            Self::Scalar(value) => {
-                Payload::Real(collect(len, permit, |_| Binary16::from_numeric(value))?)
-            }
-            Self::Logical(value) => Payload::Real(collect(len, permit, |_| logical(value))?),
-            Self::ComplexScalar(re, im) => Payload::Complex(collect(len, permit, |_| {
-                ComplexElement(Binary16::from_f64(re), Binary16::from_f64(im))
-            })?),
-            Self::NumericArray(value) => Payload::Real(collect(len, permit, |index| {
-                Binary16::from_numeric(
-                    value
-                        .numeric_value_at(index)
-                        .expect("validated numeric extent"),
-                )
-            })?),
-            Self::LogicalArray(value) => Payload::Real(collect(len, permit, |index| {
-                logical(value.data[index] != 0)
-            })?),
-            Self::ComplexArray(value) => Payload::Complex(collect(len, permit, |index| {
-                let (re, im) = value
-                    .numeric_value_at(index)
-                    .expect("validated complex extent");
-                ComplexElement(Binary16::from_numeric(re), Binary16::from_numeric(im))
-            })?),
-            Self::Half(value) => match &value.payload {
-                Payload::Real(values) => {
-                    Payload::Real(collect(len, permit, |index| values[index])?)
-                }
-                Payload::Complex(values) => {
-                    Payload::Complex(collect(len, permit, |index| values[index])?)
-                }
-            },
+        let payload = if self.is_real() {
+            Payload::Real(collect(len, permit, |index| {
+                self.real_at(index).expect("validated real extent")
+            })?)
+        } else {
+            Payload::Complex(collect(len, permit, |index| {
+                self.complex_at(index).expect("validated complex extent")
+            })?)
         };
         Ok(HalfArray { shape, payload })
     }

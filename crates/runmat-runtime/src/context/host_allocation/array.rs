@@ -101,23 +101,40 @@ pub fn prepare_host_array_optional<T>(
     context: Option<&RuntimeContext>,
     count: usize,
 ) -> Result<PreparedHostArray<T>, RuntimeError> {
-    let body = match receipt::<T>(context, count)? {
-        Some(receipt) => IndexArrayBody::Managed(
-            receipt
-                .with_output_allocation(
-                    context.expect("managed array receipt has an explicit owner"),
-                    |permit| ExactArrayStorage::try_begin(count, permit),
-                )
-                .map_err(|source| allocation_error(context, source))?,
+    match receipt::<T>(context, count)? {
+        Some(receipt) => PreparedHostArray::from_output_receipt(
+            context.expect("managed array receipt has an explicit owner"),
+            &receipt,
+            count,
         ),
-        None => IndexArrayBody::Ordinary(
-            runmat_value::exact_capacity_vec(count)
-                .map_err(|source| allocation_error(context, source.into()))?,
-        ),
-    };
-    Ok(PreparedHostArray { body, count })
+        None => Ok(PreparedHostArray {
+            body: IndexArrayBody::Ordinary(
+                runmat_value::exact_capacity_vec(count)
+                    .map_err(|source| allocation_error(context, source.into()))?,
+            ),
+            count,
+        }),
+    }
 }
+
 impl<T> PreparedHostArray<T> {
+    /// Allocate the final array against an already admitted aggregate output.
+    pub(crate) fn from_output_receipt(
+        context: &RuntimeContext,
+        receipt: &HostAllocationReceipt,
+        count: usize,
+    ) -> Result<Self, RuntimeError> {
+        let body = receipt
+            .with_output_allocation(context, |permit| {
+                ExactArrayStorage::try_begin(count, permit)
+            })
+            .map_err(|source| allocation_error(Some(context), source))?;
+        Ok(Self {
+            body: IndexArrayBody::Managed(body),
+            count,
+        })
+    }
+
     /// Borrow the initialized prefix without publishing or reallocating it.
     pub fn initialized(&self) -> &[T] {
         match &self.body {

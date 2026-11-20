@@ -52,7 +52,7 @@ pub use exact_host_numeric::{
 };
 pub use exact_vec::{exact_capacity_vec, exact_capacity_vec_from_slice, exact_capacity_vec_with};
 pub(crate) use format::{format_integer_complex_value, should_expand_nd_display, write_nd_pages};
-pub use half::{Binary16, HalfArray};
+pub use half::{Binary16, HalfArray, HalfArraySource};
 pub use host_allocation::{AdoptedHostAllocation, HostAllocationProvenance, HostAllocationRelease};
 pub use host_complex_buffer::HostComplexBuffer;
 pub use host_index_buffer::HostIndexBuffer;

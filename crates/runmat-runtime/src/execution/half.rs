@@ -12,6 +12,10 @@ use crate::{
 };
 use runmat_value::{HalfArray, ObjectInstance, Value};
 
+mod ingress;
+#[cfg(test)]
+pub(super) use ingress::construct_with_budget;
+
 pub(crate) fn issue(
     context: Option<&RuntimeContext>,
     array: HalfArray,
@@ -25,6 +29,14 @@ pub(crate) fn issue(
     let plan = HostAllocationPlan::new(0, retained).map_err(|error| allocation(context, error))?;
     let receipt =
         HostAllocationReceipt::admit(context, plan).map_err(|error| allocation(context, error))?;
+    issue_with_receipt(context, receipt.as_ref(), array)
+}
+
+fn issue_with_receipt(
+    context: Option<&RuntimeContext>,
+    receipt: Option<&HostAllocationReceipt>,
+    array: HalfArray,
+) -> Result<Value, RuntimeError> {
     let object = match receipt {
         Some(receipt) => receipt
             .with_output_allocation(

@@ -21,7 +21,14 @@ archived R2026a page and a runnable R2026a oracle were unavailable. The storage
 tests establish IEEE binary16 conversion, not a complete MATLAB language or
 code-generation contract.
 
-The language constructor remains unregistered. The shared Runtime index
+The staged Runtime constructor checks the input form, roots the source,
+and reserves the shape, payload, and intrinsic object together under the
+selected host budget. It fills the matching binary16 backing in chunks
+through the invocation's existing cooperation policy. Cancellation before
+publication drops the staged output and releases its claims. The language
+constructor remains unregistered.
+
+The shared Runtime index
 planner uses the issued object's shape for parenthesis reads and publishes a
 half value without widening any components. This works for scalar, empty,
 and N-D selections. Indexed assignment and deletion still need half rules.
@@ -31,8 +38,7 @@ and complexity. The host widener cooperates with the selected execution
 service and does not stage a GPU output. Numeric class queries, mixed
 arithmetic and other casts still need dedicated dispatch. The host conversion does not
 materialize sparse or device payloads. Those routes need their own compatibility
-evidence and selected owners. A language path also needs cooperative production
-checkpoints for large conversions. The current workspace codec refuses the
+evidence and selected owners. The current workspace codec refuses the
 native payload, and the MAT path refuses it before calling user serialization
 hooks. No dtype, cache, or wire representation silently stores half data as
 single, double, or an integer array.
