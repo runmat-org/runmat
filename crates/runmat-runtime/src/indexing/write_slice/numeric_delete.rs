@@ -23,15 +23,15 @@ impl Positions {
     }
 }
 
-struct Deletion {
+pub(super) struct Deletion {
     positions: Positions,
     unique: usize,
-    shape: [usize; 2],
-    len: usize,
+    pub(super) shape: [usize; 2],
+    pub(super) len: usize,
 }
 
 impl Deletion {
-    fn prepare(
+    pub(super) fn prepare(
         context: Option<&RuntimeContext>,
         owner: &Owner<'_>,
         dimensions: (usize, usize),
@@ -106,7 +106,7 @@ impl Deletion {
         })
     }
 
-    fn survivors<'a>(
+    pub(super) fn survivors<'a>(
         &'a self,
         owner: &'a Owner<'a>,
     ) -> impl FnMut(usize) -> Result<usize, RuntimeError> + 'a {

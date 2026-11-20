@@ -191,8 +191,9 @@ pub fn assign_with_plan_in_context(
     plan: &IndexPlan,
     rhs: Value,
 ) -> Result<Value, RuntimeError> {
-    if half::payload(&base).is_some() {
-        return Err(half::unsupported_mutation());
+    if let Some(array) = half::payload(&base) {
+        return super::write_slice::half::assign(context, array, plan, &rhs)
+            .map(|selected| selected.unwrap_or(base));
     }
     let array = as_array_in_context(context, base)?;
     growth::assign(context, &array, plan, &rhs)
@@ -204,8 +205,9 @@ pub fn delete_with_plan_in_context(
     plan: &IndexPlan,
     rhs: &Value,
 ) -> Result<Value, RuntimeError> {
-    if half::payload(&base).is_some() {
-        return Err(half::unsupported_mutation());
+    if let Some(array) = half::payload(&base) {
+        return super::write_slice::half::delete(context, array, plan, rhs)
+            .map(|selected| selected.unwrap_or(base));
     }
     let owner = crate::indexing::plan::admission::Owner::new(context)?;
     let result = match base {

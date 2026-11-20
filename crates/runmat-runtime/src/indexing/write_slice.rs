@@ -77,6 +77,7 @@ pub(in crate::indexing) use numeric_delete::{
 pub use numeric_delete::{delete_complex_with_plan_in_context, delete_tensor_with_plan_in_context};
 mod dense_assignment;
 mod growth;
+pub(in crate::indexing) mod half;
 mod host_rhs;
 pub(in crate::indexing) mod rhs_shape;
 pub(in crate::indexing) mod sparse;

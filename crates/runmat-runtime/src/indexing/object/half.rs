@@ -13,20 +13,13 @@ use crate::{
     runtime_error::semantic_error,
     RuntimeError,
 };
-use runmat_value::{ExactHostNumericAllocationError, HalfArray, Value};
+use runmat_value::{ExactHostNumericAllocationError, HalfArray, SharedShape, Value};
 
 pub(crate) fn payload(value: &Value) -> Option<&HalfArray> {
     match value {
         Value::Object(object) => object.half_array(),
         _ => None,
     }
-}
-
-pub(super) fn unsupported_mutation() -> RuntimeError {
-    semantic_error(
-        "RunMat:half:IndexedMutation",
-        "indexed assignment and deletion for half are unavailable",
-    )
 }
 
 pub(super) fn read(
@@ -67,31 +60,50 @@ pub(super) fn read(
         })?
     };
     owner.check()?;
-    fn collect<T: Copy>(
-        source: &[T],
-        context: Option<&RuntimeContext>,
-        plan: &IndexPlan,
-        owner: &Owner<'_>,
-    ) -> Result<runmat_value::ExactArrayStorage<T>, RuntimeError> {
-        admission::array(context, plan.indices.len(), |i| {
-            if i % 4096 == 0 {
-                owner.check()?;
-            }
-            // Geometry and indices were checked before output allocation.
-            Ok(source[plan.indices[i] as usize])
-        })
-    }
+    let output = project(context, array, shape, plan.indices.len(), |i| {
+        Ok(plan.indices[i] as usize)
+    })?;
+    owner.check()?;
+    Ok(output)
+}
+
+pub(in crate::indexing) fn project(
+    context: Option<&RuntimeContext>,
+    array: &HalfArray,
+    shape: SharedShape,
+    count: usize,
+    position: impl FnMut(usize) -> Result<usize, RuntimeError>,
+) -> Result<Value, RuntimeError> {
+    let owner = Owner::new(context)?;
     let selected = if let Some(source) = array.as_real_slice() {
-        HalfArray::from_shared_real(shape, collect(source, context, plan, &owner)?)
+        HalfArray::from_shared_real(shape, collect(source, context, &owner, count, position)?)
     } else {
         let source = array.as_complex_slice().expect("complex half payload");
-        HalfArray::from_shared_complex(shape, collect(source, context, plan, &owner)?)
+        HalfArray::from_shared_complex(shape, collect(source, context, &owner, count, position)?)
     }
     .map_err(|error| allocation(context, error))?;
     owner.check()?;
     let output = crate::execution::half::issue(context, selected)?;
     owner.check()?;
     Ok(output)
+}
+
+fn collect<T: Copy>(
+    source: &[T],
+    context: Option<&RuntimeContext>,
+    owner: &Owner<'_>,
+    count: usize,
+    mut position: impl FnMut(usize) -> Result<usize, RuntimeError>,
+) -> Result<runmat_value::ExactArrayStorage<T>, RuntimeError> {
+    admission::array(context, count, |i| {
+        if i % 4096 == 0 {
+            owner.check()?;
+        }
+        source
+            .get(position(i)?)
+            .copied()
+            .ok_or_else(|| semantic_error("IndexOutOfBounds", "half array index is out of bounds"))
+    })
 }
 
 pub(crate) fn read_scalar_indices(

@@ -360,18 +360,19 @@ pub(super) async fn plan_for_assignment(
 
 fn assignment_mode(base: &Value, allow_growth: bool) -> IndexedStorePlanMode {
     if allow_growth
-        && matches!(
-            base,
-            Value::SparseTensor(_)
-                | Value::Struct(_)
-                | Value::StructArray(_)
-                | Value::Tensor(_)
-                | Value::Num(_)
-                | Value::Int(_)
-                | Value::LogicalArray(_)
-                | Value::GpuTensor(_)
-                | Value::ComplexTensor(_)
-        )
+        && (matches!(base, Value::Object(object) if object.half_array().is_some())
+            || matches!(
+                base,
+                Value::SparseTensor(_)
+                    | Value::Struct(_)
+                    | Value::StructArray(_)
+                    | Value::Tensor(_)
+                    | Value::Num(_)
+                    | Value::Int(_)
+                    | Value::LogicalArray(_)
+                    | Value::GpuTensor(_)
+                    | Value::ComplexTensor(_)
+            ))
     {
         IndexedStorePlanMode::Grow
     } else {

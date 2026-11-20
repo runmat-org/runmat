@@ -28,10 +28,14 @@ through the invocation's existing cooperation policy. Cancellation before
 publication drops the staged output and releases its claims. The language
 constructor remains unregistered.
 
-The shared Runtime index
-planner uses the issued object's shape for parenthesis reads and publishes a
-half value without widening any components. This works for scalar, empty,
-and N-D selections. Indexed assignment and deletion still need half rules.
+The Runtime index planner uses the issued object's shape for scalar, empty,
+and N-D parenthesis reads. Indexed writes and growth reuse the dense numeric
+selection layout and column-major relocation. A store rounds the incoming
+component once and stages a fresh destination, so aliases keep their original
+bits. A real selection can grow into complex storage. Linear deletion uses
+the same vector survivor rules as ordinary numeric arrays. Matrix and
+higher-dimensional deletion, and release-specific mixed half assignment
+behavior, remain unqualified.
 The one-argument `single` and `double` conversions widen an issued half
 object into their existing host numeric arrays, preserving shape, zero sign
 and complexity. The host widener cooperates with the selected execution

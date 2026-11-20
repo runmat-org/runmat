@@ -187,7 +187,7 @@ fn intrinsic_half_read_uses_nd_index_plan_and_retains_only_admitted_output() {
         Some(&runtime),
         base.clone(),
         &plan,
-        Value::Num(8.0)
+        Value::string("not numeric"),
     )
     .is_err());
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
@@ -195,6 +195,105 @@ fn intrinsic_half_read_uses_nd_index_plan_and_retains_only_admitted_output() {
     assert!(object::read_with_plan_in_context(Some(&denied), &base, &plan).is_err());
     cancellation.cancel(CancellationReason::User);
     assert!(object::read_with_plan_in_context(Some(&denied), &base, &plan).is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
+fn intrinsic_half_indexed_writes_share_dense_growth_and_vector_deletion() {
+    use crate::indexing::{
+        object,
+        plan::{build_assignment_plan, build_index_plan},
+        selectors::SliceSelector,
+    };
+    use runmat_value::{ComplexTensor, HalfArray, ObjectInstance, Tensor};
+
+    let (runtime, ledger, _) = runtime(1 << 20);
+    let wrap = |source| {
+        Value::Object(ObjectInstance::new_half_unbounded(
+            HalfArray::from_value_unbounded(&source).unwrap(),
+        ))
+    };
+    let real = wrap(Value::Tensor(
+        Tensor::new(vec![1.0, 2.0, 3.0, -0.0], vec![2, 2]).unwrap(),
+    ));
+    let growth = build_assignment_plan(
+        &[SliceSelector::Scalar(3), SliceSelector::Scalar(2)],
+        2,
+        &[2, 2],
+    )
+    .unwrap();
+    let tie = 1.0 + 2.0_f64.powi(-11);
+    let above = f64::from_bits(tie.to_bits() + 1);
+    let updated = object::assign_with_plan_in_context(
+        Some(&runtime),
+        real.clone(),
+        &growth,
+        Value::Complex(above, -0.0),
+    )
+    .unwrap();
+    let Value::Object(updated) = updated else {
+        panic!("typed half growth");
+    };
+    let half = updated.half_array().unwrap();
+    assert_eq!(half.shape(), [3, 2]);
+    let slots = half.as_complex_slice().unwrap();
+    assert_eq!(
+        slots
+            .iter()
+            .map(|value| value.0.to_bits())
+            .collect::<Vec<_>>(),
+        [0x3c00, 0x4000, 0, 0x4200, 0x8000, 0x3c01]
+    );
+    assert_eq!(slots[5].1.to_bits(), 0x8000);
+    let Value::Object(original) = &real else {
+        unreachable!()
+    };
+    assert_eq!(original.half_array().unwrap().shape(), [2, 2]);
+    assert!(original.half_array().unwrap().is_real());
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(updated);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let vector = wrap(Value::ComplexTensor(
+        ComplexTensor::new(
+            vec![(1.0, -0.0), (2.0, 0.0), (3.0, -0.0), (4.0, 0.0)],
+            vec![1, 4],
+        )
+        .unwrap(),
+    ));
+    let deletion = build_index_plan(
+        &[SliceSelector::LinearIndices {
+            values: vec![2, 2, 4].into(),
+            output_shape: vec![1, 3].into(),
+        }],
+        1,
+        &[1, 4],
+    )
+    .unwrap();
+    let empty = Value::Tensor(Tensor::zeros(vec![0, 0]));
+    let selected =
+        object::delete_with_plan_in_context(Some(&runtime), vector.clone(), &deletion, &empty)
+            .unwrap();
+    let Value::Object(selected) = selected else {
+        panic!("typed half deletion");
+    };
+    let half = selected.half_array().unwrap();
+    assert_eq!(half.shape(), [1, 2]);
+    assert_eq!(half.as_complex_slice().unwrap()[1].0.to_f64(), 3.0);
+    assert_eq!(half.as_complex_slice().unwrap()[1].1.to_bits(), 0x8000);
+    let Value::Object(original) = &vector else {
+        unreachable!()
+    };
+    assert_eq!(original.half_array().unwrap().shape(), [1, 4]);
+    drop(selected);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let (denied, ledger, _) = self::runtime(1);
+    assert!(
+        object::assign_with_plan_in_context(Some(&denied), real, &growth, Value::Num(above))
+            .is_err()
+    );
+    assert!(object::delete_with_plan_in_context(Some(&denied), vector, &deletion, &empty).is_err());
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
