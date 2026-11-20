@@ -16,6 +16,8 @@ pub(crate) enum FinalStmtEmitDisposition {
     #[allow(dead_code)]
     NeedsFallback,
     Suppressed,
+    /// This statement owns its console output and never returns an implicit value.
+    ConsoleOnly,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,8 +184,13 @@ fn display_context(
     };
 
     let statements = &function.body.statements;
+    let vault_owns_output = |stmt: &runmat_hir::HirStmt| {
+        stmt.direct_builtin_result_use(runmat_mir::SCRIPT_SECRET_BUILTIN)
+            .is_some()
+    };
     let (single_assign_var, single_stmt_non_assign) = if statements.len() == 1 {
         match &statements[0].kind {
+            HirStmtKind::Assign(_, _, _) if vault_owns_output(&statements[0]) => (None, false),
             HirStmtKind::Assign(place, _, _) => (slot_for_place(place), false),
             _ => (None, true),
         }
@@ -192,12 +199,16 @@ fn display_context(
     };
 
     let first_assign_var = statements.first().and_then(|stmt| match &stmt.kind {
-        HirStmtKind::Assign(place, _, _) => slot_for_place(place),
+        HirStmtKind::Assign(place, _, _) if !vault_owns_output(stmt) => slot_for_place(place),
         _ => None,
     });
 
     let mut final_stmt_emit = FinalStmtEmitDisposition::Suppressed;
     for stmt in statements.iter().rev() {
+        if vault_owns_output(stmt) {
+            final_stmt_emit = FinalStmtEmitDisposition::ConsoleOnly;
+            break;
+        }
         match &stmt.kind {
             HirStmtKind::ExprStmt(expr, suppressed) => {
                 final_stmt_emit = expr_emit_disposition(expr, *suppressed);
@@ -212,7 +223,7 @@ fn display_context(
     for stmt in statements.iter().rev() {
         match &stmt.kind {
             HirStmtKind::Assign(place, _, suppressed) => {
-                last_assign_var = if *suppressed {
+                last_assign_var = if *suppressed || vault_owns_output(stmt) {
                     None
                 } else {
                     slot_for_place(place)
@@ -228,10 +239,11 @@ fn display_context(
     for stmt in statements.iter().rev() {
         match &stmt.kind {
             HirStmtKind::ExprStmt(expr, suppressed) => {
-                last_expr_emits = matches!(
-                    expr_emit_disposition(expr, *suppressed),
-                    FinalStmtEmitDisposition::Inline
-                );
+                last_expr_emits = !vault_owns_output(stmt)
+                    && matches!(
+                        expr_emit_disposition(expr, *suppressed),
+                        FinalStmtEmitDisposition::Inline
+                    );
                 break;
             }
             HirStmtKind::Assign(_, _, _) | HirStmtKind::MultiAssign(_, _, _) => break,
@@ -241,6 +253,9 @@ fn display_context(
 
     let mut display_var_ids = Vec::new();
     for stmt in statements {
+        if vault_owns_output(stmt) {
+            continue;
+        }
         match &stmt.kind {
             HirStmtKind::Assign(place, _, suppressed) if !*suppressed => {
                 display_var_ids.extend(slot_for_place(place));
@@ -299,6 +314,16 @@ pub(crate) fn last_store_var_index(bytecode: &runmat_vm::Bytecode) -> Option<usi
     None
 }
 
+/// The legacy result recovery scans for a store, not an emitted value. In
+/// a vault-bearing entry that store may hold a script-owned secret. Retain
+/// the VM's explicit outputs, but never infer one by reading a frame slot.
+pub(crate) fn allows_implicit_slot_result(bytecode: &runmat_vm::Bytecode) -> bool {
+    !bytecode
+        .instructions
+        .iter()
+        .any(|instruction| matches!(instruction, runmat_vm::Instr::CallLocalScriptSecret(_)))
+}
+
 pub(crate) fn workspace_entry(name: &str, value: &Value) -> WorkspaceEntry {
     let dtype = numeric_dtype_label(value).map(|label| label.to_string());
     let preview = preview_numeric_values(value, WORKSPACE_PREVIEW_LIMIT)
@@ -325,6 +350,72 @@ pub(crate) fn workspace_entry(name: &str, value: &Value) -> WorkspaceEntry {
 mod tests {
     use super::*;
     use runmat_value::{StructArray, StructValue, SymbolicArray, SymbolicExpr};
+
+    #[test]
+    fn vault_statements_own_console_output_without_implicit_slot_results() {
+        use runmat_hir::{BuiltinId, HirCallableRef};
+
+        for (source, first_is_ordinary_assignment, ends_with_vault) in [
+            ("figure('fixture')", false, true),
+            ("figure('fixture');", false, true),
+            ("x = figure('fixture')", false, true),
+            ("x = figure('fixture');", false, true),
+            ("y = 42\nx = figure('fixture')", true, true),
+            ("x = figure('fixture');\ny = 42", false, false),
+        ] {
+            let ast = runmat_parser::parse(source).expect("parse fixture");
+            let mut hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
+                .expect("lower fixture")
+                .assembly;
+            let target = hir.entrypoints[0].target;
+            let function = hir.functions.iter_mut().find(|f| f.id == target).unwrap();
+            // Use an existing resolved builtin to preserve real statement intent
+            // without advertising the vault builtin in the production catalog.
+            for statement in &mut function.body.statements {
+                let expr = match &mut statement.kind {
+                    HirStmtKind::ExprStmt(expr, _) | HirStmtKind::Assign(_, expr, _) => expr,
+                    _ => continue,
+                };
+                if let HirExprKind::Call(call) = &mut expr.kind {
+                    assert!(
+                        matches!(&call.callee, HirCallableRef::Builtin(id) if id.0 == "figure")
+                    );
+                    call.callee = HirCallableRef::Builtin(BuiltinId(
+                        runmat_mir::SCRIPT_SECRET_BUILTIN.into(),
+                    ));
+                }
+            }
+            let mir = runmat_mir::lowering::lower_assembly(&hir).expect("lower MIR");
+            let layout = runmat_vm::derive_layout(&hir, &mir).expect("derive layout");
+            let bytecode = runmat_vm::compile(&hir, &mir, hir.entrypoints[0].id).expect("compile");
+            let display = execution_display_context(&hir, Some(&layout));
+
+            assert!(!allows_implicit_slot_result(&bytecode), "{source}");
+            assert_eq!(display.context.single_assign_var, None, "{source}");
+            assert_eq!(
+                display.context.final_stmt_emit == FinalStmtEmitDisposition::ConsoleOnly,
+                ends_with_vault,
+                "{source}"
+            );
+            assert_eq!(
+                display.context.last_assign_var.is_none(),
+                ends_with_vault,
+                "{source}"
+            );
+            assert_eq!(
+                display.context.first_assign_var.is_some(),
+                first_is_ordinary_assignment,
+                "{source}"
+            );
+            let expected = display
+                .context
+                .first_assign_var
+                .or(display.context.last_assign_var)
+                .into_iter()
+                .collect::<Vec<_>>();
+            assert_eq!(display.display_var_ids, expected, "{source}");
+        }
+    }
 
     fn structure(payload: f64) -> StructValue {
         let mut value = runmat_value::UnboundedStructValueBuilder::with_capacity(1);
