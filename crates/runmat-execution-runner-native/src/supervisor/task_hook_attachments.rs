@@ -10,7 +10,7 @@ use runmat_runtime::context::{
 };
 use serde::{Deserialize, Serialize};
 
-const MAX_EXPLICIT_HOOK_SOURCE_BYTES: u64 = 1024 * 1024;
+use runmat_runtime::execution::MAX_EXPLICIT_TASK_HOOK_BYTES;
 
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -57,7 +57,7 @@ impl ExplicitGraphTaskHooks {
             role(&file.name)?;
             let total = total
                 .checked_add(u64::try_from(file.source.len()).map_err(|error| error.to_string())?)
-                .filter(|bytes| *bytes <= MAX_EXPLICIT_HOOK_SOURCE_BYTES)
+                .filter(|bytes| *bytes <= MAX_EXPLICIT_TASK_HOOK_BYTES)
                 .ok_or("explicit Graph hook files exceed the captured-source limit")?;
             if Digest::sha256(file.source.as_bytes()) != file.digest {
                 return Err("explicit Graph hook file differs from its captured digest".into());

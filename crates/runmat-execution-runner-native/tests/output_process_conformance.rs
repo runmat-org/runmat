@@ -447,7 +447,14 @@ async fn witness() {
             )),
         );
         if requested == 1 {
-            verify_explicit_hook_attachment(&client, &request, &evidence.task.submission).await;
+            verify_explicit_hook_attachment(
+                &client,
+                &config,
+                &durable_original,
+                &request,
+                &evidence.task.submission,
+            )
+            .await;
         }
         request
             .validate_response(
@@ -479,6 +486,8 @@ async fn witness() {
 
 async fn verify_explicit_hook_attachment(
     client: &LocalSupervisorClient,
+    config: &NativeExecutionConfig,
+    original: &CapturedCall,
     request: &runmat_execution_artifact::GraphExecutionRequest,
     template: &runmat_execution_runner::TaskSubmission,
 ) {
@@ -519,10 +528,58 @@ async fn verify_explicit_hook_attachment(
         submission.request_digest().unwrap(),
         without_attachments.request_digest().unwrap()
     );
-    let (record, _) = client.submit_graph(submission).await.unwrap();
+    let job = {
+        use runmat_filesystem::{
+            pinned::{InputManifest, PinnedContent, PinnedEntry},
+            CapturedReadScope, FsProvider, MemoryFsProvider,
+        };
+        use std::{path::Path, sync::Arc};
+        let path = Path::new("/taskStartup.m");
+        let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
+        let version_id = provider
+            .publish_output(path, source.as_bytes(), None)
+            .await
+            .unwrap();
+        let _restore = runmat_filesystem::replace_provider(provider);
+        let (selected, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
+        let input = selected
+            .pin_inputs(InputManifest {
+                snapshot_id: "explicit-hook-input".into(),
+                entries: vec![PinnedEntry {
+                    path: path.to_str().unwrap().into(),
+                    content: PinnedContent::File {
+                        version_id,
+                        size: source.len() as u64,
+                    },
+                }],
+            })
+            .unwrap();
+        let selected = selected.pinned(input).unwrap();
+        let execution = Rc::new(NativeExecutionService::new(config.clone()).unwrap());
+        let runtime = original.runtime.clone().with_execution(execution);
+        let options = DurableJobOptions {
+            idempotency_key: Some(key.into()),
+            retention_millis: MIN_RETENTION_MILLIS,
+            resources: template.request.resources.clone(),
+        };
+        selected
+            .run(runtime.scope(async {
+                runmat_runtime::execution::submit_job_with_task_hook_inputs_in_context(
+                    original.call.clone(),
+                    options,
+                    vec![path.to_path_buf()],
+                    &runtime,
+                )
+                .unwrap()
+                .await
+            }))
+            .await
+            .unwrap()
+            .unwrap()
+    };
     let attached = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
-            let observed = client.attach(record.handle.id, 0, 0).await.unwrap();
+            let observed = client.attach(job.id, 0, 0).await.unwrap();
             if observed.record.state.is_terminal() {
                 break observed;
             }

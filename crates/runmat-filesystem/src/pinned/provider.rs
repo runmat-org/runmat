@@ -78,6 +78,32 @@ impl PinnedFsProvider {
             mounts: Default::default(),
         }
     }
+    /// Read only a file explicitly in the input snapshot. Unlike ordinary
+    /// execution reads, this never consults mounts or the output registry.
+    pub(crate) async fn read_explicit_input(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+        let path = normalize(path)?;
+        let entry = self.input(&path).await?.ok_or_else(missing)?;
+        let PinnedContent::File { version_id, size } = &entry.content else {
+            return Err(denied("input is a directory"));
+        };
+        if *size > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "immutable input exceeds the admitted attachment size",
+            ));
+        }
+        let bytes = self
+            .base
+            .read_version(&path, version_id, *size, &self.snapshot)
+            .await?;
+        if bytes.len() as u64 != *size {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "immutable input length differs from manifest",
+            ));
+        }
+        Ok(bytes)
+    }
     /// Register only an acquired, verified, immutable dependency tree. Hosts
     /// retain its cache lease for this provider's lifetime. Workspace paths are
     /// never read through this port and overlapping mounts are rejected.
