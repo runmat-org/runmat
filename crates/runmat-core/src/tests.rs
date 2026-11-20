@@ -13224,6 +13224,8 @@ fn hess_compiled_forms_reconstruct_and_preserve_triangular_structure() {
             "H = hess(A); [P, H2] = hess(A);\n",
             "assert(norm(H-H2) < 1e-10 && H(3,1) == 0);\n",
             "assert(norm(P*H2*P'-A) < 1e-9 && norm(P'*P-eye(3)) < 1e-9);\n",
+            "S = A+A'; [U,T] = hess(S);\n",
+            "assert(T(1,3)==0 && T(3,1)==0 && norm(U*T*U'-S)<1e-9);\n",
             "B = [1 0 1;2 0 1;3 0 1];\n",
             "C = A + 1i*eye(3);\n",
             "[AA,BB,Q,Z] = hess(C,B);\n",
