@@ -40,9 +40,10 @@ pub use restored::RestoredSelectedGraph;
 #[path = "graph_request/prepared.rs"]
 mod prepared;
 pub use prepared::{
-    execute_prepared_graph_request, prepare_graph_request_with_selected_foreign_ports_recording,
+    execute_prepared_graph_request, execute_prepared_graph_request_with_task_hooks,
+    prepare_graph_request_with_selected_foreign_ports_recording,
     prepare_graph_request_with_worker_admission_recording, PreparedSelectedGraph,
-    SelectedGraphCleanupContexts,
+    SelectedGraphCleanupContexts, SelectedGraphTaskHooks,
 };
 #[path = "graph_request/worker_admission.rs"]
 mod worker_admission;

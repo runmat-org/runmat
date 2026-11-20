@@ -131,6 +131,7 @@ impl PreparedWorkerTaskHook {
         let bytecode = unit
             .runtime_bytecode(&callable_runtime)
             .map_err(hook_error)?;
+        let diagnostic_runtime = callable_runtime.clone();
         let arguments = [task];
         let invoke = runmat_vm::invoke_semantic_function_value_in_context(
             function.0,
@@ -146,7 +147,20 @@ impl PreparedWorkerTaskHook {
                 Poll::Pending => Poll::Pending,
                 Poll::Ready(result) => {
                     check()?;
-                    Poll::Ready(result.map(|_| ()).map_err(RunError::Runtime))
+                    Poll::Ready(result.map(|_| ()).map_err(|mut error| {
+                        // Hook source ordinals are independent from the Graph
+                        // caller's table. Preserve their presentation while
+                        // this invocation still owns its source leases.
+                        runmat_runtime::execution::preserve_source_call_stack_in_context(
+                            &mut error,
+                            &diagnostic_runtime,
+                        );
+                        for frame in &mut error.context.call_frames {
+                            frame.source_id = None;
+                            frame.source_owner = None;
+                        }
+                        RunError::Runtime(error)
+                    }))
                 }
             }
         })

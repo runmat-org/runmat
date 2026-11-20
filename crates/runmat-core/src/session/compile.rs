@@ -29,6 +29,12 @@ enum ExecutableComposition<'a> {
     RetainedPrimary,
 }
 
+#[derive(Clone, Copy)]
+enum WorkspaceBindings {
+    Session,
+    Isolated,
+}
+
 fn fatal_frontend_diagnostic(
     diagnostics: &[runmat_hir::HirDiagnostic],
 ) -> Option<&runmat_hir::HirDiagnostic> {
@@ -981,12 +987,7 @@ impl RunMatSession {
             ExecutableComposition::RetainedPrimary => (None, None, true),
         };
         if retained_primary {
-            self.sync_workspace_binding_metadata()
-                .map_err(RunError::Runtime)?;
-            if self.project_handoff.is_some()
-                || !self.function_registry.functions.is_empty()
-                || !self.lowering_workspace_bindings().is_empty()
-            {
+            if self.project_handoff.is_some() || !self.function_registry.functions.is_empty() {
                 return Err(RunError::Runtime(
                     build_runtime_error("a retained worker source requires a session without ambient compiler definitions")
                         .with_identifier("RunMat:WorkerTaskHook:CompilerScope")
@@ -1093,6 +1094,11 @@ impl RunMatSession {
                         &source.text,
                         Some(&source),
                         test_authority,
+                        if retained_primary {
+                            WorkspaceBindings::Isolated
+                        } else {
+                            WorkspaceBindings::Session
+                        },
                     )
                 }
                 Err(error) => Err(RunError::Runtime(
@@ -1316,7 +1322,7 @@ impl RunMatSession {
         &mut self,
         input: &str,
     ) -> std::result::Result<PreparedExecution, RunError> {
-        self.compile_input_with_portable_source(input, None, None)
+        self.compile_input_with_portable_source(input, None, None, WorkspaceBindings::Session)
     }
 
     pub(super) fn canonical_interactive_source(
@@ -1381,9 +1387,16 @@ impl RunMatSession {
         input: &str,
         portable_source: Option<&crate::ExecutableSource>,
         test_authority: Option<&CapturedTestSourceAuthority<'_>>,
+        bindings: WorkspaceBindings,
     ) -> std::result::Result<PreparedExecution, RunError> {
-        self.sync_workspace_binding_metadata()
-            .map_err(RunError::Runtime)?;
+        let workspace_bindings = match bindings {
+            WorkspaceBindings::Session => {
+                self.sync_workspace_binding_metadata()
+                    .map_err(RunError::Runtime)?;
+                self.lowering_workspace_bindings()
+            }
+            WorkspaceBindings::Isolated => HashMap::new(),
+        };
         let source_name = self.current_source_name().to_string();
         let source_fullpath_name = self.current_source_fullpath_name().map(ToString::to_string);
         // Selected executable sources have already crossed their own authority
@@ -1545,7 +1558,6 @@ impl RunMatSession {
             let function_names = self.function_registry.names.clone();
             let function_output_arities = function_output_arities(&self.function_registry);
             let function_modifiers = self.program_service.function_modifiers();
-            let workspace_bindings = self.lowering_workspace_bindings();
             let known_project_symbols = source_catalog
                 .as_ref()
                 .map(|catalog| &catalog.symbols)

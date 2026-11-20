@@ -423,6 +423,10 @@ async fn witness() {
                 transcript.completion(),
                 runmat_execution::console::ConsoleCompletion::Complete
             );
+            let last = format!(
+                "last job={} task={}",
+                job.id, evidence.task.submission.request.id
+            );
             assert_eq!(
                 transcript
                     .records()
@@ -433,7 +437,10 @@ async fn witness() {
                     (runmat_execution::console::ConsoleStream::Stdout, "first"),
                     (runmat_execution::console::ConsoleStream::Stderr, "middle"),
                     (runmat_execution::console::ConsoleStream::ClearScreen, ""),
-                    (runmat_execution::console::ConsoleStream::Stdout, "last"),
+                    (
+                        runmat_execution::console::ConsoleStream::Stdout,
+                        last.as_str()
+                    ),
                 ]
             );
         }
@@ -503,7 +510,8 @@ async fn verify_explicit_hook_attachment(
         context.scope_id.bytes(),
         request.artifact.id.0.bytes(),
     ]);
-    let source = "function taskStartup(task), error('Fixture:HookMustNotRun','staging only'); end";
+    let source = "function taskStartup(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); fprintf(1,'startup=%s',task.ID); end";
+    let finish = "function taskFinish(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); fprintf(1,'finish=%s',task.ID); end";
     let file = ExplicitTaskHookFile {
         name: "taskStartup.m".into(),
         digest: runmat_execution::Digest::sha256(source.as_bytes()),
@@ -528,30 +536,116 @@ async fn verify_explicit_hook_attachment(
         submission.request_digest().unwrap(),
         without_attachments.request_digest().unwrap()
     );
-    let job = {
+    let job = submit_explicit_hooks(config, original, template, key, [source, finish]).await;
+    let attached = await_hook_job(client, &job).await;
+    assert!(
+        matches!(
+            attached.response,
+            Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
+        ),
+        "{:?}",
+        attached.record.message
+    );
+    let history = attached
+        .execution
+        .expect("retained attached invocation history");
+    let attempt = &history.attempts[0];
+    let task_id = history.task.submission.request.id;
+    let transcript = attempt.terminal.as_ref().unwrap().console.as_ref().unwrap();
+    let actual: Vec<_> = transcript
+        .records()
+        .iter()
+        .map(|record| record.text.to_string())
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            format!("startup={task_id}"),
+            "first".into(),
+            "middle".into(),
+            "".into(),
+            format!("last job={} task={task_id}", job.id),
+            format!("attached={source}"),
+            format!("finish={task_id}"),
+        ]
+    );
+
+    let failure = call_source(1, "function first = original_output_values(); fprintf(1,'failing body'); error('Fixture:OriginalBody','body failure'); end").await;
+    let mut failure = failure;
+    failure.console = original.console;
+    let failed = submit_explicit_hooks(
+        config,
+        &failure,
+        template,
+        "original-hook-body-failure",
+        [source, finish],
+    )
+    .await;
+    let terminal = await_hook_job(client, &failed).await;
+    let Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure { failure }) =
+        terminal.response
+    else {
+        panic!("expected original body failure");
+    };
+    assert_eq!(failure.identifier.as_deref(), Some("Fixture:OriginalBody"));
+    let history = terminal.execution.unwrap();
+    let task_id = history.task.submission.request.id;
+    let transcript = history.attempts[0]
+        .terminal
+        .as_ref()
+        .unwrap()
+        .console
+        .as_ref()
+        .unwrap();
+    let actual: Vec<_> = transcript
+        .records()
+        .iter()
+        .map(|record| record.text.to_string())
+        .collect();
+    assert_eq!(
+        actual,
+        [format!("startup={task_id}"), "failing body".into()]
+    );
+}
+
+async fn submit_explicit_hooks(
+    config: &NativeExecutionConfig,
+    original: &CapturedCall,
+    template: &runmat_execution_runner::TaskSubmission,
+    key: &str,
+    sources: [&str; 2],
+) -> runmat_execution::JobHandle {
+    use runmat_execution_runner_native::supervisor::MIN_RETENTION_MILLIS;
+    {
         use runmat_filesystem::{
             pinned::{InputManifest, PinnedContent, PinnedEntry},
             CapturedReadScope, FsProvider, MemoryFsProvider,
         };
         use std::{path::Path, sync::Arc};
-        let path = Path::new("/taskStartup.m");
         let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
-        let version_id = provider
-            .publish_output(path, source.as_bytes(), None)
-            .await
-            .unwrap();
+        let mut paths = Vec::new();
+        let mut entries = Vec::new();
+        for (name, source) in ["/taskStartup.m", "/taskFinish.m"].into_iter().zip(sources) {
+            let path = Path::new(name);
+            let version_id = provider
+                .publish_output(path, source.as_bytes(), None)
+                .await
+                .unwrap();
+            entries.push(PinnedEntry {
+                path: name.into(),
+                content: PinnedContent::File {
+                    version_id,
+                    size: source.len() as u64,
+                },
+            });
+            paths.push(path.to_path_buf());
+        }
         let _restore = runmat_filesystem::replace_provider(provider);
         let (selected, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
         let input = selected
             .pin_inputs(InputManifest {
                 snapshot_id: "explicit-hook-input".into(),
-                entries: vec![PinnedEntry {
-                    path: path.to_str().unwrap().into(),
-                    content: PinnedContent::File {
-                        version_id,
-                        size: source.len() as u64,
-                    },
-                }],
+                entries,
             })
             .unwrap();
         let selected = selected.pinned(input).unwrap();
@@ -567,7 +661,7 @@ async fn verify_explicit_hook_attachment(
                 runmat_runtime::execution::submit_job_with_task_hook_inputs_in_context(
                     original.call.clone(),
                     options,
-                    vec![path.to_path_buf()],
+                    paths,
                     &runtime,
                 )
                 .unwrap()
@@ -576,8 +670,14 @@ async fn verify_explicit_hook_attachment(
             .await
             .unwrap()
             .unwrap()
-    };
-    let attached = tokio::time::timeout(Duration::from_secs(30), async {
+    }
+}
+
+async fn await_hook_job(
+    client: &LocalSupervisorClient,
+    job: &runmat_execution::JobHandle,
+) -> runmat_execution_runner_native::supervisor::JobAttachment {
+    tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             let observed = client.attach(job.id, 0, 0).await.unwrap();
             if observed.record.state.is_terminal() {
@@ -587,30 +687,7 @@ async fn verify_explicit_hook_attachment(
         }
     })
     .await
-    .expect("explicit hook attachment worker did not finish");
-    assert!(
-        matches!(
-            attached.response,
-            Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
-        ),
-        "{:?}",
-        attached.record.message
-    );
-    let history = attached
-        .execution
-        .expect("retained attached invocation history");
-    let transcript = history.attempts[0]
-        .terminal
-        .as_ref()
-        .unwrap()
-        .console
-        .as_ref()
-        .unwrap();
-    let expected = format!("attached={source}");
-    assert!(transcript
-        .records()
-        .iter()
-        .any(|record| record.text.as_ref() == expected.as_str()));
+    .expect("explicit hook attachment worker did not finish")
 }
 
 fn materialized_request(

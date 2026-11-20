@@ -44,6 +44,10 @@ impl ExplicitGraphTaskHooks {
         Ok(captured)
     }
 
+    pub(crate) fn contains(&self, kind: WorkerTaskHook) -> bool {
+        self.0.iter().any(|file| file.name == kind.file_name())
+    }
+
     pub(crate) fn validate(&self) -> Result<u64, String> {
         if self.0.is_empty()
             || self.0.len() > 2
