@@ -1,5 +1,6 @@
 use runmat_value::NumericScalar;
 
+use crate::builtins::array::binning::interval as boundary;
 use crate::builtins::common::grouping_keys::format_integer;
 
 pub(super) fn interval(
@@ -16,7 +17,7 @@ pub(super) fn interval(
             .map(format_integer)
             .unwrap_or_else(|| format_number(value.materialize_f64()))
     };
-    bounds(number(lower), number(upper), index, count, included_right)
+    boundary::label(&number(lower), &number(upper), index, count, included_right)
 }
 
 pub(super) fn floating_interval(
@@ -26,30 +27,13 @@ pub(super) fn floating_interval(
     count: usize,
     included_right: bool,
 ) -> String {
-    bounds(
-        format_number(lower),
-        format_number(upper),
+    boundary::label(
+        &format_number(lower),
+        &format_number(upper),
         index,
         count,
         included_right,
     )
-}
-
-fn bounds(
-    lower: String,
-    upper: String,
-    index: usize,
-    count: usize,
-    included_right: bool,
-) -> String {
-    if included_right {
-        format!("{}{lower}, {upper}]", if index == 0 { "[" } else { "(" })
-    } else {
-        format!(
-            "[{lower}, {upper}{}",
-            if index + 1 == count { "]" } else { ")" }
-        )
-    }
 }
 
 fn format_number(value: f64) -> String {

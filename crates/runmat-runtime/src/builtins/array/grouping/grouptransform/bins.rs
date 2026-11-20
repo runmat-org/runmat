@@ -6,6 +6,7 @@ use runmat_value::Value;
 
 mod calendar;
 mod elapsed;
+mod explicit;
 mod regular;
 
 pub(super) struct Prepared {
@@ -78,6 +79,11 @@ async fn apply(
     include_right: bool,
     table: bool,
 ) -> BuiltinResult<()> {
+    if matches!(scheme, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME))
+    {
+        let labels = explicit::project(runtime, column.value(), scheme, include_right).await?;
+        return retain_labels(out, column, "disc", labels);
+    }
     let name = options::text(scheme).map(|name| name.to_ascii_lowercase());
     if let Some(unit) = name.as_deref().and_then(calendar::Unit::from_name) {
         let labels = if elapsed::is_fixed_duration(column.value()) {

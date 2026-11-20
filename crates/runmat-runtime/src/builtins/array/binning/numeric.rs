@@ -7,23 +7,7 @@ pub(crate) fn assign(
     edges: &[NumericScalar],
     included_right: bool,
 ) -> Option<usize> {
-    compare(value, value)?;
-    for bin in 0..edges.len() - 1 {
-        let lower_cmp = compare(value, edges[bin])?;
-        let upper_cmp = compare(value, edges[bin + 1])?;
-        let hit = if included_right {
-            (lower_cmp == Ordering::Greater || (bin == 0 && lower_cmp == Ordering::Equal))
-                && upper_cmp != Ordering::Greater
-        } else {
-            lower_cmp != Ordering::Less
-                && (upper_cmp == Ordering::Less
-                    || (bin == edges.len() - 2 && upper_cmp == Ordering::Equal))
-        };
-        if hit {
-            return Some(bin + 1);
-        }
-    }
-    None
+    super::interval::assign(value, edges, included_right, compare)
 }
 
 pub(crate) fn compare(left: NumericScalar, right: NumericScalar) -> Option<Ordering> {

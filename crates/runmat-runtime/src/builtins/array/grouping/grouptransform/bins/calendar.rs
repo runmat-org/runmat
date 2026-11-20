@@ -151,7 +151,7 @@ pub(super) async fn project(
     .await
 }
 
-fn source_serials(value: &Value, bin_name: &str) -> BuiltinResult<runmat_value::Tensor> {
+pub(super) fn source_serials(value: &Value, bin_name: &str) -> BuiltinResult<runmat_value::Tensor> {
     if !matches!(value, Value::Object(object)
         if object.is_class(runmat_types::standard::DATETIME)
         && object.selected_class().is_none()
