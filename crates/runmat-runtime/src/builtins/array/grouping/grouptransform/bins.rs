@@ -85,15 +85,14 @@ async fn apply(
         } else {
             calendar::project(runtime, column.value(), unit, include_right).await?
         };
-        column
-            .replace_value(labels.value().clone())
-            .map_err(|cause| {
-                cause.attach(invalid("grouptransform: invalid temporal bin labels"))
-            })?;
-        out.labels
-            .push((format!("{}_{}", unit.name(), column.name), labels));
-        out.columns.push(column);
-        return Ok(());
+        return retain_labels(out, column, unit.name(), labels);
+    }
+    if let Some((name, component)) = name
+        .as_deref()
+        .and_then(|name| calendar::Component::from_name(name).map(|component| (name, component)))
+    {
+        let labels = component.project(runtime, column.value(), name).await?;
+        return retain_labels(out, column, name, labels);
     }
     let named_component = match name.as_deref() {
         Some("none") => {
@@ -123,13 +122,7 @@ async fn apply(
         )
         .await?;
         let labels = builtin(runtime, "categorical", vec![names.value().clone()]).await?;
-        column
-            .replace_value(labels.value().clone())
-            .map_err(|cause| {
-                cause.attach(invalid("grouptransform: invalid datetime bin labels"))
-            })?;
-        out.labels
-            .push((format!("{prefix}_{}", column.name), labels));
+        return retain_labels(out, column, prefix, labels);
     } else if table {
         crate::context::host_allocation::require_unbounded_workspace(
             runtime,
@@ -158,6 +151,21 @@ async fn apply(
             include_right,
         )?;
     }
+    out.columns.push(column);
+    Ok(())
+}
+
+fn retain_labels(
+    out: &mut Prepared,
+    mut column: GroupColumn,
+    prefix: &str,
+    labels: RootedValue,
+) -> BuiltinResult<()> {
+    column
+        .replace_value(labels.value().clone())
+        .map_err(|cause| cause.attach(invalid("grouptransform: invalid temporal bin labels")))?;
+    out.labels
+        .push((format!("{prefix}_{}", column.name), labels));
     out.columns.push(column);
     Ok(())
 }

@@ -10,6 +10,8 @@ use chrono::{Datelike, NaiveDateTime};
 use runmat_value::Value;
 
 mod clock;
+mod components;
+pub(super) use components::Component;
 
 #[derive(Clone, Copy)]
 pub(super) enum Unit {
@@ -139,24 +141,27 @@ pub(super) async fn project(
     unit: Unit,
     include_right: bool,
 ) -> BuiltinResult<RootedValue> {
+    regular::project(
+        runtime,
+        || source_serials(value, unit.name()),
+        include_right,
+        |serial| unit.locate(serial),
+        |period, first, _last| unit.label(period, first, include_right),
+    )
+    .await
+}
+
+fn source_serials(value: &Value, bin_name: &str) -> BuiltinResult<runmat_value::Tensor> {
     if !matches!(value, Value::Object(object)
         if object.is_class(runmat_types::standard::DATETIME)
         && object.selected_class().is_none()
         && !object.has_native_payload())
     {
         return Err(invalid(format!(
-            "grouptransform: '{}' requires built-in datetime grouping values",
-            unit.name()
+            "grouptransform: '{bin_name}' requires built-in datetime grouping values"
         )));
     }
-    regular::project(
-        runtime,
-        || serials_from_datetime_value(value),
-        include_right,
-        |serial| unit.locate(serial),
-        |period, first, _last| unit.label(period, first, include_right),
-    )
-    .await
+    serials_from_datetime_value(value)
 }
 
 fn year_label(year: i64) -> String {

@@ -19,6 +19,16 @@ pub(super) async fn project(
     locate: impl Fn(f64) -> BuiltinResult<Option<Observation>>,
     label: impl Fn(i64, i64, i64) -> BuiltinResult<String>,
 ) -> BuiltinResult<RootedValue> {
+    let (source, observations) = observe(runtime, source, locate).await?;
+    let (assignments, categories) = bins(&observations, include_right, label)?;
+    publish(runtime, source, assignments, categories)
+}
+
+pub(super) async fn observe<T>(
+    runtime: Option<&RuntimeContext>,
+    source: impl FnOnce() -> BuiltinResult<Tensor>,
+    locate: impl Fn(f64) -> BuiltinResult<T>,
+) -> BuiltinResult<(Tensor, Vec<T>)> {
     crate::context::host_allocation::require_unbounded_workspace(
         runtime,
         "grouptransform",
@@ -41,7 +51,15 @@ pub(super) async fn project(
                 .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
         }
     }
-    let (assignments, categories) = bins(&observations, include_right, label)?;
+    Ok((source, observations))
+}
+
+pub(super) fn publish(
+    runtime: Option<&RuntimeContext>,
+    source: Tensor,
+    assignments: Vec<Option<usize>>,
+    categories: Vec<String>,
+) -> BuiltinResult<RootedValue> {
     RootedValue::in_optional_context(
         categorical_bin_column(&Value::Tensor(source), assignments, categories)?,
         runtime,

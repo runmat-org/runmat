@@ -1,5 +1,7 @@
 use super::*;
 
+mod cyclic;
+
 #[test]
 fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
     let dates = block_on(builtin(
@@ -221,7 +223,8 @@ fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
     }
 
     check_clock_boundaries(values.clone(), method.clone());
-    check_elapsed_boundaries(values, method);
+    check_elapsed_boundaries(values.clone(), method.clone());
+    cyclic::check(values, method);
 }
 
 fn check_elapsed_boundaries(values: Value, method: Value) {
