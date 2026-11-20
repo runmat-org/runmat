@@ -206,6 +206,9 @@ pub enum FsCommand {
         /// Project id override
         #[arg(long, value_parser = runmat_server_client::auth::parse_project_id_input)]
         project: Option<Uuid>,
+        /// Use the prepared protocol against a matching Server deployment.
+        #[arg(long, hide = true)]
+        prepared: bool,
     },
     /// Delete filesystem snapshot
     SnapshotDelete {
