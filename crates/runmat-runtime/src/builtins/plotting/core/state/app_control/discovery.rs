@@ -1,7 +1,7 @@
 //! Downward discovery through the existing selected app-control hierarchy.
 use super::*;
 use crate::execution::object_array::{Class, ObjectArrayConstruction};
-use runmat_plot::plots::figure::FigureKind;
+use runmat_plot::plots::figure::{AxesPresentation, FigureKind};
 use runmat_value::{BuiltinObjectArrayFamily, ObjectArray};
 
 fn direct_children<'a>(
@@ -37,25 +37,76 @@ fn require_ui_figure(state: &FigureState, name: &'static str) -> BuiltinResult<(
     Ok(())
 }
 
-fn has_plot_children(guard: &PlotRegistry, state: &FigureState, figure: FigureHandle) -> bool {
-    (0..axes_count(state)).any(|index| state.figure.axes_is_live(index))
-        || state.figure.sg_title.is_some()
-        || state.figure.plots().next().is_some()
-        || state.figure.geometry_source().is_some()
-        || guard
-            .plot_children
-            .iter()
-            .any(|(_, child)| child.figure_axes().0 == figure)
+struct FigureChildren<'a> {
+    controls: Vec<HierarchyControl<'a>>,
+    axes: Vec<callbacks::GraphicsValueToken>,
+}
+
+fn direct_figure_children<'a>(
+    guard: &PlotRegistry,
+    state: &'a FigureState,
+    figure: FigureHandle,
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    name: &'static str,
+) -> BuiltinResult<Option<FigureChildren<'a>>> {
+    let mut unsupported =
+        state.figure.sg_title.is_some() || state.figure.geometry_source().is_some();
+    let mut has_live_axes = false;
+    let mut axes = Vec::new();
+    // The axes layer precedes the app-control overlay in the Figure. Walk
+    // axes in reverse viewport order to return front-to-back children.
+    for index in (0..axes_count(state)).rev() {
+        work.check()?;
+        let Some(metadata) = state.figure.axes_metadata(index) else {
+            continue;
+        };
+        has_live_axes = true;
+        let value = state
+            .axes_receivers
+            .get(&index)
+            .and_then(|entry| entry.value.as_ref());
+        match (metadata.presentation, metadata.overlay_parent, value) {
+            (AxesPresentation::Ui, None, Some(value)) if value.is_visible_to(Some(runtime)) => {
+                axes.push(value.clone());
+            }
+            (AxesPresentation::Ui, None, Some(_)) => {
+                return Err(failure(
+                    name,
+                    "ui axes belong to another or retired Runtime",
+                ));
+            }
+            _ => unsupported = true,
+        }
+    }
+    // Chart series belong to their axes, so they don't limit Figure.Children.
+    // Legacy Figure decorations still have no typed identity of their own.
+    unsupported |= (!has_live_axes && state.figure.plots().next().is_some())
+        || guard.plot_children.iter().any(|(_, child)| {
+            matches!(child, PlotChildHandleState::ColorBar(bar) if bar.figure == figure)
+        });
+    if unsupported {
+        if state.figure.app_control_frames().is_empty() && axes.is_empty() {
+            return Ok(None);
+        }
+        return Err(failure(
+            name,
+            "typed Figure discovery cannot include unowned plot children",
+        ));
+    }
+    Ok(Some(FigureChildren {
+        controls: direct_children(state, None, runtime.local_identity(), name)?,
+        axes,
+    }))
 }
 
 enum DiscoveryHandle<'a> {
     Original(&'a Value),
-    Control(callbacks::GraphicsValueToken),
+    Retained(callbacks::GraphicsValueToken),
 }
 
-/// Pure app figures project their live top-level app receivers. Pure plot
-/// children keep the existing numeric property result; publishing both would
-/// require a typed receiver for every plot child.
+/// Return original live app and axes handles. A figure with only untyped
+/// children keeps its existing numeric Children projection.
 pub(crate) fn read_figure_children(
     runtime: &RuntimeContext,
     selection: &GraphicsPropertySelection,
@@ -68,18 +119,23 @@ pub(crate) fn read_figure_children(
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
         require_ui_figure(state, name)?;
-        if has_plot_children(&guard, state, selection.figure_handle()) {
-            if state.figure.app_control_frames().is_empty() {
-                return Ok(None);
-            }
-            return Err(failure(
-                name,
-                "cannot read typed Children for a Figure that mixes app controls and plot children",
-            ));
-        }
-        direct_children(state, None, runtime.local_identity(), name)?
+        let Some(children) = direct_figure_children(
+            &guard,
+            state,
+            selection.figure_handle(),
+            runtime,
+            &work,
+            name,
+        )?
+        else {
+            return Ok(None);
+        };
+        children
+            .controls
             .into_iter()
-            .map(|child| DiscoveryHandle::Control(child.entry.receiver_value.clone()))
+            .map(|child| child.entry.receiver_value.clone())
+            .chain(children.axes)
+            .map(DiscoveryHandle::Retained)
             .collect()
     };
     publish_handles(runtime, &work, selection, children, name).map(Some)
@@ -104,7 +160,7 @@ pub(super) fn read_children(
         }
         direct_children(state, Some(&parent), owner, name)?
             .into_iter()
-            .map(|child| DiscoveryHandle::Control(child.entry.receiver_value.clone()))
+            .map(|child| DiscoveryHandle::Retained(child.entry.receiver_value.clone()))
             .collect()
     };
     Ok(publish_handles(runtime, work, selection, children, name)?.with_owned(|value| value))
@@ -129,6 +185,7 @@ pub(crate) fn find_subtree(
         let owner = runtime.local_identity();
         let mut stack = Vec::new();
         let mut candidates = Vec::new();
+        let mut axes = Vec::new();
         let app_limit = if matches!(
             selection.receiver().kind(),
             GraphicsReceiverKind::Figure { .. }
@@ -136,13 +193,28 @@ pub(crate) fn find_subtree(
             require_ui_figure(state, name)?;
             candidates.push((DiscoveryHandle::Original(original), "figure"));
             if max_depth != Some(0) {
-                if has_plot_children(&guard, state, selection.figure_handle()) {
+                let children = direct_figure_children(
+                    &guard,
+                    state,
+                    selection.figure_handle(),
+                    runtime,
+                    work,
+                    name,
+                )?
+                .ok_or_else(|| {
+                    failure(
+                        name,
+                        "typed Figure search cannot include unowned plot children",
+                    )
+                })?;
+                if !children.axes.is_empty() && max_depth != Some(1) {
                     return Err(failure(
                         name,
-                        "typed Figure search cannot include plot children; use flat or a numeric plot search",
+                        "typed Figure search cannot descend into axes; use -depth 1 or numeric plot search",
                     ));
                 }
-                for child in direct_children(state, None, owner, name)?.into_iter().rev() {
+                axes = children.axes;
+                for child in children.controls.into_iter().rev() {
                     stack.push((child, 1));
                 }
             }
@@ -157,7 +229,7 @@ pub(crate) fn find_subtree(
                 return Err(failure(name, "app subtree exceeds the live control limit"));
             }
             candidates.push((
-                DiscoveryHandle::Control(control.entry.receiver_value.clone()),
+                DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
                 graphics_type(control.frame.kind),
             ));
             if control.frame.kind.accepts_children() && max_depth.is_none_or(|max| depth < max) {
@@ -169,6 +241,10 @@ pub(crate) fn find_subtree(
                 }
             }
         }
+        candidates.extend(
+            axes.into_iter()
+                .map(|value| (DiscoveryHandle::Retained(value), "axes")),
+        );
         candidates
     };
     // Predicate matching (including regex evaluation) and value resolution
@@ -202,7 +278,7 @@ fn publish_handles(
             work.check()?;
             let value = match handle {
                 DiscoveryHandle::Original(value) => value.clone(),
-                DiscoveryHandle::Control(token) => token
+                DiscoveryHandle::Retained(token) => token
                     .resolve_in_context(Some(runtime))
                     .ok_or_else(|| failure(name, "app handle retired during discovery"))?,
             };

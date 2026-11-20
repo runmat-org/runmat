@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::builtins::plotting::properties::AppAxesEdits;
+use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 
 pub(super) fn issue_axes(
@@ -17,6 +18,7 @@ pub(super) fn issue_axes(
 }
 
 pub(crate) fn create_app_axes(
+    runtime: Option<&RuntimeContext>,
     parent: Option<SelectedAppFigure>,
     edits: AppAxesEdits,
     check: impl FnOnce() -> BuiltinResult<()>,
@@ -28,19 +30,22 @@ pub(crate) fn create_app_axes(
         let index = figure.add_ui_axes();
         edits.apply(&mut figure, index, layout);
         figure.set_active_axes_index(index);
-        return publish_app_figure(figure, String::new(), Some(index), BUILTIN, check);
+        return publish_app_figure(figure, String::new(), Some(index), runtime, BUILTIN, check);
     };
     let handle = parent.selection().figure_handle();
     let index = parent.figure().next_ui_axes_slot();
     let layout = edits.resolve_layout(parent.figure().position)?;
 
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
     let receiver = issue_axes(handle, index, BUILTIN)?;
     let value = graphics_receiver::materialize_receiver_object(
         runmat_types::standard::UI_AXES,
         receiver.clone(),
     )
     .map_err(|error| plotting_error_with_source(BUILTIN, error.to_string(), error))?;
-    let rooted = RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
+    let rooted = RootedValue::in_optional_context(value, runtime)?;
+    let retained = callbacks::retain_value_in_context(runtime, rooted.value().clone(), BUILTIN)?;
+    retirement.arm();
 
     let (figure, scene, revision, parent_receiver) = {
         let mut guard = registry();
@@ -55,7 +60,7 @@ pub(crate) fn create_app_axes(
         state.figure.set_active_axes_index(index);
         state
             .axes_receivers
-            .insert(index, AxesReceiverEntry::new(receiver));
+            .insert(index, AxesReceiverEntry::with_value(receiver, retained));
         state.active_axes = index;
         state.reset_cycle(index);
         state.revision = state.revision.wrapping_add(1);

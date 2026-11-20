@@ -160,14 +160,33 @@ pub(crate) fn figure_scene_is_current(
         })
 }
 
-/// Construct the canonical handle-object receiver for a selected live lease.
-/// The returned Value owns only the lease; future operations revalidate it.
+/// Return the retained language object for an exact live app axes, or
+/// materialize a handle from the lease for objects without a retained value.
+/// Future operations revalidate the lease.
 pub fn graphics_receiver_object(
     receiver: GraphicsReceiverRef,
 ) -> Result<Option<runmat_value::Value>, runmat_gc::GcError> {
-    let Some(class) = graphics_receiver_class(&receiver) else {
-        return Ok(None);
+    let (class, value) = {
+        let registry = registry();
+        let Some(class) = graphics_receiver_class_in_registry(&registry, &receiver) else {
+            return Ok(None);
+        };
+        let value = match receiver.kind() {
+            GraphicsReceiverKind::Axes { figure, index } => registry
+                .figures
+                .get(&FigureHandle::from(figure))
+                .and_then(|state| state.axes_receivers.get(&index))
+                .and_then(|entry| entry.value.clone()),
+            _ => None,
+        };
+        (class, value)
     };
+    if let Some(value) = value {
+        // App axes already have a language object. Its value (including its
+        // GC identity) belongs to the issuing session and cannot be recreated
+        // on a different owner lane.
+        return Ok(value.resolve_in_context(crate::context::legacy::active().as_ref()));
+    }
     materialize_receiver_object(class, receiver).map(Some)
 }
 

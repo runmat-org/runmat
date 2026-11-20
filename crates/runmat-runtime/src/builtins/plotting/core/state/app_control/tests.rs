@@ -1332,13 +1332,41 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         )
         .unwrap();
         let original = selected(figure.value());
-        assert!(children(figure.value()).is_err());
+        assert!(
+            matches!(children(figure.value()).unwrap(), Value::ObjectArray(array)
+            if array.data() == &[panel.value().clone(), grid.value().clone(), axes.value().clone()])
+        );
         assert!(search(std::slice::from_ref(figure.value())).is_err());
+        assert_eq!(
+            search(&[
+                figure.value().clone(),
+                Value::from("-depth"),
+                Value::Num(1.0),
+                Value::from("Type"),
+                Value::from("axes"),
+            ])
+            .unwrap(),
+            *axes.value(),
+        );
         assert_eq!(
             search(&[figure.value().clone(), Value::from("flat")]).unwrap(),
             *figure.value()
         );
         let axes_selection = selected(axes.value());
+        assert_eq!(
+            graphics_receiver::graphics_receiver_object(axes_selection.receiver().clone()).unwrap(),
+            Some(axes.value().clone()),
+        );
+        {
+            let other =
+                RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+            let _other_scope = other.enter();
+            assert!(
+                graphics_receiver::graphics_receiver_object(axes_selection.receiver().clone())
+                    .unwrap()
+                    .is_none()
+            );
+        }
         let GraphicsReceiverKind::Axes { index, .. } = axes_selection.receiver().kind() else {
             panic!("expected exact uiaxes receiver");
         };
@@ -1395,6 +1423,11 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(graphics_receiver_valid(&app_receivers[2]));
         assert!(!graphics_receiver_valid(&app_receivers[3]));
         assert!(!graphics_receiver_valid(&axes_receiver));
+        assert!(
+            graphics_receiver::graphics_receiver_object(axes_receiver.clone())
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(children(figure.value()).unwrap(), *grid.value());
         assert_eq!(
             grid::layout_value(&runtime, &selected(kept_label.value()), "test").unwrap(),

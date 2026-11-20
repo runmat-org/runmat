@@ -17,6 +17,7 @@ pub(super) struct AppData {
 #[derive(Debug)]
 pub(super) struct AxesReceiverEntry {
     pub(super) receiver: GraphicsReceiverRef,
+    pub(super) value: Option<GraphicsValueToken>,
     app_data: AppData,
 }
 
@@ -24,7 +25,15 @@ impl AxesReceiverEntry {
     pub(super) fn new(receiver: GraphicsReceiverRef) -> Self {
         Self {
             receiver,
+            value: None,
             app_data: AppData::default(),
+        }
+    }
+
+    pub(super) fn with_value(receiver: GraphicsReceiverRef, value: GraphicsValueToken) -> Self {
+        Self {
+            value: Some(value),
+            ..Self::new(receiver)
         }
     }
 }
