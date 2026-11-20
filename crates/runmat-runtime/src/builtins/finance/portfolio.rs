@@ -19,6 +19,8 @@ use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
 mod frontier;
 #[path = "portfolio/asset_names.rs"]
 mod asset_names;
+#[path = "portfolio/bounds.rs"]
+mod bounds;
 #[path = "portfolio/box_budget.rs"]
 mod box_budget;
 #[path = "portfolio/linear.rs"]
@@ -57,6 +59,28 @@ fn has_asset_contents(fields: &Fields<'_>) -> bool {
             Property::AssetList,
         ])
         .any(|property| fields[property as usize].is_some_and(|value| !is_empty(value)))
+}
+
+fn fixed_asset_count(
+    fields: &Fields<'_>,
+    requested: Option<&Value>,
+) -> BuiltinResult<Option<usize>> {
+    let established = asset_count(fields[Property::NumAssets as usize].expect("authored count"))?;
+    if established.is_none() && has_asset_contents(fields) {
+        return Err(invalid("existing asset inputs require NumAssets"));
+    }
+    let requested = requested
+        .map(|value| {
+            asset_count(value)?.ok_or_else(|| invalid("NumAssets must be a positive integer"))
+        })
+        .transpose()?;
+    if established
+        .zip(requested)
+        .is_some_and(|(old, new)| old != new)
+    {
+        return Err(invalid("cannot change an established NumAssets"));
+    }
+    Ok(established.or(requested))
 }
 
 fn publish_fields<'a>(

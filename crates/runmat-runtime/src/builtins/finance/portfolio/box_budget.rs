@@ -1,7 +1,7 @@
 use super::{
-    asset_count, authored_fields, has_asset_contents, invalid, is_empty, optional_real,
-    publish_authored_fields, validate_budget_order, BuiltinResult, FunctionArgumentView, Property,
-    RootedValue, RootedValueLease, RuntimeContext, Value, Work,
+    authored_fields, fixed_asset_count, invalid, is_empty, optional_real, publish_authored_fields,
+    validate_budget_order, BuiltinResult, FunctionArgumentView, Property, RootedValue,
+    RootedValueLease, RuntimeContext, Value, Work,
 };
 
 /// Set the continuous long-only fully invested defaults on the exact
@@ -22,24 +22,7 @@ pub(super) async fn set_default_constraints(
         return Err(invalid("setDefaultConstraints accepts at most NumAssets"));
     }
     let mut fields = authored_fields(receiver)?;
-    let count_source = fields[Property::NumAssets as usize].expect("authored asset count");
-    let established = asset_count(count_source)?;
-    if established.is_none() && has_asset_contents(&fields) {
-        return Err(invalid("existing asset inputs require NumAssets"));
-    }
-    let requested = supplied
-        .first()
-        .map(|value| {
-            asset_count(value)?.ok_or_else(|| invalid("NumAssets must be a positive integer"))
-        })
-        .transpose()?;
-    if established
-        .zip(requested)
-        .is_some_and(|(old, new)| old != new)
-    {
-        return Err(invalid("setDefaultConstraints cannot change NumAssets"));
-    }
-    let assets = established.or(requested).unwrap_or(1);
+    let assets = fixed_asset_count(&fields, supplied.first())?.unwrap_or(1);
     let count = Value::Num(assets as f64);
     let lower = work.tensor([assets, 1], |_| 0.0).await?;
     let upper = work

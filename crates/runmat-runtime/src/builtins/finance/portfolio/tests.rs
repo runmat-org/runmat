@@ -29,6 +29,13 @@ fn set_budget(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedV
     box_budget::set_budget(runtime, FunctionArgumentView::from_slice(args))
 }
 
+fn set_bounds(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(bounds::set_bounds(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+    ))
+}
+
 fn object(result: &RootedValue) -> &ObjectInstance {
     let Value::Object(object) = result.value() else {
         panic!("typed Portfolio object");
@@ -59,6 +66,87 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     let single = set_defaults(&runtime, &[empty.value().clone()]).unwrap();
     assert_eq!(object(&single).property("NumAssets"), Some(&Value::Num(1.)));
     expect_tensor(object(&single), "LowerBound", [1, 1], &[0.]);
+    let lower_only = set_bounds(
+        &runtime,
+        &[
+            empty.value().clone(),
+            Value::Num(-0.25),
+            Value::string("NumAssets"),
+            Value::Num(2.),
+            Value::string("BoundType"),
+            Value::string("simple"),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&lower_only), "LowerBound", [2, 1], &[-0.25; 2]);
+    expect_tensor(object(&lower_only), "UpperBound", [0, 0], &[]);
+    let reversed = set_bounds(
+        &runtime,
+        &[
+            empty.value().clone(),
+            tensor([1, 2], &[0.75, 0.5]),
+            tensor([2, 1], &[0.25, 0.125]),
+        ],
+    )
+    .unwrap();
+    let reversed_object = object(&reversed);
+    assert_eq!(reversed_object.property("NumAssets"), Some(&Value::Num(2.)));
+    expect_tensor(reversed_object, "LowerBound", [2, 1], &[0.25, 0.125]);
+    expect_tensor(reversed_object, "UpperBound", [2, 1], &[0.75, 0.5]);
+    let cleared = set_bounds(
+        &runtime,
+        &[
+            reversed.value().clone(),
+            tensor([0, 0], &[]),
+            tensor([0, 0], &[]),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        object(&cleared).property("NumAssets"),
+        Some(&Value::Num(2.))
+    );
+    expect_tensor(object(&cleared), "LowerBound", [0, 0], &[]);
+    expect_tensor(object(&cleared), "UpperBound", [0, 0], &[]);
+    for (args, detail) in [
+        (
+            vec![reversed.value().clone(), Value::Num(0.)],
+            "requires explicit UpperBound",
+        ),
+        (
+            vec![
+                reversed.value().clone(),
+                Value::Num(0.),
+                tensor([0, 0], &[]),
+                Value::string("NumAssets"),
+                Value::Num(3.),
+            ],
+            "cannot change",
+        ),
+        (
+            vec![
+                reversed.value().clone(),
+                tensor([1, 2], &[0.75, 0.25]),
+                Value::Num(0.5),
+            ],
+            "partially reversed",
+        ),
+        (
+            vec![
+                reversed.value().clone(),
+                Value::Num(0.25),
+                Value::Num(0.5),
+                Value::string("BoundType"),
+                Value::string("Conditional"),
+            ],
+            "semicontinuous",
+        ),
+    ] {
+        let error = set_bounds(&runtime, &args)
+            .err()
+            .expect("unadmitted bounds");
+        assert!(error.message().contains(detail), "{}", error.message());
+    }
     let requested = set_defaults(&runtime, &[empty.value().clone(), Value::Num(3.)]).unwrap();
     assert_eq!(
         object(&requested).property("NumAssets"),
@@ -504,6 +592,20 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         .expect("lower weight vector must be admitted before allocation");
     assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
     assert_eq!(ledger.snapshot().free_bytes(), retained);
+    let error = set_bounds(
+        &runtime,
+        &[
+            empty.value().clone(),
+            Value::Num(0.),
+            Value::Num(1.),
+            Value::string("NumAssets"),
+            Value::Num(1_000_000.),
+        ],
+    )
+    .err()
+    .expect("scalar bounds must be admitted before expansion");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     drop(empty);
     assert_eq!(ledger.snapshot().free_bytes(), before);
     let error = run(
@@ -579,13 +681,9 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         check(sales, [2, 2], &[0.0, 0.3, 0.5, 0.0]);
     }
     // Sum >= .5 and per-asset upper bound .3: both must bind.
-    let box_constraints = run(
+    let box_constraints = set_bounds(
         &runtime,
-        &[
-            original.value().clone(),
-            Value::string("ub"),
-            Value::Num(0.3),
-        ],
+        &[original.value().clone(), Value::Num(0.), Value::Num(0.3)],
     )
     .unwrap();
     let adjusted = set_budget(
