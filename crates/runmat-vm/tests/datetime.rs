@@ -149,6 +149,19 @@ fn calendar_script_forms_select_display_or_matrix() {
         assert(isequal(leap, calendar("2024-02-29")));
         assert(isequal(leap, calendar('29-Feb-2024 23:00:00')));
         assert(isequal(leap, calendar(datenum(2024, 2, 29))));
+        stamp = 1709253000; % March 1 at 00:30 UTC, still February in New York.
+        ny = datetime(stamp, 'ConvertFrom', 'posixtime', 'TimeZone', 'America/New_York');
+        fixed = datetime(stamp, 'ConvertFrom', 'posixtime', 'TimeZone', '+05:30');
+        assert(isequal(leap, calendar(ny)));
+        assert(isequal(calendar(2024, 3), calendar(fixed)));
+        missingDate = datetime(NaN, 'ConvertFrom', 'posixtime', 'TimeZone', 'UTC');
+        rejected = false;
+        try
+            ignored = calendar(missingDate);
+        catch
+            rejected = true;
+        end
+        assert(rejected);
         printed = evalc("calendar(2024, 2);");
         quiet = evalc("assigned = calendar(2024, 2);");
         assert(strlength(quiet) == 0);
