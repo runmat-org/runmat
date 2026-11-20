@@ -2,7 +2,9 @@
 
 use super::{invalid_component, BuiltinResult, Observation};
 use crate::builtins::datetime::datenum_from_naive;
-use chrono::{DateTime, NaiveDateTime};
+use chrono::{DateTime, Duration, NaiveDateTime};
+
+const SECONDS_PER_DAY: i64 = 86_400;
 
 #[derive(Clone, Copy)]
 pub(in super::super) enum Unit {
@@ -10,6 +12,7 @@ pub(in super::super) enum Unit {
     Minute,
     Hour,
     Day,
+    Week,
 }
 
 impl Unit {
@@ -19,6 +22,7 @@ impl Unit {
             "minute" => Some(Self::Minute),
             "hour" => Some(Self::Hour),
             "day" => Some(Self::Day),
+            "week" => Some(Self::Week),
             _ => None,
         }
     }
@@ -29,6 +33,7 @@ impl Unit {
             Self::Minute => "minute",
             Self::Hour => "hour",
             Self::Day => "day",
+            Self::Week => "week",
         }
     }
 
@@ -37,12 +42,22 @@ impl Unit {
             Self::Second => 1,
             Self::Minute => 60,
             Self::Hour => 3600,
-            Self::Day => 86400,
+            Self::Day => SECONDS_PER_DAY,
+            Self::Week => 7 * SECONDS_PER_DAY,
+        }
+    }
+
+    fn anchor(self) -> i64 {
+        // Sunday, 4 January 1970, on the unzoned civil timeline.
+        if matches!(self, Self::Week) {
+            3 * SECONDS_PER_DAY
+        } else {
+            0
         }
     }
 
     pub(super) fn locate(self, serial: f64, civil: NaiveDateTime) -> BuiltinResult<Observation> {
-        let mut period = civil.and_utc().timestamp().div_euclid(self.seconds());
+        let mut period = (civil.and_utc().timestamp() - self.anchor()).div_euclid(self.seconds());
         let mut opening = datenum_from_naive(self.start(period)?);
         // Converting a civil serial back to a timestamp can round an exact
         // input edge to just before that edge. Compare against the same
@@ -63,8 +78,29 @@ impl Unit {
         })
     }
 
-    pub(super) fn label(self, period: i64) -> BuiltinResult<String> {
+    pub(super) fn label(
+        self,
+        period: i64,
+        first: i64,
+        include_right: bool,
+    ) -> BuiltinResult<String> {
         let start = self.start(period)?;
+        if matches!(self, Self::Week) {
+            let last_day = start
+                .checked_add_signed(Duration::days(6))
+                .ok_or_else(invalid_component)?;
+            let opening = if include_right && period != first {
+                '('
+            } else {
+                '['
+            };
+            let closing = if include_right { ']' } else { ')' };
+            return Ok(format!(
+                "{opening}{}, {}{closing}",
+                start.format("%d-%b-%Y"),
+                last_day.format("%d-%b-%Y")
+            ));
+        }
         let format = match self {
             Self::Day => "%d-%b-%Y",
             _ => "%d-%b-%Y %H:%M:%S",
@@ -73,7 +109,7 @@ impl Unit {
     }
 
     fn start(self, period: i64) -> BuiltinResult<NaiveDateTime> {
-        let seconds = period * self.seconds();
+        let seconds = period * self.seconds() + self.anchor();
         DateTime::from_timestamp(seconds, 0)
             .map(|date| date.naive_utc())
             .ok_or_else(invalid_component)

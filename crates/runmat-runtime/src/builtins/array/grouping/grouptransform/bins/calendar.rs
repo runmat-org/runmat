@@ -48,7 +48,7 @@ impl Unit {
 
     fn label(self, period: i64, first: i64, include_right: bool) -> BuiltinResult<String> {
         match self {
-            Self::Clock(unit) => unit.label(period),
+            Self::Clock(unit) => unit.label(period, first, include_right),
             Self::Months(unit) => unit.label(period, first, include_right),
         }
     }
