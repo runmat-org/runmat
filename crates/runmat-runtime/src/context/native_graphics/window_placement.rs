@@ -178,7 +178,8 @@ impl RuntimeContext {
             placement,
             callback,
         };
-        self.complete_native_placement(service, request).await
+        self.complete_native_placement(service.as_ref(), request)
+            .await
     }
 
     async fn complete_native_placement(
