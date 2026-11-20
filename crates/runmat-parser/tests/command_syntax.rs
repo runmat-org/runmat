@@ -318,6 +318,27 @@ fn diary_command_forms_rewrite_to_string_args() {
 }
 
 #[test]
+fn demo_command_forms_pass_product_and_short_name_as_text() {
+    let program = parse_with_options(
+        "demo\ndemo matlab\ndemo toolbox stats",
+        ParserOptions::new(CompatMode::Matlab),
+    )
+    .unwrap();
+    assert_eq!(program.body.len(), 3);
+    let expected: &[&[&str]] = &[&[], &["\"matlab\""], &["\"toolbox\"", "\"stats\""]];
+    for (statement, expected) in program.body.iter().zip(expected) {
+        let Stmt::ExprStmt(Expr::CommandCall(name, args, _), false, _) = statement else {
+            panic!("expected demo command, got {statement:?}");
+        };
+        assert_eq!(name, "demo");
+        assert_eq!(args.len(), expected.len());
+        for (arg, expected) in args.iter().zip(*expected) {
+            assert!(matches!(arg, Expr::String(text, _) if text == *expected));
+        }
+    }
+}
+
+#[test]
 fn axis_command_modes_rewrite_to_string_args() {
     for src in [
         "axis auto",

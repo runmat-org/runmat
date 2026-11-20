@@ -6,6 +6,7 @@ use url::Url;
 
 pub(crate) const MAX_VIEWER_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 
+mod demo;
 mod navigation;
 mod document;
 mod invocation;

@@ -106,31 +106,13 @@ impl RuntimeContext {
         outputs: usize,
         launch: impl Future<Output = Result<ExternalWebLaunch, RuntimeError>>,
     ) -> Result<RootedValueSequence, RuntimeError> {
-        let invalid_authority = |error| {
-            host_allocation_runtime_error(
-                Some(self),
-                "RunMat:Placement:InsufficientResourceEvidence",
-                "web: the original browser launch authority is no longer available",
-                error,
-            )
-        };
-        let authority = CapturedHostAllocation::capture(self).map_err(invalid_authority)?;
-        if authority.is_managed() {
-            return Err(invalid_authority(HostAllocationError::StaleAuthority));
-        }
+        let admission = ExternalWebAdmission::capture(self, "web")?;
         // Admit the requested result before the browser can receive the request.
         // The launch acknowledgement then selects one already-rooted result.
         let opened = external_outputs(self, ExternalWebLaunch::Opened, outputs)?;
         let no_browser = external_outputs(self, ExternalWebLaunch::NoBrowser, outputs)?;
         let failed = external_outputs(self, ExternalWebLaunch::LaunchFailed, outputs)?;
-        let mut launch = std::pin::pin!(launch);
-        let status = poll_fn(|cx| {
-            authority.check(self).map_err(invalid_authority)?;
-            let result = launch.as_mut().poll(cx);
-            authority.check(self).map_err(invalid_authority)?;
-            result
-        })
-        .await?;
+        let status = admission.acknowledge(self, launch).await?;
         Ok(match status {
             ExternalWebLaunch::Opened => opened,
             ExternalWebLaunch::NoBrowser => no_browser,
@@ -191,6 +173,59 @@ impl RuntimeContext {
     }
 }
 
+/// Observe a browser submission only under the original invocation.
+pub(super) struct ExternalWebAdmission {
+    authority: CapturedHostAllocation,
+    builtin: &'static str,
+}
+
+impl ExternalWebAdmission {
+    pub(super) fn capture(
+        runtime: &RuntimeContext,
+        builtin: &'static str,
+    ) -> Result<Self, RuntimeError> {
+        let authority = CapturedHostAllocation::capture(runtime)
+            .map_err(|error| Self::invalid_authority(runtime, builtin, error))?;
+        if authority.is_managed() {
+            return Err(Self::invalid_authority(
+                runtime,
+                builtin,
+                HostAllocationError::StaleAuthority,
+            ));
+        }
+        Ok(Self { authority, builtin })
+    }
+
+    pub(super) async fn acknowledge(
+        &self,
+        runtime: &RuntimeContext,
+        launch: impl Future<Output = Result<ExternalWebLaunch, RuntimeError>>,
+    ) -> Result<ExternalWebLaunch, RuntimeError> {
+        let invalid = |error| Self::invalid_authority(runtime, self.builtin, error);
+        let mut launch = std::pin::pin!(launch);
+        poll_fn(|cx| {
+            self.authority.check(runtime).map_err(invalid)?;
+            let result = launch.as_mut().poll(cx);
+            self.authority.check(runtime).map_err(invalid)?;
+            result
+        })
+        .await
+    }
+
+    fn invalid_authority(
+        runtime: &RuntimeContext,
+        builtin: &str,
+        error: HostAllocationError,
+    ) -> RuntimeError {
+        host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:Placement:InsufficientResourceEvidence",
+            format!("{builtin}: the original browser launch authority is no longer available"),
+            error,
+        )
+    }
+}
+
 fn external_outputs(
     runtime: &RuntimeContext,
     status: ExternalWebLaunch,
@@ -234,6 +269,22 @@ fn character(text: &str) -> Value {
 }
 
 fn text_argument(value: &Value) -> Result<std::borrow::Cow<'_, str>, RuntimeError> {
+    scalar_text_argument(value).map_err(|error| match error {
+        WebTextArgumentError::InvalidCodeUnits => invalid("text contains malformed UTF-16"),
+        WebTextArgumentError::NotScalarText => {
+            invalid("addresses and options must be character vectors or strings")
+        }
+    })
+}
+
+pub(super) enum WebTextArgumentError {
+    InvalidCodeUnits,
+    NotScalarText,
+}
+
+pub(super) fn scalar_text_argument(
+    value: &Value,
+) -> Result<std::borrow::Cow<'_, str>, WebTextArgumentError> {
     use std::borrow::Cow;
     match value {
         Value::String(text) => text.as_str().map(Cow::Borrowed),
@@ -247,11 +298,11 @@ fn text_argument(value: &Value) -> Result<std::borrow::Cow<'_, str>, RuntimeErro
         {
             return runmat_value::decode_utf16_code_units(array.data())
                 .map(Cow::Owned)
-                .map_err(|_| invalid("text contains malformed UTF-16"));
+                .map_err(|_| WebTextArgumentError::InvalidCodeUnits);
         }
         _ => None,
     }
-    .ok_or_else(|| invalid("addresses and options must be character vectors or strings"))
+    .ok_or(WebTextArgumentError::NotScalarText)
 }
 
 fn invalid(message: &'static str) -> RuntimeError {
@@ -374,6 +425,7 @@ mod tests {
 
     struct Host {
         launches: Cell<usize>,
+        launch_target: Cell<&'static str>,
         launch_status: Cell<ExternalWebLaunch>,
         projections: Cell<usize>,
         tab: WebViewerTab,
@@ -392,7 +444,7 @@ mod tests {
             &self,
             address: ExternalWebTarget,
         ) -> RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
-            assert_eq!(address.as_str(), "https://example.test/");
+            assert_eq!(address.as_str(), self.launch_target.get());
             self.launches.set(self.launches.get() + 1);
             let status = self.launch_status.get();
             Box::pin(async move { Ok(status) })
@@ -430,6 +482,7 @@ mod tests {
     fn web_call_projects_status_empty_browser_outputs_and_viewer_text_class() {
         let host = Rc::new(Host {
             launches: Cell::new(0),
+            launch_target: Cell::new("https://example.test/"),
             launch_status: Cell::new(ExternalWebLaunch::LaunchFailed),
             projections: Cell::new(0),
             tab: WebViewerTab::new(Rc::new(Tab)),
@@ -510,6 +563,127 @@ mod tests {
             ));
             assert_eq!(result.err().unwrap().identifier(), Some(identifier));
         }
+    }
+
+    #[test]
+    fn demo_opens_verified_examples_only_in_the_selected_browser() {
+        let host = Rc::new(Host {
+            launches: Cell::new(0),
+            launch_target: Cell::new("https://github.com/runmat-org/runmat-examples"),
+            launch_status: Cell::new(ExternalWebLaunch::Opened),
+            projections: Cell::new(0),
+            tab: WebViewerTab::new(Rc::new(Tab)),
+        });
+        let cancellation = runmat_execution::CancellationSource::new();
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(crate::execution::RuntimeExecutionService::new()),
+            cancellation.token(),
+        )
+        .with_service_ports(RuntimeServicePorts::default().with_host(host.clone()));
+        use crate::dispatcher::{
+            call_builtin_sequence_async_in_context,
+            call_builtin_sequence_async_with_outputs_in_context,
+        };
+        let call = |args: &[Value], outputs| {
+            block_on(call_builtin_sequence_async_with_outputs_in_context(
+                &runtime, "demo", args, outputs,
+            ))
+        };
+        let bare = block_on(call_builtin_sequence_async_in_context(
+            &runtime,
+            "demo",
+            &[],
+        ))
+        .expect("demo uses the selected host without an implicit output");
+        assert!(bare.value().is_empty());
+        for (args, relative) in [
+            (vec![Value::string("matlab")], "matlab"),
+            (vec![Value::string("simulink")], "simulink"),
+            (vec![Value::string("toolbox"), character("stats")], "stats"),
+            (
+                vec![character("toolbox"), Value::string("vision")],
+                "vision",
+            ),
+            (
+                vec![character("simulink"), character("slcontrol")],
+                "slcontrol",
+            ),
+            (vec![Value::string("blockset"), character("mcb")], "mcb"),
+        ] {
+            let expected = match relative {
+                "matlab" => "https://www.mathworks.com/help/releases/R2026a/matlab/examples.html",
+                "simulink" => {
+                    "https://www.mathworks.com/help/releases/R2026a/simulink/examples.html"
+                }
+                "stats" => "https://www.mathworks.com/help/releases/R2026a/stats/examples.html",
+                "vision" => "https://www.mathworks.com/help/releases/R2026a/vision/examples.html",
+                "slcontrol" => {
+                    "https://www.mathworks.com/help/releases/R2026a/slcontrol/examples.html"
+                }
+                "mcb" => "https://www.mathworks.com/help/releases/R2026a/mcb/examples.html",
+                _ => unreachable!(),
+            };
+            host.launch_target.set(expected);
+            assert!(call(&args, 0).unwrap().value().is_empty());
+        }
+        let invalid = "RunMat:demo:InvalidArgument";
+        for (args, outputs, identifier) in [
+            (vec![], 1, invalid),
+            (vec![Value::Num(1.0)], 0, invalid),
+            (vec![Value::string("toolbox")], 0, invalid),
+            (
+                vec![Value::string("matlab"), character("stats")],
+                0,
+                invalid,
+            ),
+            (vec![character("demos")], 0, invalid),
+            (
+                vec![Value::string("toolbox"), character("https://example.test/")],
+                0,
+                "RunMat:demo:ExamplesUnavailable",
+            ),
+        ] {
+            assert_eq!(
+                call(&args, outputs).unwrap_err().identifier(),
+                Some(identifier)
+            );
+        }
+        assert_eq!(host.launches.get(), 7);
+        assert_eq!(host.projections.get(), 0);
+
+        host.launch_target
+            .set("https://github.com/runmat-org/runmat-examples");
+        for (status, identifier) in [
+            (
+                ExternalWebLaunch::NoBrowser,
+                "RunMat:demo:BrowserUnavailable",
+            ),
+            (
+                ExternalWebLaunch::LaunchFailed,
+                "RunMat:demo:BrowserLaunchFailed",
+            ),
+        ] {
+            host.launch_status.set(status);
+            assert_eq!(call(&[], 0).unwrap_err().identifier(), Some(identifier));
+        }
+        assert_eq!(host.launches.get(), 9);
+        cancellation.cancel(runmat_execution::CancellationReason::User);
+        assert!(call(&[], 0).is_err());
+        assert_eq!(host.launches.get(), 9);
+
+        let headless =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        assert_eq!(
+            block_on(call_builtin_sequence_async_with_outputs_in_context(
+                &headless,
+                "demo",
+                &[],
+                0,
+            ))
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:demo:BrowserUnavailable")
+        );
     }
 
     #[test]

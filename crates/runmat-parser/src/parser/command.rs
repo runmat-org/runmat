@@ -118,6 +118,10 @@ const COMMAND_VERBS: &[CommandVerb] = &[
         arg_kind: REQUIRED_PATH_WORDS,
     },
     CommandVerb {
+        name: "demo",
+        arg_kind: OPTIONAL_PATH_WORDS,
+    },
+    CommandVerb {
         name: "libfunctionsview",
         arg_kind: CommandArgKind::CharacterWords,
     },
