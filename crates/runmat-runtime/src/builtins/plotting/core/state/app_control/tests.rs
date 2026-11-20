@@ -678,6 +678,12 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &checked, Some("Value"), "test").unwrap(),
             Value::Bool(true)
         );
+        let mut uncheck_wait = wait(&[
+            check_box.value().clone(),
+            Value::from("Value"),
+            Value::Bool(false),
+        ]);
+        assert!(poll_wait(uncheck_wait.as_mut()).is_pending());
         let GraphicsReceiverKind::AppControl { slot, .. } = checked.receiver().kind() else {
             panic!("expected a live check box");
         };
@@ -705,6 +711,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &unchecked, Some("Value"), "test").unwrap(),
             Value::Bool(false)
         );
+        assert!(matches!(
+            poll_wait(uncheck_wait.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
         assert!(request_activation(unchecked.figure_receiver(), &checked_scene, slot).is_err());
 
         let ordinary = Value::Num(

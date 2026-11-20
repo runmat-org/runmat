@@ -35,9 +35,9 @@ impl Property {
 
     fn read(self, frame: &AppControlFrame) -> Option<bool> {
         match (self, frame.kind) {
-            (Self::Value, AppControlKind::StateButton { value }) => Some(value),
+            (Self::Value, kind) => kind.value(),
             (Self::Visible, kind) if kind != AppControlKind::Tab => Some(frame.visible),
-            (Self::Enable, kind) if kind.is_button() || kind == AppControlKind::Label => {
+            (Self::Enable, kind) if kind.is_pressable() || kind == AppControlKind::Label => {
                 Some(frame.enabled)
             }
             _ => None,
