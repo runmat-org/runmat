@@ -30,6 +30,10 @@ impl Binary16 {
         self.0
     }
 
+    pub const fn is_zero(self) -> bool {
+        self.0 & 0x7fff == 0
+    }
+
     pub const fn is_nan(self) -> bool {
         self.0 & 0x7fff > 0x7c00
     }

@@ -23,6 +23,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     };
     let invalid = match &input.kind {
         ValueKindFact::Numeric(numeric) => numeric.domain == NumericDomain::Complex,
+        // Nominal half does not prove issued storage, real components or
+        // NaN-free data. The selected host conversion checks those properties.
+        ValueKindFact::Object(object) => !object
+            .runtime_class
+            .as_ref()
+            .is_some_and(|class| class.is(standard::HALF)),
         ValueKindFact::Unknown
         | ValueKindFact::Logical
         | ValueKindFact::Character

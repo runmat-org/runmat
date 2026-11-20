@@ -56,6 +56,13 @@ value and `imag` returns positive zeros. `conj` shares real input and flips
 only the imaginary sign bit of complex input. The host writer reuses the
 shape and admits any new binary16 payload under the selected budget.
 
+`logical(A)` reads real half storage directly. It treats both zero signs as
+false, and subnormal nonzeros and infinities as true. Complex storage and NaN
+raise the ordinary conversion error. The output uses the same shaped logical
+storage and selected allocation policy as half classification. See the
+[R2026a logical reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/logical.html)
+and the half method list in the R2023b MATLAB Coder reference linked above.
+
 The existing `isa` and `isnumeric` queries recognize issued half storage as
 numeric. The [MATLAB `isa` reference](https://www.mathworks.com/help/matlab/ref/isa.html)
 also lists half in the floating-point category. `isreal` checks the stored

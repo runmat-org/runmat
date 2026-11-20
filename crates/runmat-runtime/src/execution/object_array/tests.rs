@@ -473,17 +473,75 @@ fn intrinsic_half_predicates_preserve_complex_storage_shape_and_managed_masks() 
     let call = |name| block_on(call_builtin_async_in_context(&runtime, name, args)).unwrap();
     assert_eq!(call("isreal").value(), &Value::Bool(false));
     assert_eq!(call("isfinite").value(), &Value::Bool(true));
+    let conversion_error = |input: &Value, reason: &str| {
+        let error = block_on(call_builtin_async_in_context(
+            &runtime,
+            "logical",
+            std::slice::from_ref(input),
+        ))
+        .unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:logical:ConversionNotPossible")
+        );
+        assert!(error.message().contains(reason), "{error}");
+    };
+    conversion_error(scalar.value(), "complex");
+    let zero = make_half(Value::Num(-0.0));
+    assert_eq!(
+        block_on(call_builtin_async_in_context(
+            &runtime,
+            "logical",
+            std::slice::from_ref(zero.value()),
+        ))
+        .unwrap()
+        .value(),
+        &Value::Bool(false),
+    );
+    drop(zero);
+
+    let real = make_half(Value::Tensor(
+        Tensor::new(
+            vec![0.0, -0.0, 2.0_f64.powi(-24), f64::NEG_INFINITY],
+            vec![2, 1, 2],
+        )
+        .unwrap(),
+    ));
+    let before = ledger.snapshot().live_reserved_bytes;
+    let logical = block_on(call_builtin_async_in_context(
+        &runtime,
+        "logical",
+        std::slice::from_ref(real.value()),
+    ))
+    .unwrap();
+    let Value::LogicalArray(cast) = logical.value() else {
+        panic!("logical conversion must retain the half dimensions");
+    };
+    assert_eq!(cast.shape.as_slice(), [2, 1, 2]);
+    assert_eq!(cast.data.as_slice(), [0, 0, 1, 1]);
+    assert!(ledger.snapshot().live_reserved_bytes > before);
+    drop(logical);
+    let nan = make_half(Value::Tensor(
+        Tensor::new(vec![1.0, 0.0, f64::NAN, 2.0], vec![2, 2]).unwrap(),
+    ));
+    let before = ledger.snapshot().live_reserved_bytes;
+    conversion_error(nan.value(), "NaN");
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before);
+    drop(nan);
+
     let empty = make_half(Value::Tensor(Tensor::new(vec![], vec![0, 2, 3]).unwrap()));
     let args = std::slice::from_ref(empty.value());
     let call = |name| block_on(call_builtin_async_in_context(&runtime, name, args)).unwrap();
     assert_eq!(call("isreal").value(), &Value::Bool(true));
     assert_eq!(call("allfinite").value(), &Value::Bool(true));
-    let result = call("isfinite");
-    let Value::LogicalArray(mask) = result.value() else {
-        panic!("empty half returns a shaped logical mask");
-    };
-    assert_eq!(mask.shape.as_slice(), [0, 2, 3]);
-    assert!(mask.data.as_slice().is_empty());
+    for name in ["isfinite", "logical"] {
+        let result = call(name);
+        let Value::LogicalArray(mask) = result.value() else {
+            panic!("{name}: empty half must return a shaped logical mask");
+        };
+        assert_eq!(mask.shape.as_slice(), [0, 2, 3]);
+        assert!(mask.data.as_slice().is_empty());
+    }
 
     let (denied, denied_ledger, _) = self::runtime(1);
     assert!(block_on(call_builtin_async_in_context(
@@ -492,8 +550,14 @@ fn intrinsic_half_predicates_preserve_complex_storage_shape_and_managed_masks() 
         std::slice::from_ref(half.value()),
     ))
     .is_err());
+    assert!(block_on(call_builtin_async_in_context(
+        &denied,
+        "logical",
+        std::slice::from_ref(real.value()),
+    ))
+    .is_err());
     assert_eq!(denied_ledger.snapshot().live_reserved_bytes, 0);
-    drop((result, empty, scalar, half));
+    drop((real, empty, scalar, half));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 

@@ -14,10 +14,12 @@ use runmat_value::{HalfArray, ObjectInstance, Value};
 
 mod binary;
 mod ingress;
+mod mask;
 mod output;
 pub(crate) use binary::HalfAdditive;
 #[cfg(test)]
 pub(super) use ingress::construct_with_budget;
+pub(crate) use mask::HalfMask;
 pub(crate) use output::{identity, map_promoting_unary, negate, HalfComponents};
 
 pub(crate) fn issue(

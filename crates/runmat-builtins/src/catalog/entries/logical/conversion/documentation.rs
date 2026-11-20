@@ -11,7 +11,7 @@ BuiltinDocumentationSection {
 "NaN and complex numeric inputs raise conversion errors rather than being coerced.",
 "Character arrays are converted elementwise by interpreting code points (so `'A'` becomes `true`, `'\\0'` becomes `false`).",
 "When RunMat extensions are enabled, string arrays convert elementwise by whether each element is nonempty; scalar strings remain unsupported.",
-"Structs, cells, objects, and other unsupported types raise conversion errors.",
+"An existing host half array converts directly from binary16 storage. Other objects, structs, cells, and unsupported types raise conversion errors.",
 "Scalar results become logical scalars (`true`/`false`); dense higher-rank arrays produce dense logical arrays, and sparse inputs preserve sparse storage."] }
 ,
 
