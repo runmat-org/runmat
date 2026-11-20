@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::call::FunctionArgumentView;
-use runmat_plot::plots::app_grid::{GridCell, GridSpec, GridTrack, MAX_GRID_TRACKS};
+#[cfg(test)]
+use runmat_plot::plots::app_grid::GridCell;
+use runmat_plot::plots::app_grid::{GridSpec, GridTrack, MAX_GRID_TRACKS};
 
 pub(super) fn attach(
     frames: &mut [AppControlFrame],
