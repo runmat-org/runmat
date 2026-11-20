@@ -1,0 +1,692 @@
+use super::*;
+use crate::call::BuiltinArguments;
+use crate::context::{
+    GraphicsCallbackReceipt, GraphicsFlushDisposition, GraphicsFlushReceipt, GraphicsFlushRequest,
+    GraphicsPresentation, RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService,
+    RuntimeServicePorts,
+};
+use crate::execution::RuntimeExecutionService;
+use std::cell::Cell;
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::task::{Context, Poll};
+
+#[derive(Default)]
+struct Host {
+    reject_before_commit: Cell<bool>,
+    reject_presentation: Cell<bool>,
+    admissions: Cell<u32>,
+    presentations: Cell<u32>,
+    staged: Cell<u32>,
+    expected_tables: Cell<usize>,
+}
+
+impl RuntimeGraphicsPresentationService for Host {
+    fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
+        panic!("app table must use selected presentation");
+    }
+
+    fn admit_scene_update(&self, proposal: &RuntimeGraphicsSceneProposal) -> BuiltinResult<()> {
+        assert!(graphics_receiver_valid(proposal.receiver()));
+        assert!(proposal.retained_byte_upper_bound() > 0);
+        self.admissions.set(self.admissions.get() + 1);
+        if self.reject_before_commit.get() {
+            return Err(error("test selected host refused admission"));
+        }
+        Ok(())
+    }
+
+    fn present_scene_update(
+        &self,
+        scene: RuntimeGraphicsScene,
+    ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
+        self.presentations.set(self.presentations.get() + 1);
+        let tables = scene.figure().ui_tables();
+        assert_eq!(tables.len(), self.expected_tables.get());
+        if let Some(table) = tables.first() {
+            assert_eq!(table.rows()[0][0], "18446744073709551615");
+        }
+        if self.reject_presentation.get() {
+            return Err(error("test selected host refused presentation"));
+        }
+        Ok(Box::pin(Paint(false)))
+    }
+
+    fn stage_scene(
+        &self,
+        receiver: GraphicsReceiverRef,
+    ) -> BuiltinResult<crate::context::GraphicsSceneStaging> {
+        assert!(graphics_receiver_valid(&receiver));
+        self.staged.set(self.staged.get() + 1);
+        Ok(crate::context::GraphicsSceneStaging::DeferredToFlush)
+    }
+}
+
+struct Paint(bool);
+
+impl Future for Paint {
+    type Output = BuiltinResult<GraphicsFlushReceipt>;
+
+    fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
+        self.0 = true;
+        Poll::Ready(Ok(GraphicsFlushReceipt {
+            presentation: GraphicsPresentation::Presented,
+            callbacks: GraphicsCallbackReceipt::Deferred,
+        }))
+    }
+}
+
+impl RuntimeGraphicsFlushOperation for Paint {
+    fn disposition(&self) -> GraphicsFlushDisposition {
+        if self.0 {
+            GraphicsFlushDisposition::Published
+        } else {
+            GraphicsFlushDisposition::NotPublished
+        }
+    }
+
+    fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
+        self.disposition()
+    }
+}
+
+#[test]
+fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let host = Rc::new(Host::default());
+        host.expected_tables.set(1);
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(
+                RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+            )
+            .with_search_path(Arc::new(
+                crate::builtins::common::path_state::SearchPath::new("/workspace/icons".into()),
+            ));
+        let _scope = runtime.enter();
+        let parent = crate::builtins::plotting::uifigure::uifigure_builtin(
+            Some(runtime.clone()),
+            BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+        )
+        .unwrap();
+        let owner = current_figure_handle();
+        let data = Value::Tensor(
+            runmat_value::Tensor::new_integer(
+                runmat_value::IntegerStorage::U64(vec![u64::MAX, 1, 2, 3]),
+                vec![2, 2],
+            )
+            .unwrap(),
+        );
+        let create_table = |data: &Value| {
+            let arguments = [parent.value().clone(), Value::from("Data"), data.clone()];
+            futures::executor::block_on(crate::builtins::table::builtins::uitable_builtin(
+                Some(runtime.clone()),
+                BuiltinArguments::from_borrowed(&arguments, Some(&runtime)).unwrap(),
+            ))
+        };
+
+        host.reject_before_commit.set(true);
+        assert!(create_table(&data).is_err());
+        assert_eq!(host.presentations.get(), 0);
+        assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
+
+        host.reject_before_commit.set(false);
+        host.reject_presentation.set(true);
+        assert!(create_table(&data).is_err());
+        assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
+
+        host.reject_presentation.set(false);
+        let table = create_table(&data).unwrap();
+        let selection =
+            crate::builtins::plotting::properties::select_graphics_property(table.value(), "test")
+                .unwrap()
+                .unwrap();
+        assert!(matches!(
+            selection.receiver().kind(),
+            GraphicsReceiverKind::UiTable { .. }
+        ));
+        assert_eq!(read_data(&selection, Some(&runtime), "get").unwrap(), data);
+        assert_eq!(host.admissions.get(), 3);
+        assert_eq!(host.presentations.get(), 2);
+
+        use crate::builtins::plotting::properties::ui_style;
+        use crate::builtins::table::{
+            table_height, table_variable_names_from_object, table_variables,
+        };
+        use runmat_plot::plots::figure::{
+            UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
+            UiTableIcon, UiTableIconAlignment, UiTableTextAlignment,
+        };
+        use runmat_types::standard::UI_STYLE;
+        use runmat_value::ObjectInstance;
+        let add_object = |target, style: &Value| {
+            futures::executor::block_on(styles::add(&runtime, table.value(), target, style))
+        };
+        let add = |target, pairs: &[(&str, &Value)]| {
+            let style = ui_style::materialize(&runtime, None, pairs)?;
+            add_object(target, style.value())
+        };
+        let remove = |order: Option<&[usize]>| {
+            futures::executor::block_on(styles::remove(&runtime, table.value(), order))
+        };
+        let painted =
+            |row, column| clone_figure(owner).unwrap().ui_tables()[0].cell_style(row, column);
+        let red = Value::from("#ff0000");
+        let green = Value::from("#00ff00");
+        let blue = Value::from("#0000ff");
+        let yellow = Value::from("#ffff00");
+        let right = Value::from("right");
+        let left = Value::from("left");
+        let bold = Value::from("bold");
+        let italic = Value::from("italic");
+        let normal = Value::from("normal");
+        let monospace = Value::from("Fixture Mono");
+        let proportional = Value::from("proportional");
+        let success = Value::from("success");
+        let no_icon = Value::from("none");
+        let missing_named_target = Value::from("Torque");
+        assert!(
+            add(
+                styles::Target::ColumnNames(&missing_named_target),
+                &[("BackgroundColor", &red)],
+            )
+            .is_err(),
+            "a matrix Data value does not acquire named columns"
+        );
+        let empty_style = ui_style::materialize(&runtime, None, &[]).unwrap();
+        let whole_style = ui_style::materialize(
+            &runtime,
+            Some(empty_style.value()),
+            &[("backgroundColor", &red), ("FontColor", &blue)],
+        )
+        .unwrap();
+        add_object(styles::Target::Table, whole_style.value()).unwrap();
+        let successor = ui_style::materialize(
+            &runtime,
+            Some(whole_style.value()),
+            &[("BackgroundColor", &green)],
+        )
+        .unwrap();
+        assert_eq!(
+            ui_style::style_object(&runtime, successor.value(), "test")
+                .unwrap()
+                .property("BackgroundColor"),
+            Some(&green),
+        );
+        drop(whole_style);
+        drop(empty_style);
+        add(
+            styles::Target::Cells(&[[1, 1]]),
+            &[
+                ("BackgroundColor", &green),
+                ("HorizontalAlignment", &right),
+                ("FontWeight", &bold),
+                ("FontAngle", &italic),
+                ("HorizontalClipping", &left),
+                ("FontName", &monospace),
+                ("Icon", &success),
+                ("IconAlignment", &right),
+            ],
+        )
+        .unwrap();
+        assert_eq!(painted(0, 0).font_weight, Some(UiTableFontWeight::Bold));
+        assert_eq!(painted(0, 0).font_angle, Some(UiTableFontAngle::Italic));
+        add(
+            styles::Target::Rows(&[1, 2]),
+            &[
+                ("BackgroundColor", &yellow),
+                ("FontWeight", &normal),
+                ("FontAngle", &normal),
+                ("HorizontalClipping", &right),
+                ("FontName", &proportional),
+                ("Icon", &no_icon),
+            ],
+        )
+        .unwrap();
+        let ordered = styles::read(&runtime, table.value()).unwrap();
+        assert_eq!(ordered.len(), 3, "the row vector is one style application");
+        assert_eq!(ordered[2].targets.len(), 2);
+        drop(ordered);
+        let configurations = |count| {
+            let rooted = styles::configurations(&runtime, table.value()).unwrap();
+            let Value::Object(value) = rooted.value() else {
+                panic!("expected a table of applied Styles");
+            };
+            assert_eq!(table_height(value).unwrap(), count);
+            assert_eq!(
+                table_variable_names_from_object(value).unwrap(),
+                ["Target", "TargetIndex", "Style"],
+            );
+            rooted
+        };
+        let applied = configurations(3);
+        let Value::Object(configurations_table) = applied.value() else {
+            unreachable!();
+        };
+        let variables = table_variables(configurations_table).unwrap();
+        let Some(Value::ObjectArray(objects)) = variables.fields.get("Style") else {
+            panic!("expected the Style column to use typed object storage");
+        };
+        assert_eq!(objects.shape(), [3, 1]);
+        let stored = ui_style::style_object(&runtime, &objects.data()[0], "test").unwrap();
+        assert_eq!(stored.property("BackgroundColor"), Some(&red));
+        let cell_style = ui_style::style_object(&runtime, &objects.data()[1], "test").unwrap();
+        assert_eq!(cell_style.property("FontName"), Some(&monospace));
+        let Some(Value::Cell(indices)) = variables.fields.get("TargetIndex") else {
+            panic!("expected a TargetIndex cell column");
+        };
+        assert_eq!(
+            indices.data()[2],
+            Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap())
+        );
+        assert_eq!(
+            painted(0, 0),
+            UiTableCellStyle {
+                background: Some([1.0, 1.0, 0.0]),
+                foreground: Some([0.0, 0.0, 1.0]),
+                alignment: Some(UiTableTextAlignment::Right),
+                font_weight: Some(UiTableFontWeight::Normal),
+                font_angle: Some(UiTableFontAngle::Normal),
+                horizontal_clipping: Some(UiTableHorizontalClipping::Right),
+                font_name: Some("proportional".into()),
+                icon: Some(UiTableIcon::Hidden),
+                icon_alignment: Some(UiTableIconAlignment::Right),
+            },
+            "later rows override an earlier cell only for properties they specify",
+        );
+        assert_eq!(painted(1, 1).background, Some([1.0, 1.0, 0.0]));
+        assert!(add(styles::Target::Columns(&[3]), &[("FontColor", &red)]).is_err());
+        let admitted = host.admissions.get();
+        assert!(add(
+            styles::Target::Table,
+            &[("Icon", &Value::from("custom.svg"))]
+        )
+        .is_err());
+        use runmat_value::{IntegerStorage, Tensor};
+        for invalid_icon in [
+            Value::Tensor(Tensor::new(vec![f64::NAN], vec![1, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![1.01], vec![1, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![0.0; 129], vec![129, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![0.0; 4], vec![1, 1, 4]).unwrap()),
+            Value::Tensor(
+                Tensor::new_integer(IntegerStorage::I16(vec![0; 3]), vec![1, 1, 3]).unwrap(),
+            ),
+        ] {
+            assert!(add(styles::Target::Table, &[("Icon", &invalid_icon)]).is_err());
+        }
+        assert_eq!(host.admissions.get(), admitted);
+        assert!(add(
+            styles::Target::Table,
+            &[("FontAngle", &Value::from("oblique"))]
+        )
+        .is_err());
+        assert!(remove(Some(&[1, 4])).is_err());
+        assert!(add(
+            styles::Target::Table,
+            &[("HorizontalClipping", &Value::Bool(false))]
+        )
+        .is_err());
+        let other = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
+        assert!(styles::read(&other, table.value()).is_err());
+        let foreign = ui_style::materialize(&other, None, &[]).unwrap();
+        assert!(add_object(styles::Target::Table, foreign.value()).is_err());
+        let forged = Value::Object(ObjectInstance::new(UI_STYLE));
+        assert!(add_object(styles::Target::Table, &forged).is_err());
+        host.reject_before_commit.set(true);
+        assert!(remove(Some(&[1, 3])).is_err());
+        assert_eq!(configurations(3).value(), applied.value());
+        host.reject_before_commit.set(false);
+        remove(Some(&[1, 3])).unwrap();
+        assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
+        configurations(1);
+        assert_eq!(
+            painted(0, 0),
+            UiTableCellStyle {
+                background: Some([0.0, 1.0, 0.0]),
+                foreground: None,
+                alignment: Some(UiTableTextAlignment::Right),
+                font_weight: Some(UiTableFontWeight::Bold),
+                font_angle: Some(UiTableFontAngle::Italic),
+                horizontal_clipping: Some(UiTableHorizontalClipping::Left),
+                font_name: Some("Fixture Mono".into()),
+                icon: Some(UiTableIcon::Success),
+                icon_alignment: Some(UiTableIconAlignment::Right),
+            },
+        );
+        assert_eq!(painted(1, 1), UiTableCellStyle::default());
+        remove(None).unwrap();
+        assert!(styles::read(&runtime, table.value()).unwrap().is_empty());
+        configurations(0);
+        assert_eq!(painted(0, 0), UiTableCellStyle::default());
+        let staged = host.staged.get();
+        host.reject_presentation.set(true);
+        assert!(add(styles::Target::Table, &[("BackgroundColor", &red)]).is_err());
+        assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
+        assert_eq!(painted(0, 0).background, Some([1.0, 0.0, 0.0]));
+        assert_eq!(
+            host.staged.get(),
+            staged + 1,
+            "a committed style retains its ordered state and stages corrective repaint"
+        );
+        host.reject_presentation.set(false);
+        remove(None).unwrap();
+        assert_eq!(host.presentations.get(), 9);
+
+        let grayscale = Value::Tensor(
+            Tensor::new_integer(IntegerStorage::I16(vec![i16::MIN, 0, i16::MAX]), vec![1, 3])
+                .unwrap(),
+        );
+        let rgb = Value::Tensor(
+            Tensor::new_integer(
+                IntegerStorage::U8(vec![
+                    255, 0, 128, 0, 0, 255, // red plane
+                    0, 255, 0, 0, 128, 255, // green plane
+                    0, 0, 255, 32, 64, 255, // blue plane
+                ]),
+                vec![2, 3, 3, 1],
+            )
+            .unwrap(),
+        );
+        host.reject_before_commit.set(true);
+        assert!(add(styles::Target::Table, &[("Icon", &grayscale)]).is_err());
+        assert_eq!(painted(0, 0).icon, None);
+        configurations(0);
+        host.reject_before_commit.set(false);
+        add(styles::Target::Table, &[("Icon", &grayscale)]).unwrap();
+        add(styles::Target::Cells(&[[1, 1]]), &[("Icon", &rgb)]).unwrap();
+        let Some(UiTableIcon::Raster(gray_pixels)) = painted(1, 1).icon else {
+            panic!("expected a selected grayscale texture source");
+        };
+        assert_eq!(gray_pixels.size(), [3, 1]);
+        assert_eq!(
+            gray_pixels.rgba8(),
+            &[0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255]
+        );
+        let Some(UiTableIcon::Raster(color_pixels)) = painted(0, 0).icon else {
+            panic!("expected a selected RGB texture source");
+        };
+        assert_eq!(color_pixels.size(), [3, 2]);
+        assert_eq!(
+            color_pixels.rgba8(),
+            &[
+                255, 0, 0, 255, 128, 0, 255, 255, 0, 128, 64, 255, 0, 255, 0, 255, 0, 0, 32, 255,
+                255, 255, 255, 255,
+            ]
+        );
+        let icons = configurations(2);
+        let Value::Object(icons_table) = icons.value() else {
+            unreachable!();
+        };
+        let variables = table_variables(icons_table).unwrap();
+        let Some(Value::ObjectArray(objects)) = variables.fields.get("Style") else {
+            panic!("expected retained typed Styles");
+        };
+        for (stored, expected) in objects.data().iter().zip([&grayscale, &rgb]) {
+            let object = ui_style::style_object(&runtime, stored, "test").unwrap();
+            assert_eq!(object.property("Icon"), Some(expected));
+        }
+        let foreign = ui_style::materialize(&other, None, &[("Icon", &rgb)]).unwrap();
+        let admissions = host.admissions.get();
+        assert!(add_object(styles::Target::Table, foreign.value()).is_err());
+        assert_eq!(host.admissions.get(), admissions);
+        remove(None).unwrap();
+        assert_eq!(painted(0, 0).icon, None);
+        assert_eq!(host.presentations.get(), 12);
+
+        {
+            use image::{codecs::png::PngEncoder, ColorType, ImageEncoder};
+            use runmat_filesystem::{FsProvider, MemoryFsProvider};
+            use std::path::Path;
+
+            let _files_guard = runmat_filesystem::provider_override_lock();
+            let files = Arc::new(MemoryFsProvider::with_current_dir("/workspace"));
+            let _file_selection = runmat_filesystem::replace_provider(files.clone());
+            let put = |path: &str, bytes: &[u8]| {
+                futures::executor::block_on(files.write(Path::new(path), bytes)).unwrap();
+            };
+            futures::executor::block_on(files.create_dir_all(Path::new("/workspace/icons")))
+                .unwrap();
+            runmat_filesystem::set_current_dir("/workspace").unwrap();
+            let mut png = Vec::new();
+            let expected = [11, 12, 13, 255, 231, 239, 241, 128];
+            PngEncoder::new(&mut png)
+                .write_image(&expected, 2, 1, ColorType::Rgba8)
+                .unwrap();
+            put("/workspace/icons/palette.PNG", &png);
+            put("/workspace/icons/wrong.jpg", &png);
+            put("/workspace/icons/huge.png", &vec![0; 256 * 1024 + 1]);
+            let mut too_wide = Vec::new();
+            PngEncoder::new(&mut too_wide)
+                .write_image(&[0; 129 * 4], 129, 1, ColorType::Rgba8)
+                .unwrap();
+            put("/workspace/icons/too-wide.png", &too_wide);
+
+            let authored_file = Value::from("palette.PNG");
+            add(styles::Target::Table, &[("Icon", &authored_file)]).unwrap();
+            let Some(UiTableIcon::Raster(pixels)) = painted(0, 1).icon else {
+                panic!("expected decoded selected workspace icon");
+            };
+            assert_eq!(pixels.size(), [2, 1]);
+            assert_eq!(pixels.rgba8(), expected.as_slice());
+            let file_configuration = configurations(1);
+            let Value::Object(file_table) = file_configuration.value() else {
+                unreachable!();
+            };
+            let variables = table_variables(file_table).unwrap();
+            let Some(Value::ObjectArray(objects)) = variables.fields.get("Style") else {
+                panic!("expected typed file Style");
+            };
+            assert_eq!(
+                ui_style::style_object(&runtime, &objects.data()[0], "test")
+                    .unwrap()
+                    .property("Icon"),
+                Some(&authored_file),
+            );
+
+            let admitted = host.admissions.get();
+            for invalid in [
+                "wrong.jpg",
+                "huge.png",
+                "too-wide.png",
+                "absent.gif",
+                "image.svg",
+                "file:///workspace/icons/palette.PNG",
+            ] {
+                assert!(
+                    add(styles::Target::Table, &[("Icon", &Value::from(invalid))]).is_err(),
+                    "{invalid}"
+                );
+            }
+            assert_eq!(host.admissions.get(), admitted);
+            assert_eq!(painted(0, 1).icon, Some(UiTableIcon::Raster(pixels)));
+            let pending_style =
+                ui_style::materialize(&runtime, None, &[("Icon", &authored_file)]).unwrap();
+            let cancellation = runmat_execution::cancellation::CancellationSource::new();
+            let cancelled = runtime
+                .clone()
+                .with_cancellation_token(cancellation.token());
+            cancellation.cancel(runmat_execution::CancellationReason::User);
+            assert!(futures::executor::block_on(styles::add(
+                &cancelled,
+                table.value(),
+                styles::Target::Table,
+                pending_style.value(),
+            ))
+            .is_err());
+            assert_eq!(host.admissions.get(), admitted);
+            add(
+                styles::Target::Cells(&[[1, 1]]),
+                &[("Icon", &Value::from("/workspace/icons/palette.PNG"))],
+            )
+            .unwrap();
+            remove(None).unwrap();
+        }
+        let after_styles = host.presentations.get();
+        assert_eq!(after_styles, 15);
+
+        let alias = table.value().clone();
+        let delete = |target: &Value| {
+            futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime,
+                "delete",
+                std::slice::from_ref(target),
+                0,
+            ))
+        };
+        host.reject_before_commit.set(true);
+        assert!(delete(&alias).is_err());
+        assert!(graphics_receiver_valid(selection.receiver()));
+        assert_eq!(host.presentations.get(), after_styles);
+        assert_eq!(clone_figure(owner).unwrap().ui_tables().len(), 1);
+        host.reject_before_commit.set(false);
+        host.expected_tables.set(0);
+        assert!(delete(&alias).is_ok());
+        assert_eq!(host.presentations.get(), after_styles + 1);
+        assert!(clone_figure(owner).unwrap().ui_tables().is_empty());
+        assert!(!graphics_receiver_valid(selection.receiver()));
+        assert!(read_data(&selection, Some(&runtime), "get").is_err());
+        assert!(styles::read(&runtime, &alias).is_err());
+        let Value::HandleObject(original) = table.value() else {
+            panic!("expected native table handle");
+        };
+        assert!(!crate::is_handle_valid(original));
+
+        host.expected_tables.set(1);
+        use runmat_plot::plots::figure::UiTableStyleTarget;
+        use runmat_value::{CellArray, CharArray, StringArray};
+        let mut names = vec!["Torque".to_owned(), "Mass".to_owned()];
+        names.extend((2..UiTablePresentation::MAX_COLUMNS).map(|n| format!("Variable{n}")));
+        names.push("BeyondPreview".into());
+        let mut columns =
+            vec![Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![2, 1]).unwrap()); names.len()];
+        columns[0] = Value::Tensor(
+            Tensor::new_integer(
+                runmat_value::IntegerStorage::U64(vec![u64::MAX, 1]),
+                vec![2, 1],
+            )
+            .unwrap(),
+        );
+        let named_data = crate::builtins::table::table_from_columns(names, columns).unwrap();
+        let replacement_table = create_table(&named_data).unwrap();
+        let replacement = crate::builtins::plotting::properties::select_graphics_property(
+            replacement_table.value(),
+            "test",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(selection.receiver().kind(), replacement.receiver().kind());
+        assert!(!selection.receiver().shares_lease(replacement.receiver()));
+        assert!(delete(&alias).is_err());
+        assert!(graphics_receiver_valid(replacement.receiver()));
+        assert_eq!(host.presentations.get(), after_styles + 2);
+
+        let named = |selector: &Value, color: &Value| {
+            let style = ui_style::materialize(&runtime, None, &[("BackgroundColor", color)])?;
+            futures::executor::block_on(styles::add(
+                &runtime,
+                replacement_table.value(),
+                styles::Target::ColumnNames(selector),
+                style.value(),
+            ))
+        };
+        let cell_vector = |names: &[&str]| {
+            Value::Cell(
+                CellArray::new(
+                    names
+                        .iter()
+                        .map(|name| Value::CharArray(CharArray::new_row(name)))
+                        .collect(),
+                    names.len(),
+                    1,
+                )
+                .unwrap(),
+            )
+        };
+        let mixed_names = cell_vector(&["Torque", "NotAVariable"]);
+        let cell_matrix = Value::Cell(
+            CellArray::new(
+                vec![Value::CharArray(CharArray::new_row("Torque")); 4],
+                2,
+                2,
+            )
+            .unwrap(),
+        );
+        let before = host.admissions.get();
+        assert!(named(&mixed_names, &green).is_err());
+        assert!(named(&cell_matrix, &green).is_err());
+        assert!(named(&Value::from("torque"), &green).is_err());
+        assert_eq!(
+            host.admissions.get(),
+            before,
+            "invalid names never reach the scene host"
+        );
+
+        let torque = Value::from("Torque");
+        named(&torque, &red).unwrap();
+        assert_eq!(painted(0, 0).background, Some([1.0, 0.0, 0.0]));
+        assert_eq!(painted(0, 1).background, None);
+        let mass = Value::CharArray(CharArray::new_row("Mass"));
+        named(&mass, &red).unwrap();
+        let both = cell_vector(&["Mass", "Torque"]);
+        named(&both, &red).unwrap();
+        let truncation = Value::StringArray(
+            StringArray::new(vec!["BeyondPreview".into(), "Mass".into()], vec![2, 1]).unwrap(),
+        );
+        named(&truncation, &green).unwrap();
+        assert_eq!(painted(0, 0).background, Some([1.0, 0.0, 0.0]));
+        assert_eq!(painted(0, 1).background, Some([0.0, 1.0, 0.0]));
+        let ordered = styles::read(&runtime, replacement_table.value()).unwrap();
+        assert_eq!(
+            ordered[3].targets.as_ref(),
+            [
+                UiTableStyleTarget::Column {
+                    column: UiTablePresentation::MAX_COLUMNS
+                },
+                UiTableStyleTarget::Column { column: 1 },
+            ]
+        );
+        let readback = styles::configurations(&runtime, replacement_table.value()).unwrap();
+        let Value::Object(readback) = readback.value() else {
+            panic!("expected ordered named style configurations");
+        };
+        let variables = table_variables(readback).unwrap();
+        let Some(Value::Cell(indices)) = variables.fields.get("TargetIndex") else {
+            panic!("expected preserved TargetIndex input values");
+        };
+        assert_eq!(indices.data(), [torque, mass, both, truncation]);
+        host.reject_before_commit.set(true);
+        assert!(named(&Value::from("Mass"), &red).is_err());
+        host.reject_before_commit.set(false);
+        assert_eq!(
+            styles::read(&runtime, replacement_table.value())
+                .unwrap()
+                .len(),
+            4
+        );
+        assert_eq!(painted(0, 1).background, Some([0.0, 1.0, 0.0]));
+        // The successful style commits supersede the captured scene, not
+        // the table handle. Get selects the current scene from that handle.
+        assert!(graphics_receiver_valid(replacement.receiver()));
+        assert!(matches!(
+            replacement.ensure_current(),
+            Err(FigureError::StalePlotSnapshot)
+        ));
+        assert!(read_data(&replacement, Some(&runtime), "get").is_err());
+        let get_data = || {
+            let args = [replacement_table.value().clone(), Value::from("Data")];
+            futures::executor::block_on(runtime.scope(
+                crate::builtins::plotting::get::get_builtin_async(
+                    BuiltinArguments::from_borrowed(&args, Some(&runtime)).unwrap(),
+                ),
+            ))
+        };
+        assert_eq!(get_data().unwrap(), named_data);
+
+        clear_figure(Some(owner)).unwrap();
+        assert!(!graphics_receiver_valid(replacement.receiver()));
+        assert!(get_data().is_err());
+        close_figure(Some(owner)).unwrap();
+    });
+}

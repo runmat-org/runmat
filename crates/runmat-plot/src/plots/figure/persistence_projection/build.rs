@@ -87,6 +87,8 @@ pub(super) fn project(
     let mut figure = Figure {
         kind: source.kind(),
         plots,
+        // An axes selection does not select sibling app components.
+        ui_tables: Vec::new(),
         name: source.name.clone(),
         number_title: source.number_title,
         visible: source.visible,

@@ -106,6 +106,58 @@ the matching view-side renderer's real presentation, preserve stale/replaced
 surface refusal, and propagate cancellation/late response disposition. The
 current export/import API and numeric IDs do not issue that authority.
 
+### App table font families
+
+The native and browser overlays resolve a table Style's `FontName` against the
+font registry of the rendering context. The overlay provides `proportional`
+and `monospace` and can use named families a host has already installed in
+that context. An unavailable name uses the configured proportional family.
+An empty name adds no override. Style readback retains the requested name;
+scene replay resolves it against the replaying renderer's registry.
+
+The current product contexts do not discover system fonts. Matching
+[MATLAB's system-family selection](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html)
+across native and browser hosts requires a host-owned way to supply those
+families. A Style name does not request a file read, download or font
+registration. The table Style language APIs remain staged.
+
+### App table status icons
+
+The shared painter draws `question`, `info`, `success`, `warning` and `error`
+as fixed RunMat status marks. An empty Icon adds no override; explicit
+`none` clears an earlier icon. `left` and `right` place the mark beside
+the visible text; margin placements keep it at the cell margin and reserve
+room for it. `center` paints the mark behind the text. If no alignment is
+specified, RunMat places the mark to the left of the text. The exact MATLAB
+default placement still needs a pinned comparison.
+
+The staged selected-table route accepts a dense grayscale matrix or a
+three-plane RGB array up to 128 × 128 pixels. It accepts `uint8` and
+`uint16`, and finite `single` and `double` values within [0, 1].
+Grayscale also accepts `int16`. Readback retains the authored array; the
+table scene receives only interleaved RGBA8 pixels after the original
+invocation's allocation-policy check. Finite-managed table updates, GPU
+arrays, and other image classes remain unavailable.
+
+For a [documented Icon filename](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html),
+the staged route accepts PNG, JPEG, or the first GIF image. A bare name searches
+the selected working directory and then the session search path. An explicit
+workspace path is read directly through the same provider. Files must match
+their extension, fit within 256 KiB, and decode to at most 128 × 128 pixels.
+The provider must support a bounded opened read; a missing capability or
+denied read cannot trigger a host-path fallback. No URL is fetched. The
+Style retains the filename for readback and the scene retains decoded pixels.
+
+SVG, `Interpreter="html"`, and file icons on providers without bounded
+opened reads remain unavailable. The Style language route remains gated.
+
+The renderer can paint prepared RGBA8 pixels up to 128 × 128. It allocates
+one texture per retained image in the selected overlay texture manager.
+Removing the image or replacing the context releases that lease. Figure
+scene version 18 records the pixels so replay can upload them in its own
+context. If a context cannot fit an image, replay omits its mark and reserved
+space. Texture IDs and filesystem permissions are not part of the scene.
+
 ## Qualification
 
 The focused synthetic lifetime fixture checks original versus foreign Runtime,

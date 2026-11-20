@@ -16,6 +16,10 @@ pub enum GraphicsReceiverKind {
         figure: u32,
         index: usize,
     },
+    UiTable {
+        figure: u32,
+        id: u32,
+    },
     /// The numeric child key is a diagnostic coordinate, not object authority.
     PlotChild {
         id: u64,

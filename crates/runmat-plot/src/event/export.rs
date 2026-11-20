@@ -139,6 +139,36 @@ impl SceneExportBudget {
         self.reserve_bytes(bytes.len())
     }
 
+    /// Count the table projection's JSON without buffering a second copy of its pixels.
+    pub(super) fn reserve_tables(
+        &mut self,
+        tables: &[crate::plots::figure::UiTablePresentation],
+    ) -> Result<(), SceneExportError> {
+        struct Counter(SceneExportBudget, Option<SceneExportError>);
+        impl std::io::Write for Counter {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if let Err(error) = self.0.reserve_bytes(bytes.len()) {
+                    self.1 = Some(error);
+                    return Err(std::io::Error::other("figure scene export exceeds budget"));
+                }
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut counter = Counter(*self, None);
+        if let Err(error) = serde_json::to_writer(&mut counter, tables) {
+            return Err(counter
+                .1
+                .unwrap_or_else(|| SceneExportError::serialization(error.to_string())));
+        }
+        *self = counter.0;
+        Ok(())
+    }
+
     pub(super) fn reserve_bytes(&mut self, byte_len: usize) -> Result<(), SceneExportError> {
         let next = self.used_bytes.saturating_add(byte_len);
         if next > self.max_bytes {

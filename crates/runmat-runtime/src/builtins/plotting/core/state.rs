@@ -507,6 +507,7 @@ struct FigureState {
     figure_receiver: Option<GraphicsReceiverRef>,
     figure_app_data: AppData,
     axes_receivers: HashMap<usize, AxesReceiverEntry>,
+    ui_table_receivers: HashMap<u32, app_table::AppTableEntry>,
     active_axes: usize,
     tag: String,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
@@ -570,6 +571,7 @@ impl FigureState {
             figure_receiver,
             figure_app_data: AppData::default(),
             axes_receivers: HashMap::new(),
+            ui_table_receivers: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
             line_style_cycles: HashMap::new(),
@@ -1065,9 +1067,14 @@ mod chart_identity;
 #[path = "state/property_selection.rs"]
 mod property_selection;
 pub(crate) use property_selection::{GraphicsPropertySelection, GraphicsPropertySnapshot};
+#[path = "state/app_figure.rs"]
+mod app_figure;
+pub(crate) use app_figure::SelectedAppFigure;
 #[path = "state/app_axes.rs"]
 mod app_axes;
 pub(crate) use app_axes::create_app_axes;
+#[path = "state/app_table.rs"]
+pub(crate) mod app_table;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
 pub(crate) use property_snapshot::{
@@ -4659,6 +4666,8 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
 }
 
 pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = target.unwrap_or(reg.current);
     let retired = {
@@ -4691,6 +4700,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         .figure
         .clone();
     drop(reg);
+    retirement.arm();
     drop(retired);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Cleared);
     Ok(handle)

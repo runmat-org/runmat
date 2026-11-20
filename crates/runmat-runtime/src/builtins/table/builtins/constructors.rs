@@ -1,5 +1,10 @@
 use super::*;
 mod file_datastore;
+#[cfg(feature = "plot-core")]
+#[path = "constructors/live_table.rs"]
+mod live_table;
+#[cfg(feature = "plot-core")]
+pub(crate) use live_table::live_table_columns;
 pub(super) mod allocation;
 pub(super) mod basic;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -465,8 +470,12 @@ fn construct_descriptor_object(
 pub(crate) async fn uitable_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> BuiltinResult<Value> {
+) -> BuiltinResult<crate::execution::RootedValue> {
     ensure_table_class_registered();
+    #[cfg(feature = "plot-core")]
+    if let Some(table) = live_table::try_create(runtime.as_ref(), args.view()).await? {
+        return Ok(table);
+    }
     if args
         .iter()
         .any(crate::builtins::common::validation::value_contains_explicit_gpu)
@@ -492,5 +501,9 @@ pub(crate) async fn uitable_builtin(
             Value::StringArray(StringArray::new(Vec::new(), vec![0, 1]).unwrap()),
         ),
     ];
-    construct_descriptor_object(runtime.as_ref(), UITABLE_CLASS, &fields)
+    crate::execution::object::construct_object_from_borrowed_fields(
+        runtime.as_ref(),
+        UITABLE_CLASS.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+    )
 }

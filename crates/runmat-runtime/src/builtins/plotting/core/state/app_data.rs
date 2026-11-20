@@ -57,6 +57,12 @@ impl PlotRegistry {
                 .axes_receivers
                 .get(&index)
                 .map(|entry| &entry.app_data),
+            GraphicsReceiverKind::UiTable { figure, id } => self
+                .figures
+                .get(&FigureHandle::from(figure))?
+                .ui_table_receivers
+                .get(&id)
+                .map(|entry| &entry.app_data),
             GraphicsReceiverKind::PlotChild { id } => self
                 .plot_children
                 .entries
@@ -77,6 +83,12 @@ impl PlotRegistry {
                 .get_mut(&FigureHandle::from(figure))?
                 .axes_receivers
                 .get_mut(&index)
+                .map(|entry| &mut entry.app_data),
+            GraphicsReceiverKind::UiTable { figure, id } => self
+                .figures
+                .get_mut(&FigureHandle::from(figure))?
+                .ui_table_receivers
+                .get_mut(&id)
                 .map(|entry| &mut entry.app_data),
             GraphicsReceiverKind::PlotChild { id } => self
                 .plot_children

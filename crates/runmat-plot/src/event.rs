@@ -57,6 +57,12 @@ pub struct FigureSnapshot {
     pub layout: FigureLayout,
     pub metadata: FigureMetadata,
     pub plots: Vec<PlotDescriptor>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::plots::figure::bounded_table_presentations"
+    )]
+    pub ui_tables: Vec<crate::plots::figure::UiTablePresentation>,
 }
 
 fn orientation_triad_default() -> bool {
@@ -88,6 +94,12 @@ pub struct FigureScene {
     pub layout: FigureLayout,
     pub metadata: FigureMetadata,
     pub plots: Vec<ScenePlot>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::plots::figure::bounded_table_presentations"
+    )]
+    pub ui_tables: Vec<crate::plots::figure::UiTablePresentation>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

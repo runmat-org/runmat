@@ -18,7 +18,15 @@ pub(crate) fn set(
     let _receiver = RootedValue::in_optional_context(Value::HandleObject(handle.clone()), runtime)?;
     let snapshot = runmat_gc::gc_with_value(&handle.target, |value| match value {
         Value::Object(object) if object.class_name() == handle.class_name.as_identity() => {
-            Some(object.clone())
+            // A native app table retires through its exact scene transaction.
+            // Flipping a stored flag would strand its renderer and Data.
+            (!object.graphics_receiver().is_some_and(|receiver| {
+                matches!(
+                    receiver.kind(),
+                    runmat_value::GraphicsReceiverKind::UiTable { .. }
+                )
+            }))
+            .then(|| object.clone())
         }
         _ => None,
     })

@@ -56,6 +56,13 @@ pub(crate) async fn get_receiver_properties(
         GraphicsReceiverKind::Axes { .. } => {
             axes_read::get_selected(&selection, property, builtin)?
         }
+        GraphicsReceiverKind::UiTable { .. } => match property {
+            Some(name) if name.eq_ignore_ascii_case("Data") => {
+                let runtime = crate::context::legacy::active();
+                super::super::state::app_table::read_data(&selection, runtime.as_ref(), builtin)?
+            }
+            _ => return Err(property_unavailable(builtin)),
+        },
         GraphicsReceiverKind::PlotChild { .. } => {
             async_readback::get_selected_child_properties(&selection, property, builtin).await?
         }
@@ -84,6 +91,7 @@ async fn set_selected_properties_with_runtime(
             args,
             builtin,
         ),
+        GraphicsReceiverKind::UiTable { .. } => Err(property_unavailable(builtin)),
         GraphicsReceiverKind::PlotChild { id } => {
             async_readback::set_selected_child_properties(
                 &authority, &selection, id, args, builtin,

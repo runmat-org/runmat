@@ -1,12 +1,12 @@
 //! Validate initial axes properties before the graphics registry can change.
 
-use super::super::state::GraphicsPropertySelection;
+use super::super::state::SelectedAppFigure;
 use super::*;
 use runmat_plot::plots::figure::{AxesPositionUnits, UI_AXES_DEFAULT_POSITION};
 use runmat_plot::plots::Figure;
 
 pub(crate) struct AppAxesPlan {
-    pub(crate) parent: Option<GraphicsPropertySelection>,
+    pub(crate) parent: Option<SelectedAppFigure>,
     pub(crate) edits: AppAxesEdits,
 }
 
@@ -149,18 +149,10 @@ pub(crate) fn prepare_app_axes(
     Ok(AppAxesPlan { parent, edits })
 }
 
-fn require_parent(
-    value: &Value,
-    builtin: &'static str,
-) -> BuiltinResult<GraphicsPropertySelection> {
-    select_graphics_property(value, builtin)?
-        .filter(|selection| {
-            matches!(
-                selection.receiver().kind(),
-                runmat_value::GraphicsReceiverKind::Figure { .. }
-            )
-        })
-        .ok_or_else(|| plotting_error(builtin, "uiaxes: Parent must be a live app figure"))
+fn require_parent(value: &Value, builtin: &'static str) -> BuiltinResult<SelectedAppFigure> {
+    let selection = select_graphics_property(value, builtin)?
+        .ok_or_else(|| plotting_error(builtin, "uiaxes: Parent must be a live app figure"))?;
+    SelectedAppFigure::capture(selection, builtin)
 }
 
 fn parse_switch(value: &Value, name: &str, builtin: &'static str) -> BuiltinResult<bool> {

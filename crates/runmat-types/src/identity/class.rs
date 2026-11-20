@@ -328,6 +328,8 @@ pub mod standard {
         StaticClassIdentity::new("matlab.htmlviewer.HTMLViewer");
     pub const AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.graphics.axis.Axes");
     pub const UI_AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.UIAxes");
+    pub const UI_TABLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Table");
+    pub const UI_STYLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.style.Style");
     pub const ZOOM_CONTROL: StaticClassIdentity =
         StaticClassIdentity::new("matlab.graphics.interaction.internal.zoom");
     pub const PAN_CONTROL: StaticClassIdentity =

@@ -161,7 +161,9 @@ async fn parquet_datastore_builtin(args: Vec<Value>) -> BuiltinResult<Value> {
 
 async fn uitable_builtin(args: Vec<Value>) -> BuiltinResult<Value> {
     let args = crate::call::BuiltinArguments::from_borrowed(&args, None)?;
-    super::uitable_builtin(None, args).await
+    super::uitable_builtin(None, args)
+        .await
+        .map(|output| output.into_value_and_lease().0)
 }
 
 #[cfg(feature = "wgpu")]

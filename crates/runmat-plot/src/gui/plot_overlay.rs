@@ -12,6 +12,11 @@ use crate::styling::{ModernDarkTheme, PlotThemeConfig, ThemeVariant};
 use egui::{Align2, Color32, Context, FontId, Pos2, Rect, Stroke};
 use glam::{Vec3, Vec4};
 
+#[path = "ui_table_icon_textures.rs"]
+mod ui_table_icon_textures;
+#[path = "ui_table_overlay.rs"]
+mod ui_table_overlay;
+
 fn transparent_frame() -> egui::Frame {
     egui::Frame::NONE
 }
@@ -37,6 +42,7 @@ pub struct PlotOverlay {
 
     cad_overlay: CadOverlayState,
     cad_actions: CadOverlayActions,
+    table_icon_textures: ui_table_icon_textures::TableIconTextures,
 }
 
 /// Configuration for the plot overlay
@@ -117,7 +123,7 @@ impl Default for OverlayConfig {
 /// Information about the current frame's UI state
 #[derive(Debug)]
 pub struct FrameInfo {
-    /// The plot area where WGPU should render
+/// The plot area where WGPU should render
     pub plot_area: Option<Rect>,
 
     /// Whether the UI consumed any input events
@@ -291,6 +297,7 @@ impl PlotOverlay {
             want_toggle_legend: None,
             cad_overlay: CadOverlayState::default(),
             cad_actions: CadOverlayActions::default(),
+            table_icon_textures: ui_table_icon_textures::TableIconTextures::default(),
         }
     }
 
@@ -1178,11 +1185,14 @@ impl PlotOverlay {
     ) -> FrameInfo {
         let mut consumed_input = false;
         let mut plot_area = None;
+        self.table_icon_textures
+            .prepare(ctx, plot_renderer.last_figure.as_ref());
 
         // Render main plot area
         let central_response = egui::CentralPanel::default()
             .frame(transparent_frame()) // Transparent frame
             .show(ctx, |ui| {
+                let app_area = ui.available_rect_before_wrap();
                 // Toolbar (top-right)
                 if config.show_toolbar {
                     self.render_toolbar(
@@ -1194,6 +1204,9 @@ impl PlotOverlay {
                     self.toolbar_rect = None;
                 }
                 plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
+                if let Some(figure) = &plot_renderer.last_figure {
+                    ui_table_overlay::paint(ui, app_area, figure, &self.table_icon_textures);
+                }
             });
 
         if config.show_toolbar {

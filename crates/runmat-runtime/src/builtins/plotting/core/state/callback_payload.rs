@@ -69,6 +69,8 @@ pub(crate) fn callback_payload_valid_at_scene(
                             && entry.state.figure_axes() == (FigureHandle::from(number), index)
                     })
                 }
+                // A table is an app control, not a plot target owned by the selected axes.
+                GraphicsReceiverKind::UiTable { .. } => false,
             }
         }
     }
