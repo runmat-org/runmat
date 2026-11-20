@@ -703,7 +703,8 @@ fn dropping_pending_callback_quarantines_exact_event_without_replay() {
             ..event(GraphicsCallbackKind::PanActionPre)
         })
         .unwrap();
-    let mut processing = Box::pin(queue.process());
+    let mut drain = queue.begin_drain().expect("one active drain");
+    let mut processing = Box::pin(drain.dispatch_one());
     futures::executor::block_on(futures::future::poll_fn(|context| {
         assert!(processing.as_mut().poll(context).is_pending());
         std::task::Poll::Ready(())
@@ -711,6 +712,14 @@ fn dropping_pending_callback_quarantines_exact_event_without_replay() {
     assert_eq!(invoked.get(), 1);
     drop(processing);
     assert_eq!(dropped.get(), 1, "pending callback future retires");
+    let error = futures::executor::block_on(drain.dispatch_one())
+        .expect_err("abandonment is fenced before an active drain may dispatch again")
+        .into_runtime_error();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:graphics:CallbackIndeterminate")
+    );
+    drop(drain);
     let error = futures::executor::block_on(queue.process())
         .expect_err("uncertain callback cannot replay or skip to later work");
     assert_eq!(
@@ -994,7 +1003,26 @@ fn result_bearing_filter_returns_typed_suppression_without_replaying_gesture() {
         ticket.disposition(),
         GraphicsCallbackDisposition::NotPublished
     );
-    futures::executor::block_on(queue.process()).unwrap();
+    let second = ingress
+        .request(event(GraphicsCallbackKind::PanButtonDownFilter))
+        .unwrap();
+    {
+        let mut drain = queue.begin_drain().expect("one active drain");
+        assert_eq!(
+            futures::executor::block_on(drain.dispatch_one()).unwrap(),
+            DispatchStep::Settled
+        );
+        assert_eq!(calls.get(), 1);
+        assert_eq!(ticket.disposition(), GraphicsCallbackDisposition::Published);
+        assert_eq!(
+            second.disposition(),
+            GraphicsCallbackDisposition::NotPublished
+        );
+        assert!(
+            queue.0.in_flight.borrow().is_none(),
+            "can stop between receipts"
+        );
+    }
     assert_eq!(ticket.disposition(), GraphicsCallbackDisposition::Published);
     assert_eq!(
         futures::executor::block_on(ticket).unwrap(),
@@ -1002,7 +1030,11 @@ fn result_bearing_filter_returns_typed_suppression_without_replaying_gesture() {
     );
     assert_eq!(calls.get(), 1);
     futures::executor::block_on(queue.process()).unwrap();
-    assert_eq!(calls.get(), 1, "a terminal request cannot replay");
+    assert_eq!(
+        futures::executor::block_on(second).unwrap(),
+        GraphicsCallbackResult::Suppress(true)
+    );
+    assert_eq!(calls.get(), 2, "only the queued second request may run");
     assert_eq!(ingress.revoke(), GraphicsCallbackDisposition::Published);
 }
 

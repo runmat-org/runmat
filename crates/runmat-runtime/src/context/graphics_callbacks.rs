@@ -745,6 +745,12 @@ impl RuntimeGraphicsCallbackQueue {
     }
 
     pub(crate) async fn process_classified(&self) -> Result<(), GraphicsCallbackDriveError> {
+        let mut drain = self.begin_drain()?;
+        while drain.dispatch_one().await? == DispatchStep::Settled {}
+        Ok(())
+    }
+
+    fn begin_drain(&self) -> Result<CallbackDrain<'_>, GraphicsCallbackDriveError> {
         if self.is_closed() {
             return Err(build_runtime_error("graphics callback session has retired")
                 .with_identifier("RunMat:graphics:CallbackSessionRetired")
@@ -759,266 +765,9 @@ impl RuntimeGraphicsCallbackQueue {
                     .into(),
             );
         }
-        struct DrainGuard<'a>(&'a Inner);
-        impl Drop for DrainGuard<'_> {
-            fn drop(&mut self) {
-                let mut in_flight = self.0.in_flight.borrow_mut();
-                if let Some(InFlight::Invoking(envelope)) = in_flight.as_ref() {
-                    *in_flight = Some(InFlight::Indeterminate(Arc::clone(envelope)));
-                }
-                self.0.draining.set(false);
-            }
-        }
-        let _guard = DrainGuard(&self.0);
+        let drain = CallbackDrain { queue: self };
         self.prune_retired_graphics_properties();
-        loop {
-            if self.is_closed() {
-                return Err(build_runtime_error("graphics callback session has retired")
-                    .with_identifier("RunMat:graphics:CallbackSessionRetired")
-                    .build()
-                    .into());
-            }
-            let current = self.0.in_flight.borrow().clone();
-            let envelope = match current {
-                Some(InFlight::Indeterminate(envelope)) => {
-                    return Err(build_runtime_error(format!(
-                        "graphics callback may have run before drain abandonment (registration {}, figure {}, kind {:?})",
-                        envelope.registration, envelope.event.figure, envelope.event.kind
-                    ))
-                    .with_identifier("RunMat:graphics:CallbackIndeterminate")
-                    .build().into());
-                }
-                Some(in_flight) => in_flight.envelope(),
-                None => {
-                    let received = self.0.receiver.borrow().try_recv();
-                    match received {
-                        Ok(envelope) => {
-                            let envelope = Arc::new(envelope);
-                            *self.0.in_flight.borrow_mut() =
-                                Some(InFlight::Ready(Arc::clone(&envelope)));
-                            envelope
-                        }
-                        Err(TryRecvError::Empty | TryRecvError::Disconnected) => return Ok(()),
-                    }
-                }
-            };
-            let selected = {
-                let registrations = self.0.registrations.borrow();
-                registrations
-                    .get(&envelope.registration)
-                    .and_then(|registration| {
-                        (registration.figure == envelope.event.figure
-                            && registration.kind == envelope.event.kind
-                            && Arc::ptr_eq(&registration.live, &envelope.claim)
-                            && registration.live.is_live())
-                        .then_some(registration)
-                        .filter(|registration| {
-                            registration.receiver.as_ref().is_none_or(|receiver| {
-                                crate::plotting_hooks::graphics_receiver_valid(receiver)
-                            })
-                        })
-                        .map(|registration| {
-                            (
-                                registration.selected.clone(),
-                                registration.callback.clone(),
-                                Arc::clone(&registration.live),
-                                registration.receiver.clone(),
-                            )
-                        })
-                    })
-            };
-            let Some((selected, callback, claim, receiver)) = selected else {
-                // A retired registration cannot be resurrected by a late host
-                // event, even when its numeric figure handle has been reused.
-                if let Some(reply) = &envelope.reply {
-                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
-                }
-                *self.0.in_flight.borrow_mut() = None;
-                continue;
-            };
-            if envelope
-                .reply
-                .as_ref()
-                .is_some_and(|reply| reply.is_retired())
-            {
-                *self.0.in_flight.borrow_mut() = None;
-                continue;
-            }
-            let mut cooperation = selected.cpu_cooperation();
-            cooperation
-                .checkpoint(1)
-                .await
-                .map_err(crate::execution::ExecutionServiceError::into_runtime_error)?;
-            let payload_valid = || match &callback {
-                RegisteredCallback::Metadata(_) => envelope.payload.is_none(),
-                RegisteredCallback::Bound(_) => receiver
-                    .as_ref()
-                    .zip(envelope.payload.as_ref())
-                    .is_some_and(|(receiver, payload)| {
-                        crate::plotting_hooks::graphics_callback_payload_valid(
-                            receiver,
-                            envelope.event.kind,
-                            payload,
-                        )
-                    }),
-            };
-            if !payload_valid() {
-                if let Some(reply) = &envelope.reply {
-                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
-                }
-                *self.0.in_flight.borrow_mut() = None;
-                continue;
-            }
-            // The owner may replace or retire this registration while the
-            // cooperation turn is pending. Starting an invocation and
-            // retiring its claim have one atomic winner.
-            let Some(mut invocation) = claim.begin() else {
-                if let Some(reply) = &envelope.reply {
-                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
-                }
-                *self.0.in_flight.borrow_mut() = None;
-                continue;
-            };
-            if let Some(reply) = envelope.reply.as_ref() {
-                if !reply.begin() {
-                    invocation.abort_before_invocation();
-                    *self.0.in_flight.borrow_mut() = None;
-                    continue;
-                }
-            }
-            *self.0.in_flight.borrow_mut() = Some(InFlight::Invoking(Arc::clone(&envelope)));
-            let event = envelope.event;
-            let mutation = receiver
-                .as_ref()
-                .zip(envelope.payload.as_ref())
-                .map(|(_, payload)| {
-                    GraphicsCallbackMutationScope::begin(
-                        payload.figure_and_scene().0.clone(),
-                        payload.figure_and_scene().1.clone(),
-                    )
-                });
-            let callback_selected = selected
-                .clone()
-                .with_graphics_callback_mutation(mutation.as_ref().map(|(scope, _)| scope.clone()));
-            let result = callback_selected
-                .scope(async {
-                    match &callback {
-                        RegisteredCallback::Metadata(callback) => callback(event).await,
-                        RegisteredCallback::Bound(callback) => {
-                            callback(
-                                callback_selected.clone(),
-                                event,
-                                envelope
-                                    .payload
-                                    .as_ref()
-                                    .expect("bound payload admitted")
-                                    .clone(),
-                            )
-                            .await
-                        }
-                    }
-                })
-                .await;
-            *self.0.in_flight.borrow_mut() = None;
-            let payload_after_valid = mutation
-                .as_ref()
-                .zip(receiver.as_ref())
-                .zip(envelope.payload.as_ref())
-                .is_some_and(|(((scope, _), receiver), payload)| {
-                    scope
-                        .final_scene(payload.figure_and_scene().0, payload.figure_and_scene().1)
-                        .is_some_and(|scene| {
-                            crate::plotting_hooks::graphics_callback_payload_valid_at_scene(
-                                receiver,
-                                envelope.event.kind,
-                                payload,
-                                &scene,
-                            )
-                        })
-                });
-            if callback.representation() == IngressRepresentation::Bound
-                && (!payload_after_valid
-                    || !claim.is_live()
-                    || self.is_closed()
-                    || selected.is_cancelled())
-            {
-                // Effects may already have occurred. Retire the ticket without
-                // publishing success or replacing the callback's primary error.
-                if let Some(reply) = &envelope.reply {
-                    reply.close_started();
-                }
-                *self.0.in_flight.borrow_mut() =
-                    Some(InFlight::Indeterminate(Arc::clone(&envelope)));
-                return match result {
-                    Err(error) => Err(error.into()),
-                    Ok(_) => Err(build_runtime_error(
-                        "graphics callback authority changed after invocation",
-                    )
-                    .with_identifier("RunMat:graphics:CallbackIndeterminate")
-                    .build()
-                    .into()),
-                };
-            }
-            invocation.terminal();
-            drop(mutation);
-            match result {
-                Ok(value) => {
-                    let valid = matches!(
-                        (envelope.event.kind, &value),
-                        (
-                            GraphicsCallbackKind::PanButtonDownFilter
-                                | GraphicsCallbackKind::ZoomButtonDownFilter,
-                            GraphicsCallbackResult::Suppress(_)
-                        ) | (
-                            GraphicsCallbackKind::DataCursorUpdate,
-                            GraphicsCallbackResult::DataTipText(_)
-                        ) | (
-                            GraphicsCallbackKind::PanActionPre
-                                | GraphicsCallbackKind::PanActionPost
-                                | GraphicsCallbackKind::ZoomActionPre
-                                | GraphicsCallbackKind::ZoomActionPost
-                                | GraphicsCallbackKind::AppButtonPushed
-                                | GraphicsCallbackKind::AppButtonValueChanged
-                                | GraphicsCallbackKind::AppTabSelectionChanged,
-                            GraphicsCallbackResult::Completed
-                        )
-                    );
-                    if envelope.reply.is_some() && !valid {
-                        if let Some(reply) = &envelope.reply {
-                            reply.complete(Err(GraphicsCallbackHostFailure::InvalidResult));
-                        }
-                        let error = build_runtime_error(
-                            "graphics callback returned a result incompatible with its event kind",
-                        )
-                        .with_identifier("RunMat:graphics:CallbackResult")
-                        .build();
-                        return Err(
-                            if self.callback_scope_live(&selected, &claim, receiver.as_ref()) {
-                                GraphicsCallbackDriveError::Callback(error)
-                            } else {
-                                GraphicsCallbackDriveError::Service(error)
-                            },
-                        );
-                    }
-                    if let Some(reply) = &envelope.reply {
-                        reply.complete(Ok(value));
-                    }
-                }
-                Err(error) => {
-                    if let Some(reply) = &envelope.reply {
-                        reply.complete(Err(GraphicsCallbackHostFailure::CallbackFailed));
-                    }
-                    let local = error.failure_origin()
-                        == crate::runtime_error::RuntimeFailureOrigin::LanguageEvaluation
-                        && self.callback_scope_live(&selected, &claim, receiver.as_ref());
-                    return Err(if local {
-                        GraphicsCallbackDriveError::Callback(error)
-                    } else {
-                        GraphicsCallbackDriveError::Service(error)
-                    });
-                }
-            }
-        }
+        Ok(drain)
     }
 
     fn callback_scope_live(
@@ -1031,6 +780,292 @@ impl RuntimeGraphicsCallbackQueue {
             && !selected.is_cancelled()
             && claim.is_live()
             && receiver.is_none_or(crate::plotting_hooks::graphics_receiver_valid)
+    }
+}
+
+struct CallbackDrain<'a> {
+    queue: &'a RuntimeGraphicsCallbackQueue,
+}
+
+impl Drop for CallbackDrain<'_> {
+    fn drop(&mut self) {
+        self.queue.0.draining.set(false);
+    }
+}
+
+/// Dropping one dispatch must fence an invocation even if its caller still
+/// owns the drain. A pre-invocation Ready envelope remains the FIFO head.
+struct DispatchGuard<'a>(&'a Inner);
+
+impl Drop for DispatchGuard<'_> {
+    fn drop(&mut self) {
+        let mut in_flight = self.0.in_flight.borrow_mut();
+        if let Some(InFlight::Invoking(envelope)) = in_flight.as_ref() {
+            *in_flight = Some(InFlight::Indeterminate(Arc::clone(envelope)));
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DispatchStep {
+    Empty,
+    Settled,
+}
+
+impl CallbackDrain<'_> {
+    /// Settle at most one FIFO envelope, including a retired envelope. Keep
+    /// the next envelope queued until the same exclusive drain asks for it.
+    async fn dispatch_one(&mut self) -> Result<DispatchStep, GraphicsCallbackDriveError> {
+        let queue = self.queue;
+        if queue.is_closed() {
+            return Err(build_runtime_error("graphics callback session has retired")
+                .with_identifier("RunMat:graphics:CallbackSessionRetired")
+                .build()
+                .into());
+        }
+        let _dispatch = DispatchGuard(&queue.0);
+        let current = queue.0.in_flight.borrow().clone();
+        let envelope = match current {
+            Some(InFlight::Invoking(envelope) | InFlight::Indeterminate(envelope)) => {
+                return Err(build_runtime_error(format!(
+                    "graphics callback may have run before drain abandonment (registration {}, figure {}, kind {:?})",
+                    envelope.registration, envelope.event.figure, envelope.event.kind
+                ))
+                .with_identifier("RunMat:graphics:CallbackIndeterminate")
+                .build().into());
+            }
+            Some(InFlight::Ready(envelope)) => envelope,
+            None => {
+                let received = queue.0.receiver.borrow().try_recv();
+                match received {
+                    Ok(envelope) => {
+                        let envelope = Arc::new(envelope);
+                        *queue.0.in_flight.borrow_mut() =
+                            Some(InFlight::Ready(Arc::clone(&envelope)));
+                        envelope
+                    }
+                    Err(TryRecvError::Empty | TryRecvError::Disconnected) => {
+                        return Ok(DispatchStep::Empty)
+                    }
+                }
+            }
+        };
+        let selected = {
+            let registrations = queue.0.registrations.borrow();
+            registrations
+                .get(&envelope.registration)
+                .and_then(|registration| {
+                    (registration.figure == envelope.event.figure
+                        && registration.kind == envelope.event.kind
+                        && Arc::ptr_eq(&registration.live, &envelope.claim)
+                        && registration.live.is_live())
+                    .then_some(registration)
+                    .filter(|registration| {
+                        registration.receiver.as_ref().is_none_or(|receiver| {
+                            crate::plotting_hooks::graphics_receiver_valid(receiver)
+                        })
+                    })
+                    .map(|registration| {
+                        (
+                            registration.selected.clone(),
+                            registration.callback.clone(),
+                            Arc::clone(&registration.live),
+                            registration.receiver.clone(),
+                        )
+                    })
+                })
+        };
+        let Some((selected, callback, claim, receiver)) = selected else {
+            // A retired registration cannot be resurrected by a late host
+            // event, even when its numeric figure handle has been reused.
+            if let Some(reply) = &envelope.reply {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+            *queue.0.in_flight.borrow_mut() = None;
+            return Ok(DispatchStep::Settled);
+        };
+        if envelope
+            .reply
+            .as_ref()
+            .is_some_and(|reply| reply.is_retired())
+        {
+            *queue.0.in_flight.borrow_mut() = None;
+            return Ok(DispatchStep::Settled);
+        }
+        let mut cooperation = selected.cpu_cooperation();
+        cooperation
+            .checkpoint(1)
+            .await
+            .map_err(crate::execution::ExecutionServiceError::into_runtime_error)?;
+        let payload_valid = || match &callback {
+            RegisteredCallback::Metadata(_) => envelope.payload.is_none(),
+            RegisteredCallback::Bound(_) => receiver
+                .as_ref()
+                .zip(envelope.payload.as_ref())
+                .is_some_and(|(receiver, payload)| {
+                    crate::plotting_hooks::graphics_callback_payload_valid(
+                        receiver,
+                        envelope.event.kind,
+                        payload,
+                    )
+                }),
+        };
+        if !payload_valid() {
+            if let Some(reply) = &envelope.reply {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+            *queue.0.in_flight.borrow_mut() = None;
+            return Ok(DispatchStep::Settled);
+        }
+        // The owner may replace or retire this registration while the
+        // cooperation turn is pending. Starting an invocation and
+        // retiring its claim have one atomic winner.
+        let Some(mut invocation) = claim.begin() else {
+            if let Some(reply) = &envelope.reply {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+            *queue.0.in_flight.borrow_mut() = None;
+            return Ok(DispatchStep::Settled);
+        };
+        if let Some(reply) = envelope.reply.as_ref() {
+            if !reply.begin() {
+                invocation.abort_before_invocation();
+                *queue.0.in_flight.borrow_mut() = None;
+                return Ok(DispatchStep::Settled);
+            }
+        }
+        *queue.0.in_flight.borrow_mut() = Some(InFlight::Invoking(Arc::clone(&envelope)));
+        let event = envelope.event;
+        let mutation = receiver
+            .as_ref()
+            .zip(envelope.payload.as_ref())
+            .map(|(_, payload)| {
+                GraphicsCallbackMutationScope::begin(
+                    payload.figure_and_scene().0.clone(),
+                    payload.figure_and_scene().1.clone(),
+                )
+            });
+        let callback_selected = selected
+            .clone()
+            .with_graphics_callback_mutation(mutation.as_ref().map(|(scope, _)| scope.clone()));
+        let result = callback_selected
+            .scope(async {
+                match &callback {
+                    RegisteredCallback::Metadata(callback) => callback(event).await,
+                    RegisteredCallback::Bound(callback) => {
+                        callback(
+                            callback_selected.clone(),
+                            event,
+                            envelope
+                                .payload
+                                .as_ref()
+                                .expect("bound payload admitted")
+                                .clone(),
+                        )
+                        .await
+                    }
+                }
+            })
+            .await;
+        *queue.0.in_flight.borrow_mut() = None;
+        let payload_after_valid = mutation
+            .as_ref()
+            .zip(receiver.as_ref())
+            .zip(envelope.payload.as_ref())
+            .is_some_and(|(((scope, _), receiver), payload)| {
+                scope
+                    .final_scene(payload.figure_and_scene().0, payload.figure_and_scene().1)
+                    .is_some_and(|scene| {
+                        crate::plotting_hooks::graphics_callback_payload_valid_at_scene(
+                            receiver,
+                            envelope.event.kind,
+                            payload,
+                            &scene,
+                        )
+                    })
+            });
+        if callback.representation() == IngressRepresentation::Bound
+            && (!payload_after_valid
+                || !claim.is_live()
+                || queue.is_closed()
+                || selected.is_cancelled())
+        {
+            // Effects may already have occurred. Retire the ticket without
+            // publishing success or replacing the callback's primary error.
+            if let Some(reply) = &envelope.reply {
+                reply.close_started();
+            }
+            *queue.0.in_flight.borrow_mut() = Some(InFlight::Indeterminate(Arc::clone(&envelope)));
+            return match result {
+                Err(error) => Err(error.into()),
+                Ok(_) => Err(build_runtime_error(
+                    "graphics callback authority changed after invocation",
+                )
+                .with_identifier("RunMat:graphics:CallbackIndeterminate")
+                .build()
+                .into()),
+            };
+        }
+        invocation.terminal();
+        drop(mutation);
+        match result {
+            Ok(value) => {
+                let valid = matches!(
+                    (envelope.event.kind, &value),
+                    (
+                        GraphicsCallbackKind::PanButtonDownFilter
+                            | GraphicsCallbackKind::ZoomButtonDownFilter,
+                        GraphicsCallbackResult::Suppress(_)
+                    ) | (
+                        GraphicsCallbackKind::DataCursorUpdate,
+                        GraphicsCallbackResult::DataTipText(_)
+                    ) | (
+                        GraphicsCallbackKind::PanActionPre
+                            | GraphicsCallbackKind::PanActionPost
+                            | GraphicsCallbackKind::ZoomActionPre
+                            | GraphicsCallbackKind::ZoomActionPost
+                            | GraphicsCallbackKind::AppButtonPushed
+                            | GraphicsCallbackKind::AppButtonValueChanged
+                            | GraphicsCallbackKind::AppTabSelectionChanged,
+                        GraphicsCallbackResult::Completed
+                    )
+                );
+                if envelope.reply.is_some() && !valid {
+                    if let Some(reply) = &envelope.reply {
+                        reply.complete(Err(GraphicsCallbackHostFailure::InvalidResult));
+                    }
+                    let error = build_runtime_error(
+                        "graphics callback returned a result incompatible with its event kind",
+                    )
+                    .with_identifier("RunMat:graphics:CallbackResult")
+                    .build();
+                    return Err(
+                        if queue.callback_scope_live(&selected, &claim, receiver.as_ref()) {
+                            GraphicsCallbackDriveError::Callback(error)
+                        } else {
+                            GraphicsCallbackDriveError::Service(error)
+                        },
+                    );
+                }
+                if let Some(reply) = &envelope.reply {
+                    reply.complete(Ok(value));
+                }
+            }
+            Err(error) => {
+                if let Some(reply) = &envelope.reply {
+                    reply.complete(Err(GraphicsCallbackHostFailure::CallbackFailed));
+                }
+                let local = error.failure_origin()
+                    == crate::runtime_error::RuntimeFailureOrigin::LanguageEvaluation
+                    && queue.callback_scope_live(&selected, &claim, receiver.as_ref());
+                return Err(if local {
+                    GraphicsCallbackDriveError::Callback(error)
+                } else {
+                    GraphicsCallbackDriveError::Service(error)
+                });
+            }
+        }
+        Ok(DispatchStep::Settled)
     }
 }
 
