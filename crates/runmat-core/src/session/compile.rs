@@ -245,8 +245,14 @@ pub(super) struct ProjectCompilationContext {
     cwd: PathBuf,
     primary_source_path: PathBuf,
     frozen: Option<runmat_package::FrozenProject>,
+    selected_frozen_primary: Option<SelectedFrozenPrimary>,
     loose_index: Option<runmat_config::project::ProjectSourceIndex>,
     pub source_catalog: Option<runmat_package::DiscoveredSourceSymbols>,
+}
+
+struct SelectedFrozenPrimary {
+    requester: runmat_package::ContentDigest,
+    digest: runmat_package::ContentDigest,
 }
 
 impl ProjectCompilationContext {
@@ -472,9 +478,9 @@ pub(super) async fn discover_project_compilation_context_async(
     if !primary_is_local_file {
         return Ok(None);
     }
-    let Some(parent) = primary_source_path.parent() else {
+    if primary_source_path.parent().is_none() {
         return Ok(None);
-    };
+    }
     let frozen = runmat_package::discover_frozen_project_from_async(
         &primary_source_path,
         Default::default(),
@@ -498,34 +504,116 @@ pub(super) async fn discover_project_compilation_context_async(
     } else {
         None
     };
-    let (loose_index, source_catalog) = if let Some(frozen) = frozen.as_ref() {
-        (
-            None,
-            Some(runmat_package::source_symbols_from_frozen(
-                frozen,
-                &primary_source_path,
-            )),
-        )
-    } else {
-        let index = runmat_config::project::build_loose_source_index_async(parent)
+    let Some(frozen) = frozen else {
+        return loose_project_compilation_context(cwd, primary_source_path)
             .await
-            .map_err(|error| {
-                build_runtime_error(error.to_string())
-                    .with_source(error)
-                    .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
-                    .build()
-            })?;
-        let catalog =
-            runmat_package::source_symbols_from_index(&index, parent, &primary_source_path, None);
-        (Some(index), Some(catalog))
+            .map(Some);
     };
+    let source_catalog = Some(runmat_package::source_symbols_from_frozen(
+        &frozen,
+        &primary_source_path,
+    ));
     Ok(Some(ProjectCompilationContext {
         cwd,
         primary_source_path,
-        frozen,
-        loose_index,
+        frozen: Some(frozen),
+        selected_frozen_primary: None,
+        loose_index: None,
         source_catalog,
     }))
+}
+
+async fn loose_project_compilation_context(
+    cwd: PathBuf,
+    primary_source_path: PathBuf,
+) -> Result<ProjectCompilationContext, RuntimeError> {
+    let parent = primary_source_path
+        .parent()
+        .ok_or_else(|| build_runtime_error("selected source has no owning directory").build())?;
+    let index = runmat_config::project::build_loose_source_index_async(parent)
+        .await
+        .map_err(|error| {
+            build_runtime_error(error.to_string())
+                .with_source(error)
+                .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+                .build()
+        })?;
+    let catalog =
+        runmat_package::source_symbols_from_index(&index, parent, &primary_source_path, None);
+    Ok(ProjectCompilationContext {
+        cwd,
+        primary_source_path,
+        frozen: None,
+        selected_frozen_primary: None,
+        loose_index: Some(index),
+        source_catalog: Some(catalog),
+    })
+}
+
+/// Select only the caller's installed project, or the canonical loose-source
+/// scope for a standalone capture. Do not discover a new manifest or test
+/// the live existence of the already captured primary file.
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session) async fn captured_build_file_compilation_context(
+    path: &Path,
+    source: &crate::ExecutableSource,
+    handoff: Option<&runmat_package::FrozenProjectHandoff>,
+) -> Result<ProjectCompilationContext, RuntimeError> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| build_runtime_error("selected BuildFile has no owning directory").build())?;
+    if let Some(handoff) = handoff {
+        handoff.validate().map_err(|error| {
+            build_runtime_error(error.to_string())
+                .with_source(error)
+                .build()
+        })?;
+        if let Some(primary) = source.captured_primary() {
+            primary.validate(handoff, source).map_err(|error| {
+                build_runtime_error(error)
+                    .with_identifier("RunMat:ExecutableSourceIdentity")
+                    .build()
+            })?;
+            if !path.starts_with(&handoff.project.workspace_root) {
+                return Err(build_runtime_error(
+                    "selected BuildFile is outside the installed project workspace",
+                )
+                .with_identifier("RunMat:ExecutableSourceIdentity")
+                .build());
+            }
+        }
+        let requester = source
+            .owner_identity
+            .parse::<runmat_package::ContentDigest>()
+            .map_err(|error| {
+                build_runtime_error(error.to_string())
+                    .with_source(error)
+                    .build()
+            })?;
+        if !handoff.project.graph.packages.contains_key(&requester) {
+            return Err(
+                build_runtime_error("selected BuildFile has no project package owner").build(),
+            );
+        }
+        let source_catalog = runmat_package::source_symbols_for_selected_requester(
+            &handoff.project,
+            &requester,
+            path,
+        );
+        Ok(ProjectCompilationContext {
+            cwd: directory.to_path_buf(),
+            primary_source_path: path.to_path_buf(),
+            frozen: Some(handoff.project.clone()),
+            selected_frozen_primary: Some(SelectedFrozenPrimary {
+                requester,
+                digest: runmat_package::ContentDigest::sha256(source.text.as_bytes()),
+            }),
+            loose_index: None,
+            source_catalog: Some(source_catalog),
+        })
+    } else {
+        loose_project_compilation_context(directory.to_path_buf(), path.to_path_buf()).await
+    }
 }
 
 pub(super) fn project_compilation_context_from_handoff(
@@ -549,6 +637,7 @@ pub(super) fn project_compilation_context_from_handoff(
         cwd,
         primary_source_path,
         frozen: Some(frozen),
+        selected_frozen_primary: None,
         loose_index: None,
         source_catalog,
     })
@@ -557,13 +646,46 @@ pub(super) fn project_compilation_context_from_handoff(
 /// Exact project source bytes captured with a frozen handoff, keyed by access path.
 pub(crate) type CapturedSourceBytes = std::collections::BTreeMap<std::path::PathBuf, Vec<u8>>;
 
+#[derive(Clone, Copy)]
+enum FrozenSourceInput<'a> {
+    Live { verify_content: bool },
+    Captured(&'a CapturedSourceBytes),
+}
+
+/// The captured primary is already canonical. Resolve any companion alias
+/// through the captured provider, never the process filesystem.
+async fn is_captured_primary_alias(companion: &Path, primary: &Path) -> Result<bool, RuntimeError> {
+    if companion == primary {
+        return Ok(true);
+    }
+    match runmat_filesystem::canonicalize_async(companion).await {
+        Ok(path) => Ok(path == primary),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(build_runtime_error(format!(
+            "cannot identify companion {}: {error}",
+            companion.display()
+        ))
+        .with_source(error)
+        .build()),
+    }
+}
+
 async fn compose_frozen_project_async(
     context: &ProjectCompilationContext,
     frozen: &runmat_package::FrozenProject,
     compat_mode: runmat_parser::CompatMode,
     test_authority: Option<&CapturedTestSourceAuthority<'_>>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
-    compose_frozen_source_view_async(context, frozen, compat_mode, test_authority, None).await
+    compose_frozen_source_view_async(
+        context,
+        frozen,
+        compat_mode,
+        test_authority,
+        FrozenSourceInput::Live {
+            verify_content: false,
+        },
+    )
+    .await
 }
 
 /// Compose graph-declared companions. Test authorities and captured
@@ -573,23 +695,55 @@ async fn compose_frozen_source_view_async(
     frozen: &runmat_package::FrozenProject,
     compat_mode: runmat_parser::CompatMode,
     test_authority: Option<&CapturedTestSourceAuthority<'_>>,
-    captured: Option<&CapturedSourceBytes>,
+    input: FrozenSourceInput<'_>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let options = ParserOptions::new(compat_mode);
     let mut out = CompanionSourceDiscovery::default();
     out.source_catalog = context.source_catalog.clone();
     out.project_symbol_aliases = project_symbol_aliases(out.source_catalog.as_ref());
-    for visible in frozen.visible_sources(&context.primary_source_path) {
+    let visible_sources = match context.selected_frozen_primary.as_ref() {
+        Some(selection) => frozen.visible_sources_for_selected_requester(
+            &selection.requester,
+            &context.primary_source_path,
+        ),
+        None => frozen.visible_sources(&context.primary_source_path),
+    };
+    for visible in visible_sources {
         let source = visible.source;
         let access_path = visible.access_path;
-        if source_paths_equivalent(access_path, &context.primary_source_path) {
+        let verify = matches!(
+            input,
+            FrozenSourceInput::Live {
+                verify_content: true
+            }
+        );
+        let is_primary = if verify {
+            is_captured_primary_alias(access_path, &context.primary_source_path).await?
+        } else {
+            source_paths_equivalent(access_path, &context.primary_source_path)
+        };
+        if is_primary {
+            if context
+                .selected_frozen_primary
+                .as_ref()
+                .is_some_and(|primary| {
+                    primary.digest != source.id.content_digest
+                        || primary.requester != source.id.package_instance
+                })
+            {
+                return Err(format!(
+                    "frozen source aliases the selected BuildFile with a different identity: {}",
+                    access_path.display()
+                )
+                .into());
+            }
             continue;
         }
         let test_captured =
             test_authority.and_then(|authority| authority.captured_text_for(access_path));
         let (file_path, contents, uses_pcode_reader) = if let Some(text) = test_captured {
             (access_path.to_path_buf(), Cow::Borrowed(text), false)
-        } else if let Some(captured) = captured {
+        } else if let FrozenSourceInput::Captured(captured) = input {
             let file_path = access_path.to_path_buf();
             let bytes = captured.get(&file_path).ok_or_else(|| {
                 format!("captured source is unavailable: {}", file_path.display())
@@ -608,6 +762,31 @@ async fn compose_frozen_source_view_async(
                 )
             })?;
             (file_path, Cow::Borrowed(text), false)
+        } else if verify {
+            let bytes = runmat_filesystem::read_async(access_path)
+                .await
+                .map_err(|error| {
+                    build_runtime_error(format!(
+                        "failed to read frozen source {}: {error}",
+                        access_path.display()
+                    ))
+                    .with_source(error)
+                    .build()
+                })?;
+            if runmat_package::ContentDigest::sha256(&bytes) != source.id.content_digest {
+                return Err(format!(
+                    "companion source differs from its frozen identity: {}",
+                    access_path.display()
+                )
+                .into());
+            }
+            let contents = String::from_utf8(bytes).map_err(|_| {
+                format!(
+                    "frozen MATLAB source is not UTF-8: {}",
+                    access_path.display()
+                )
+            })?;
+            (access_path.to_path_buf(), Cow::Owned(contents), false)
         } else {
             let file_path =
                 runmat_runtime::builtins::io::repl_fs::pcode::prefer_pcode_source_path(access_path)
@@ -717,6 +896,7 @@ async fn compose_loose_project_async(
     context: &ProjectCompilationContext,
     source_index: &runmat_config::project::ProjectSourceIndex,
     compat_mode: runmat_parser::CompatMode,
+    selected_capture: bool,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let mut out = CompanionSourceDiscovery {
         source_catalog: context.source_catalog.clone(),
@@ -729,7 +909,12 @@ async fn compose_loose_project_async(
     };
     for source in &source_index.files {
         let path = parent.join(&source.source_root).join(&source.relative_path);
-        if source_paths_equivalent(&path, &context.primary_source_path) {
+        let is_primary = if selected_capture {
+            is_captured_primary_alias(&path, &context.primary_source_path).await?
+        } else {
+            source_paths_equivalent(&path, &context.primary_source_path)
+        };
+        if is_primary {
             continue;
         }
         let contents = runmat_filesystem::read_to_string_async(&path).await;
@@ -777,7 +962,14 @@ async fn compose_loose_project_async(
             .is_private
             .then(|| function_owner_scope_from_qualified_name(&source.qualified_name));
         let primary_visible_private = private_owner_scope.is_some()
-            && private_source_visible_to(&context.primary_source_path, &path);
+            && if selected_capture {
+                private_parent_dir_for_source(&path)
+                    .as_deref()
+                    .zip(context.primary_source_path.parent())
+                    .is_some_and(|(owner, requester)| owner == requester)
+            } else {
+                private_source_visible_to(&context.primary_source_path, &path)
+            };
         let private_aliases = if let Some(owner_scope) = private_owner_scope.as_deref() {
             qualify_private_companion_functions(&mut body, owner_scope, primary_visible_private)
         } else {
@@ -813,9 +1005,34 @@ pub(super) async fn compose_project_compilation_context_async(
     if let Some(frozen) = context.frozen.as_ref() {
         compose_frozen_project_async(context, frozen, compat_mode, None).await
     } else if let Some(loose_index) = context.loose_index.as_ref() {
-        compose_loose_project_async(context, loose_index, compat_mode).await
+        compose_loose_project_async(context, loose_index, compat_mode, false).await
     } else {
         Ok(CompanionSourceDiscovery::default())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session) async fn compose_captured_build_file_context(
+    context: &ProjectCompilationContext,
+    compat_mode: runmat_parser::CompatMode,
+) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    match context.frozen.as_ref() {
+        Some(frozen) => {
+            compose_frozen_source_view_async(
+                context,
+                frozen,
+                compat_mode,
+                None,
+                FrozenSourceInput::Live {
+                    verify_content: true,
+                },
+            )
+            .await
+        }
+        None => match context.loose_index.as_ref() {
+            Some(index) => compose_loose_project_async(context, index, compat_mode, true).await,
+            None => Ok(CompanionSourceDiscovery::default()),
+        },
     }
 }
 
@@ -1053,7 +1270,7 @@ impl RunMatSession {
                             &handoff.project,
                             session.compat_mode,
                             None,
-                            Some(captured),
+                            FrozenSourceInput::Captured(captured),
                         )
                         .await
                     }

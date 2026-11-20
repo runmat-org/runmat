@@ -5,6 +5,8 @@ use tracing::Instrument;
 #[path = "loader/compile.rs"]
 mod compile;
 pub(in crate::session) use compile::compile_debugger_source;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session) use compile::compile_build_tool_source;
 #[path = "loader/dependencies.rs"]
 mod dependencies;
 use dependencies::selected_constructor_dependencies;

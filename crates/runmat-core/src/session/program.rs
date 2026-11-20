@@ -19,6 +19,8 @@ pub(super) struct SessionProgramService {
     build_file_authoring: RefCell<Option<Rc<build_plan::BuildFileAuthoring>>>,
     #[cfg(not(target_arch = "wasm32"))]
     build_tool_frame: RefCell<Option<Rc<build_tool::ForegroundBuildToolFrame>>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    build_tool_environment: RefCell<std::rc::Weak<super::dynamic::DynamicFunctionEnvironment>>,
 }
 
 struct ActiveProgram {
@@ -76,7 +78,10 @@ impl RuntimeProgramService for SessionProgramService {
         explicit: Option<std::path::PathBuf>,
     ) -> Result<
         runmat_runtime::context::RuntimeServiceFuture<
-            Result<runmat_runtime::context::RuntimeBuildToolSource, runmat_runtime::RuntimeError>,
+            Result<
+                Box<dyn runmat_runtime::context::RuntimeBuildToolSource>,
+                runmat_runtime::RuntimeError,
+            >,
         >,
         runmat_runtime::RuntimeError,
     > {

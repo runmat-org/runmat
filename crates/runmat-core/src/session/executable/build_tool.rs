@@ -143,11 +143,7 @@ impl RunMatSession {
             .runtime_context
             .clone()
             .with_cancellation_token(admission.token());
-        let runmat_runtime::context::RuntimeBuildToolSource {
-            path,
-            text,
-            filesystem,
-        } = BuildToolReadSelection::capture(&runtime, explicit)?
+        let (path, text, filesystem) = BuildToolReadSelection::capture(&runtime, explicit)?
             .read(&runtime)
             .await?;
         ensure_invocation_allowed(control, &runtime)?;
@@ -564,7 +560,7 @@ impl BuildToolReadSelection {
     pub(in crate::session) async fn read(
         self,
         runtime: &RuntimeContext,
-    ) -> Result<runmat_runtime::context::RuntimeBuildToolSource, RunError> {
+    ) -> Result<(PathBuf, String, runmat_filesystem::CapturedReadScope), RunError> {
         let Self {
             filesystem,
             start,
@@ -583,11 +579,7 @@ impl BuildToolReadSelection {
             .map_err(|error| RunError::Runtime(error.into_runtime_error_in_context(Some(runtime))))?
             .map_err(|error| build_file_error(error.to_string()))??;
         check_task_admission(runtime)?;
-        Ok(runmat_runtime::context::RuntimeBuildToolSource {
-            path,
-            text,
-            filesystem,
-        })
+        Ok((path, text, filesystem))
     }
 }
 

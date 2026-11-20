@@ -121,6 +121,7 @@ fn build_tool_captures_only_for_the_original_live_interpreter() {
         futures::executor::block_on(async {
             let original = unit("buildtool-caller", 1).await;
             let session = RunMatSession::with_options(false, false).unwrap();
+            session.configure_dynamic_function_services();
             let generation = runmat_execution::cancellation::CancellationSource::new();
             let runtime = original
                 .bind_runtime_sources(
@@ -136,7 +137,10 @@ fn build_tool_captures_only_for_the_original_live_interpreter() {
                 .unwrap();
             let dir = tempfile::TempDir::new().unwrap();
             let path = dir.path().canonicalize().unwrap().join("buildfile.m");
-            let before = "function plan = buildfile(); plan = buildplan; end\n";
+            let before = "function plan = buildfile()\n\
+                          error('construction must not run during compile');\n\
+                          plan = buildplan(localfunctions);\nend\n\
+                          function firstTask(context)\n end\n";
             std::fs::write(&path, before).unwrap();
 
             let service = &session.program_service;
@@ -152,8 +156,12 @@ fn build_tool_captures_only_for_the_original_live_interpreter() {
                         .unwrap();
                     let captured = capture.await.unwrap();
                     std::fs::write(&path, "replacement = 1;\n").unwrap();
-                    assert_eq!(captured.path, path);
-                    assert_eq!(captured.text, before);
+                    assert_eq!(captured.path(), path);
+                    assert_eq!(captured.text(), before);
+                    let compiled = captured.compile(runtime.clone()).unwrap().await.unwrap();
+                    assert_eq!(compiled.path(), path);
+                    assert_ne!(compiled.revision(), &original.revision().program_revision);
+                    compiled.check_selected(&runtime).unwrap();
 
                     let changed = runtime
                         .clone()
@@ -161,10 +169,19 @@ fn build_tool_captures_only_for_the_original_live_interpreter() {
                     assert!(service
                         .capture_build_tool_source(changed, Some(path.clone()))
                         .is_err());
+                    let stale_compile = service
+                        .capture_build_tool_source(runtime.clone(), Some(path.clone()))
+                        .unwrap()
+                        .await
+                        .unwrap()
+                        .compile(runtime.clone())
+                        .unwrap();
                     let waiting = service
                         .capture_build_tool_source(runtime.clone(), Some(path.clone()))
                         .unwrap();
                     drop(guard);
+                    assert!(compiled.check_selected(&runtime).is_err());
+                    assert!(stale_compile.await.is_err());
                     let error = waiting
                         .await
                         .err()

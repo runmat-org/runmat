@@ -1816,17 +1816,33 @@ pub trait RuntimeAnalysisService {
     }
 }
 
-/// Session-owned authority over the exact immutable executable active in an invocation.
-/// Captured BuildFile input for the requesting program continuation. This is
-/// source data and its read scope, not permission to author or run a plan.
+/// One selected BuildFile capture. Compilation consumes the original source
+/// and filesystem selection; callers cannot substitute a path or text.
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
-pub struct RuntimeBuildToolSource {
-    pub path: std::path::PathBuf,
-    pub text: String,
-    pub filesystem: runmat_filesystem::CapturedReadScope,
+pub trait RuntimeBuildToolSource {
+    fn path(&self) -> &std::path::Path;
+    fn text(&self) -> &str;
+    fn compile(
+        self: Box<Self>,
+        runtime: RuntimeContext,
+    ) -> Result<
+        RuntimeServiceFuture<Result<Box<dyn RuntimeCompiledBuildFile>, RuntimeError>>,
+        RuntimeError,
+    >;
 }
 
+/// The selected immutable compiler product retained by the program service.
+/// Authoring or running its graph requires a separate execution admission.
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub trait RuntimeCompiledBuildFile {
+    fn path(&self) -> &std::path::Path;
+    fn revision(&self) -> &runmat_execution::ProgramRevision;
+    fn check_selected(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError>;
+}
+
+/// Session-owned authority over the exact immutable executable active in an invocation.
 pub trait RuntimeProgramService {
     /// Capture the source for an already-resolved BuildTool command. Leaving
     /// the selected interpreter frame must retire a pending capture.
@@ -1836,7 +1852,10 @@ pub trait RuntimeProgramService {
         &self,
         _runtime: RuntimeContext,
         _explicit: Option<std::path::PathBuf>,
-    ) -> Result<RuntimeServiceFuture<Result<RuntimeBuildToolSource, RuntimeError>>, RuntimeError> {
+    ) -> Result<
+        RuntimeServiceFuture<Result<Box<dyn RuntimeBuildToolSource>, RuntimeError>>,
+        RuntimeError,
+    > {
         Err(crate::build_runtime_error("BuildTool requires a selected foreground interpreter")
             .with_identifier("RunMat:BuildTool:ActiveInterpreter")
             .build())

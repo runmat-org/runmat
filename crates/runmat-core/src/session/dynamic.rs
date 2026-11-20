@@ -38,6 +38,8 @@ pub(super) use current_class_product::resolve as resolve_current_class_product;
 #[path = "dynamic/loader.rs"]
 mod loader;
 pub(super) use loader::compile_debugger_source;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use loader::compile_build_tool_source;
 pub(super) use loader::{load_dynamic_function, DynamicFunctionEnvironment};
 
 #[cfg(test)]

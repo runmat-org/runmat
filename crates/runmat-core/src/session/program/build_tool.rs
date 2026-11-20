@@ -2,20 +2,23 @@
 
 use std::cell::Cell;
 use std::future::{poll_fn, Future};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::task::Poll;
 
 use runmat_execution::{CancellationToken, ProgramRevision};
 use runmat_runtime::context::{
-    legacy, RuntimeBuildToolSource, RuntimeContext, RuntimeContextLocalId, RuntimeProgramService,
-    RuntimeServiceFuture,
+    legacy, RuntimeBuildToolSource, RuntimeCompiledBuildFile, RuntimeContext,
+    RuntimeContextLocalId, RuntimeProgramService, RuntimeServiceFuture,
 };
 use runmat_runtime::{CallFrameSourceOwner, RuntimeError};
 use runmat_types::{ProgramSourceId, SourceId};
 
 use super::SessionProgramService;
-use crate::build_tool::{check_task_admission, require_task_admission_workspace};
+use crate::build_tool::{
+    check_task_admission, require_task_admission_workspace, SelectedBuildFile,
+};
+use crate::session::dynamic::{compile_build_tool_source, DynamicFunctionEnvironment};
 use crate::session::executable::build_tool::BuildToolReadSelection;
 use crate::{ExecutableUnit, RunError};
 
@@ -28,6 +31,7 @@ pub(super) struct ForegroundBuildToolFrame {
     issuance: CallFrameSourceOwner,
     cancellation: CancellationToken,
     service: Weak<dyn RuntimeProgramService>,
+    compiler: Rc<DynamicFunctionEnvironment>,
     live: Cell<bool>,
 }
 
@@ -83,6 +87,14 @@ impl Drop for ForegroundBuildToolGuard {
 }
 
 impl SessionProgramService {
+    pub(in crate::session) fn set_build_tool_environment(
+        &self,
+        environment: &Rc<DynamicFunctionEnvironment>,
+    ) {
+        self.build_tool_environment
+            .replace(Rc::downgrade(environment));
+    }
+
     pub(in crate::session) fn enter_foreground_build_tool(
         self: &Rc<Self>,
         unit: &ExecutableUnit,
@@ -100,6 +112,7 @@ impl SessionProgramService {
             issuance: runtime.call_frame_source_owner_for_program_source(PRIMARY)?,
             cancellation: runtime.cancellation(),
             service: Rc::downgrade(&service),
+            compiler: self.build_tool_environment.borrow().upgrade()?,
             live: Cell::new(true),
         };
         if !frame.matches(runtime) {
@@ -115,8 +128,10 @@ impl SessionProgramService {
         &self,
         runtime: RuntimeContext,
         explicit: Option<PathBuf>,
-    ) -> Result<RuntimeServiceFuture<Result<RuntimeBuildToolSource, RuntimeError>>, RuntimeError>
-    {
+    ) -> Result<
+        RuntimeServiceFuture<Result<Box<dyn RuntimeBuildToolSource>, RuntimeError>>,
+        RuntimeError,
+    > {
         let frame = self
             .build_tool_frame
             .borrow()
@@ -128,26 +143,121 @@ impl SessionProgramService {
         frame.check(&runtime)?;
         let frame = Rc::downgrade(&frame);
         Ok(Box::pin(async move {
-            let mut capture = Box::pin(selection.read(&runtime));
-            poll_fn(|cx| {
-                let Some(frame) = frame.upgrade() else {
-                    return Poll::Ready(Err(frame_required()));
-                };
-                if let Err(error) = frame.check(&runtime) {
-                    return Poll::Ready(Err(error));
-                }
-                match capture.as_mut().poll(cx) {
-                    Poll::Pending => Poll::Pending,
-                    Poll::Ready(result) => Poll::Ready(
-                        frame
-                            .check(&runtime)
-                            .and_then(|()| result.map_err(capture_error)),
-                    ),
-                }
+            let (path, text, filesystem) = poll_in_frame(&frame, &runtime, async {
+                selection.read(&runtime).await.map_err(capture_error)
             })
-            .await
+            .await?;
+            Ok(Box::new(CapturedBuildToolSource {
+                frame,
+                path,
+                text,
+                filesystem,
+            }) as Box<dyn RuntimeBuildToolSource>)
         }))
     }
+}
+
+struct CapturedBuildToolSource {
+    frame: Weak<ForegroundBuildToolFrame>,
+    path: PathBuf,
+    text: String,
+    filesystem: runmat_filesystem::CapturedReadScope,
+}
+
+impl RuntimeBuildToolSource for CapturedBuildToolSource {
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn text(&self) -> &str {
+        &self.text
+    }
+
+    fn compile(
+        self: Box<Self>,
+        runtime: RuntimeContext,
+    ) -> Result<
+        RuntimeServiceFuture<Result<Box<dyn RuntimeCompiledBuildFile>, RuntimeError>>,
+        RuntimeError,
+    > {
+        let Self {
+            frame,
+            path,
+            text,
+            filesystem,
+        } = *self;
+        let selected = frame.upgrade().ok_or_else(frame_required)?;
+        selected.check(&runtime)?;
+        let compiler = Rc::clone(&selected.compiler);
+        Ok(Box::pin(async move {
+            let executable =
+                poll_in_frame(&frame, &runtime, async {
+                    runtime
+                        .cpu_cooperation()
+                        .await_cancellable(runtime.scope(
+                            filesystem.run(compile_build_tool_source(&path, text, &compiler)),
+                        ))
+                        .await
+                        .map_err(|error| error.into_runtime_error_in_context(Some(&runtime)))?
+                        .map_err(|error| build_file_error(error.to_string()))?
+                })
+                .await?;
+            let file = SelectedBuildFile::from_executable(executable)
+                .map_err(build_file_error)?
+                .with_captured_path(path, filesystem);
+            frame
+                .upgrade()
+                .ok_or_else(frame_required)?
+                .check(&runtime)?;
+            Ok(Box::new(CompiledBuildToolSource { frame, file })
+                as Box<dyn RuntimeCompiledBuildFile>)
+        }))
+    }
+}
+
+struct CompiledBuildToolSource {
+    frame: Weak<ForegroundBuildToolFrame>,
+    file: SelectedBuildFile,
+}
+
+impl RuntimeCompiledBuildFile for CompiledBuildToolSource {
+    fn path(&self) -> &Path {
+        self.file
+            .captured_path()
+            .expect("compiled BuildTool source carries its captured path")
+    }
+
+    fn revision(&self) -> &ProgramRevision {
+        &self.file.executable().revision().program_revision
+    }
+
+    fn check_selected(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        self.frame
+            .upgrade()
+            .ok_or_else(frame_required)?
+            .check(runtime)
+    }
+}
+
+async fn poll_in_frame<T>(
+    frame: &Weak<ForegroundBuildToolFrame>,
+    runtime: &RuntimeContext,
+    operation: impl Future<Output = Result<T, RuntimeError>>,
+) -> Result<T, RuntimeError> {
+    let mut operation = Box::pin(operation);
+    poll_fn(|cx| {
+        let Some(frame) = frame.upgrade() else {
+            return Poll::Ready(Err(frame_required()));
+        };
+        if let Err(error) = frame.check(runtime) {
+            return Poll::Ready(Err(error));
+        }
+        match operation.as_mut().poll(cx) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(result) => Poll::Ready(frame.check(runtime).and(result)),
+        }
+    })
+    .await
 }
 
 fn frame_required() -> RuntimeError {
@@ -159,8 +269,12 @@ fn frame_required() -> RuntimeError {
 fn capture_error(error: RunError) -> RuntimeError {
     match error {
         RunError::Runtime(error) => error,
-        error => runmat_runtime::build_runtime_error(error.to_string())
-            .with_identifier("RunMat:BuildTool:SelectedBuildFile")
-            .build(),
+        error => build_file_error(error.to_string()),
     }
+}
+
+fn build_file_error(message: String) -> RuntimeError {
+    runmat_runtime::build_runtime_error(message)
+        .with_identifier("RunMat:BuildTool:SelectedBuildFile")
+        .build()
 }

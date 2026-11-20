@@ -158,11 +158,29 @@ pub fn source_symbols_from_frozen(
     frozen: &FrozenProject,
     primary_source: &Path,
 ) -> DiscoveredSourceSymbols {
+    frozen_source_symbols(frozen, frozen.visible_sources(primary_source))
+}
+
+pub fn source_symbols_for_selected_requester(
+    frozen: &FrozenProject,
+    requester: &ContentDigest,
+    canonical_requester_path: &Path,
+) -> DiscoveredSourceSymbols {
+    frozen_source_symbols(
+        frozen,
+        frozen.visible_sources_for_selected_requester(requester, canonical_requester_path),
+    )
+}
+
+fn frozen_source_symbols(
+    frozen: &FrozenProject,
+    visible: Vec<super::catalog::VisibleProjectSource<'_>>,
+) -> DiscoveredSourceSymbols {
     let mut symbols = HashSet::new();
     let mut definitions = Vec::new();
     let mut unqualified_candidates =
         BTreeMap::<String, BTreeMap<ContentDigest, ProjectSymbolDefinition>>::new();
-    for visible in frozen.visible_sources(primary_source) {
+    for visible in visible {
         if !visible.directly_visible {
             continue;
         }

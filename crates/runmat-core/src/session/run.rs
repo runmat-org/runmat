@@ -234,6 +234,8 @@ impl RunMatSession {
             #[cfg(not(target_arch = "wasm32"))]
             mex_runtime: std::rc::Rc::clone(&self.mex_runtime),
         });
+        #[cfg(not(target_arch = "wasm32"))]
+        self.program_service.set_build_tool_environment(&dynamic_environment);
         let class_environment = dynamic_environment.clone();
         let class_resolver: std::rc::Rc<runmat_runtime::context::CurrentClassProductResolver> =
             std::rc::Rc::new(move |runtime, class| {

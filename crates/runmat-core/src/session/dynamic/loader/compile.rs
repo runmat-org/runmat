@@ -1,4 +1,6 @@
+use super::super::super::compile as session_compile;
 use super::super::super::*;
+use runmat_runtime::builtins::common::path_search::FileCandidateOrigin;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -32,7 +34,6 @@ pub(in crate::session) async fn compile_debugger_source(
     top_level_await_enabled: bool,
     project_handoff: Option<&runmat_package::FrozenProjectHandoff>,
 ) -> Result<crate::ExecutableUnit, RuntimeError> {
-    use super::super::super::compile as session_compile;
     let source =
         runmat_runtime::builtins::io::repl_fs::run::resolve_debuggable_source(runtime, name)
             .await?;
@@ -53,12 +54,45 @@ pub(in crate::session) async fn compile_debugger_source(
     })?;
     Ok(compile_dynamic_source(DynamicSourceRequest {
         path: &source.path,
-        path_origin: &source.origin,
-        source_text: &source.text,
+        source: DynamicSourceInput::Lookup {
+            origin: &source.origin,
+            text: &source.text,
+        },
         project_context: project_context.as_ref(),
         compat,
         top_level_await_enabled,
         project_handoff,
+        callable: None,
+    })
+    .await?
+    .unit)
+}
+
+/// Feed the original captured bytes into the dynamic frontend without
+/// discovering another project, reopening the primary, or borrowing a session.
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session) async fn compile_build_tool_source(
+    path: &Path,
+    text: String,
+    environment: &super::DynamicFunctionEnvironment,
+) -> Result<crate::ExecutableUnit, RuntimeError> {
+    let handoff = environment.project_handoff.as_ref();
+    let source = crate::ExecutableSource::from_selected_path_text(
+        path,
+        text,
+        handoff.map(|handoff| &handoff.project),
+    )
+    .await
+    .map_err(source_identity_error)?;
+    let context =
+        session_compile::captured_build_file_compilation_context(path, &source, handoff).await?;
+    Ok(compile_dynamic_source(DynamicSourceRequest {
+        path,
+        source: DynamicSourceInput::CapturedBuildFile(source),
+        project_context: Some(&context),
+        compat: environment.compat,
+        top_level_await_enabled: environment.top_level_await_enabled,
+        project_handoff: handoff,
         callable: None,
     })
     .await?
@@ -86,8 +120,10 @@ pub(super) async fn compile_dynamic_product(
         dependencies,
     } = compile_dynamic_source(DynamicSourceRequest {
         path,
-        path_origin,
-        source_text,
+        source: DynamicSourceInput::Lookup {
+            origin: path_origin,
+            text: source_text,
+        },
         project_context,
         compat,
         top_level_await_enabled,
@@ -107,8 +143,7 @@ pub(super) async fn compile_dynamic_product(
 
 struct DynamicSourceRequest<'a> {
     path: &'a Path,
-    path_origin: &'a runmat_runtime::builtins::common::path_search::FileCandidateOrigin,
-    source_text: &'a str,
+    source: DynamicSourceInput<'a>,
     project_context: Option<&'a super::super::super::compile::ProjectCompilationContext>,
     compat: CompatMode,
     top_level_await_enabled: bool,
@@ -117,6 +152,15 @@ struct DynamicSourceRequest<'a> {
         &'a str,
         &'a runmat_runtime::user_functions::DynamicFunctionLoadPhase,
     )>,
+}
+
+enum DynamicSourceInput<'a> {
+    Lookup {
+        origin: &'a FileCandidateOrigin,
+        text: &'a str,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    CapturedBuildFile(crate::ExecutableSource),
 }
 
 struct CompiledSource {
@@ -132,8 +176,7 @@ async fn compile_dynamic_source(
 ) -> Result<CompiledSource, RuntimeError> {
     let DynamicSourceRequest {
         path,
-        path_origin,
-        source_text,
+        source,
         project_context,
         compat,
         top_level_await_enabled,
@@ -141,6 +184,11 @@ async fn compile_dynamic_source(
         callable,
     } = request;
     let path_name = path.to_string_lossy();
+    let source_text = match &source {
+        DynamicSourceInput::Lookup { text, .. } => *text,
+        #[cfg(not(target_arch = "wasm32"))]
+        DynamicSourceInput::CapturedBuildFile(source) => &source.text,
+    };
     let source_catalog = project_context.and_then(|context| context.source_catalog.clone());
     let mut ast = parse_with_options(source_text, ParserOptions::new(compat)).map_err(|error| {
         build_runtime_error(format!(
@@ -160,59 +208,71 @@ async fn compile_dynamic_source(
             super::super::constructor::qualify_requested_source_classdef(phase, &mut ast.body)?;
         }
     }
-    let mut companion = if let Some(context) = project_context {
-        super::super::super::compile::compose_project_compilation_context_async(context, compat)
-            .await
-            .map_err(|error| {
-                build_runtime_error(format!(
-                    "Could not compose function source '{}': {error}",
-                    path.display()
-                ))
-                .with_identifier("RunMat:FunctionCompositionError")
-                .with_source(error)
-                .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
-                .build()
-            })?
-    } else {
-        super::super::super::compile::CompanionSourceDiscovery::default()
-    };
+    let mut companion = match (&source, project_context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        (DynamicSourceInput::CapturedBuildFile(_), Some(context)) => {
+            session_compile::compose_captured_build_file_context(context, compat).await
+        }
+        (_, Some(context)) => {
+            session_compile::compose_project_compilation_context_async(context, compat).await
+        }
+        (_, None) => Ok(session_compile::CompanionSourceDiscovery::default()),
+    }
+    .map_err(|error| {
+        build_runtime_error(format!(
+            "Could not compose function source '{}': {error}",
+            path.display()
+        ))
+        .with_identifier("RunMat:FunctionCompositionError")
+        .with_source(error)
+        .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+        .build()
+    })?;
     let primary_function_names =
         super::super::super::compile::source_context_function_names_in_statements(&ast.body)
             .into_iter()
             .collect::<HashSet<_>>();
     companion.apply_function_precedence(&primary_function_names);
+    let (executable_source, path_origin) = match source {
+        DynamicSourceInput::Lookup { origin, text } => (
+            session_compile::program_sources::ProgramSourceTable::dynamic_root(
+                path_name.as_ref(),
+                text,
+                project_handoff,
+                origin,
+            )
+            .map_err(source_identity_error)?,
+            Some(origin),
+        ),
+        #[cfg(not(target_arch = "wasm32"))]
+        DynamicSourceInput::CapturedBuildFile(source) => (source, None),
+    };
     #[cfg(windows)]
-    {
+    if let Some(path_origin) = path_origin {
         companion.canonical_search_root =
             canonical_companion_search_root(path_origin, &companion).await?;
     }
     let primary_statement_count = ast.body.len();
-    let executable_source =
-        super::super::super::compile::program_sources::ProgramSourceTable::dynamic_root(
-            path_name.as_ref(),
-            source_text,
-            project_handoff,
-            path_origin,
-        )
-        .map_err(|error| {
-            build_runtime_error(error)
-                .with_identifier("RunMat:ExecutableSourceIdentity")
-                .build()
-        })?;
-    let source_table =
-        super::super::super::compile::program_sources::ProgramSourceTable::build_dynamic(
+    use session_compile::program_sources::ProgramSourceTable;
+    let source_table = match path_origin {
+        Some(path_origin) => ProgramSourceTable::build_dynamic(
             &executable_source,
             path_name.as_ref(),
             &companion,
             primary_statement_count,
             project_handoff,
             path_origin,
-        )
-        .map_err(|error| {
-            build_runtime_error(error)
-                .with_identifier("RunMat:ExecutableSourceIdentity")
-                .build()
-        })?;
+        ),
+        None => ProgramSourceTable::build(
+            &executable_source,
+            Some(path_name.as_ref()),
+            &companion,
+            primary_statement_count,
+            project_handoff,
+            &[],
+        ),
+    }
+    .map_err(source_identity_error)?;
     if !companion.statements.is_empty() {
         ast.body
             .extend(companion.statements.drain(..).map(|entry| entry.statement));
@@ -264,6 +324,23 @@ async fn compile_dynamic_source(
     }
     if let Some(error) = frontend.compile_failure {
         return Err(error.into());
+    }
+    if path_origin.is_none() {
+        if let Some(diagnostic) = frontend.diagnostics.iter().find(|diagnostic| {
+            diagnostic.blocks_execution()
+                && diagnostic
+                    .primary
+                    .source
+                    .is_none_or(|source| source == primary_source)
+        }) {
+            let mut error = runmat_vm::CompileError::new(diagnostic.message.clone())
+                .with_identifier(diagnostic.code.clone())
+                .with_span(diagnostic.primary.span);
+            if let Some(source) = diagnostic.primary.source {
+                error = error.with_source(source);
+            }
+            return Err(error.into());
+        }
     }
     // Companion definitions are compiled into this executable, but
     // their semantic diagnostics are not a load-time failure of the
@@ -349,6 +426,12 @@ async fn compile_dynamic_source(
         primary_source,
         dependencies,
     })
+}
+
+fn source_identity_error(error: String) -> RuntimeError {
+    build_runtime_error(error)
+        .with_identifier("RunMat:ExecutableSourceIdentity")
+        .build()
 }
 
 fn seal_dynamic_product(

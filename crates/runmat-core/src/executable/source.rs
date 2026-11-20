@@ -41,7 +41,7 @@ impl AdmittedProjectPrimary {
     ) -> Result<Self, String> {
         let mut indexed = None;
         for (descriptor, path) in project.all_sources() {
-            if canonical_access_path(path).await? == selected
+            if (path.as_path() == selected || canonical_access_path(path).await? == selected)
                 && indexed.replace((descriptor, path)).is_some()
             {
                 return Err("primary source has ambiguous indexed project ownership".into());

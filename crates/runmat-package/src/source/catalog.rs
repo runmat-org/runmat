@@ -522,6 +522,33 @@ impl FrozenProject {
 
     pub fn visible_sources(&self, requester_path: &Path) -> Vec<VisibleProjectSource<'_>> {
         let requester = self.requester_instance(requester_path);
+        self.visible_sources_from(requester, |source| {
+            private_source_visible(requester_path, source)
+        })
+    }
+
+    /// Compute visibility for an already admitted source and package identity.
+    /// The requester is canonical; a live path alias cannot change its package
+    /// or grant direct access to another package's private source directory.
+    pub fn visible_sources_for_selected_requester(
+        &self,
+        requester: &ContentDigest,
+        canonical_requester_path: &Path,
+    ) -> Vec<VisibleProjectSource<'_>> {
+        self.visible_sources_from(requester, |source| {
+            source
+                .parent()
+                .and_then(Path::parent)
+                .zip(canonical_requester_path.parent())
+                .is_some_and(|(owner, requester)| owner == requester)
+        })
+    }
+
+    fn visible_sources_from(
+        &self,
+        requester: &ContentDigest,
+        private_visible: impl Fn(&Path) -> bool,
+    ) -> Vec<VisibleProjectSource<'_>> {
         let mut visible = Vec::new();
         if let Some(package) = self.sources.packages.get(requester) {
             for source in &package.sources {
@@ -533,8 +560,7 @@ impl FrozenProject {
                     source,
                     access_path,
                     dependency_alias: None,
-                    directly_visible: !source.is_private
-                        || private_source_visible(requester_path, access_path),
+                    directly_visible: !source.is_private || private_visible(access_path),
                 });
             }
         }

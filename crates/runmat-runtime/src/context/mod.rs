@@ -282,7 +282,7 @@ pub(crate) use services::test_managed_selection;
 #[cfg(not(target_arch = "wasm32"))]
 pub use services::RuntimeProcessService;
 #[cfg(not(target_arch = "wasm32"))]
-pub use services::RuntimeBuildToolSource;
+pub use services::{RuntimeBuildToolSource, RuntimeCompiledBuildFile};
 pub use services::{
     ForeignCall, ForeignCallCompletion, HostInteraction, NativeCapability,
     NativeLinkedCallbackPort, NativeLinkedDynamicPort, NativeLinkedHostPorts, ParallelCapability,
