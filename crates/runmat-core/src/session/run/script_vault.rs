@@ -78,3 +78,6 @@ pub(super) fn denied(message: &'static str) -> RunError {
             .build(),
     )
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,6 +1,8 @@
 use super::*;
 use crate::interpreter::dispatch::stack::emit_script_secret_mask;
 use runmat_mir::LocalScriptSecretUse;
+use runmat_runtime::context::{ScriptVaultQuery, ScriptVaultReply};
+use std::borrow::Cow;
 use std::future::Future;
 
 enum Publication<T> {
@@ -55,24 +57,52 @@ pub(super) async fn dispatch(
     ctx: CallDispatchContext<'_>,
     mode: LocalScriptSecretUse,
 ) -> Result<Option<DispatchHandled>, RuntimeError> {
-    // The native host is wired independently. Until it explicitly admits a
-    // foreground vault, neither branch may open a store or resolve a fallback.
-    let unavailable = || {
+    let argument = crate::interpreter::stack::pop_value(ctx.stack)?;
+    let project_name = || match &argument {
+        Value::String(text) => text.as_str().map(Cow::Borrowed),
+        Value::StringArray(array) if array.data().len() == 1 => {
+            array.data()[0].as_str().map(Cow::Borrowed)
+        }
+        Value::CharArray(chars) if chars.rows == 1 => {
+            chars.try_row_string().ok().flatten().map(Cow::Owned)
+        }
+        _ => None,
+    };
+    let runtime = &ctx.context.runtime;
+    let invalid_reply = || {
         secret_error(
-            "RunMat:getSecret:Unavailable",
-            "The selected host does not provide a script vault",
+            "RunMat:getSecret:InvalidResponse",
+            "The script vault returned an invalid lookup response",
         )
     };
     let publication = selected_publication(
         mode,
-        || std::future::ready(Err(unavailable())),
-        || std::future::ready(Err(unavailable())),
+        || async {
+            match runtime
+                .query_script_secret_with_name(ScriptVaultQuery::Probe, project_name)
+                .await?
+            {
+                ScriptVaultReply::Found => Ok(()),
+                ScriptVaultReply::Value(_) => Err(invalid_reply()),
+            }
+        },
+        || async {
+            match runtime
+                .query_script_secret_with_name(ScriptVaultQuery::Read, project_name)
+                .await?
+            {
+                ScriptVaultReply::Value(value) => Ok(value),
+                ScriptVaultReply::Found => Err(invalid_reply()),
+            }
+        },
     )
     .await?;
-    let _argument = crate::call::builtins::collect_call_args(ctx.stack, 1)?;
     publish(
         publication,
-        |value: String| ctx.stack.try_push(Value::string(value)),
+        |value| {
+            ctx.stack
+                .try_push(Value::string(value.into_revealed_text()))
+        },
         emit_script_secret_mask,
     )?;
     Ok(Some(DispatchHandled::Generic(

@@ -5,6 +5,7 @@ use crate::RuntimeError;
 use runmat_execution::{
     cancellation::CancellationSource, CancellationReason, CancellationToken, ProgramRevision,
 };
+use std::borrow::Cow;
 use std::future::{poll_fn, Future};
 use std::pin::pin;
 use std::rc::Rc;
@@ -306,6 +307,16 @@ mod tests {
             Some(ScriptVaultError::Denied)
         );
         let command = selected_session(ports.clone(), &cancellation);
+        assert_eq!(
+            block_on(
+                command.query_script_secret_with_name(ScriptVaultQuery::Probe, || {
+                    panic!("an unapproved command must not project the name")
+                })
+            )
+            .unwrap_err()
+            .identifier(),
+            Some("RunMat:getSecret:Unavailable")
+        );
         let (runtime, lease) = command
             .clone()
             .with_invocation_script_vault(vault.clone())
@@ -504,6 +515,18 @@ impl RuntimeContext {
         name: &str,
         query: ScriptVaultQuery,
     ) -> Result<ScriptVaultReply, RuntimeError> {
+        self.query_script_secret_with_name(query, || Some(Cow::Borrowed(name)))
+            .await
+    }
+
+    /// Resolve the interpreter's text argument only after the command's
+    /// vault and workspace authority have been checked. A failed text
+    /// projection has the same redacted diagnostic as an invalid name.
+    pub async fn query_script_secret_with_name<'a>(
+        &self,
+        query: ScriptVaultQuery,
+        project_name: impl FnOnce() -> Option<Cow<'a, str>>,
+    ) -> Result<ScriptVaultReply, RuntimeError> {
         let vault = self
             .script_secret_vault
             .as_ref()
@@ -517,7 +540,10 @@ impl RuntimeContext {
             "getSecret",
             "the selected script vault requires unrestricted workspace",
         )?;
-        let name = ScriptSecretName::parse(name).map_err(ScriptVaultError::into_runtime_error)?;
+        let name = project_name()
+            .ok_or(ScriptVaultError::InvalidName)
+            .and_then(|name| ScriptSecretName::parse(&name))
+            .map_err(ScriptVaultError::into_runtime_error)?;
         let cancellation = self.cancellation().or(&vault.revoked);
         let mut request =
             pin!(async { vault.owner.query(name, query, cancellation.clone()).await });
