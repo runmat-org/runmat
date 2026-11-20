@@ -47,8 +47,7 @@ fn vm_constructor_reads_the_same_implicit_instance_that_it_returns() {
 
 #[test]
 fn vm_super_constructor_retains_the_derived_instance() {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = crate::tests::cwd_lock();
+    crate::tests::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("super constructor source directory");
         std::fs::write(
             directory.path().join("SeedBase.m"),

@@ -303,6 +303,12 @@ fn cwd_lock() -> std::sync::MutexGuard<'static, ()> {
     runmat_filesystem::provider_override_lock()
 }
 
+pub(crate) fn with_filesystem_and_gc<T>(test: impl FnOnce() -> T) -> T {
+    // Keep the provider locked through the heap reset in GcTestGuard::drop.
+    let _filesystem = cwd_lock();
+    runmat_gc::gc_test_context(test)
+}
+
 impl Drop for CwdGuard {
     fn drop(&mut self) {
         let _ = std::env::set_current_dir(&self.original);

@@ -3,8 +3,7 @@ use crate::InvocationControl;
 
 #[test]
 fn compiled_derived_constructor_keeps_base_body_for_interpreted_and_native_entries() {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = crate::tests::cwd_lock();
+    crate::tests::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("compiled super source directory");
         let base = "classdef CompiledBase < handle\n methods\n function obj = CompiledBase(v)\n global compiled_super_witness;\n compiled_super_witness = obj;\n obj.baseValue = v;\n end\n end\n properties\n baseValue\n end\nend";
         let derived = "classdef CompiledDerived < CompiledBase\n methods\n function obj = CompiledDerived(v)\n obj@CompiledBase(v);\n obj.derivedValue = v + 1;\n end\n end\n properties\n derivedValue\n end\nend";
@@ -203,8 +202,7 @@ fn source_bound_constructor_owners(
 
 #[test]
 fn retained_base_constructor_executes_and_merges_on_repeated_derived_calls() {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = crate::tests::cwd_lock();
+    crate::tests::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("super constructor source directory");
         std::fs::write(
             directory.path().join("RetainedBase.m"),

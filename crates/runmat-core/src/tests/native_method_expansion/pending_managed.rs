@@ -83,9 +83,8 @@ fn path_request(session: &RunMatSession, path: &std::path::Path) -> crate::abi::
 
 #[test]
 fn temporary_managed_receiver_survives_native_pending_argument_and_major_collection() {
-    runmat_gc::gc_test_context(|| {
+    crate::tests::with_filesystem_and_gc(|| {
         let _witness = WitnessReset;
-        let _cwd_lock = super::super::cwd_lock();
         let directory = tempfile::TempDir::new().expect("class fixture directory");
         std::fs::write(directory.path().join("PendingHandle.m"), HANDLE_CLASS)
             .expect("write handle class");
