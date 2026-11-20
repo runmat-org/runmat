@@ -569,6 +569,18 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         denied.identifier(),
         Some("RunMat:Placement:InsufficientResourceEvidence"),
     );
+    let denied = block_on(frontier::estimate_by_return(
+        &runtime,
+        result.value(),
+        &Value::Num(0.125),
+        1,
+    ))
+    .err()
+    .expect("target-return solver workspace cannot be assumed finite");
+    assert_eq!(
+        denied.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence"),
+    );
     assert_eq!(ledger.snapshot().free_bytes(), retained);
     drop(result);
     assert_eq!(ledger.snapshot().free_bytes(), before);
@@ -680,6 +692,41 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         check(purchases, [2, 2], &[0.3, 0.0, 0.0, 0.5]);
         check(sales, [2, 2], &[0.0, 0.3, 0.5, 0.0]);
     }
+    // Interior, below range, above range, then the repeated interior target.
+    // Preserve column order, and compute all trades against the same InitPort.
+    let targets = tensor([1, 4], &[0.21875, 0.0625, 0.5, 0.21875]);
+    let [weights, purchases, sales] = block_on(frontier::estimate_by_return(
+        &runtime,
+        original.value(),
+        &targets,
+        3,
+    ))
+    .unwrap();
+    check(weights, [2, 4], &[0.25, 0.75, 0.8, 0.2, 0., 1., 0.25, 0.75]);
+    check(purchases, [2, 4], &[0., 0.25, 0.3, 0., 0., 0.5, 0., 0.25]);
+    check(sales, [2, 4], &[0.25, 0., 0., 0.3, 0.5, 0., 0.25, 0.]);
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:TargetReturnOutOfRange"
+        );
+    }
+    for invalid_target in [
+        tensor([2, 2], &[0.125; 4]),
+        tensor([0, 0], &[]),
+        Value::Num(f64::NAN),
+    ] {
+        assert!(block_on(frontier::estimate_by_return(
+            &runtime,
+            original.value(),
+            &invalid_target,
+            1,
+        ))
+        .is_err());
+    }
     // Sum >= .5 and per-asset upper bound .3: both must bind.
     let box_constraints = set_bounds(
         &runtime,
@@ -730,6 +777,38 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     check(weights, [2, 1], &[0.2, 0.3]);
     check(purchases, [2, 1], &[0.2, 0.3]);
     check(sales, [2, 1], &[0.0, 0.0]);
+    let targets = tensor([2, 1], &[0.28125, 0.28125]);
+    let [weights, purchases, sales] = block_on(frontier::estimate_by_return(
+        &runtime,
+        with_cash.value(),
+        &targets,
+        1,
+    ))
+    .unwrap();
+    check(weights, [2, 2], &[0.25; 4]);
+    assert!(purchases.is_none() && sales.is_none());
+
+    // Fixed risky budget still leaves constant cash. The target row must
+    // keep the authored risky budget equality as well as cash conservation.
+    let fixed_cash = run(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::string("budget"),
+            Value::Num(0.5),
+            Value::string("rfr"),
+            Value::Num(0.375),
+        ],
+    )
+    .unwrap();
+    let [weights, _, _] = block_on(frontier::estimate_by_return(
+        &runtime,
+        fixed_cash.value(),
+        &Value::Num(0.296875),
+        1,
+    ))
+    .unwrap();
+    check(weights, [2, 1], &[0.125, 0.375]);
 
     // Author a dense equality before specifying moments: A's exact column
     // count owns NumAssets. Retain a sparse inequality and expand its scalar
@@ -808,6 +887,14 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     assert_eq!(object(&full).property("AInequality"), Some(&ai));
     let [weights, _, _] = block_on(frontier::estimate(&runtime, full.value(), None, 1)).unwrap();
     check(weights, [3, 2], &[2. / 3., 1. / 12., 0.25, 0.5, 0.25, 0.25]);
+    let [weights, _, _] = block_on(frontier::estimate_by_return(
+        &runtime,
+        full.value(),
+        &Value::Num(0.203125),
+        1,
+    ))
+    .unwrap();
+    check(weights, [3, 1], &[0.5625, 0.1875, 0.25]);
     let cash_with_rows = run(
         &runtime,
         &[

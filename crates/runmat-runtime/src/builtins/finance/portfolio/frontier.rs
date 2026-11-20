@@ -1,4 +1,4 @@
-//! Endpoints of a continuous mean–variance Portfolio.
+//! Endpoints and fixed-return points of a continuous mean–variance Portfolio.
 //!
 //! The shared QP owner minimizes `w'Covar*w/2`, which preserves the exact
 //! supplied covariance and has the same minimizers as variance. The shared
@@ -9,6 +9,10 @@ use super::*;
 use crate::builtins::math::optim::{linprog::supplied as lp, quadprog::supplied as qp};
 use clarabel::algebra::CscMatrix;
 use runmat_value::ExactHostNumericAllocationError;
+
+const LIMITS: &str = "estimateFrontierLimits";
+const BY_RETURN: &str = "estimateFrontierByReturn";
+type Products = [Option<RootedValue>; 3];
 
 #[derive(Clone, Copy)]
 enum Choice {
@@ -45,120 +49,290 @@ pub(super) async fn estimate(
     source: &Value,
     choice: Option<&Value>,
     products: usize,
-) -> BuiltinResult<[Option<RootedValue>; 3]> {
+) -> BuiltinResult<Products> {
     if !(1..=3).contains(&products) {
         return Err(invalid("frontier endpoints expect one to three results"));
     }
-    let mut work = Work::capture(runtime)?;
-    // The existing QP workspace has no finite certificate. Refuse here,
-    // before copying any supplied coefficient or starting the optimizer.
-    crate::context::host_allocation::require_unbounded_workspace(
-        Some(runtime),
-        "estimateFrontierLimits",
-        "the selected frontier solvers require an unbounded workspace",
-    )?;
-    work.cooperation.pin_allocation_epoch()?;
+    let mut work = capture(runtime, LIMITS)?;
     let _roots = RootedValueLease::for_values_iterator_in_context(
         std::iter::once(source).chain(choice),
         runtime,
     )?;
     work.check()?;
     let choice = Choice::parse(choice, &work)?;
-    let Value::Object(object) = source else {
-        return Err(invalid("expected an authored Portfolio"));
-    };
-    let fields = authored_fields(object)?;
-    let raw = |property: Property| fields[property as usize].expect("admitted authored fields");
-    let count = asset_count(raw(Property::NumAssets))?
-        .ok_or_else(|| invalid("frontier endpoint requires NumAssets"))?;
-    let covariance = retained_tensor(raw(Property::AssetCovar), [count, count])?
-        .ok_or_else(|| invalid("frontier endpoint requires AssetCovar"))?;
-    let mean = retained_tensor(raw(Property::AssetMean), [count, 1])?
-        .ok_or_else(|| invalid("frontier endpoint requires AssetMean"))?;
-    let initial = retained_tensor(raw(Property::InitPort), [count, 1])?;
-    let lower = retained_tensor(raw(Property::LowerBound), [count, 1])?;
-    let upper = retained_tensor(raw(Property::UpperBound), [count, 1])?;
-    let authored = linear::Constraints::admit(&fields, &mut work).await?;
-    let [equalities, inequalities] = authored.pairs();
-    if [equalities, inequalities]
-        .into_iter()
-        .flatten()
-        .any(|rows| rows.columns() != count)
-    {
-        return Err(invalid(
-            "linear constraint column count differs from NumAssets",
-        ));
-    }
-    let finite_scalar = |property: Property| -> BuiltinResult<Option<f64>> {
-        Ok(optional_real(Some(raw(property)), property)?
-            .map(|view| view.scalar_value(property))
-            .transpose()?
-            .filter(|value| value.is_finite()))
-    };
-    let risk_free = finite_scalar(Property::RiskFreeRate)?.unwrap_or(0.);
-    let lower_budget = finite_scalar(Property::LowerBudget)?;
-    let upper_budget = finite_scalar(Property::UpperBudget)?;
-    if matches!((lower_budget, upper_budget), (Some(lower), Some(upper)) if lower > upper) {
-        return Err(invalid("LowerBudget exceeds UpperBudget"));
-    }
-    for (property, tensor) in [
-        (Property::AssetCovar, Some(covariance)),
-        (Property::AssetMean, Some(mean)),
-        (Property::InitPort, initial),
-        (Property::LowerBound, lower),
-        (Property::UpperBound, upper),
-    ] {
-        if let Some(tensor) = tensor {
-            let [rows, columns] = tensor.shape() else {
-                unreachable!("validated tensor rank")
-            };
-            Real::Tensor(tensor, doubles(tensor), [*rows, *columns])
-                .validate(property, &mut work)
-                .await?;
-        }
-    }
-    let mut feasible = FeasibleSet {
-        count,
-        lower: lower.map(doubles),
-        upper: upper.map(doubles),
-        lower_budget,
-        upper_budget,
-        equalities,
-        inequalities,
-        compact_verified: false,
-    };
-    let p = covariance_upper(count, doubles(covariance), &mut work).await?;
-    work.check()?;
+    let mut model = Model::admit(source, &mut work).await?;
     let (weights, columns) = match choice {
-        Choice::Min => (minimum(&mut feasible, p, &mut work).await?, 1),
+        Choice::Min => (model.minimum(None, &mut work).await?, 1),
         Choice::Max => {
             // A Portfolio still requires valid covariance even though the
             // maximum-return LP itself has no quadratic term.
+            let p =
+                covariance_upper(model.feasible.count, model.covariance, false, &mut work).await?;
             let valid = qp::certify_covariance(&p, &mut work.cooperation).await?;
             work.check()?;
             if !valid {
                 return Err(nonconvex());
             }
             drop(p);
-            (
-                maximum(&mut feasible, doubles(mean), risk_free, &mut work).await?,
-                1,
-            )
+            (model.maximum(&mut work).await?, 1)
         }
         Choice::Both => {
-            let mut min = minimum(&mut feasible, p, &mut work).await?;
-            let max = maximum(&mut feasible, doubles(mean), risk_free, &mut work).await?;
+            let mut min = model.minimum(None, &mut work).await?;
+            let max = model.maximum(&mut work).await?;
             min.try_reserve_exact(max.len())
                 .map_err(|_| reserve(runtime))?;
-            for chunk in max.chunks(Work::CHUNK) {
-                min.extend_from_slice(chunk);
-                work.completed(chunk.len()).await?;
-            }
+            append_weights(&mut min, &max, &mut work).await?;
             (min, 2)
         }
     };
+    publish(weights, columns, &model, products, &mut work).await
+}
+
+/// Use the existing endpoint certificates to bracket the scalar QPs, then
+/// preserve the caller's target order in the column-major products.
+pub(super) async fn estimate_by_return(
+    runtime: &RuntimeContext,
+    source: &Value,
+    targets: &Value,
+    products: usize,
+) -> BuiltinResult<Products> {
+    if !(1..=3).contains(&products) {
+        return Err(invalid(
+            "estimateFrontierByReturn expects one to three results",
+        ));
+    }
+    let mut work = capture(runtime, BY_RETURN)?;
+    let _roots =
+        RootedValueLease::for_values_iterator_in_context([source, targets].into_iter(), runtime)?;
     work.check()?;
-    let initial = initial.map(doubles);
+    let targets = optional_real(Some(targets), Property::AssetMean)?
+        .ok_or_else(|| invalid("TargetReturn must be a nonempty real double vector"))?;
+    let columns = targets
+        .asset_extent(Property::AssetMean)
+        .map_err(|_| invalid("TargetReturn must be a real double vector"))?;
+    targets.validate(Property::AssetMean, &mut work).await?;
+
+    let mut model = Model::admit(source, &mut work).await?;
+    let len = model
+        .feasible
+        .count
+        .checked_mul(columns)
+        .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
+    let mut weights = backing(len, runtime)?;
+    let min = model.minimum(None, &mut work).await?;
+    let max = model.maximum(&mut work).await?;
+    let min_return = model.gross_return(&min, &mut work).await?;
+    let max_return = model.gross_return(&max, &mut work).await?;
+    if min_return > max_return {
+        return Err(failure(
+            "Unverified",
+            "the certified frontier endpoints have reversed returns",
+        ));
+    }
+    let mut clamped = false;
+    for &target in targets.parts().0 {
+        work.check()?;
+        // Endpoint choice follows the existing frontier solver. Exact MATLAB
+        // tie selection for a flat/nonunique frontier has not been established.
+        if target <= min_return {
+            clamped |= target < min_return;
+            append_weights(&mut weights, &min, &mut work).await?;
+        } else if target >= max_return {
+            clamped |= target > max_return;
+            append_weights(&mut weights, &max, &mut work).await?;
+        } else {
+            let point = model.minimum(Some(target), &mut work).await?;
+            append_weights(&mut weights, &point, &mut work).await?;
+        }
+    }
+    let result = publish(weights, columns, &model, products, &mut work).await?;
+    if clamped {
+        work.check()?;
+        let _scope = runtime.enter();
+        crate::warnings::emit(crate::warnings::WarningRequest {
+            builtin: BY_RETURN,
+            identifier: "RunMat:Portfolio:TargetReturnOutOfRange",
+            message: "target returns outside the efficient range used the nearest endpoint",
+            show_identifier: true,
+        })?;
+    }
+    work.check()?;
+    Ok(result)
+}
+
+fn capture<'a>(runtime: &'a RuntimeContext, name: &'static str) -> BuiltinResult<Work<'a>> {
+    let mut work = Work::capture_for(runtime, name)?;
+    // Neither selected solver has a finite workspace certificate.
+    crate::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        name,
+        "the selected frontier solvers require an unbounded workspace",
+    )?;
+    work.cooperation.pin_allocation_epoch()?;
+    Ok(work)
+}
+
+struct Model<'a> {
+    feasible: FeasibleSet<'a>,
+    covariance: &'a [f64],
+    mean: &'a [f64],
+    risk_free: f64,
+    initial: Option<&'a [f64]>,
+}
+
+impl<'a> Model<'a> {
+    async fn admit(source: &'a Value, work: &mut Work<'_>) -> BuiltinResult<Self> {
+        let Value::Object(object) = source else {
+            return Err(invalid("expected an authored Portfolio"));
+        };
+        let fields = authored_fields(object)?;
+        let raw = |property: Property| fields[property as usize].expect("admitted authored fields");
+        let count = asset_count(raw(Property::NumAssets))?
+            .ok_or_else(|| invalid("frontier endpoint requires NumAssets"))?;
+        let covariance = retained_tensor(raw(Property::AssetCovar), [count, count])?
+            .ok_or_else(|| invalid("frontier endpoint requires AssetCovar"))?;
+        let mean = retained_tensor(raw(Property::AssetMean), [count, 1])?
+            .ok_or_else(|| invalid("frontier endpoint requires AssetMean"))?;
+        let initial = retained_tensor(raw(Property::InitPort), [count, 1])?;
+        let lower = retained_tensor(raw(Property::LowerBound), [count, 1])?;
+        let upper = retained_tensor(raw(Property::UpperBound), [count, 1])?;
+        let authored = linear::Constraints::admit(&fields, work).await?;
+        let [equalities, inequalities] = authored.pairs();
+        if [equalities, inequalities]
+            .into_iter()
+            .flatten()
+            .any(|rows| rows.columns() != count)
+        {
+            return Err(invalid(
+                "linear constraint column count differs from NumAssets",
+            ));
+        }
+        let finite_scalar = |property: Property| -> BuiltinResult<Option<f64>> {
+            Ok(optional_real(Some(raw(property)), property)?
+                .map(|view| view.scalar_value(property))
+                .transpose()?
+                .filter(|value| value.is_finite()))
+        };
+        let risk_free = finite_scalar(Property::RiskFreeRate)?.unwrap_or(0.);
+        let lower_budget = finite_scalar(Property::LowerBudget)?;
+        let upper_budget = finite_scalar(Property::UpperBudget)?;
+        validate_budget_order(lower_budget, upper_budget)?;
+        for (property, tensor) in [
+            (Property::AssetCovar, Some(covariance)),
+            (Property::AssetMean, Some(mean)),
+            (Property::InitPort, initial),
+            (Property::LowerBound, lower),
+            (Property::UpperBound, upper),
+        ] {
+            if let Some(tensor) = tensor {
+                let [rows, columns] = tensor.shape() else {
+                    unreachable!("validated tensor rank")
+                };
+                Real::Tensor(tensor, doubles(tensor), [*rows, *columns])
+                    .validate(property, work)
+                    .await?;
+            }
+        }
+        Ok(Self {
+            feasible: FeasibleSet {
+                count,
+                lower: lower.map(doubles),
+                upper: upper.map(doubles),
+                lower_budget,
+                upper_budget,
+                linear: authored,
+                compact_verified: false,
+            },
+            covariance: doubles(covariance),
+            mean: doubles(mean),
+            risk_free,
+            initial: initial.map(doubles),
+        })
+    }
+
+    async fn minimum(
+        &mut self,
+        target: Option<f64>,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<Vec<f64>> {
+        let target = target.map(|rhs| ReturnTarget {
+            mean: self.mean,
+            rate: self.risk_free,
+            rhs,
+        });
+        let p = covariance_upper(
+            self.feasible.count,
+            self.covariance,
+            target.is_some_and(ReturnTarget::uses_cash),
+            work,
+        )
+        .await?;
+        minimum(&mut self.feasible, p, target, work).await
+    }
+
+    async fn maximum(&mut self, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>> {
+        maximum(&mut self.feasible, self.mean, self.risk_free, work).await
+    }
+
+    async fn gross_return(&self, weights: &[f64], work: &mut Work<'_>) -> BuiltinResult<f64> {
+        let mut risky = 0.;
+        let mut invested = 0.;
+        let fixed_budget = self.feasible.fixed_budget();
+        let variable_cash = self.risk_free != 0. && fixed_budget.is_none();
+        for (holdings, means) in weights
+            .chunks(Work::CHUNK)
+            .zip(self.mean.chunks(Work::CHUNK))
+        {
+            for (&weight, &mean) in holdings.iter().zip(means) {
+                risky = weight.mul_add(mean, risky);
+                if variable_cash {
+                    invested += weight;
+                }
+            }
+            work.completed(holdings.len()).await?;
+        }
+        let gross = if self.risk_free == 0. {
+            risky
+        } else {
+            self.risk_free
+                .mul_add(1. - fixed_budget.unwrap_or(invested), risky)
+        };
+        if !gross.is_finite() {
+            return Err(failure(
+                "Unverified",
+                "endpoint return overflowed double storage",
+            ));
+        }
+        Ok(gross)
+    }
+}
+
+async fn append_weights(
+    output: &mut Vec<f64>,
+    weights: &[f64],
+    work: &mut Work<'_>,
+) -> BuiltinResult<()> {
+    for chunk in weights.chunks(Work::CHUNK) {
+        output.extend_from_slice(chunk);
+        work.completed(chunk.len()).await?;
+    }
+    Ok(())
+}
+
+async fn publish(
+    weights: Vec<f64>,
+    columns: usize,
+    model: &Model<'_>,
+    products: usize,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Products> {
+    work.check()?;
+    let count = model.feasible.count;
+    let initial = model.initial;
+    let runtime = work.runtime;
+    if count.checked_mul(columns) != Some(weights.len()) {
+        return Err(failure("Unverified", "invalid frontier result shape"));
+    }
     let difference =
         |index: usize| weights[index] - initial.map_or(0., |values| values[index % count]);
     if products >= 2 {
@@ -204,9 +378,9 @@ pub(super) async fn estimate(
 }
 
 fn failure(code: &str, detail: &str) -> RuntimeError {
-    crate::build_runtime_error(format!("estimateFrontierLimits: {detail}"))
+    crate::build_runtime_error(format!("Portfolio frontier: {detail}"))
         .with_identifier(format!("RunMat:Portfolio:{code}"))
-        .with_builtin("estimateFrontierLimits")
+        .with_builtin("Portfolio")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()
 }
@@ -268,12 +442,41 @@ struct FeasibleSet<'a> {
     upper: Option<&'a [f64]>,
     lower_budget: Option<f64>,
     upper_budget: Option<f64>,
-    equalities: Option<&'a linear::Rows<'a>>,
-    inequalities: Option<&'a linear::Rows<'a>>,
+    linear: linear::Constraints<'a>,
     compact_verified: bool,
 }
 
-type SumRows = [Option<(f64, f64)>; 2];
+#[derive(Clone, Copy)]
+struct SumRow {
+    holding: f64,
+    cash: f64,
+    rhs: f64,
+}
+
+type SumRows = [Option<SumRow>; 2];
+
+impl SumRow {
+    fn holdings(holding: f64, rhs: f64) -> Self {
+        Self {
+            holding,
+            cash: 0.,
+            rhs,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ReturnTarget<'a> {
+    mean: &'a [f64],
+    rate: f64,
+    rhs: f64,
+}
+
+impl ReturnTarget<'_> {
+    fn uses_cash(self) -> bool {
+        self.rate != 0.
+    }
+}
 
 impl FeasibleSet<'_> {
     fn fixed_budget(&self) -> Option<f64> {
@@ -283,34 +486,33 @@ impl FeasibleSet<'_> {
 
     fn budget_rows(&self, cash: bool) -> (SumRows, SumRows) {
         let fixed = self.fixed_budget();
-        // With variable cash, the original budget still constrains only
-        // risky holdings. The extra row is sum(w) + cash = 1.
-        let equality = if cash {
-            Some((1., 1.))
-        } else {
-            fixed.map(|rhs| (1., rhs))
-        };
+        // Cash never changes the authored budget on risky holdings.
+        let equalities = [
+            fixed.map(|rhs| SumRow::holdings(1., rhs)),
+            cash.then_some(SumRow {
+                holding: 1.,
+                cash: 1.,
+                rhs: 1.,
+            }),
+        ];
         let inequalities = if fixed.is_some() {
             [None, None]
         } else {
             [
-                self.lower_budget.map(|lower| (-1., -lower)),
-                self.upper_budget.map(|upper| (1., upper)),
+                self.lower_budget.map(|lower| SumRow::holdings(-1., -lower)),
+                self.upper_budget.map(|upper| SumRow::holdings(1., upper)),
             ]
         };
-        ([equality, None], inequalities)
+        (equalities, inequalities)
     }
 
     async fn lower(
         &self,
         f: Vec<f64>,
         cash: bool,
+        target: Option<ReturnTarget<'_>>,
         work: &mut Work<'_>,
     ) -> BuiltinResult<(lp::Problem, bool)> {
-        let fixed = self.fixed_budget();
-        if cash && fixed.is_some() {
-            return Err(invalid("the cash column requires a variable risky budget"));
-        }
         let Bounds {
             mut lb,
             mut ub,
@@ -331,23 +533,20 @@ impl FeasibleSet<'_> {
             ub.push(f64::INFINITY);
         }
         let (equality, inequalities) = self.budget_rows(cash);
+        let [authored_eq, authored_ineq] = self.linear.pairs();
         let (a_eq, b_eq) = constraint_rows(
             self.count,
-            self.equalities,
+            authored_eq,
             equality,
-            RowMode::Holdings {
-                cash_coefficient: cash.then_some(1.),
-            },
+            RowMode::Holdings { cash, target },
             work,
         )
         .await?;
         let (a_ineq, b_ineq) = constraint_rows(
             self.count,
-            self.inequalities,
+            authored_ineq,
             inequalities,
-            RowMode::Holdings {
-                cash_coefficient: cash.then_some(0.),
-            },
+            RowMode::Holdings { cash, target: None },
             work,
         )
         .await?;
@@ -374,7 +573,8 @@ impl FeasibleSet<'_> {
             self.compact_verified = true;
             return Ok(());
         }
-        if self.equalities.is_none() && self.inequalities.is_none() {
+        let [authored_eq, authored_ineq] = self.linear.pairs();
+        if authored_eq.is_none() && authored_ineq.is_none() {
             return Err(unbounded());
         }
         // A finite lower/upper bound constrains the corresponding
@@ -408,7 +608,7 @@ impl FeasibleSet<'_> {
         let (equality, inequalities) = self.budget_rows(false);
         let (a_eq, b_eq) = constraint_rows(
             self.count,
-            self.equalities,
+            authored_eq,
             equality,
             RowMode::Recession {
                 normalization: Some(&normalization),
@@ -418,7 +618,7 @@ impl FeasibleSet<'_> {
         .await?;
         let (a_ineq, b_ineq) = constraint_rows(
             self.count,
-            self.inequalities,
+            authored_ineq,
             inequalities,
             RowMode::Recession {
                 normalization: None,
@@ -469,9 +669,11 @@ async fn zero_cost(count: usize, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>>
 async fn minimum(
     feasible: &mut FeasibleSet<'_>,
     p: CscMatrix<f64>,
+    target: Option<ReturnTarget<'_>>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
-    let f = zero_cost(feasible.count, work).await?;
+    let cash = target.is_some_and(ReturnTarget::uses_cash);
+    let f = zero_cost(p.n, work).await?;
     let (
         lp::Problem {
             f,
@@ -483,7 +685,7 @@ async fn minimum(
             ub,
         },
         compact,
-    ) = feasible.lower(f, false, work).await?;
+    ) = feasible.lower(f, cash, target, work).await?;
     work.check()?;
     let outcome = qp::solve(
         qp::Problem {
@@ -502,9 +704,13 @@ async fn minimum(
     work.check()?;
     match outcome {
         qp::Termination::Optimal(point) => {
-            checked_point(point, feasible, false, compact, work).await
+            checked_point(point, feasible, cash, compact, work).await
         }
-        qp::Termination::Infeasible => Err(infeasible()),
+        qp::Termination::Infeasible if target.is_none() => Err(infeasible()),
+        qp::Termination::Infeasible => Err(failure(
+            "Unverified",
+            "the selected solver could not realize an interior target return",
+        )),
         qp::Termination::Nonconvex => Err(nonconvex()),
         qp::Termination::Unverified(message) => Err(failure("Unverified", message)),
     }
@@ -531,7 +737,7 @@ async fn maximum(
     if cash {
         f.push(-risk_free);
     }
-    let (problem, compact) = feasible.lower(f, cash, work).await?;
+    let (problem, compact) = feasible.lower(f, cash, None, work).await?;
     work.check()?;
     let outcome = lp::solve(problem, &mut work.cooperation).await?;
     work.check()?;
@@ -620,8 +826,13 @@ async fn bounds(
 }
 
 enum RowMode<'a> {
-    Holdings { cash_coefficient: Option<f64> },
-    Recession { normalization: Option<&'a [f64]> },
+    Holdings {
+        cash: bool,
+        target: Option<ReturnTarget<'a>>,
+    },
+    Recession {
+        normalization: Option<&'a [f64]>,
+    },
 }
 
 async fn constraint_rows(
@@ -631,29 +842,36 @@ async fn constraint_rows(
     mode: RowMode<'_>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<(CscMatrix<f64>, Vec<f64>)> {
-    let (cash_coefficient, normalization, homogeneous) = match mode {
-        RowMode::Holdings { cash_coefficient } => (cash_coefficient, None, false),
-        RowMode::Recession { normalization } => (None, normalization, true),
+    let (cash, target, normalization, homogeneous) = match mode {
+        RowMode::Holdings { cash, target } => (cash, target, None, false),
+        RowMode::Recession { normalization } => (false, None, normalization, true),
     };
     if normalization.is_some_and(|values| values.len() != assets) {
         return Err(invalid(
             "recession normalization width differs from NumAssets",
         ));
     }
+    if target.is_some_and(|target| target.mean.len() != assets || target.uses_cash() != cash) {
+        return Err(invalid(
+            "target return row does not match the holding variables",
+        ));
+    }
     let user_count = authored.map_or(0, linear::Rows::rows);
     let budget_count = budget_rows.iter().flatten().count();
     let nrows = user_count
         .checked_add(budget_count)
-        .and_then(|count| count.checked_add(usize::from(normalization.is_some())))
+        .and_then(|count| {
+            count.checked_add(usize::from(normalization.is_some() || target.is_some()))
+        })
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let columns = assets
-        .checked_add(usize::from(cash_coefficient.is_some()))
+        .checked_add(usize::from(cash))
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
-    let has_cash_entry = cash_coefficient.is_some_and(|coefficient| coefficient != 0.);
     let budget_capacity = assets
-        .checked_add(usize::from(has_cash_entry))
+        .checked_add(usize::from(cash))
         .and_then(|count| count.checked_mul(budget_count))
         .and_then(|count| count.checked_add(normalization.map_or(0, <[f64]>::len)))
+        .and_then(|count| count.checked_add(if target.is_some() { columns } else { 0 }))
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let pointers = columns
         .checked_add(1)
@@ -677,10 +895,13 @@ async fn constraint_rows(
         budget_rows
             .iter()
             .flatten()
-            .map(|&(_, rhs)| if homogeneous { 0. } else { rhs }),
+            .map(|row| if homogeneous { 0. } else { row.rhs }),
     );
     if normalization.is_some() {
         b.push(1.);
+    }
+    if let Some(target) = target {
+        b.push(target.rhs);
     }
     pointers.push(0);
     for column in 0..assets {
@@ -701,12 +922,12 @@ async fn constraint_rows(
                 work.completed(end - from).await?;
             }
         }
-        for (row, &(coefficient, _)) in budget_rows.iter().flatten().enumerate() {
+        for (row, entry) in budget_rows.iter().flatten().enumerate() {
             push_coefficient(
                 &mut indices,
                 &mut coefficients,
                 user_count + row,
-                coefficient,
+                entry.holding,
                 work.runtime,
             )?;
         }
@@ -719,17 +940,39 @@ async fn constraint_rows(
                 work.runtime,
             )?;
         }
+        if let Some(target) = target {
+            push_coefficient(
+                &mut indices,
+                &mut coefficients,
+                user_count + budget_count,
+                target.mean[column],
+                work.runtime,
+            )?;
+        }
         pointers.push(coefficients.len());
         if column % Work::CHUNK == Work::CHUNK - 1 {
             work.completed(Work::CHUNK).await?;
         }
     }
     work.completed(assets % Work::CHUNK).await?;
-    if let Some(cash) = cash_coefficient {
-        if has_cash_entry {
-            for row in user_count..nrows {
-                push_coefficient(&mut indices, &mut coefficients, row, cash, work.runtime)?;
-            }
+    if cash {
+        for (row, entry) in budget_rows.iter().flatten().enumerate() {
+            push_coefficient(
+                &mut indices,
+                &mut coefficients,
+                user_count + row,
+                entry.cash,
+                work.runtime,
+            )?;
+        }
+        if let Some(target) = target {
+            push_coefficient(
+                &mut indices,
+                &mut coefficients,
+                user_count + budget_count,
+                target.rate,
+                work.runtime,
+            )?;
         }
         pointers.push(coefficients.len());
     }
@@ -758,9 +1001,13 @@ fn push_coefficient(
 async fn covariance_upper(
     n: usize,
     covariance: &[f64],
+    cash: bool,
     work: &mut Work<'_>,
 ) -> BuiltinResult<CscMatrix<f64>> {
-    let pointers = n
+    let dimension = n
+        .checked_add(usize::from(cash))
+        .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
+    let pointers = dimension
         .checked_add(1)
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let mut pointers = backing(pointers, work.runtime)?;
@@ -782,5 +1029,15 @@ async fn covariance_upper(
         }
         pointers.push(coefficients.len());
     }
-    Ok(CscMatrix::new(n, n, pointers, indices, coefficients))
+    if cash {
+        // No variance or covariance comes from the risk-free holding.
+        pointers.push(coefficients.len());
+    }
+    Ok(CscMatrix::new(
+        dimension,
+        dimension,
+        pointers,
+        indices,
+        coefficients,
+    ))
 }
