@@ -18,6 +18,9 @@ use runmat_value::Value;
 
 #[path = "app_control/language.rs"]
 mod language;
+#[path = "app_control/wait.rs"]
+mod wait;
+pub(crate) use wait::observe as observe_wait;
 #[cfg(test)]
 #[path = "app_control/fresh_passive.rs"]
 mod fresh_passive;
@@ -62,6 +65,7 @@ pub(super) struct Entry {
     // Logical MATLAB values retained by the originating Runtime. Scene frames
     // contain only the renderer's bounded string projections.
     label_values: LabelValues,
+    waiters: wait::ControlWaiters,
 }
 
 #[derive(Default)]
@@ -360,6 +364,7 @@ fn prepare_control_entry(
             layout,
             action: None,
             label_values,
+            waiters: wait::ControlWaiters::default(),
         },
     ))
 }
@@ -421,6 +426,9 @@ async fn create_with_action(
         let state = selected
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
+        if state.app_controls.contains_key(&slot) {
+            return Err(failure(name, "app control slot selected before publication"));
+        }
         let mutation = admitted_mutation(runtime, &selected, state, name)?;
         let predecessor = state.scene_lease.clone();
         let state = get_state_mut(&mut guard, figure);
@@ -935,10 +943,29 @@ fn commit_control_update<T>(
             .get_mut(&slot)
             .expect("selected control exists under the registry guard"),
     );
-    Ok((
-        publish_with_successor(state, candidate, figure, parent, mutation, &predecessor),
-        old,
-    ))
+    let scene = publish_with_successor(state, candidate, figure, parent, mutation, &predecessor);
+    let entry = state.app_controls.get_mut(&slot).expect("selected control");
+    let wakeups = if entry.waiters.has_waiters() {
+        let before = source
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot);
+        let after = scene
+            .figure()
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot);
+        before
+            .zip(after)
+            .map(|(before, after)| entry.waiters.latch_commit(before, after))
+    } else {
+        None
+    };
+    drop(guard);
+    if let Some(wakeups) = wakeups {
+        wakeups.wake();
+    }
+    Ok((scene, old))
 }
 
 pub(crate) async fn try_delete(

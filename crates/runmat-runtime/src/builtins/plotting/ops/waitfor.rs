@@ -77,6 +77,17 @@ fn was_issued_and_retired_figure(value: &Value) -> bool {
 }
 
 impl RuntimeContext {
+    /// Observe an exact selected control. The caller remains responsible for
+    /// driving its host callbacks; this pending operation does not start a
+    /// second dispatcher or register a MATLAB builtin.
+    #[doc(hidden)]
+    pub async fn wait_for_selected_app_control_arguments(
+        &self,
+        arguments: BuiltinArguments,
+    ) -> BuiltinResult<FigureWaitOutcome> {
+        super::state::app_control::observe_wait(self, arguments).await
+    }
+
     /// Decode rooted language arguments and enter the selected native Figure
     /// wait. This owner is used by native qualification; it does not expose a
     /// `waitfor` catalog entry or extend authority to other graphics hosts.

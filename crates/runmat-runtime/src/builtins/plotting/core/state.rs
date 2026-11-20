@@ -4788,8 +4788,9 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
     reg.current = handle;
     let state = FigureState::with_figure(handle, figure);
     let figure_clone = state.figure.clone();
-    reg.figures.insert(handle, state);
+    let displaced = reg.figures.insert(handle, state);
     drop(reg);
+    drop(displaced);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Created);
     handle
 }

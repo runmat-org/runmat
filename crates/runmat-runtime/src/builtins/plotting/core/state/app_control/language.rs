@@ -595,7 +595,7 @@ fn parse_color(value: &Value, name: &'static str) -> BuiltinResult<[f64; 3]> {
     }
 }
 
-fn on_off(value: &Value, name: &'static str) -> BuiltinResult<bool> {
+pub(super) fn on_off(value: &Value, name: &'static str) -> BuiltinResult<bool> {
     match value {
         Value::Bool(value) => return Ok(*value),
         Value::LogicalArray(value) if value.data.len() == 1 => return Ok(value.data[0] != 0),

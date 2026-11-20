@@ -274,6 +274,26 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         };
         let control = build();
         let original = selected(control.value());
+        let wait = |args: &[Value]| {
+            Box::pin(runtime.wait_for_selected_app_control_arguments(
+                crate::call::BuiltinArguments::from_borrowed(args, Some(&runtime)).unwrap(),
+            ))
+        };
+        #[derive(Default)]
+        struct WaitWake(std::sync::atomic::AtomicUsize);
+        impl std::task::Wake for WaitWake {
+            fn wake(self: Arc<Self>) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        let wakes = Arc::new(WaitWake::default());
+        let waker = std::task::Waker::from(wakes.clone());
+        let count_wakes = || wakes.0.load(std::sync::atomic::Ordering::Relaxed);
+        let poll_wait = |wait: Pin<
+            &mut dyn Future<Output = BuiltinResult<crate::context::FigureWaitOutcome>>,
+        >| { wait.poll(&mut Context::from_waker(&waker)) };
+        let mut retired_wait = wait(std::slice::from_ref(control.value()));
+        assert!(poll_wait(retired_wait.as_mut()).is_pending());
         assert_eq!(
             read(Some(&runtime), &original, Some("Value"), "test").unwrap(),
             Value::Bool(true)
@@ -321,6 +341,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let successor = selected(successor.value());
         assert_eq!(successor.receiver().kind(), original.receiver().kind());
         assert!(!successor.receiver().shares_lease(original.receiver()));
+        assert_eq!(count_wakes(), 1);
+        assert!(matches!(
+            poll_wait(retired_wait.as_mut()),
+            Poll::Ready(Ok(crate::context::FigureWaitOutcome::Retired))
+        ));
         futures::executor::block_on(queue.process()).unwrap();
         assert_eq!(
             futures::executor::block_on(retired_receipt),
@@ -347,16 +372,48 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &before_set, Some("Text"), "test").unwrap(),
             Value::from("Ready")
         );
-        futures::executor::block_on(
-            crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
-                Some(&runtime),
-                control.value(),
-                FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Bool(true)]),
-                "set",
-            ),
-        )
-        .unwrap()
-        .unwrap();
+        let mut equality_wait = wait(&[
+            control.value().clone(),
+            Value::from("Value"),
+            Value::from("on"),
+        ]);
+        assert!(poll_wait(equality_wait.as_mut()).is_pending());
+        let set_value = |value| {
+            futures::executor::block_on(
+                crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                    Some(&runtime),
+                    control.value(),
+                    FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Bool(value)]),
+                    "set",
+                ),
+            )
+        };
+        host.refuse.set(true);
+        assert!(set_value(true).is_err());
+        host.refuse.set(false);
+        assert!(poll_wait(equality_wait.as_mut()).is_pending());
+        set_value(false).unwrap().unwrap();
+        assert!(poll_wait(equality_wait.as_mut()).is_pending());
+        assert_eq!(count_wakes(), 1);
+        set_value(true).unwrap().unwrap();
+        assert_eq!(count_wakes(), 2);
+        assert!(matches!(
+            poll_wait(equality_wait.as_mut()),
+            Poll::Ready(Ok(crate::context::FigureWaitOutcome::PropertySatisfied))
+        ));
+        // A matching current value completes immediately. Change-only waits
+        // span the same original handle's later callback-driven scene edit.
+        let mut current_value = wait(&[
+            control.value().clone(),
+            Value::from("Value"),
+            Value::Bool(true),
+        ]);
+        assert!(matches!(
+            poll_wait(current_value.as_mut()),
+            Poll::Ready(Ok(crate::context::FigureWaitOutcome::PropertySatisfied))
+        ));
+        let mut change_wait = wait(&[control.value().clone(), Value::from("Value")]);
+        assert!(poll_wait(change_wait.as_mut()).is_pending());
         assert_eq!(
             executions.get(),
             0,
@@ -380,6 +437,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Ok(GraphicsCallbackResult::Completed)
         );
         assert_eq!(executions.get(), 1);
+        assert_eq!(count_wakes(), 3);
+        assert!(matches!(
+            poll_wait(change_wait.as_mut()),
+            Poll::Ready(Ok(crate::context::FigureWaitOutcome::PropertySatisfied))
+        ));
         let current = selected(control.value());
         assert_eq!(
             read(Some(&runtime), &current, Some("Value"), "test").unwrap(),
