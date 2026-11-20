@@ -198,7 +198,9 @@ pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
-pub(crate) use graphics_receiver::{figure_receiver_retired, graphics_receiver_class};
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use graphics_receiver::figure_receiver_retired;
+pub(crate) use graphics_receiver::graphics_receiver_class;
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 pub use graphics_receiver::{
     axes_graphics_receiver, axes_graphics_receiver_for_scene, figure_graphics_receiver,

@@ -41,6 +41,7 @@ pub(super) fn issue_figure_receiver(
     ))
 }
 
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) fn figure_receiver_retired(receiver: &GraphicsReceiverRef) -> bool {
     FIGURE_RECEIVER_ISSUER.is_retired(receiver)
 }
