@@ -3,6 +3,7 @@
 use super::super::state::{FigurePropertySnapshot, GraphicsPropertySelection};
 use super::*;
 use crate::builtins::plotting::figure::theme;
+use crate::execution::RootedValue;
 use runmat_plot::plots::figure::FigureKind;
 
 pub(super) fn get_compatibility(
@@ -12,7 +13,7 @@ pub(super) fn get_compatibility(
 ) -> BuiltinResult<Value> {
     let snapshot = super::super::state::figure_property_snapshot_alias(handle)
         .map_err(|error| map_figure_error(builtin, error))?;
-    render(snapshot, property, builtin)
+    render(snapshot, property, None, builtin)
 }
 
 pub(super) fn get_selected(
@@ -23,12 +24,24 @@ pub(super) fn get_selected(
     let snapshot = selection
         .figure_snapshot()
         .map_err(|error| map_figure_error(builtin, error))?;
-    render(snapshot, property, builtin)
+    let app_children = if snapshot.figure.kind() == FigureKind::Ui
+        && matches!(
+            property.map(canonical_property_name).as_deref(),
+            None | Some("children")
+        ) {
+        let runtime = crate::context::legacy::active()
+            .ok_or_else(|| super::receiver::property_unavailable(builtin))?;
+        super::super::state::app_control::read_figure_children(&runtime, selection, builtin)?
+    } else {
+        None
+    };
+    render(snapshot, property, app_children, builtin)
 }
 
 fn render(
     snapshot: FigurePropertySnapshot,
     property: Option<&str>,
+    app_children: Option<RootedValue>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     let FigurePropertySnapshot {
@@ -52,6 +65,15 @@ fn render(
         }
     };
     let current = || current_axes.map_or_else(empty, Value::Num);
+    let children = |mut axes: Vec<f64>| {
+        if let Some(app_children) = &app_children {
+            return app_children.value().clone();
+        }
+        if has_sg_title {
+            axes.push(sg_title_handle);
+        }
+        handles_value(axes)
+    };
     let result = match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
@@ -59,11 +81,7 @@ fn render(
             st.insert("Number", number());
             st.insert("Type", Value::String("figure".into()));
             st.insert("CurrentAxes", current());
-            let mut children = axes;
-            if has_sg_title {
-                children.push(sg_title_handle);
-            }
-            st.insert("Children", handles_value(children));
+            st.insert("Children", children(axes));
             st.insert("Parent", Value::Num(f64::NAN));
             st.insert(
                 "Name",
@@ -84,13 +102,7 @@ fn render(
         Some("number") => Ok(number()),
         Some("type") => Ok(Value::String("figure".into())),
         Some("currentaxes") => Ok(current()),
-        Some("children") => Ok(handles_value({
-            let mut children = axes;
-            if has_sg_title {
-                children.push(sg_title_handle);
-            }
-            children
-        })),
+        Some("children") => Ok(children(axes)),
         Some("parent") => Ok(Value::Num(f64::NAN)),
         Some("name") => Ok(Value::string(figure.name.clone().unwrap_or_default())),
         Some("numbertitle") => Ok(Value::Bool(figure.number_title)),

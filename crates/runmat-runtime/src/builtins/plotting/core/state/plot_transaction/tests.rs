@@ -121,12 +121,21 @@ fn native_surface_batch_roots_outputs_and_installs_all_children_before_one_hando
                 plot_child_handle_snapshot(id as f64).unwrap().plot_index(),
                 Some(index)
             );
+            assert_eq!(
+                graphics_receiver::graphics_receiver_object(receiver.clone()).unwrap(),
+                Some(array.data()[index].clone())
+            );
         }
         runmat_gc::gc_collect_major().unwrap();
         assert!(handles
             .iter()
             .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_ok()));
         drop(output);
+        runmat_gc::gc_collect_major().unwrap();
+        assert!(handles
+            .iter()
+            .all(|handle| runmat_gc::gc_with_value(handle, |_| ()).is_ok()));
+        clear_figure(Some(handle)).unwrap();
         runmat_gc::gc_collect_major().unwrap();
         assert!(handles
             .iter()

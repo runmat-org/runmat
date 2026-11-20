@@ -306,6 +306,8 @@ pub(crate) fn clear_axes_target_for_property(
     axes_index: usize,
     reset: bool,
 ) -> Result<(), FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let figure = {
         let mut reg = property.registry(PropertyLocation::Axes(handle, axes_index))?;
         let state = reg
@@ -321,6 +323,7 @@ pub(crate) fn clear_axes_target_for_property(
         state.revision = state.revision.wrapping_add(1);
         state.figure.clone()
     };
+    retirement.arm();
     property.notify(handle, &figure, FigureEventKind::Updated)?;
     Ok(())
 }

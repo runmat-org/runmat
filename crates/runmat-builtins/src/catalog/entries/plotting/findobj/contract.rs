@@ -7,6 +7,13 @@ const OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Matching graphics handles in search order.",
 }];
+const ROOT_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "h",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Typed graphics handles for an app control, or numeric aliases for numeric roots.",
+}];
 const FILTERS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "filters",
     ty: BuiltinParamType::Any,
@@ -30,7 +37,7 @@ const ROOTS: [BuiltinParamDescriptor; 2] = [
         description: "Optional flat/depth controls and property predicates.",
     },
 ];
-const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
+const SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
     BuiltinSignatureDescriptor {
         label: "h = findobj()",
         inputs: &[],
@@ -42,14 +49,19 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 7] = [
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
+        label: "h = findobj(appRoot, controls...)",
+        inputs: &ROOTS,
+        outputs: &ROOT_OUTPUT,
+    },
+    BuiltinSignatureDescriptor {
         label: "h = findobj(objhandles, '-depth', d, filters...)",
         inputs: &ROOTS,
-        outputs: &OUTPUT,
+        outputs: &ROOT_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "h = findobj(objhandles, 'flat', filters...)",
         inputs: &ROOTS,
-        outputs: &OUTPUT,
+        outputs: &ROOT_OUTPUT,
     },
     BuiltinSignatureDescriptor {
         label: "h = findobj('-property', prop, filters...)",

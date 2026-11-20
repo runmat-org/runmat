@@ -3,8 +3,12 @@
 //! The window event loop owns the actual renderer. This ticket never runs a
 //! blocking window loop or treats command delivery as a presented frame.
 
-use crate::plots::Figure;
+use crate::plots::{
+    app_geometry::{AppControlGeometry, AppGeometrySurface},
+    Figure,
+};
 use futures::channel::oneshot;
+use runmat_value::{GraphicsReceiverRef, GraphicsSceneLease};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -12,6 +16,21 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use winit::event_loop::EventLoopProxy;
 use winit::window::WindowId;
+
+#[path = "frame_command/geometry.rs"]
+mod geometry;
+use geometry::WindowGeometryCommand;
+#[cfg(target_os = "macos")]
+#[path = "frame_command/appkit_move.rs"]
+mod appkit_move;
+#[cfg(target_os = "macos")]
+use appkit_move::AppKitMoveCommand;
+#[cfg(target_os = "macos")]
+pub use appkit_move::{AppKitMoveError, AppKitMovePlacement, AppKitMoveReceipt, AppKitMoveTicket};
+pub use geometry::{
+    AppKitMonitorWorkArea, AppKitScreenRect, AppKitWindowMode, NativeMonitorWorkArea,
+    NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket,
+};
 
 const QUEUED: u8 = 0;
 const RETIRED: u8 = 1;
@@ -80,8 +99,30 @@ impl FrameState {
 pub(super) struct FrameCommand {
     target: FrameTarget,
     figure: Option<Box<Figure>>,
+    scene: Option<SelectedFrameScene>,
     result: Option<oneshot::Sender<Result<(), FrameError>>>,
     state: Arc<FrameState>,
+}
+
+pub(super) enum NativeWindowRequest {
+    Frame(FrameCommand),
+    Geometry(WindowGeometryCommand),
+    #[cfg(target_os = "macos")]
+    AppKitMove(AppKitMoveCommand),
+}
+
+/// The runtime's exact selected scene. Both leases are descriptive until
+/// the owning runtime and live native window verify them independently.
+#[derive(Clone)]
+pub(super) struct SelectedFrameScene {
+    pub(super) figure: GraphicsReceiverRef,
+    pub(super) scene: GraphicsSceneLease,
+}
+
+impl SelectedFrameScene {
+    fn shares_selection(&self, other: &Self) -> bool {
+        self.figure.shares_lease(&other.figure) && self.scene.shares_lease(&other.scene)
+    }
 }
 
 enum FrameTarget {
@@ -95,22 +136,14 @@ enum FrameTarget {
 
 impl FrameCommand {
     pub(super) fn window_id(&self) -> Option<WindowId> {
-        match &self.target {
-            FrameTarget::Window { id, .. } => Some(*id),
-            #[cfg(test)]
-            FrameTarget::Synthetic => None,
-        }
+        self.target.window_id()
     }
 
     pub(super) fn matches_window_lifetime(
         &self,
         current: &Arc<std::sync::atomic::AtomicBool>,
     ) -> bool {
-        match &self.target {
-            FrameTarget::Window { lifetime, .. } => live_window_lifetime(lifetime, current),
-            #[cfg(test)]
-            FrameTarget::Synthetic => false,
-        }
+        self.target.matches_window_lifetime(current)
     }
 
     pub(super) fn begin(mut self) -> Option<InFlightFrame> {
@@ -119,9 +152,28 @@ impl FrameCommand {
         }
         Some(InFlightFrame {
             figure: self.figure.take(),
+            scene: self.scene.take(),
             result: self.result.take().expect("queued command owns receipt"),
             state: Arc::clone(&self.state),
         })
+    }
+}
+
+impl FrameTarget {
+    fn window_id(&self) -> Option<WindowId> {
+        match self {
+            FrameTarget::Window { id, .. } => Some(*id),
+            #[cfg(test)]
+            FrameTarget::Synthetic => None,
+        }
+    }
+
+    fn matches_window_lifetime(&self, current: &Arc<std::sync::atomic::AtomicBool>) -> bool {
+        match self {
+            FrameTarget::Window { lifetime, .. } => live_window_lifetime(lifetime, current),
+            #[cfg(test)]
+            FrameTarget::Synthetic => false,
+        }
     }
 }
 
@@ -140,13 +192,17 @@ impl Drop for FrameCommand {
 
 pub(super) struct InFlightFrame {
     figure: Option<Box<Figure>>,
+    scene: Option<SelectedFrameScene>,
     result: oneshot::Sender<Result<(), FrameError>>,
     state: Arc<FrameState>,
 }
 
 impl InFlightFrame {
-    pub(super) fn take_figure(&mut self) -> Figure {
-        *self.figure.take().expect("dispatched frame owns figure")
+    pub(super) fn take_figure(&mut self) -> (Figure, Option<SelectedFrameScene>) {
+        (
+            *self.figure.take().expect("dispatched frame owns figure"),
+            self.scene.take(),
+        )
     }
 
     pub(super) fn complete(self, result: Result<(), FrameError>) {
@@ -163,18 +219,19 @@ pub struct FramePort {
     sender: Arc<dyn FrameCommandSender>,
     window_id: WindowId,
     close_signal: Arc<std::sync::atomic::AtomicBool>,
+    app_geometry: AppGeometrySurface,
 }
 
 // Keep the native event-loop transport behind its typed sending boundary.
 // Ports and receipts expose frame authority, not the renderer's type graph.
 trait FrameCommandSender: Send + Sync {
-    fn send(&self, command: FrameCommand) -> Result<(), FrameError>;
+    fn send(&self, command: NativeWindowRequest) -> Result<(), FrameError>;
 }
 
-struct NativeFrameCommandSender(EventLoopProxy<FrameCommand>);
+struct NativeFrameCommandSender(EventLoopProxy<NativeWindowRequest>);
 
 impl FrameCommandSender for NativeFrameCommandSender {
-    fn send(&self, command: FrameCommand) -> Result<(), FrameError> {
+    fn send(&self, command: NativeWindowRequest) -> Result<(), FrameError> {
         self.0
             .send_event(command)
             .map_err(|_| FrameError::WindowClosed)
@@ -183,23 +240,56 @@ impl FrameCommandSender for NativeFrameCommandSender {
 
 impl FramePort {
     pub(super) fn new(
-        proxy: EventLoopProxy<FrameCommand>,
+        proxy: EventLoopProxy<NativeWindowRequest>,
         window_id: WindowId,
         close_signal: Arc<std::sync::atomic::AtomicBool>,
+        app_geometry: AppGeometrySurface,
     ) -> Self {
         Self {
             sender: Arc::new(NativeFrameCommandSender(proxy)),
             window_id,
             close_signal,
+            app_geometry,
         }
     }
 
     /// Retire this exact window, never another attachment's handle route.
     pub fn close(&self) {
         self.close_signal.store(true, Ordering::Release);
+        self.app_geometry.invalidate();
     }
 
     pub fn present(&self, figure: Figure) -> FrameTicket {
+        self.prepare(figure, None)
+    }
+
+    pub fn present_selected(
+        &self,
+        figure: Figure,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> FrameTicket {
+        let selection = Some(SelectedFrameScene {
+            figure: receiver.clone(),
+            scene: scene.clone(),
+        });
+        self.prepare(figure, selection)
+    }
+
+    pub fn presented_app_geometry(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        slot: u32,
+    ) -> Option<AppControlGeometry> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let geometry = self.app_geometry.read(receiver, scene, slot)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
+    }
+
+    fn prepare(&self, figure: Figure, scene: Option<SelectedFrameScene>) -> FrameTicket {
         let (result, receiver) = oneshot::channel();
         let state = Arc::new(FrameState::default());
         FrameTicket {
@@ -210,6 +300,7 @@ impl FramePort {
                     lifetime: Arc::clone(&self.close_signal),
                 },
                 figure: Some(Box::new(figure)),
+                scene,
                 result: Some(result),
                 state: Arc::clone(&state),
             }),
@@ -242,7 +333,7 @@ impl Future for FrameTicket {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(command) = self.command.take() {
-            if let Err(error) = self.sender.send(command) {
+            if let Err(error) = self.sender.send(NativeWindowRequest::Frame(command)) {
                 self.state.abandon();
                 return Poll::Ready(Err(error));
             }
@@ -308,6 +399,7 @@ mod tests {
         let command = FrameCommand {
             target: FrameTarget::Synthetic,
             figure: Some(Box::new(Figure::new())),
+            scene: None,
             result: Some(sender),
             state: Arc::clone(&state),
         };
@@ -318,17 +410,64 @@ mod tests {
 
         let (sender, receiver) = oneshot::channel();
         let state = Arc::new(FrameState::default());
+        let figure_receiver = GraphicsReceiverRef::issued(
+            runmat_value::GraphicsReceiverKind::Figure { figure: 17 },
+            4,
+        );
+        let scene = GraphicsSceneLease::candidate(17);
         let command = FrameCommand {
             target: FrameTarget::Synthetic,
             figure: Some(Box::new(Figure::new())),
+            scene: Some(SelectedFrameScene {
+                figure: figure_receiver.clone(),
+                scene: scene.clone(),
+            }),
             result: Some(sender),
             state: Arc::clone(&state),
         };
         let mut frame = command.begin().expect("host won dispatch admission");
-        let _figure = frame.take_figure();
+        let (_, selection) = frame.take_figure();
+        let selection = selection.expect("the dispatched frame retains original selection");
+        assert!(selection.figure.shares_lease(&figure_receiver));
+        assert!(selection.scene.shares_lease(&scene));
+        assert!(!selection
+            .scene
+            .shares_lease(&GraphicsSceneLease::candidate(17)));
         assert_eq!(state.abandon(), FrameDisposition::Indeterminate);
         frame.complete(Ok(()));
         assert!(futures::executor::block_on(receiver).unwrap().is_ok());
         assert_eq!(state.abandon(), FrameDisposition::Published);
+
+        struct UnusedSender;
+        impl FrameCommandSender for UnusedSender {
+            fn send(&self, _: NativeWindowRequest) -> Result<(), FrameError> {
+                panic!("receipt lookup must never dispatch a frame")
+            }
+        }
+        let port = FramePort {
+            sender: Arc::new(UnusedSender),
+            window_id: WindowId::dummy(),
+            close_signal: next_window,
+            app_geometry: AppGeometrySurface::default(),
+        };
+        let attempt = port
+            .app_geometry
+            .begin(&selection.figure, &selection.scene)
+            .unwrap();
+        let read = || port.presented_app_geometry(&figure_receiver, &scene, 0);
+        assert!(read().is_none(), "dispatch alone does not commit layout");
+        let geometry = AppControlGeometry {
+            position: [4.0, 1.0, 50.0, 20.0],
+            inner_position: None,
+        };
+        let mut projected = crate::plots::app_geometry::AppFrameGeometry::default();
+        projected.record(0, geometry);
+        assert!(port.app_geometry.presented(attempt, projected));
+        assert_eq!(read(), Some(geometry));
+        port.close();
+        assert!(
+            read().is_none(),
+            "closed window ports cannot keep geometry live"
+        );
     }
 }

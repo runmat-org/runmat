@@ -65,8 +65,86 @@ Frame disposition comes from its owning operation, including Published for a
 real hidden clear. Process requests invoke the existing callback queue and
 report Processed only after its drain completes; Defer requests leave it alone.
 Busy Immediate flush and unsupported rate modes refuse. Limit-rate/update timing
-and multi-surface selection are not implemented by this service. No canvas
-receipt establishes title/layout, browser compositor or callback completion.
+and multi-surface selection are not implemented by this service. The surface
+receipt does not establish browser compositor timing or callback completion.
+
+The shared app renderer reports measured child bounds in logical pixels. The
+selected surface makes a rectangle readable only after it presents the exact
+Figure scene at its current viewport. Resize, scale changes, and rebinding
+invalidate older rectangles. A grid-managed label reads the same measured
+rectangle from `Position`, `InnerPosition`, and `OuterPosition`. Labels
+outside a grid use their assigned rectangle. A missing measured rectangle
+produces an error.
+
+The internal label constructor accepts the exact parent positionally or as a
+`Parent` name-value argument. `Enable` accepts the shared on/off inputs and
+dims disabled labels in both native and browser rendering. Runtime readback
+currently represents the on/off state as logical. These forms use the existing
+selected Figure owner; they do not enable public label registration.
+
+The shared renderer aligns label text at the top, center, or bottom of
+the assigned rectangle. It uses the same italic text layout for painting
+and grid fit measurements. Transparent label backgrounds read back as
+`'none'`. Figure scenes with nondefault label text styling use scene
+version 10; ordinary controls retain version 9 and restore without the new
+fields. `FontWeight` defaults to `'normal'`. For `'bold'`, the renderer
+uses the same heavier glyph fill as plot text, and grid fit measures those
+painted bounds. Scenes that use bold label text require version 11.
+
+The live label retains the class and shape of its assigned `Text` value.
+The renderer receives plain text: string and character-cell arrays contribute
+one line per element in MATLAB linear order, and a categorical vector
+contributes its observations in order. Missing string and undefined
+categorical elements display as `<missing>` and `<undefined>`. The renderer
+does not receive the original object, a dictionary of unused categories, or
+any handle authority. Text exceeding the scene's 4,096-byte limit is refused
+before changing either the live property or the frame.
+
+`Tooltip` uses the same typed text input and limits as `Text`. A visible
+label displays its tooltip under the pointer even when the label is disabled.
+The shared overlay emits no callback or input claim for a tooltip. A saved
+figure carries only the plain tooltip text, which requires scene version 12
+when nonempty. Browser canvas hosts must forward a `mouseLeave` plot event on
+pointer exit so the renderer can dismiss the tooltip without another move.
+
+`UserData` starts as an empty double matrix. A live label can keep a MATLAB
+value in this property, preserving its type and shape. The originating
+Runtime retains it until replacement or deletion. A `UserData`-only update
+does not repaint the Figure, and scene snapshots never include the value.
+
+Assign `Parent` on its own to move a live label to its app Figure or
+another panel, tab, or grid in that same Figure. The label keeps its
+receiver and slot. Assigning its current parent leaves the order and
+`Layout` unchanged. Entering a new grid uses that grid's automatic placement
+and a new `Layout` object. A precommit refusal leaves the old parent and
+`Layout` live. The old grid's options retire when the new parent and scene
+commit together. If paint fails after commit, Runtime tries to stage a
+repaint of the committed scene through the selected host.
+
+The live `Parent` property and scalar `ancestor` queries follow the same
+owned app-control hierarchy. A matching app control or Figure returns its
+live receiver; frame slots and numeric handles do not stand in for an app
+control. Reading `Children` on a live app container returns its direct
+children as graphics handles, with stacking order for ordinary controls
+and display order for tabs. Mixed collections keep the concrete handle of
+each child. Empty containers return a graphics placeholder array. This does
+not change legacy numeric Figure children or `findobj` results. Reordering
+through `Children` is not supported. `findobj` can search from one live app
+control with no filter or with `Type` predicates, using the same child order
+as `Children`. Numeric searches still use the legacy numeric hierarchy.
+Searching from a typed Figure or axes, `Tag` searches, and `HandleVisibility`
+are not supported by the typed search.
+
+`clf(appFigure)` clears app Figure children and keeps the Figure settings.
+`clf(appFigure,'reset')` clears all children and resets the settings except
+position and identity. The selected host stages the new scene for the next
+flush. Numeric and implicit `clf` targets still use the legacy path. See
+[MathWorks' clear semantics](https://www.mathworks.com/help/matlab/ref/clf.html).
+
+Public `uilabel` still needs the remaining parent forms, text interpreters,
+and accessibility, appearance, and lifecycle properties. See the
+[R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
+and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
 
 `detachGraphicsSurface()` retires the exact service/queue. Publishing the detached
 service snapshot requires the unbounded host policy; retirement still happens
@@ -105,6 +183,58 @@ bounded transfer and selected surface lifetime. The host must acknowledge only
 the matching view-side renderer's real presentation, preserve stale/replaced
 surface refusal, and propagate cancellation/late response disposition. The
 current export/import API and numeric IDs do not issue that authority.
+
+### App table font families
+
+The native and browser overlays resolve a table Style's `FontName` against the
+font registry of the rendering context. The overlay provides `proportional`
+and `monospace` and can use named families a host has already installed in
+that context. An unavailable name uses the configured proportional family.
+An empty name adds no override. Style readback retains the requested name;
+scene replay resolves it against the replaying renderer's registry.
+
+The current product contexts do not discover system fonts. Matching
+[MATLAB's system-family selection](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html)
+across native and browser hosts requires a host-owned way to supply those
+families. A Style name does not request a file read, download or font
+registration. The table Style language APIs remain staged.
+
+### App table status icons
+
+The shared painter draws `question`, `info`, `success`, `warning` and `error`
+as fixed RunMat status marks. An empty Icon adds no override; explicit
+`none` clears an earlier icon. `left` and `right` place the mark beside
+the visible text; margin placements keep it at the cell margin and reserve
+room for it. `center` paints the mark behind the text. If no alignment is
+specified, RunMat places the mark to the left of the text. The exact MATLAB
+default placement still needs a pinned comparison.
+
+The staged selected-table route accepts a dense grayscale matrix or a
+three-plane RGB array up to 128 × 128 pixels. It accepts `uint8` and
+`uint16`, and finite `single` and `double` values within [0, 1].
+Grayscale also accepts `int16`. Readback retains the authored array; the
+table scene receives only interleaved RGBA8 pixels after the original
+invocation's allocation-policy check. Finite-managed table updates, GPU
+arrays, and other image classes remain unavailable.
+
+For a [documented Icon filename](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html),
+the staged route accepts PNG, JPEG, or the first GIF image. A bare name searches
+the selected working directory and then the session search path. An explicit
+workspace path is read directly through the same provider. Files must match
+their extension, fit within 256 KiB, and decode to at most 128 × 128 pixels.
+The provider must support a bounded opened read; a missing capability or
+denied read cannot trigger a host-path fallback. No URL is fetched. The
+Style retains the filename for readback and the scene retains decoded pixels.
+
+SVG, `Interpreter="html"`, and file icons on providers without bounded
+opened reads remain unavailable. The Style language route remains gated.
+
+The renderer can paint prepared RGBA8 pixels up to 128 × 128. It allocates
+one texture per retained image in the selected overlay texture manager.
+Removing the image or replacing the context releases that lease. Figure
+scene version 18 records the pixels so replay can upload them in its own
+context. If a context cannot fit an image, replay omits its mark and reserved
+space. Texture IDs and filesystem permissions are not part of the scene.
 
 ## Qualification
 

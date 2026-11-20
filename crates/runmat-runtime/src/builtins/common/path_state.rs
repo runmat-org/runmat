@@ -73,6 +73,38 @@ impl SearchPath {
         guard.current.clone()
     }
 
+    /// Capture literal roots without copying an oversized directory list or
+    /// consulting ambient environment state.
+    pub(crate) fn snapshot_bounded(
+        &self,
+        maximum_entries: usize,
+        maximum_entry_bytes: usize,
+    ) -> std::io::Result<(u64, Vec<PathEntry>)> {
+        use std::io::{Error, ErrorKind};
+        let guard = self
+            .paths
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if guard.user_authority == layers::UserAuthorityState::Stale {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "selected search path requires rehydration",
+            ));
+        }
+        if guard.current.len() > maximum_entries
+            || guard
+                .current
+                .iter()
+                .any(|entry| entry.path.len() > maximum_entry_bytes)
+        {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "selected search path exceeds the asset lookup bound",
+            ));
+        }
+        Ok((self.generation(), guard.current.clone()))
+    }
+
     fn install_factory_at_revision(&self, entries: Vec<PathEntry>, revision: u64) -> bool {
         let mut guard = self
             .paths
@@ -135,7 +167,7 @@ impl SearchPath {
             == layers::UserAuthorityState::Current
     }
 
-    fn source_authority_current(&self) -> bool {
+    pub(crate) fn source_authority_current(&self) -> bool {
         let guard = self
             .paths
             .read()

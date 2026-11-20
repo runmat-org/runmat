@@ -4,6 +4,24 @@ use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let explicit_parent = (0..request.arguments.len().saturating_sub(1))
+        .step_by(2)
+        .any(|index| {
+            request
+                .literals
+                .literal_string_at(index)
+                .is_some_and(|name| name.eq_ignore_ascii_case("parent"))
+        });
+    let possible_positional_parent = request.arguments.first().is_some_and(|argument| {
+        matches!(&argument.kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::FIGURE)))
+    });
+    if explicit_parent || possible_positional_parent {
+        // The selected app scene and host capabilities are runtime-only.
+        let mut output = ValueFact::unknown(DynamicReason::RuntimeValue);
+        output.residency = ResidencyFact::Host;
+        return finish_fixed(entry, request, output, Vec::new());
+    }
     let mut data = if request.arguments.is_empty() {
         empty_cell()
     } else {

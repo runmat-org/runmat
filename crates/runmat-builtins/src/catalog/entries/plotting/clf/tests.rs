@@ -16,4 +16,30 @@ fn canonical_output_contract_and_host_result() {
             assert_eq!(result.outputs[0].residency, ResidencyFact::Host);
         }
     }
+    let typed = inference::infer(
+        &CallRequest {
+            arguments: vec![
+                ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+                    class: None,
+                    runtime_class: Some(standard::FIGURE.owned()),
+                    properties: Default::default(),
+                    properties_complete: false,
+                    handle_semantics: Some(true),
+                })),
+                ValueFact::scalar(ValueKindFact::String),
+            ],
+            literals: LiteralContext::new(vec![
+                LiteralValue::Unknown,
+                LiteralValue::String("reset".into()),
+            ]),
+            outputs: OutputSelection::new(RequestedOutputCount::Exactly(1)),
+        },
+        &CLF_CATALOG_ENTRY,
+    );
+    assert!(typed.diagnostics.is_empty());
+    assert!(matches!(
+        &typed.outputs[0].kind,
+        ValueKindFact::Object(object) if
+            object.runtime_class.as_ref().is_some_and(|class| class.is(standard::FIGURE))
+    ));
 }

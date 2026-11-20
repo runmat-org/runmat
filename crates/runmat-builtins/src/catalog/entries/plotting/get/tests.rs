@@ -73,6 +73,28 @@ fn get_accepts_known_graphics_control_object_and_keeps_unknown_object_conservati
     let known = infer(vec![object(Some(standard::ZOOM_CONTROL.owned()))], vec![]);
     assert!(known.diagnostics.is_empty());
     assert!(matches!(known.outputs[0].kind, ValueKindFact::Struct(_)));
+    let app = object(Some(standard::UI_PANEL.owned()));
+    let app_type = infer(
+        vec![app.clone(), ValueFact::scalar(ValueKindFact::String)],
+        vec![LiteralValue::Unknown, LiteralValue::String("Type".into())],
+    );
+    assert!(app_type.diagnostics.is_empty());
+    assert_eq!(app_type.outputs[0].kind, ValueKindFact::Character);
+    assert!(!infer(vec![app], vec![]).diagnostics.is_empty());
+    for class in [standard::FIGURE, standard::UI_AXES] {
+        let children = infer(
+            vec![
+                object(Some(class.owned())),
+                ValueFact::scalar(ValueKindFact::String),
+            ],
+            vec![
+                LiteralValue::Unknown,
+                LiteralValue::String("Children".into()),
+            ],
+        );
+        assert!(children.diagnostics.is_empty());
+        assert!(matches!(children.outputs[0].kind, ValueKindFact::Unknown));
+    }
     let unknown = infer(vec![object(None)], vec![]);
     assert!(unknown.diagnostics.is_empty());
     assert!(matches!(

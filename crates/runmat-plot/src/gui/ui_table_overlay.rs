@@ -1,0 +1,667 @@
+//! Literal table cells painted by the shared native/browser product overlay.
+
+use super::ui_table_icon_textures::TableIconTextures;
+use crate::plots::figure::{
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
+    UiTableIconAlignment, UiTableTextAlignment,
+};
+use crate::plots::Figure;
+use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
+use std::{borrow::Cow, sync::Arc};
+use unicode_segmentation::UnicodeSegmentation;
+
+const CELL_HORIZONTAL_PAD: f32 = 6.0;
+const CELL_ICON_SIZE: f32 = 13.0;
+const CELL_ICON_GAP: f32 = 3.0;
+
+pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure, textures: &TableIconTextures) {
+    const ROW: f32 = 21.0;
+    if available.width() <= 0.0 || available.height() <= 0.0 {
+        return;
+    }
+    let visuals = ui.visuals();
+    for table in figure.ui_tables() {
+        let [left, bottom, width, height] = table.position().map(|value| value as f32);
+        let full = Rect::from_min_size(
+            pos2(
+                available.left() + left,
+                available.bottom() - bottom - height,
+            ),
+            vec2(width, height),
+        );
+        let bounds = full.intersect(available);
+        if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+            continue;
+        }
+        let painter = ui.painter().with_clip_rect(bounds);
+        painter.rect_filled(full, 3.0, visuals.extreme_bg_color);
+        let header = Rect::from_min_size(full.min, vec2(full.width(), ROW));
+        painter.rect_filled(header, 3.0, visuals.faint_bg_color);
+        let columns = table.columns();
+        if !columns.is_empty() {
+            let column_width = full.width() / columns.len() as f32;
+            for (col, label) in columns.iter().enumerate() {
+                let x = full.left() + col as f32 * column_width;
+                let rect = Rect::from_min_size(pos2(x, full.top()), vec2(column_width, ROW));
+                cell(&painter, rect, label, visuals.text_color());
+                for (row, values) in table.rows().iter().enumerate() {
+                    let y = full.top() + ROW * (row + 1) as f32;
+                    if y + ROW > full.bottom() - ROW {
+                        break;
+                    }
+                    let rect = Rect::from_min_size(pos2(x, y), vec2(column_width, ROW));
+                    let style = table.cell_style(row, col);
+                    let raster = match &style.icon {
+                        Some(UiTableIcon::Raster(image)) => textures.texture(ui.ctx(), image),
+                        _ => None,
+                    };
+                    paint_styled_cell(
+                        &painter,
+                        rect,
+                        &values[col],
+                        table.cell_text_tail(row, col),
+                        style,
+                        visuals.text_color(),
+                        raster,
+                    );
+                }
+            }
+        }
+        let separator_y = (full.bottom() - ROW).max(full.top());
+        painter.line_segment(
+            [
+                pos2(full.left(), separator_y),
+                pos2(full.right(), separator_y),
+            ],
+            Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
+        );
+        let available_rows = ((full.height() / ROW).floor().max(2.0) as usize) - 2;
+        let shown = table.rows().len().min(available_rows);
+        let footer = Rect::from_min_max(pos2(full.left(), separator_y), full.max);
+        cell(
+            &painter,
+            footer,
+            &format!(
+                "Preview: up to {} of {} rows · {} of {} columns",
+                shown,
+                table.total_rows(),
+                columns.len(),
+                table.total_columns()
+            ),
+            visuals.text_color(),
+        );
+    }
+}
+
+fn cell(painter: &Painter, rect: Rect, text: &str, color: egui::Color32) {
+    paint_styled_cell(
+        painter,
+        rect,
+        text,
+        None,
+        UiTableCellStyle::default(),
+        color,
+        None,
+    );
+}
+
+fn paint_styled_cell(
+    painter: &Painter,
+    rect: Rect,
+    text: &str,
+    tail: Option<&str>,
+    style: UiTableCellStyle,
+    default_text_color: egui::Color32,
+    raster: Option<egui::TextureId>,
+) {
+    let bounds = rect.intersect(painter.clip_rect());
+    if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+        return;
+    }
+    let painter = painter.with_clip_rect(bounds);
+    if let Some(background) = style.background {
+        painter.rect_filled(rect, 0.0, rgb(background));
+    }
+    let inner = rect.shrink2(vec2(CELL_HORIZONTAL_PAD, 0.0));
+    let icon_size = CELL_ICON_SIZE.min(inner.width()).min(inner.height());
+    let icon = style.icon.as_ref().filter(|kind| {
+        icon_size > 0.0
+            && !matches!(kind, UiTableIcon::Hidden)
+            && (!matches!(kind, UiTableIcon::Raster(_)) || raster.is_some())
+    });
+    let icon_alignment = style.icon_alignment.unwrap_or(UiTableIconAlignment::Left);
+    let mut body = inner;
+    let has_side_icon = icon.is_some() && icon_alignment != UiTableIconAlignment::Center;
+    if has_side_icon {
+        let slot = (icon_size + CELL_ICON_GAP).min(inner.width());
+        match icon_alignment {
+            UiTableIconAlignment::Left | UiTableIconAlignment::LeftMargin => body.min.x += slot,
+            UiTableIconAlignment::Right | UiTableIconAlignment::RightMargin => body.max.x -= slot,
+            UiTableIconAlignment::Center => unreachable!("a center icon has no reservation"),
+        }
+    }
+    let (x, anchor) = match style.alignment.unwrap_or(UiTableTextAlignment::Left) {
+        UiTableTextAlignment::Left => (body.left(), Align2::LEFT_CENTER),
+        UiTableTextAlignment::Center => (inner.center().x, Align2::CENTER_CENTER),
+        UiTableTextAlignment::Right => (body.right(), Align2::RIGHT_CENTER),
+    };
+    let position = pos2(x, rect.center().y);
+    let font = style.font_name.as_deref().map_or_else(
+        || FontId::proportional(12.0),
+        |name| {
+            FontId::new(
+                12.0,
+                crate::overlay::resolve_font_family(painter.ctx(), name),
+            )
+        },
+    );
+    let color = style.foreground.map_or(default_text_color, rgb);
+    let bold = style.font_weight == Some(UiTableFontWeight::Bold);
+    let italic = style.font_angle == Some(UiTableFontAngle::Italic);
+    if icon.is_none() && !bold && !italic && style.horizontal_clipping.is_none() {
+        painter.text(position, anchor, text, font, color);
+        return;
+    }
+    let offsets = crate::overlay::text_fill_offsets(bold);
+    let layout = |text: String| {
+        if italic {
+            let mut job = egui::text::LayoutJob::simple(text, font.clone(), color, f32::INFINITY);
+            job.sections[0].format.italics = true;
+            painter.layout_job(job)
+        } else {
+            painter.layout_no_wrap(text, font.clone(), color)
+        }
+    };
+    let expansion = offsets
+        .iter()
+        .copied()
+        .fold(egui::Vec2::ZERO, |extent, offset| extent.max(offset));
+    let galley = if has_side_icon && body.width() <= 0.0 {
+        None
+    } else {
+        match style.horizontal_clipping {
+            Some(side) => {
+                let visible_source = if side == UiTableHorizontalClipping::Left {
+                    tail.unwrap_or(text)
+                } else {
+                    text
+                };
+                let fits = |galley: &egui::Galley| {
+                    text_bounds(galley, italic).width() + expansion.x <= body.width()
+                };
+                clipped_galley(visible_source, tail.is_some(), side, &layout, fits)
+            }
+            None => Some(layout(text.to_owned())),
+        }
+    };
+    let extent = galley.as_ref().map_or_else(
+        || Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
+        |galley| text_bounds(galley, italic),
+    );
+    let mut text_rect = anchor.anchor_size(position, extent.size() + expansion);
+    // Keep the requested alignment unless the icon reservation would cover
+    // text. A short centered label does not move for a margin mark.
+    if has_side_icon && text_rect.width() <= body.width() {
+        let left = text_rect
+            .left()
+            .max(body.left())
+            .min(body.right() - text_rect.width());
+        text_rect = text_rect.translate(vec2(left - text_rect.left(), 0.0));
+    }
+    if let Some(icon) = icon {
+        let half = icon_size / 2.0;
+        let visible = |x: f32| x.max(body.left()).min(body.right());
+        let center_x = match icon_alignment {
+            UiTableIconAlignment::Left => visible(text_rect.left()) - CELL_ICON_GAP - half,
+            UiTableIconAlignment::Right => visible(text_rect.right()) + CELL_ICON_GAP + half,
+            UiTableIconAlignment::LeftMargin => inner.left() + half,
+            UiTableIconAlignment::RightMargin => inner.right() - half,
+            UiTableIconAlignment::Center => rect.center().x,
+        }
+        .max(inner.left() + half)
+        .min(inner.right() - half);
+        let center = pos2(center_x, rect.center().y);
+        match icon {
+            UiTableIcon::Raster(image) => {
+                if let Some(texture) = raster {
+                    let [width, height] = image.size().map(|side| side as f32);
+                    let size = vec2(width, height) * (icon_size / width.max(height));
+                    painter.image(
+                        texture,
+                        Rect::from_center_size(center, size),
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                }
+            }
+            _ => crate::overlay::product_ui::paint_status_icon(
+                &painter,
+                Rect::from_center_size(center, egui::Vec2::splat(icon_size)),
+                icon,
+            ),
+        }
+    }
+    let Some(galley) = galley else {
+        return;
+    };
+    let painter = if has_side_icon {
+        painter.with_clip_rect(body.intersect(bounds))
+    } else {
+        painter
+    };
+    let origin = text_rect.min - extent.min.to_vec2();
+    for &offset in offsets {
+        painter.galley(origin + offset, galley.clone(), color);
+    }
+}
+
+/// Include actual italic overhang when both measuring and anchoring cells.
+fn text_bounds(galley: &egui::Galley, italic: bool) -> Rect {
+    if italic {
+        galley.rect.union(galley.mesh_bounds)
+    } else {
+        galley.rect
+    }
+}
+
+fn clipped_galley(
+    text: &str,
+    clipped_source_edge: bool,
+    side: UiTableHorizontalClipping,
+    layout: impl Fn(String) -> Arc<egui::Galley>,
+    fits: impl Fn(&egui::Galley) -> bool,
+) -> Option<Arc<egui::Galley>> {
+    const ELLIPSIS: &str = "…";
+    let entire = layout(text.to_owned());
+    if !clipped_source_edge && fits(&entire) {
+        return Some(entire);
+    }
+    let ellipsis = layout(ELLIPSIS.into());
+    if !fits(&ellipsis) {
+        return None;
+    }
+    let lines = text.split('\n');
+    let final_line = lines.clone().count() - 1;
+    let mut visible = String::new();
+    for (index, line) in lines.enumerate() {
+        if index > 0 {
+            visible.push('\n');
+        }
+        let omitted = clipped_source_edge
+            && match side {
+                UiTableHorizontalClipping::Left => index == 0,
+                UiTableHorizontalClipping::Right => index == final_line,
+            };
+        let fits_text = |value: &str| fits(&layout(value.to_owned()));
+        let shown = if !omitted && (line.is_empty() || fits_text(line)) {
+            Cow::Borrowed(line)
+        } else {
+            Cow::Owned(elided_line(line, side, fits_text))
+        };
+        visible.push_str(&shown);
+    }
+    Some(layout(visible))
+}
+
+fn elided_line(line: &str, side: UiTableHorizontalClipping, fits: impl Fn(&str) -> bool) -> String {
+    let mut boundaries = line
+        .grapheme_indices(true)
+        .map(|(start, _)| start)
+        .collect::<Vec<_>>();
+    boundaries.push(line.len());
+    let n = boundaries.len() - 1;
+    // Remove at least one cluster. In a bounded source window this also
+    // keeps a potentially incomplete end cluster on the omitted side.
+    let candidate = |count| match side {
+        UiTableHorizontalClipping::Left => format!("…{}", &line[boundaries[n - count]..]),
+        UiTableHorizontalClipping::Right => format!("{}…", &line[..boundaries[count]]),
+    };
+    let mut low = 0;
+    let mut high = n.saturating_sub(1);
+    while low < high {
+        let mid = low + (high - low).div_ceil(2);
+        if fits(&candidate(mid)) {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    candidate(low)
+}
+
+fn rgb([r, g, b]: [f64; 3]) -> egui::Color32 {
+    let byte = |component: f64| (component * 255.0).round() as u8;
+    egui::Color32::from_rgb(byte(r), byte(g), byte(b))
+}
+
+#[cfg(test)]
+#[test]
+fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
+    use crate::plots::figure::{
+        FigureKind, UiTablePresentation, UiTablePreviewText, UiTableRasterIcon, UiTableStyleLayer,
+        UiTableStyleTarget,
+    };
+
+    let mut figure = Figure::new_with_kind(FigureKind::Ui);
+    let position = [20.0, 20.0, 115.0, 346.0];
+    let oversized = format!("start-A {} tail-e\u{301}", "middle ".repeat(60));
+    let installed: Arc<str> = "Fixture Mono".into();
+    let unavailable: Arc<str> = "Not installed in this context".into();
+    figure
+        .insert_ui_table(
+            UiTablePresentation::from_cell_previews(
+                0,
+                position,
+                14,
+                1,
+                vec!["Amount".into()],
+                [
+                    "10",
+                    "10",
+                    &oversized,
+                    &oversized,
+                    "stays intact",
+                    "iiiiii",
+                    "iiiiii",
+                ]
+                .into_iter()
+                .chain(std::iter::repeat_n("anchor", 7))
+                .map(|text| vec![UiTablePreviewText::from_literal(text)])
+                .collect(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let selected_color = [1.0, 0.0, 1.0];
+    let mut layers = vec![
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Table,
+            style: UiTableCellStyle {
+                font_angle: Some(UiTableFontAngle::Italic),
+                horizontal_clipping: Some(UiTableHorizontalClipping::Left),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+            style: UiTableCellStyle {
+                background: Some(selected_color),
+                font_weight: Some(UiTableFontWeight::Bold),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Cell { row: 1, column: 0 },
+            style: UiTableCellStyle {
+                font_angle: Some(UiTableFontAngle::Normal),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Row { row: 3 },
+            style: UiTableCellStyle {
+                horizontal_clipping: Some(UiTableHorizontalClipping::Right),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Row { row: 5 },
+            style: UiTableCellStyle {
+                font_name: Some(installed.clone()),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Row { row: 6 },
+            style: UiTableCellStyle {
+                font_name: Some(unavailable.clone()),
+                ..Default::default()
+            },
+        },
+    ];
+    let icon_alignments = [
+        Some(UiTableIconAlignment::Left),
+        Some(UiTableIconAlignment::Right),
+        Some(UiTableIconAlignment::Center),
+        Some(UiTableIconAlignment::LeftMargin),
+        Some(UiTableIconAlignment::RightMargin),
+        None,
+        None,
+    ];
+    layers.extend(
+        icon_alignments
+            .into_iter()
+            .enumerate()
+            .map(|(index, alignment)| UiTableStyleLayer {
+                target: UiTableStyleTarget::Row { row: 7 + index },
+                style: UiTableCellStyle {
+                    alignment: Some(UiTableTextAlignment::Center),
+                    icon: Some(if index == 6 {
+                        UiTableIcon::Hidden
+                    } else {
+                        UiTableIcon::Success
+                    }),
+                    icon_alignment: alignment,
+                    ..Default::default()
+                },
+            }),
+    );
+    figure.replace_ui_table_styles(0, layers).unwrap();
+    let context = egui::Context::default();
+    let mut fonts = egui::FontDefinitions::default();
+    let mono = fonts.families[&egui::FontFamily::Monospace].clone();
+    fonts
+        .families
+        .insert(egui::FontFamily::Name(installed.clone()), mono);
+    context.set_fonts(fonts);
+    let display_area = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 450.0));
+    let mut textures = TableIconTextures::default();
+    let result = context.run(
+        egui::RawInput {
+            screen_rect: Some(display_area),
+            ..Default::default()
+        },
+        |ctx| {
+            textures.prepare(ctx, Some(&figure));
+            egui::CentralPanel::default()
+                .show(ctx, |ui| paint(ui, display_area, &figure, &textures));
+        },
+    );
+    assert!(result.shapes.iter().any(|clip| {
+        matches!(&clip.shape, egui::Shape::Rect(rect) if rect.fill == rgb(selected_color))
+    }));
+    let glyphs = |text: &str| {
+        result
+            .shapes
+            .iter()
+            .filter_map(|clip| match &clip.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text == text => Some(shape),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let headers = glyphs("Amount");
+    assert_eq!(headers.len(), 1, "headers are unstyled");
+    assert!(!headers[0].galley.job.sections[0].format.italics);
+    let (bold, upright): (Vec<_>, Vec<_>) = glyphs("10")
+        .into_iter()
+        .partition(|shape| shape.galley.job.sections[0].format.italics);
+    let offsets = crate::overlay::text_fill_offsets(true);
+    assert_eq!(bold.len(), offsets.len());
+    assert_eq!(upright.len(), 1);
+    for (shape, &offset) in bold.iter().zip(offsets) {
+        assert!(((shape.pos - bold[0].pos) - offset).length() < 0.001);
+    }
+    // Italic shifts the upper left vertex of each emitted glyph quad.
+    let shear = |shape: &egui::epaint::TextShape| {
+        let row = &shape.galley.rows[0].visuals;
+        let glyphs = &row.mesh.vertices[row.glyph_vertex_range.clone()];
+        glyphs[0].pos.x - glyphs[2].pos.x
+    };
+    assert!(shear(bold[0]) > 0.0);
+    assert_eq!(shear(upright[0]), 0.0);
+    let display_text = result
+        .shapes
+        .iter()
+        .filter_map(|clip| match &clip.shape {
+            egui::Shape::Text(shape) => Some(shape.galley.job.text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert!(display_text
+        .iter()
+        .any(|text| text.starts_with('…') && text.ends_with("tail-e\u{301}")));
+    assert!(display_text
+        .iter()
+        .any(|text| text.starts_with("start-A") && text.ends_with('…')));
+    assert!(display_text.contains(&"stays intact"));
+    assert!(figure.ui_tables()[0].rows()[2][0].starts_with("start-A"));
+    assert!(figure.ui_tables()[0]
+        .cell_text_tail(2, 0)
+        .unwrap()
+        .ends_with("tail-e\u{301}"));
+    let probes = glyphs("iiiiii");
+    assert_eq!(probes.len(), 2);
+    let named = egui::FontFamily::Name(installed.clone());
+    let painted_name = |shape: &egui::epaint::TextShape| {
+        shape.galley.job.sections[0].format.font_id.family.clone()
+    };
+    let named_shape = probes
+        .iter()
+        .find(|probe| painted_name(probe) == named)
+        .unwrap();
+    let fallback_shape = probes
+        .iter()
+        .find(|probe| painted_name(probe) == egui::FontFamily::Proportional)
+        .unwrap();
+    assert_ne!(named_shape.galley.size().x, fallback_shape.galley.size().x);
+    assert_eq!(
+        figure.ui_tables()[0].cell_style(6, 0).font_name,
+        Some(unavailable)
+    );
+    let rings = result
+        .shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, clip)| match &clip.shape {
+            egui::Shape::Circle(circle) if circle.stroke.width > 0.0 => {
+                Some((index, circle.center))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let anchors = result
+        .shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, clip)| match &clip.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == "anchor" => Some((
+                index,
+                text_bounds(&shape.galley, true).translate(shape.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rings.len(), 6, "the explicitly hidden icon emits no mark");
+    assert_eq!(anchors.len(), 7);
+    assert!(rings[0].1.x < anchors[0].1.left());
+    assert!(rings[1].1.x > anchors[1].1.right());
+    assert!((rings[2].1.x - anchors[2].1.center().x).abs() < 0.001);
+    assert!(
+        rings[2].0 < anchors[2].0,
+        "center icon must paint behind the text"
+    );
+    assert!(rings[3].1.x < rings[0].1.x);
+    assert!(rings[4].1.x > rings[1].1.x);
+    assert!((anchors[3].1.center().x - rings[2].1.x).abs() < 0.001);
+    assert!((anchors[4].1.center().x - rings[2].1.x).abs() < 0.001);
+    assert_eq!(
+        rings[5].1.x, rings[0].1.x,
+        "unset placement defaults to beside the text"
+    );
+    assert!((anchors[6].1.center().x - rings[2].1.x).abs() < 0.001);
+
+    let image = Arc::new(
+        UiTableRasterIcon::from_rgba8(2, 1, Box::new([255, 0, 0, 255, 0, 0, 255, 255])).unwrap(),
+    );
+    figure
+        .replace_ui_table_styles(
+            0,
+            vec![UiTableStyleLayer {
+                target: UiTableStyleTarget::Row { row: 0 },
+                style: UiTableCellStyle {
+                    icon: Some(UiTableIcon::Raster(Arc::clone(&image))),
+                    ..Default::default()
+                },
+            }],
+        )
+        .unwrap();
+    let render_image = |ctx: &egui::Context, textures: &mut TableIconTextures| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(display_area),
+                ..Default::default()
+            },
+            |ctx| {
+                textures.prepare(ctx, Some(&figure));
+                egui::CentralPanel::default()
+                    .show(ctx, |ui| paint(ui, display_area, &figure, textures));
+            },
+        )
+    };
+    let result = render_image(&context, &mut textures);
+    let id = textures.texture(&context, &image).unwrap();
+    let upload = result
+        .textures_delta
+        .set
+        .iter()
+        .find_map(|(uploaded, delta)| (*uploaded == id).then_some(&delta.image))
+        .unwrap();
+    assert_eq!(upload.size(), [2, 1]);
+    let egui::ImageData::Color(upload) = upload else {
+        panic!("the overlay must upload RGBA pixels");
+    };
+    assert_eq!(
+        upload.pixels.as_slice(),
+        &[egui::Color32::RED, egui::Color32::BLUE]
+    );
+    let primitives = context.tessellate(result.shapes, result.pixels_per_point);
+    assert!(primitives.iter().any(|primitive| {
+        matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh)
+            if mesh.texture_id == id && mesh.vertices.len() == 4)
+    }));
+    assert!(render_image(&context, &mut textures)
+        .textures_delta
+        .set
+        .iter()
+        .all(|(uploaded, _)| *uploaded != id));
+
+    let new_context = egui::Context::default();
+    assert_eq!(textures.texture(&new_context, &image), None);
+    let next = render_image(&new_context, &mut textures);
+    let new_id = textures.texture(&new_context, &image).unwrap();
+    assert!(next
+        .textures_delta
+        .set
+        .iter()
+        .any(|(uploaded, _)| *uploaded == new_id));
+    assert!(context
+        .run(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .free
+        .contains(&id));
+    let retired = new_context.run(egui::RawInput::default(), |ctx| {
+        textures.prepare(ctx, None);
+    });
+    assert!(retired.textures_delta.free.contains(&new_id));
+    assert_eq!(textures.texture(&new_context, &image), None);
+
+    let _ = render_image(&new_context, &mut textures);
+    let last_id = textures.texture(&new_context, &image).unwrap();
+    drop(textures);
+    assert!(new_context
+        .run(egui::RawInput::default(), |_| {})
+        .textures_delta
+        .free
+        .contains(&last_id));
+}

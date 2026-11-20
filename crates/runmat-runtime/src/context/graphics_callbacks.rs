@@ -486,7 +486,14 @@ impl RuntimeGraphicsCallbackQueue {
         kind: GraphicsCallbackKind,
         callback: Rc<GraphicsCallbackResponder>,
     ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
-        let figure = self.validate_graphics_source(&selected, &receiver)?;
+        if kind.is_app_control() {
+            return Err(
+                build_runtime_error("app control callbacks require an exact scene payload")
+                    .with_identifier("RunMat:graphics:CallbackSource")
+                    .build(),
+            );
+        }
+        let figure = self.validate_graphics_source(&selected, &receiver, kind)?;
         self.register_inner(selected, figure, kind, Some(receiver), callback)
     }
 
@@ -494,18 +501,31 @@ impl RuntimeGraphicsCallbackQueue {
         &self,
         selected: &RuntimeContext,
         receiver: &GraphicsReceiverRef,
+        kind: GraphicsCallbackKind,
     ) -> Result<u32, RuntimeError> {
         if self.is_closed() {
             return Err(build_runtime_error("graphics callback session has retired")
                 .with_identifier("RunMat:graphics:CallbackSessionRetired")
                 .build());
         }
-        let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
-            return Err(
-                build_runtime_error("graphics callback source must be a Figure")
-                    .with_identifier("RunMat:graphics:CallbackSource")
-                    .build(),
-            );
+        let figure = match receiver.kind() {
+            GraphicsReceiverKind::Figure { figure } if !kind.is_app_control() => figure,
+            #[cfg(feature = "plot-core")]
+            GraphicsReceiverKind::AppControl { figure, .. }
+                if kind.is_app_control()
+                    && crate::builtins::plotting::state::app_control::owns_action(
+                        selected, receiver, kind,
+                    ) =>
+            {
+                figure
+            }
+            _ => {
+                return Err(build_runtime_error(
+                    "graphics callback role does not match its live source",
+                )
+                .with_identifier("RunMat:graphics:CallbackSource")
+                .build())
+            }
         };
         if !crate::plotting_hooks::graphics_receiver_valid(receiver) {
             return Err(build_runtime_error("graphics callback source is retired")
@@ -868,16 +888,15 @@ impl RuntimeGraphicsCallbackQueue {
             }
             *self.0.in_flight.borrow_mut() = Some(InFlight::Invoking(Arc::clone(&envelope)));
             let event = envelope.event;
-            let mutation =
-                receiver
-                    .as_ref()
-                    .zip(envelope.payload.as_ref())
-                    .map(|(receiver, payload)| {
-                        GraphicsCallbackMutationScope::begin(
-                            receiver.clone(),
-                            payload.figure_and_scene().1.clone(),
-                        )
-                    });
+            let mutation = receiver
+                .as_ref()
+                .zip(envelope.payload.as_ref())
+                .map(|(_, payload)| {
+                    GraphicsCallbackMutationScope::begin(
+                        payload.figure_and_scene().0.clone(),
+                        payload.figure_and_scene().1.clone(),
+                    )
+                });
             let callback_selected = selected
                 .clone()
                 .with_graphics_callback_mutation(mutation.as_ref().map(|(scope, _)| scope.clone()));
@@ -907,7 +926,7 @@ impl RuntimeGraphicsCallbackQueue {
                 .zip(envelope.payload.as_ref())
                 .is_some_and(|(((scope, _), receiver), payload)| {
                     scope
-                        .final_scene(receiver, payload.figure_and_scene().1)
+                        .final_scene(payload.figure_and_scene().0, payload.figure_and_scene().1)
                         .is_some_and(|scene| {
                             crate::plotting_hooks::graphics_callback_payload_valid_at_scene(
                                 receiver,
@@ -957,7 +976,10 @@ impl RuntimeGraphicsCallbackQueue {
                             GraphicsCallbackKind::PanActionPre
                                 | GraphicsCallbackKind::PanActionPost
                                 | GraphicsCallbackKind::ZoomActionPre
-                                | GraphicsCallbackKind::ZoomActionPost,
+                                | GraphicsCallbackKind::ZoomActionPost
+                                | GraphicsCallbackKind::AppButtonPushed
+                                | GraphicsCallbackKind::AppButtonValueChanged
+                                | GraphicsCallbackKind::AppTabSelectionChanged,
                             GraphicsCallbackResult::Completed
                         )
                     );

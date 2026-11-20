@@ -12,6 +12,11 @@ use crate::styling::{ModernDarkTheme, PlotThemeConfig, ThemeVariant};
 use egui::{Align2, Color32, Context, FontId, Pos2, Rect, Stroke};
 use glam::{Vec3, Vec4};
 
+#[path = "ui_table_icon_textures.rs"]
+mod ui_table_icon_textures;
+#[path = "ui_table_overlay.rs"]
+mod ui_table_overlay;
+
 fn transparent_frame() -> egui::Frame {
     egui::Frame::NONE
 }
@@ -37,6 +42,7 @@ pub struct PlotOverlay {
 
     cad_overlay: CadOverlayState,
     cad_actions: CadOverlayActions,
+    table_icon_textures: ui_table_icon_textures::TableIconTextures,
 }
 
 /// Configuration for the plot overlay
@@ -117,7 +123,7 @@ impl Default for OverlayConfig {
 /// Information about the current frame's UI state
 #[derive(Debug)]
 pub struct FrameInfo {
-    /// The plot area where WGPU should render
+/// The plot area where WGPU should render
     pub plot_area: Option<Rect>,
 
     /// Whether the UI consumed any input events
@@ -125,6 +131,9 @@ pub struct FrameInfo {
 
     /// Performance metrics to display
     pub metrics: OverlayMetrics,
+
+    /// Observation from the exact layout pass; the host must acknowledge its presentation.
+    pub app_geometry: crate::plots::app_geometry::AppFrameGeometry,
 }
 
 #[derive(Debug, Default)]
@@ -194,11 +203,8 @@ impl PlotOverlay {
         // One fill per glyph: a drop shadow doubles text on a light page, so plot
         // text draws without one.
         let font = FontId::proportional(font_size);
-        painter.text(pos, align, text, font.clone(), color);
-        if bold {
-            painter.text(pos + egui::vec2(0.6, 0.0), align, text, font.clone(), color);
-            painter.text(pos + egui::vec2(0.0, 0.6), align, text, font.clone(), color);
-            painter.text(pos + egui::vec2(0.6, 0.6), align, text, font, color);
+        for &offset in crate::overlay::text_fill_offsets(bold) {
+            painter.text(pos + offset, align, text, font.clone(), color);
         }
     }
 
@@ -291,6 +297,7 @@ impl PlotOverlay {
             want_toggle_legend: None,
             cad_overlay: CadOverlayState::default(),
             cad_actions: CadOverlayActions::default(),
+            table_icon_textures: ui_table_icon_textures::TableIconTextures::default(),
         }
     }
 
@@ -1178,11 +1185,15 @@ impl PlotOverlay {
     ) -> FrameInfo {
         let mut consumed_input = false;
         let mut plot_area = None;
+        self.table_icon_textures
+            .prepare(ctx, plot_renderer.last_figure.as_ref());
+        let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
 
         // Render main plot area
         let central_response = egui::CentralPanel::default()
             .frame(transparent_frame()) // Transparent frame
             .show(ctx, |ui| {
+                let viewport = ui.available_rect_before_wrap();
                 // Toolbar (top-right)
                 if config.show_toolbar {
                     self.render_toolbar(
@@ -1194,6 +1205,19 @@ impl PlotOverlay {
                     self.toolbar_rect = None;
                 }
                 plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
+                if let Some(figure) = &plot_renderer.last_figure {
+                    ui_table_overlay::paint(ui, viewport, figure, &self.table_icon_textures);
+                    let layer = ui.id().with("app-controls");
+                    // A replayed frame has no callback ingress binding.
+                    app_geometry = crate::overlay::app_control::paint_tree(
+                        ui,
+                        viewport,
+                        layer,
+                        figure.app_control_frames(),
+                        false,
+                        |_| {},
+                    );
+                }
             });
 
         if config.show_toolbar {
@@ -1213,6 +1237,7 @@ impl PlotOverlay {
             plot_area,
             consumed_input,
             metrics,
+            app_geometry,
         }
     }
 

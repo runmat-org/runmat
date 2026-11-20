@@ -103,10 +103,11 @@ impl Flush {
             return Ok(Phase::Next);
         }
         if let Some(window) = windows.get(&handle) {
-            let frame = window
-                .receipt
-                .frame_port()
-                .present(scene.snapshot.figure.as_ref().clone());
+            let frame = window.receipt.frame_port().present_selected(
+                scene.snapshot.figure.as_ref().clone(),
+                &scene.receiver,
+                &scene.snapshot.scene_lease,
+            );
             return Ok(Phase::Presenting(scene, frame));
         }
         drop(windows);
@@ -225,9 +226,11 @@ impl Future for Flush {
                                 }
                                 Phase::Next
                             } else {
-                                let frame = receipt
-                                    .frame_port()
-                                    .present(scene.snapshot.figure.as_ref().clone());
+                                let frame = receipt.frame_port().present_selected(
+                                    scene.snapshot.figure.as_ref().clone(),
+                                    &scene.receiver,
+                                    &scene.snapshot.scene_lease,
+                                );
                                 self.owner.windows.borrow_mut().insert(
                                     scene.snapshot.handle.as_u32(),
                                     OwnedWindow {

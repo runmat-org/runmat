@@ -3,6 +3,485 @@
 use super::*;
 
 #[test]
+fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
+    use crate::plots::figure::{
+        FigureKind, UiTableCellStyle, UiTableFontAngle, UiTableFontWeight,
+        UiTableHorizontalClipping, UiTableIcon, UiTableIconAlignment, UiTablePresentation,
+        UiTablePreviewText, UiTableRasterIcon, UiTableStyleLayer, UiTableStyleTarget,
+        UiTableTextAlignment,
+    };
+
+    let figure = Figure::new_with_kind(FigureKind::Ui);
+    let before = figure.retained_snapshot_bytes().unwrap();
+    let literal = format!("<fixed text> {} 18446744073709551615", "x".repeat(270));
+    let preview = UiTablePresentation::from_cell_previews(
+        7,
+        [20.0, 20.0, 400.0, 180.0],
+        100_000,
+        1,
+        vec!["Amount".into()],
+        vec![vec![UiTablePreviewText::from_literal(&literal)]],
+    )
+    .unwrap();
+    let insertion = figure.prepare_ui_table_insertion(preview.clone()).unwrap();
+    let budget = insertion.retained_snapshot_bytes();
+    assert!(figure.ui_tables().is_empty());
+    let mut figure = figure.clone_with_ui_table_projection(insertion);
+    assert!(figure.retained_snapshot_bytes().unwrap() <= budget);
+    assert!(figure.insert_ui_table(preview.clone()).is_err());
+    assert!(figure.retained_snapshot_bytes().unwrap() > before);
+    let legacy_scene = FigureScene::capture(&figure);
+    assert_eq!(
+        legacy_scene.schema_version,
+        FigureScene::UI_TABLE_SCHEMA_VERSION
+    );
+    assert_eq!(
+        legacy_scene.into_figure().unwrap().ui_tables()[0]
+            .cell_style(0, 0)
+            .font_weight,
+        None
+    );
+    let table_style = UiTableStyleLayer {
+        target: UiTableStyleTarget::Table,
+        style: UiTableCellStyle {
+            background: Some([0.1, 0.2, 0.3]),
+            foreground: Some([1.0, 1.0, 1.0]),
+            alignment: None,
+            font_weight: Some(UiTableFontWeight::Bold),
+            font_angle: None,
+            horizontal_clipping: None,
+            font_name: None,
+            icon: None,
+            icon_alignment: None,
+        },
+    };
+    let mut cell_style = UiTableStyleLayer {
+        target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+        style: UiTableCellStyle {
+            background: None,
+            foreground: Some([0.9, 0.8, 0.7]),
+            alignment: Some(UiTableTextAlignment::Right),
+            font_weight: None,
+            font_angle: None,
+            horizontal_clipping: None,
+            font_name: None,
+            icon: None,
+            icon_alignment: None,
+        },
+    };
+    figure
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
+        .unwrap();
+    let weight_only = FigureScene::capture(&figure);
+    assert_eq!(
+        weight_only.schema_version,
+        FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION
+    );
+    let mut downgraded = weight_only.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table font weight"));
+    assert!(weight_only.into_figure().is_ok());
+    cell_style.style.font_angle = Some(UiTableFontAngle::Italic);
+    figure
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
+        .unwrap();
+    let angle_scene = FigureScene::capture(&figure);
+    assert_eq!(
+        angle_scene.schema_version,
+        FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION
+    );
+    let mut downgraded = angle_scene.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table font angle"));
+    assert!(angle_scene.into_figure().is_ok());
+    cell_style.style.horizontal_clipping = Some(UiTableHorizontalClipping::Left);
+    figure
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
+        .unwrap();
+    let clipped = FigureScene::capture(&figure);
+    assert_eq!(
+        clipped.schema_version,
+        FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION
+    );
+    let mut downgraded = clipped.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table horizontal clipping"));
+    assert!(clipped.into_figure().is_ok());
+    cell_style.style.font_name = Some("Requested family".into());
+    figure
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
+        .unwrap();
+    let named = FigureScene::capture(&figure);
+    assert_eq!(
+        named.schema_version,
+        FigureScene::UI_TABLE_FONT_NAME_SCHEMA_VERSION
+    );
+    let mut downgraded = named.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table font family"));
+    assert!(named.into_figure().is_ok());
+    cell_style.style.icon = Some(UiTableIcon::Warning);
+    cell_style.style.icon_alignment = Some(UiTableIconAlignment::RightMargin);
+    figure
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
+        .unwrap();
+    let expected = UiTableCellStyle {
+        background: table_style.style.background,
+        font_weight: table_style.style.font_weight,
+        ..cell_style.style
+    };
+    let before_refusal = figure.ui_tables()[0].clone();
+    let outside = UiTableStyleLayer {
+        target: UiTableStyleTarget::Row { row: 3 },
+        style: table_style.style,
+    };
+    assert!(figure.replace_ui_table_styles(7, vec![outside]).is_err());
+    let invalid_font = UiTableStyleLayer {
+        target: UiTableStyleTarget::Table,
+        style: UiTableCellStyle {
+            font_name: Some(
+                "x".repeat(UiTablePresentation::MAX_FONT_NAME_BYTES + 1)
+                    .into(),
+            ),
+            ..Default::default()
+        },
+    };
+    assert!(figure
+        .replace_ui_table_styles(7, vec![invalid_font])
+        .is_err());
+    assert_eq!(figure.ui_tables()[0], before_refusal);
+    assert_eq!(figure.ui_tables()[0].cell_style(0, 0), expected);
+    let scene = FigureScene::capture(&figure);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::UI_TABLE_ICON_SCHEMA_VERSION
+    );
+    let mut downgraded = scene.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_NAME_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table icons"));
+    let content = serde_json::to_vec(&scene).unwrap();
+    let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
+    let mut reopened = reopened.into_figure().unwrap();
+    assert_eq!(reopened.ui_tables(), &[before_refusal]);
+    assert_eq!(reopened.ui_tables()[0].cell_style(0, 0), expected);
+    assert!(reopened.ui_tables()[0]
+        .cell_text_tail(0, 0)
+        .unwrap()
+        .ends_with("18446744073709551615"));
+    let image = std::sync::Arc::new(
+        UiTableRasterIcon::from_rgba8(1, 1, Box::new([23, 42, 103, 255])).unwrap(),
+    );
+    assert!(UiTableRasterIcon::from_rgba8(129, 1, Box::new([])).is_err());
+    assert!(UiTableRasterIcon::from_rgba8(1, 1, Box::new([23, 42, 103])).is_err());
+    let raster_layer = UiTableStyleLayer {
+        target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+        style: UiTableCellStyle {
+            icon: Some(UiTableIcon::Raster(image.clone())),
+            ..Default::default()
+        },
+    };
+    reopened
+        .replace_ui_table_styles(7, vec![raster_layer.clone()])
+        .unwrap();
+    let raster = FigureScene::capture(&reopened);
+    assert_eq!(
+        raster.schema_version,
+        FigureScene::UI_TABLE_RASTER_ICON_SCHEMA_VERSION
+    );
+    let table_bytes = serde_json::to_vec(&raster.ui_tables).unwrap().len();
+    let policy = |max_scene_bytes| SceneExportPolicy { max_scene_bytes };
+    assert!(futures::executor::block_on(FigureScene::capture_for_export(
+        &reopened,
+        policy(table_bytes)
+    ))
+    .is_ok());
+    assert_eq!(
+        futures::executor::block_on(FigureScene::capture_for_export(
+            &reopened,
+            policy(table_bytes - 1)
+        ))
+        .unwrap_err()
+        .kind,
+        SceneExportErrorKind::BudgetExceeded
+    );
+    let mut app = reopened.clone();
+    use crate::plots::app_control::{AppControlFrame, AppControlKind};
+    let label = AppControlFrame::defaults(7, AppControlKind::Label);
+    app.replace_app_control_frames(vec![label.clone()]).unwrap();
+    let mixed = FigureScene::capture(&app);
+    assert_eq!(
+        mixed.schema_version,
+        FigureScene::MIXED_APP_COMPONENT_SCHEMA_VERSION
+    );
+    let control_bytes = serde_json::to_vec(&mixed.app_controls).unwrap().len();
+    let mixed_cap = table_bytes + control_bytes;
+    let exported =
+        futures::executor::block_on(FigureScene::capture_for_export(&app, policy(mixed_cap)))
+            .unwrap();
+    let replayed: FigureScene =
+        serde_json::from_slice(&serde_json::to_vec(&exported).unwrap()).unwrap();
+    let restored = replayed.into_figure().unwrap();
+    assert_eq!(restored.ui_tables(), reopened.ui_tables());
+    assert_eq!(restored.app_control_frames(), std::slice::from_ref(&label));
+    assert_eq!(
+        futures::executor::block_on(FigureScene::capture_for_export(&app, policy(mixed_cap - 1)))
+            .unwrap_err()
+            .kind,
+        SceneExportErrorKind::BudgetExceeded
+    );
+    let mut invalid = mixed.clone();
+    invalid.geometry_orientation_triad = false;
+    assert!(invalid.into_figure().is_err());
+    let mut styled_label = label.clone();
+    styled_label.label_text_style.font_name = Some("Fixture Mono".into());
+    let before = app.retained_snapshot_bytes().unwrap();
+    app.replace_app_control_frames(vec![styled_label.clone()])
+        .unwrap();
+    assert!(app.retained_snapshot_bytes().unwrap() >= before + "Fixture Mono".len());
+    let named_font = FigureScene::capture(&app);
+    assert_eq!(
+        named_font.schema_version,
+        FigureScene::APP_LABEL_FONT_NAME_SCHEMA_VERSION
+    );
+    let from_wire: FigureScene =
+        serde_json::from_slice(&serde_json::to_vec(&named_font).unwrap()).unwrap();
+    assert_eq!(
+        from_wire.into_figure().unwrap().app_control_frames(),
+        &[styled_label]
+    );
+    let mut downgraded_font = named_font;
+    downgraded_font.schema_version = FigureScene::MIXED_APP_COMPONENT_SCHEMA_VERSION;
+    assert!(downgraded_font
+        .into_figure()
+        .unwrap_err()
+        .contains("app label font names"));
+    let mut oversized_controls = mixed.clone();
+    oversized_controls.app_controls.resize(
+        crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE + 1,
+        label,
+    );
+    assert!(serde_json::from_slice::<FigureScene>(
+        &serde_json::to_vec(&oversized_controls).unwrap()
+    )
+    .is_err());
+    let mut downgraded_mixed = mixed;
+    downgraded_mixed.schema_version = FigureScene::UI_TABLE_RASTER_ICON_SCHEMA_VERSION;
+    assert!(downgraded_mixed
+        .into_figure()
+        .unwrap_err()
+        .contains("mixed app controls and tables"));
+    let mut downgraded = raster.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_ICON_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table raster icons"));
+    let mut replay: FigureScene =
+        serde_json::from_slice(&serde_json::to_vec(&raster).unwrap()).unwrap();
+    let mut replayed = replay.clone().into_figure().unwrap();
+    assert_eq!(
+        replayed.ui_tables()[0].cell_style(0, 0).icon,
+        Some(UiTableIcon::Raster(image))
+    );
+    let mut excessive_styles = serde_json::to_value(&raster).unwrap();
+    excessive_styles["uiTables"][0]["styles"] = serde_json::to_value(vec![
+        raster_layer;
+        UiTablePresentation::MAX_STYLE_LAYERS
+            + 1
+    ])
+    .unwrap();
+    assert!(
+        serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&excessive_styles).unwrap())
+            .is_err()
+    );
+    let oversized = serde_json::json!({
+        "width": 1,
+        "height": 1,
+        "rgba": vec![0_u8; UiTableRasterIcon::MAX_RGBA_BYTES + 1]
+    });
+    assert!(
+        serde_json::from_slice::<UiTableRasterIcon>(&serde_json::to_vec(&oversized).unwrap())
+            .is_err()
+    );
+    let table = replay.ui_tables[0].clone();
+    replay
+        .ui_tables
+        .resize(UiTablePresentation::MAX_COMPONENTS + 1, table);
+    assert!(serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&replay).unwrap()).is_err());
+    replayed.replace_ui_table_styles(7, vec![]).unwrap();
+    assert_eq!(replayed.ui_tables(), &[preview.clone()]);
+    reopened.replace_ui_table_styles(7, vec![]).unwrap();
+    assert_eq!(reopened.ui_tables(), &[preview]);
+}
+
+#[test]
+fn app_controls_roundtrip_without_a_runtime_receiver() {
+    use crate::plots::app_control::{
+        AppControlFrame, AppControlKind, AppFontWeight, AppVerticalAlignment, TabLocation,
+    };
+    use crate::plots::app_grid::{GridCell, GridTrack};
+    use crate::plots::figure::FigureKind;
+
+    let mut figure = Figure::new_with_kind(FigureKind::Ui);
+    let before = figure.retained_snapshot_bytes().unwrap();
+    let label = AppControlFrame::defaults(0, AppControlKind::Label);
+    let panel = AppControlFrame::defaults(2, AppControlKind::Panel);
+    let mut button = AppControlFrame::defaults(1, AppControlKind::StateButton { value: true });
+    button.parent_slot = Some(panel.slot);
+    let group = AppControlFrame::defaults(
+        3,
+        AppControlKind::TabGroup {
+            location: TabLocation::Right,
+            selected_slot: Some(4),
+        },
+    );
+    let mut tab = AppControlFrame::defaults(4, AppControlKind::Tab);
+    tab.parent_slot = Some(group.slot);
+    let mut grid = AppControlFrame::defaults(5, AppControlKind::GridLayout);
+    grid.grid.as_mut().unwrap().rows[0] = GridTrack::Fit;
+    let mut placed = AppControlFrame::defaults(6, AppControlKind::Label);
+    placed.parent_slot = Some(grid.slot);
+    assert!(figure
+        .replace_app_control_frames(vec![grid.clone(), placed.clone()])
+        .is_err());
+    placed.grid_cell = Some(GridCell {
+        row: [1, 2],
+        column: [2, 2],
+    });
+    assert!(figure
+        .replace_app_control_frames(vec![label.clone(), label.clone()])
+        .is_err());
+    assert!(figure.app_control_frames().is_empty());
+    assert!(figure
+        .replace_app_control_frames(vec![button.clone()])
+        .is_err());
+    assert!(figure
+        .replace_app_control_frames(vec![button.clone(), panel.clone()])
+        .is_err());
+    let mut leaf_as_parent = button.clone();
+    leaf_as_parent.parent_slot = Some(label.slot);
+    assert!(figure
+        .replace_app_control_frames(vec![label.clone(), leaf_as_parent])
+        .is_err());
+    assert!(figure
+        .replace_app_control_frames(vec![group.clone()])
+        .is_err());
+    let mut wrong_tab = tab.clone();
+    wrong_tab.parent_slot = Some(panel.slot);
+    assert!(figure
+        .replace_app_control_frames(vec![panel.clone(), wrong_tab])
+        .is_err());
+    figure
+        .replace_app_control_frames(vec![
+            label.clone(),
+            panel.clone(),
+            button.clone(),
+            group.clone(),
+            tab.clone(),
+            grid.clone(),
+            placed.clone(),
+        ])
+        .unwrap();
+    assert!(figure.retained_snapshot_bytes().unwrap() > before);
+    let saved = FigureScene::capture(&figure);
+    assert_eq!(
+        saved.schema_version,
+        FigureScene::APP_CONTROL_SCHEMA_VERSION
+    );
+    let mut styled = saved.clone();
+    styled.app_controls[0].label_text_style.vertical_alignment = AppVerticalAlignment::Top;
+    styled.app_controls[0].label_text_style.italic = true;
+    let err = styled.clone().into_figure().unwrap_err();
+    assert!(err.contains("schema version 10"));
+    styled.schema_version = FigureScene::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION;
+    let expected_style = styled.app_controls[0].label_text_style.clone();
+    let styled = styled.into_figure().unwrap();
+    let saved_style = FigureScene::capture(&styled);
+    assert_eq!(
+        saved_style.schema_version,
+        FigureScene::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
+    );
+    let restored_style =
+        serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&saved_style).unwrap())
+            .unwrap()
+            .into_figure()
+            .unwrap();
+    assert_eq!(
+        restored_style.app_control_frames()[0].label_text_style,
+        expected_style
+    );
+    let mut bold = saved_style;
+    bold.app_controls[0].label_text_style.font_weight = AppFontWeight::Bold;
+    assert!(bold
+        .clone()
+        .into_figure()
+        .unwrap_err()
+        .contains("schema version 11"));
+    bold.schema_version = FigureScene::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION;
+    let bold = bold.into_figure().unwrap();
+    let bold = FigureScene::capture(&bold);
+    assert_eq!(
+        bold.schema_version,
+        FigureScene::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
+    );
+    let restored_bold = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&bold).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(
+        restored_bold.app_control_frames()[0]
+            .label_text_style
+            .font_weight,
+        AppFontWeight::Bold
+    );
+    let mut with_tooltip = bold;
+    with_tooltip.app_controls[0].tooltip = "First line\nSecond line".into();
+    assert!(with_tooltip
+        .clone()
+        .into_figure()
+        .unwrap_err()
+        .contains("schema version 12"));
+    with_tooltip.schema_version = FigureScene::APP_LABEL_TOOLTIP_SCHEMA_VERSION;
+    let with_tooltip = FigureScene::capture(&with_tooltip.into_figure().unwrap());
+    assert_eq!(
+        with_tooltip.schema_version,
+        FigureScene::APP_LABEL_TOOLTIP_SCHEMA_VERSION
+    );
+    let restored_tooltip =
+        serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&with_tooltip).unwrap())
+            .unwrap()
+            .into_figure()
+            .unwrap();
+    assert_eq!(
+        restored_tooltip.app_control_frames()[0].tooltip,
+        "First line\nSecond line"
+    );
+    let restored = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&saved).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(
+        restored.app_control_frames(),
+        &[label, panel, button, group, tab, grid, placed]
+    );
+}
+
+#[test]
 fn figure_scene_roundtrip_reconstructs_supported_plots() {
     use crate::plots::figure::{AxesPresentation, FigureKind};
     let legacy_scene = serde_json::to_value(FigureScene::capture(&Figure::new())).unwrap();

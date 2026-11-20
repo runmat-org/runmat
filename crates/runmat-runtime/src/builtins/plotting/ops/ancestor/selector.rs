@@ -9,6 +9,7 @@ pub(super) enum AncestorKind {
     Legend,
     Text,
     Chart(StaticClassIdentity),
+    AppControl(StaticClassIdentity),
 }
 pub(super) enum TypeName {
     Kind(AncestorKind),
@@ -49,7 +50,9 @@ impl TypeName {
             "textscatter" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_TEXT_SCATTER)),
             "wordcloud" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_WORD_CLOUD)),
             "stackedplot" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_STACKED_LINE)),
-            _ => Self::Unknown,
+            _ => class::app_control_graphics_class(name)
+                .map(|class| Self::Kind(AncestorKind::AppControl(class)))
+                .unwrap_or(Self::Unknown),
         }
     }
     pub(super) fn matches(&self, kind: AncestorKind) -> bool {

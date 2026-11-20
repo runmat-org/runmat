@@ -35,6 +35,8 @@ impl FigureSnapshot {
             layout,
             metadata,
             plots,
+            ui_tables: figure.ui_tables().to_vec(),
+            app_controls: figure.app_control_frames().to_vec(),
         }
     }
 
@@ -54,6 +56,84 @@ impl FigureSnapshot {
 
 impl FigureScene {
     pub const SCHEMA_VERSION: u32 = 8;
+    pub const UI_TABLE_SCHEMA_VERSION: u32 = 9;
+    pub const UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION: u32 = 13;
+    pub const UI_TABLE_FONT_ANGLE_SCHEMA_VERSION: u32 = 14;
+    pub const UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION: u32 = 15;
+    pub const UI_TABLE_FONT_NAME_SCHEMA_VERSION: u32 = 16;
+    pub const UI_TABLE_ICON_SCHEMA_VERSION: u32 = 17;
+    pub const UI_TABLE_RASTER_ICON_SCHEMA_VERSION: u32 = 18;
+
+    fn schema_for_tables(tables: &[crate::plots::figure::UiTablePresentation]) -> u32 {
+        if tables.is_empty() {
+            Self::SCHEMA_VERSION
+        } else if tables
+            .iter()
+            .any(|table| table.raster_icons().next().is_some())
+        {
+            Self::UI_TABLE_RASTER_ICON_SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.has_icons()) {
+            Self::UI_TABLE_ICON_SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.has_font_name()) {
+            Self::UI_TABLE_FONT_NAME_SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.has_horizontal_clipping()) {
+            Self::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.has_font_angle()) {
+            Self::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.has_font_weight()) {
+            Self::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION
+        } else {
+            Self::UI_TABLE_SCHEMA_VERSION
+        }
+    }
+
+    pub const APP_CONTROL_SCHEMA_VERSION: u32 = 9;
+    pub const APP_LABEL_TEXT_STYLE_SCHEMA_VERSION: u32 = 10;
+    pub const APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION: u32 = 11;
+    pub const APP_LABEL_TOOLTIP_SCHEMA_VERSION: u32 = 12;
+    pub const APP_LABEL_FONT_NAME_SCHEMA_VERSION: u32 = 20;
+
+    fn schema_for_controls(controls: &[crate::plots::app_control::AppControlFrame]) -> u32 {
+        use crate::plots::app_control::AppFontWeight;
+        if controls.is_empty() {
+            Self::SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|control| control.label_text_style.font_name.is_some())
+        {
+            Self::APP_LABEL_FONT_NAME_SCHEMA_VERSION
+        } else if controls.iter().any(|control| !control.tooltip.is_empty()) {
+            Self::APP_LABEL_TOOLTIP_SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|control| control.label_text_style.font_weight != AppFontWeight::Normal)
+        {
+            Self::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|control| !control.label_text_style.is_default())
+        {
+            Self::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
+        } else {
+            Self::APP_CONTROL_SCHEMA_VERSION
+        }
+    }
+
+    /// Older readers know at most one family of app components. Prevent them
+    /// from accepting a mixed scene and silently dropping its other component family.
+    pub const MIXED_APP_COMPONENT_SCHEMA_VERSION: u32 = 19;
+
+    fn scene_version(
+        tables: &[crate::plots::figure::UiTablePresentation],
+        controls: &[crate::plots::app_control::AppControlFrame],
+    ) -> u32 {
+        let features = Self::schema_for_tables(tables).max(Self::schema_for_controls(controls));
+        if !tables.is_empty() && !controls.is_empty() {
+            features.max(Self::MIXED_APP_COMPONENT_SCHEMA_VERSION)
+        } else {
+            features
+        }
+    }
 
     pub fn capture(figure: &Figure) -> Self {
         if let Some(scene) = figure.geometry_source() {
@@ -70,7 +150,7 @@ impl FigureScene {
             .collect();
 
         Self {
-            schema_version: Self::SCHEMA_VERSION,
+            schema_version: Self::scene_version(&snapshot.ui_tables, &snapshot.app_controls),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -78,6 +158,8 @@ impl FigureScene {
             layout: snapshot.layout,
             metadata: snapshot.metadata,
             plots,
+            ui_tables: snapshot.ui_tables,
+            app_controls: snapshot.app_controls,
         }
     }
 
@@ -105,6 +187,12 @@ impl FigureScene {
             }
             return Ok(scene);
         }
+        if !figure.ui_tables().is_empty() {
+            budget.reserve_serialized(figure.ui_tables())?;
+        }
+        if !figure.app_control_frames().is_empty() {
+            budget.reserve_serialized(figure.app_control_frames())?;
+        }
         let snapshot = FigureSnapshot::capture(figure);
         let mut plots = Vec::new();
 
@@ -116,7 +204,7 @@ impl FigureScene {
         }
 
         Ok(Self {
-            schema_version: Self::SCHEMA_VERSION,
+            schema_version: Self::scene_version(&snapshot.ui_tables, &snapshot.app_controls),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -124,6 +212,8 @@ impl FigureScene {
             layout: snapshot.layout,
             metadata: snapshot.metadata,
             plots,
+            ui_tables: snapshot.ui_tables,
+            app_controls: snapshot.app_controls,
         })
     }
 
@@ -172,6 +262,8 @@ impl FigureScene {
             },
             metadata: snapshot.metadata,
             plots,
+            ui_tables: Vec::new(),
+            app_controls: Vec::new(),
         }
     }
 
@@ -190,6 +282,7 @@ impl FigureScene {
     pub fn into_figure(self) -> Result<Figure, String> {
         static NEXT_IMPORT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let geometry_source = if self.is_geometry_export() {
+            self.validate_geometry_components()?;
             let import = NEXT_IMPORT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Some(
                 self.clone()
@@ -268,6 +361,10 @@ impl FigureScene {
             }
             plot.apply_to_figure(&mut figure)?;
         }
+        for table in self.ui_tables {
+            figure.insert_ui_table(table)?;
+        }
+        figure.replace_app_control_frames(self.app_controls)?;
 
         Ok(figure)
     }
@@ -278,6 +375,7 @@ impl FigureScene {
         revision: u64,
     ) -> Result<crate::GeometryScene, String> {
         self.validate_schema_version()?;
+        self.validate_geometry_components()?;
         let scene_id = scene_id.into();
         let mut chunks = Vec::new();
         for (plot_index, plot) in self.plots.into_iter().enumerate() {
@@ -297,12 +395,100 @@ impl FigureScene {
         Ok(scene)
     }
 
+    fn validate_geometry_components(&self) -> Result<(), String> {
+        if !self.ui_tables.is_empty() {
+            return Err("an app table cannot be imported as a physical geometry scene".into());
+        }
+        if !self.app_controls.is_empty() {
+            return Err("an app control scene cannot be imported as physical geometry".into());
+        }
+        Ok(())
+    }
+
     pub(super) fn validate_schema_version(&self) -> Result<(), String> {
-        if self.schema_version == 0 || self.schema_version > FigureScene::SCHEMA_VERSION {
+        let required_by_tables = Self::schema_for_tables(&self.ui_tables);
+        let current = Self::schema_for_controls(&self.app_controls);
+        let required = Self::scene_version(&self.ui_tables, &self.app_controls);
+        if self.schema_version == 0 || self.schema_version > required {
             return Err(format!(
                 "unsupported figure scene schema version {} (supported 1..={})",
-                self.schema_version,
-                FigureScene::SCHEMA_VERSION
+                self.schema_version, required
+            ));
+        }
+        if !self.ui_tables.is_empty() && self.schema_version < Self::UI_TABLE_SCHEMA_VERSION {
+            return Err("app tables require figure scene schema version 9".into());
+        }
+        if required_by_tables == Self::UI_TABLE_RASTER_ICON_SCHEMA_VERSION
+            && self.schema_version < required_by_tables
+        {
+            return Err(format!(
+                "app table raster icons require figure scene schema version {required_by_tables}"
+            ));
+        }
+        if required_by_tables == Self::UI_TABLE_ICON_SCHEMA_VERSION
+            && self.schema_version < required_by_tables
+        {
+            return Err(format!(
+                "app table icons require figure scene schema version {required_by_tables}"
+            ));
+        }
+        if required_by_tables == Self::UI_TABLE_FONT_NAME_SCHEMA_VERSION
+            && self.schema_version < required_by_tables
+        {
+            return Err(format!(
+                "app table font family requires figure scene schema version {required_by_tables}"
+            ));
+        }
+        if required_by_tables == Self::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION
+            && self.schema_version < required_by_tables
+        {
+            return Err(format!(
+                "app table horizontal clipping requires figure scene schema version {required_by_tables}"
+            ));
+        }
+        if required_by_tables == Self::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION
+            && self.schema_version < required_by_tables
+        {
+            return Err(format!(
+                "app table font angle requires figure scene schema version {required_by_tables}"
+            ));
+        }
+        if required_by_tables == Self::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION
+            && self.schema_version < required_by_tables
+        {
+            return Err(format!(
+                "app table font weight requires figure scene schema version {required_by_tables}"
+            ));
+        }
+        if !self.app_controls.is_empty() && self.schema_version < Self::APP_CONTROL_SCHEMA_VERSION {
+            return Err("app controls require figure scene schema version 9".into());
+        }
+        if current == Self::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
+            && self.schema_version < Self::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
+        {
+            return Err("app label text styles require figure scene schema version 10".into());
+        }
+        if current == Self::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
+            && self.schema_version < Self::APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION
+        {
+            return Err("app label font weight requires figure scene schema version 11".into());
+        }
+        if current == Self::APP_LABEL_TOOLTIP_SCHEMA_VERSION
+            && self.schema_version < Self::APP_LABEL_TOOLTIP_SCHEMA_VERSION
+        {
+            return Err("app label tooltips require figure scene schema version 12".into());
+        }
+        if current == Self::APP_LABEL_FONT_NAME_SCHEMA_VERSION && self.schema_version < current {
+            return Err(format!(
+                "app label font names require figure scene schema version {current}"
+            ));
+        }
+        if !self.ui_tables.is_empty()
+            && !self.app_controls.is_empty()
+            && self.schema_version != required
+        {
+            return Err(format!(
+                "mixed app controls and tables require figure scene schema version {required}"
             ));
         }
         if self.schema_version < 2

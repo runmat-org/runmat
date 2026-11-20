@@ -142,13 +142,25 @@ pub(crate) fn figure_scene_is_current(
     receiver: &GraphicsReceiverRef,
     scene: &GraphicsSceneLease,
 ) -> bool {
+    figure_scene_matches(&registry(), receiver, scene)
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(target_arch = "wasm32", feature = "plot-web")
+))]
+fn figure_scene_matches(
+    registry: &PlotRegistry,
+    receiver: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+) -> bool {
     let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
         return false;
     };
     if scene.figure() != figure {
         return false;
     }
-    registry()
+    registry
         .figures
         .get(&FigureHandle::from(figure))
         .is_some_and(|state| {
@@ -160,14 +172,59 @@ pub(crate) fn figure_scene_is_current(
         })
 }
 
-/// Construct the canonical handle-object receiver for a selected live lease.
-/// The returned Value owns only the lease; future operations revalidate it.
+/// Admit the native effect while scene mutation is excluded. The supplied
+/// claim is only the host ticket's atomic transition, never an OS call.
+#[cfg(all(feature = "gui", target_os = "macos"))]
+pub(crate) fn claim_appkit_window_move(
+    receiver: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    cancellation: &runmat_execution::cancellation::CancellationToken,
+    claim: &dyn Fn() -> bool,
+) -> bool {
+    let guard = registry();
+    figure_scene_matches(&guard, receiver, scene)
+        && !cancellation.is_cancelled()
+        && claim()
+        && !cancellation.is_cancelled()
+}
+
+/// Return the retained language object for an exact live entry, or
+/// materialize a handle from the lease for objects without a retained value.
+/// Future operations revalidate the lease.
 pub fn graphics_receiver_object(
     receiver: GraphicsReceiverRef,
 ) -> Result<Option<runmat_value::Value>, runmat_gc::GcError> {
-    let Some(class) = graphics_receiver_class(&receiver) else {
-        return Ok(None);
+    let (class, value) = {
+        let registry = registry();
+        let Some(class) = graphics_receiver_class_in_registry(&registry, &receiver) else {
+            return Ok(None);
+        };
+        let value = match receiver.kind() {
+            GraphicsReceiverKind::Axes { figure, index } => registry
+                .figures
+                .get(&FigureHandle::from(figure))
+                .and_then(|state| state.axes_receivers.get(&index))
+                .and_then(|entry| entry.value.clone()),
+            GraphicsReceiverKind::UiTable { figure, id } => registry
+                .figures
+                .get(&FigureHandle::from(figure))
+                .and_then(|state| state.ui_table_receivers.get(&id))
+                .map(|entry| entry.receiver_value.clone()),
+            GraphicsReceiverKind::PlotChild { id } => registry
+                .plot_children
+                .entries
+                .get(&id)
+                .and_then(|entry| entry.value.clone()),
+            _ => None,
+        };
+        (class, value)
     };
+    if let Some(value) = value {
+        // This entry already has a language object. Its value (including its
+        // GC identity) belongs to the issuing session and cannot be recreated
+        // on a different owner lane.
+        return Ok(value.resolve_in_context(crate::context::legacy::active().as_ref()));
+    }
     materialize_receiver_object(class, receiver).map(Some)
 }
 
@@ -224,6 +281,43 @@ pub(super) fn graphics_receiver_class_in_registry(
                 runmat_plot::plots::figure::AxesPresentation::Plot => runmat_types::standard::AXES,
                 runmat_plot::plots::figure::AxesPresentation::Ui => runmat_types::standard::UI_AXES,
             }),
+        GraphicsReceiverKind::UiTable { figure, id } => registry
+            .figures
+            .get(&FigureHandle::from(figure))
+            .filter(|state| {
+                state.ui_table_receivers.get(&id).is_some_and(|entry| {
+                    entry.receiver.shares_lease(receiver)
+                        && entry.receiver_value.is_live()
+                        && entry.data.is_live()
+                }) && state
+                    .figure
+                    .ui_tables()
+                    .iter()
+                    .any(|table| table.id() == id)
+            })
+            .map(|_| runmat_types::standard::UI_TABLE),
+        GraphicsReceiverKind::AppControl { figure, slot } => registry
+            .figures
+            .get(&FigureHandle::from(figure))
+            .filter(|state| {
+                state
+                    .app_controls
+                    .get(&slot)
+                    .is_some_and(|entry| entry.receiver.shares_lease(receiver))
+            })
+            .and_then(|state| {
+                state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+            })
+            .map(|frame| super::app_control::class(frame.kind)),
+        GraphicsReceiverKind::GridLayoutOptions { figure, slot } => registry
+            .figures
+            .get(&FigureHandle::from(figure))
+            .and_then(|state| super::app_control::layout_cell_in_state(state, slot, receiver))
+            .map(|_| runmat_types::standard::UI_GRID_LAYOUT_OPTIONS),
         GraphicsReceiverKind::PlotChild { id } => registry
             .plot_children
             .entries

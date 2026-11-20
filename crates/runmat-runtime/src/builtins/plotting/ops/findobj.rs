@@ -10,9 +10,12 @@ use runmat_builtins::{
     FINDOBJ_ERROR_INVALID_ARGUMENT, FINDOBJ_ERROR_PROPERTY_ACCESS, FINDOBJ_INTEGER_ROOT_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{NumericDType, Tensor, Value};
+use runmat_value::{GraphicsReceiverKind, NumericDType, Tensor, Value};
 
-use super::properties::{get_properties_async, map_figure_error, resolve_plot_handle, PlotHandle};
+use super::properties::{
+    get_properties_async, map_figure_error, resolve_plot_handle, select_graphics_property,
+    PlotHandle,
+};
 use super::state::{self, FigureHandle, PlotObjectKind};
 use super::style::{parse_color_value, LineStyleParseOptions};
 use crate::builtins::common::tensor as tensor_utils;
@@ -29,6 +32,19 @@ const BUILTIN_NAME: &str = "findobj";
 pub async fn findobj_builtin_async(
     args: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
+    if let Some(root) = args.first() {
+        match root {
+            Value::HandleObject(_) => {
+                return find_app_subtree(root, args.view().range(1..).expect("root tail"));
+            }
+            Value::ObjectArray(_) => {
+                return Err(invalid_argument(
+                    "typed search currently accepts one app graphics root, not an object array",
+                ));
+            }
+            _ => {}
+        }
+    }
     let request = FindRequest::parse(args)?;
     let mut matches = Vec::new();
     for root in request.roots {
@@ -64,16 +80,7 @@ impl FindRequest {
             (vec![0.0], args.view())
         };
 
-        let (max_depth, rest) = parse_depth(rest)?;
-        let expr = if rest.is_empty() {
-            Expr::True
-        } else {
-            let (expr, consumed) = parse_expr(rest)?;
-            if consumed != rest.len() {
-                return Err(invalid_argument("unable to parse trailing predicates"));
-            }
-            expr
-        };
+        let (max_depth, expr) = parse_search_tail(rest)?;
 
         Ok(Self {
             roots,
@@ -81,6 +88,56 @@ impl FindRequest {
             expr,
         })
     }
+}
+
+fn parse_search_tail(
+    rest: crate::call::FunctionArgumentView<'_>,
+) -> crate::BuiltinResult<(Option<usize>, Expr)> {
+    let (max_depth, rest) = parse_depth(rest)?;
+    let expr = if rest.is_empty() {
+        Expr::True
+    } else {
+        let (expr, consumed) = parse_expr(rest)?;
+        if consumed != rest.len() {
+            return Err(invalid_argument("unable to parse trailing predicates"));
+        }
+        expr
+    };
+    Ok((max_depth, expr))
+}
+
+fn find_app_subtree(
+    root: &Value,
+    controls: crate::call::FunctionArgumentView<'_>,
+) -> crate::BuiltinResult<Value> {
+    let result = (|| {
+        let runtime = crate::context::legacy::active()
+            .ok_or_else(|| invalid_argument("app search requires the originating Runtime"))?;
+        let work =
+            super::coordinate_admission::CoordinateWork::admit(Some(&runtime), BUILTIN_NAME)?;
+        let selection = select_graphics_property(root, BUILTIN_NAME)?
+            .filter(|selection| {
+                matches!(
+                    selection.receiver().kind(),
+                    GraphicsReceiverKind::AppControl { .. } | GraphicsReceiverKind::Figure { .. }
+                )
+            })
+            .ok_or_else(|| {
+                invalid_argument("typed search requires a live app control or uifigure as its root")
+            })?;
+        let (max_depth, expr) = parse_search_tail(controls)?;
+        expr.validate_app_predicates()?;
+        state::app_control::find_subtree(
+            &runtime,
+            &work,
+            &selection,
+            root,
+            max_depth,
+            |graphics_type| expr.matches_app_type(graphics_type),
+            BUILTIN_NAME,
+        )
+    })();
+    result.map_err(super::coordinate_admission::terminal)
 }
 
 fn split_root_handles(
@@ -186,6 +243,44 @@ enum Expr {
 }
 
 impl Expr {
+    fn validate_app_predicates(&self) -> crate::BuiltinResult<()> {
+        match self {
+            Self::True => Ok(()),
+            Self::HasProperty(prop) | Self::Equals(prop, _) | Self::Regex(prop, _)
+                if prop.eq_ignore_ascii_case("type") =>
+            {
+                Ok(())
+            }
+            Self::HasProperty(_) | Self::Equals(_, _) | Self::Regex(_, _) => Err(invalid_argument(
+                "typed app searches currently support only Type predicates",
+            )),
+            Self::Not(expr) => expr.validate_app_predicates(),
+            Self::And(left, right) | Self::Or(left, right) | Self::Xor(left, right) => {
+                left.validate_app_predicates()?;
+                right.validate_app_predicates()
+            }
+        }
+    }
+
+    fn matches_app_type(&self, graphics_type: &str) -> crate::BuiltinResult<bool> {
+        Ok(match self {
+            Self::True | Self::HasProperty(_) => true,
+            Self::Equals(_, expected) => single_text(expected)?
+                .is_some_and(|expected| graphics_type.eq_ignore_ascii_case(&expected)),
+            Self::Regex(_, regexes) => regexes.iter().any(|regex| regex.is_match(graphics_type)),
+            Self::Not(expr) => !expr.matches_app_type(graphics_type)?,
+            Self::And(left, right) => {
+                left.matches_app_type(graphics_type)? && right.matches_app_type(graphics_type)?
+            }
+            Self::Or(left, right) => {
+                left.matches_app_type(graphics_type)? || right.matches_app_type(graphics_type)?
+            }
+            Self::Xor(left, right) => {
+                left.matches_app_type(graphics_type)? ^ right.matches_app_type(graphics_type)?
+            }
+        })
+    }
+
     fn matches<'a>(
         &'a self,
         handle: f64,

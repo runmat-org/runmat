@@ -121,6 +121,17 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
+    /// Admit a fresh app Figure before it enters the registry. A host selected
+    /// for one existing surface must not grant a new Figure implicitly.
+    #[cfg(feature = "plot-core")]
+    fn admit_fresh_app_figure(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _retained_bytes: usize,
+    ) -> Result<(), RuntimeError> {
+        Err(selected::unavailable())
+    }
+
     /// Validate the actual retained output/resource bound before host effects;
     /// the returned lazy operation owns real publication and cancellation.
     #[cfg(feature = "plot-core")]
@@ -129,6 +140,19 @@ pub trait RuntimeGraphicsPresentationService {
         _scene: RuntimeGraphicsScene,
     ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
         Err(selected::unavailable())
+    }
+
+    /// Read a completed layout from the current selected viewport. Providers
+    /// without a presentation receipt do not infer geometry from a scene.
+    #[cfg(feature = "plot-core")]
+    fn presented_app_geometry(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _figure: &runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+        _slot: u32,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+        Ok(None)
     }
 
     /// Transfer a selected scene's presentation to this host without presenting

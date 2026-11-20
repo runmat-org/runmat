@@ -328,6 +328,23 @@ pub mod standard {
         StaticClassIdentity::new("matlab.htmlviewer.HTMLViewer");
     pub const AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.graphics.axis.Axes");
     pub const UI_AXES: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.UIAxes");
+    pub const UI_TABLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Table");
+    pub const UI_STYLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.style.Style");
+    pub const UI_LABEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Label");
+    pub const UI_PANEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Panel");
+    pub const UI_TAB_GROUP: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.container.TabGroup");
+    pub const UI_TAB: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Tab");
+    pub const UI_GRID_LAYOUT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.container.GridLayout");
+    pub const UI_LAYOUT_OPTIONS: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.layout.LayoutOptions");
+    pub const UI_GRID_LAYOUT_OPTIONS: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.layout.GridLayoutOptions");
+    pub const UI_PUSH_BUTTON: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.Button");
+    pub const UI_STATE_BUTTON: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.StateButton");
     pub const ZOOM_CONTROL: StaticClassIdentity =
         StaticClassIdentity::new("matlab.graphics.interaction.internal.zoom");
     pub const PAN_CONTROL: StaticClassIdentity =

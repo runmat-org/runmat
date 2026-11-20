@@ -1,0 +1,147 @@
+//! Select the live parent used to prepare a child of an app figure.
+
+use super::{
+    registry, FigureError, FigureKind, FigureOwner, GraphicsPropertySelection, PlotRegistry,
+};
+use crate::{BuiltinResult, RuntimeError};
+use runmat_plot::plots::app_control::AppControlKind;
+use runmat_value::GraphicsReceiverKind;
+
+pub(crate) struct SelectedAppFigure {
+    selection: GraphicsPropertySelection,
+    figure: FigureOwner,
+    revision: u64,
+    parent_slot: Option<u32>,
+}
+
+impl SelectedAppFigure {
+    pub(crate) fn capture(
+        selection: GraphicsPropertySelection,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
+        Self::try_capture(selection, builtin)?.ok_or_else(|| invalid_parent(builtin))
+    }
+
+    pub(crate) fn try_capture(
+        selection: GraphicsPropertySelection,
+        builtin: &'static str,
+    ) -> BuiltinResult<Option<Self>> {
+        Self::capture_for(selection, None, builtin)
+    }
+
+    /// The selected control must be the same live container in the original
+    /// app Figure and owned by the requesting runtime.
+    pub(super) fn capture_child_parent(
+        selection: GraphicsPropertySelection,
+        runtime: &crate::context::RuntimeContext,
+        kind: AppControlKind,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
+        Self::capture_for(selection, Some((runtime.local_identity(), kind)), builtin)?
+            .ok_or_else(|| invalid_parent(builtin))
+    }
+
+    fn capture_for(
+        selection: GraphicsPropertySelection,
+        child: Option<(crate::context::RuntimeContextLocalId, AppControlKind)>,
+        builtin: &'static str,
+    ) -> BuiltinResult<Option<Self>> {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|source| super::map_figure_error(builtin, source))?;
+        let invalid = || {
+            super::super::plotting_error(
+                builtin,
+                format!("{builtin}: Parent must be an admitted live app container"),
+            )
+        };
+        let parent_slot = match selection.receiver().kind() {
+            GraphicsReceiverKind::Figure { .. }
+                if child.is_none_or(|(_, kind)| kind.accepts_parent(None)) =>
+            {
+                None
+            }
+            GraphicsReceiverKind::AppControl { slot, .. }
+                if child.is_some_and(|(runtime, kind)| {
+                    state
+                        .app_controls
+                        .get(&slot)
+                        .is_some_and(|entry| entry.owner == runtime)
+                        && state.figure.app_control_frames().iter().any(|parent| {
+                            parent.slot == slot && kind.accepts_parent(Some(parent.kind))
+                        })
+                }) =>
+            {
+                Some(slot)
+            }
+            _ if child.is_none() => return Err(invalid_parent(builtin)),
+            _ => return Err(invalid()),
+        };
+        if state.figure.kind() != FigureKind::Ui {
+            return if child.is_none() {
+                Ok(None)
+            } else {
+                Err(invalid())
+            };
+        }
+        Ok(Some(Self {
+            selection,
+            figure: state.figure.snapshot(),
+            revision: state.revision,
+            parent_slot,
+        }))
+    }
+
+    pub(crate) fn figure(&self) -> &FigureOwner {
+        &self.figure
+    }
+
+    pub(crate) fn selection(&self) -> &GraphicsPropertySelection {
+        &self.selection
+    }
+
+    pub(super) fn parent_slot(&self) -> Option<u32> {
+        self.parent_slot
+    }
+
+    /// Revalidate the original receiver, scene lease and Figure version under
+    /// the caller's commit lock. Drop the temporary immutable Figure owner
+    /// before the following write, so it does not force an extra COW clone.
+    pub(super) fn into_current(
+        self,
+        registry: &PlotRegistry,
+        builtin: &'static str,
+    ) -> BuiltinResult<GraphicsPropertySelection> {
+        let state = self
+            .selection
+            .validate(registry)
+            .map_err(|source| match source {
+                FigureError::StalePlotSnapshot => parent_changed(builtin),
+                source => super::map_figure_error(builtin, source),
+            })?;
+        if state.revision != self.revision
+            || !FigureOwner::ptr_eq(&state.figure.snapshot(), &self.figure)
+        {
+            return Err(parent_changed(builtin));
+        }
+        Ok(self.selection)
+    }
+}
+
+fn invalid_parent(builtin: &'static str) -> RuntimeError {
+    super::super::plotting_error(
+        builtin,
+        format!("{builtin}: Parent must be a live app figure"),
+    )
+}
+
+fn parent_changed(builtin: &'static str) -> RuntimeError {
+    crate::build_runtime_error(format!(
+        "{builtin}: app figure changed while preparing its child"
+    ))
+    .with_builtin(builtin)
+    .with_identifier("RunMat:graphics:AppParentChanged")
+    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+    .build()
+}

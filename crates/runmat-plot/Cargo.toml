@@ -28,8 +28,9 @@ tracing = "0.1"
 once_cell = "1.19"
 
 # Serialization and config
-serde = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
+unicode-segmentation = { version = "1.13", optional = true }
 
 # Image processing for export
 image = { version = "0.24", features = ["png", "jpeg"] }
@@ -67,14 +68,18 @@ tokio = { version = "1.0", features = ["rt-multi-thread", "macros", "sync", "tim
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+# Match the AppKit binding versions used by winit's existing window owner.
+objc2 = { version = "0.5.3", optional = true }
+objc2-app-kit = { version = "0.2.2", optional = true, features = ["NSGraphics", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
+objc2-foundation = { version = "0.2.2", optional = true, features = ["NSDictionary", "NSGeometry", "NSObject", "NSString", "NSValue"] }
 
 [features]
 default = ["static", "gui"]
 static = []  # Static image export (always enabled)
 # Lightweight egui overlay renderer (usable on wasm without winit).
-egui-overlay = ["egui", "egui-wgpu"]
+egui-overlay = ["egui", "egui-wgpu", "dep:unicode-segmentation"]
 # Interactive GUI (native windowing + egui integration; compiled only on non-wasm targets).
-gui = ["winit", "egui-overlay", "egui-winit", "rfd"]
+gui = ["winit", "egui-overlay", "egui-winit", "rfd", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
 web = []  # WebGL backend for web
 
 [[example]]

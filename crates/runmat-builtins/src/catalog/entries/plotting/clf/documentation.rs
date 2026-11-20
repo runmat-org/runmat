@@ -5,7 +5,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("clf"),
     summary: "Clear figure contents in MATLAB and RunMat plotting.",
-    description: "`clf` clears the contents of the current figure while leaving the figure handle itself alive. It accepts explicit figure numbers, figure-number arrays, and RunMat's `'all'` selector. Typed integer figure numbers are an exact structural convenience available in RunMat mode; compatibility mode accepts ordinary double figure numbers.",
+    description: "`clf` clears figure contents while leaving the Figure alive. Pass a live app Figure object to clear it without resetting its settings, or add `'reset'` to reset those settings as well. Numeric figure targets, figure-number arrays, and RunMat's `'all'` selector keep their existing behavior.",
     slug: Some("clf"),
     keywords: &[
         "clf",
@@ -29,7 +29,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationFaq {
             question: "What does `clf('reset')` do today?",
-            answer: "RunMat parses the keyword for compatibility, but the current implementation treats it the same as plain `clf`.",
+            answer: "With an explicit app Figure object, `'reset'` clears every child and resets Figure settings except the position and identity. Implicit and numeric targets treat it the same as plain `clf`.",
         },
         BuiltinDocumentationFaq {
             question: "What does `clf('all')` return?",

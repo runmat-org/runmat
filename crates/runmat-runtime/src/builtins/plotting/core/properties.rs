@@ -1,5 +1,7 @@
 #[path = "properties/text_input.rs"]
 mod text_input;
+#[path = "properties/ui_style.rs"]
+pub(crate) mod ui_style;
 use runmat_plot::plots::figure::{AxesNextPlot, AxisLimitAxis};
 use runmat_plot::plots::{
     ColorMap, LegendStyle, NumericPlotData, PolarHistogramDisplayStyle, ShadingMode, TextStyle,

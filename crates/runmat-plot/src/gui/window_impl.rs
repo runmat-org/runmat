@@ -1,11 +1,15 @@
 //! Implementation methods for the GUI plot window
 
 #[cfg(feature = "gui")]
+use super::frame_command::SelectedFrameScene;
+#[cfg(feature = "gui")]
 use super::plot_overlay::{OverlayConfig, OverlayMetrics, PlotOverlay};
 #[cfg(feature = "gui")]
 use super::{PlotWindow, WindowConfig};
 #[cfg(feature = "gui")]
 use crate::core::PipelineType;
+#[cfg(feature = "gui")]
+use crate::plots::app_geometry::AppFrameGeometry;
 #[cfg(feature = "gui")]
 use egui_winit::State as EguiState;
 #[cfg(feature = "gui")]
@@ -294,6 +298,8 @@ impl<'window> PlotWindow<'window> {
             active_drag_axes: None,
             close_signal: None,
             presentation_count: Default::default(),
+            app_geometry: None,
+            app_geometry_scene: None,
         })
     }
 
@@ -368,13 +374,49 @@ impl<'window> PlotWindow<'window> {
         &mut self,
         figure: crate::plots::Figure,
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
+        self.set_frame_figure(figure, None)
+    }
+
+    pub(super) fn set_frame_figure(
+        &mut self,
+        figure: crate::plots::Figure,
+        scene: Option<SelectedFrameScene>,
+    ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
+        self.invalidate_app_geometry();
+        self.app_geometry_scene = None;
         // Use the unified plot renderer
         let access = self.plot_renderer.wgpu_renderer.access.clone();
         access.with_shared(|emission| self.plot_renderer.set_figure(emission, figure))?;
         self.plot_overlay
             .set_theme_config(self.plot_renderer.theme.clone());
         self.plot_overlay.apply_theme(&self.egui_ctx);
+        self.app_geometry_scene = scene;
         Ok(())
+    }
+
+    pub(super) fn invalidate_app_geometry(&self) {
+        if let Some(surface) = &self.app_geometry {
+            surface.invalidate();
+        }
+    }
+
+    fn active_app_viewport(&self) -> Option<(PhysicalSize<u32>, f64)> {
+        if self
+            .close_signal
+            .as_ref()
+            .is_some_and(|signal| signal.load(Ordering::Acquire))
+        {
+            return None;
+        }
+        let size = self.window.inner_size();
+        let scale = self.window.scale_factor();
+        (size.width > 0
+            && size.height > 0
+            && size.width == self.config.width
+            && size.height == self.config.height
+            && scale.is_finite()
+            && scale > 0.0)
+            .then_some((size, scale))
     }
 
     /// Attach a signal that lets external callers request the window to close.
@@ -442,7 +484,19 @@ impl<'window> PlotWindow<'window> {
             // Handle egui events and record consumption
             let mut repaint = false;
             let mut egui_consumed = false;
-            if let Event::WindowEvent { ref event, .. } = event {
+            if let Event::WindowEvent {
+                window_id,
+                ref event,
+            } = event
+            {
+                if window_id == window.id()
+                    && matches!(
+                        event,
+                        WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                    )
+                {
+                    self.invalidate_app_geometry();
+                }
                 let response = self.egui_state.on_window_event(&window, event);
                 repaint = response.repaint;
                 egui_consumed = response.consumed;
@@ -470,8 +524,14 @@ impl<'window> PlotWindow<'window> {
                     // Resize surface and depth texture
                     if new_size.width > 0 && new_size.height > 0 {
                         self.resize(new_size.width, new_size.height);
+                        window.request_redraw();
                     }
                 }
+
+                winit::event::Event::WindowEvent {
+                    window_id,
+                    event: winit::event::WindowEvent::ScaleFactorChanged { .. },
+                } if window_id == window.id() => window.request_redraw(),
 
                 winit::event::Event::WindowEvent {
                     window_id,
@@ -630,6 +690,7 @@ impl<'window> PlotWindow<'window> {
 
     /// Handle window resize
     fn resize(&mut self, width: u32, height: u32) {
+        self.invalidate_app_geometry();
         let access = self.plot_renderer.wgpu_renderer.access.clone();
         if let Err(error) =
             access.with_shared(|emission| self.resize_with_emission(emission, width, height))
@@ -715,6 +776,31 @@ impl<'window> PlotWindow<'window> {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) -> Result<(), WindowRenderError> {
+        if self.app_geometry_scene.is_some() {
+            // An open ticket or queued frame can win before winit delivers
+            // Resized (e.g. when the compositor maximizes a new window).
+            // Use the live physical viewport for this selected frame.
+            let size = self.window.inner_size();
+            if size.width > 0
+                && size.height > 0
+                && (size.width, size.height) != (self.config.width, self.config.height)
+            {
+                self.invalidate_app_geometry();
+                self.resize_with_emission(emission, size.width, size.height);
+            }
+        }
+        let app_frame = self
+            .app_geometry
+            .as_ref()
+            .zip(self.app_geometry_scene.as_ref())
+            .and_then(|(surface, scene)| {
+                let Some(viewport) = self.active_app_viewport() else {
+                    surface.invalidate();
+                    return None;
+                };
+                let attempt = surface.begin(&scene.figure, &scene.scene)?;
+                Some((surface.clone(), attempt, viewport))
+            });
         // Get the next frame
         let output = self.surface.get_current_texture()?;
         let view = output
@@ -744,6 +830,7 @@ impl<'window> PlotWindow<'window> {
 
         // Track the plot area for WGPU rendering
         let mut plot_area: Option<egui::Rect> = None;
+        let mut app_geometry = AppFrameGeometry::default();
 
         // Ensure data bounds are current before drawing overlay (keeps axes in sync with render)
         let _ = self.plot_renderer.calculate_data_bounds();
@@ -783,6 +870,7 @@ impl<'window> PlotWindow<'window> {
                 overlay_metrics,
             );
             plot_area = frame_info.plot_area;
+            app_geometry = frame_info.app_geometry;
         });
 
         // Update pixels-per-point for input mapping and calculate data bounds
@@ -1143,6 +1231,11 @@ impl<'window> PlotWindow<'window> {
                 .chain(std::iter::once(encoder.finish())),
         );
         output.present();
+        if let Some((surface, attempt, viewport)) = app_frame {
+            if self.active_app_viewport() == Some(viewport) {
+                surface.presented(attempt, app_geometry);
+            }
+        }
         self.presentation_count.record();
 
         Ok(())

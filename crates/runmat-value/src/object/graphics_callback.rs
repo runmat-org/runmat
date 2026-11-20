@@ -14,6 +14,19 @@ pub enum GraphicsCallbackKind {
     ZoomButtonDownFilter,
     ZoomActionPre,
     ZoomActionPost,
+    AppButtonPushed,
+    AppButtonValueChanged,
+    AppTabSelectionChanged,
+}
+
+impl GraphicsCallbackKind {
+    pub fn is_app_button(self) -> bool {
+        matches!(self, Self::AppButtonPushed | Self::AppButtonValueChanged)
+    }
+
+    pub fn is_app_control(self) -> bool {
+        self.is_app_button() || self == Self::AppTabSelectionChanged
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -38,14 +51,26 @@ pub enum GraphicsCallbackRolePayload {
         axes: super::GraphicsReceiverRef,
         target: super::GraphicsReceiverRef,
     },
+    AppButton {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+        control: super::GraphicsReceiverRef,
+    },
+    AppTabSelection {
+        figure: super::GraphicsReceiverRef,
+        scene: super::GraphicsSceneLease,
+        group: super::GraphicsReceiverRef,
+        tab: super::GraphicsReceiverRef,
+    },
 }
 
 impl GraphicsCallbackRolePayload {
     pub fn figure_and_scene(&self) -> (&super::GraphicsReceiverRef, &super::GraphicsSceneLease) {
         match self {
-            Self::Action { figure, scene, .. } | Self::Filter { figure, scene, .. } => {
-                (figure, scene)
-            }
+            Self::Action { figure, scene, .. }
+            | Self::Filter { figure, scene, .. }
+            | Self::AppButton { figure, scene, .. }
+            | Self::AppTabSelection { figure, scene, .. } => (figure, scene),
         }
     }
 
@@ -62,6 +87,12 @@ impl GraphicsCallbackRolePayload {
                 Self::Filter { .. },
                 GraphicsCallbackKind::PanButtonDownFilter
                     | GraphicsCallbackKind::ZoomButtonDownFilter
+            ) | (
+                Self::AppButton { .. },
+                GraphicsCallbackKind::AppButtonPushed | GraphicsCallbackKind::AppButtonValueChanged
+            ) | (
+                Self::AppTabSelection { .. },
+                GraphicsCallbackKind::AppTabSelectionChanged
             )
         )
     }
