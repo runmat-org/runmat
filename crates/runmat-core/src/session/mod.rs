@@ -110,6 +110,8 @@ mod profiling_tests;
 mod project;
 mod retirement;
 mod run;
+#[cfg(not(target_arch = "wasm32"))]
+pub use run::ApprovedForegroundScriptVault;
 #[cfg(test)]
 mod s1_compiled_call_tests;
 pub(crate) mod semantic_definition;

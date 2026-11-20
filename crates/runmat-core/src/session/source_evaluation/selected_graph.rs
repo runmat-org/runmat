@@ -483,6 +483,24 @@ impl SelectedGraphPrimary {
             })
             .clone()
     }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::session) fn script_vault_product_digest(&self) -> Result<Digest, &'static str> {
+        // A unit envelope includes its owned code and source. Its direct
+        // import digests alone do not attest the full transitive graph.
+        if !self.static_targets.is_empty()
+            || self.interop != runmat_types::InteropManifest::empty()
+            || self
+                .unit
+                .as_ref()
+                .is_none_or(|unit| !unit.original_dependencies().is_empty())
+        {
+            return Err("Vault approval does not yet cover external executable products");
+        }
+        self.canonical_v3()
+            .map(Digest::sha256)
+            .map_err(|_| "The selected script product could not be verified")
+    }
 }
 
 fn static_import_section_for(

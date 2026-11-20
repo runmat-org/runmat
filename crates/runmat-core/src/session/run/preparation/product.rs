@@ -1,6 +1,14 @@
 use crate::session::run::{selected_class_product, selected_source_owner};
 use crate::session::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+type PreparedProduct = (
+    PreparedInteractiveProduct,
+    Option<runmat_runtime::context::ScriptVaultLease>,
+);
+#[cfg(target_arch = "wasm32")]
+type PreparedProduct = PreparedInteractiveProduct;
+
 pub(in crate::session::run) struct PreparedInteractiveProduct {
     pub unit: Rc<crate::ExecutableUnit>,
     pub runtime: runmat_runtime::context::RuntimeContext,
@@ -19,7 +27,10 @@ impl RunMatSession {
     pub(in crate::session::run) fn prepare_interactive_product(
         &mut self,
         input: &str,
-    ) -> std::result::Result<PreparedInteractiveProduct, RunError> {
+        #[cfg(not(target_arch = "wasm32"))] vault: Option<
+            crate::session::ApprovedForegroundScriptVault,
+        >,
+    ) -> std::result::Result<PreparedProduct, RunError> {
         let source_span = tracing::info_span!("runtime.prepare_product.source").entered();
         let source = self.canonical_interactive_source(input)?;
         // This is the exact bound-function table supplied to HIR lowering.
@@ -615,6 +626,14 @@ impl RunMatSession {
         #[cfg(not(target_arch = "wasm32"))]
         source_registry_publication.set_foreign_issuance_source(foreign_issuance_source);
         #[cfg(not(target_arch = "wasm32"))]
+        let (execution_runtime, vault_lease) = match vault {
+            Some(vault) => {
+                let (runtime, lease) = vault.bind(execution_runtime, selected_graph.as_deref())?;
+                (runtime, Some(lease))
+            }
+            None => (execution_runtime, None),
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let execution_runtime = if let Some(selected_graph) = selected_graph {
             self.source_evaluator
                 .bind_selected_foreign(
@@ -651,7 +670,7 @@ impl RunMatSession {
         if self.verbose {
             debug!("AST: {ast:?}");
         }
-        Ok(PreparedInteractiveProduct {
+        let product = PreparedInteractiveProduct {
             unit: interactive_unit,
             runtime: execution_runtime,
             bytecode,
@@ -659,6 +678,9 @@ impl RunMatSession {
             durable_registry: function_registry_after_success,
             next_semantic_function_id: next_semantic_function_id_after_success,
             lowering,
-        })
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let product = (product, vault_lease);
+        Ok(product)
     }
 }
