@@ -3,14 +3,15 @@ use runmat_builtins::{
 };
 
 use runmat_macros::runtime_builtin;
-use runmat_value::{NumericDType, Tensor, Value};
+use runmat_value::{GraphicsReceiverKind, NumericDType, Tensor, Value};
 
-use super::properties::{resolve_plot_handle, PlotHandle};
+use super::properties::{resolve_plot_handle, select_graphics_property, PlotHandle};
 use super::state::{
-    axes_metadata_snapshot, encode_axes_handle, figure_has_sg_title, legend_entries_snapshot,
-    FigureHandle, PlotObjectKind,
+    app_control, axes_metadata_snapshot, encode_axes_handle, figure_has_sg_title,
+    graphics_receiver_object, legend_entries_snapshot, FigureHandle, PlotObjectKind,
 };
 use crate::builtins::common::tensor as tensor_utils;
+use crate::context::RuntimeContext;
 use crate::{build_runtime_error, RuntimeError};
 
 const BUILTIN_NAME: &str = "ancestor";
@@ -25,7 +26,7 @@ use selector::{AncestorKind, TypeName};
     builtin_path = "crate::builtins::plotting::ancestor"
 )]
 pub fn ancestor_builtin(
-    runtime: Option<crate::context::RuntimeContext>,
+    runtime: Option<RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
 ) -> crate::BuiltinResult<Value> {
     let _scope = runtime.as_ref().map(|runtime| runtime.enter());
@@ -36,12 +37,12 @@ pub fn ancestor_builtin(
     )
     .map_err(super::coordinate_admission::terminal)?;
     let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "ancestor")?;
-    work.finish(ancestor_impl(arguments.view(), &work))
+    work.finish(ancestor_impl(arguments.view(), runtime.as_ref()))
 }
 
 fn ancestor_impl(
     args: crate::call::FunctionArgumentView<'_>,
-    _work: &super::coordinate_admission::CoordinateWork<'_>,
+    runtime: Option<&RuntimeContext>,
 ) -> crate::BuiltinResult<Value> {
     if !(2..=3).contains(&args.len()) {
         return Err(invalid_argument(
@@ -65,6 +66,7 @@ fn ancestor_impl(
 
     match &args[0] {
         Value::Tensor(tensor) => ancestor_array(tensor, &types, toplevel),
+        value @ Value::HandleObject(_) => ancestor_app_control(runtime, value, &types, toplevel),
         value => Ok(
             match scalar_handle(value).and_then(|handle| ancestor_scalar(handle, &types, toplevel))
             {
@@ -73,6 +75,52 @@ fn ancestor_impl(
             },
         ),
     }
+}
+
+fn ancestor_app_control(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    types: &TypeSelector,
+    toplevel: bool,
+) -> crate::BuiltinResult<Value> {
+    let selection = match select_graphics_property(value, BUILTIN_NAME) {
+        Ok(Some(selection))
+            if matches!(
+                selection.receiver().kind(),
+                GraphicsReceiverKind::AppControl { .. }
+            ) =>
+        {
+            selection
+        }
+        Err(error) if error.identifier() != Some("RunMat:graphics:ReceiverRetired") => {
+            return Err(error);
+        }
+        _ => return Ok(empty_handle_array()),
+    };
+    let runtime = runtime.ok_or_else(|| invalid_argument("app control requires its Runtime"))?;
+    let result = app_control::find_ancestor(
+        runtime,
+        &selection,
+        !toplevel,
+        |class| types.matches(AncestorKind::AppControl(class)),
+        types.matches(AncestorKind::Figure),
+        BUILTIN_NAME,
+    )?;
+    let matches_root = types.matches(AncestorKind::Root);
+    if matches_root && (toplevel || result.is_none()) {
+        return Ok(Value::Num(0.0));
+    }
+    let Some(receiver) = result else {
+        return Ok(empty_handle_array());
+    };
+    if receiver.shares_lease(selection.receiver()) {
+        return Ok(value.clone());
+    }
+    graphics_receiver_object(receiver)
+        .map_err(|source| {
+            super::plotting_error_with_source(BUILTIN_NAME, "ancestor allocation failed", source)
+        })
+        .map(|value| value.unwrap_or_else(empty_handle_array))
 }
 
 fn ancestor_array(

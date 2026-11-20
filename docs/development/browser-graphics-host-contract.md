@@ -121,6 +121,12 @@ and a new `Layout` object. A precommit refusal leaves the old parent and
 commit together. If paint fails after commit, Runtime tries to stage a
 repaint of the committed scene through the selected host.
 
+The live `Parent` property and scalar `ancestor` queries follow the same
+owned app-control hierarchy. A matching app control or Figure returns its
+live receiver; frame slots and numeric handles do not stand in for an app
+control. `findobj` and `Children` still need a typed graphics collection before
+they can discover app controls and apply `Tag` or `HandleVisibility`.
+
 Public `uilabel` still needs the remaining parent forms, text interpreters,
 and accessibility, appearance, and lifecycle properties. See the
 [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)

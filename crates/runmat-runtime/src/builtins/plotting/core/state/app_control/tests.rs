@@ -650,6 +650,33 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(selected(&direct_parent)
             .receiver()
             .shares_lease(selected(inner.value()).receiver()));
+        let ancestor = |source: &Value, kind: &str, toplevel: bool| {
+            let mut args = vec![source.clone(), Value::from(kind)];
+            if toplevel {
+                args.push(Value::from("toplevel"));
+            }
+            crate::builtins::plotting::ancestor::ancestor_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&args, Some(&runtime)).unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            ancestor(nested.value(), "uistatebutton", false),
+            *nested.value(),
+            "a matching input keeps the original handle"
+        );
+        for (kind, toplevel, expected) in [
+            ("uipanel", false, inner.value()),
+            ("uipanel", true, outer.value()),
+            ("figure", false, parent.value()),
+        ] {
+            let actual = ancestor(nested.value(), kind, toplevel);
+            assert!(selected(&actual)
+                .receiver()
+                .shares_lease(selected(expected).receiver()));
+        }
+        assert_eq!(ancestor(nested.value(), "root", false), Value::Num(0.0));
         assert_eq!(
             read(
                 Some(&runtime),
@@ -688,6 +715,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(futures::executor::block_on(try_delete(Some(&runtime), outer.value())).unwrap());
         assert!(!graphics_receiver_valid(&inner_receiver));
         assert!(!graphics_receiver_valid(selected_nested.receiver()));
+        assert!(matches!(
+            ancestor(nested.value(), "figure", false),
+            Value::Tensor(tensor) if tensor.is_empty()
+        ));
         assert!(graphics_receiver_valid(successor.receiver()));
         futures::executor::block_on(queue.process()).unwrap();
         assert_eq!(

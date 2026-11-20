@@ -9,6 +9,7 @@ pub(super) enum AncestorKind {
     Legend,
     Text,
     Chart(StaticClassIdentity),
+    AppControl(StaticClassIdentity),
 }
 pub(super) enum TypeName {
     Kind(AncestorKind),
@@ -49,6 +50,13 @@ impl TypeName {
             "textscatter" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_TEXT_SCATTER)),
             "wordcloud" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_WORD_CLOUD)),
             "stackedplot" => Self::Kind(AncestorKind::Chart(class::GRAPHICS_STACKED_LINE)),
+            "uipanel" => Self::Kind(AncestorKind::AppControl(class::UI_PANEL)),
+            "uitabgroup" => Self::Kind(AncestorKind::AppControl(class::UI_TAB_GROUP)),
+            "uitab" => Self::Kind(AncestorKind::AppControl(class::UI_TAB)),
+            "uigridlayout" => Self::Kind(AncestorKind::AppControl(class::UI_GRID_LAYOUT)),
+            "uilabel" => Self::Kind(AncestorKind::AppControl(class::UI_LABEL)),
+            "uibutton" => Self::Kind(AncestorKind::AppControl(class::UI_PUSH_BUTTON)),
+            "uistatebutton" => Self::Kind(AncestorKind::AppControl(class::UI_STATE_BUTTON)),
             _ => Self::Unknown,
         }
     }

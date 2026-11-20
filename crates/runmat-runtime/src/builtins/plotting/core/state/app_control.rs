@@ -374,6 +374,82 @@ async fn create_with_action(
     Ok(rooted)
 }
 
+/// One edge of the live Runtime-owned app hierarchy. A scene frame has the
+/// parent slot, but it does not issue a handle or establish session ownership.
+struct HierarchyControl<'a> {
+    frame: &'a AppControlFrame,
+    receiver: &'a GraphicsReceiverRef,
+}
+
+impl<'a> HierarchyControl<'a> {
+    fn at(
+        state: &'a FigureState,
+        owner: RuntimeContextLocalId,
+        slot: u32,
+        name: &'static str,
+    ) -> BuiltinResult<Self> {
+        let frame = state
+            .figure
+            .app_control_frames()
+            .iter()
+            .find(|frame| frame.slot == slot)
+            .ok_or_else(|| failure(name, "app control retired"))?;
+        let receiver = &state
+            .app_controls
+            .get(&slot)
+            .filter(|entry| entry.owner == owner)
+            .ok_or_else(|| failure(name, "app control belongs to another runtime"))?
+            .receiver;
+        Ok(Self { frame, receiver })
+    }
+
+    fn parent(
+        &self,
+        state: &'a FigureState,
+        owner: RuntimeContextLocalId,
+        name: &'static str,
+    ) -> BuiltinResult<Option<Self>> {
+        self.frame
+            .parent_slot
+            .map(|slot| Self::at(state, owner, slot, name))
+            .transpose()
+    }
+}
+
+/// Find an app-control or Figure ancestor without converting a live lease
+/// into a numeric alias. Selection and traversal use the same registry guard.
+pub(crate) fn find_ancestor(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    closest: bool,
+    matches_control: impl Fn(runmat_types::StaticClassIdentity) -> bool,
+    matches_figure: bool,
+    name: &'static str,
+) -> BuiltinResult<Option<GraphicsReceiverRef>> {
+    let guard = registry();
+    let state = selection
+        .validate(&guard)
+        .map_err(|error| map_figure_error(name, error))?;
+    let slot = owned_slot(runtime, selection, state, name)?;
+    let owner = runtime.local_identity();
+    let mut control = HierarchyControl::at(state, owner, slot, name)?;
+    let mut candidate = None;
+    for _ in 0..runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE {
+        if matches_control(class(control.frame.kind)) {
+            candidate = Some(control.receiver.clone());
+            if closest {
+                return Ok(candidate);
+            }
+        }
+        match control.parent(state, owner, name)? {
+            Some(parent) => control = parent,
+            None if matches_figure => return Ok(Some(selection.figure_receiver().clone())),
+            None => return Ok(candidate),
+        }
+    }
+    Err(failure(name, "app hierarchy did not reach its Figure"))
+}
+
 pub(crate) fn read(
     runtime: Option<&RuntimeContext>,
     selection: &GraphicsPropertySelection,
@@ -388,23 +464,17 @@ pub(crate) fn read(
             .validate(&guard)
             .map_err(|error| map_figure_error(builtin, error))?;
         let slot = owned_slot(runtime, selection, state, builtin)?;
-        let frame = state
-            .figure
-            .app_control_frames()
-            .iter()
-            .find(|frame| frame.slot == slot)
-            .ok_or_else(|| failure(builtin, "control retired"))?
-            .clone();
-        let parent = frame.parent_slot.map_or_else(
-            || Ok(selection.figure_receiver().clone()),
-            |slot| {
-                state
-                    .app_controls
-                    .get(&slot)
-                    .map(|entry| entry.receiver.clone())
-                    .ok_or_else(|| failure(builtin, "app container retired"))
-            },
-        )?;
+        let owner = runtime.local_identity();
+        let control = HierarchyControl::at(state, owner, slot, builtin)?;
+        let frame = control.frame.clone();
+        let parent = if name.is_some_and(|name| name.eq_ignore_ascii_case("parent")) {
+            Some(control.parent(state, owner, builtin)?.map_or_else(
+                || selection.figure_receiver().clone(),
+                |parent| parent.receiver.clone(),
+            ))
+        } else {
+            None
+        };
         let measured_geometry = frame.kind == AppControlKind::GridLayout
             || frame.grid_cell.is_some()
             || (frame.kind == AppControlKind::Tab
@@ -491,7 +561,7 @@ pub(crate) fn read(
         }
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
-        "parent" => graphics_receiver::graphics_receiver_object(parent)
+        "parent" => graphics_receiver::graphics_receiver_object(parent.expect("parent requested"))
             .map_err(|source| plotting_error_with_source(builtin, source.to_string(), source))?
             .ok_or_else(|| failure(builtin, "app parent retired"))?,
         "position" | "outerposition" if frame.kind != AppControlKind::Tab => Value::Tensor(
