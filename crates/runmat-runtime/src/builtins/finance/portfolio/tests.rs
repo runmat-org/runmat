@@ -36,6 +36,18 @@ fn set_bounds(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedV
     ))
 }
 
+fn set_linear(
+    runtime: &RuntimeContext,
+    args: &[Value],
+    kind: linear::Kind,
+) -> BuiltinResult<RootedValue> {
+    block_on(linear::set(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+        kind,
+    ))
+}
+
 fn object(result: &RootedValue) -> &ObjectInstance {
     let Value::Object(object) = result.value() else {
         panic!("typed Portfolio object");
@@ -591,6 +603,20 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     assert!(ledger.snapshot().free_bytes() < retained);
     drop(default_constraints);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
+    let updated = set_linear(
+        &runtime,
+        &[
+            result.value().clone(),
+            object(&result).property("AInequality").unwrap().clone(),
+            Value::Num(0.75),
+        ],
+        linear::Kind::Inequality,
+    )
+    .unwrap();
+    expect_tensor(object(&updated), "bInequality", [2, 1], &[0.75; 2]);
+    assert!(ledger.snapshot().free_bytes() < retained);
+    drop(updated);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let renamed = set_assets(
         &runtime,
         &[
@@ -926,18 +952,17 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     let ai = Value::SparseTensor(
         runmat_value::SparseTensor::new(2, 3, vec![0, 1, 2, 2], vec![1, 0], vec![-1., 1.]).unwrap(),
     );
-    let constrained = run(
+    let empty = run(&runtime, &[]).unwrap();
+    let eq = set_linear(
         &runtime,
-        &[
-            Value::string("ae"),
-            a.clone(),
-            Value::string("be"),
-            Value::Num(0.25),
-            Value::string("AInequality"),
-            ai.clone(),
-            Value::string("bi"),
-            Value::Num(0.25),
-        ],
+        &[empty.value().clone(), a.clone(), Value::Num(0.25)],
+        linear::Kind::Equality,
+    )
+    .unwrap();
+    let constrained = set_linear(
+        &runtime,
+        &[eq.value().clone(), ai.clone(), Value::Num(0.25)],
+        linear::Kind::Inequality,
     )
     .unwrap();
     assert_eq!(
@@ -947,6 +972,26 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     assert_eq!(object(&constrained).property("AEquality"), Some(&a));
     assert_eq!(object(&constrained).property("AInequality"), Some(&ai));
     expect_tensor(object(&constrained), "bInequality", [2, 1], &[0.25, 0.25]);
+    let args = FunctionArgumentView::from_slice(std::slice::from_ref(constrained.value()));
+    let [matrix, rhs] = linear::get(&runtime, args, linear::Kind::Equality, 2).unwrap();
+    check(matrix, [1, 3], &[0., 0., 1.]);
+    check(rhs, [1, 1], &[0.25]);
+    let [matrix, rhs] = linear::get(&runtime, args, linear::Kind::Inequality, 1).unwrap();
+    assert_eq!(matrix.unwrap().value(), &ai);
+    assert!(rhs.is_none());
+    for (matrix, rhs) in [
+        (tensor([0, 0], &[]), Value::Num(0.25)),
+        (a.clone(), tensor([0, 0], &[])),
+        (tensor([1, 2], &[0., 1.]), Value::Num(0.25)),
+        (a.clone(), tensor([2, 1], &[0.25; 2])),
+    ] {
+        assert!(set_linear(
+            &runtime,
+            &[constrained.value().clone(), matrix, rhs],
+            linear::Kind::Equality,
+        )
+        .is_err());
+    }
     let authored = run(
         &runtime,
         &[
@@ -1004,6 +1049,40 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     ))
     .unwrap();
     check(weights, [3, 1], &[0.5625, 0.1875, 0.25]);
+    let changed = set_linear(
+        &runtime,
+        &[full.value().clone(), a.clone(), Value::Num(0.125)],
+        linear::Kind::Equality,
+    )
+    .unwrap();
+    let [weights, _, _] =
+        block_on(frontier::estimate(&runtime, changed.value(), Some(&max), 1)).unwrap();
+    check(weights, [3, 1], &[0.625, 0.25, 0.125]);
+    expect_tensor(object(&full), "bEquality", [1, 1], &[0.25]);
+    let cleared = set_linear(
+        &runtime,
+        &[
+            changed.value().clone(),
+            tensor([0, 0], &[]),
+            tensor([0, 0], &[]),
+        ],
+        linear::Kind::Equality,
+    )
+    .unwrap();
+    assert_eq!(
+        object(&cleared).property("NumAssets"),
+        Some(&Value::Num(3.))
+    );
+    assert_eq!(object(&cleared).property("AInequality"), Some(&ai));
+    let [matrix, rhs] = linear::get(
+        &runtime,
+        FunctionArgumentView::from_slice(std::slice::from_ref(cleared.value())),
+        linear::Kind::Equality,
+        2,
+    )
+    .unwrap();
+    check(matrix, [0, 0], &[]);
+    check(rhs, [0, 0], &[]);
     let cash_with_rows = run(
         &runtime,
         &[

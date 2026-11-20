@@ -1,9 +1,124 @@
 //! Authored linear constraints retain the original dense or sparse matrix.
 //! The shared pair admits constructor updates and selected solver lowering.
 
-use super::{invalid, is_empty, optional_real, Fields, Property, Real, Work};
+use super::{
+    authored_fields, fixed_asset_count, invalid, is_empty, optional_real, publish_authored_fields,
+    Fields, FunctionArgumentView, Property, Real, RootedValue, RootedValueLease, RuntimeContext,
+    Work,
+};
 use crate::BuiltinResult;
 use runmat_value::{SparseCscValidation, SparseTensor, Value};
+
+#[derive(Clone, Copy)]
+pub(super) enum Kind {
+    Equality,
+    Inequality,
+}
+
+impl Kind {
+    fn properties(self) -> (Property, Property) {
+        match self {
+            Self::Equality => Property::LINEAR[0],
+            Self::Inequality => Property::LINEAR[1],
+        }
+    }
+
+    fn setter(self) -> &'static str {
+        match self {
+            Self::Equality => "setEquality",
+            Self::Inequality => "setInequality",
+        }
+    }
+
+    fn getter(self) -> &'static str {
+        match self {
+            Self::Equality => "getEquality",
+            Self::Inequality => "getInequality",
+        }
+    }
+}
+
+/// Replace the selected pair without reprojecting the other authored fields.
+/// The existing Rows owner validates and normalizes input for both solvers.
+pub(super) async fn set(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    kind: Kind,
+) -> BuiltinResult<RootedValue> {
+    let mut work = Work::capture_for(runtime, kind.setter())?;
+    let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
+    work.check()?;
+    let (Some(Value::Object(receiver)), Some(matrix), Some(rhs), None) =
+        (args.get(0), args.get(1), args.get(2), args.get(3))
+    else {
+        return Err(invalid(
+            "a linear constraint setter requires a Portfolio, matrix, and right-hand side",
+        ));
+    };
+    let mut fields = authored_fields(receiver)?;
+    let (matrix_key, rhs_key) = kind.properties();
+    let established = fixed_asset_count(&fields, None)?;
+    let rows = Rows::admit(Some(matrix), Some(rhs), rhs_key, &mut work).await?;
+    let count;
+    let projected;
+    if let Some(rows) = rows {
+        let width = rows.columns();
+        if established.is_some_and(|size| size != width) {
+            return Err(invalid(
+                "linear constraint column count differs from NumAssets",
+            ));
+        }
+        count = Value::Num(width as f64);
+        if established.is_none() {
+            fields[Property::NumAssets as usize] = Some(&count);
+        }
+        projected = rows.project_rhs(rhs_key, &mut work).await?;
+        fields[rhs_key as usize] = Some(&projected);
+    } else {
+        // Rows admitted exactly two empty inputs. Do not unset NumAssets
+        // when the caller clears a constraint that established the width.
+        fields[rhs_key as usize] = Some(rhs);
+    }
+    fields[matrix_key as usize] = Some(matrix);
+    publish_authored_fields(&work, fields)
+}
+
+/// Return the actual retained matrix and optional RHS under the original
+/// selection. Neither converting sparse storage nor walking rows is needed.
+pub(super) fn get(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    kind: Kind,
+    products: usize,
+) -> BuiltinResult<[Option<RootedValue>; 2]> {
+    if !(1..=2).contains(&products) {
+        return Err(invalid(
+            "linear constraint getters expect one or two results",
+        ));
+    }
+    let work = Work::capture_for(runtime, kind.getter())?;
+    let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
+    work.check()?;
+    let Some((Value::Object(receiver), supplied)) = args.split_first() else {
+        return Err(invalid("a linear constraint getter requires a Portfolio"));
+    };
+    if !supplied.is_empty() {
+        return Err(invalid("linear constraint getters take only a Portfolio"));
+    }
+    let fields = authored_fields(receiver)?;
+    let (matrix, rhs) = kind.properties();
+    let mut result = [None, None];
+    for (slot, property) in result.iter_mut().zip([matrix, rhs]).take(products) {
+        let value = fields[property as usize].expect("authored field");
+        *slot = Some(RootedValue::in_captured_context(
+            value.clone(),
+            runtime,
+            &work.captured,
+        )?);
+    }
+    work.check()?;
+    Ok(result)
+}
 
 pub(super) struct Constraints<'a> {
     equality: Option<Rows<'a>>,
