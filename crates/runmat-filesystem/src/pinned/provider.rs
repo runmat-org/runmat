@@ -162,6 +162,24 @@ impl PinnedFsProvider {
             .input(self.base.as_ref(), &self.snapshot, path)
             .await
     }
+    async fn read_input_version(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+    ) -> io::Result<Vec<u8>> {
+        let bytes = self
+            .base
+            .read_version(path, version, size, &self.snapshot)
+            .await?;
+        if bytes.len() as u64 != size {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "immutable input length differs from manifest",
+            ));
+        }
+        Ok(bytes)
+    }
     async fn mutable(&self, path: &Path) -> io::Result<()> {
         if self.input(path).await?.is_some() || self.mounts.intersects(path) {
             return Err(denied("execution inputs are immutable"));
@@ -278,7 +296,37 @@ impl FsProvider for PinnedFsProvider {
                 .await?,
             ));
         }
-        let bytes = self.read(&path).await?;
+        if let Some(provider) = self.mounts.provider(&path) {
+            return Ok(Box::new(InputHandle(Cursor::new(
+                provider.read(&path).await?,
+            ))));
+        }
+        if let Some(entry) = self.input(&path).await? {
+            let PinnedContent::File { version_id, size } = entry.content else {
+                return Err(denied("input is a directory"));
+            };
+            if matches!(&self.inventory, Inventory::Snapshot)
+                && self.base.supports_sync_version_ranges()
+            {
+                return Ok(Box::new(super::ranges::VersionRangeHandle::new(
+                    self.base.clone(),
+                    path,
+                    version_id,
+                    size,
+                    self.snapshot.clone(),
+                )));
+            }
+            let bytes = self.read_input_version(&path, &version_id, size).await?;
+            return Ok(Box::new(InputHandle(Cursor::new(bytes))));
+        }
+        let output = self
+            .outputs
+            .lock()
+            .expect("output ownership lock")
+            .get(&path)
+            .cloned()
+            .ok_or_else(missing)?;
+        let bytes = output.read(self.base.as_ref(), &path).await?;
         Ok(Box::new(InputHandle(Cursor::new(bytes))))
     }
     async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
@@ -294,17 +342,7 @@ impl FsProvider for PinnedFsProvider {
             let PinnedContent::File { version_id, size } = &entry.content else {
                 return Err(denied("input is a directory"));
             };
-            let bytes = self
-                .base
-                .read_version(&path, version_id, *size, &self.snapshot)
-                .await?;
-            if bytes.len() as u64 != entry.size() {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "immutable input length differs from manifest",
-                ));
-            }
-            return Ok(bytes);
+            return self.read_input_version(&path, version_id, *size).await;
         }
         let output = self
             .outputs

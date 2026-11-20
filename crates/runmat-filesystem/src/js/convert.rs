@@ -2,7 +2,7 @@ use crate::{
     DirEntry, FsFileType, FsMetadata, OpenFileDialogRequest, OpenFileDialogSelection,
     SaveFileDialogRequest, SaveFileDialogSelection,
 };
-use js_sys::{Array, ArrayBuffer, Object, Reflect, Uint8Array};
+use js_sys::{Array, ArrayBuffer, Function, Object, Reflect, Uint8Array};
 use std::ffi::OsString;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -62,6 +62,54 @@ pub(super) fn js_value_to_bytes(value: JsValue, op: &str) -> io::Result<Vec<u8>>
             format!("{op} must return a Uint8Array or ArrayBuffer"),
         ))
     }
+}
+
+/// Check the real JS extent before allocating or copying any Wasm bytes.
+/// Inspect the engine's accessors, not a subclass/property override or a
+/// length coerced to u32. The final view is fixed to the checked byte span.
+pub(super) fn js_value_to_exact_bytes(
+    value: JsValue,
+    length: usize,
+    op: &str,
+) -> io::Result<Vec<u8>> {
+    let invalid =
+        |message: &str| io::Error::new(ErrorKind::InvalidData, format!("{op}: {message}"));
+    let uint8_prototype = Object::get_prototype_of(Uint8Array::new_with_length(0).as_ref());
+    let property = |prototype: &Object, name: &str| {
+        let descriptor = Object::get_own_property_descriptor(prototype, &JsValue::from_str(name));
+        Reflect::get(&descriptor, &JsValue::from_str("get"))
+            .and_then(JsValue::dyn_into::<Function>)
+            .and_then(|get| get.call0(&value))
+            .map_err(|_| invalid("invalid byte view"))
+    };
+    let (buffer, offset) = if value.is_instance_of::<Uint8Array>() {
+        let typed_array_prototype = Object::get_prototype_of(uint8_prototype.as_ref());
+        if property(&typed_array_prototype, "byteLength")?.as_f64() != Some(length as f64) {
+            return Err(invalid("returned length does not match the pinned range"));
+        }
+        (
+            property(&typed_array_prototype, "buffer")?,
+            property(&typed_array_prototype, "byteOffset")?,
+        )
+    } else if value.is_instance_of::<ArrayBuffer>() {
+        let buffer_prototype = Object::get_prototype_of(ArrayBuffer::new(0).as_ref());
+        if property(&buffer_prototype, "byteLength")?.as_f64() != Some(length as f64) {
+            return Err(invalid("returned length does not match the pinned range"));
+        }
+        (value, JsValue::from(0))
+    } else {
+        return Err(invalid("expected a Uint8Array or ArrayBuffer"));
+    };
+    let constructor = Reflect::get(uint8_prototype.as_ref(), &JsValue::from_str("constructor"))
+        .and_then(JsValue::dyn_into::<Function>)
+        .map_err(|_| invalid("invalid byte view constructor"))?;
+    let view = Reflect::construct(
+        &constructor,
+        &Array::of3(&buffer, &offset, &JsValue::from_f64(length as f64)),
+    )
+    .and_then(JsValue::dyn_into::<Uint8Array>)
+    .map_err(|_| invalid("invalid byte view"))?;
+    Ok(view.to_vec())
 }
 
 pub(super) fn parse_metadata(value: JsValue) -> Option<FsMetadata> {
