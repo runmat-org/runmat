@@ -16,14 +16,16 @@ impl RuntimeContext {
         operation: &'static str,
     ) -> Result<Self, crate::RuntimeError> {
         let captured = self.background_callback_services(requires_source_evaluation, operation)?;
-        Ok(self
+        let mut runtime = self
             .clone()
             .without_debugger_warning_capture()
             .without_profiler_parent()
             .with_cleanup_completion(None)
             .with_graphics_callback_mutation(None)
             .with_language_policy(captured.policy)
-            .with_service_ports(captured.services))
+            .with_service_ports(captured.services);
+        runtime.script_secret_vault = None;
+        Ok(runtime)
     }
 
     fn background_callback_services(
@@ -137,6 +139,7 @@ impl RuntimeContext {
             tape_poll_authority: None,
             search_path: self.search_path.clone(),
             services: captured.services.without_graphics_presentation(),
+            script_secret_vault: None,
             state: self.state.clone(),
             parallel_random_scope: self.parallel_random_scope.clone(),
             invocation_language_policy: Some(Rc::new(Cell::new(captured.policy))),
@@ -205,6 +208,7 @@ impl RuntimeContext {
             tape_poll_authority,
             search_path,
             services,
+            script_secret_vault: _,
             state,
             parallel_random_scope,
             invocation_language_policy,
@@ -294,6 +298,7 @@ impl RuntimeContext {
                     tape_poll_authority: tape_poll_authority.clone(),
                     search_path: search_path.clone(),
                     services,
+                    script_secret_vault: None,
                     state,
                     parallel_random_scope: parallel_random_scope.clone(),
                     invocation_language_policy: invocation_language_policy.clone(),

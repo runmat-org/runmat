@@ -340,6 +340,20 @@ mod tests {
                 Some("RunMat:getSecret:Unavailable")
             );
         }
+        let timer = runtime.background_callback_runtime(false, "timer").unwrap();
+        assert_eq!(
+            query(&timer).unwrap_err().identifier(),
+            Some("RunMat:getSecret:Unavailable")
+        );
+        #[cfg(feature = "plot-core")]
+        {
+            let captured = runtime.capture_background_callback(false).unwrap();
+            let graphics = captured(&runtime).unwrap();
+            assert_eq!(
+                query(&graphics).unwrap_err().identifier(),
+                Some("RunMat:getSecret:Unavailable")
+            );
+        }
         let changed = runtime
             .clone()
             .with_child_program_revision(revision(b"modified"));
