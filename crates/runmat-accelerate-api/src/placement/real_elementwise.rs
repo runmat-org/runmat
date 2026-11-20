@@ -37,6 +37,10 @@ pub enum ProviderRealElementwiseOperation {
     Sqrt,
     /// IEEE spacing at each real element's magnitude.
     Spacing,
+    /// Student-t mean for each real degree of freedom.
+    StudentTMean,
+    /// Student-t variance for each real degree of freedom.
+    StudentTVariance,
     /// Native real exp(x)-1, without widening Single storage.
     Expm1,
     /// Ordinary real unary execution only. The recipe supplies physical work,
@@ -176,6 +180,8 @@ impl ProviderRealElementwiseRecipe {
             ProviderRealElementwiseOperation::Sqrt => (1, None, None, None),
             ProviderRealElementwiseOperation::Spacing => (6, None, None, None),
             ProviderRealElementwiseOperation::Expm1 => (7, None, None, None),
+            ProviderRealElementwiseOperation::StudentTMean => (8, None, None, None),
+            ProviderRealElementwiseOperation::StudentTVariance => (9, None, None, None),
             ProviderRealElementwiseOperation::FloatingCast { target } => {
                 (2, None, None, Some(target))
             }
@@ -373,6 +379,8 @@ fn native_request(request: &ProviderRealElementwiseRequest) -> bool {
         ProviderRealElementwiseOperation::FloatingCast { .. } => true,
         ProviderRealElementwiseOperation::Sqrt
         | ProviderRealElementwiseOperation::Spacing
+        | ProviderRealElementwiseOperation::StudentTMean
+        | ProviderRealElementwiseOperation::StudentTVariance
         | ProviderRealElementwiseOperation::Expm1
         | ProviderRealElementwiseOperation::UnaryMath(_) => true,
         ProviderRealElementwiseOperation::ScalarMul { control }
@@ -418,6 +426,8 @@ fn output_projection(
         | ProviderRealElementwiseOperation::ScalarMax { .. }
         | ProviderRealElementwiseOperation::Sqrt
         | ProviderRealElementwiseOperation::Spacing
+        | ProviderRealElementwiseOperation::StudentTMean
+        | ProviderRealElementwiseOperation::StudentTVariance
         | ProviderRealElementwiseOperation::Expm1
         | ProviderRealElementwiseOperation::UnaryMath(_) => {
             output.layout = ProviderLayout::ColumnMajorContiguous;

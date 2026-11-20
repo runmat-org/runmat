@@ -1,6 +1,7 @@
 //! Elementwise Student-t distribution moments.
 use super::*;
 use crate::context::host_allocation::CapturedHostAllocation;
+mod gpu;
 mod host;
 
 #[runtime_builtin(
@@ -53,7 +54,8 @@ async fn evaluate(
             return host::evaluate(runtime, authority, &nu, count.max(1)).await;
         }
     }
-    // GPU restoration has no complete finite workspace contract yet.
+    // The selected GPU transaction does not yet have a complete managed
+    // bound for recipe scratch, provider registration and output metadata.
     admit_workspace(runtime)?;
     let check = || {
         if let Some((runtime, authority)) = &authority {
@@ -66,6 +68,11 @@ async fn evaluate(
     let mut cooperation = super::super::inferential::Cooperation::new(runtime);
     cooperation.completed(0).await?;
     check()?;
+    if let Value::GpuTensor(input) = &nu {
+        if let Some(output) = gpu::evaluate(runtime, input, count, &check).await? {
+            return Ok(output);
+        }
+    }
     numeric_inputs("tstat", &[&nu], NumericShapePolicy::Broadcast)?;
     let rest = crate::call::FunctionArgumentView::from_slice(&[]);
     let (mean_plan, variance_plan) = {
@@ -594,7 +601,10 @@ mod tests {
         use runmat_accelerate_api::{
             test_support::TestAllocationOwner, AccelDownloadFuture, AccelNumericDownloadFuture,
             AccelProvider, GpuTensorStorage, HostNumericDataOwned, HostNumericTensorOwned,
-            HostTensorView, NumericElementType, ThreadProviderGuard,
+            HostTensorView, NumericElementType, ProviderExecutedRealElementwise,
+            ProviderExecutionFuture, ProviderExecutionResult, ProviderRealElementwiseOperation,
+            ProviderRealElementwiseOutputRoute, ProviderRealElementwisePhysicalProposal,
+            ProviderRealElementwiseRecipe, ProviderRealElementwiseRequest, ThreadProviderGuard,
         };
         use std::{
             cell::Cell,
@@ -630,6 +640,7 @@ mod tests {
         struct DelayedProvider {
             owner: TestAllocationOwner,
             polls: AtomicUsize,
+            resident: bool,
         }
         impl AccelProvider for DelayedProvider {
             fn device_id(&self) -> u32 {
@@ -652,6 +663,7 @@ mod tests {
                 &'a self,
                 _: &'a GpuTensorHandle,
             ) -> AccelNumericDownloadFuture<'a> {
+                assert!(!self.resident, "a selected native recipe must not download");
                 Box::pin(std::future::poll_fn(|_| {
                     if self.polls.fetch_add(1, Ordering::SeqCst) == 0 {
                         return Poll::Pending;
@@ -663,44 +675,85 @@ mod tests {
                     }))
                 }))
             }
+
+            fn propose_real_elementwise(
+                &self,
+                request: &ProviderRealElementwiseRequest,
+            ) -> ProviderExecutionResult<Option<ProviderRealElementwisePhysicalProposal>>
+            {
+                if !self.resident {
+                    return Ok(None);
+                }
+                assert_eq!(
+                    request.operation,
+                    ProviderRealElementwiseOperation::StudentTMean
+                );
+                Ok(Some(ProviderRealElementwisePhysicalProposal {
+                    output_route: ProviderRealElementwiseOutputRoute::FreshAllocation,
+                    output_buffer_bytes: request.source.checked_byte_len().unwrap(),
+                    workgroup_size: 64,
+                    chunk_capacity: 64,
+                    uniform_allocations: 1,
+                    uniform_buffer_bytes: 16,
+                    dispatches: 1,
+                    queue_submissions: 2,
+                    pipeline_key: Some(8),
+                }))
+            }
+
+            fn execute_real_elementwise_recipe<'a>(
+                &'a self,
+                _: &'a GpuTensorHandle,
+                _: &'a ProviderRealElementwiseRecipe,
+                _: Option<&'a dyn runmat_execution::resource::ProviderHostMetadataAdmission>,
+            ) -> ProviderExecutionFuture<'a, ProviderExecutedRealElementwise> {
+                assert!(self.resident);
+                Box::pin(std::future::poll_fn(|_| {
+                    assert_eq!(self.polls.fetch_add(1, Ordering::SeqCst), 0);
+                    Poll::Pending
+                }))
+            }
         }
 
-        let provider = Box::leak(Box::new(DelayedProvider {
-            owner: TestAllocationOwner::new(),
-            polls: AtomicUsize::new(0),
-        }));
-        let _provider = ThreadProviderGuard::set(Some(provider));
-        let resident = provider
-            .owner
-            .allocate_zeroed(vec![1, 1], NumericElementType::F64, GpuTensorStorage::Real)
-            .unwrap();
-        let parallel = Rc::new(SwitchableParallel {
-            finite: Cell::new(false),
-            ledger: ManagedHostEffectLedger::new(1 << 20),
-        });
-        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
-            .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
-        let mut call = Box::pin(evaluate(
-            Some(&runtime),
-            Value::GpuTensor(resident.handle.clone()),
-        ));
-        let waker = futures::task::noop_waker();
-        let mut cx = Context::from_waker(&waker);
-        assert!(call.as_mut().poll(&mut cx).is_pending());
-        assert_eq!(provider.polls.load(Ordering::SeqCst), 1);
+        for native in [false, true] {
+            let provider = Box::leak(Box::new(DelayedProvider {
+                owner: TestAllocationOwner::new(),
+                polls: AtomicUsize::new(0),
+                resident: native,
+            }));
+            let _provider = ThreadProviderGuard::set(Some(provider));
+            let resident = provider
+                .owner
+                .allocate_zeroed(vec![1, 1], NumericElementType::F64, GpuTensorStorage::Real)
+                .unwrap();
+            let parallel = Rc::new(SwitchableParallel {
+                finite: Cell::new(false),
+                ledger: ManagedHostEffectLedger::new(1 << 20),
+            });
+            let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+                .with_service_ports(RuntimeServicePorts::default().with_parallel(parallel.clone()));
+            let mut call = Box::pin(evaluate(
+                Some(&runtime),
+                Value::GpuTensor(resident.handle.clone()),
+            ));
+            let waker = futures::task::noop_waker();
+            let mut cx = Context::from_waker(&waker);
+            assert!(call.as_mut().poll(&mut cx).is_pending());
+            assert_eq!(provider.polls.load(Ordering::SeqCst), 1);
 
-        parallel.finite.set(true);
-        let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
-            panic!("the stale readback must terminate before polling the provider again");
-        };
-        assert_eq!(
-            error.identifier(),
-            Some("RunMat:parallel:InfrastructureFailure")
-        );
-        assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
-        assert_eq!(provider.polls.load(Ordering::SeqCst), 1);
-        assert_eq!(parallel.ledger.snapshot().live_claimed_bytes, 0);
-        drop(call);
-        assert_eq!(resident.probe.retirements(), 0);
+            parallel.finite.set(true);
+            let Poll::Ready(Err(error)) = call.as_mut().poll(&mut cx) else {
+                panic!("the stale selected operation must stop before polling the provider again");
+            };
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:parallel:InfrastructureFailure")
+            );
+            assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+            assert_eq!(provider.polls.load(Ordering::SeqCst), 1);
+            assert_eq!(parallel.ledger.snapshot().live_claimed_bytes, 0);
+            drop(call);
+            assert_eq!(resident.probe.retirements(), 0);
+        }
     }
 }

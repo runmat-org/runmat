@@ -63,6 +63,8 @@ impl AccelProvider for Fixture {
             | ProviderRealElementwiseOperation::ScalarMax { .. }
             | ProviderRealElementwiseOperation::Sqrt
             | ProviderRealElementwiseOperation::Spacing
+            | ProviderRealElementwiseOperation::StudentTMean
+            | ProviderRealElementwiseOperation::StudentTVariance
             | ProviderRealElementwiseOperation::Expm1
             | ProviderRealElementwiseOperation::UnaryMath(_) => return Ok(None),
         };

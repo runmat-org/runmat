@@ -114,6 +114,8 @@ fn unary_opcode(operation: Operation) -> Option<crate::backend::wgpu::types::Una
     Some(match operation {
         Operation::Sqrt => Code::Sqrt,
         Operation::Spacing => Code::Spacing,
+        Operation::StudentTMean => Code::StudentTMean,
+        Operation::StudentTVariance => Code::StudentTVariance,
         Operation::Expm1 => Code::Expm1,
         Operation::UnaryMath(operation) => match operation {
             Math::Exp => Code::Exp,
@@ -164,6 +166,8 @@ fn native_scalar_control(operation: Operation, precision: NumericPrecision) -> b
         ),
         Operation::Sqrt
         | Operation::Spacing
+        | Operation::StudentTMean
+        | Operation::StudentTVariance
         | Operation::Expm1
         | Operation::UnaryMath(_)
         | Operation::FloatingCast { .. }
@@ -239,6 +243,13 @@ impl WgpuProvider {
             ProviderElementType::F64 => NumericPrecision::F64,
             _ => return Ok(None),
         };
+        if matches!(
+            request.operation,
+            Operation::StudentTMean | Operation::StudentTVariance
+        ) && self.require_ieee_words(precision).is_err()
+        {
+            return Ok(None);
+        }
         let (workgroup_size, chunk_capacity, uniform_per_allocation, pipeline_key, warmups) =
             match request.operation {
                 Operation::ScalarAdd { .. }
@@ -262,6 +273,8 @@ impl WgpuProvider {
                         }
                         Operation::Sqrt
                         | Operation::Spacing
+                        | Operation::StudentTMean
+                        | Operation::StudentTVariance
                         | Operation::Expm1
                         | Operation::UnaryMath(_)
                         | Operation::FloatingCast { .. }
@@ -289,6 +302,8 @@ impl WgpuProvider {
                 }
                 Operation::Sqrt
                 | Operation::Spacing
+                | Operation::StudentTMean
+                | Operation::StudentTVariance
                 | Operation::Expm1
                 | Operation::UnaryMath(_)
                 | Operation::ExactSingleBasePower { .. } => {
@@ -370,6 +385,8 @@ impl WgpuProvider {
             request.operation,
             Operation::Sqrt
                 | Operation::Spacing
+                | Operation::StudentTMean
+                | Operation::StudentTVariance
                 | Operation::Expm1
                 | Operation::UnaryMath(_)
                 | Operation::ExactSingleBasePower { .. }
@@ -458,6 +475,8 @@ impl WgpuProvider {
                     Operation::ScalarMax { .. } => crate::backend::wgpu::types::ScalarOpCode::Max,
                     Operation::Sqrt
                     | Operation::Spacing
+                    | Operation::StudentTMean
+                    | Operation::StudentTVariance
                     | Operation::Expm1
                     | Operation::UnaryMath(_)
                     | Operation::FloatingCast { .. }
@@ -548,8 +567,13 @@ impl WgpuProvider {
                     })
                 }
             }
-            Operation::Sqrt | Operation::Spacing | Operation::Expm1 | Operation::UnaryMath(_) => {
-                self.unary_op_exec_recorded(
+            Operation::Sqrt
+            | Operation::Spacing
+            | Operation::StudentTMean
+            | Operation::StudentTVariance
+            | Operation::Expm1
+            | Operation::UnaryMath(_) => self
+                .unary_op_exec_recorded(
                     unary_opcode(recipe.request().operation)
                         .expect("matched ordinary unary operation"),
                     input,
@@ -563,8 +587,7 @@ impl WgpuProvider {
                     } else {
                         error
                     }
-                })
-            }
+                }),
             Operation::FloatingCast { target } => {
                 self.execute_real_floating_cast(input, target, &observed, admission)
                     .await
