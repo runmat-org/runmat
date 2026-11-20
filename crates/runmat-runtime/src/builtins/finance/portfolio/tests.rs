@@ -370,6 +370,50 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     ))
     .unwrap();
     check(weights, [3, 1], &[0., 0.25, 0.25]);
+
+    // A weighted authored equality, not a plain sum budget, is the only upper
+    // enclosure for this long-only portfolio. Both shares one no-ray proof.
+    let by_linear = run(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::string("budget"),
+            tensor([0, 0], &[]),
+            Value::string("AEquality"),
+            tensor([1, 2], &[1., 3.]),
+            Value::string("bEquality"),
+            Value::Num(1.),
+        ],
+    )
+    .unwrap();
+    let [weights, _, _] =
+        block_on(frontier::estimate(&runtime, by_linear.value(), None, 1)).unwrap();
+    check(weights, [2, 2], &[4. / 13., 3. / 13., 1., 0.]);
+
+    for (key, value, expected) in [
+        // The risk optimum still exists, but the second coordinate can grow
+        // along an exactly feasible normalized recession direction.
+        (
+            "AEquality",
+            tensor([1, 2], &[1., 0.]),
+            "RunMat:Portfolio:UnboundedSet",
+        ),
+        (
+            "LowerBound",
+            tensor([0, 0], &[]),
+            "RunMat:Portfolio:UnsupportedCompactness",
+        ),
+    ] {
+        let model = run(
+            &runtime,
+            &[by_linear.value().clone(), Value::string(key), value],
+        )
+        .unwrap();
+        let error = block_on(frontier::estimate(&runtime, model.value(), Some(&min), 1))
+            .err()
+            .expect("no endpoint without a compactness certificate");
+        assert_eq!(error.identifier(), Some(expected));
+    }
     for (args, expected) in [
         (
             vec![

@@ -117,7 +117,7 @@ pub(super) async fn estimate(
                 .await?;
         }
     }
-    let feasible = FeasibleSet {
+    let mut feasible = FeasibleSet {
         count,
         lower: lower.map(doubles),
         upper: upper.map(doubles),
@@ -125,11 +125,12 @@ pub(super) async fn estimate(
         upper_budget,
         equalities,
         inequalities,
+        compact_verified: false,
     };
     let p = covariance_upper(count, doubles(covariance), &mut work).await?;
     work.check()?;
     let (weights, columns) = match choice {
-        Choice::Min => (minimum(&feasible, p, &mut work).await?, 1),
+        Choice::Min => (minimum(&mut feasible, p, &mut work).await?, 1),
         Choice::Max => {
             // A Portfolio still requires valid covariance even though the
             // maximum-return LP itself has no quadratic term.
@@ -140,13 +141,13 @@ pub(super) async fn estimate(
             }
             drop(p);
             (
-                maximum(&feasible, doubles(mean), risk_free, &mut work).await?,
+                maximum(&mut feasible, doubles(mean), risk_free, &mut work).await?,
                 1,
             )
         }
         Choice::Both => {
-            let mut min = minimum(&feasible, p, &mut work).await?;
-            let max = maximum(&feasible, doubles(mean), risk_free, &mut work).await?;
+            let mut min = minimum(&mut feasible, p, &mut work).await?;
+            let max = maximum(&mut feasible, doubles(mean), risk_free, &mut work).await?;
             min.try_reserve_exact(max.len())
                 .map_err(|_| reserve(runtime))?;
             for chunk in max.chunks(Work::CHUNK) {
@@ -257,7 +258,7 @@ fn nonconvex() -> RuntimeError {
 fn unbounded() -> RuntimeError {
     failure(
         "UnboundedSet",
-        "finite bounds or budgets must bound all asset weights",
+        "the authored portfolio does not bound all asset weights",
     )
 }
 
@@ -269,12 +270,35 @@ struct FeasibleSet<'a> {
     upper_budget: Option<f64>,
     equalities: Option<&'a linear::Rows<'a>>,
     inequalities: Option<&'a linear::Rows<'a>>,
+    compact_verified: bool,
 }
+
+type SumRows = [Option<(f64, f64)>; 2];
 
 impl FeasibleSet<'_> {
     fn fixed_budget(&self) -> Option<f64> {
         self.lower_budget
             .filter(|lower| Some(*lower) == self.upper_budget)
+    }
+
+    fn budget_rows(&self, cash: bool) -> (SumRows, SumRows) {
+        let fixed = self.fixed_budget();
+        // With variable cash, the original budget still constrains only
+        // risky holdings. The extra row is sum(w) + cash = 1.
+        let equality = if cash {
+            Some((1., 1.))
+        } else {
+            fixed.map(|rhs| (1., rhs))
+        };
+        let inequalities = if fixed.is_some() {
+            [None, None]
+        } else {
+            [
+                self.lower_budget.map(|lower| (-1., -lower)),
+                self.upper_budget.map(|upper| (1., upper)),
+            ]
+        };
+        ([equality, None], inequalities)
     }
 
     async fn lower(
@@ -306,26 +330,14 @@ impl FeasibleSet<'_> {
             lb.push(f64::NEG_INFINITY);
             ub.push(f64::INFINITY);
         }
-        // With variable cash the original budget still constrains the risky
-        // holdings only. The extra row is sum(w) + cash = 1.
-        let equality = if cash {
-            Some((1., 1.))
-        } else {
-            fixed.map(|rhs| (1., rhs))
-        };
-        let inequalities = if fixed.is_some() {
-            [None, None]
-        } else {
-            [
-                self.lower_budget.map(|lower| (-1., -lower)),
-                self.upper_budget.map(|upper| (1., upper)),
-            ]
-        };
+        let (equality, inequalities) = self.budget_rows(cash);
         let (a_eq, b_eq) = constraint_rows(
             self.count,
             self.equalities,
-            [equality, None],
-            cash.then_some(1.),
+            equality,
+            RowMode::Holdings {
+                cash_coefficient: cash.then_some(1.),
+            },
             work,
         )
         .await?;
@@ -333,7 +345,9 @@ impl FeasibleSet<'_> {
             self.count,
             self.inequalities,
             inequalities,
-            cash.then_some(0.),
+            RowMode::Holdings {
+                cash_coefficient: cash.then_some(0.),
+            },
             work,
         )
         .await?;
@@ -350,20 +364,114 @@ impl FeasibleSet<'_> {
             compact,
         ))
     }
+
+    async fn require_compact(
+        &mut self,
+        box_budget_proof: bool,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<()> {
+        if self.compact_verified || box_budget_proof {
+            self.compact_verified = true;
+            return Ok(());
+        }
+        if self.equalities.is_none() && self.inequalities.is_none() {
+            return Err(unbounded());
+        }
+        // A finite lower/upper bound constrains the corresponding
+        // displacement to d >= 0 or d <= 0; both make d == 0.
+        // Once every coordinate's sign is known, normalization by
+        // sum(sign(d_i) * d_i) == 1 detects every nonzero recession ray
+        // using one linear feasibility problem. It changes no holding row.
+        let mut lb = backing(self.count, work.runtime)?;
+        let mut ub = backing(self.count, work.runtime)?;
+        let mut normalization = backing(self.count, work.runtime)?;
+        for from in (0..self.count).step_by(Work::CHUNK) {
+            let end = self.count.min(from.saturating_add(Work::CHUNK));
+            for index in from..end {
+                let lower = self.lower.is_some_and(|values| values[index].is_finite());
+                let upper = self.upper.is_some_and(|values| values[index].is_finite());
+                let (low, high, sign) = match (lower, upper) {
+                    (true, true) => (0., 0., 0.),
+                    (true, false) => (0., f64::INFINITY, 1.),
+                    (false, true) => (f64::NEG_INFINITY, 0., -1.),
+                    (false, false) => {
+                        return Err(failure("UnsupportedCompactness",
+                            "cannot certify linear compactness when an asset has no known displacement sign"));
+                    }
+                };
+                lb.push(low);
+                ub.push(high);
+                normalization.push(sign);
+            }
+            work.completed(end - from).await?;
+        }
+        let (equality, inequalities) = self.budget_rows(false);
+        let (a_eq, b_eq) = constraint_rows(
+            self.count,
+            self.equalities,
+            equality,
+            RowMode::Recession {
+                normalization: Some(&normalization),
+            },
+            work,
+        )
+        .await?;
+        let (a_ineq, b_ineq) = constraint_rows(
+            self.count,
+            self.inequalities,
+            inequalities,
+            RowMode::Recession {
+                normalization: None,
+            },
+            work,
+        )
+        .await?;
+        let f = zero_cost(self.count, work).await?;
+        let problem = lp::Problem {
+            f,
+            a_ineq,
+            b_ineq,
+            a_eq,
+            b_eq,
+            lb,
+            ub,
+        };
+        work.check()?;
+        let proof = lp::certify_feasibility(problem, &mut work.cooperation).await?;
+        work.check()?;
+        match proof {
+            lp::Feasibility::Infeasible => {
+                self.compact_verified = true;
+                Ok(())
+            }
+            lp::Feasibility::ExactPoint => Err(failure(
+                "UnboundedSet",
+                "the authored portfolio admits a nonzero recession direction",
+            )),
+            lp::Feasibility::Unverified => Err(failure(
+                "UnsupportedCompactness",
+                "the selected solver could not verify a compactness certificate",
+            )),
+        }
+    }
 }
 
-async fn minimum(
-    feasible: &FeasibleSet<'_>,
-    p: CscMatrix<f64>,
-    work: &mut Work<'_>,
-) -> BuiltinResult<Vec<f64>> {
-    let count = feasible.count;
+async fn zero_cost(count: usize, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>> {
     let mut f = backing(count, work.runtime)?;
     for from in (0..count).step_by(Work::CHUNK) {
         let end = count.min(from.saturating_add(Work::CHUNK));
         f.resize(end, 0.);
         work.completed(end - from).await?;
     }
+    Ok(f)
+}
+
+async fn minimum(
+    feasible: &mut FeasibleSet<'_>,
+    p: CscMatrix<f64>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Vec<f64>> {
+    let f = zero_cost(feasible.count, work).await?;
     let (
         lp::Problem {
             f,
@@ -393,7 +501,9 @@ async fn minimum(
     .await?;
     work.check()?;
     match outcome {
-        qp::Termination::Optimal(point) => checked_point(point, feasible, false, compact),
+        qp::Termination::Optimal(point) => {
+            checked_point(point, feasible, false, compact, work).await
+        }
         qp::Termination::Infeasible => Err(infeasible()),
         qp::Termination::Nonconvex => Err(nonconvex()),
         qp::Termination::Unverified(message) => Err(failure("Unverified", message)),
@@ -401,7 +511,7 @@ async fn minimum(
 }
 
 async fn maximum(
-    feasible: &FeasibleSet<'_>,
+    feasible: &mut FeasibleSet<'_>,
     mean: &[f64],
     risk_free: f64,
     work: &mut Work<'_>,
@@ -426,9 +536,11 @@ async fn maximum(
     let outcome = lp::solve(problem, &mut work.cooperation).await?;
     work.check()?;
     match outcome {
-        lp::Termination::Optimal(point) => checked_point(point, feasible, cash, compact),
+        lp::Termination::Optimal(point) => {
+            checked_point(point, feasible, cash, compact, work).await
+        }
         lp::Termination::Infeasible => Err(infeasible()),
-        lp::Termination::Unbounded if !compact => Err(unbounded()),
+        lp::Termination::Unbounded if !compact && !feasible.compact_verified => Err(unbounded()),
         lp::Termination::Unbounded => Err(failure(
             "Unverified",
             "unbounded certificate conflicts with finite portfolio bounds",
@@ -437,27 +549,20 @@ async fn maximum(
     }
 }
 
-fn checked_point(
+async fn checked_point(
     mut point: Vec<f64>,
-    feasible: &FeasibleSet<'_>,
+    feasible: &mut FeasibleSet<'_>,
     cash: bool,
     compact: bool,
+    work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
-    if !compact {
-        if feasible.equalities.is_some() || feasible.inequalities.is_some() {
-            return Err(failure(
-                "UnsupportedCompactness",
-                "linear rows may bound the portfolio, but this path requires independently bounded asset weights",
-            ));
-        }
-        return Err(unbounded());
-    }
     if point.len().checked_sub(usize::from(cash)) != Some(feasible.count) {
         return Err(failure(
             "Unverified",
             "solver result does not match NumAssets",
         ));
     }
+    feasible.require_compact(compact, work).await?;
     if cash {
         point.pop();
     }
@@ -514,16 +619,32 @@ async fn bounds(
     Ok(Bounds { lb, ub, compact })
 }
 
+enum RowMode<'a> {
+    Holdings { cash_coefficient: Option<f64> },
+    Recession { normalization: Option<&'a [f64]> },
+}
+
 async fn constraint_rows(
     assets: usize,
     authored: Option<&linear::Rows<'_>>,
-    budget_rows: [Option<(f64, f64)>; 2],
-    cash_coefficient: Option<f64>,
+    budget_rows: SumRows,
+    mode: RowMode<'_>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<(CscMatrix<f64>, Vec<f64>)> {
+    let (cash_coefficient, normalization, homogeneous) = match mode {
+        RowMode::Holdings { cash_coefficient } => (cash_coefficient, None, false),
+        RowMode::Recession { normalization } => (None, normalization, true),
+    };
+    if normalization.is_some_and(|values| values.len() != assets) {
+        return Err(invalid(
+            "recession normalization width differs from NumAssets",
+        ));
+    }
     let user_count = authored.map_or(0, linear::Rows::rows);
+    let budget_count = budget_rows.iter().flatten().count();
     let nrows = user_count
-        .checked_add(budget_rows.iter().flatten().count())
+        .checked_add(budget_count)
+        .and_then(|count| count.checked_add(usize::from(normalization.is_some())))
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let columns = assets
         .checked_add(usize::from(cash_coefficient.is_some()))
@@ -531,7 +652,8 @@ async fn constraint_rows(
     let has_cash_entry = cash_coefficient.is_some_and(|coefficient| coefficient != 0.);
     let budget_capacity = assets
         .checked_add(usize::from(has_cash_entry))
-        .and_then(|count| count.checked_mul(nrows - user_count))
+        .and_then(|count| count.checked_mul(budget_count))
+        .and_then(|count| count.checked_add(normalization.map_or(0, <[f64]>::len)))
         .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
     let pointers = columns
         .checked_add(1)
@@ -543,11 +665,23 @@ async fn constraint_rows(
     if let Some(authored) = authored {
         for from in (0..user_count).step_by(Work::CHUNK) {
             let end = user_count.min(from.saturating_add(Work::CHUNK));
-            b.extend((from..end).map(|row| authored.rhs(row)));
+            if homogeneous {
+                b.resize(end, 0.);
+            } else {
+                b.extend((from..end).map(|row| authored.rhs(row)));
+            }
             work.completed(end - from).await?;
         }
     }
-    b.extend(budget_rows.iter().flatten().map(|&(_, rhs)| rhs));
+    b.extend(
+        budget_rows
+            .iter()
+            .flatten()
+            .map(|&(_, rhs)| if homogeneous { 0. } else { rhs }),
+    );
+    if normalization.is_some() {
+        b.push(1.);
+    }
     pointers.push(0);
     for column in 0..assets {
         if let Some(authored) = authored {
@@ -573,6 +707,15 @@ async fn constraint_rows(
                 &mut coefficients,
                 user_count + row,
                 coefficient,
+                work.runtime,
+            )?;
+        }
+        if let Some(normalization) = normalization {
+            push_coefficient(
+                &mut indices,
+                &mut coefficients,
+                user_count + budget_count,
+                normalization[column],
                 work.runtime,
             )?;
         }

@@ -11,6 +11,11 @@ pub(in crate::builtins) enum Termination {
     Unbounded,
     Unverified(String),
 }
+pub(in crate::builtins) enum Feasibility {
+    ExactPoint,
+    Infeasible,
+    Unverified,
+}
 
 pub(in crate::builtins) async fn solve(
     problem: Problem,
@@ -21,7 +26,7 @@ pub(in crate::builtins) async fn solve(
         None,
         compiled::Products::Primal,
         cooperation,
-        &mut compiled::SuppliedRows,
+        &mut compiled::SuppliedRows::default(),
     )
     .await?;
     Ok(match (outcome.exitflag, outcome.x) {
@@ -29,5 +34,26 @@ pub(in crate::builtins) async fn solve(
         (-2, _) => Termination::Infeasible,
         (-3, _) => Termination::Unbounded,
         _ => Termination::Unverified(outcome.message),
+    })
+}
+
+/// Decide feasibility only through the original LP's exact point or
+/// infeasibility certificate, never through a tolerance-only incumbent.
+pub(in crate::builtins) async fn certify_feasibility(
+    problem: Problem,
+    cooperation: &mut ScalarCooperation,
+) -> BuiltinResult<Feasibility> {
+    let outcome = compiled::solve(
+        problem,
+        None,
+        compiled::Products::Primal,
+        cooperation,
+        &mut compiled::SuppliedRows::exact_feasibility(),
+    )
+    .await?;
+    Ok(match outcome.exitflag {
+        1 => Feasibility::ExactPoint,
+        -2 => Feasibility::Infeasible,
+        _ => Feasibility::Unverified,
     })
 }

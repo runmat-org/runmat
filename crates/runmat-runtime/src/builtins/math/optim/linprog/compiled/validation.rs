@@ -17,6 +17,11 @@ pub(in crate::builtins::math::optim) enum CertificateCandidate<'a> {
     Feasible(&'a [BigRational]),
 }
 pub(in crate::builtins::math::optim) trait Validation {
+    /// A feasibility decision can require an exact rational witness even
+    /// when the ordinary numerical optimality checks accept the point.
+    fn requires_exact_point(&self) -> bool {
+        false
+    }
     fn solution<'a>(
         &'a mut self,
         point: &'a [f64],
@@ -38,8 +43,20 @@ pub(in crate::builtins::math::optim) trait Validation {
 /// Public linprog has no additional domain beyond its supplied, already
 /// checked original LP rows. It still runs every canonical primal/KKT/exact
 /// certificate check; a compiled-model consumer must provide its own validator.
-pub(in crate::builtins::math::optim::linprog) struct SuppliedRows;
+#[derive(Default)]
+pub(in crate::builtins::math::optim::linprog) struct SuppliedRows {
+    exact_point: bool,
+}
+impl SuppliedRows {
+    #[cfg(test)]
+    pub(in crate::builtins::math::optim::linprog) fn exact_feasibility() -> Self {
+        Self { exact_point: true }
+    }
+}
 impl Validation for SuppliedRows {
+    fn requires_exact_point(&self) -> bool {
+        self.exact_point
+    }
     async fn solution(
         &mut self,
         _: &[f64],

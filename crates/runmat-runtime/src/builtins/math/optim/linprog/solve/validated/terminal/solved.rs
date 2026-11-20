@@ -21,9 +21,12 @@ pub(super) async fn run<V: compiled::Validation>(
     }
     let checked = certificates::solution(&model, &point.x, &z, cooperation).await?;
     let domain_valid = if checked.as_ref().is_some_and(|checked| checked.valid) {
-        validation
-            .solution(&point.x, &model.roles, &z, cooperation)
-            .await?
+        let exact = !validation.requires_exact_point()
+            || compiled::feasible(&model, &point.x, cooperation, validation).await?;
+        exact
+            && validation
+                .solution(&point.x, &model.roles, &z, cooperation)
+                .await?
     } else {
         false
     };
