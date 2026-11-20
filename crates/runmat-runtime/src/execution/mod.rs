@@ -58,6 +58,7 @@ pub use completion::{
     RootedResult, RootedValue, RootedValueLease, RootedValueSequence, RootedValues,
     RootedValuesBuilder, RootedValuesIntoIter,
 };
+pub(crate) use cooperation::await_cancellable_with_token;
 pub use cooperation::{CpuCooperationBudget, CpuCooperationPolicy, OwnedCpuPayload};
 pub use errors::{
     decode_runtime_failure, decode_runtime_failure_with_source_issuer_in_context,

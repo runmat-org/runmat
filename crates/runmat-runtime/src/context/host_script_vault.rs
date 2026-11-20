@@ -2,10 +2,13 @@
 
 use super::{host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeServiceFuture};
 use crate::RuntimeError;
-use runmat_execution::CancellationToken;
+use runmat_execution::{
+    cancellation::CancellationSource, CancellationReason, CancellationToken, ProgramRevision,
+};
 use std::future::{poll_fn, Future};
 use std::pin::pin;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::task::Poll;
 use zeroize::Zeroizing;
 
@@ -136,15 +139,36 @@ pub trait RuntimeScriptSecretVault {
 pub(super) struct InvocationScriptVault {
     owner: Rc<dyn RuntimeScriptSecretVault>,
     generation: CancellationToken,
+    revision: Arc<ProgramRevision>,
+    revoked: CancellationToken,
+}
+
+/// The foreground host retains this until the command completes. Dropping
+/// it closes retained context clones and wakes pending credential lookups.
+#[must_use = "keep this lease until the selected foreground command completes"]
+pub struct ScriptVaultLease(CancellationSource);
+
+impl Drop for ScriptVaultLease {
+    fn drop(&mut self) {
+        self.0.cancel(CancellationReason::ParentScope);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::context::RuntimeServicePorts;
-    use futures::{channel::oneshot, executor::block_on, task::noop_waker_ref};
-    use runmat_execution::{cancellation::CancellationSource, CancellationReason, JobId};
-    use std::{cell::RefCell, task::Context};
+    use futures::{
+        channel::oneshot,
+        executor::block_on,
+        task::{waker_ref, ArcWake},
+    };
+    use runmat_execution::{Digest, JobId, ProgramEnvironment};
+    use std::{
+        cell::RefCell,
+        sync::atomic::{AtomicUsize, Ordering},
+        task::Context,
+    };
 
     #[derive(Default)]
     struct Vault {
@@ -189,11 +213,39 @@ mod tests {
             .with_service_ports(ports)
     }
 
+    fn revision(source: &[u8]) -> ProgramRevision {
+        let environment = ProgramEnvironment::new(
+            1,
+            1,
+            Digest::sha256(b"runtime"),
+            Digest::sha256(b"catalog"),
+            "runmat",
+        )
+        .unwrap();
+        ProgramRevision::new(
+            Digest::sha256(b"graph"),
+            Digest::sha256(source),
+            environment,
+        )
+        .unwrap()
+    }
+
+    fn selected_session(
+        ports: RuntimeServicePorts,
+        generation: &CancellationSource,
+    ) -> RuntimeContext {
+        session(ports)
+            .with_cancellation_token(generation.token())
+            .with_program_revision(Some(revision(b"original")))
+    }
+
     #[test]
     fn script_vault_separates_probe_and_value_with_exact_names() {
         let vault = Rc::new(Vault::default());
-        let runtime =
-            session(RuntimeServicePorts::default()).with_invocation_script_vault(vault.clone());
+        let generation = CancellationSource::new();
+        let (runtime, _lease) = selected_session(RuntimeServicePorts::default(), &generation)
+            .with_invocation_script_vault(vault.clone())
+            .unwrap();
         let query = |name: &str, mode| block_on(runtime.query_script_secret(name, mode));
         assert!(matches!(
             query("Team/Api", ScriptVaultQuery::Probe).unwrap(),
@@ -226,11 +278,13 @@ mod tests {
             ]
         );
 
-        let malformed =
-            session(RuntimeServicePorts::default()).with_invocation_script_vault(Rc::new(Vault {
-                value_on_probe: true,
-                ..Vault::default()
-            }));
+        let (malformed, _malformed_lease) =
+            selected_session(RuntimeServicePorts::default(), &generation)
+                .with_invocation_script_vault(Rc::new(Vault {
+                    value_on_probe: true,
+                    ..Vault::default()
+                }))
+                .unwrap();
         let error = block_on(malformed.query_script_secret("Team/Api", ScriptVaultQuery::Probe))
             .unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:getSecret:InvalidResponse"));
@@ -242,9 +296,18 @@ mod tests {
         let vault = Rc::new(Vault::default());
         let ports = RuntimeServicePorts::default();
         let cancellation = CancellationSource::new();
-        let runtime = session(ports.clone())
-            .with_cancellation_token(cancellation.token())
-            .with_invocation_script_vault(vault.clone());
+        let host_flag_only = session(ports.clone())
+            .with_cancellation_token(CancellationToken::default())
+            .with_program_revision(Some(revision(b"original")));
+        assert_eq!(
+            host_flag_only
+                .with_invocation_script_vault(vault.clone())
+                .err(),
+            Some(ScriptVaultError::Denied)
+        );
+        let (runtime, lease) = selected_session(ports.clone(), &cancellation)
+            .with_invocation_script_vault(vault.clone())
+            .unwrap();
         let query = |scope: &RuntimeContext| {
             block_on(scope.query_script_secret("Team/Api", ScriptVaultQuery::Read))
         };
@@ -277,6 +340,13 @@ mod tests {
                 Some("RunMat:getSecret:Unavailable")
             );
         }
+        let changed = runtime
+            .clone()
+            .with_child_program_revision(revision(b"modified"));
+        assert_eq!(
+            query(&changed).unwrap_err().identifier(),
+            Some("RunMat:getSecret:Denied")
+        );
         {
             let replacement = CancellationSource::new();
             let _binding = runtime.scoped_cancellation_token(replacement.token());
@@ -289,31 +359,58 @@ mod tests {
         assert!(crate::runtime_error::error_has_control_cancellation_origin(
             &query(&runtime).unwrap_err()
         ));
+        drop(lease);
+        assert_eq!(
+            query(&runtime).unwrap_err().identifier(),
+            Some("RunMat:getSecret:Denied")
+        );
         assert!(vault.observed.borrow().is_empty());
     }
 
     #[test]
     fn script_vault_discards_ready_value_after_invocation_replacement() {
+        struct WakeCount(AtomicUsize);
+        impl ArcWake for WakeCount {
+            fn wake_by_ref(arc_self: &Arc<Self>) {
+                arc_self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
         let (send, receive) = oneshot::channel();
         let vault = Rc::new(Vault {
             pending: RefCell::new(Some(receive)),
             ..Vault::default()
         });
         let cancellation = CancellationSource::new();
-        let runtime = session(RuntimeServicePorts::default())
-            .with_cancellation_token(cancellation.token())
-            .with_invocation_script_vault(vault.clone());
+        let (runtime, lease) = selected_session(RuntimeServicePorts::default(), &cancellation)
+            .with_invocation_script_vault(vault.clone())
+            .unwrap();
         let mut lookup = pin!(runtime.query_script_secret("Team/Api", ScriptVaultQuery::Read));
-        let mut task = Context::from_waker(noop_waker_ref());
+        let wake_count = Arc::new(WakeCount(AtomicUsize::new(0)));
+        let waker = waker_ref(&wake_count);
+        let mut task = Context::from_waker(&waker);
         assert!(lookup.as_mut().poll(&mut task).is_pending());
         assert_eq!(*vault.observed.borrow(), [ScriptVaultQuery::Read]);
 
         let replacement = CancellationSource::new();
-        let _binding = runtime.scoped_cancellation_token(replacement.token());
-        send.send(ScriptSecretValue::new("late synthetic value".into()).unwrap())
-            .unwrap();
+        {
+            let _binding = runtime.scoped_cancellation_token(replacement.token());
+            send.send(ScriptSecretValue::new("late synthetic value".into()).unwrap())
+                .unwrap();
+            let Poll::Ready(Err(error)) = lookup.as_mut().poll(&mut task) else {
+                panic!("a replaced invocation must refuse the value");
+            };
+            assert_eq!(error.identifier(), Some("RunMat:getSecret:Denied"));
+        }
+
+        let (_send, receive) = oneshot::channel();
+        *vault.pending.borrow_mut() = Some(receive);
+        let mut lookup = pin!(runtime.query_script_secret("Team/Api", ScriptVaultQuery::Read));
+        assert!(lookup.as_mut().poll(&mut task).is_pending());
+        let before = wake_count.0.load(Ordering::Relaxed);
+        drop(lease);
+        assert!(wake_count.0.load(Ordering::Relaxed) > before);
         let Poll::Ready(Err(error)) = lookup.as_mut().poll(&mut task) else {
-            panic!("a replaced invocation must refuse the value");
+            panic!("closing the lease must end the pending lookup");
         };
         assert_eq!(error.identifier(), Some("RunMat:getSecret:Denied"));
     }
@@ -321,14 +418,31 @@ mod tests {
 
 impl RuntimeContext {
     /// Install a selected vault after binding the foreground command's
-    /// cancellation generation. New commands and retained callbacks do not
-    /// inherit this port. The host still owns the exact source and name grant.
-    pub fn with_invocation_script_vault(mut self, owner: Rc<dyn RuntimeScriptSecretVault>) -> Self {
+    /// source revision and execution generation. New commands and retained
+    /// callbacks do not inherit this port. The host owns the alias grant.
+    pub fn with_invocation_script_vault(
+        mut self,
+        owner: Rc<dyn RuntimeScriptSecretVault>,
+    ) -> Result<(Self, ScriptVaultLease), ScriptVaultError> {
+        let generation = self.cancellation();
+        if !self.allows_script_secret_lookup()
+            || !generation.has_execution_generation()
+            || self.script_secret_vault.is_some()
+        {
+            return Err(ScriptVaultError::Denied);
+        }
+        let revision = self
+            .program_revision_owner()
+            .cloned()
+            .ok_or(ScriptVaultError::Denied)?;
+        let revoked = CancellationSource::new();
         self.script_secret_vault = Some(InvocationScriptVault {
             owner,
-            generation: self.cancellation(),
+            generation,
+            revision,
+            revoked: revoked.token(),
         });
-        self
+        Ok((self, ScriptVaultLease(revoked)))
     }
 
     fn allows_script_secret_lookup(&self) -> bool {
@@ -338,7 +452,10 @@ impl RuntimeContext {
     }
 
     fn owns_script_vault(&self, vault: &InvocationScriptVault) -> bool {
-        self.allows_script_secret_lookup() && vault.generation.same_generation(&self.cancellation())
+        self.allows_script_secret_lookup()
+            && !vault.revoked.is_cancelled()
+            && vault.generation.same_generation(&self.cancellation())
+            && self.program_revision() == Some(vault.revision.as_ref())
     }
 
     pub async fn query_script_secret(
@@ -360,23 +477,26 @@ impl RuntimeContext {
             "the selected script vault requires unrestricted workspace",
         )?;
         let name = ScriptSecretName::parse(name).map_err(ScriptVaultError::into_runtime_error)?;
-        let budget = self.cpu_cooperation();
-        let cancellation = budget.cancellation_token();
-        let mut request = pin!(async { vault.owner.query(name, query, cancellation).await });
-        let reply = budget
-            .await_cancellable(poll_fn(|task| {
+        let cancellation = self.cancellation().or(&vault.revoked);
+        let mut request =
+            pin!(async { vault.owner.query(name, query, cancellation.clone()).await });
+        let reply = crate::execution::await_cancellable_with_token(
+            &cancellation,
+            poll_fn(|task| {
                 if self.owns_script_vault(vault) {
                     request.as_mut().poll(task)
                 } else {
                     Poll::Ready(Err(ScriptVaultError::Denied))
                 }
-            }))
-            .await
-            .map_err(|error| error.into_runtime_error_in_context(Some(self)))?
-            .map_err(ScriptVaultError::into_runtime_error)?;
+            }),
+        )
+        .await;
         if !self.owns_script_vault(vault) {
             return Err(ScriptVaultError::Denied.into_runtime_error());
         }
+        let reply = reply
+            .map_err(|error| error.into_runtime_error_in_context(Some(self)))?
+            .map_err(ScriptVaultError::into_runtime_error)?;
         if matches!(
             (query, &reply),
             (ScriptVaultQuery::Probe, ScriptVaultReply::Found)

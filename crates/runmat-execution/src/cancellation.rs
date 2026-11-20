@@ -160,6 +160,12 @@ impl CancellationToken {
                 .all(|(left, right)| Arc::ptr_eq(left, right))
     }
 
+    /// Whether this token observes a generation issued by an execution
+    /// lifecycle owner. A standalone interrupt flag has no such identity.
+    pub fn has_execution_generation(&self) -> bool {
+        !self.states().is_empty()
+    }
+
     fn states(&self) -> &[Arc<State>] {
         match &self.states {
             TokenStates::Single(state) => std::slice::from_ref(state),

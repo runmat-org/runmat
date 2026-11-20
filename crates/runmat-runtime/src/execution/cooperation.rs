@@ -12,6 +12,7 @@ use super::{ExecutionServiceError, RuntimeExecutionServices};
 
 #[path = "cooperation/cancellable_await.rs"]
 mod cancellable_await;
+pub(crate) use cancellable_await::run as await_cancellable_with_token;
 pub(in crate::execution) use cancellable_await::run as await_original_cancellation;
 #[path = "cooperation/owned_blocking.rs"]
 mod owned_blocking;
