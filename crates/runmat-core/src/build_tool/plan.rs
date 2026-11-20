@@ -69,13 +69,15 @@ impl std::error::Error for BuildPlanError {}
 struct TaskIndex(usize);
 
 struct TaskNode {
-    action: AdmittedBuildTaskFunction,
+    name: String,
+    description: String,
+    actions: Vec<AdmittedBuildTaskFunction>,
     dependencies: Vec<TaskIndex>,
 }
 
 impl TaskNode {
     fn name(&self) -> &str {
-        self.action.declaration().name()
+        &self.name
     }
 }
 
@@ -103,15 +105,21 @@ impl<'a> BuildTaskRef<'a> {
     }
 
     pub fn description(self) -> &'a str {
-        self.declaration().description().unwrap_or_default()
+        &self.node.description
     }
 
-    pub fn declaration(self) -> &'a BuildTaskDeclaration {
-        self.node.action.declaration()
+    pub fn action_declarations(self) -> impl ExactSizeIterator<Item = &'a BuildTaskDeclaration> {
+        self.node
+            .actions
+            .iter()
+            .map(AdmittedBuildTaskFunction::declaration)
     }
 
-    pub fn action(self) -> &'a RepeatableCallable {
-        self.node.action.callable()
+    pub fn actions(self) -> impl ExactSizeIterator<Item = &'a RepeatableCallable> {
+        self.node
+            .actions
+            .iter()
+            .map(AdmittedBuildTaskFunction::callable)
     }
 
     /// The dependency list in authored order.
@@ -181,24 +189,20 @@ impl SelectedBuildPlanAuthoring {
         let mut dependencies = Vec::with_capacity(authored.tasks.len());
         for task in &authored.tasks {
             super::check_task_admission(&runtime)?;
-            let instance = runmat_runtime::context::build_task_callback_key(task.callback)
-                .ok_or_else(|| authoring_error("Task action has no retained identity"))?;
-            let original = actions
-                .get(&instance)
-                .filter(|original| original.callback.value() == task.callback)
-                .ok_or_else(|| {
-                    authoring_error(
-                        "the Plan contains a task action not admitted by this BuildFile invocation",
-                    )
-                })?;
-            tasks.push(AdmittedBuildTaskFunction {
-                declaration: BuildTaskDeclaration {
-                    name: task.name.to_owned(),
-                    description: Some(task.description.to_owned()),
-                    origin: original.declaration.origin(),
-                },
-                callable: original.callable.clone(),
-                callback: original.callback.clone(),
+            let callbacks = task.callbacks.iter().map(|callback| {
+                super::check_task_admission(&runtime)?;
+                let instance = runmat_runtime::context::build_task_callback_key(callback)
+                    .ok_or_else(|| authoring_error("Task action has no retained identity"))?;
+                actions.get(&instance).copied()
+                    .filter(|original| original.callback.value() == *callback)
+                    .cloned()
+                    .ok_or_else(|| authoring_error("the Plan contains a task action not admitted by this BuildFile invocation"))
+            }).collect::<Result<Vec<_>, _>>()?;
+            tasks.push(TaskNode {
+                name: task.name.to_owned(),
+                description: task.description.to_owned(),
+                actions: callbacks,
+                dependencies: Vec::new(),
             });
             dependencies.push(
                 task.dependencies
@@ -221,16 +225,16 @@ impl SelectedBuildPlanAuthoring {
                 depends_on: dependencies,
             })
             .collect::<Vec<_>>();
-        AdmittedBuildTaskFunctions {
+        SelectedBuildPlan::from_tasks(
             tasks,
-            source: self.selection.source.clone(),
-            build_file: self.selection.build_file,
-            captured: self.selection.captured.clone(),
-        }
-        .into_plan(BuildPlanConfiguration {
-            default_tasks: &defaults,
-            dependencies: &dependencies,
-        })
+            self.selection.source.clone(),
+            self.selection.build_file,
+            self.selection.captured.clone(),
+            BuildPlanConfiguration {
+                default_tasks: &defaults,
+                dependencies: &dependencies,
+            },
+        )
         .map_err(|error| authoring_error(error.to_string()))
         .and_then(|plan| {
             super::check_task_admission(&runtime)?;
@@ -260,14 +264,20 @@ impl AdmittedBuildTaskFunctions {
             .and_then(|capture| capture.path.parent())
             .and_then(Path::to_str)
             .ok_or_else(|| authoring_error("no captured BuildFile directory"))?;
+        let actions = self
+            .tasks
+            .iter()
+            .map(|task| [task.callback.value()])
+            .collect::<Vec<_>>();
         let tasks = self
             .tasks
             .iter()
-            .map(|task| BuildTaskSnapshot {
+            .zip(&actions)
+            .map(|(task, actions)| BuildTaskSnapshot {
                 name: task.declaration().name(),
                 description: task.declaration().description().unwrap_or_default(),
                 dependencies: &[],
-                action: task.callback.value(),
+                actions,
             })
             .collect::<Vec<_>>();
         let value = runtime.prepare_build_plan_value(
@@ -291,12 +301,44 @@ impl AdmittedBuildTaskFunctions {
         self,
         configuration: BuildPlanConfiguration<'_>,
     ) -> Result<SelectedBuildPlan, BuildPlanError> {
-        if !self.source.is_live() {
+        let tasks = self
+            .tasks
+            .into_iter()
+            .map(|action| TaskNode {
+                name: action.declaration().name().to_owned(),
+                description: action
+                    .declaration()
+                    .description()
+                    .unwrap_or_default()
+                    .to_owned(),
+                actions: vec![action],
+                dependencies: Vec::new(),
+            })
+            .collect();
+        SelectedBuildPlan::from_tasks(
+            tasks,
+            self.source,
+            self.build_file,
+            self.captured,
+            configuration,
+        )
+    }
+}
+
+impl SelectedBuildPlan {
+    fn from_tasks(
+        mut tasks: Vec<TaskNode>,
+        source: SelectedProgramSourceOwner,
+        primary: FunctionBindingOrigin,
+        captured: Option<Rc<BuildFileAccess>>,
+        configuration: BuildPlanConfiguration<'_>,
+    ) -> Result<Self, BuildPlanError> {
+        if !source.is_live() {
             return Err(BuildPlanError::RetiredSource);
         }
-        let mut by_name = HashMap::with_capacity(self.tasks.len());
-        for (index, task) in self.tasks.iter().enumerate() {
-            let name = task.declaration().name();
+        let mut by_name = HashMap::with_capacity(tasks.len());
+        for (index, task) in tasks.iter().enumerate() {
+            let name = task.name();
             validate_name(name)?;
             if by_name.insert(name.to_owned(), TaskIndex(index)).is_some() {
                 return Err(BuildPlanError::DuplicateTaskName(name.to_owned()));
@@ -314,14 +356,6 @@ impl AdmittedBuildTaskFunctions {
             .iter()
             .map(|name| resolve(name))
             .collect::<Result<_, _>>()?;
-        let mut tasks: Vec<_> = self
-            .tasks
-            .into_iter()
-            .map(|action| TaskNode {
-                action,
-                dependencies: Vec::new(),
-            })
-            .collect();
         let mut edited = HashSet::new();
         for edge in configuration.dependencies {
             let task = resolve(edge.task)?;
@@ -341,19 +375,17 @@ impl AdmittedBuildTaskFunctions {
             tasks,
             by_name,
             defaults,
-            primary: self.build_file,
-            captured: self.captured,
-            source: self.source,
+            primary,
+            captured,
+            source,
         })
     }
-}
 
-impl SelectedBuildPlan {
     pub(crate) fn prepare_selected_task(
         &self,
         runtime: RuntimeContext,
         name: &str,
-    ) -> Result<(RootedValue, RootedValue), runmat_runtime::RuntimeError> {
+    ) -> Result<(&[AdmittedBuildTaskFunction], RootedValue), runmat_runtime::RuntimeError> {
         let error = |message: &str| {
             runmat_runtime::build_runtime_error(message)
                 .with_identifier("RunMat:BuildTool:SelectedTask")
@@ -375,21 +407,31 @@ impl SelectedBuildPlan {
             .tasks()
             .map(|task| task.dependencies().collect::<Vec<_>>())
             .collect::<Vec<_>>();
+        let actions = self
+            .tasks
+            .iter()
+            .map(|task| {
+                task.actions
+                    .iter()
+                    .map(|action| action.callback.value())
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
         let tasks = self
             .tasks()
             .zip(&dependencies)
-            .map(|(task, dependencies)| BuildTaskSnapshot {
+            .zip(&actions)
+            .map(|((task, dependencies), actions)| BuildTaskSnapshot {
                 name: task.name(),
                 description: task.description(),
                 dependencies,
-                action: task.node.action.callback.value(),
+                actions,
             })
             .collect::<Vec<_>>();
         let defaults = self.default_tasks().collect::<Vec<_>>();
-        let selection = &self.tasks[slot.0].action;
         let context = runtime.prepare_build_task_context(
             &self.source,
-            selection.declaration.origin(),
+            self.primary,
             BuildPlanSnapshot {
                 root_folder: root,
                 defaults: &defaults,
@@ -397,7 +439,7 @@ impl SelectedBuildPlan {
             },
             slot.0,
         )?;
-        Ok((selection.callback.clone(), context))
+        Ok((&self.tasks[slot.0].actions, context))
     }
 
     pub fn build_file(&self) -> FunctionBindingOrigin {

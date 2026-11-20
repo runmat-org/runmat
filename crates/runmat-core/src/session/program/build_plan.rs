@@ -34,21 +34,30 @@ pub(super) struct ActiveBuildFile {
 }
 
 impl ActiveBuildFile {
-    pub(super) fn admit_action(
+    pub(super) fn admit_actions(
         &self,
         runtime: &RuntimeContext,
-        value: &Value,
-    ) -> Result<RootedValue, RuntimeError> {
+        values: &[&Value],
+    ) -> Result<Vec<RootedValue>, RuntimeError> {
         self.check_runtime(runtime)?;
-        let action = self.selected.file.admit_explicit_task_action(
-            runtime,
-            &self.owner,
-            &self.registry,
-            value,
-        )?;
-        let callback = action.callback().clone();
-        self.selected.explicit_actions.borrow_mut().push(action);
-        Ok(callback)
+        let actions = values
+            .iter()
+            .map(|value| {
+                self.selected.file.admit_explicit_task_action(
+                    runtime,
+                    &self.owner,
+                    &self.registry,
+                    value,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.check_runtime(runtime)?;
+        let callbacks = actions
+            .iter()
+            .map(|action| action.callback().clone())
+            .collect();
+        self.selected.explicit_actions.borrow_mut().extend(actions);
+        Ok(callbacks)
     }
 
     fn check_runtime(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {

@@ -242,18 +242,28 @@ impl RunMatSession {
     ) -> Result<(), RunError> {
         check_task_admission(runtime)?;
         require_task_admission_workspace(runtime)?;
-        let (callback, context) = plan.prepare_selected_task(runtime.clone(), task)?;
-        let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
-            std::slice::from_ref(context.value()),
-            Some(runtime),
-        )?;
         ensure_invocation_allowed(control, runtime)?;
-        self.invoke_executable(
-            file.executable(),
-            crate::ProcedureInvocation::retained_callable(callback, arguments),
-            control,
-        )
-        .await?;
+        if plan
+            .task(task)
+            .is_some_and(|task| task.actions().len() == 0)
+        {
+            return Ok(());
+        }
+        let (actions, context) = plan.prepare_selected_task(runtime.clone(), task)?;
+        for action in actions {
+            ensure_invocation_allowed(control, runtime)?;
+            check_task_admission(runtime)?;
+            let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
+                std::slice::from_ref(context.value()),
+                Some(runtime),
+            )?;
+            self.invoke_executable(
+                file.executable(),
+                crate::ProcedureInvocation::retained_callable(action.callback().clone(), arguments),
+                control,
+            )
+            .await?;
+        }
         ensure_invocation_allowed(control, runtime)?;
         check_task_admission(runtime)?;
         Ok(())

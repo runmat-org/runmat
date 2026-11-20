@@ -25,7 +25,7 @@ pub struct BuildTaskSnapshot<'a> {
     pub name: &'a str,
     pub description: &'a str,
     pub dependencies: &'a [&'a str],
-    pub action: &'a Value,
+    pub actions: &'a [&'a Value],
 }
 
 pub struct BuildPlanSnapshot<'a> {
@@ -36,7 +36,7 @@ pub struct BuildPlanSnapshot<'a> {
 
 impl RuntimeContext {
     /// Construct a real TaskContext handle with detached Plan and Task values.
-    /// Core independently admits the actual retained callback for this task.
+    /// Core independently admits the actual retained callbacks for this task.
     pub fn prepare_build_task_context(
         &self,
         source: &crate::source_context::SelectedProgramSourceOwner,
@@ -138,7 +138,7 @@ impl RuntimeContext {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn construct_selected_task(
         &self,
-        action: &RootedValue,
+        actions: &[RootedValue],
         description: &str,
         dependencies: Option<&Value>,
     ) -> BuiltinResult<RootedValue> {
@@ -153,37 +153,19 @@ impl RuntimeContext {
             .transpose()?
             .unwrap_or_default();
         let deps = deps.iter().map(String::as_str).collect::<Vec<_>>();
+        let actions = actions.iter().map(RootedValue::value).collect::<Vec<_>>();
         let _guard = self.enter();
         ensure_classes(self)?;
         self.materialize_build_task(&BuildTaskSnapshot {
             name: "",
             description,
             dependencies: &deps,
-            action: action.value(),
+            actions: &actions,
         })
     }
 
     fn materialize_build_task(&self, record: &BuildTaskSnapshot<'_>) -> BuiltinResult<RootedValue> {
-        build_task_callback_key(record.action)
-            .ok_or_else(|| invalid("Task needs an admitted local callable"))?;
-        let display_name = crate::builtins::introspection::function_handle_text::dispatch_func2str(
-            record.action.clone(),
-        )?;
-        let action = fields(
-            self,
-            ACTION,
-            &[("Name", display_name), (CALLBACK, record.action.clone())],
-        )?;
-        let mut actions = object_array::ObjectArrayConstruction::new(
-            Some(self),
-            object_array::Class::Name(ACTION.display_name()),
-            1,
-            &[1, 1],
-            std::iter::empty(),
-            true,
-        )?;
-        actions.push(action.value().clone())?;
-        let actions = actions.finish()?;
+        let actions = self.materialize_task_actions(record.actions)?;
         fields(
             self,
             TASK,
@@ -194,6 +176,29 @@ impl RuntimeContext {
                 ("Actions", actions.value().clone()),
             ],
         )
+    }
+
+    fn materialize_task_actions(&self, callbacks: &[&Value]) -> BuiltinResult<RootedValue> {
+        let mut actions = object_array::ObjectArrayConstruction::new(
+            Some(self),
+            object_array::Class::Name(ACTION.display_name()),
+            callbacks.len(),
+            &[1, callbacks.len()],
+            std::iter::empty(),
+            true,
+        )?;
+        for callback in callbacks {
+            check_cancellation(self)?;
+            build_task_callback_key(callback)
+                .ok_or_else(|| invalid("Task actions require admitted local callables"))?;
+            let callback = (**callback).clone();
+            let name = crate::builtins::introspection::function_handle_text::dispatch_func2str(
+                callback.clone(),
+            )?;
+            let action = fields(self, ACTION, &[("Name", name), (CALLBACK, callback)])?;
+            actions.push(action.value().clone())?;
+        }
+        actions.finish()
     }
 
     /// Read one authoring draft under its original retained folder owner.
@@ -226,7 +231,7 @@ impl RuntimeContext {
                     task_property(task, "Dependencies")?,
                     "Dependencies",
                 )?,
-                callback: action_callback(task)?,
+                callbacks: action_callbacks(self, task_property(task, "Actions")?)?,
             });
         }
         check_cancellation(self)?;
@@ -280,7 +285,7 @@ pub struct AuthoredBuildTask<'a> {
     pub name: &'a str,
     pub description: &'a str,
     pub dependencies: Vec<String>,
-    pub callback: &'a Value,
+    pub callbacks: Vec<&'a Value>,
 }
 
 /// Identify a physically retained callable. Callers must still validate its
@@ -342,24 +347,72 @@ fn task_name(task: &runmat_value::ObjectInstance) -> BuiltinResult<&str> {
     string_scalar(task_property(task, "Name")?).ok_or_else(|| invalid("selected task has no name"))
 }
 
-fn action_callback(task: &runmat_value::ObjectInstance) -> BuiltinResult<&Value> {
-    let invalid_action = || invalid("replacement must retain one admitted local task action");
-    let Value::ObjectArray(actions) = task_property(task, "Actions")? else {
+fn task_action_callback(action: &Value) -> BuiltinResult<&Value> {
+    let invalid_action = || invalid("TaskAction must retain an admitted local callable");
+    let Value::Object(action) = action else {
         return Err(invalid_action());
     };
-    let [Value::Object(action)] = actions.data() else {
-        return Err(invalid_action());
-    };
-    if !actions.class_name().is(ACTION)
-        || !action.class_name().is(ACTION)
-        || actions.shape() != [1, 1]
-    {
+    if !action.class_name().is(ACTION) {
         return Err(invalid_action());
     }
     match action.property(CALLBACK) {
         Some(callback) if build_task_callback_key(callback).is_some() => Ok(callback),
         _ => Err(invalid_action()),
     }
+}
+
+fn action_callbacks<'a>(
+    runtime: &RuntimeContext,
+    value: &'a Value,
+) -> BuiltinResult<Vec<&'a Value>> {
+    let Value::ObjectArray(actions) = value else {
+        return Err(invalid("Actions must be a TaskAction object array"));
+    };
+    if !actions.class_name().is(ACTION) || !matches!(actions.shape(), [1, _] | [_, 1] | [0, 0]) {
+        return Err(invalid("Actions must be a vector of TaskAction values"));
+    }
+    actions
+        .data()
+        .iter()
+        .map(|action| {
+            check_cancellation(runtime)?;
+            task_action_callback(action)
+        })
+        .collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn task_action_inputs<'a>(
+    runtime: &RuntimeContext,
+    value: &'a Value,
+) -> BuiltinResult<Vec<&'a Value>> {
+    match value {
+        Value::ObjectArray(_) => action_callbacks(runtime, value),
+        Value::Object(_) => Ok(vec![task_action_callback(value)?]),
+        Value::Cell(values)
+            if matches!(values.shape.as_slice(), [1, _] | [_, 1] | [0, 0])
+                && values.validate_layout().is_ok() =>
+        {
+            values
+                .data()
+                .iter()
+                .map(|value| {
+                    check_cancellation(runtime)?;
+                    build_task_callback_key(value)
+                        .map(|_| value)
+                        .ok_or_else(invalid_action_input)
+                })
+                .collect()
+        }
+        _ if build_task_callback_key(value).is_some() => Ok(vec![value]),
+        _ => Err(invalid_action_input()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn invalid_action_input() -> RuntimeError {
+    crate::build_runtime_error("Actions must be a live local handle, a cell vector of live local handles, or a TaskAction vector")
+        .with_identifier("RunMat:buildplan:InvalidTaskActions").build()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -410,7 +463,6 @@ pub(crate) fn validate_task_index_receiver(
     value: &Value,
 ) -> BuiltinResult<()> {
     check_cancellation(runtime)?;
-    action_callback(task_object(value)?)?;
     if crate::class_registry::issue_builtin_class_in_context(runtime, &TASK.owned()).is_none() {
         return Err(invalid("the selected task class is unavailable"));
     }
@@ -418,7 +470,9 @@ pub(crate) fn validate_task_index_receiver(
         Some(runtime),
         "Task editing",
         "the selected Task editing route requires unrestricted workspace",
-    )
+    )?;
+    action_callbacks(runtime, task_property(task_object(value)?, "Actions")?)?;
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -426,6 +480,30 @@ pub(crate) fn normalize_task_edit(
     runtime: &RuntimeContext,
     value: &Value,
     key: Option<&str>,
+) -> BuiltinResult<RootedValue> {
+    normalize_task_with_actions(runtime, value, key, None)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn replace_task_actions(
+    runtime: &RuntimeContext,
+    value: &Value,
+    actions: &[RootedValue],
+) -> BuiltinResult<RootedValue> {
+    let callbacks = actions
+        .iter()
+        .map(|action| action.value())
+        .collect::<Vec<_>>();
+    let actions = runtime.materialize_task_actions(&callbacks)?;
+    normalize_task_with_actions(runtime, value, None, Some(actions.value()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn normalize_task_with_actions(
+    runtime: &RuntimeContext,
+    value: &Value,
+    key: Option<&str>,
+    actions: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
     use crate::builtins::common::validation::value_text_scalar_string;
     validate_task_index_receiver(runtime, value)?;
@@ -442,7 +520,10 @@ pub(crate) fn normalize_task_edit(
             ("Name", Value::string(name)),
             ("Description", Value::string(description)),
             ("Dependencies", string_row(&deps)?),
-            ("Actions", task_property(task, "Actions")?.clone()),
+            (
+                "Actions",
+                actions.unwrap_or(task_property(task, "Actions")?).clone(),
+            ),
         ],
     )
 }
@@ -592,7 +673,7 @@ fn ensure_classes(runtime: &RuntimeContext) -> BuiltinResult<()> {
                             let writable = identity == PLAN && *name == "DefaultTasks"
                                 || cfg!(not(target_arch = "wasm32"))
                                     && identity == TASK
-                                    && matches!(*name, "Description" | "Dependencies");
+                                    && matches!(*name, "Description" | "Dependencies" | "Actions");
                             let visible = *name != CALLBACK;
                             let name = runmat_types::MemberName((*name).to_owned());
                             (

@@ -175,9 +175,12 @@ async fn function_file_excludes_primary_from_localfunctions() {
     assert!(package.dependencies().eq(["compile"]));
     let compile = plan.task("compile").unwrap();
     assert_eq!(compile.description(), "Compile selected source.");
-    assert_eq!(compile.declaration().origin(), compile_task.origin());
+    assert_eq!(
+        compile.action_declarations().next().unwrap().origin(),
+        compile_task.origin()
+    );
     assert!(
-        matches!(compile.action().selected_target(), CallableTarget::Bound(binding)
+        matches!(compile.actions().next().unwrap().selected_target(), CallableTarget::Bound(binding)
         if matches!(&binding.authority, BoundFunctionAuthority::Local {
             export: LocalExport::Exact(origin), ..
         } if *origin == compile_task.origin()))
@@ -285,7 +288,13 @@ async fn function_file_excludes_primary_from_localfunctions() {
         );
         assert_ne!(
             fresh.task_declarations()[0].origin(),
-            earlier.task("compile").unwrap().declaration().origin()
+            earlier
+                .task("compile")
+                .unwrap()
+                .action_declarations()
+                .next()
+                .unwrap()
+                .origin()
         );
     }
 }
@@ -343,18 +352,27 @@ assert(isempty(empty.Tasks));
 assert(isempty(empty.DefaultTasks));
 assert(strcmp(empty.RootFolder,'/workspace'));
 empty("generate") = plan("generate");
+fence = matlab.buildtool.Task();
+assert(isempty(fence.Actions));
+assert(isempty(fence.Dependencies));
+assert(strcmp(fence.Description,''));
+fence.Dependencies = "generate";
+empty("fence") = fence;
 captured = "generate";
 try
     foreign = matlab.buildtool.Task(Actions=@sin);
     error('an ambient builtin handle was accepted as a selected action');
 catch e
-    assert(strcmp(e.identifier,'RunMat:buildplan:TaskActionRequired') || ...
+    assert(strcmp(e.identifier,'RunMat:buildplan:InvalidTaskActions') || ...
         strcmp(e.identifier,'RunMat:BuildTool:SelectedTaskFunction'));
 end
-replacement = matlab.buildtool.Task(Description="Checked constructor",Dependencies="generate",Actions=@(context) checkCaptured(context,captured));
+replacement = matlab.buildtool.Task(Description="Checked constructor",Dependencies="fence",Actions={@(context) checkCaptured(context,captured),@afterCheck});
 assert(strcmp(replacement.Name,''));
 assert(strcmp(replacement.Description,'Checked constructor'));
+assert(numel(replacement.Actions) == 2);
+replacement.Actions = replacement.Actions;
 empty("package") = replacement;
+empty("failure") = matlab.buildtool.Task(Actions={@failureTask,@afterCheck});
 empty.DefaultTasks = {'package'};
 plan = empty;
 end
@@ -403,9 +421,17 @@ fclose(fid);
 end
 function ok = checkCaptured(context,captured)
 assert(strcmp(context.Task.Name,'package'));
+assert(numel(context.Task.Actions) == 2);
 assert(strcmp(fileread('outputs.txt'),captured));
 checkTask(context);
 ok = true;
+end
+function afterCheck(context)
+assert(strcmp(fileread('outputs.txt'),'generate check'));
+fid = fopen('outputs.txt','a');
+assert(fid >= 0);
+fprintf(fid,' after');
+fclose(fid);
 end
 function packageTask(context)
 assert(strcmp(pwd(),context.Plan.RootFolder));
@@ -534,13 +560,17 @@ end
     runmat_filesystem::set_current_dir_async("/parent")
         .await
         .unwrap();
-    let standalone = session
+    let mut ordinary = RunMatSession::with_options(false, false).unwrap();
+    let standalone = ordinary
         .compile_executable_unit(
             ExecutableSource::new(
                 "path:standalone-plan-fixture",
                 "standalone.m",
                 r#"
 function [first, second] = standalone()
+emptyTask = matlab.buildtool.Task();
+assert(isa(emptyTask,'matlab.buildtool.Task'));
+assert(isempty(emptyTask.Actions));
 first = buildplan();
 second = buildplan;
 assert(isa(first,'matlab.buildtool.Plan'));
@@ -557,14 +587,15 @@ end
         .unwrap();
     let mut request = ProcedureInvocation::function("standalone", vec![]);
     request.requested_outputs = 2;
-    let plans = session
+    let plans = ordinary
         .invoke_executable(&standalone, request, &control)
         .await
         .unwrap();
     let [first, second] = plans.as_slice() else {
         panic!("expected both standalone values");
     };
-    let runtime = session.execution_runtime_context(standalone.revision().program_revision.clone());
+    let runtime =
+        ordinary.execution_runtime_context(standalone.revision().program_revision.clone());
     let alias = (*first).clone();
     assert!(runtime.matches_authored_build_plan(first, &alias).unwrap());
     assert!(!runtime.matches_authored_build_plan(first, second).unwrap());
@@ -601,7 +632,9 @@ end
         .task("package")
         .unwrap()
         .dependencies()
-        .eq(["generate"]));
+        .eq(["fence"]));
+    assert_eq!(edited_plan.task("fence").unwrap().actions().len(), 0);
+    assert_eq!(edited_plan.task("package").unwrap().actions().len(), 2);
     session
         .run_selected_build_plan(&graph_file, &edited_plan, &[], &control)
         .await
@@ -610,8 +643,14 @@ end
         original
             .read_project_path("/workspace/outputs.txt")
             .unwrap(),
-        b"generate check"
+        b"generate check after"
     );
+    let failure = session
+        .run_selected_build_plan(&graph_file, &edited_plan, &["failure"], &control)
+        .await
+        .unwrap_err();
+    assert!(matches!(failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:BuildToolFixture:Failed")));
     session
         .run_selected_build_plan(&graph_file, &graph, &[], &control)
         .await

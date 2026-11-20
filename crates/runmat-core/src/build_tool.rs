@@ -88,6 +88,7 @@ impl AdmittedBuildTaskFunctions {
     }
 }
 
+#[derive(Clone)]
 pub struct AdmittedBuildTaskFunction {
     declaration: BuildTaskDeclaration,
     callable: RepeatableCallable,

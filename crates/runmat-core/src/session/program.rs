@@ -65,18 +65,18 @@ impl SessionProgramService {
 }
 
 impl RuntimeProgramService for SessionProgramService {
-    fn admit_build_task_action(
+    fn admit_build_task_actions(
         &self,
         runtime: &RuntimeContext,
-        action: &runmat_value::Value,
-    ) -> Result<runmat_runtime::execution::RootedValue, runmat_runtime::RuntimeError> {
+        actions: &[&runmat_value::Value],
+    ) -> Result<Vec<runmat_runtime::execution::RootedValue>, runmat_runtime::RuntimeError> {
         let build = self
             .active
             .borrow()
             .last()
             .and_then(|entry| entry.build.clone())
             .ok_or_else(build_plan::build_file_required)?;
-        build.admit_action(runtime, action)
+        build.admit_actions(runtime, actions)
     }
 
     fn validate_build_plan_edit(

@@ -1818,8 +1818,9 @@ pub trait RuntimeAnalysisService {
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
 pub trait RuntimeProgramService {
-    /// Retain an explicit Task action under the exact active BuildFile.
-    fn admit_build_task_action(&self, _runtime: &RuntimeContext, _action: &Value) -> Result<crate::execution::RootedValue, RuntimeError> {
+    /// Retain an ordered Task action list under the exact active BuildFile.
+    /// A failed list must not leave a partially admitted action set.
+    fn admit_build_task_actions(&self, _runtime: &RuntimeContext, _actions: &[&Value]) -> Result<Vec<crate::execution::RootedValue>, RuntimeError> {
         Err(crate::build_runtime_error("Task actions require an active selected BuildFile")
             .with_identifier("RunMat:buildplan:BuildFileRequired").build())
     }

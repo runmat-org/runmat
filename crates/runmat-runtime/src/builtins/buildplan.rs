@@ -101,24 +101,27 @@ fn buildtool_task(
             return Err(invalid_task_options());
         }
     }
-    let action = action
-        .filter(|value| crate::context::build_task_callback_key(value).is_some())
-        .ok_or_else(|| {
-            error(
-                "RunMat:buildplan:TaskActionRequired",
-                "Task construction requires one live local function handle or closure",
-            )
-        })?;
-    let service = runtime
-        .service_ports()
-        .require_program("construct Task")
-        .map_err(|_| required())?;
-    let retained = service.admit_build_task_action(runtime, action)?;
+    let retained = action
+        .map(|value| retain_task_actions(runtime, value))
+        .transpose()?
+        .unwrap_or_default();
     runtime.construct_selected_task(
         &retained,
         description.as_deref().unwrap_or_default(),
         dependencies,
     )
+}
+
+fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<Vec<RootedValue>> {
+    let actions = crate::context::task_action_inputs(runtime, value)?;
+    if actions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let service = runtime
+        .service_ports()
+        .require_program("admit Task actions")
+        .map_err(|_| required())?;
+    service.admit_build_task_actions(runtime, &actions)
 }
 
 fn invalid_task_options() -> crate::RuntimeError {
@@ -262,6 +265,17 @@ async fn task_subsasgn(
             "RunMat:buildplan:TaskPropertyRequired",
             "edit a selected Task through a writable property",
         ));
+    }
+    if matches!(path.steps()[0].selector(), ObjectIndexSelector::Member(name) if name.as_str() == "Actions")
+    {
+        if path.steps().len() != 1 {
+            return Err(error(
+                "RunMat:buildplan:IndexedActionAssignmentUnavailable",
+                "assign the complete Task action list",
+            ));
+        }
+        let actions = retain_task_actions(runtime, &rhs)?;
+        return crate::context::replace_task_actions(runtime, &task, &actions);
     }
     let proposal = protocol::assign_builtin_subscript_path(
         Some(runtime),
