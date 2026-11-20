@@ -14,6 +14,8 @@ use runmat_value::{NumericDType, Value};
 
 #[path = "explanation/predictors.rs"]
 mod predictors;
+#[path = "explanation/weights.rs"]
+mod weights;
 use predictors::Predictors;
 
 /// Immutable inputs and observed predictions for the custom-data branch.
@@ -46,6 +48,46 @@ impl SelectedLimeRegressionSamples {
         self.predictors.rows
     }
 
+    /// Compute Gaussian weights in retained sample order for the default
+    /// continuous Euclidean metric. `None` uses the documented width of 0.75.
+    /// This operation does not call the black box or fit a surrogate.
+    #[doc(hidden)]
+    pub async fn query_euclidean_weights(
+        &self,
+        runtime: &RuntimeContext,
+        query: Value,
+        kernel_width: Option<f64>,
+    ) -> Result<RootedValue, RuntimeError> {
+        self.require_session(runtime)?;
+        let width = kernel_width.unwrap_or(0.75);
+        if !width.is_finite() || width <= 0.0 {
+            return Err(invalid("KernelWidth must be finite and positive"));
+        }
+        let allocation = capture(runtime)?;
+        let scope = runtime.prepare_poll_scope()?;
+        let query = RootedValue::in_captured_context(query, runtime, &allocation)?;
+        scope
+            .construct_result_unboxed(move |runtime| async move {
+                Predictors::inspect(
+                    &runtime,
+                    &allocation,
+                    query.value(),
+                    Some(&self.predictors.schema),
+                )
+                .await?;
+                weights::euclidean(
+                    &runtime,
+                    &allocation,
+                    &self.predictors,
+                    self.synthetic_data.value(),
+                    query.value(),
+                    width,
+                )
+                .await
+            })
+            .await
+    }
+
     /// Evaluate one finite matching query row without rebuilding or
     /// replaying the original sample batch.
     pub async fn predict_query(
@@ -53,11 +95,7 @@ impl SelectedLimeRegressionSamples {
         runtime: &RuntimeContext,
         query: Value,
     ) -> Result<RootedValue, RuntimeError> {
-        if runtime.local_identity() != self.session {
-            return Err(unsupported(
-                "the regression predictor belongs to another session",
-            ));
-        }
+        self.require_session(runtime)?;
         let allocation = capture(runtime)?;
         let scope = runtime.prepare_poll_scope()?;
         let query = RootedValue::in_captured_context(query, runtime, &allocation)?;
@@ -73,6 +111,16 @@ impl SelectedLimeRegressionSamples {
                 evaluate(&runtime, &allocation, &self.callable, query.value(), 1).await
             })
             .await
+    }
+
+    fn require_session(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        if runtime.local_identity() == self.session {
+            Ok(())
+        } else {
+            Err(unsupported(
+                "the regression predictor belongs to another session",
+            ))
+        }
     }
 }
 

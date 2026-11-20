@@ -22,12 +22,12 @@ pub(super) enum Schema {
 
 #[derive(PartialEq, Eq)]
 pub(super) struct Variable {
-    name: String,
-    class: VariableClass,
+    pub(super) name: String,
+    pub(super) class: VariableClass,
 }
 
 #[derive(PartialEq, Eq)]
-enum VariableClass {
+pub(super) enum VariableClass {
     Numeric(NumericDType),
     Logical,
     Categorical,

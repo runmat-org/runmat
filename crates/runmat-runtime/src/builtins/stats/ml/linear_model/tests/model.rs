@@ -193,6 +193,21 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
 
     let foreign = exact_fixture_runtime();
     assert!(block_on(result.predict_query(&foreign, Value::Num(7.0))).is_err());
+    assert!(block_on(result.query_euclidean_weights(&foreign, Value::Num(5.0), None)).is_err());
+    assert!(
+        block_on(result.query_euclidean_weights(&runtime, Value::Num(5.0), Some(0.0))).is_err()
+    );
+    let weights =
+        block_on(result.query_euclidean_weights(&runtime, Value::Num(5.0), None)).unwrap();
+    assert_eq!(tensor(weights.value()).shape(), [3, 1]);
+    let weights = tensor(weights.value()).materialize_f64();
+    assert!((weights[0] - (-8.0_f64 / 9.0).exp()).abs() < 1e-14);
+    assert_eq!(weights[1], 1.0);
+    assert_eq!(weights[0], weights[2]);
+    let cancel = runmat_execution::CancellationSource::new();
+    let cancelled = runtime.clone().with_cancellation_token(cancel.token());
+    cancel.cancel(runmat_execution::CancellationReason::User);
+    assert!(block_on(result.query_euclidean_weights(&cancelled, Value::Num(5.0), None)).is_err());
     assert!(block_on(result.predict_query(
         &runtime,
         Value::Tensor(Tensor::from_f32(vec![7.0], vec![1, 1]).unwrap()),
@@ -299,8 +314,39 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
 
     let prediction = block_on(result.predict_query(&runtime, query.clone())).unwrap();
     assert!((tensor(prediction.value()).materialize_f64()[0] - 15.0).abs() < 1.0e-10);
+    assert!(block_on(result.query_euclidean_weights(&runtime, query.clone(), None)).is_err());
     assert_eq!(calls.get(), 6);
     assert_eq!(observed_tables.borrow().as_slice(), [samples, query]);
+
+    let numeric_names = || vec!["x1".into(), "Second".into()];
+    let samples = table_from_columns(
+        numeric_names(),
+        vec![
+            tensor_value(vec![4.0, 5.0, 6.0], 3, 1),
+            tensor_value(vec![0.0, 2.0, f64::MAX], 3, 1),
+        ],
+    )
+    .unwrap();
+    let result = block_on(prepare(samples).unwrap()).unwrap();
+    let query = |second| {
+        table_from_columns(numeric_names(), vec![Value::Num(5.0), Value::Num(second)]).unwrap()
+    };
+    let weights =
+        block_on(result.query_euclidean_weights(&runtime, query(2.0), Some(1.0))).unwrap();
+    let weights = tensor(weights.value()).materialize_f64();
+    // Two predictors: squared distances [5, 0, MAX²] are divided by
+    // p=2 before the Gaussian. A very far sample can legitimately weigh 0.
+    assert!((weights[0] - (-1.25_f64).exp()).abs() < 1e-14);
+    assert_eq!(weights[1], 1.0);
+    assert_eq!(weights[2], 0.0);
+    let weights =
+        block_on(result.query_euclidean_weights(&runtime, query(-f64::MAX), Some(f64::MAX)))
+            .unwrap();
+    let weights = tensor(weights.value()).materialize_f64();
+    // MAX - (-MAX) and sqrt(p)*MAX each overflow as separate f64
+    // operations, but the normalized distance is exactly sqrt(2).
+    assert!((weights[2] - (-1.0_f64).exp()).abs() < 1e-14);
+    assert_eq!(calls.get(), 7, "weighting never replays the black box");
 }
 
 #[test]
