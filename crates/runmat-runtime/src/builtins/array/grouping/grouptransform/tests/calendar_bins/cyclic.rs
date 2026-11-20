@@ -153,4 +153,34 @@ fn check_zoned(values: Value, method: Value) {
             "{field}"
         );
     }
+    for (field, rows, sums) in [
+        ("dayname", ["Sunday"; 6], [68.; 6]),
+        (
+            "monthname",
+            [
+                "March", "March", "November", "November", "November", "November",
+            ],
+            [23., 23., 45., 45., 45., 45.],
+        ),
+    ] {
+        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        let output = transform(
+            values.clone(),
+            dates.clone(),
+            vec![Value::string(field), method.clone()],
+        )
+        .unwrap();
+        let Value::OutputList(results) = output.value() else {
+            panic!("expected zoned calendar name groups");
+        };
+        assert_eq!(numeric(&results[0]), sums, "{field}");
+        let Value::Object(labels) = &results[1] else {
+            panic!("expected categorical calendar names");
+        };
+        assert_eq!(
+            crate::builtins::table::categorical_observation_labels(labels).unwrap(),
+            rows.map(|name| Some(name.to_owned())),
+            "{field}"
+        );
+    }
 }

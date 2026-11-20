@@ -1,6 +1,6 @@
 //! Prepare grouping keys, retaining any categorical variables exposed to callers.
 
-use super::{builtin, invalid, options, BuiltinResult, Controls, GroupColumn, RootedValue};
+use super::{invalid, options, BuiltinResult, Controls, GroupColumn, RootedValue};
 use crate::context::RuntimeContext;
 use runmat_value::Value;
 
@@ -100,36 +100,26 @@ async fn apply(
         let labels = component.project(runtime, column.value(), name).await?;
         return retain_labels(out, column, name, labels);
     }
-    let named_component = match name.as_deref() {
+    if let Some((name, component)) = name
+        .as_deref()
+        .and_then(|name| calendar::Name::from_name(name).map(|component| (name, component)))
+    {
+        let labels = component.project(runtime, column.value(), name).await?;
+        return retain_labels(out, column, name, labels);
+    }
+    match name.as_deref() {
         Some("none") => {
             out.columns.push(column);
             return Ok(());
         }
-        Some("dayname") => Some(("dayname", "day")),
-        Some("monthname") => Some(("monthname", "month")),
         Some(other) => {
             return Err(invalid(format!(
                 "grouptransform: unsupported datetime binning scheme '{other}'",
             )))
         }
-        None => None,
-    };
-    if let Some((prefix, component)) = named_component {
-        if !matches!(column.value(), Value::Object(value) if value.is_class(runmat_types::standard::DATETIME))
-        {
-            return Err(invalid(format!(
-                "grouptransform: '{prefix}' binning requires datetime grouping values",
-            )));
-        }
-        let names = builtin(
-            runtime,
-            component,
-            vec![column.value().clone(), Value::string("name")],
-        )
-        .await?;
-        let labels = builtin(runtime, "categorical", vec![names.value().clone()]).await?;
-        return retain_labels(out, column, prefix, labels);
-    } else if table {
+        None => {}
+    }
+    if table {
         crate::context::host_allocation::require_unbounded_workspace(
             runtime,
             "grouptransform",

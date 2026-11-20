@@ -11,7 +11,9 @@ use runmat_value::Value;
 
 mod clock;
 mod components;
+mod name;
 pub(super) use components::Component;
+pub(super) use name::Name;
 
 #[derive(Clone, Copy)]
 pub(super) enum Unit {
