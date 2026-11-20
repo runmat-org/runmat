@@ -18,6 +18,17 @@ mod test_source_authority;
 use program_sources::identity::{executable_primary_access_path, executable_source_identity};
 use test_source_authority::CapturedTestSourceAuthority;
 
+enum ExecutableComposition<'a> {
+    Default,
+    Test(&'a CapturedTestSourceAuthority<'a>),
+    Snapshot(
+        &'a runmat_package::FrozenProjectHandoff,
+        &'a CapturedSourceBytes,
+    ),
+    #[cfg(not(target_arch = "wasm32"))]
+    RetainedPrimary,
+}
+
 fn fatal_frontend_diagnostic(
     diagnostics: &[runmat_hir::HirDiagnostic],
 ) -> Option<&runmat_hir::HirDiagnostic> {
@@ -854,8 +865,12 @@ impl RunMatSession {
         source: impl Into<Cow<'a, crate::ExecutableSource>>,
         program_revision: Option<runmat_execution::ProgramRevision>,
     ) -> std::result::Result<crate::ExecutableUnit, RunError> {
-        self.compile_executable_unit_inner(source.into(), program_revision, None, None)
-            .await
+        self.compile_executable_unit_inner(
+            source.into(),
+            program_revision,
+            ExecutableComposition::Default,
+        )
+        .await
     }
 
     /// Compile one selected test source from its frozen run, while retaining
@@ -884,8 +899,7 @@ impl RunMatSession {
         self.compile_executable_unit_inner(
             Cow::Owned(source),
             Some(snapshot.program_revision.clone()),
-            Some(&authority),
-            None,
+            ExecutableComposition::Test(&authority),
         )
         .await
     }
@@ -931,8 +945,22 @@ impl RunMatSession {
         self.compile_executable_unit_inner(
             Cow::Owned(source),
             Some(program_revision),
+            ExecutableComposition::Snapshot(handoff, captured),
+        )
+        .await
+    }
+
+    /// The worker has authenticated these source bytes independently. Build
+    /// only the admitted file and its own local/nested definitions.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) async fn compile_retained_worker_primary(
+        &mut self,
+        source: crate::ExecutableSource,
+    ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        self.compile_executable_unit_inner(
+            Cow::Owned(source),
             None,
-            Some((handoff, captured)),
+            ExecutableComposition::RetainedPrimary,
         )
         .await
     }
@@ -941,10 +969,33 @@ impl RunMatSession {
         &mut self,
         source: Cow<'_, crate::ExecutableSource>,
         program_revision: Option<runmat_execution::ProgramRevision>,
-        test_authority: Option<&CapturedTestSourceAuthority<'_>>,
-        captured_snapshot: Option<(&runmat_package::FrozenProjectHandoff, &CapturedSourceBytes)>,
+        composition: ExecutableComposition<'_>,
     ) -> std::result::Result<crate::ExecutableUnit, RunError> {
-        self.ensure_user_path_hydrated().await?;
+        let (test_authority, captured_snapshot, retained_primary) = match composition {
+            ExecutableComposition::Default => (None, None, false),
+            ExecutableComposition::Test(authority) => (Some(authority), None, false),
+            ExecutableComposition::Snapshot(handoff, captured) => {
+                (None, Some((handoff, captured)), false)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            ExecutableComposition::RetainedPrimary => (None, None, true),
+        };
+        if retained_primary {
+            self.sync_workspace_binding_metadata()
+                .map_err(RunError::Runtime)?;
+            if self.project_handoff.is_some()
+                || !self.function_registry.functions.is_empty()
+                || !self.lowering_workspace_bindings().is_empty()
+            {
+                return Err(RunError::Runtime(
+                    build_runtime_error("a retained worker source requires a session without ambient compiler definitions")
+                        .with_identifier("RunMat:WorkerTaskHook:CompilerScope")
+                        .build(),
+                ));
+            }
+        } else {
+            self.ensure_user_path_hydrated().await?;
+        }
         let snapshot = captured_snapshot.map(|(handoff, _)| handoff);
         if let (Some(requested), Some(installed)) =
             (program_revision.as_ref(), self.project_revision())
@@ -962,7 +1013,9 @@ impl RunMatSession {
             }
         }
 
-        let primary_access_path = if let Some(authority) = test_authority {
+        let primary_access_path = if retained_primary {
+            Ok(None)
+        } else if let Some(authority) = test_authority {
             Ok(authority.primary_access_path().map(str::to_owned))
         } else {
             executable_primary_access_path(&source, snapshot.or(self.project_handoff.as_ref()))
@@ -982,7 +1035,9 @@ impl RunMatSession {
                 .unwrap_or_else(|| source.relative_path.clone());
             session.active_source_fullpath_name = primary_access_path;
 
-            let companion_result = if let Some((handoff, captured)) = captured_snapshot {
+            let companion_result = if retained_primary {
+                Ok(CompanionSourceDiscovery::default())
+            } else if let Some((handoff, captured)) = captured_snapshot {
                 let anchor = handoff.project.manifest_path.to_string_lossy();
                 match project_compilation_context_from_handoff(
                     session
