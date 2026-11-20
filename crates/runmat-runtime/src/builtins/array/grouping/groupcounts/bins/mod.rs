@@ -33,13 +33,11 @@ pub(super) fn apply(
     if scalar_text(specification)?.is_some_and(|text| text.eq_ignore_ascii_case("none")) {
         return Ok(None);
     }
-    let values = numeric_values(columns[0].value())?;
-    let included_right = edge == IncludedEdge::Right;
-    let (assignments, labels) = if is_bin_count(specification) {
-        equal_width::assign(&values, bin_count(specification)?, included_right)?
-    } else {
-        explicit_edges(&values, specification, included_right)?
-    };
+    let (assignments, labels) = plan(
+        columns[0].value(),
+        specification,
+        edge == IncludedEdge::Right,
+    )?;
     let rows = assignments
         .into_iter()
         .map(|bin| {
@@ -57,20 +55,32 @@ pub(super) fn apply(
     Ok(Some(BinLevels { labels }))
 }
 
-pub(in crate::builtins::array::grouping) fn categorical_from_edges(
+pub(in crate::builtins::array::grouping) fn categorical_bins(
     source: &Value,
     specification: &Value,
     included_right: bool,
 ) -> BuiltinResult<Value> {
+    let (assignments, labels) = plan(source, specification, included_right)?;
+    categorical_bin_column(source, assignments, labels)
+}
+
+fn plan(
+    source: &Value,
+    specification: &Value,
+    included_right: bool,
+) -> BuiltinResult<(Vec<Option<usize>>, Vec<String>)> {
     if matches!(specification, Value::Tensor(edges) if
         crate::builtins::common::shape::effective_rank(edges.shape()) > 2
         || (edges.rows() > 1 && edges.cols() > 1))
     {
         return Err(error::invalid("numeric bin edges must be a vector"));
     }
-    let (assignments, labels) =
-        explicit_edges(&numeric_values(source)?, specification, included_right)?;
-    categorical_bin_column(source, assignments, labels)
+    let values = numeric_values(source)?;
+    if is_bin_count(specification) {
+        equal_width::assign(&values, bin_count(specification)?, included_right)
+    } else {
+        explicit_edges(&values, specification, included_right)
+    }
 }
 
 fn unwrap_specification(value: &Value) -> BuiltinResult<&Value> {

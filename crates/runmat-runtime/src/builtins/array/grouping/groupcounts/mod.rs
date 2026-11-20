@@ -30,7 +30,7 @@ pub(super) fn apply_numeric_group_bins(
     bins::apply(columns, std::slice::from_ref(specification), edge).map(|_| ())
 }
 
-pub(super) use bins::categorical_from_edges as numeric_group_edge_categories;
+pub(super) use bins::categorical_bins as numeric_group_categories;
 
 #[runtime_builtin(
     name = "groupcounts",

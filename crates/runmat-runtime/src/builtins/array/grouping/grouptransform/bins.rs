@@ -130,7 +130,7 @@ async fn apply(
             "grouptransform",
             "numeric bin planning needs an unrestricted workspace",
         )?;
-        let labels = super::super::groupcounts::numeric_group_edge_categories(
+        let labels = super::super::groupcounts::numeric_group_categories(
             column.value(),
             scheme,
             include_right,

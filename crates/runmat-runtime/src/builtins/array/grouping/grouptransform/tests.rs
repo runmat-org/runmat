@@ -218,19 +218,32 @@ fn grouptransform_appends_ordinal_numeric_bins_to_tables() {
         vec![groups.clone(), tensor(&[3., 10., 7., 14.], 4, 1)],
     )
     .unwrap();
-    for (side, scores, categories) in [
-        ("left", [10., 24., 10., 24.], ["[1, 3)", "[3, 6)", "[6, 7]"]),
+    let edges = tensor(&[1., 3., 6., 7.], 1, 4);
+    for (scheme, side, scores, categories) in [
         (
+            edges.clone(),
+            "left",
+            [10., 24., 10., 24.],
+            &["[1, 3)", "[3, 6)", "[6, 7]"][..],
+        ),
+        (
+            edges,
             "right",
             [20., 20., 20., 14.],
-            ["[1, 3]", "(3, 6]", "(6, 7]"],
+            &["[1, 3]", "(3, 6]", "(6, 7]"][..],
+        ),
+        (
+            Value::Num(2.),
+            "right",
+            [20., 20., 20., 14.],
+            &["[1, 3]", "(3, 5]"][..],
         ),
     ] {
         let out = transform(
             source.clone(),
             Value::string("Age"),
             vec![
-                tensor(&[1., 3., 6., 7.], 1, 4),
+                scheme,
                 Value::FunctionHandle("sum".into()),
                 Value::string("IncludedEdge"),
                 Value::string(side),
