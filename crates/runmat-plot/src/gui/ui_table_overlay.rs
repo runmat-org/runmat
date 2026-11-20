@@ -117,7 +117,15 @@ fn paint_styled_cell(
         UiTableTextAlignment::Right => (rect.right() - CELL_HORIZONTAL_PAD, Align2::RIGHT_CENTER),
     };
     let position = pos2(x, rect.center().y);
-    let font = FontId::proportional(12.0);
+    let font = style.font_name.as_deref().map_or_else(
+        || FontId::proportional(12.0),
+        |name| {
+            FontId::new(
+                12.0,
+                crate::overlay::resolve_font_family(painter.ctx(), name),
+            )
+        },
+    );
     let color = style.foreground.map_or(default_text_color, rgb);
     let bold = style.font_weight == Some(UiTableFontWeight::Bold);
     let italic = style.font_angle == Some(UiTableFontAngle::Italic);
@@ -251,20 +259,30 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     };
 
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
-    let position = [20.0, 20.0, 115.0, 155.0];
+    let position = [20.0, 20.0, 115.0, 197.0];
     let oversized = format!("start-A {} tail-e\u{301}", "middle ".repeat(60));
+    let installed: Arc<str> = "Fixture Mono".into();
+    let unavailable: Arc<str> = "Not installed in this context".into();
     figure
         .insert_ui_table(
             UiTablePresentation::from_cell_previews(
                 0,
                 position,
-                5,
+                7,
                 1,
                 vec!["Amount".into()],
-                ["10", "10", &oversized, &oversized, "stays intact"]
-                    .into_iter()
-                    .map(|text| vec![UiTablePreviewText::from_literal(text)])
-                    .collect(),
+                [
+                    "10",
+                    "10",
+                    &oversized,
+                    &oversized,
+                    "stays intact",
+                    "iiiiii",
+                    "iiiiii",
+                ]
+                .into_iter()
+                .map(|text| vec![UiTablePreviewText::from_literal(text)])
+                .collect(),
             )
             .unwrap(),
         )
@@ -304,10 +322,30 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                         ..Default::default()
                     },
                 },
+                UiTableStyleLayer {
+                    target: UiTableStyleTarget::Row { row: 5 },
+                    style: UiTableCellStyle {
+                        font_name: Some(installed.clone()),
+                        ..Default::default()
+                    },
+                },
+                UiTableStyleLayer {
+                    target: UiTableStyleTarget::Row { row: 6 },
+                    style: UiTableCellStyle {
+                        font_name: Some(unavailable.clone()),
+                        ..Default::default()
+                    },
+                },
             ],
         )
         .unwrap();
     let context = egui::Context::default();
+    let mut fonts = egui::FontDefinitions::default();
+    let mono = fonts.families[&egui::FontFamily::Monospace].clone();
+    fonts
+        .families
+        .insert(egui::FontFamily::Name(installed.clone()), mono);
+    context.set_fonts(fonts);
     let display_area = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 300.0));
     let result = context.run(
         egui::RawInput {
@@ -371,4 +409,23 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         .cell_text_tail(2, 0)
         .unwrap()
         .ends_with("tail-e\u{301}"));
+    let probes = glyphs("iiiiii");
+    assert_eq!(probes.len(), 2);
+    let named = egui::FontFamily::Name(installed.clone());
+    let painted_name = |shape: &egui::epaint::TextShape| {
+        shape.galley.job.sections[0].format.font_id.family.clone()
+    };
+    let named_shape = probes
+        .iter()
+        .find(|probe| painted_name(probe) == named)
+        .unwrap();
+    let fallback_shape = probes
+        .iter()
+        .find(|probe| painted_name(probe) == egui::FontFamily::Proportional)
+        .unwrap();
+    assert_ne!(named_shape.galley.size().x, fallback_shape.galley.size().x);
+    assert_eq!(
+        figure.ui_tables()[0].cell_style(6, 0).font_name,
+        Some(unavailable)
+    );
 }

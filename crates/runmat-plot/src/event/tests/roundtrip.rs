@@ -49,6 +49,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             font_weight: Some(UiTableFontWeight::Bold),
             font_angle: None,
             horizontal_clipping: None,
+            font_name: None,
         },
     };
     let mut cell_style = UiTableStyleLayer {
@@ -60,10 +61,11 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             font_weight: None,
             font_angle: None,
             horizontal_clipping: None,
+            font_name: None,
         },
     };
     figure
-        .replace_ui_table_styles(7, vec![table_style, cell_style])
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
         .unwrap();
     let weight_only = FigureScene::capture(&figure);
     assert_eq!(
@@ -79,7 +81,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     assert!(weight_only.into_figure().is_ok());
     cell_style.style.font_angle = Some(UiTableFontAngle::Italic);
     figure
-        .replace_ui_table_styles(7, vec![table_style, cell_style])
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
         .unwrap();
     let angle_scene = FigureScene::capture(&figure);
     assert_eq!(
@@ -95,7 +97,23 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     assert!(angle_scene.into_figure().is_ok());
     cell_style.style.horizontal_clipping = Some(UiTableHorizontalClipping::Left);
     figure
-        .replace_ui_table_styles(7, vec![table_style, cell_style])
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
+        .unwrap();
+    let clipped = FigureScene::capture(&figure);
+    assert_eq!(
+        clipped.schema_version,
+        FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION
+    );
+    let mut downgraded = clipped.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table horizontal clipping"));
+    assert!(clipped.into_figure().is_ok());
+    cell_style.style.font_name = Some("Requested family".into());
+    figure
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
         .unwrap();
     let expected = UiTableCellStyle {
         background: table_style.style.background,
@@ -108,19 +126,32 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
         style: table_style.style,
     };
     assert!(figure.replace_ui_table_styles(7, vec![outside]).is_err());
+    let invalid_font = UiTableStyleLayer {
+        target: UiTableStyleTarget::Table,
+        style: UiTableCellStyle {
+            font_name: Some(
+                "x".repeat(UiTablePresentation::MAX_FONT_NAME_BYTES + 1)
+                    .into(),
+            ),
+            ..Default::default()
+        },
+    };
+    assert!(figure
+        .replace_ui_table_styles(7, vec![invalid_font])
+        .is_err());
     assert_eq!(figure.ui_tables()[0], before_refusal);
     assert_eq!(figure.ui_tables()[0].cell_style(0, 0), expected);
     let scene = FigureScene::capture(&figure);
     assert_eq!(
         scene.schema_version,
-        FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION
+        FigureScene::UI_TABLE_FONT_NAME_SCHEMA_VERSION
     );
     let mut downgraded = scene.clone();
-    downgraded.schema_version = FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION;
+    downgraded.schema_version = FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION;
     assert!(downgraded
         .into_figure()
         .unwrap_err()
-        .contains("app table horizontal clipping"));
+        .contains("app table font family"));
     let content = serde_json::to_vec(&scene).unwrap();
     let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
     let mut reopened = reopened.into_figure().unwrap();

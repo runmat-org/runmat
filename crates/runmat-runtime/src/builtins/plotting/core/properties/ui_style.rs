@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use runmat_plot::plots::figure::{
     UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
-    UiTableTextAlignment,
+    UiTablePresentation, UiTableTextAlignment,
 };
 use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 
@@ -94,6 +94,9 @@ impl<'a> UiStyleFields<'a> {
                 Some("FontColor") => style.font_color = rgb("FontColor", value)?,
                 Some("FontName") => {
                     let font = text("FontName", value)?;
+                    if font.len() > UiTablePresentation::MAX_FONT_NAME_BYTES {
+                        return Err(invalid_property("FontName", "a bounded font family name"));
+                    }
                     style.font_name = (!font.is_empty()).then_some(font);
                 }
                 Some("FontWeight") => {
@@ -249,14 +252,10 @@ pub(crate) fn prepare_table_style(
     let object = style_object(runtime, style, "addStyle")?;
     let pairs = object.properties().iter().collect::<Vec<_>>();
     let fields = UiStyleFields::parse(&pairs)?;
-    if fields.font_name.is_some()
-        || fields.interpreter.is_some()
-        || fields.icon.is_some()
-        || fields.icon_alignment.is_some()
-    {
+    if fields.interpreter.is_some() || fields.icon.is_some() || fields.icon_alignment.is_some() {
         return Err(plotting_error(
             "addStyle",
-            "addStyle: the selected table renderer supports background color, font color, font weight, font angle, horizontal alignment, and horizontal clipping",
+            "addStyle: the selected table renderer does not support the requested interpreter, icon, or icon alignment",
         ));
     }
     Ok(UiTableCellStyle {
@@ -265,6 +264,7 @@ pub(crate) fn prepare_table_style(
         font_weight: fields.font_weight,
         font_angle: fields.font_angle,
         horizontal_clipping: fields.horizontal_clipping,
+        font_name: fields.font_name.as_deref().map(std::sync::Arc::from),
         alignment: fields
             .horizontal_alignment
             .map(|alignment| match alignment {
@@ -403,6 +403,7 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
             ("FontColor", &color_clear),
             ("Icon", &empty),
             ("HorizontalClipping", &empty),
+            ("FontName", &empty),
         ])
         .unwrap(),
         UiStyleFields::default()

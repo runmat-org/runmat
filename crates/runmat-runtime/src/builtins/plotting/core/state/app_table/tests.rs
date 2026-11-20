@@ -179,6 +179,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let bold = Value::from("bold");
         let italic = Value::from("italic");
         let normal = Value::from("normal");
+        let monospace = Value::from("Fixture Mono");
+        let proportional = Value::from("proportional");
         let missing_named_target = Value::from("Torque");
         assert!(
             add(
@@ -218,6 +220,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 ("FontWeight", &bold),
                 ("FontAngle", &italic),
                 ("HorizontalClipping", &left),
+                ("FontName", &monospace),
             ],
         )
         .unwrap();
@@ -230,6 +233,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 ("FontWeight", &normal),
                 ("FontAngle", &normal),
                 ("HorizontalClipping", &right),
+                ("FontName", &proportional),
             ],
         )
         .unwrap();
@@ -260,6 +264,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(objects.shape(), [3, 1]);
         let stored = ui_style::style_object(&runtime, &objects.data()[0], "test").unwrap();
         assert_eq!(stored.property("BackgroundColor"), Some(&red));
+        let cell_style = ui_style::style_object(&runtime, &objects.data()[1], "test").unwrap();
+        assert_eq!(cell_style.property("FontName"), Some(&monospace));
         let Some(Value::Cell(indices)) = variables.fields.get("TargetIndex") else {
             panic!("expected a TargetIndex cell column");
         };
@@ -276,6 +282,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 font_weight: Some(UiTableFontWeight::Normal),
                 font_angle: Some(UiTableFontAngle::Normal),
                 horizontal_clipping: Some(UiTableHorizontalClipping::Right),
+                font_name: Some("proportional".into()),
             },
             "later rows override an earlier cell only for properties they specify",
         );
@@ -315,6 +322,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 font_weight: Some(UiTableFontWeight::Bold),
                 font_angle: Some(UiTableFontAngle::Italic),
                 horizontal_clipping: Some(UiTableHorizontalClipping::Left),
+                font_name: Some("Fixture Mono".into()),
             },
         );
         assert_eq!(painted(1, 1), UiTableCellStyle::default());

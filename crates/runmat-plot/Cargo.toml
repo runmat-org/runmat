@@ -28,7 +28,7 @@ tracing = "0.1"
 once_cell = "1.19"
 
 # Serialization and config
-serde = { workspace = true }
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 unicode-segmentation = { version = "1.13", optional = true }
 

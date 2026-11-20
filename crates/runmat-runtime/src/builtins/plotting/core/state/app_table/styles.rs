@@ -512,7 +512,7 @@ fn projected_layers(
                 }
                 layers.push(UiTableStyleLayer {
                     target,
-                    style: applied.style,
+                    style: applied.style.clone(),
                 });
             }
         }

@@ -106,6 +106,21 @@ the matching view-side renderer's real presentation, preserve stale/replaced
 surface refusal, and propagate cancellation/late response disposition. The
 current export/import API and numeric IDs do not issue that authority.
 
+### App table font families
+
+The native and browser overlays resolve a table Style's `FontName` against the
+font registry of the rendering context. The overlay provides `proportional`
+and `monospace` and can use named families a host has already installed in
+that context. An unavailable name uses the configured proportional family.
+An empty name adds no override. Style readback retains the requested name;
+scene replay resolves it against the replaying renderer's registry.
+
+The current product contexts do not discover system fonts. Matching
+[MATLAB's system-family selection](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html)
+across native and browser hosts requires a host-owned way to supply those
+families. A Style name does not request a file read, download or font
+registration. The table Style language APIs remain staged.
+
 ## Qualification
 
 The focused synthetic lifetime fixture checks original versus foreign Runtime,

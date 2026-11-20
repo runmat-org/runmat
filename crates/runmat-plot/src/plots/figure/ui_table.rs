@@ -2,6 +2,7 @@
 //! and handle; this frame carries literal text for the renderer and replay.
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -148,7 +149,7 @@ pub enum UiTableHorizontalClipping {
 
 /// Fields implemented by the shared renderer. Missing fields leave the
 /// current cell style unchanged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiTableCellStyle {
     pub background: Option<[f64; 3]>,
@@ -160,9 +161,11 @@ pub struct UiTableCellStyle {
     pub font_angle: Option<UiTableFontAngle>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub horizontal_clipping: Option<UiTableHorizontalClipping>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_name: Option<Arc<str>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UiTableStyleLayer {
     pub target: UiTableStyleTarget,
@@ -174,6 +177,7 @@ impl UiTablePresentation {
     pub const MAX_ROWS: usize = 16;
     pub const MAX_COLUMNS: usize = 8;
     pub const MAX_TEXT_BYTES: usize = 256;
+    pub const MAX_FONT_NAME_BYTES: usize = 1024;
     pub const MAX_STYLE_LAYERS: usize = 32;
 
     pub fn new(
@@ -280,6 +284,9 @@ impl UiTablePresentation {
                     }
                 };
                 visible
+                    && layer.style.font_name.as_deref().is_none_or(|name| {
+                        !name.is_empty() && name.len() <= Self::MAX_FONT_NAME_BYTES
+                    })
                     && [layer.style.background, layer.style.foreground]
                         .iter()
                         .flatten()
@@ -323,6 +330,9 @@ impl UiTablePresentation {
                     .style
                     .horizontal_clipping
                     .or(result.horizontal_clipping);
+                if let Some(name) = &layer.style.font_name {
+                    result.font_name = Some(Arc::clone(name));
+                }
             }
         }
         result
@@ -378,13 +388,24 @@ impl UiTablePresentation {
             .any(|layer| layer.style.font_angle.is_some())
     }
 
+    pub(crate) fn has_font_name(&self) -> bool {
+        self.styles
+            .iter()
+            .any(|layer| layer.style.font_name.is_some())
+    }
+
     pub(super) fn retained_snapshot_bytes(&self) -> Option<usize> {
-        use crate::plots::clone_budget::{add, vec};
+        use crate::plots::clone_budget::{add, arc_slice, vec};
         let mut total = vec::<String>(self.columns.capacity())?;
         add(
             &mut total,
             vec::<UiTableStyleLayer>(self.styles.capacity())?,
         )?;
+        for layer in &self.styles {
+            if let Some(name) = &layer.style.font_name {
+                add(&mut total, arc_slice::<u8>(name.len())?)?;
+            }
+        }
         add(&mut total, vec::<Vec<String>>(self.rows.capacity())?)?;
         add(
             &mut total,
