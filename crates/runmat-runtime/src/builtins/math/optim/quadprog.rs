@@ -16,6 +16,8 @@ mod parse;
 mod psd;
 mod solve;
 #[cfg(test)]
+pub(in crate::builtins) mod supplied;
+#[cfg(test)]
 mod tests;
 mod validation;
 

@@ -11,7 +11,7 @@ pub(in crate::builtins::math::optim) use validation::{
 };
 pub(super) use validation::{SuppliedModel, Terminal, WarmSupplied};
 
-pub(in crate::builtins::math::optim) struct Problem {
+pub(in crate::builtins) struct Problem {
     /// Canonical upper triangle of the full symmetric Hessian.
     pub p: Matrix,
     pub f: Vec<f64>,

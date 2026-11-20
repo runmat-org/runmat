@@ -4,15 +4,19 @@
 //! contracts are available. Construction does not solve the problem or
 //! certify positive semidefiniteness and feasibility.
 
+use crate::builtins::math::optim::common::ScalarCooperation;
 use crate::call::FunctionArgumentView;
 use crate::context::host_allocation::{
     host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
 };
 use crate::context::RuntimeContext;
-use crate::execution::{CpuCooperationBudget, RootedValue, RootedValueLease};
+use crate::execution::{RootedValue, RootedValueLease};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_types::standard;
-use runmat_value::{NumericDType, Tensor, Value};
+use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
+
+#[path = "portfolio/frontier.rs"]
+mod frontier;
 
 #[derive(Clone, Copy)]
 enum Property {
@@ -100,6 +104,25 @@ impl Property {
 
 type Fields<'a> = [Option<&'a Value>; Property::ALL.len()];
 
+fn authored_fields(base: &ObjectInstance) -> BuiltinResult<Fields<'_>> {
+    if !base.class_name().is(standard::PORTFOLIO)
+        || base.selected_class().is_some()
+        || base.properties().len() != Property::ALL.len()
+    {
+        return Err(invalid(
+            "expected an authored Portfolio with supported properties",
+        ));
+    }
+    let mut fields = [None; Property::ALL.len()];
+    for property in Property::ALL {
+        fields[property as usize] = Some(
+            base.property(property.name())
+                .ok_or_else(|| invalid("authored Portfolio is missing a canonical property"))?,
+        );
+    }
+    Ok(fields)
+}
+
 async fn construct(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -110,19 +133,8 @@ async fn construct(
     let mut authored: Fields<'_> = [None; Property::ALL.len()];
     let mut start = 0;
     if let Some(Value::Object(base)) = args.get(0) {
-        if !base.class_name().is(standard::PORTFOLIO)
-            || base.selected_class().is_some()
-            || base.properties().len() != Property::ALL.len()
-        {
-            return Err(invalid("copy source must be an authored Portfolio value"));
-        }
         start = 1;
-        for property in Property::ALL {
-            authored[property as usize] =
-                Some(base.property(property.name()).ok_or_else(|| {
-                    invalid("authored Portfolio is missing a canonical property")
-                })?);
-        }
+        authored = authored_fields(base)?;
     }
     if !(args.len() - start).is_multiple_of(2) {
         return Err(invalid("expected property name/value pairs"));
@@ -455,7 +467,7 @@ impl Real<'_> {
 struct Work<'a> {
     runtime: &'a RuntimeContext,
     captured: CapturedHostAllocation,
-    budget: CpuCooperationBudget,
+    cooperation: ScalarCooperation,
 }
 
 impl<'a> Work<'a> {
@@ -466,7 +478,10 @@ impl<'a> Work<'a> {
             runtime,
             captured: CapturedHostAllocation::capture(runtime)
                 .map_err(|source| allocation(runtime, source))?,
-            budget: runtime.cpu_cooperation(),
+            cooperation: ScalarCooperation::for_builtin(
+                runmat_builtins::BuiltinCatalogIdentity { name: "Portfolio" },
+                Some(runtime),
+            ),
         })
     }
 
@@ -478,10 +493,7 @@ impl<'a> Work<'a> {
 
     async fn completed(&mut self, count: usize) -> BuiltinResult<()> {
         self.check()?;
-        self.budget
-            .checkpoint(count as u64)
-            .await
-            .map_err(|source| source.into_runtime_error_in_context(Some(self.runtime)))?;
+        self.cooperation.completed(count as u64).await?;
         self.check()
     }
 

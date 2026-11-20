@@ -174,6 +174,15 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     .unwrap();
     expect_tensor(object(&result), "AssetCovar", [2, 2], &[1., 0., 0., 1.]);
     assert!(ledger.snapshot().free_bytes() < before);
+    let retained = ledger.snapshot().free_bytes();
+    let denied = block_on(frontier::minimum(&runtime, result.value(), 1))
+        .err()
+        .expect("solver workspace cannot be assumed finite");
+    assert_eq!(
+        denied.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence"),
+    );
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     drop(result);
     assert_eq!(ledger.snapshot().free_bytes(), before);
     let error = run(
@@ -199,4 +208,76 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
         .expect("cancelled work cannot publish");
     assert_eq!(error.identifier(), Some("PortfolioFixture:Cancelled"));
     assert_eq!(ledger.snapshot().free_bytes(), before);
+}
+
+#[test]
+fn minimum_frontier_solves_the_exact_budgets_and_checks_psd_and_feasibility() {
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let original = run(
+        &runtime,
+        &[
+            Value::string("mean"),
+            tensor([2, 1], &[0.125, 0.25]),
+            Value::string("covar"),
+            tensor([2, 1], &[1.0, 4.0]),
+            Value::string("lb"),
+            Value::Num(0.0),
+            Value::string("budget"),
+            Value::Num(1.0),
+            Value::string("InitPort"),
+            Value::Num(0.5),
+        ],
+    )
+    .unwrap();
+    fn check(result: Option<RootedValue>, expected: [f64; 2]) {
+        let result = result.expect("requested output");
+        let Value::Tensor(tensor) = result.value() else {
+            panic!("portfolio column");
+        };
+        assert_eq!(tensor.shape(), [2, 1]);
+        for (actual, expected) in tensor.as_f64_slice().unwrap().iter().zip(expected) {
+            assert!((actual - expected).abs() < 1e-5, "{actual} != {expected}");
+        }
+    }
+    let [weights, purchases, sales] =
+        block_on(frontier::minimum(&runtime, original.value(), 3)).unwrap();
+    check(weights, [0.8, 0.2]);
+    check(purchases, [0.3, 0.0]);
+    check(sales, [0.0, 0.3]);
+    // Sum >= .5 and per-asset upper bound .3: both must bind.
+    let adjusted = run(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::string("LowerBudget"),
+            Value::Num(0.5),
+            Value::string("ub"),
+            Value::Num(0.3),
+        ],
+    )
+    .unwrap();
+    let [weights, purchases, sales] =
+        block_on(frontier::minimum(&runtime, adjusted.value(), 1)).unwrap();
+    check(weights, [0.3, 0.2]);
+    assert!(purchases.is_none() && sales.is_none());
+
+    for (key, value, expected) in [
+        (
+            "covar",
+            tensor([2, 2], &[1.0, 2.0, 2.0, 1.0]),
+            "RunMat:Portfolio:Nonconvex",
+        ),
+        ("lb", Value::Num(0.8), "RunMat:Portfolio:Infeasible"),
+        ("lb", tensor([0, 0], &[]), "RunMat:Portfolio:UnboundedSet"),
+    ] {
+        let model = run(
+            &runtime,
+            &[original.value().clone(), Value::string(key), value],
+        )
+        .unwrap();
+        let error = block_on(frontier::minimum(&runtime, model.value(), 1))
+            .err()
+            .expect("invalid original model cannot publish weights");
+        assert_eq!(error.identifier(), Some(expected));
+    }
 }
