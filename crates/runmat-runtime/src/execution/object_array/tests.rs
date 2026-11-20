@@ -758,7 +758,10 @@ fn intrinsic_half_additive_broadcast_rounds_once_and_owns_selected_output() {
 fn intrinsic_half_complex_components_preserve_bits_shape_and_selected_claims() {
     use crate::dispatcher::call_builtin_async_in_context;
     use futures::executor::block_on;
-    use runmat_value::{Binary16, ComplexElement, ExactArrayStorage, HalfArray, ObjectInstance};
+    use runmat_value::{
+        Binary16, ComplexElement, ExactArrayStorage, HalfArray, IntValue, NumericDType,
+        ObjectInstance,
+    };
 
     let shape = SharedShape::new_unmanaged(vec![1, 2, 2]);
     let bits = [
@@ -907,6 +910,69 @@ fn intrinsic_half_complex_components_preserve_bits_shape_and_selected_claims() {
         assert!(ledger.snapshot().live_claimed_bytes > retained);
         drop(result);
         assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
+    let scalar = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_value_unbounded(&Value::Num(2.5)).unwrap(),
+    ));
+    let empty = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_value_unbounded(&Value::Tensor(
+            runmat_value::Tensor::new(vec![], vec![0, 2, 3]).unwrap(),
+        ))
+        .unwrap(),
+    ));
+    for (name, dtype, max) in [
+        ("int8", NumericDType::I8, IntValue::I8(i8::MAX)),
+        ("int16", NumericDType::I16, IntValue::I16(i16::MAX)),
+        ("int32", NumericDType::I32, IntValue::I32(i32::MAX)),
+        ("int64", NumericDType::I64, IntValue::I64(i64::MAX)),
+        ("uint8", NumericDType::U8, IntValue::U8(u8::MAX)),
+        ("uint16", NumericDType::U16, IntValue::U16(u16::MAX)),
+        ("uint32", NumericDType::U32, IntValue::U32(u32::MAX)),
+        ("uint64", NumericDType::U64, IntValue::U64(u64::MAX)),
+    ] {
+        let before = ledger.snapshot().live_claimed_bytes;
+        let converted = call(name, &source);
+        let Value::ComplexTensor(result) = converted.value() else {
+            panic!("{name} must preserve complexity");
+        };
+        assert_eq!(result.shape(), [1, 2, 2]);
+        assert_eq!(result.numeric_dtype(), dtype);
+        let storage = result.integer_storage().unwrap();
+        assert_eq!(storage.real().value_at(2), Some(max));
+        assert!(storage
+            .imag()
+            .exact_values()
+            .iter()
+            .all(|value| value.to_i64() == 0));
+        assert!(ledger.snapshot().live_claimed_bytes > before);
+        let real = call(name, real.value());
+        let Value::Tensor(result) = real.value() else {
+            panic!("{name} must preserve a real array's shape");
+        };
+        assert_eq!(result.shape(), [1, 2, 2]);
+        assert_eq!(result.numeric_dtype(), dtype);
+        assert_eq!(
+            result
+                .integer_storage()
+                .unwrap()
+                .value_at(1)
+                .unwrap()
+                .to_i64(),
+            0
+        );
+        let typed_empty = call(name, &empty);
+        let Value::Tensor(result) = typed_empty.value() else {
+            panic!("{name} must preserve a typed empty");
+        };
+        assert_eq!(result.shape(), [0, 2, 3]);
+        assert_eq!(result.numeric_dtype(), dtype);
+        let scalar = call(name, &scalar);
+        let Value::Int(result) = scalar.value() else {
+            panic!("{name} must return a typed scalar");
+        };
+        assert_eq!(NumericDType::from(result.integer_class()), dtype);
+        assert_eq!(result.to_i64(), 3);
+        drop((converted, real, typed_empty, scalar));
+        assert_eq!(ledger.snapshot().live_claimed_bytes, before);
     }
 
     assert!(shape.is_admitted());

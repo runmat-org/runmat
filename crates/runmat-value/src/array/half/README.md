@@ -63,6 +63,13 @@ storage and selected allocation policy as half classification. See the
 [R2026a logical reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/logical.html)
 and the half method list in the R2023b MATLAB Coder reference linked above.
 
+The fixed-width integer conversions read each half component directly and
+apply the normal RunMat integer conversion rules. For example, `int8` rounds a
+half value of `2.5` to `3` and saturates positive infinity to `127`. Complex
+arrays keep both components, and empty arrays retain their type and shape.
+The cast writes into its final integer storage without building a single- or
+double-precision array first.
+
 The existing `isa` and `isnumeric` queries recognize issued half storage as
 numeric. The [MATLAB `isa` reference](https://www.mathworks.com/help/matlab/ref/isa.html)
 also lists half in the floating-point category. `isreal` checks the stored
@@ -72,7 +79,7 @@ components directly and retain the input dimensions in their logical masks.
 element without allocating a mask. In a managed call, the mask's shape and
 logical bytes retain their own claims in the selected host allocation.
 
-Mixed arithmetic and the remaining casts still need dedicated dispatch.
+Mixed arithmetic and `cast`/`typecast` still need dedicated dispatch.
 The host conversion does not materialize sparse or device payloads. Those
 routes need their own compatibility evidence and selected owners. The workspace
 codec refuses the native payload, and the MAT path refuses it before calling

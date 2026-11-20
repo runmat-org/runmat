@@ -257,6 +257,11 @@ impl ExactHostTensorAllocation {
         self.numeric.dtype
     }
 
+    /// Store an element of the exact class without changing the allocation.
+    pub fn set_value(&mut self, index: usize, value: NumericScalar) -> Result<(), String> {
+        self.numeric.set_value(index, value)
+    }
+
     /// Exact backing bytes for an ordinary Rust-owned tensor constructed
     /// without retained allocation claims. This includes the typed payload,
     /// its shared host owner, and the independently shared shape owner.
