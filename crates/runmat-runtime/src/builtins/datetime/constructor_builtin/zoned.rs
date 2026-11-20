@@ -272,6 +272,28 @@ pub(super) async fn from_posix(
     .await
 }
 
+/// Construct a typed datetime column from exact, already decoded instants.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) async fn datetime_object_from_zoned_instants(
+    runtime: Option<&RuntimeContext>,
+    zone: &str,
+    instants: &[Option<PosixInstant>],
+) -> BuiltinResult<Value> {
+    let zone = DatetimeZone::parse(zone)
+        .ok_or_else(|| datetime_argument_error("datetime: stored time zone is not supported"))?;
+    let mut work = ZonedWork::capture(runtime)?;
+    ensure_datetime_class_registered();
+    from_instants(
+        &mut work,
+        zone,
+        &[instants.len(), 1],
+        instants.len(),
+        &DatetimeOptions::default(),
+        |row| Ok(instants[row]),
+    )
+    .await
+}
+
 async fn from_instants(
     work: &mut ZonedWork<'_>,
     zone: DatetimeZone<'_>,

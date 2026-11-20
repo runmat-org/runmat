@@ -6,7 +6,7 @@ use super::capabilities::{
 use super::*;
 
 #[path = "constructor_builtin/zoned.rs"]
-mod zoned;
+pub(super) mod zoned;
 
 #[derive(Default)]
 struct DatetimeOptions<'a> {
