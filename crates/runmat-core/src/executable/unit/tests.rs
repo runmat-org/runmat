@@ -15,6 +15,75 @@ use runmat_vm::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn local_vault_digest_binds_code_and_companion_revisions_without_portable_export() {
+    use runmat_mir::LocalScriptSecretUse;
+    use runmat_vm::Instr;
+
+    let mut session = crate::RunMatSession::with_options(false, false).unwrap();
+    let mut unit = futures::executor::block_on(session.compile_executable_unit(
+        crate::ExecutableSource::new("vault-test", "script.m", "answer = 17;"),
+        None,
+    ))
+    .unwrap();
+    let primary = unit.primary_source_id().unwrap();
+    let current = HashSet::new();
+    let before = unit
+        .local_script_vault_code_digest(&current, primary)
+        .unwrap();
+
+    // Exercise the emitted-instruction shape without a catalog registration
+    // or a provider. This fixture hashes the altered unit, never executes it.
+    let bytecode = Rc::make_mut(&mut unit.bytecode);
+    let index = bytecode
+        .instructions
+        .iter()
+        .position(|instruction| matches!(instruction, Instr::LoadConst(_) | Instr::LoadInt(_)))
+        .unwrap();
+    bytecode.instructions.splice(
+        index..=index,
+        [
+            Instr::LoadString("fixture-alias".into()),
+            Instr::CallLocalScriptSecret(LocalScriptSecretUse::ReadWithoutEcho),
+        ],
+    );
+    assert!(unit.has_local_script_vault_code());
+    assert!(unit
+        .portable_script_envelope_with_current_definitions(
+            runmat_types::InteropManifest::empty(),
+            &current,
+        )
+        .unwrap_err()
+        .contains("local script vault instructions"));
+    let digest = |unit: &ExecutableUnit| {
+        unit.local_script_vault_code_digest(&current, primary)
+            .unwrap()
+    };
+    let with_vault = digest(&unit);
+    assert_ne!(before, with_vault);
+    assert_eq!(with_vault, digest(&unit.clone()));
+
+    let mut entries = unit.source_map().entries().to_vec();
+    entries.push(crate::executable::SourceMapEntry {
+        source_id: ProgramSourceId(entries.len().try_into().unwrap()),
+        owner_identity: "vault-test".into(),
+        relative_path: "private/helper.m".into(),
+        display_name: "helper.m".into(),
+        full_path: None,
+        text: "function y = helper(); y = 1; end".into(),
+        content_revision: Digest::sha256("function y = helper(); y = 1; end"),
+    });
+    unit.source_map = Rc::new(ExecutableSourceMap::new(entries.clone()));
+    let with_companion = digest(&unit);
+    assert_ne!(with_companion, with_vault);
+    let companion = entries.last_mut().unwrap();
+    companion.text = "function y = helper(); y = 2; end".into();
+    companion.content_revision = Digest::sha256(&companion.text);
+    unit.source_map = Rc::new(ExecutableSourceMap::new(entries));
+    assert_ne!(digest(&unit), with_companion);
+}
+
 #[test]
 fn preferred_source_name_uses_only_registry_alias_of_selected_body() {
     let mut session = crate::RunMatSession::with_options(false, false).unwrap();

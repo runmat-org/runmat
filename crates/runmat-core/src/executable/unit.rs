@@ -464,6 +464,27 @@ impl ExecutableUnit {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn has_local_script_vault_code(&self) -> bool {
+        let contains = |instructions: &[runmat_vm::Instr]| {
+            instructions.iter().any(|instruction| {
+                matches!(
+                    instruction,
+                    runmat_vm::Instr::CallLocalScriptSecret(..)
+                        | runmat_vm::Instr::EmitLocalScriptSecretMask
+                )
+            })
+        };
+        contains(&self.bytecode.instructions)
+            || self.portable_selection().is_some_and(|(current, _)| {
+                current.iter().any(|id| {
+                    self.functions
+                        .get_current(*id)
+                        .is_some_and(|body| contains(&body.instructions))
+                })
+            })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn cached_native_compilation_digest(&self) -> Option<runmat_execution::Digest> {
         self.native_compilation_digest.get().copied()
     }
