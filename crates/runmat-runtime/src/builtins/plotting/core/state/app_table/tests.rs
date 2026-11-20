@@ -666,14 +666,27 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             4
         );
         assert_eq!(painted(0, 1).background, Some([0.0, 1.0, 0.0]));
-        assert_eq!(
-            read_data(&replacement, Some(&runtime), "get").unwrap(),
-            named_data
-        );
+        // The successful style commits supersede the captured scene, not
+        // the table handle. Get selects the current scene from that handle.
+        assert!(graphics_receiver_valid(replacement.receiver()));
+        assert!(matches!(
+            replacement.ensure_current(),
+            Err(FigureError::StalePlotSnapshot)
+        ));
+        assert!(read_data(&replacement, Some(&runtime), "get").is_err());
+        let get_data = || {
+            let args = [replacement_table.value().clone(), Value::from("Data")];
+            futures::executor::block_on(runtime.scope(
+                crate::builtins::plotting::get::get_builtin_async(
+                    BuiltinArguments::from_borrowed(&args, Some(&runtime)).unwrap(),
+                ),
+            ))
+        };
+        assert_eq!(get_data().unwrap(), named_data);
 
         clear_figure(Some(owner)).unwrap();
         assert!(!graphics_receiver_valid(replacement.receiver()));
-        assert!(read_data(&replacement, Some(&runtime), "get").is_err());
+        assert!(get_data().is_err());
         close_figure(Some(owner)).unwrap();
     });
 }
