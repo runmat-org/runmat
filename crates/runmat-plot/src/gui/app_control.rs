@@ -85,8 +85,14 @@ pub fn paint_tree(
             if self.track_tooltip && ui.rect_contains_pointer(clipped) {
                 // Paint order selects the topmost control. Disabled labels
                 // still offer their text without registering a click target.
-                self.tooltip = (frame.kind == AppControlKind::Label && !frame.tooltip.is_empty())
+                self.tooltip = (frame.kind.has_styled_text() && !frame.tooltip.is_empty())
                     .then_some((clipped, frame.tooltip.as_str()));
+            }
+            if frame.kind.is_pressable() && frame.enabled {
+                self.geometry.record_input(
+                    frame.slot,
+                    [clipped.min.x, clipped.min.y, clipped.max.x, clipped.max.y],
+                );
             }
             let position = parent_relative(parent_viewport, bounds);
             if let Some(grid) = &frame.grid {
@@ -152,8 +158,10 @@ pub fn paint_tree(
                 );
                 return;
             }
-            let content =
-                (frame.kind == AppControlKind::Panel).then(|| panel_content(bounds, frame));
+            let content = frame
+                .kind
+                .has_panel_body()
+                .then(|| panel_content(bounds, frame));
             self.geometry.record(
                 frame.slot,
                 AppControlGeometry {
@@ -226,6 +234,17 @@ pub fn paint_tree(
                         continue;
                     }
                     let selected = selected_slot == Some(tab.slot);
+                    if !selected {
+                        self.geometry.record_input(
+                            tab.slot,
+                            [
+                                cell_clip.min.x,
+                                cell_clip.min.y,
+                                cell_clip.max.x,
+                                cell_clip.max.y,
+                            ],
+                        );
+                    }
                     let response = (self.interactive && !selected)
                         .then(|| ui.interact(cell_clip, self.layer.with(tab.slot), Sense::click()));
                     let visuals = ui.visuals();
@@ -245,7 +264,9 @@ pub fn paint_tree(
                         FontId::proportional(tab.points as f32),
                         tab.font_color.map_or(style.fg_stroke.color, rgb),
                     );
-                    if response.is_some_and(|response| response.clicked()) {
+                    if response
+                        .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
+                    {
                         (self.activation)(AppControlActivation { slot: tab.slot });
                     }
                 }
@@ -451,9 +472,10 @@ fn paint_clipped(
         return None;
     }
     let label = matches!(frame.kind, AppControlKind::Label);
-    let panel = frame.kind == AppControlKind::Panel;
+    let check_box = matches!(frame.kind, AppControlKind::CheckBox { .. });
+    let panel = frame.kind.has_panel_body();
     let pressed = matches!(frame.kind, AppControlKind::StateButton { value: true });
-    let response = (frame.kind.is_button() && interactive && frame.enabled)
+    let response = (frame.kind.is_pressable() && interactive && frame.enabled)
         .then(|| ui.interact(clip, layer.with(frame.slot), Sense::click()));
     let visuals = ui.visuals();
     let button = if pressed {
@@ -471,7 +493,7 @@ fn paint_clipped(
         &visuals.widgets.inactive
     };
     let mut painter = ui.painter().with_clip_rect(clip);
-    if label && !frame.enabled {
+    if (label || check_box) && !frame.enabled {
         painter.multiply_opacity(0.5);
     }
     if panel {
@@ -486,6 +508,30 @@ fn paint_clipped(
             visuals.widgets.noninteractive.bg_stroke,
             crate::overlay::OUTLINE_STROKE_KIND,
         );
+    } else if check_box {
+        if let Some(color) = frame.background_color {
+            painter.rect_filled(rect, 0.0, rgb(color));
+        }
+        let size = check_mark_extent(frame)
+            .min(rect.height())
+            .min(rect.width());
+        let mark = Rect::from_min_size(
+            pos2(rect.left(), rect.center().y - size * 0.5),
+            vec2(size, size),
+        );
+        painter.rect_filled(mark, 2.0, button.bg_fill);
+        painter.rect_stroke(
+            mark,
+            2.0,
+            button.bg_stroke,
+            crate::overlay::OUTLINE_STROKE_KIND,
+        );
+        if frame.kind.value() == Some(true) {
+            let at = |x, y| mark.min + vec2(x * size, y * size);
+            let stroke = egui::Stroke::new((size * 0.12).max(1.0), button.fg_stroke.color);
+            painter.line_segment([at(0.20, 0.49), at(0.42, 0.73)], stroke);
+            painter.line_segment([at(0.42, 0.73), at(0.80, 0.26)], stroke);
+        }
     } else if !label {
         painter.rect_filled(
             rect,
@@ -503,7 +549,7 @@ fn paint_clipped(
     }
     let color = frame.font_color.map_or_else(
         || {
-            if label || panel {
+            if label || panel || check_box {
                 visuals.text_color()
             } else {
                 button.fg_stroke.color
@@ -511,15 +557,19 @@ fn paint_clipped(
         },
         rgb,
     );
-    let galley = control_galley(&painter, frame, color, Some(rect.width()));
-    let origin = control_text_origin(rect, frame, styled_text_bounds(frame, &galley));
-    for &offset in crate::overlay::text_fill_offsets(is_bold(frame)) {
-        painter.galley(origin + offset, galley.clone(), color);
+    let text_left = rect.left() + check_mark_gutter(frame);
+    if text_left < rect.right() {
+        let text_rect = Rect::from_min_max(pos2(text_left, rect.top()), rect.max);
+        let galley = control_galley(&painter, frame, color, Some(rect.width()));
+        let origin = control_text_origin(text_rect, frame, styled_text_bounds(frame, &galley));
+        for &offset in crate::overlay::text_fill_offsets(is_bold(frame)) {
+            painter.galley(origin + offset, galley.clone(), color);
+        }
     }
     // State changes are performed by the Runtime owner. Painting a pressed
     // appearance never writes a value or fires a callback on its own.
     response
-        .is_some_and(|response| response.clicked())
+        .is_some_and(|response| response.clicked_by(egui::PointerButton::Primary))
         .then_some(AppControlActivation { slot: frame.slot })
 }
 
@@ -530,7 +580,7 @@ fn control_text_origin(rect: Rect, frame: &AppControlFrame, galley_rect: Rect) -
         AppTextAlignment::Center => rect.center().x,
         AppTextAlignment::Right => rect.right() - padding,
     };
-    let (y, vertical) = if frame.kind == AppControlKind::Panel {
+    let (y, vertical) = if frame.kind.has_panel_body() {
         (rect.top() + 4.0 + frame.points as f32 * 0.5, Align::Center)
     } else {
         match frame.label_text_style.vertical_alignment {
@@ -554,10 +604,27 @@ fn horizontal_alignment(alignment: AppTextAlignment) -> Align {
 }
 
 fn control_padding(frame: &AppControlFrame) -> f32 {
-    if frame.kind == AppControlKind::Label {
+    if frame.kind.has_styled_text() {
         0.0
     } else {
         6.0
+    }
+}
+
+fn check_mark_extent(frame: &AppControlFrame) -> f32 {
+    if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
+        (frame.points as f32 + 2.0).clamp(6.0, 18.0)
+    } else {
+        0.0
+    }
+}
+
+fn check_mark_gutter(frame: &AppControlFrame) -> f32 {
+    let extent = check_mark_extent(frame);
+    if extent > 0.0 {
+        extent + 5.0
+    } else {
+        0.0
     }
 }
 
@@ -597,11 +664,11 @@ fn control_galley(
             )
         },
     );
-    if frame.kind == AppControlKind::Label {
+    if frame.kind.has_styled_text() {
         let wrap_width = allocated_width
             .filter(|_| frame.wrap)
             .map_or(f32::INFINITY, |width| {
-                (width - text_fill_expansion(frame).x).max(1.0)
+                (width - check_mark_gutter(frame) - text_fill_expansion(frame).x).max(1.0)
             });
         let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
         job.halign = horizontal_alignment(frame.alignment);
@@ -626,7 +693,10 @@ fn measure_control(
     query: GridMeasure,
 ) -> Option<f64> {
     match frame.kind {
-        AppControlKind::Label | AppControlKind::PushButton | AppControlKind::StateButton { .. } => {
+        AppControlKind::Label
+        | AppControlKind::PushButton
+        | AppControlKind::StateButton { .. }
+        | AppControlKind::CheckBox { .. } => {
             let width = match query {
                 GridMeasure::NaturalWidth => None,
                 GridMeasure::HeightAtWidth(width) => Some(width as f32),
@@ -634,14 +704,18 @@ fn measure_control(
             let galley = control_galley(painter, frame, Color32::WHITE, width);
             let size = styled_text_bounds(frame, &galley).size();
             Some(match query {
-                GridMeasure::NaturalWidth => f64::from(size.x + 2.0 * control_padding(frame)),
-                GridMeasure::HeightAtWidth(_) => f64::from(size.y),
+                GridMeasure::NaturalWidth => {
+                    f64::from(size.x + 2.0 * control_padding(frame) + check_mark_gutter(frame))
+                }
+                GridMeasure::HeightAtWidth(_) => f64::from(size.y.max(check_mark_extent(frame))),
             })
         }
-        AppControlKind::Panel | AppControlKind::TabGroup { .. } => Some(match query {
-            GridMeasure::NaturalWidth => frame.position[2],
-            GridMeasure::HeightAtWidth(_) => frame.position[3],
-        }),
+        AppControlKind::Panel | AppControlKind::ButtonGroup | AppControlKind::TabGroup { .. } => {
+            Some(match query {
+                GridMeasure::NaturalWidth => frame.position[2],
+                GridMeasure::HeightAtWidth(_) => frame.position[3],
+            })
+        }
         _ => None,
     }
 }
@@ -656,23 +730,39 @@ fn rgb([r, g, b]: [f64; 3]) -> Color32 {
 fn button_click_is_only_an_intent_on_an_interactive_control() {
     let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
     panel.position = [30.0, 50.0, 120.0, 120.0];
-    let mut button = AppControlFrame::defaults(5, AppControlKind::StateButton { value: false });
-    button.parent_slot = Some(3);
-    button.position = [90.0, 10.0, 40.0, 20.0];
-    for (interactive, visible, location, accepted) in [
-        (false, true, pos2(136.0, 222.0), false),
-        (true, true, pos2(136.0, 222.0), true),
-        (true, true, pos2(154.0, 222.0), false),
-        (true, false, pos2(136.0, 222.0), false),
+    for kind in [
+        AppControlKind::StateButton { value: false },
+        AppControlKind::CheckBox { value: false },
     ] {
-        panel.visible = visible;
-        let frames = [panel.clone(), button.clone()];
-        assert_eq!(
-            click_at(&frames, interactive, location),
-            accepted.then_some(AppControlActivation { slot: 5 })
-        );
+        let mut button = AppControlFrame::defaults(5, kind);
+        button.parent_slot = Some(3);
+        button.position = [90.0, 10.0, 40.0, 20.0];
+        for (interactive, visible, enabled, location, accepted) in [
+            (false, true, true, pos2(136.0, 222.0), false),
+            (true, true, true, pos2(136.0, 222.0), true),
+            (true, true, true, pos2(154.0, 222.0), false),
+            (true, false, true, pos2(136.0, 222.0), false),
+            (true, true, false, pos2(136.0, 222.0), false),
+        ] {
+            panel.visible = visible;
+            button.enabled = enabled;
+            let frames = [panel.clone(), button.clone()];
+            assert_eq!(
+                click_at(&frames, interactive, location),
+                accepted.then_some(AppControlActivation { slot: 5 })
+            );
+        }
+        if matches!(kind, AppControlKind::CheckBox { .. }) {
+            panel.kind = AppControlKind::ButtonGroup;
+            panel.visible = true;
+            button.enabled = true;
+            assert_eq!(
+                click_at(&[panel.clone(), button.clone()], true, pos2(136.0, 222.0)),
+                Some(AppControlActivation { slot: 5 })
+            );
+        }
+        assert_eq!(button.kind, kind);
     }
-    assert_eq!(button.kind, AppControlKind::StateButton { value: false });
 }
 
 #[cfg(test)]

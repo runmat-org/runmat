@@ -137,7 +137,7 @@ impl GraphicsCallbackMutationScope {
         true
     }
 
-    pub(super) fn final_scene(
+    pub(crate) fn final_scene(
         &self,
         receiver: &GraphicsReceiverRef,
         original: &GraphicsSceneLease,

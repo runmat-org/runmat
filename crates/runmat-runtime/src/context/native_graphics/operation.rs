@@ -103,12 +103,10 @@ impl Flush {
             return Ok(Phase::Next);
         }
         if let Some(window) = windows.get_mut(&handle) {
+            // The previous frame's lease must stop authorizing placement
+            // while this exact replacement is being rendered.
             window.last_presented_scene = None;
-            let frame = window.receipt.frame_port().present_selected(
-                scene.snapshot.figure.as_ref().clone(),
-                &scene.receiver,
-                &scene.snapshot.scene_lease,
-            );
+            let frame = self.present_in(window.receipt.frame_port(), &scene);
             return Ok(Phase::Presenting(scene, frame));
         }
         drop(windows);
@@ -120,6 +118,32 @@ impl Flush {
         config.title = format!("RunMat Figure {handle}");
         let ticket = self.owner.opener.open(handle, config);
         Ok(Phase::Opening(scene, ticket))
+    }
+
+    fn present_in(
+        &self,
+        window: &runmat_plot::gui::frame_command::FramePort,
+        scene: &Scene,
+    ) -> runmat_plot::gui::frame_command::FrameTicket {
+        let figure = scene.snapshot.figure.as_ref().clone();
+        if !figure.app_control_frames().is_empty() {
+            if let Some(queue) = self.owner.callbacks.upgrade() {
+                let host_queue = queue.host_admission_token();
+                return window.present_interactive(
+                    figure,
+                    &scene.receiver,
+                    &scene.snapshot.scene_lease,
+                    std::sync::Arc::new(move |gesture| {
+                        if let Err(error) =
+                            state::app_control::submit_presented_activation(gesture, &host_queue)
+                        {
+                            log::warn!("native app control gesture refused: {error}");
+                        }
+                    }),
+                );
+            }
+        }
+        window.present_selected(figure, &scene.receiver, &scene.snapshot.scene_lease)
     }
 
     fn callbacks(&mut self) -> Result<Phase, RuntimeError> {
@@ -227,11 +251,7 @@ impl Future for Flush {
                                 }
                                 Phase::Next
                             } else {
-                                let frame = receipt.frame_port().present_selected(
-                                    scene.snapshot.figure.as_ref().clone(),
-                                    &scene.receiver,
-                                    &scene.snapshot.scene_lease,
-                                );
+                                let frame = self.present_in(receipt.frame_port(), &scene);
                                 self.owner.windows.borrow_mut().insert(
                                     scene.snapshot.handle.as_u32(),
                                     OwnedWindow {

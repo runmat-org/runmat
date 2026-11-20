@@ -507,6 +507,9 @@ impl LineColorCycle {
 
 struct FigureState {
     figure: SharedFigure,
+    // Only the Runtime that issued a live ordinary Figure may attach
+    // app-control children through its legacy numeric Figure handle.
+    ordinary_control_owner: Option<crate::context::RuntimeContextLocalId>,
     #[cfg(target_arch = "wasm32")]
     invocation_owner: Option<std::rc::Rc<()>>,
     /// Runtime-only exact scene identity. Numeric `revision` is a cache hint,
@@ -546,7 +549,11 @@ struct FigureState {
 
 impl FigureState {
     fn new(handle: FigureHandle) -> Self {
-        Self::with_figure(handle, Self::blank(FigureKind::Plot))
+        let mut state = Self::with_figure(handle, Self::blank(FigureKind::Plot));
+        state.ordinary_control_owner = crate::context::legacy::active()
+            .filter(|runtime| runtime.execution_assignment().is_none())
+            .map(|runtime| runtime.local_identity());
+        state
     }
 
     fn blank(kind: FigureKind) -> Figure {
@@ -576,6 +583,7 @@ impl FigureState {
         let (figure_receiver, figure_receiver_owner) = receiver.unzip();
         Self {
             figure: figure.into(),
+            ordinary_control_owner: None,
             #[cfg(target_arch = "wasm32")]
             invocation_owner: None,
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
@@ -4819,6 +4827,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
             successor.observed_native_position = state.observed_native_position;
         }
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
+        successor.ordinary_control_owner = state.ordinary_control_owner;
         #[cfg(target_arch = "wasm32")]
         {
             // Clearing a figure preserves its existing lifecycle owner. It

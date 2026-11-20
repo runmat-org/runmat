@@ -25,6 +25,8 @@ mod graphics_presentation;
 pub use graphics_presentation::NativeFigureWaitCompletion;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 mod web_graphics;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use runmat_plot::core::PlotEvent as WebGraphicsPointerEvent;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 pub use web_graphics::WebGraphicsAttachment;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]

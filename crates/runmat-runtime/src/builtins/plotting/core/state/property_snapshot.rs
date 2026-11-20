@@ -37,7 +37,25 @@ pub(crate) fn axes_property_snapshot_alias(
 pub(crate) fn figure_property_snapshot_alias(
     handle: FigureHandle,
 ) -> Result<FigurePropertySnapshot, FigureError> {
-    figure_snapshot_from_registry(&registry(), handle, None)
+    let registry = registry();
+    let state = registry
+        .figures
+        .get(&handle)
+        .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
+    let selection = if state.figure.kind() == FigureKind::Plot
+        && !state.figure.app_control_frames().is_empty()
+    {
+        let receiver = state
+            .figure_receiver
+            .clone()
+            .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
+        Some(GraphicsPropertySelection::capture_in_registry(
+            receiver, &registry,
+        )?)
+    } else {
+        None
+    };
+    figure_snapshot_from_registry(&registry, handle, selection)
 }
 
 impl GraphicsPropertySelection {

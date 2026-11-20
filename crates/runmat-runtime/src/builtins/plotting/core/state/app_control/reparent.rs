@@ -1,38 +1,41 @@
-//! Move a live Label inside its original selected app Figure.
+//! Move a live styled leaf inside its original selected app Figure.
 
 use super::*;
 
-pub(super) async fn label(
+pub(super) async fn styled_leaf(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     child: &GraphicsPropertySelection,
     parent: &Value,
     name: &'static str,
 ) -> BuiltinResult<()> {
-    let parent = super::super::super::properties::select_graphics_property(parent, name)?
-        .ok_or_else(|| failure(name, "Label.Parent requires an exact live app container"))?;
+    let (source, slot) = selected_control_source(runtime, child, name)?;
+    let original = source
+        .app_control_frames()
+        .iter()
+        .position(|frame| frame.slot == slot && frame.kind.has_styled_text())
+        .ok_or_else(|| {
+            failure(
+                name,
+                "Parent reassignment is only supported for a live Label or CheckBox",
+            )
+        })?;
+    let parent = select_control_parent(
+        runtime,
+        parent,
+        source.app_control_frames()[original].kind,
+        name,
+    )?;
     if !parent
+        .selection()
         .figure_receiver()
         .shares_lease(child.figure_receiver())
     {
         return Err(failure(
             name,
-            "Label.Parent cannot move a label to another Figure",
+            "Parent cannot move this control to another Figure",
         ));
     }
-    let parent =
-        SelectedAppFigure::capture_child_parent(parent, runtime, AppControlKind::Label, name)?;
-    let (source, slot) = selected_control_source(runtime, child, name)?;
-    let original = source
-        .app_control_frames()
-        .iter()
-        .position(|frame| frame.slot == slot && frame.kind == AppControlKind::Label)
-        .ok_or_else(|| {
-            failure(
-                name,
-                "Parent reassignment is only supported for a live Label",
-            )
-        })?;
     if source.app_control_frames()[original].parent_slot == parent.parent_slot() {
         work.check()?;
         let guard = registry();
@@ -50,7 +53,7 @@ pub(super) async fn label(
     grid::attach(&mut frames, &mut moved, false, name)?;
     let has_grid = moved.grid_cell.is_some();
     // The child is a leaf. Append it after its new parent while preserving
-    // the order of all other frames and the exact slot of the moved label.
+    // the order of all other frames and the exact slot of the moved control.
     frames.push(moved);
     let (service, candidate) = admit(runtime, work, child, &source, frames, name)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));

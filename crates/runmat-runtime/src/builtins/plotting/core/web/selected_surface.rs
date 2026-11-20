@@ -75,6 +75,29 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_app_geometry(self, runtime, figure, scene, slot)
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    pub fn render_app_input(
+        &self,
+        runtime: &RuntimeContext,
+        surface: u32,
+        event: crate::context::WebGraphicsPointerEvent,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGesture>, RuntimeError> {
+        self.check_input_surface(runtime, surface)?;
+        super::wasm::render_selected_app_input(self, runtime, event)
+    }
+
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    pub(crate) fn check_input_surface(
+        &self,
+        runtime: &RuntimeContext,
+        surface: u32,
+    ) -> Result<(), RuntimeError> {
+        if surface != self.surface {
+            return Err(super::web_error("pointer event targets another surface"));
+        }
+        self.check_live(runtime)
+    }
+
     pub fn retire(&self) {
         self.retired.set(true);
     }

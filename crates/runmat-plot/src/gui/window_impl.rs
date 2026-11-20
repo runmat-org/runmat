@@ -300,6 +300,7 @@ impl<'window> PlotWindow<'window> {
             presentation_count: Default::default(),
             app_geometry: None,
             app_geometry_scene: None,
+            on_app_gesture: None,
         })
     }
 
@@ -374,16 +375,18 @@ impl<'window> PlotWindow<'window> {
         &mut self,
         figure: crate::plots::Figure,
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
-        self.set_frame_figure(figure, None)
+        self.set_frame_figure(figure, None, None)
     }
 
     pub(super) fn set_frame_figure(
         &mut self,
         figure: crate::plots::Figure,
         scene: Option<SelectedFrameScene>,
+        on_app_gesture: Option<super::frame_command::NativeAppGestureSink>,
     ) -> Result<(), runmat_accelerate_api::WgpuAccessError> {
         self.invalidate_app_geometry();
         self.app_geometry_scene = None;
+        self.on_app_gesture = None;
         // Use the unified plot renderer
         let access = self.plot_renderer.wgpu_renderer.access.clone();
         access.with_shared(|emission| self.plot_renderer.set_figure(emission, figure))?;
@@ -391,6 +394,7 @@ impl<'window> PlotWindow<'window> {
             .set_theme_config(self.plot_renderer.theme.clone());
         self.plot_overlay.apply_theme(&self.egui_ctx);
         self.app_geometry_scene = scene;
+        self.on_app_gesture = on_app_gesture;
         Ok(())
     }
 
@@ -610,6 +614,15 @@ impl<'window> PlotWindow<'window> {
                             }
                         }
                     }
+                    let ppp = self.pixels_per_point.max(0.5);
+                    let pointer =
+                        egui::pos2(self.mouse_position.x / ppp, self.mouse_position.y / ppp);
+                    if state == winit::event::ElementState::Pressed
+                        && self.on_app_gesture.is_some()
+                        && self.plot_overlay.app_control_contains(pointer)
+                    {
+                        route = false;
+                    }
                     if route {
                         // Track left button state to avoid stray pan starts
                         use winit::event::{ElementState, MouseButton};
@@ -799,7 +812,12 @@ impl<'window> PlotWindow<'window> {
                     return None;
                 };
                 let attempt = surface.begin(&scene.figure, &scene.scene)?;
-                Some((surface.clone(), attempt, viewport))
+                Some((
+                    surface.clone(),
+                    attempt,
+                    viewport,
+                    self.on_app_gesture.clone(),
+                ))
             });
         // Get the next frame
         let output = self.surface.get_current_texture()?;
@@ -831,6 +849,7 @@ impl<'window> PlotWindow<'window> {
         // Track the plot area for WGPU rendering
         let mut plot_area: Option<egui::Rect> = None;
         let mut app_geometry = AppFrameGeometry::default();
+        let mut app_activation = None;
 
         // Ensure data bounds are current before drawing overlay (keeps axes in sync with render)
         let _ = self.plot_renderer.calculate_data_bounds();
@@ -863,14 +882,19 @@ impl<'window> PlotWindow<'window> {
                 fps: 60.0,           // TODO: Calculate actual FPS
             };
 
-            let frame_info = self.plot_overlay.render(
+            let app_input = app_frame
+                .as_ref()
+                .and_then(|(_, attempt, _, sink)| sink.as_ref().map(|_| (attempt, true)));
+            let frame_info = self.plot_overlay.render_app_frame(
                 ctx,
                 &mut self.plot_renderer,
                 &overlay_config,
                 overlay_metrics,
+                app_input,
             );
             plot_area = frame_info.plot_area;
             app_geometry = frame_info.app_geometry;
+            app_activation = frame_info.app_activation;
         });
 
         // Update pixels-per-point for input mapping and calculate data bounds
@@ -1231,9 +1255,16 @@ impl<'window> PlotWindow<'window> {
                 .chain(std::iter::once(encoder.finish())),
         );
         output.present();
-        if let Some((surface, attempt, viewport)) = app_frame {
+        if let Some((surface, attempt, viewport, input)) = app_frame {
             if self.active_app_viewport() == Some(viewport) {
-                surface.presented(attempt, app_geometry);
+                let prime = attempt.input_epoch().is_none() && input.is_some();
+                let gesture = surface.presented_with_gesture(attempt, app_geometry, app_activation);
+                if let Some((input, gesture)) = input.zip(gesture) {
+                    input(gesture);
+                }
+                if prime {
+                    self.window.request_redraw();
+                }
             }
         }
         self.presentation_count.record();

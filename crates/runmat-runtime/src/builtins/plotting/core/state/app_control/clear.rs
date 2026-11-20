@@ -53,7 +53,7 @@ fn replacement_figure(
     name: &'static str,
 ) -> BuiltinResult<Figure> {
     // Start with blank axes instead of cloning plot data that will retire.
-    let mut figure = FigureState::blank(FigureKind::Ui);
+    let mut figure = FigureState::blank(source.kind());
     // Figure position stays fixed across both clear modes.
     figure.position = source.position;
     if mode == AppClearMode::Ordinary {
@@ -101,8 +101,14 @@ pub(crate) fn clear_selected_figure(
         let state = selection
             .validate(&guard)
             .map_err(|source| map_figure_error(name, source))?;
-        if state.figure.kind() != FigureKind::Ui {
-            return Err(failure(name, "typed clear only supports an app Figure"));
+        if state.figure.kind() != FigureKind::Ui
+            && (state.ordinary_control_owner != Some(runtime.local_identity())
+                || state.figure.app_control_frames().is_empty())
+        {
+            return Err(failure(
+                name,
+                "typed clear requires its original app Figure owner",
+            ));
         }
         (
             state.figure.snapshot(),
@@ -150,6 +156,7 @@ pub(crate) fn clear_selected_figure(
         }
         successor.revision = state.revision.wrapping_add(1);
         successor.figure_app_data = std::mem::take(&mut state.figure_app_data);
+        successor.ordinary_control_owner = state.ordinary_control_owner;
         #[cfg(target_arch = "wasm32")]
         {
             successor.invocation_owner = state.invocation_owner.take();

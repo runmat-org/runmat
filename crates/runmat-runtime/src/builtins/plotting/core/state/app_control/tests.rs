@@ -28,7 +28,7 @@ struct Host {
     refuse: Cell<bool>,
     presented: Cell<usize>,
     fresh_admissions: Cell<usize>,
-    pending_frame: Cell<bool>,
+    pending_frame: Rc<Cell<bool>>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     control_wait_admissions: Cell<usize>,
     last_receiver: RefCell<Option<GraphicsReceiverRef>>,
@@ -82,7 +82,7 @@ impl RuntimeGraphicsPresentationService for Host {
         let _ = self.last_receiver.replace(Some(scene.receiver().clone()));
         Ok(Box::pin(Paint {
             published: false,
-            pending: self.pending_frame.get(),
+            pending: self.pending_frame.clone(),
         }))
     }
     fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
@@ -111,11 +111,17 @@ impl RuntimeGraphicsPresentationService for Host {
             .borrow()
             .as_ref()
             .is_some_and(|presented| presented.shares_lease(request.receiver())));
-        assert_ne!(request.receiver().kind(), GraphicsReceiverKind::Figure {
-            figure: current_figure_handle().as_u32(),
-        });
+        assert_ne!(
+            request.receiver().kind(),
+            GraphicsReceiverKind::Figure {
+                figure: current_figure_handle().as_u32(),
+            }
+        );
         if self.refuse_placement.get() {
-            return Err(failure("test", "host refused to move the provisional Figure"));
+            return Err(failure(
+                "test",
+                "host refused to move the provisional Figure",
+            ));
         }
         let receipt = crate::context::NativeFigurePlacementReceipt::Win32 {
             outer_rect: [0, 0, 640, 480],
@@ -174,12 +180,12 @@ impl RuntimeSourceEvaluationService for EvaluateCallback {
 
 struct Paint {
     published: bool,
-    pending: bool,
+    pending: Rc<Cell<bool>>,
 }
 impl Future for Paint {
     type Output = BuiltinResult<GraphicsFlushReceipt>;
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-        if self.pending {
+        if self.pending.get() {
             return Poll::Pending;
         }
         self.published = true;
@@ -209,10 +215,11 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let host = Rc::new(Host::default());
-        let runtime = RuntimeContext::new(Rc::new(
-            crate::execution::RuntimeExecutionService::new(),
-        ))
-        .with_service_ports(RuntimeServicePorts::default().with_graphics_presentation(host.clone()));
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+                );
         let _scope = runtime.enter();
         let _app_figure = crate::builtins::plotting::uifigure::uifigure_builtin(
             Some(runtime.clone()),
@@ -220,9 +227,8 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
         )
         .unwrap();
         let previous = current_figure_handle();
-        let place = |args: &[Value]| {
-            futures::executor::block_on(runtime.place_native_figure_call(args))
-        };
+        let place =
+            |args: &[Value]| futures::executor::block_on(runtime.place_native_figure_call(args));
         assert!(place(&[Value::from("invalid")]).is_err());
         assert_eq!(host.fresh_admissions.get(), 0);
 
@@ -230,7 +236,12 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
         assert!(place(&[Value::from("west")]).is_err());
         let abandoned = host.last_receiver.borrow().clone().unwrap();
         assert!(!graphics_receiver_valid(&abandoned));
-        assert!(host.retired.borrow().as_ref().unwrap().shares_lease(&abandoned));
+        assert!(host
+            .retired
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .shares_lease(&abandoned));
         assert_eq!(previous, current_figure_handle());
 
         host.refuse_placement.set(false);
@@ -516,6 +527,224 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Value::Bool(false)
         );
         assert!(request_activation(current.figure_receiver(), &scene, slot).is_err());
+
+        let fresh_count = host.fresh_admissions.get();
+        let presented = host.presented.get();
+        assert!(futures::executor::block_on(create_check_box(
+            &runtime,
+            FunctionArgumentView::from_slice(&[Value::from("Value"), Value::from("on")]),
+        ))
+        .is_err());
+        assert_eq!(host.fresh_admissions.get(), fresh_count);
+        assert_eq!(host.presented.get(), presented);
+        let default_check_box = futures::executor::block_on(create_check_box(
+            &runtime,
+            FunctionArgumentView::from_slice(&[]),
+        ))
+        .unwrap();
+        let default_check_box = selected(default_check_box.value());
+        assert_ne!(default_check_box.figure_handle(), current.figure_handle());
+        assert_eq!(current_figure_handle(), default_check_box.figure_handle());
+        for (property, expected) in [
+            (
+                "Type",
+                Value::CharArray(runmat_value::CharArray::new_row("uicheckbox")),
+            ),
+            ("Value", Value::Bool(false)),
+            ("ValueChangedFcn", Value::Tensor(Tensor::zeros(vec![0, 0]))),
+            (
+                "Position",
+                Value::Tensor(Tensor::new(vec![100.0, 100.0, 84.0, 22.0], vec![1, 4]).unwrap()),
+            ),
+        ] {
+            assert_eq!(
+                read(Some(&runtime), &default_check_box, Some(property), "test").unwrap(),
+                expected
+            );
+        }
+
+        let check_box = futures::executor::block_on(create_check_box(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                Value::from("Parent"),
+                parent.value().clone(),
+                Value::from("ValueChangedFcn"),
+                Value::from("42"),
+            ]),
+        ))
+        .unwrap();
+        let check_box_selection = selected(check_box.value());
+        assert_eq!(check_box_selection.figure_handle(), current.figure_handle());
+        let executions_before_check_box = executions.get();
+        futures::executor::block_on(
+            crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                Some(&runtime),
+                check_box.value(),
+                FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Num(1.0)]),
+                "set",
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(executions.get(), executions_before_check_box);
+        let checked = selected(check_box.value());
+        assert_eq!(
+            read(Some(&runtime), &checked, Some("Value"), "test").unwrap(),
+            Value::Bool(true)
+        );
+        let GraphicsReceiverKind::AppControl { slot, .. } = checked.receiver().kind() else {
+            panic!("expected a live check box");
+        };
+        let checked_scene = {
+            let guard = registry();
+            checked.validate(&guard).unwrap().scene_lease.clone()
+        };
+        host.pending_frame.set(true);
+        let mut ticket = request_activation(checked.figure_receiver(), &checked_scene, slot)
+            .unwrap()
+            .unwrap();
+        let mut drain = std::pin::pin!(queue.process());
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        assert!(drain.as_mut().poll(&mut cx).is_pending());
+        assert!(Pin::new(&mut ticket).poll(&mut cx).is_pending());
+        host.pending_frame.set(false);
+        futures::executor::block_on(drain).unwrap();
+        assert_eq!(
+            futures::executor::block_on(ticket),
+            Ok(GraphicsCallbackResult::Completed)
+        );
+        assert_eq!(executions.get(), executions_before_check_box + 1);
+        let unchecked = selected(check_box.value());
+        assert_eq!(
+            read(Some(&runtime), &unchecked, Some("Value"), "test").unwrap(),
+            Value::Bool(false)
+        );
+        assert!(request_activation(unchecked.figure_receiver(), &checked_scene, slot).is_err());
+
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let ordinary_handle = current_figure_handle();
+        let ordinary_receiver = figure_graphics_receiver(ordinary_handle).unwrap().unwrap();
+        let foreign =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(runtime.service_ports().clone());
+        let foreign_error = futures::executor::block_on(create_check_box(
+            &foreign,
+            FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+        ))
+        .err()
+        .expect("an ordinary Figure alias never grants another Runtime authority");
+        assert!(foreign_error
+            .to_string()
+            .contains("admitted live app container"));
+        let group = futures::executor::block_on(create_button_group(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                Value::from("Parent"),
+                ordinary.clone(),
+                Value::from("Title"),
+                Value::from("Filters"),
+            ]),
+        ))
+        .unwrap();
+        let group_selection = selected(group.value());
+        assert_eq!(
+            read(Some(&runtime), &group_selection, Some("Type"), "test").unwrap(),
+            Value::CharArray(runmat_value::CharArray::new_row("uibuttongroup"))
+        );
+        let attach = |parent: &Value| {
+            futures::executor::block_on(create_check_box(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(parent)),
+            ))
+            .unwrap()
+        };
+        let direct = attach(&ordinary);
+        let grouped = attach(group.value());
+        assert_eq!(
+            clone_figure(ordinary_handle).unwrap().kind(),
+            FigureKind::Plot
+        );
+        let direct_parent = read(
+            Some(&runtime),
+            &selected(direct.value()),
+            Some("Parent"),
+            "test",
+        )
+        .unwrap();
+        assert!(selected(&direct_parent)
+            .receiver()
+            .shares_lease(&ordinary_receiver));
+        let grouped_parent = read(
+            Some(&runtime),
+            &selected(grouped.value()),
+            Some("Parent"),
+            "test",
+        )
+        .unwrap();
+        assert!(selected(&grouped_parent)
+            .receiver()
+            .shares_lease(group_selection.receiver()));
+        let direct_identity = selected(direct.value());
+        for destination in [group.value(), &ordinary] {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(direct.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Parent"), destination.clone()]),
+                "set",
+            ))
+            .unwrap();
+            assert!(selected(direct.value())
+                .receiver()
+                .shares_lease(direct_identity.receiver()));
+        }
+        let child = read(
+            Some(&runtime),
+            &selected(group.value()),
+            Some("Children"),
+            "test",
+        )
+        .unwrap();
+        let grouped_receiver = selected(grouped.value());
+        assert!(selected(&child)
+            .receiver()
+            .shares_lease(grouped_receiver.receiver()));
+        let start = |selection: &GraphicsPropertySelection| {
+            let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+                panic!("expected a check box");
+            };
+            let scene = {
+                let guard = registry();
+                selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            request_activation(selection.figure_receiver(), &scene, slot)
+                .unwrap()
+                .unwrap()
+        };
+        let pending = start(&grouped_receiver);
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(pending),
+            Err(GraphicsCallbackHostFailure::Retired)
+        );
+        assert!(!graphics_receiver_valid(grouped_receiver.receiver()));
+        let direct = selected(direct.value());
+        let pending = start(&direct);
+        clear_figure(Some(ordinary_handle)).unwrap();
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(pending),
+            Err(GraphicsCallbackHostFailure::Retired)
+        );
+        assert!(!graphics_receiver_valid(direct.receiver()));
+        assert!(graphics_receiver_valid(&ordinary_receiver));
+        close_figure(Some(ordinary_handle)).unwrap();
 
         let previous = current_figure_handle();
         let previous_count = registry().figures.len();
@@ -1312,12 +1541,17 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 "set",
             ))
         };
+        let before_tab_callback = executions.get();
         assert!(assign(parent.value()).is_err());
         assign(second.value()).unwrap();
         assert!(selected(&selected_tab())
             .receiver()
             .shares_lease(selected(second.value()).receiver()));
-        assert_eq!(executions.get(), 1, "assigning SelectedTab is silent");
+        assert_eq!(
+            executions.get(),
+            before_tab_callback,
+            "assigning SelectedTab is silent"
+        );
         assert!(
             click(second.value()).is_none(),
             "the active header fires no change"
@@ -1328,7 +1562,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             futures::executor::block_on(activation),
             Ok(GraphicsCallbackResult::Completed)
         );
-        assert_eq!(executions.get(), 2);
+        assert_eq!(executions.get(), before_tab_callback + 1);
         assert!(selected(&selected_tab())
             .receiver()
             .shares_lease(selected(first.value()).receiver()));
@@ -1338,7 +1572,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .shares_lease(selected(second.value()).receiver()));
         assert_eq!(
             executions.get(),
-            2,
+            before_tab_callback + 1,
             "deleting a selected tab does not simulate user input"
         );
 

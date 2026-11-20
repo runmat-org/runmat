@@ -32,6 +32,38 @@ pub(super) async fn create_button(
         .await
 }
 
+#[cfg(test)]
+pub(super) async fn create_check_box(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(
+            runtime,
+            args,
+            AppControlKind::CheckBox { value: false },
+            "uicheckbox",
+        ))
+        .await
+}
+
+/// The owned container path. Radio/toggle selection and uibuttongroup's
+/// legacy default-Figure selection are separate language features.
+#[cfg(test)]
+pub(super) async fn create_button_group(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .scope(construct(
+            runtime,
+            args,
+            AppControlKind::ButtonGroup,
+            "uibuttongroup",
+        ))
+        .await
+}
+
 /// Construct an explicitly parented panel in an admitted app Figure. The
 /// language registration still needs ordinary Figure/default-parent rules.
 #[cfg(test)]
@@ -95,10 +127,10 @@ async fn construct(
     name: &'static str,
 ) -> BuiltinResult<RootedValue> {
     let work = CoordinateWork::admit(Some(runtime), name)?;
-    let mut parent = if matches!(
-        args.first(),
-        Some(Value::HandleObject(_) | Value::Object(_))
-    ) {
+    let mut parent = if args.first().is_some_and(|value| {
+        matches!(value, Value::HandleObject(_) | Value::Object(_))
+            || (kind.supports_ordinary_figure() && is_ordinary_figure_number(value))
+    }) {
         let (parent, properties) = args.split_first().expect("checked parent");
         args = properties;
         Some(parent)
@@ -161,8 +193,14 @@ async fn construct(
     if let Some(parent) = parent {
         return create_with_action(runtime, &work, parent, prepared, name).await;
     }
-    if matches!(kind, AppControlKind::Label | AppControlKind::GridLayout) {
+    if kind.has_styled_text() || kind == AppControlKind::GridLayout {
         return fresh_passive::create(runtime, &work, prepared, name).await;
+    }
+    if kind == AppControlKind::ButtonGroup {
+        return Err(failure(
+            name,
+            "ButtonGroup requires an explicit live parent",
+        ));
     }
 
     // Use the real uifigure owner. A host attached to a different Figure
@@ -220,7 +258,7 @@ pub(crate) async fn set(
     if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Parent"))
     {
-        return reparent::label(runtime, &work, selection, &args[1], name).await;
+        return reparent::styled_leaf(runtime, &work, selection, &args[1], name).await;
     }
     if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Layout"))
@@ -371,15 +409,15 @@ fn edit<'a>(
                         failure(name, "HandleVisibility must be 'on', 'callback' or 'off'")
                     })?);
             }
-            "text" if frame.kind == AppControlKind::Label => {
+            "text" if frame.kind.has_styled_text() => {
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);
             }
-            "tooltip" if frame.kind == AppControlKind::Label => {
+            "tooltip" if frame.kind.has_styled_text() => {
                 frame.tooltip = label_text::display(value, name)?;
                 edited.label_tooltip = Some(value);
             }
-            "userdata" if frame.kind == AppControlKind::Label => {
+            "userdata" if frame.kind.has_styled_text() => {
                 edited.label_user_data = Some(value);
             }
             "text" if !frame.kind.accepts_children() => {
@@ -389,10 +427,11 @@ fn edit<'a>(
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
             "parent"
-                if matches!(
-                    frame.kind,
-                    AppControlKind::Label | AppControlKind::GridLayout
-                ) =>
+                if frame.kind.has_styled_text()
+                    || matches!(
+                        frame.kind,
+                        AppControlKind::GridLayout | AppControlKind::ButtonGroup
+                    ) =>
             {
                 let parent = construction_parent
                     .as_deref_mut()
@@ -433,7 +472,10 @@ fn edit<'a>(
                     Some(parse_color(value, name)?)
                 };
             }
-            "horizontalalignment" if !frame.kind.accepts_children() => {
+            "horizontalalignment"
+                if !frame.kind.accepts_children()
+                    && !matches!(frame.kind, AppControlKind::CheckBox { .. }) =>
+            {
                 frame.alignment = match text(value, 8, name)?.to_ascii_lowercase().as_str() {
                     "left" => AppTextAlignment::Left,
                     "center" => AppTextAlignment::Center,
@@ -460,7 +502,7 @@ fn edit<'a>(
                         }
                     };
             }
-            "fontangle" if frame.kind == AppControlKind::Label => {
+            "fontangle" if frame.kind.has_styled_text() => {
                 frame.label_text_style.italic =
                     match text(value, 6, name)?.to_ascii_lowercase().as_str() {
                         "normal" => false,
@@ -468,7 +510,7 @@ fn edit<'a>(
                         _ => return Err(failure(name, "FontAngle must be 'normal' or 'italic'")),
                     };
             }
-            "fontweight" if frame.kind == AppControlKind::Label => {
+            "fontweight" if frame.kind.has_styled_text() => {
                 frame.label_text_style.font_weight =
                     match text(value, 6, name)?.to_ascii_lowercase().as_str() {
                         "normal" => AppFontWeight::Normal,
@@ -476,7 +518,7 @@ fn edit<'a>(
                         _ => return Err(failure(name, "FontWeight must be 'normal' or 'bold'")),
                     };
             }
-            "fontname" if frame.kind == AppControlKind::Label => {
+            "fontname" if frame.kind.has_styled_text() => {
                 let font = text(value, MAX_APP_LABEL_FONT_NAME_BYTES, name)?;
                 if !valid_app_label_font_name(&font) {
                     return Err(failure(
@@ -486,7 +528,7 @@ fn edit<'a>(
                 }
                 frame.label_text_style.font_name = Some(font);
             }
-            "titleposition" if frame.kind == AppControlKind::Panel => {
+            "titleposition" if frame.kind.has_panel_body() => {
                 frame.alignment = match text(value, 9, name)?.to_ascii_lowercase().as_str() {
                     "lefttop" => AppTextAlignment::Left,
                     "centertop" => AppTextAlignment::Center,
@@ -496,13 +538,16 @@ fn edit<'a>(
             }
             "wordwrap" if !frame.kind.accepts_children() => frame.wrap = on_off(value, name)?,
             "visible" if frame.kind != AppControlKind::Tab => frame.visible = on_off(value, name)?,
-            "enable" if frame.kind.is_button() || frame.kind == AppControlKind::Label => {
+            "enable" if frame.kind.is_pressable() || frame.kind == AppControlKind::Label => {
                 frame.enabled = on_off(value, name)?
             }
-            "value" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
-                frame.kind = AppControlKind::StateButton {
-                    value: on_off(value, name)?,
+            "value" if frame.kind.value().is_some() => {
+                let value = if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
+                    check_box_value(value, name)?
+                } else {
+                    on_off(value, name)?
                 };
+                frame.kind = frame.kind.with_value(value).expect("validated toggle");
             }
             "tablocation" if frame.kind.has_tab_header() => {
                 let location = match text(value, 6, name)?.to_ascii_lowercase().as_str() {
@@ -543,8 +588,7 @@ fn is_callback(key: &str) -> bool {
 
 fn callback_matches(key: &str, kind: AppControlKind) -> bool {
     (key.eq_ignore_ascii_case("ButtonPushedFcn") && kind == AppControlKind::PushButton)
-        || (key.eq_ignore_ascii_case("ValueChangedFcn")
-            && matches!(kind, AppControlKind::StateButton { .. }))
+        || (key.eq_ignore_ascii_case("ValueChangedFcn") && kind.value().is_some())
         || (key.eq_ignore_ascii_case("SelectionChangedFcn") && kind.has_tab_header())
 }
 
@@ -632,4 +676,19 @@ pub(super) fn on_off(value: &Value, name: &'static str) -> BuiltinResult<bool> {
         name,
         "expected 'on', 'off', a logical, or numeric zero or one",
     ))
+}
+
+fn check_box_value(value: &Value, name: &'static str) -> BuiltinResult<bool> {
+    match value {
+        Value::Bool(value) => Ok(*value),
+        Value::LogicalArray(value) if value.data.len() == 1 => Ok(value.data[0] != 0),
+        _ => match number(value, name) {
+            Ok(0.0) => Ok(false),
+            Ok(1.0) => Ok(true),
+            _ => Err(failure(
+                name,
+                "CheckBox.Value must be logical or numeric zero or one",
+            )),
+        },
+    }
 }

@@ -222,6 +222,28 @@ pub trait RuntimeGraphicsPresentationService {
         .build())
     }
 
+    /// Shared browser SDK call routes a pointer event through the installed
+    /// selected surface. A replay-only or external host exports no callback.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn web_app_input_epoch(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+    ) -> Result<u32, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn request_web_app_input(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _event: super::WebGraphicsPointerEvent,
+    ) -> Result<Option<super::GraphicsCallbackHostTicket>, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
     /// Transfer a selected scene's presentation to this host without presenting
     /// pixels. The exact receiver is runtime-only authority, not a handle grant.
     fn stage_scene(

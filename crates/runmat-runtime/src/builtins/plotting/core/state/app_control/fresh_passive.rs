@@ -1,4 +1,4 @@
-//! Commit a fresh app Figure and its first passive control as one scene.
+//! Admit and publish an implicit app Figure with its first control as one scene.
 
 use super::*;
 use crate::builtins::plotting::state::provisional_figure::ProvisionalFigure;
@@ -16,15 +16,15 @@ pub(super) async fn create(
         ..
     } = prepared;
     let kind = frame.kind;
-    if !matches!(kind, AppControlKind::Label | AppControlKind::GridLayout)
-        || action.is_some()
+    if !(kind.has_styled_text() || kind == AppControlKind::GridLayout)
+        || (action.is_some() && !matches!(kind, AppControlKind::CheckBox { .. }))
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()
         || !frame.is_valid()
     {
         return Err(failure(
             name,
-            "fresh app Figure requires a valid unparented Label or GridLayout",
+            "fresh app Figure requires a valid unparented Label, CheckBox or GridLayout",
         ));
     }
     if runtime.graphics_callback_mutation().is_some() {
@@ -69,6 +69,10 @@ pub(super) async fn create(
     let pending = ProvisionalFigure::stage(runtime, service.as_ref(), scene, state, name, || {
         work.check()
     })?;
+    if let Some(action) = action {
+        activation::install(runtime, child.clone(), action, name)?;
+        work.check()?;
+    }
     present(runtime, service.as_ref(), pending.scene()).await?;
     pending.publish_if(
         || work.check(),

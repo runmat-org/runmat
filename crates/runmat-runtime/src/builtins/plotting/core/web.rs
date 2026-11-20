@@ -248,6 +248,40 @@ pub(crate) mod wasm {
         })
     }
 
+    pub(super) fn render_selected_app_input(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        event: PlotEvent,
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::AppControlGesture>> {
+        SURFACES.with(|slot| {
+            let mut surfaces = slot
+                .try_borrow_mut()
+                .map_err(|_| web_error("selected app surface is busy"))?;
+            let entry = surfaces
+                .get_mut(&port.surface_id())
+                .ok_or_else(|| web_error("selected app surface was destroyed"))?;
+            if !entry
+                .renderer
+                .owns_selected_app_geometry(|receiver, scene| {
+                    validate_selected_surface(entry, port, runtime, receiver, scene).is_ok()
+                })
+            {
+                return Err(web_error(
+                    "pointer input requires the current selected app scene",
+                ));
+            }
+            let device = entry.renderer.web_surface_device_identity();
+            let gesture = crate::context::with_selected_web_render(runtime, device, || {
+                entry.renderer.render_selected_app_input(event)
+            })?
+            .map_err(|cause| web_error(format!("selected app input rendering failed: {cause}")))?;
+            if let Some(gesture) = &gesture {
+                validate_selected_surface(entry, port, runtime, gesture.figure(), gesture.scene())?;
+            }
+            Ok(gesture)
+        })
+    }
+
     pub(super) fn present_selected_surface(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,

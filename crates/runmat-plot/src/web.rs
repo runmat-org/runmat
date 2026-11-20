@@ -149,6 +149,12 @@ pub struct WebRenderer {
         runmat_value::GraphicsSceneLease,
     )>,
     #[cfg(feature = "egui-overlay")]
+    app_input: bool,
+    #[cfg(feature = "egui-overlay")]
+    app_interaction_presented: bool,
+    #[cfg(feature = "egui-overlay")]
+    app_gesture: Option<crate::plots::app_geometry::AppControlGesture>,
+    #[cfg(feature = "egui-overlay")]
     pending_overlay_events: Vec<PlotEvent>,
     #[cfg(feature = "egui-overlay")]
     overlay: Option<WebOverlayState>,
@@ -388,6 +394,12 @@ impl WebRenderer {
             has_active_figure: false,
             app_geometry: Default::default(),
             app_geometry_scene: None,
+            #[cfg(feature = "egui-overlay")]
+            app_input: false,
+            #[cfg(feature = "egui-overlay")]
+            app_interaction_presented: false,
+            #[cfg(feature = "egui-overlay")]
+            app_gesture: None,
             #[cfg(feature = "egui-overlay")]
             pending_overlay_events: Vec::new(),
             #[cfg(feature = "egui-overlay")]
@@ -675,6 +687,12 @@ impl WebRenderer {
     pub fn clear_selected_app_geometry(&mut self) {
         self.app_geometry_scene = None;
         self.app_geometry.invalidate();
+        #[cfg(feature = "egui-overlay")]
+        {
+            self.app_gesture = None;
+            self.app_interaction_presented = false;
+            self.pending_overlay_events.clear();
+        }
     }
 
     pub fn presented_app_geometry(
@@ -708,6 +726,60 @@ impl WebRenderer {
         self.app_geometry_scene
             .as_ref()
             .is_some_and(|(receiver, scene)| admitted(receiver, scene))
+    }
+
+    /// Only an attachment's explicit same-worker input call uses this route.
+    /// Camera and replay input never return an app control gesture.
+    #[cfg(feature = "egui-overlay")]
+    pub fn render_selected_app_input(
+        &mut self,
+        event: PlotEvent,
+    ) -> Result<Option<crate::plots::app_geometry::AppControlGesture>, WebRendererError> {
+        if self.overlay.is_none() {
+            return Err(WebRendererError::Render(
+                "the selected surface has no interactive app overlay".into(),
+            ));
+        }
+        self.app_input = true;
+        self.app_gesture = None;
+        // A raw/replay event may not prime the selected host gesture.
+        self.pending_overlay_events.clear();
+        let access = self.access.clone();
+        let render = |emission: &runmat_accelerate_api::WgpuEmission<'_>| {
+            if !self.app_interaction_presented {
+                let frame = self.render_current_scene_with_emission(emission)?;
+                if frame != WebRenderReceipt::Presented {
+                    return Ok(frame);
+                }
+            }
+            let _ = self.handle_event(event);
+            self.render_current_scene_with_emission(emission)
+        };
+        let result = if access.session_allows_device_access() {
+            access.with_shared(render)
+        } else {
+            access.with_selected_web_surface_render(render)
+        };
+        self.app_input = false;
+        match result?? {
+            WebRenderReceipt::Presented => Ok(self.app_gesture.take()),
+            _ => {
+                self.app_gesture = None;
+                Err(WebRendererError::Render(
+                    "selected app input had no frame presentation receipt".into(),
+                ))
+            }
+        }
+    }
+
+    #[cfg(not(feature = "egui-overlay"))]
+    pub fn render_selected_app_input(
+        &mut self,
+        _: PlotEvent,
+    ) -> Result<Option<crate::plots::app_geometry::AppControlGesture>, WebRendererError> {
+        Err(WebRendererError::Render(
+            "this web renderer has no interactive app overlay".into(),
+        ))
     }
 
     pub fn set_theme_config(&mut self, theme: PlotThemeConfig) {
@@ -978,10 +1050,6 @@ impl WebRenderer {
         &mut self,
         emission: &runmat_accelerate_api::WgpuEmission<'_>,
     ) -> Result<WebRenderReceipt, WebRendererError> {
-        let app_attempt = self
-            .app_geometry_scene
-            .as_ref()
-            .and_then(|(receiver, scene)| self.app_geometry.begin(receiver, scene));
         self.sync_canvas_extent(emission)?;
         self.plot_renderer
             .wgpu_renderer
@@ -991,15 +1059,21 @@ impl WebRenderer {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost) | Err(wgpu::SurfaceError::Outdated) => {
                 debug!("runmat_plot/web: surface lost or outdated; reconfiguring");
+                self.app_geometry.invalidate();
                 self.reconfigure_surface(emission)?;
                 self.surface.get_current_texture()?
             }
             Err(wgpu::SurfaceError::Timeout) => {
                 warn!("runmat_plot/web: surface acquisition timed out");
+                self.app_geometry.invalidate();
                 return Ok(WebRenderReceipt::DeferredBySurfaceTimeout);
             }
             Err(err) => return Err(WebRendererError::SurfaceFrame(err)),
         };
+        let app_attempt = self
+            .app_geometry_scene
+            .as_ref()
+            .and_then(|(receiver, scene)| self.app_geometry.begin(receiver, scene));
 
         let frame_view = frame
             .texture
@@ -1050,6 +1124,8 @@ impl WebRenderer {
         let preparation: Vec<wgpu::CommandBuffer>;
         #[cfg(feature = "egui-overlay")]
         let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
+        #[cfg(feature = "egui-overlay")]
+        let mut app_activation = None;
         #[cfg(not(feature = "egui-overlay"))]
         let app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
         if !use_overlay {
@@ -1190,14 +1266,18 @@ impl WebRenderer {
                         render_time_ms: 0.0,
                         fps: 60.0,
                     };
-                    let frame_info = overlay.plot_overlay.render(
+                    let frame_info = overlay.plot_overlay.render_app_frame(
                         ctx,
                         &mut self.plot_renderer,
                         &overlay_config,
                         overlay_metrics,
+                        app_attempt
+                            .as_ref()
+                            .map(|attempt| (attempt, self.app_input)),
                     );
                     plot_area_points = frame_info.plot_area;
                     app_geometry = frame_info.app_geometry;
+                    app_activation = frame_info.app_activation;
                 });
 
                 let cad_actions = overlay.plot_overlay.take_cad_actions();
@@ -1435,6 +1515,14 @@ impl WebRenderer {
         );
         frame.present();
         if let Some(attempt) = app_attempt {
+            #[cfg(feature = "egui-overlay")]
+            {
+                self.app_interaction_presented = self.app_input && attempt.input_epoch().is_some();
+                self.app_gesture =
+                    self.app_geometry
+                        .presented_with_gesture(attempt, app_geometry, app_activation);
+            }
+            #[cfg(not(feature = "egui-overlay"))]
             self.app_geometry.presented(attempt, app_geometry);
         }
         Ok(WebRenderReceipt::Presented)
@@ -1450,6 +1538,11 @@ impl WebRenderer {
             return Ok(());
         }
 
+        self.app_geometry.invalidate();
+        #[cfg(feature = "egui-overlay")]
+        {
+            self.app_interaction_presented = false;
+        }
         self.surface_config.width = width;
         self.surface_config.height = height;
         self.render_config.width = width;

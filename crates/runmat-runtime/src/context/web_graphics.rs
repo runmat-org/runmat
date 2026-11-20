@@ -8,6 +8,7 @@ use std::{
     num::NonZeroUsize,
     pin::Pin,
     rc::Rc,
+    sync::atomic::{AtomicU32, Ordering},
     task::{Context, Poll},
 };
 
@@ -23,6 +24,7 @@ struct Inner {
     pending: Cell<bool>,
     busy: Cell<bool>,
     retired: Cell<bool>,
+    input_epoch: u32,
 }
 impl Inner {
     fn check(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
@@ -56,6 +58,14 @@ impl WebGraphicsAttachment {
                 "web graphics requires its original live callback queue",
             ));
         }
+        // An event closure captured before a reattach cannot address the
+        // successor, even when the surface ID and Figure remain unchanged.
+        static NEXT_EPOCH: AtomicU32 = AtomicU32::new(1);
+        let input_epoch = NEXT_EPOCH
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+                next.checked_add(1)
+            })
+            .map_err(|_| error("web graphics attachment generations exhausted"))?;
         Ok(Self(Rc::new(Inner {
             port: Rc::new(port),
             callbacks,
@@ -63,6 +73,7 @@ impl WebGraphicsAttachment {
             pending: Cell::new(true),
             busy: Cell::new(false),
             retired: Cell::new(false),
+            input_epoch,
         })))
     }
 }
@@ -173,6 +184,38 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         self.0
             .port
             .presented_app_geometry(runtime, figure, scene, slot)
+    }
+    fn web_app_input_epoch(
+        &self,
+        runtime: &RuntimeContext,
+        surface: u32,
+    ) -> Result<u32, RuntimeError> {
+        self.0.check(runtime)?;
+        self.0.port.check_input_surface(runtime, surface)?;
+        Ok(self.0.input_epoch)
+    }
+
+    fn request_web_app_input(
+        &self,
+        runtime: &RuntimeContext,
+        surface: u32,
+        epoch: u32,
+        event: WebGraphicsPointerEvent,
+    ) -> Result<Option<GraphicsCallbackHostTicket>, RuntimeError> {
+        self.0.check(runtime)?;
+        if epoch != self.0.input_epoch {
+            return Err(error("pointer input belongs to a retired web attachment"));
+        }
+        let queue = self
+            .0
+            .callbacks
+            .upgrade()
+            .filter(|queue| queue.belongs_to(runtime.local_identity()))
+            .ok_or_else(|| error("selected app input callback queue retired"))?;
+        let Some(gesture) = self.0.port.render_app_input(runtime, surface, event)? else {
+            return Ok(None);
+        };
+        state::app_control::request_presented_activation(gesture, &queue.host_admission_token())
     }
     fn stage_scene(
         &self,

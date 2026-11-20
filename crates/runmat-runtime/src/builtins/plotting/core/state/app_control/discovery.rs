@@ -57,9 +57,19 @@ fn direct_children<'a>(
     Ok(children)
 }
 
-fn require_ui_figure(state: &FigureState, name: &'static str) -> BuiltinResult<()> {
-    if state.figure.kind() != FigureKind::Ui {
-        return Err(failure(name, "typed Figure discovery requires a uifigure"));
+fn require_app_figure(
+    state: &FigureState,
+    runtime: &RuntimeContext,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    if state.figure.kind() != FigureKind::Ui
+        && (state.ordinary_control_owner != Some(runtime.local_identity())
+            || state.figure.app_control_frames().is_empty())
+    {
+        return Err(failure(
+            name,
+            "typed Figure discovery requires its original app Figure owner",
+        ));
     }
     Ok(())
 }
@@ -239,7 +249,7 @@ pub(crate) fn read_figure_children(
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
-        require_ui_figure(state, name)?;
+        require_app_figure(state, runtime, name)?;
         let Some(children) = direct_figure_children(
             &guard,
             state,
@@ -363,7 +373,7 @@ pub(crate) fn find_subtree(
             selection.receiver().kind(),
             GraphicsReceiverKind::Figure { .. }
         ) {
-            require_ui_figure(state, name)?;
+            require_app_figure(state, runtime, name)?;
             candidates.push((
                 DiscoveryHandle::Original(original),
                 "figure",

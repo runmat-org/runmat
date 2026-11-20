@@ -3,7 +3,11 @@
 use super::*;
 use crate::builtins::plotting::coordinate_admission::CoordinateWork;
 use crate::builtins::plotting::style::GraphicsHandleVisibility;
-#[cfg(test)]
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
 use crate::context::GraphicsCallbackIngress;
 use crate::context::{GraphicsCallbackKind, GraphicsSelectedBoundCallbackResponder};
 use crate::context::{
@@ -34,12 +38,17 @@ pub(crate) use language::set;
 // host API. The selected property routes below remain live.
 #[cfg(test)]
 use language::{
-    create_button, create_grid_layout, create_label, create_panel, create_tab, create_tab_group,
+    create_button, create_button_group, create_check_box, create_grid_layout, create_label,
+    create_panel, create_tab, create_tab_group,
 };
 #[path = "app_control/activation.rs"]
 mod activation;
 #[cfg(test)]
 use activation::request_activation;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub(crate) use activation::request_presented_activation;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use activation::submit_presented_activation;
 #[path = "app_control/tabs.rs"]
 mod tabs;
 #[path = "app_control/grid.rs"]
@@ -168,12 +177,14 @@ pub(super) fn class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
     use runmat_types::standard::*;
     match kind {
         AppControlKind::Panel => UI_PANEL,
+        AppControlKind::ButtonGroup => UI_BUTTON_GROUP,
         AppControlKind::TabGroup { .. } => UI_TAB_GROUP,
         AppControlKind::Tab => UI_TAB,
         AppControlKind::GridLayout => UI_GRID_LAYOUT,
         AppControlKind::Label => UI_LABEL,
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
+        AppControlKind::CheckBox { .. } => UI_CHECK_BOX,
     }
 }
 
@@ -186,11 +197,14 @@ fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
     match kind {
         AppControlKind::Label
         | AppControlKind::Panel
+        | AppControlKind::ButtonGroup
         | AppControlKind::Tab
         | AppControlKind::GridLayout => None,
         AppControlKind::TabGroup { .. } => Some(GraphicsCallbackKind::AppTabSelectionChanged),
         AppControlKind::PushButton => Some(GraphicsCallbackKind::AppButtonPushed),
-        AppControlKind::StateButton { .. } => Some(GraphicsCallbackKind::AppButtonValueChanged),
+        AppControlKind::StateButton { .. } | AppControlKind::CheckBox { .. } => {
+            Some(GraphicsCallbackKind::AppButtonValueChanged)
+        }
     }
 }
 
@@ -280,7 +294,7 @@ fn attach_button_response(
             .and_then(|frame| {
                 frame
                     .kind
-                    .is_button()
+                    .is_pressable()
                     .then(|| action_role(frame.kind))
                     .flatten()
             })
@@ -325,16 +339,36 @@ async fn create(
     .await
 }
 
-#[cfg(test)]
 fn select_control_parent(
     runtime: &RuntimeContext,
     parent: &Value,
     kind: AppControlKind,
     name: &'static str,
 ) -> BuiltinResult<SelectedAppFigure> {
-    let parent = super::super::properties::select_graphics_property(parent, name)?
-        .ok_or_else(|| failure(name, "requires an exact live app parent"))?;
-    SelectedAppFigure::capture_child_parent(parent, runtime, kind, name)
+    if let Some(parent) = super::super::properties::select_graphics_property(parent, name)? {
+        return SelectedAppFigure::capture_child_parent(parent, runtime, kind, name);
+    }
+    if kind.supports_ordinary_figure() && is_ordinary_figure_number(parent) {
+        let handle = crate::builtins::plotting::op_common::handles::parse_optional_figure_handle(
+            parent, name,
+        )?
+        .ok_or_else(|| failure(name, "requires an existing ordinary Figure number"))?;
+        let receiver = figure_graphics_receiver(handle)
+            .map_err(|source| map_figure_error(name, source.into()))?
+            .ok_or_else(|| failure(name, "requires an existing ordinary Figure number"))?;
+        let selection = GraphicsPropertySelection::capture(receiver)
+            .map_err(|error| map_figure_error(name, error))?;
+        let parent = SelectedAppFigure::capture_child_parent(selection, runtime, kind, name)?;
+        if parent.figure().kind() == FigureKind::Plot {
+            return Ok(parent);
+        }
+    }
+    Err(failure(name, "requires an exact live app parent"))
+}
+
+fn is_ordinary_figure_number(value: &Value) -> bool {
+    matches!(value, Value::Num(_))
+        || matches!(value, Value::Tensor(number) if number.numeric_dtype() == runmat_value::NumericDType::F64)
 }
 
 #[cfg(test)]
@@ -442,7 +476,10 @@ async fn create_with_action(
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
         if state.app_controls.contains_key(&slot) {
-            return Err(failure(name, "app control slot selected before publication"));
+            return Err(failure(
+                name,
+                "app control slot selected before publication",
+            ));
         }
         let mutation = admitted_mutation(runtime, &selected, state, name)?;
         let predecessor = state.scene_lease.clone();
@@ -674,11 +711,11 @@ pub(crate) fn read(
         "layout" if frame.kind != AppControlKind::Tab => {
             grid::layout_value(runtime, selection, builtin)?
         }
-        property @ ("text" | "tooltip" | "userdata") if frame.kind == AppControlKind::Label => {
+        property @ ("text" | "tooltip" | "userdata") if frame.kind.has_styled_text() => {
             match label_value {
-                Some(value) => value
-                    .resolve_in_context(Some(runtime))
-                    .ok_or_else(|| failure(builtin, "label value belongs to a retired runtime"))?,
+                Some(value) => value.resolve_in_context(Some(runtime)).ok_or_else(|| {
+                    failure(builtin, "control value belongs to a retired runtime")
+                })?,
                 None if property == "userdata" => Value::Tensor(Tensor::zeros(vec![0, 0])),
                 None => Value::CharArray(runmat_value::CharArray::new_row(if property == "text" {
                     &frame.text
@@ -727,11 +764,14 @@ pub(crate) fn read(
             color(frame.background_color, builtin)?
         }
         "visible" if frame.kind != AppControlKind::Tab => Value::Bool(frame.visible),
-        "enable" if frame.kind.is_button() || frame.kind == AppControlKind::Label => {
+        "enable" if frame.kind.is_pressable() || frame.kind == AppControlKind::Label => {
             Value::Bool(frame.enabled)
         }
         "wordwrap" if !frame.kind.accepts_children() => Value::Bool(frame.wrap),
-        "horizontalalignment" if !frame.kind.accepts_children() => {
+        "horizontalalignment"
+            if !frame.kind.accepts_children()
+                && !matches!(frame.kind, AppControlKind::CheckBox { .. }) =>
+        {
             Value::from(match frame.alignment {
                 AppTextAlignment::Left => "left",
                 AppTextAlignment::Center => "center",
@@ -741,17 +781,17 @@ pub(crate) fn read(
         "verticalalignment" if frame.kind == AppControlKind::Label => Value::CharArray(
             runmat_value::CharArray::new_row(frame.label_text_style.vertical_alignment.as_str()),
         ),
-        "fontangle" if frame.kind == AppControlKind::Label => Value::CharArray(
+        "fontangle" if frame.kind.has_styled_text() => Value::CharArray(
             runmat_value::CharArray::new_row(if frame.label_text_style.italic {
                 "italic"
             } else {
                 "normal"
             }),
         ),
-        "fontweight" if frame.kind == AppControlKind::Label => Value::CharArray(
+        "fontweight" if frame.kind.has_styled_text() => Value::CharArray(
             runmat_value::CharArray::new_row(frame.label_text_style.font_weight.as_str()),
         ),
-        "fontname" if frame.kind == AppControlKind::Label => {
+        "fontname" if frame.kind.has_styled_text() => {
             Value::CharArray(runmat_value::CharArray::new_row(
                 frame
                     .label_text_style
@@ -760,22 +800,24 @@ pub(crate) fn read(
                     .unwrap_or("proportional"),
             ))
         }
-        "titleposition" if frame.kind == AppControlKind::Panel => {
-            Value::from(match frame.alignment {
-                AppTextAlignment::Left => "lefttop",
-                AppTextAlignment::Center => "centertop",
-                AppTextAlignment::Right => "righttop",
-            })
-        }
-        "value" => match frame.kind {
-            AppControlKind::StateButton { value } => Value::Bool(value),
+        "titleposition" if frame.kind.has_panel_body() => Value::from(match frame.alignment {
+            AppTextAlignment::Left => "lefttop",
+            AppTextAlignment::Center => "centertop",
+            AppTextAlignment::Right => "righttop",
+        }),
+        "value" => match frame.kind.value() {
+            Some(value) => Value::Bool(value),
             _ => return Err(failure(builtin, "this control has no Value property")),
         },
         "buttonpushedfcn" if frame.kind == AppControlKind::PushButton => {
             activation::read_action(runtime, action)?
         }
-        "valuechangedfcn" if matches!(frame.kind, AppControlKind::StateButton { .. }) => {
-            activation::read_action(runtime, action)?
+        "valuechangedfcn" if frame.kind.value().is_some() => {
+            if matches!(frame.kind, AppControlKind::CheckBox { .. }) && action.is_none() {
+                Value::Tensor(Tensor::zeros(vec![0, 0]))
+            } else {
+                activation::read_action(runtime, action)?
+            }
         }
         "selectionchangedfcn" if frame.kind.has_tab_header() => {
             activation::read_action(runtime, action)?

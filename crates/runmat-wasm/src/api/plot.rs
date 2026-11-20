@@ -199,46 +199,82 @@ struct PlotSurfaceEventPayload {
 }
 
 #[cfg(target_arch = "wasm32")]
+impl PlotSurfaceEventPayload {
+    fn modifiers(&self) -> runmat_plot::core::interaction::Modifiers {
+        runmat_plot::core::interaction::Modifiers {
+            shift: self.shift_key,
+            ctrl: self.ctrl_key,
+            alt: self.alt_key,
+            meta: self.meta_key,
+        }
+    }
+
+    fn pointer_event(&self) -> Option<runmat_plot::core::PlotEvent> {
+        use runmat_plot::core::{interaction::MouseButton, PlotEvent};
+        let position = Vec2::new(self.x, self.y);
+        let button = match self.button {
+            2 => MouseButton::Right,
+            1 => MouseButton::Middle,
+            _ => MouseButton::Left,
+        };
+        let modifiers = self.modifiers();
+        Some(match self.kind.as_str() {
+            "mouseDown" => PlotEvent::MousePress {
+                position,
+                button,
+                modifiers,
+            },
+            "mouseUp" => PlotEvent::MouseRelease {
+                position,
+                button,
+                modifiers,
+            },
+            "mouseMove" => PlotEvent::MouseMove {
+                position,
+                delta: Vec2::new(self.dx, self.dy),
+                buttons: self.buttons,
+                modifiers,
+            },
+            "mouseLeave" => PlotEvent::MouseLeave,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn selected_app_pointer_event(
+    value: JsValue,
+) -> Result<runmat_plot::core::PlotEvent, JsValue> {
+    let payload: PlotSurfaceEventPayload =
+        serde_wasm_bindgen::from_value(value).map_err(|error| js_error(&error.to_string()))?;
+    if [payload.x, payload.y, payload.dx, payload.dy]
+        .iter()
+        .any(|value| !value.is_finite())
+        || (matches!(payload.kind.as_str(), "mouseDown" | "mouseUp")
+            && !(0..=2).contains(&payload.button))
+    {
+        return Err(js_error("invalid selected app pointer input"));
+    }
+    payload
+        .pointer_event()
+        .ok_or_else(|| js_error("selected app input accepts pointer events only"))
+}
+
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(js_name = handlePlotSurfaceEvent)]
 pub fn handle_plot_surface_event(surface_id: u32, event: JsValue) -> Result<(), JsValue> {
-    use runmat_plot::core::interaction::Modifiers as PlotModifiers;
-    use runmat_plot::core::interaction::MouseButton as PlotMouseButton;
     use runmat_plot::core::PlotEvent;
 
     let payload: PlotSurfaceEventPayload =
         serde_wasm_bindgen::from_value(event).map_err(|err| js_error(&err.to_string()))?;
+    if let Some(event) = payload.pointer_event() {
+        return runtime_handle_plot_surface_event(surface_id, event)
+            .map_err(|error| runtime_error_to_js(&error));
+    }
     let position = Vec2::new(payload.x, payload.y);
-    let delta = Vec2::new(payload.dx, payload.dy);
-    let button = match payload.button {
-        2 => PlotMouseButton::Right,
-        1 => PlotMouseButton::Middle,
-        _ => PlotMouseButton::Left,
-    };
-    let modifiers = PlotModifiers {
-        shift: payload.shift_key,
-        ctrl: payload.ctrl_key,
-        alt: payload.alt_key,
-        meta: payload.meta_key,
-    };
+    let modifiers = payload.modifiers();
 
     let event = match payload.kind.as_str() {
-        "mouseDown" => PlotEvent::MousePress {
-            position,
-            button,
-            modifiers,
-        },
-        "mouseUp" => PlotEvent::MouseRelease {
-            position,
-            button,
-            modifiers,
-        },
-        "mouseMove" => PlotEvent::MouseMove {
-            position,
-            delta,
-            buttons: payload.buttons,
-            modifiers,
-        },
-        "mouseLeave" => PlotEvent::MouseLeave,
         "wheel" | "trackpadScroll" => {
             let mut wheel_delta_x = payload.wheel_delta_x;
             let mut wheel_delta_y = payload.wheel_delta_y;

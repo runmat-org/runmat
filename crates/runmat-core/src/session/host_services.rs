@@ -76,6 +76,52 @@ impl RunMatSession {
         Ok(())
     }
 
+    /// Used by the same-worker SDK while it owns this session's foreground
+    /// slot. Never run an independent drain concurrently with that caller.
+    #[cfg(target_arch = "wasm32")]
+    pub fn web_app_input_epoch(&self, surface: u32) -> Result<u32, runmat_runtime::RuntimeError> {
+        self.runtime_context
+            .service_ports()
+            .require_graphics_presentation("selected app input")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?
+            .web_app_input_epoch(&self.runtime_context, surface)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub async fn handle_web_app_input(
+        &mut self,
+        surface: u32,
+        epoch: u32,
+        event: runmat_runtime::context::WebGraphicsPointerEvent,
+    ) -> Result<bool, runmat_runtime::RuntimeError> {
+        use runmat_runtime::{build_runtime_error, context::GraphicsCallbackResult};
+        let queue = self.graphics_callbacks.as_ref().ok_or_else(|| {
+            build_runtime_error("selected app input has no callback queue").build()
+        })?;
+        let service = self
+            .runtime_context
+            .service_ports()
+            .require_graphics_presentation("selected app input")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
+        let Some(ticket) =
+            service.request_web_app_input(&self.runtime_context, surface, epoch, event)?
+        else {
+            return Ok(false);
+        };
+        queue.process().await?;
+        match ticket.await {
+            Ok(GraphicsCallbackResult::Completed) => Ok(true),
+            Ok(_) => Err(build_runtime_error(
+                "selected app gesture returned another callback kind",
+            )
+            .build()),
+            Err(cause) => Err(build_runtime_error(format!(
+                "selected app gesture did not complete: {cause:?}"
+            ))
+            .build()),
+        }
+    }
+
     pub(super) fn retire_graphics_host(&self) {
         if let Some(service) = self.runtime_context.service_ports().graphics_presentation() {
             service.retire();

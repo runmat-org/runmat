@@ -13,12 +13,14 @@ pub const GRAPHICS_PLACEHOLDER: StaticClassIdentity =
 
 const APP_CONTROL_GRAPHICS_TYPES: &[(&str, StaticClassIdentity)] = &[
     ("uipanel", standard::UI_PANEL),
+    ("uibuttongroup", standard::UI_BUTTON_GROUP),
     ("uitabgroup", standard::UI_TAB_GROUP),
     ("uitab", standard::UI_TAB),
     ("uigridlayout", standard::UI_GRID_LAYOUT),
     ("uilabel", standard::UI_LABEL),
     ("uibutton", standard::UI_PUSH_BUTTON),
     ("uistatebutton", standard::UI_STATE_BUTTON),
+    ("uicheckbox", standard::UI_CHECK_BOX),
 ];
 
 pub fn app_control_graphics_leaf(class: &ClassIdentity) -> Option<StaticClassIdentity> {
