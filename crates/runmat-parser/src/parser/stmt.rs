@@ -450,6 +450,7 @@ impl Parser {
 
         // Optional function-level arguments block.
         // Allow leading separators/newlines between the signature and `arguments`.
+        let mut function_help = self.following_function_help_line();
         while self.consume(&Token::Semicolon)
             || self.consume(&Token::Comma)
             || self.consume(&Token::Newline)
@@ -464,6 +465,9 @@ impl Parser {
             while let Some(token) = self.peek_token() {
                 if matches!(token, Token::End) {
                     self.pos += 1;
+                    if function_help.is_none() {
+                        function_help = self.following_function_help_line();
+                    }
                     break;
                 }
                 if self.consume(&Token::Semicolon)
@@ -485,6 +489,8 @@ impl Parser {
             return Err(self.error("expected 'end'"));
         }
         let end = self.last_token_end();
+        let span = self.span_from(start, end);
+        self.record_function_help_line(span, function_help);
         Ok(Stmt::Function {
             name,
             params,
@@ -494,7 +500,7 @@ impl Parser {
             body,
             isolated,
             is_async,
-            span: self.span_from(start, end),
+            span,
         })
     }
 

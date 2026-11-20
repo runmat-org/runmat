@@ -1208,11 +1208,21 @@ fn parse_function_definition_with_arguments_block() {
             arguments
                 x (1,1) double
             end
+            % Double the input.
+            % More help, not the H1 line.
             y = x * 2;
         end
     "#;
-    let parsed = parse(source).expect("parse function with arguments block");
+    let (parsed, help) =
+        runmat_parser::parse_with_function_help(source, runmat_parser::ParserOptions::default())
+            .expect("parse function with arguments block");
     assert_eq!(parsed.body.len(), 1);
+    assert_eq!(help.len(), 1);
+    assert_eq!(help[0].declaration, parsed.body[0].span());
+    assert_eq!(
+        &source[help[0].comment.start..help[0].comment.end],
+        "% Double the input."
+    );
     let Stmt::Function {
         name, params, body, ..
     } = &parsed.body[0]
@@ -1241,6 +1251,38 @@ fn parse_function_definition_with_arguments_block() {
         body.iter()
             .any(|stmt| matches!(stmt, Stmt::Assign(var, _, _, _) if var == "y"),),
         "expected function body assignment after arguments block"
+    );
+
+    let source = concat!(
+        "function y = withHelp(... % not the description\r\n",
+        "    x)\r\n",
+        "\t% Exact local help.\r\n",
+        "    y = x;\r\n",
+        "end\r\n",
+        "function y = inlineBody(x); y = x;\n",
+        "    % A comment after the first statement.\n",
+        "end\n",
+        "function y = blankGap(x)\n\n",
+        "    % A disconnected comment.\n",
+        "    y = x;\n",
+        "end\n",
+        "function y = blockComment(x)\n",
+        "    %{\n",
+        "    % Inside a block comment.\n",
+        "    %}\n",
+        "    % Neither the block nor this comment is adjacent.\n",
+        "    y = x;\n",
+        "end\n",
+    );
+    let (parsed, help) =
+        runmat_parser::parse_with_function_help(source, runmat_parser::ParserOptions::default())
+            .expect("parse local functions with disjoint comment blocks");
+    assert_eq!(parsed.body.len(), 4);
+    assert_eq!(help.len(), 1);
+    assert_eq!(help[0].declaration, parsed.body[0].span());
+    assert_eq!(
+        source[help[0].comment.start..help[0].comment.end].trim_end(),
+        "% Exact local help."
     );
 }
 
