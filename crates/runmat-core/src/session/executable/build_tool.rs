@@ -143,35 +143,14 @@ impl RunMatSession {
             .runtime_context
             .clone()
             .with_cancellation_token(admission.token());
-        let (filesystem, resolved) = {
-            let _scope = runtime.enter();
-            check_task_admission(&runtime)?;
-            require_task_admission_workspace(&runtime)?;
-            runmat_filesystem::CapturedReadScope::capture_selected(
-                &[explicit.unwrap_or_else(|| Path::new("."))],
-                None,
-            )
-            .map_err(|error| build_file_error(error.to_string()))?
-        };
-        let [start] = resolved.as_slice() else {
-            return Err(build_file_error(
-                "the selected filesystem did not issue one source path",
-            ));
-        };
-        let (path, text) = runtime
-            .cpu_cooperation()
-            .await_cancellable(runtime.scope(filesystem.run(async {
-                let path = locate_build_file(start, explicit.is_some(), &runtime).await?;
-                check_task_admission(&runtime)?;
-                ExecutableSource::capture_selected_path_text(&path)
-                    .await
-                    .map_err(build_file_error)
-            })))
-            .await
-            .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
-            .map_err(|error| build_file_error(error.to_string()))??;
+        let runmat_runtime::context::RuntimeBuildToolSource {
+            path,
+            text,
+            filesystem,
+        } = BuildToolReadSelection::capture(&runtime, explicit)?
+            .read(&runtime)
+            .await?;
         ensure_invocation_allowed(control, &runtime)?;
-        check_task_admission(&runtime)?;
         Ok(SelectedBuildFileSource {
             path,
             text,
@@ -547,6 +526,68 @@ impl RunMatSession {
         )?;
         ensure_invocation_allowed(control, &prepared.runtime)?;
         Ok(selected)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::session) struct BuildToolReadSelection {
+    filesystem: runmat_filesystem::CapturedReadScope,
+    start: PathBuf,
+    explicit: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl BuildToolReadSelection {
+    /// Capture CWD and provider at request admission, before yielding.
+    pub(in crate::session) fn capture(
+        runtime: &RuntimeContext,
+        explicit: Option<&Path>,
+    ) -> Result<Self, RunError> {
+        let _scope = runtime.enter();
+        check_task_admission(runtime)?;
+        require_task_admission_workspace(runtime)?;
+        let (filesystem, resolved) = runmat_filesystem::CapturedReadScope::capture_selected(
+            &[explicit.unwrap_or_else(|| Path::new("."))],
+            None,
+        )
+        .map_err(|error| build_file_error(error.to_string()))?;
+        let [start]: [PathBuf; 1] = resolved.try_into().map_err(|_| {
+            build_file_error("the selected filesystem did not issue one source path")
+        })?;
+        Ok(Self {
+            filesystem,
+            start,
+            explicit: explicit.is_some(),
+        })
+    }
+
+    pub(in crate::session) async fn read(
+        self,
+        runtime: &RuntimeContext,
+    ) -> Result<runmat_runtime::context::RuntimeBuildToolSource, RunError> {
+        let Self {
+            filesystem,
+            start,
+            explicit,
+        } = self;
+        let (path, text) = runtime
+            .cpu_cooperation()
+            .await_cancellable(runtime.scope(filesystem.run(async {
+                let path = locate_build_file(&start, explicit, runtime).await?;
+                check_task_admission(runtime)?;
+                ExecutableSource::capture_selected_path_text(&path)
+                    .await
+                    .map_err(build_file_error)
+            })))
+            .await
+            .map_err(|error| RunError::Runtime(error.into_runtime_error_in_context(Some(runtime))))?
+            .map_err(|error| build_file_error(error.to_string()))??;
+        check_task_admission(runtime)?;
+        Ok(runmat_runtime::context::RuntimeBuildToolSource {
+            path,
+            text,
+            filesystem,
+        })
     }
 }
 

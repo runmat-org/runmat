@@ -4,6 +4,8 @@ use std::rc::Rc;
 mod invocation;
 mod retained;
 mod build_plan;
+#[cfg(not(target_arch = "wasm32"))]
+mod build_tool;
 
 use runmat_execution::FunctionBindingOrigin;
 use runmat_runtime::context::{RuntimeContext, RuntimeProgramCallable, RuntimeProgramService};
@@ -15,6 +17,8 @@ pub(super) struct SessionProgramService {
     active: RefCell<Vec<ActiveProgram>>,
     retained: RefCell<retained::RetainedPrograms>,
     build_file_authoring: RefCell<Option<Rc<build_plan::BuildFileAuthoring>>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    build_tool_frame: RefCell<Option<Rc<build_tool::ForegroundBuildToolFrame>>>,
 }
 
 struct ActiveProgram {
@@ -65,6 +69,20 @@ impl SessionProgramService {
 }
 
 impl RuntimeProgramService for SessionProgramService {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn capture_build_tool_source(
+        &self,
+        runtime: RuntimeContext,
+        explicit: Option<std::path::PathBuf>,
+    ) -> Result<
+        runmat_runtime::context::RuntimeServiceFuture<
+            Result<runmat_runtime::context::RuntimeBuildToolSource, runmat_runtime::RuntimeError>,
+        >,
+        runmat_runtime::RuntimeError,
+    > {
+        self.capture_from_foreground_build_tool(runtime, explicit)
+    }
+
     fn admit_build_task_actions(
         &self,
         runtime: &RuntimeContext,

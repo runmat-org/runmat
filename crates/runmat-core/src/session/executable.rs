@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod ready_route;
-mod build_tool;
+pub(super) mod build_tool;
 mod selected_product;
 mod selection;
 mod benchmark;

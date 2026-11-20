@@ -113,3 +113,68 @@ async fn restored_product_freezes_original_analysis_source_and_function_without_
 
 #[cfg(not(target_arch = "wasm32"))]
 mod deferred;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn build_tool_captures_only_for_the_original_live_interpreter() {
+    crate::tests::with_filesystem_and_gc(|| {
+        futures::executor::block_on(async {
+            let original = unit("buildtool-caller", 1).await;
+            let session = RunMatSession::with_options(false, false).unwrap();
+            let generation = runmat_execution::cancellation::CancellationSource::new();
+            let runtime = original
+                .bind_runtime_sources(
+                    session
+                        .runtime_context
+                        .clone()
+                        .with_program_revision(Some(original.revision().program_revision.clone()))
+                        .with_cancellation_token(generation.token()),
+                )
+                .unwrap();
+            let source = runtime
+                .program_source_id(runmat_types::ProgramSourceId(0))
+                .unwrap();
+            let dir = tempfile::TempDir::new().unwrap();
+            let path = dir.path().canonicalize().unwrap().join("buildfile.m");
+            let before = "function plan = buildfile(); plan = buildplan; end\n";
+            std::fs::write(&path, before).unwrap();
+
+            let service = &session.program_service;
+            let guard = service
+                .enter_foreground_build_tool(&original, &runtime)
+                .unwrap();
+            runtime
+                .scope(async {
+                    let _source =
+                        runmat_runtime::source_context::replace_current_source_id(Some(source));
+                    let capture = service
+                        .capture_build_tool_source(runtime.clone(), Some(path.clone()))
+                        .unwrap();
+                    let captured = capture.await.unwrap();
+                    std::fs::write(&path, "replacement = 1;\n").unwrap();
+                    assert_eq!(captured.path, path);
+                    assert_eq!(captured.text, before);
+
+                    let changed = runtime
+                        .clone()
+                        .with_cancellation_token(runmat_execution::CancellationToken::default());
+                    assert!(service
+                        .capture_build_tool_source(changed, Some(path.clone()))
+                        .is_err());
+                    let waiting = service
+                        .capture_build_tool_source(runtime.clone(), Some(path.clone()))
+                        .unwrap();
+                    drop(guard);
+                    let error = waiting
+                        .await
+                        .err()
+                        .expect("the selection must retire with its caller");
+                    assert_eq!(
+                        error.identifier(),
+                        Some("RunMat:BuildTool:ActiveInterpreter")
+                    );
+                })
+                .await;
+        })
+    });
+}

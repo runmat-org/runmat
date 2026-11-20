@@ -1817,7 +1817,31 @@ pub trait RuntimeAnalysisService {
 }
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
+/// Captured BuildFile input for the requesting program continuation. This is
+/// source data and its read scope, not permission to author or run a plan.
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub struct RuntimeBuildToolSource {
+    pub path: std::path::PathBuf,
+    pub text: String,
+    pub filesystem: runmat_filesystem::CapturedReadScope,
+}
+
 pub trait RuntimeProgramService {
+    /// Capture the source for an already-resolved BuildTool command. Leaving
+    /// the selected interpreter frame must retire a pending capture.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    fn capture_build_tool_source(
+        &self,
+        _runtime: RuntimeContext,
+        _explicit: Option<std::path::PathBuf>,
+    ) -> Result<RuntimeServiceFuture<Result<RuntimeBuildToolSource, RuntimeError>>, RuntimeError> {
+        Err(crate::build_runtime_error("BuildTool requires a selected foreground interpreter")
+            .with_identifier("RunMat:BuildTool:ActiveInterpreter")
+            .build())
+    }
+
     /// Retain an ordered Task action list under the exact active BuildFile.
     /// A failed list must not leave a partially admitted action set.
     fn admit_build_task_actions(&self, _runtime: &RuntimeContext, _actions: &[&Value]) -> Result<Vec<crate::execution::RootedValue>, RuntimeError> {
