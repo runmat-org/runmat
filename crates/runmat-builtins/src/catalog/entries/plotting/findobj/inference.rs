@@ -19,14 +19,27 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     let first = request.arguments.first();
+    let mut app_root = false;
+    let mut unknown_root = false;
     if let Some(first) = first {
-        if matches!(
-            first.kind,
-            ValueKindFact::Logical
-                | ValueKindFact::Callable(_)
-                | ValueKindFact::Object(_)
-                | ValueKindFact::Foreign(_)
-        ) {
+        let invalid = match &first.kind {
+            ValueKindFact::Object(object) => {
+                app_root = true;
+                object.handle_semantics == Some(false)
+                    || first.shape.element_count().is_some_and(|count| count != 1)
+                    || object.runtime_class.as_ref().is_some_and(|class| {
+                        !class.is(standard::FIGURE)
+                            && standard::app_control_graphics_leaf(class).is_none()
+                    })
+            }
+            ValueKindFact::Unknown => {
+                unknown_root = true;
+                false
+            }
+            ValueKindFact::Logical | ValueKindFact::Callable(_) | ValueKindFact::Foreign(_) => true,
+            _ => false,
+        };
+        if invalid {
             diagnostics.push(argument_error(
                 "RM-CATALOG-FINDOBJ-ROOT",
                 "first argument must be a graphics root or a text predicate",
@@ -44,19 +57,36 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
-    let mut output = if diagnostics.is_empty() {
-        let mut value = ValueFact::proven(
+    let mut output = if !diagnostics.is_empty() {
+        ValueFact::unknown(DynamicReason::UnsupportedRepresentation)
+    } else if unknown_root {
+        ValueFact::unknown(DynamicReason::RuntimeValue)
+    } else {
+        let kind = if app_root {
+            ValueKindFact::Object(ObjectFact {
+                class: None,
+                runtime_class: None,
+                properties: Default::default(),
+                properties_complete: false,
+                handle_semantics: Some(true),
+            })
+        } else {
             ValueKindFact::Numeric(NumericFact {
                 class: NumericClass::Double,
                 domain: NumericDomain::Real,
-            }),
+            })
+        };
+        let mut value = ValueFact::proven(
+            kind,
             ShapeFact::Unknown,
-            StorageFact::Dense,
+            if app_root {
+                StorageFact::Unknown
+            } else {
+                StorageFact::Dense
+            },
         );
         value.certainty = CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
         value
-    } else {
-        ValueFact::unknown(DynamicReason::UnsupportedRepresentation)
     };
     output.residency = ResidencyFact::Host;
     finish_fixed_outputs(entry, request, vec![output], diagnostics)

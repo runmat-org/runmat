@@ -282,6 +282,7 @@ fn image_mode_surface_scene_roundtrip_preserves_color_grid() {
     let scene = FigureScene {
         schema_version: FigureScene::SCHEMA_VERSION,
         ui_tables: Vec::new(),
+        app_controls: Vec::new(),
         geometry_overlay: None,
         geometry_physical_context: None,
         geometry_lines: Vec::new(),

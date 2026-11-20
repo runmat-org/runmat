@@ -685,6 +685,12 @@ export type PlotSurfaceEvent =
       metaKey?: boolean;
     }
   | {
+      /** Clear passive hover when the pointer leaves this surface. */
+      kind: "mouseLeave";
+      x: number;
+      y: number;
+    }
+  | {
       /** Hosts classify two-finger scroll separately; Ctrl/Cmd pinch remains zoom. */
       kind: "wheel" | "trackpadScroll";
       x: number;

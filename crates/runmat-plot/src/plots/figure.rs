@@ -75,6 +75,7 @@ pub struct Figure {
     /// All plots in this figure
     plots: Vec<PlotElement>,
     ui_tables: Vec<UiTablePresentation>,
+    app_control_frames: Vec<super::app_control::AppControlFrame>,
 
     /// Figure-level settings
     pub name: Option<String>,
@@ -324,9 +325,14 @@ pub enum AxesNextPlot {
 
 impl AxesNextPlot {
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::Add, Self::ReplaceChildren, Self::Replace, Self::ReplaceAll]
-            .into_iter()
-            .find(|mode| mode.as_str().eq_ignore_ascii_case(text))
+        [
+            Self::Add,
+            Self::ReplaceChildren,
+            Self::Replace,
+            Self::ReplaceAll,
+        ]
+        .into_iter()
+        .find(|mode| mode.as_str().eq_ignore_ascii_case(text))
     }
 
     pub fn as_str(self) -> &'static str {
@@ -513,6 +519,7 @@ pub use ui_table::{
     UiTableIconAlignment, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer,
     UiTableStyleTarget, UiTableTextAlignment,
 };
+pub(super) use ui_table_raster::bounded_sequence;
 pub use ui_table_raster::UiTableRasterIcon;
 
 /// One bounded replacement of the table presentation list. Preparation does
@@ -572,6 +579,15 @@ impl Figure {
             &mut total,
             retained_ui_table_bytes(&self.ui_tables, self.ui_tables.capacity())?,
         )?;
+        crate::plots::clone_budget::add(
+            &mut total,
+            crate::plots::clone_budget::vec::<super::app_control::AppControlFrame>(
+                self.app_control_frames.capacity(),
+            )?,
+        )?;
+        for control in &self.app_control_frames {
+            crate::plots::clone_budget::add(&mut total, control.retained_payload_bytes()?)?;
+        }
         crate::plots::clone_budget::add(&mut total, self.colormap.retained_snapshot_bytes()?)?;
         crate::plots::clone_budget::add(
             &mut total,
@@ -656,6 +672,7 @@ impl Figure {
             kind,
             plots: Vec::new(),
             ui_tables: Vec::new(),
+            app_control_frames: Vec::new(),
             name: None,
             number_title: kind == FigureKind::Plot,
             visible: true,
@@ -762,11 +779,17 @@ impl Figure {
     ) -> Result<PreparedUiTableProjection, &'static str> {
         let retained_bytes = (|| {
             self.retained_snapshot_bytes()?
-                .checked_sub(retained_ui_table_bytes(&self.ui_tables, self.ui_tables.capacity())?)?
+                .checked_sub(retained_ui_table_bytes(
+                    &self.ui_tables,
+                    self.ui_tables.capacity(),
+                )?)?
                 .checked_add(retained_ui_table_bytes(&tables, tables.capacity())?)
         })()
         .ok_or("app table scene retention overflowed")?;
-        Ok(PreparedUiTableProjection { tables, retained_bytes })
+        Ok(PreparedUiTableProjection {
+            tables,
+            retained_bytes,
+        })
     }
 
     /// Materialize only after the selected host admits the prepared bound.
@@ -798,6 +821,47 @@ impl Figure {
             .find(|table| table.id() == id)
             .ok_or("no table projection with that id")?
             .replace_styles(styles)
+    }
+
+    pub fn app_control_frames(&self) -> &[super::app_control::AppControlFrame] {
+        &self.app_control_frames
+    }
+
+    pub fn app_control_proposal_bytes(
+        &self,
+        frames: &[super::app_control::AppControlFrame],
+        capacity: usize,
+    ) -> Option<usize> {
+        let frame_bytes = |frames: &[super::app_control::AppControlFrame], capacity| {
+            let mut bytes =
+                crate::plots::clone_budget::vec::<super::app_control::AppControlFrame>(capacity)?;
+            for frame in frames {
+                crate::plots::clone_budget::add(&mut bytes, frame.retained_payload_bytes()?)?;
+            }
+            Some(bytes)
+        };
+        self.retained_snapshot_bytes()?
+            .checked_sub(frame_bytes(
+                &self.app_control_frames,
+                self.app_control_frames.capacity(),
+            )?)?
+            .checked_add(frame_bytes(frames, capacity)?)
+    }
+
+    /// Replace the complete visualization payload, without creating live
+    /// receiver identities or replacing any plot/axes data.
+    pub fn replace_app_control_frames(
+        &mut self,
+        frames: Vec<super::app_control::AppControlFrame>,
+    ) -> Result<(), &'static str> {
+        if self.geometry_source.is_some()
+            || (!frames.is_empty() && self.kind != FigureKind::Ui)
+            || !super::app_control::valid_tree(&frames)
+        {
+            return Err("invalid or oversized app control frame list");
+        }
+        self.app_control_frames = frames;
+        Ok(())
     }
 
     fn ensure_axes_metadata_capacity(&mut self, min_len: usize) {
@@ -877,7 +941,11 @@ impl Figure {
     }
 
     pub fn set_axes_next_plot(&mut self, index: usize, next_plot: Option<AxesNextPlot>) {
-        if let Some(meta) = self.axes_metadata.get_mut(index).filter(|meta| !meta.retired) {
+        if let Some(meta) = self
+            .axes_metadata
+            .get_mut(index)
+            .filter(|meta| !meta.retired)
+        {
             meta.next_plot = next_plot;
         }
     }

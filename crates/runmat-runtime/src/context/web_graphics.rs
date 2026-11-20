@@ -162,6 +162,18 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
         }
         self.0.port.clone().present_scene_update(&runtime, scene)
     }
+    fn presented_app_geometry(
+        &self,
+        runtime: &RuntimeContext,
+        figure: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        slot: u32,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+        self.0.check(runtime)?;
+        self.0
+            .port
+            .presented_app_geometry(runtime, figure, scene, slot)
+    }
     fn stage_scene(
         &self,
         receiver: runmat_value::GraphicsReceiverRef,

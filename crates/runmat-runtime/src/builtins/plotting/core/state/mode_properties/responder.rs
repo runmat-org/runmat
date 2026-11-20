@@ -101,6 +101,11 @@ fn receiver_value(receiver: &GraphicsReceiverRef) -> BuiltinResult<Value> {
 
 fn arguments(payload: &GraphicsCallbackRolePayload) -> BuiltinResult<Vec<Value>> {
     match payload {
+        GraphicsCallbackRolePayload::AppButton { .. } | GraphicsCallbackRolePayload::AppTabSelection { .. } => Err(crate::build_runtime_error(
+            "app controls do not use Figure mode callback arguments",
+        )
+        .with_identifier("RunMat:graphics:CallbackSource")
+        .build()),
         GraphicsCallbackRolePayload::Action { figure, axes, .. } => {
             let mut event = runmat_value::UnboundedStructValueBuilder::new();
             event.insert("Axes", receiver_value(axes)?);

@@ -32,7 +32,9 @@ async fn process_handle_value(
     match value {
         Value::HandleObject(handle) => {
             #[cfg(feature = "plot-core")]
-            if crate::builtins::plotting::state::app_table::try_delete(context, value).await? {
+            if crate::builtins::plotting::state::app_table::try_delete(context, value).await?
+                || crate::builtins::plotting::state::app_control::try_delete(context, value).await?
+            {
                 let mut invalid = handle.clone();
                 invalid.valid = false;
                 *mutated_last = Some(Value::HandleObject(invalid));

@@ -1,0 +1,427 @@
+//! Paint state for controls on the existing Figure surface.
+//!
+//! A frame is data, not a live receiver, callable root or input authority.
+//! The Figure/Runtime owners validate control and canvas identity at input.
+
+use super::app_grid::{GridCell, GridSpec};
+use serde::{Deserialize, Serialize};
+
+pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
+pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
+
+pub(crate) fn bounded_app_control_frames<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<AppControlFrame>, D::Error> {
+    super::figure::bounded_sequence::<_, _, MAX_APP_CONTROLS_PER_FIGURE>(deserializer)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum AppControlKind {
+    Panel,
+    TabGroup {
+        location: TabLocation,
+        selected_slot: Option<u32>,
+    },
+    Tab,
+    GridLayout,
+    Label,
+    PushButton,
+    StateButton {
+        value: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TabLocation {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl TabLocation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    pub fn horizontal(self) -> bool {
+        matches!(self, Self::Top | Self::Bottom)
+    }
+
+    /// Header and body of the RunMat tab skin in lower-left coordinates.
+    /// Readback and painting use the same logical layout.
+    pub fn regions(self, position: [f64; 4]) -> TabRegions {
+        let [x, y, w, h] = position;
+        let horizontal = 28.0_f64.min(h);
+        let vertical = 104.0_f64.min(w);
+        let (header, body) = match self {
+            Self::Top => (
+                [x, y + h - horizontal, w, horizontal],
+                [x, y, w, h - horizontal],
+            ),
+            Self::Bottom => (
+                [x, y, w, horizontal],
+                [x, y + horizontal, w, h - horizontal],
+            ),
+            Self::Left => ([x, y, vertical, h], [x + vertical, y, w - vertical, h]),
+            Self::Right => ([x + w - vertical, y, vertical, h], [x, y, w - vertical, h]),
+        };
+        TabRegions { header, body }
+    }
+}
+
+pub struct TabRegions {
+    pub header: [f64; 4],
+    pub body: [f64; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppTextAlignment {
+    Left,
+    Center,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppVerticalAlignment {
+    Top,
+    #[default]
+    Center,
+    Bottom,
+}
+
+impl AppVerticalAlignment {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Center => "center",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppFontWeight {
+    #[default]
+    Normal,
+    Bold,
+}
+
+impl AppFontWeight {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Bold => "bold",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppLabelTextStyle {
+    pub vertical_alignment: AppVerticalAlignment,
+    pub italic: bool,
+    pub font_weight: AppFontWeight,
+}
+
+impl AppLabelTextStyle {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppControlFrame {
+    pub slot: u32,
+    /// Slot of the direct container in this Figure. Roots omit the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_slot: Option<u32>,
+    /// Layout declaration only. The host resolves it against its real viewport.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<GridSpec>,
+    /// Position within a grid parent, in one-based inclusive tracks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_cell: Option<GridCell>,
+    pub kind: AppControlKind,
+    pub position: [f64; 4],
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
+    pub points: f64,
+    pub font_color: Option<[f64; 3]>,
+    pub background_color: Option<[f64; 3]>,
+    pub alignment: AppTextAlignment,
+    #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
+    pub label_text_style: AppLabelTextStyle,
+    pub wrap: bool,
+    pub visible: bool,
+    pub enabled: bool,
+}
+
+impl AppControlFrame {
+    pub fn defaults(slot: u32, kind: AppControlKind) -> Self {
+        let (position, text, alignment) = match kind {
+            AppControlKind::Panel => ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Left),
+            AppControlKind::TabGroup { .. } => {
+                ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Center)
+            }
+            AppControlKind::Tab => ([0.0, 0.0, 1.0, 1.0], "Tab", AppTextAlignment::Center),
+            AppControlKind::GridLayout => ([0.0, 0.0, 1.0, 1.0], "", AppTextAlignment::Center),
+            AppControlKind::Label => ([100.0, 100.0, 31.0, 22.0], "Label", AppTextAlignment::Left),
+            AppControlKind::PushButton => (
+                [100.0, 100.0, 100.0, 22.0],
+                "Button",
+                AppTextAlignment::Center,
+            ),
+            AppControlKind::StateButton { .. } => (
+                [100.0, 100.0, 100.0, 22.0],
+                "State Button",
+                AppTextAlignment::Center,
+            ),
+        };
+        Self {
+            slot,
+            parent_slot: None,
+            grid: (kind == AppControlKind::GridLayout).then(GridSpec::default),
+            grid_cell: None,
+            kind,
+            position,
+            text: text.into(),
+            tooltip: String::new(),
+            points: 12.0,
+            font_color: None,
+            background_color: None,
+            alignment,
+            label_text_style: AppLabelTextStyle::default(),
+            wrap: false,
+            visible: true,
+            enabled: true,
+        }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.slot < MAX_APP_CONTROLS_PER_FIGURE as u32
+            && match (&self.grid, self.kind) {
+                (Some(grid), AppControlKind::GridLayout) => grid.is_valid(),
+                (None, AppControlKind::GridLayout) | (Some(_), _) => false,
+                (None, _) => true,
+            }
+            && self.grid_cell.is_none_or(GridCell::is_valid)
+            && (self.kind == AppControlKind::Label || self.label_text_style.is_default())
+            && self
+                .position
+                .iter()
+                .all(|coordinate| coordinate.is_finite() && coordinate.abs() <= 65_536.0)
+            && self.position[2] > 0.0
+            && self.position[3] > 0.0
+            && self.points.is_finite()
+            && 0.0 < self.points
+            && self.points <= 512.0
+            && self.text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && self.tooltip.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && (self.kind == AppControlKind::Label || self.tooltip.is_empty())
+            && [self.font_color, self.background_color]
+                .iter()
+                .flatten()
+                .flatten()
+                .all(|component| (0.0..=1.0).contains(component))
+    }
+
+    pub fn retained_payload_bytes(&self) -> Option<usize> {
+        self.text
+            .capacity()
+            .checked_add(self.tooltip.capacity())?
+            .checked_add(match &self.grid {
+                Some(grid) => grid.retained_bytes()?,
+                None => 0,
+            })
+    }
+}
+
+impl AppControlKind {
+    pub fn accepts_children(self) -> bool {
+        matches!(
+            self,
+            Self::Panel | Self::TabGroup { .. } | Self::Tab | Self::GridLayout
+        )
+    }
+
+    pub fn is_button(self) -> bool {
+        matches!(self, Self::PushButton | Self::StateButton { .. })
+    }
+
+    /// The same typed relation governs live attachment and replay. None
+    /// denotes an app Figure; a leaf can never be a parent.
+    pub fn accepts_parent(self, parent: Option<Self>) -> bool {
+        match self {
+            Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
+            Self::Panel
+            | Self::TabGroup { .. }
+            | Self::GridLayout
+            | Self::Label
+            | Self::PushButton
+            | Self::StateButton { .. } => {
+                matches!(
+                    parent,
+                    None | Some(Self::Panel | Self::Tab | Self::GridLayout)
+                )
+            }
+        }
+    }
+
+    pub fn selected_tab(self) -> Option<u32> {
+        match self {
+            Self::TabGroup { selected_slot, .. } => selected_slot,
+            _ => None,
+        }
+    }
+
+    pub fn has_tab_header(self) -> bool {
+        matches!(self, Self::TabGroup { .. })
+    }
+
+    pub fn has_panel_title(self) -> bool {
+        matches!(self, Self::Panel | Self::Tab)
+    }
+}
+
+/// Validate the complete paint hierarchy in parent-before-child order. A
+/// numeric parent slot is never authority: both live selection and playback
+/// have to supply a container in the same bounded Figure.
+pub(super) fn valid_tree(frames: &[AppControlFrame]) -> bool {
+    if frames.len() > MAX_APP_CONTROLS_PER_FIGURE {
+        return false;
+    }
+    let mut slots: [Option<&AppControlFrame>; MAX_APP_CONTROLS_PER_FIGURE] =
+        [None; MAX_APP_CONTROLS_PER_FIGURE];
+    for frame in frames {
+        if !frame.is_valid() || slots[frame.slot as usize].is_some() {
+            return false;
+        }
+        let parent = match frame.parent_slot {
+            None => None,
+            Some(slot) => {
+                let Some(parent) = slots.get(slot as usize).copied().flatten() else {
+                    return false;
+                };
+                Some(parent)
+            }
+        };
+        if !frame.kind.accepts_parent(parent.map(|parent| parent.kind)) {
+            return false;
+        }
+        match (
+            parent.and_then(|parent| parent.grid.as_ref()),
+            frame.grid_cell,
+        ) {
+            (Some(grid), Some(cell)) if grid.contains(cell) => {}
+            (None, None) => {}
+            _ => return false,
+        }
+        slots[frame.slot as usize] = Some(frame);
+    }
+    frames.iter().all(|group| {
+        let AppControlKind::TabGroup { selected_slot, .. } = group.kind else {
+            return true;
+        };
+        let mut tabs = direct_tabs(frames, group.slot);
+        match selected_slot {
+            None => tabs.next().is_none(),
+            Some(slot) => tabs.any(|tab| tab.slot == slot),
+        }
+    })
+}
+
+pub fn direct_tabs(
+    frames: &[AppControlFrame],
+    group: u32,
+) -> impl Iterator<Item = &AppControlFrame> {
+    frames
+        .iter()
+        .filter(move |frame| frame.parent_slot == Some(group) && frame.kind == AppControlKind::Tab)
+}
+
+/// Maintain a selected direct child after insertion or subtree deletion.
+/// A newly populated group selects its first tab. If that tab is removed,
+/// this skin keeps the list usable by selecting its first remaining tab.
+pub fn reconcile_tab_selection(frames: &mut [AppControlFrame]) {
+    for index in 0..frames.len() {
+        let AppControlKind::TabGroup {
+            location,
+            selected_slot,
+        } = frames[index].kind
+        else {
+            continue;
+        };
+        let group = frames[index].slot;
+        let valid =
+            selected_slot.filter(|slot| direct_tabs(frames, group).any(|tab| tab.slot == *slot));
+        let selected_slot = valid.or_else(|| direct_tabs(frames, group).next().map(|tab| tab.slot));
+        frames[index].kind = AppControlKind::TabGroup {
+            location,
+            selected_slot,
+        };
+    }
+}
+
+/// Hierarchy walks are bounded independently of input validation. This also
+/// makes cancellation cleanup able to remove a whole valid subtree at once.
+pub fn is_in_subtree(frames: &[AppControlFrame], mut slot: u32, root: u32) -> bool {
+    for _ in 0..MAX_APP_CONTROLS_PER_FIGURE {
+        if slot == root {
+            return true;
+        }
+        let Some(parent) = frames
+            .iter()
+            .find(|frame| frame.slot == slot)
+            .and_then(|frame| frame.parent_slot)
+        else {
+            return false;
+        };
+        slot = parent;
+    }
+    false
+}
+
+pub fn visible_in_hierarchy(frames: &[AppControlFrame], mut slot: u32) -> bool {
+    for _ in 0..MAX_APP_CONTROLS_PER_FIGURE {
+        let Some(frame) = frames.iter().find(|frame| frame.slot == slot) else {
+            return false;
+        };
+        if !frame.visible {
+            return false;
+        }
+        if frame.kind == AppControlKind::Tab {
+            let Some(group) = frame
+                .parent_slot
+                .and_then(|group| frames.iter().find(|item| item.slot == group))
+            else {
+                return false;
+            };
+            if group.kind.selected_tab() != Some(slot) {
+                return false;
+            }
+        }
+        match frame.parent_slot {
+            Some(parent) => slot = parent,
+            None => return true,
+        }
+    }
+    false
+}

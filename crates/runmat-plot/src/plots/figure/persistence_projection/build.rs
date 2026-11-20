@@ -89,6 +89,7 @@ pub(super) fn project(
         plots,
         // An axes selection does not select sibling app components.
         ui_tables: Vec::new(),
+        app_control_frames: Vec::new(),
         name: source.name.clone(),
         number_title: source.number_title,
         visible: source.visible,

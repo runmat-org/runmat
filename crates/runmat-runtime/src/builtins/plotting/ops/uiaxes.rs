@@ -30,7 +30,7 @@ pub fn uiaxes_builtin(
     .map_err(terminal)?;
     let work = CoordinateWork::admit(runtime.as_ref(), BUILTIN)?;
     let plan = prepare_app_axes(arguments, BUILTIN).map_err(terminal)?;
-    create_app_axes(plan.parent, plan.edits, || work.check()).map_err(terminal)
+    create_app_axes(runtime.as_ref(), plan.parent, plan.edits, || work.check()).map_err(terminal)
 }
 
 #[cfg(test)]

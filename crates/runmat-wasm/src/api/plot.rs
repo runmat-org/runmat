@@ -238,6 +238,7 @@ pub fn handle_plot_surface_event(surface_id: u32, event: JsValue) -> Result<(), 
             buttons: payload.buttons,
             modifiers,
         },
+        "mouseLeave" => PlotEvent::MouseLeave,
         "wheel" | "trackpadScroll" => {
             let mut wheel_delta_x = payload.wheel_delta_x;
             let mut wheel_delta_y = payload.wheel_delta_y;

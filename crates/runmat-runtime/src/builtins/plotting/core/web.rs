@@ -99,6 +99,7 @@ pub(crate) mod wasm {
 
     impl SurfaceEntry {
         fn replace_binding(&mut self, target: Option<BoundSurfaceTarget>) {
+            self.renderer.clear_selected_app_geometry();
             self.bound_target = target;
             self.binding = std::rc::Rc::new(());
         }
@@ -228,6 +229,25 @@ pub(crate) mod wasm {
         })
     }
 
+    pub(super) fn presented_app_geometry(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        slot: u32,
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::AppControlGeometry>> {
+        SURFACES.with(|surfaces| {
+            let surfaces = surfaces
+                .try_borrow()
+                .map_err(|_| web_error("plot surface owner is busy"))?;
+            let entry = surfaces
+                .get(&port.surface_id())
+                .ok_or_else(|| web_error("selected plot surface was destroyed"))?;
+            validate_selected_surface(entry, port, runtime, receiver, scene)?;
+            Ok(entry.renderer.presented_app_geometry(receiver, scene, slot))
+        })
+    }
+
     pub(super) fn present_selected_surface(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
@@ -263,6 +283,8 @@ pub(crate) mod wasm {
             let result = crate::context::with_selected_web_render(runtime, device, || {
                 entry.renderer.render_selected_scene_with_receipt(
                     visible.then_some(scene.figure()),
+                    receiver,
+                    scene.scene(),
                     || {
                         *last_revision = None;
                         *disposition = GraphicsFlushDisposition::Indeterminate;
@@ -296,6 +318,9 @@ pub(crate) mod wasm {
                     GraphicsFlushDisposition::Published,
                 ));
             }
+            // Hint only: the legacy path can reuse already-loaded render
+            // data. Readback still checks the exact surface and scene leases.
+            entry.last_revision = Some(scene.snapshot.revision);
             Ok(GraphicsFlushReceipt {
                 presentation: if visible {
                     GraphicsPresentation::Presented
@@ -342,11 +367,14 @@ pub(crate) mod wasm {
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
                 ))
             })?;
-            entry.renderer.set_pixels_per_point(pixels_per_point);
-            entry
-                .renderer
-                .resize_surface(width, height)
-                .map_err(|err| web_error(format!("Plotting failed: {err}")))?;
+            let same_extent = entry.renderer.matches_surface_size(width, height);
+            let changed_scale = entry.renderer.set_pixels_per_point(pixels_per_point);
+            let redraw = if same_extent && changed_scale {
+                entry.renderer.render_current_scene()
+            } else {
+                entry.renderer.resize_surface(width, height)
+            };
+            redraw.map_err(|err| web_error(format!("Plotting failed: {err}")))?;
             Ok(())
         })
     }
@@ -382,7 +410,14 @@ pub(crate) mod wasm {
                 entry.renderer.set_theme_config(theme.clone());
                 match entry.bound_target {
                     Some(BoundSurfaceTarget::Figure(handle)) => {
-                        if let Some(figure) = clone_figure(FigureHandle::from(handle)) {
+                        if entry.renderer.owns_selected_app_geometry(
+                            crate::builtins::plotting::state::figure_scene_is_current,
+                        ) {
+                            entry
+                                .renderer
+                                .render_current_scene()
+                                .map_err(|err| web_error(format!("Plotting failed: {err}")))?;
+                        } else if let Some(figure) = clone_figure(FigureHandle::from(handle)) {
                             entry
                                 .renderer
                                 .render_figure(figure)
@@ -636,7 +671,7 @@ pub(crate) mod wasm {
                 | PlotEvent::MouseWheel { .. } => {
                     debug!("plot-web: surface_event(surface_id={surface_id}, event={event:?})");
                 }
-                PlotEvent::MouseMove { .. } | PlotEvent::Resize { .. } => {}
+                PlotEvent::MouseMove { .. } | PlotEvent::MouseLeave | PlotEvent::Resize { .. } => {}
                 PlotEvent::KeyPress { .. } | PlotEvent::KeyRelease { .. } => {}
             }
             // If no figure was ever rendered, there's nothing to manipulate.

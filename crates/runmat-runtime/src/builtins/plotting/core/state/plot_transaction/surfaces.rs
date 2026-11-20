@@ -86,6 +86,7 @@ impl PreparedPlotTarget {
                             plot_index: 0,
                         })),
                         receiver: Some(receiver),
+                        value: None,
                         app_data: AppData::default(),
                     },
                 ));
@@ -170,6 +171,24 @@ impl PreparedSurfaceBatch<'_> {
         let target = self.target;
         let runtime = self.runtime;
         let builtin = self.builtin;
+        let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
+        // A failed preparation must drop its unpublished tokens before the
+        // originating Runtime prunes them. Surface creation already rooted
+        // these exact language objects before attempting the registry commit.
+        let mut batch = self;
+        let values = match batch.output.value() {
+            Value::ObjectArray(array) => array.data(),
+            value => std::slice::from_ref(value),
+        };
+        for ((_, child), value) in batch.children.iter_mut().zip(values) {
+            batch.work.check()?;
+            child.value = Some(callbacks::retain_value_in_context(
+                runtime,
+                value.clone(),
+                builtin,
+            )?);
+            retirement.arm();
+        }
         render_prepared_for_property(
             &target.property,
             Some((target.handle, target.axes)),
@@ -177,8 +196,8 @@ impl PreparedSurfaceBatch<'_> {
             false,
             builtin,
             options,
-            self.surfaces.len(),
-            self,
+            batch.surfaces.len(),
+            batch,
             |_, children, _, batch| {
                 check()?;
                 batch.work.check()?;

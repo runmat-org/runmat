@@ -5,7 +5,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("ancestor"),
     summary: "Find a graphics object ancestor with a requested type.",
-    description: "`ancestor` returns the closest graphics handle whose object type matches the requested type name. The search includes the input object itself, follows the encoded handle parent chain, and returns an empty handle array when no match exists.",
+    description: "`ancestor` returns the closest graphics handle whose object type matches the requested type name. The search includes the input object itself and returns an empty handle array when no match exists.",
     slug: Some("ancestor"),
     keywords: &[
         "ancestor",
@@ -25,7 +25,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     faqs: &[
         BuiltinDocumentationFaq {
             question: "Does `ancestor` scan every plot object in the figure?",
-            answer: "No. RunMat graphics handles encode or snapshot their own object type and parent location, so `ancestor` builds the parent chain directly from handle metadata.",
+            answer: "No. For an app control, `ancestor` follows its live parents in the selected Figure. Numeric plot aliases use their existing plot parent chain.",
         },
         BuiltinDocumentationFaq {
             question: "Are unmatched array entries preserved as placeholders?",

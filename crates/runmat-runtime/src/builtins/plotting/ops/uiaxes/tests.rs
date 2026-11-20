@@ -47,6 +47,17 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
             meta.next_plot,
             Some(runmat_plot::plots::figure::AxesNextPlot::ReplaceChildren)
         );
+        let bare_receiver =
+            crate::builtins::plotting::properties::select_graphics_property(bare.value(), "uiaxes")
+                .unwrap()
+                .unwrap();
+        assert_eq!(
+            crate::builtins::plotting::state::graphics_receiver_object(
+                bare_receiver.receiver().clone(),
+            )
+            .unwrap(),
+            Some(bare.value().clone()),
+        );
         let parent = property(bare.value(), "Parent");
         let selection =
             crate::builtins::plotting::properties::select_graphics_property(&parent, "uiaxes")
@@ -59,7 +70,8 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         ));
         let stale = SelectedAppFigure::capture(selection, BUILTIN).unwrap();
         set_figure_name(implicit, "Changed while preparing a child".into()).unwrap();
-        let stale_error = create_app_axes(Some(stale), Default::default(), || Ok(())).unwrap_err();
+        let stale_error =
+            create_app_axes(None, Some(stale), Default::default(), || Ok(())).unwrap_err();
         assert_eq!(
             stale_error.identifier(),
             Some("RunMat:graphics:AppParentChanged")

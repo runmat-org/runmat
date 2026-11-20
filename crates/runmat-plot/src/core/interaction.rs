@@ -33,6 +33,9 @@ pub enum PlotEvent {
         buttons: u32,
         modifiers: Modifiers,
     },
+    /// The pointer left the surface; this clears hover without synthesizing a
+    /// move, button release, or camera input.
+    MouseLeave,
     /// Mouse wheel / trackpad scroll.
     ///
     /// `position` is the pointer location in the same coordinate space as other mouse events.
@@ -148,6 +151,7 @@ pub fn egui_raw_input_from_plot_events(
                     egui_events.push(egui::Event::Zoom((1.0 + delta.y * 0.08).clamp(0.2, 5.0)));
                 }
             }
+            PlotEvent::MouseLeave => egui_events.push(egui::Event::PointerGone),
             PlotEvent::Resize { .. }
             | PlotEvent::KeyPress { .. }
             | PlotEvent::KeyRelease { .. } => {}

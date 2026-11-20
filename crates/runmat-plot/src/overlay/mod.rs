@@ -5,6 +5,8 @@
 
 #[path = "../gui/plot_overlay.rs"]
 pub mod plot_overlay;
+#[path = "../gui/app_control.rs"]
+pub mod app_control;
 
 #[path = "../gui/legend_placement.rs"]
 pub(crate) mod legend_placement;

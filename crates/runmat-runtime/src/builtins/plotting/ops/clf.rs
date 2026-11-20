@@ -11,6 +11,7 @@ use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
 use super::op_common::figure_actions::{parse_clf_action, FigureAction};
+use super::state::app_control::{clear_selected_figure, AppClearMode};
 use super::state::{clear_figure_with_builtin, figure_handles, FigureHandle};
 
 #[runtime_builtin(
@@ -22,7 +23,7 @@ use super::state::{clear_figure_with_builtin, figure_handles, FigureHandle};
 pub fn clf_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<f64> {
+) -> crate::BuiltinResult<Value> {
     let _scope = runtime.as_ref().map(|runtime| runtime.enter());
     crate::output_count::validate_fixed_outputs(
         &CLF_DESCRIPTOR,
@@ -31,7 +32,30 @@ pub fn clf_builtin(
     )
     .map_err(super::coordinate_admission::terminal)?;
     let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "clf")?;
-    work.finish(clf_impl(arguments.view(), &work))
+    let args = arguments.view();
+    if let Some((target @ Value::HandleObject(_), controls)) = args.split_first() {
+        return work.finish(clf_app_figure(runtime.as_ref(), &work, target, controls));
+    }
+    work.finish(clf_impl(args, &work).map(Value::Num))
+}
+
+fn clf_app_figure(
+    runtime: Option<&crate::context::RuntimeContext>,
+    work: &super::coordinate_admission::CoordinateWork<'_>,
+    figure: &Value,
+    controls: crate::call::FunctionArgumentView<'_>,
+) -> crate::BuiltinResult<Value> {
+    let failure = |detail| super::plotting_error("clf", detail);
+    let mode = match controls.len() {
+        0 => AppClearMode::Ordinary,
+        1 if is_reset_selector(&controls[0]) => AppClearMode::Reset,
+        _ => return Err(failure("clf: expected one app Figure and optional 'reset'")),
+    };
+    let runtime = runtime.ok_or_else(|| failure("clf: app clear requires its Runtime"))?;
+    let selection = super::properties::select_graphics_property(figure, "clf")?
+        .ok_or_else(|| failure("clf: expected an exact live app Figure"))?;
+    clear_selected_figure(runtime, work, &selection, mode, "clf")?;
+    Ok(figure.clone())
 }
 
 fn clf_impl(

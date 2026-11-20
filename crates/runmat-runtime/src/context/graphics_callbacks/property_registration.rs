@@ -12,7 +12,14 @@ impl RuntimeGraphicsCallbackQueue {
         publish: impl FnOnce(GraphicsCallbackIngress) -> Result<T, RuntimeError>,
     ) -> Result<T, RuntimeError> {
         let representation = callback.representation();
-        let figure = self.validate_graphics_source(&selected, &receiver)?;
+        if kind.is_app_control() && representation != IngressRepresentation::Bound {
+            return Err(
+                build_runtime_error("app control callbacks require an exact scene payload")
+                    .with_identifier("RunMat:graphics:CallbackSource")
+                    .build(),
+            );
+        }
+        let figure = self.validate_graphics_source(&selected, &receiver, kind)?;
         self.prune_retired_graphics_properties();
         let mut properties = self.0.property_registrations.borrow_mut();
         if let Some(property) = properties

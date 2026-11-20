@@ -1,0 +1,1018 @@
+//! RunMat-styled controls in the common native/browser overlay.
+
+use crate::plots::app_control::{
+    direct_tabs, AppControlFrame, AppControlKind, AppFontWeight, AppTextAlignment,
+    AppVerticalAlignment, TabLocation, MAX_APP_CONTROLS_PER_FIGURE,
+};
+use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
+use crate::plots::app_grid::{GridCell, GridMeasure};
+use egui::{
+    pos2, vec2, Align, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Vec2,
+};
+
+/// Describes a click in the painted frame. The host must resolve this slot
+/// under its original surface/scene/child selection before invoking anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AppControlActivation {
+    pub slot: u32,
+}
+
+/// Compose child coordinates against their owning panel's content rectangle,
+/// and clip drawing and hit testing to all ancestor content rectangles.
+/// Read-only scene playback supplies no activation binding. Tooltip text is
+/// passive presentation and does not require a callable receiver.
+pub fn paint_tree(
+    ui: &mut egui::Ui,
+    viewport: Rect,
+    layer: Id,
+    frames: &[AppControlFrame],
+    interactive: bool,
+    mut activation: impl FnMut(AppControlActivation),
+) -> AppFrameGeometry {
+    struct Layout<'a, F> {
+        frames: &'a [AppControlFrame],
+        layer: Id,
+        interactive: bool,
+        activation: &'a mut F,
+        intrinsic: IntrinsicMeasurements<'a>,
+        geometry: AppFrameGeometry,
+        track_tooltip: bool,
+        tooltip: Option<(Rect, &'a str)>,
+    }
+
+    impl<'a, F: FnMut(AppControlActivation)> Layout<'a, F> {
+        fn paint(
+            &mut self,
+            ui: &mut egui::Ui,
+            parent: Option<u32>,
+            viewport: Rect,
+            clip: Rect,
+            depth: usize,
+        ) {
+            if depth >= crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE {
+                return;
+            }
+            let frames = self.frames;
+            for frame in frames.iter().filter(|frame| frame.parent_slot == parent) {
+                let bounds = if frame.grid.is_some() {
+                    viewport
+                } else {
+                    rect_in(viewport, frame)
+                };
+                self.paint_child(ui, frame, viewport, bounds, clip, depth);
+            }
+        }
+
+        fn paint_child(
+            &mut self,
+            ui: &mut egui::Ui,
+            frame: &'a AppControlFrame,
+            parent_viewport: Rect,
+            bounds: Rect,
+            clip: Rect,
+            depth: usize,
+        ) {
+            if depth >= crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE
+                || !frame.visible
+                || !frame.is_valid()
+            {
+                return;
+            }
+            let clipped = clip.intersect(bounds).intersect(ui.clip_rect());
+            if clipped.width() <= 0.0 || clipped.height() <= 0.0 {
+                return;
+            }
+            if self.track_tooltip && ui.rect_contains_pointer(clipped) {
+                // Paint order selects the topmost control. Disabled labels
+                // still offer their text without registering a click target.
+                self.tooltip = (frame.kind == AppControlKind::Label && !frame.tooltip.is_empty())
+                    .then_some((clipped, frame.tooltip.as_str()));
+            }
+            let position = parent_relative(parent_viewport, bounds);
+            if let Some(grid) = &frame.grid {
+                let frames = self.frames;
+                let children = grid_children(frames, frame.slot);
+                let Some(layout) = grid.resolve(
+                    f64::from(bounds.width()),
+                    f64::from(bounds.height()),
+                    children.clone(),
+                    |child, query| {
+                        self.intrinsic
+                            .measure(ui.painter(), child, query, depth + 1)
+                    },
+                ) else {
+                    return;
+                };
+                let [left, bottom, right, top] = grid.padding;
+                self.geometry.record(
+                    frame.slot,
+                    AppControlGeometry {
+                        position,
+                        inner_position: Some([
+                            position[0] + left,
+                            position[1] + bottom,
+                            (position[2] - left - right).max(0.0),
+                            (position[3] - bottom - top).max(0.0),
+                        ]),
+                    },
+                );
+                if let Some(color) = frame.background_color {
+                    ui.painter()
+                        .with_clip_rect(clipped)
+                        .rect_filled(bounds, 0.0, rgb(color));
+                }
+                for (cell, child) in children {
+                    if let Some(rect) = layout.rect(cell) {
+                        self.paint_child(
+                            ui,
+                            child,
+                            bounds,
+                            relative_rect(bounds, rect),
+                            clipped,
+                            depth + 1,
+                        );
+                    }
+                }
+                return;
+            }
+            if let AppControlKind::TabGroup {
+                location,
+                selected_slot,
+            } = frame.kind
+            {
+                self.paint_tab_group(
+                    ui,
+                    frame,
+                    parent_viewport,
+                    bounds,
+                    clipped,
+                    location,
+                    selected_slot,
+                    depth,
+                );
+                return;
+            }
+            let content =
+                (frame.kind == AppControlKind::Panel).then(|| panel_content(bounds, frame));
+            self.geometry.record(
+                frame.slot,
+                AppControlGeometry {
+                    position,
+                    inner_position: content
+                        .map(|content| parent_relative(parent_viewport, content))
+                        .or_else(|| (frame.kind == AppControlKind::Label).then_some(position)),
+                },
+            );
+            if let Some(input) =
+                paint_clipped(ui, bounds, clip, self.layer, frame, self.interactive)
+            {
+                (self.activation)(input);
+            }
+            if let Some(content) = content {
+                let visible = clipped.intersect(content);
+                if visible.width() > 0.0 && visible.height() > 0.0 {
+                    self.paint(ui, Some(frame.slot), content, visible, depth + 1);
+                }
+            }
+        }
+
+        fn paint_tab_group(
+            &mut self,
+            ui: &mut egui::Ui,
+            group: &AppControlFrame,
+            group_parent: Rect,
+            viewport: Rect,
+            clip: Rect,
+            location: TabLocation,
+            selected_slot: Option<u32>,
+            depth: usize,
+        ) {
+            let regions = location.regions([
+                0.0,
+                0.0,
+                f64::from(viewport.width()),
+                f64::from(viewport.height()),
+            ]);
+            let header = relative_rect(viewport, regions.header);
+            let body = relative_rect(viewport, regions.body);
+            self.geometry.record(
+                group.slot,
+                AppControlGeometry {
+                    position: parent_relative(group_parent, viewport),
+                    inner_position: Some(parent_relative(group_parent, body)),
+                },
+            );
+            let frames = self.frames;
+            let tabs = || direct_tabs(frames, group.slot).filter(|tab| tab.visible);
+            let count = tabs().count();
+            let header_clip = clip.intersect(header).intersect(ui.clip_rect());
+            if count != 0 && header_clip.width() > 0.0 && header_clip.height() > 0.0 {
+                for (index, tab) in tabs().enumerate() {
+                    let f = index as f32 / count as f32;
+                    let next = (index + 1) as f32 / count as f32;
+                    let cell = if location.horizontal() {
+                        Rect::from_min_max(
+                            pos2(header.left() + header.width() * f, header.top()),
+                            pos2(header.left() + header.width() * next, header.bottom()),
+                        )
+                    } else {
+                        Rect::from_min_max(
+                            pos2(header.left(), header.top() + header.height() * f),
+                            pos2(header.right(), header.top() + header.height() * next),
+                        )
+                    };
+                    let cell_clip = header_clip.intersect(cell);
+                    if cell_clip.width() <= 0.0 || cell_clip.height() <= 0.0 {
+                        continue;
+                    }
+                    let selected = selected_slot == Some(tab.slot);
+                    let response = (self.interactive && !selected)
+                        .then(|| ui.interact(cell_clip, self.layer.with(tab.slot), Sense::click()));
+                    let visuals = ui.visuals();
+                    let style = if selected {
+                        &visuals.widgets.active
+                    } else if response.as_ref().is_some_and(egui::Response::hovered) {
+                        &visuals.widgets.hovered
+                    } else {
+                        &visuals.widgets.inactive
+                    };
+                    let painter = ui.painter().with_clip_rect(cell_clip);
+                    painter.rect_filled(cell, 4.0, style.bg_fill);
+                    painter.text(
+                        cell.center(),
+                        Align2::CENTER_CENTER,
+                        &tab.text,
+                        FontId::proportional(tab.points as f32),
+                        tab.font_color.map_or(style.fg_stroke.color, rgb),
+                    );
+                    if response.is_some_and(|response| response.clicked()) {
+                        (self.activation)(AppControlActivation { slot: tab.slot });
+                    }
+                }
+            }
+            if let Some(tab) = tabs().find(|tab| Some(tab.slot) == selected_slot) {
+                let body_clip = clip.intersect(body).intersect(ui.clip_rect());
+                if body_clip.width() > 0.0 && body_clip.height() > 0.0 {
+                    let position = parent_relative(body, body);
+                    self.geometry.record(
+                        tab.slot,
+                        AppControlGeometry {
+                            position,
+                            inner_position: Some(position),
+                        },
+                    );
+                    let color = tab
+                        .background_color
+                        .or(group.background_color)
+                        .map_or(ui.visuals().faint_bg_color, rgb);
+                    ui.painter()
+                        .with_clip_rect(body_clip)
+                        .rect_filled(body, 0.0, color);
+                    self.paint(ui, Some(tab.slot), body, body_clip, depth + 2);
+                }
+            }
+        }
+    }
+
+    let mut paint = Layout {
+        frames,
+        layer,
+        interactive,
+        activation: &mut activation,
+        intrinsic: IntrinsicMeasurements {
+            frames,
+            widths: [None; MAX_APP_CONTROLS_PER_FIGURE],
+            heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
+        },
+        geometry: AppFrameGeometry::default(),
+        track_tooltip: frames.iter().any(|frame| !frame.tooltip.is_empty())
+            && !ui.input(|input| input.pointer.any_down()),
+        tooltip: None,
+    };
+    paint.paint(ui, None, viewport, viewport, 0);
+    if let Some((anchor, text)) = paint.tooltip {
+        paint_tooltip(ui, viewport, layer, anchor, text);
+    }
+    paint.geometry
+}
+
+fn paint_tooltip(ui: &egui::Ui, viewport: Rect, layer: Id, anchor: Rect, text: &str) {
+    // Both selected hosts redraw on pointer input. Present this passive
+    // overlay in that same frame; there is no idle timer or popup sizing pass.
+    const PAD: f32 = 6.0;
+    let clip = viewport.intersect(ui.clip_rect());
+    if clip.width() <= PAD * 2.0 || clip.height() <= PAD * 2.0 {
+        return;
+    }
+    let painter = ui
+        .ctx()
+        .layer_painter(LayerId::new(Order::Tooltip, layer.with("label-tooltip")))
+        .with_clip_rect(clip);
+    let color = ui.visuals().text_color();
+    let galley = painter.layout(
+        text.to_owned(),
+        FontId::proportional(12.0),
+        color,
+        ui.spacing().tooltip_width.min(clip.width() - PAD * 2.0),
+    );
+    let size = (galley.size() + Vec2::splat(PAD * 2.0)).min(clip.size());
+    let below = anchor.bottom() + PAD;
+    let y = if below + size.y <= clip.bottom() {
+        below
+    } else {
+        anchor.top() - PAD - size.y
+    };
+    let origin = pos2(
+        anchor
+            .left()
+            .clamp(clip.left(), (clip.right() - size.x).max(clip.left())),
+        y.clamp(clip.top(), (clip.bottom() - size.y).max(clip.top())),
+    );
+    let rect = Rect::from_min_size(origin, size);
+    painter.rect_filled(rect, 4.0, ui.visuals().window_fill());
+    painter.rect_stroke(
+        rect,
+        4.0,
+        ui.visuals().window_stroke(),
+        crate::overlay::OUTLINE_STROKE_KIND,
+    );
+    painter
+        .with_clip_rect(rect.intersect(clip))
+        .galley(origin + Vec2::splat(PAD), galley, color);
+}
+
+fn parent_relative(parent: Rect, rect: Rect) -> [f64; 4] {
+    [
+        f64::from(rect.left()) - f64::from(parent.left()),
+        f64::from(parent.bottom()) - f64::from(rect.bottom()),
+        f64::from(rect.width()),
+        f64::from(rect.height()),
+    ]
+}
+
+fn grid_children(
+    frames: &[AppControlFrame],
+    parent: u32,
+) -> impl Iterator<Item = (GridCell, &AppControlFrame)> + Clone {
+    frames
+        .iter()
+        .filter(move |frame| frame.parent_slot == Some(parent))
+        .filter_map(|child| child.grid_cell.map(|cell| (cell, child)))
+}
+
+/// The active paint pass owns these metrics. Each width is independent of
+/// allocation, and each wrapped height is reusable only at its exact width.
+/// A new paint starts over for a changed viewport, font or frame.
+struct IntrinsicMeasurements<'a> {
+    frames: &'a [AppControlFrame],
+    widths: [Option<f64>; MAX_APP_CONTROLS_PER_FIGURE],
+    heights: [Option<(f64, f64)>; MAX_APP_CONTROLS_PER_FIGURE],
+}
+
+impl IntrinsicMeasurements<'_> {
+    fn measure(
+        &mut self,
+        painter: &egui::Painter,
+        frame: &AppControlFrame,
+        query: GridMeasure,
+        depth: usize,
+    ) -> Option<f64> {
+        let index = usize::try_from(frame.slot).ok()?;
+        if depth >= MAX_APP_CONTROLS_PER_FIGURE || index >= MAX_APP_CONTROLS_PER_FIGURE {
+            return None;
+        }
+        let cached = match query {
+            GridMeasure::NaturalWidth => self.widths[index],
+            GridMeasure::HeightAtWidth(width) => self.heights[index]
+                .filter(|(previous, _)| *previous == width)
+                .map(|(_, height)| height),
+        };
+        if let Some(size) = cached {
+            return Some(size);
+        }
+        let size = if let Some(grid) = &frame.grid {
+            let frames = self.frames;
+            let children = grid_children(frames, frame.slot);
+            let descendant =
+                |child: &&AppControlFrame, query| self.measure(painter, child, query, depth + 1);
+            match query {
+                GridMeasure::NaturalWidth => grid.preferred_width(children, descendant),
+                GridMeasure::HeightAtWidth(width) => {
+                    grid.preferred_height(width, children, descendant)
+                }
+            }?
+        } else {
+            measure_control(painter, frame, query)?
+        };
+        match query {
+            GridMeasure::NaturalWidth => self.widths[index] = Some(size),
+            GridMeasure::HeightAtWidth(width) => self.heights[index] = Some((width, size)),
+        }
+        Some(size)
+    }
+}
+fn rect_in(viewport: Rect, frame: &AppControlFrame) -> Rect {
+    relative_rect(viewport, frame.position)
+}
+
+fn relative_rect(viewport: Rect, position: [f64; 4]) -> Rect {
+    let [left, bottom, width, height] = position.map(|value| value as f32);
+    Rect::from_min_size(
+        pos2(viewport.left() + left, viewport.bottom() - bottom - height),
+        vec2(width, height),
+    )
+}
+
+fn panel_content(panel: Rect, frame: &AppControlFrame) -> Rect {
+    let inset = 4.0;
+    let title = if frame.text.is_empty() {
+        0.0
+    } else {
+        frame.points as f32 + 8.0
+    };
+    Rect::from_min_max(
+        pos2(panel.left() + inset, panel.top() + inset + title),
+        pos2(panel.right() - inset, panel.bottom() - inset),
+    )
+}
+
+fn paint_clipped(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    ancestor_clip: Rect,
+    layer: Id,
+    frame: &AppControlFrame,
+    interactive: bool,
+) -> Option<AppControlActivation> {
+    // Keep the component anchored to the figure even when only part is on
+    // screen. The exact clipped rectangle also bounds its hit target.
+    let clip = rect.intersect(ancestor_clip).intersect(ui.clip_rect());
+    if clip.width() <= 0.0 || clip.height() <= 0.0 {
+        return None;
+    }
+    let label = matches!(frame.kind, AppControlKind::Label);
+    let panel = frame.kind == AppControlKind::Panel;
+    let pressed = matches!(frame.kind, AppControlKind::StateButton { value: true });
+    let response = (frame.kind.is_button() && interactive && frame.enabled)
+        .then(|| ui.interact(clip, layer.with(frame.slot), Sense::click()));
+    let visuals = ui.visuals();
+    let button = if pressed {
+        &visuals.widgets.active
+    } else if !frame.enabled {
+        &visuals.widgets.noninteractive
+    } else if response
+        .as_ref()
+        .is_some_and(|response| response.is_pointer_button_down_on())
+    {
+        &visuals.widgets.active
+    } else if response.as_ref().is_some_and(|response| response.hovered()) {
+        &visuals.widgets.hovered
+    } else {
+        &visuals.widgets.inactive
+    };
+    let mut painter = ui.painter().with_clip_rect(clip);
+    if label && !frame.enabled {
+        painter.multiply_opacity(0.5);
+    }
+    if panel {
+        painter.rect_filled(
+            rect,
+            4.0,
+            frame.background_color.map_or(visuals.faint_bg_color, rgb),
+        );
+        painter.rect_stroke(
+            rect,
+            4.0,
+            visuals.widgets.noninteractive.bg_stroke,
+            crate::overlay::OUTLINE_STROKE_KIND,
+        );
+    } else if !label {
+        painter.rect_filled(
+            rect,
+            4.0,
+            frame.background_color.map_or(button.bg_fill, rgb),
+        );
+        painter.rect_stroke(
+            rect,
+            4.0,
+            button.bg_stroke,
+            crate::overlay::OUTLINE_STROKE_KIND,
+        );
+    } else if let Some(color) = frame.background_color {
+        painter.rect_filled(rect, 0.0, rgb(color));
+    }
+    let color = frame.font_color.map_or_else(
+        || {
+            if label || panel {
+                visuals.text_color()
+            } else {
+                button.fg_stroke.color
+            }
+        },
+        rgb,
+    );
+    let galley = control_galley(&painter, frame, color, Some(rect.width()));
+    let origin = control_text_origin(rect, frame, styled_text_bounds(frame, &galley));
+    for &offset in crate::overlay::text_fill_offsets(is_bold(frame)) {
+        painter.galley(origin + offset, galley.clone(), color);
+    }
+    // State changes are performed by the Runtime owner. Painting a pressed
+    // appearance never writes a value or fires a callback on its own.
+    response
+        .is_some_and(|response| response.clicked())
+        .then_some(AppControlActivation { slot: frame.slot })
+}
+
+fn control_text_origin(rect: Rect, frame: &AppControlFrame, galley_rect: Rect) -> Pos2 {
+    let padding = control_padding(frame);
+    let x = match frame.alignment {
+        AppTextAlignment::Left => rect.left() + padding,
+        AppTextAlignment::Center => rect.center().x,
+        AppTextAlignment::Right => rect.right() - padding,
+    };
+    let (y, vertical) = if frame.kind == AppControlKind::Panel {
+        (rect.top() + 4.0 + frame.points as f32 * 0.5, Align::Center)
+    } else {
+        match frame.label_text_style.vertical_alignment {
+            AppVerticalAlignment::Top => (rect.top(), Align::Min),
+            AppVerticalAlignment::Center => (rect.center().y, Align::Center),
+            AppVerticalAlignment::Bottom => (rect.bottom(), Align::Max),
+        }
+    };
+    // The galley aligns individual lines around its own origin. Offset its
+    // actual bounds to anchor the entire text without changing the clip.
+    let anchor = Align2([horizontal_alignment(frame.alignment), vertical]);
+    anchor.anchor_size(pos2(x, y), galley_rect.size()).min - galley_rect.min.to_vec2()
+}
+
+fn horizontal_alignment(alignment: AppTextAlignment) -> Align {
+    match alignment {
+        AppTextAlignment::Left => Align::Min,
+        AppTextAlignment::Center => Align::Center,
+        AppTextAlignment::Right => Align::Max,
+    }
+}
+
+fn control_padding(frame: &AppControlFrame) -> f32 {
+    if frame.kind == AppControlKind::Label {
+        0.0
+    } else {
+        6.0
+    }
+}
+
+fn is_bold(frame: &AppControlFrame) -> bool {
+    frame.label_text_style.font_weight == AppFontWeight::Bold
+}
+
+fn text_fill_expansion(frame: &AppControlFrame) -> Vec2 {
+    crate::overlay::text_fill_offsets(is_bold(frame))
+        .iter()
+        .copied()
+        .fold(Vec2::ZERO, |extent, offset| extent.max(offset))
+}
+
+fn styled_text_bounds(frame: &AppControlFrame, galley: &egui::Galley) -> Rect {
+    let mut bounds = galley.rect;
+    if !galley.is_empty() {
+        bounds.max += text_fill_expansion(frame);
+    }
+    bounds
+}
+
+/// Painting and fit sizing use the same proportional font, padding and
+/// wrapped line layout. Color does not change the metrics.
+fn control_galley(
+    painter: &egui::Painter,
+    frame: &AppControlFrame,
+    color: Color32,
+    allocated_width: Option<f32>,
+) -> std::sync::Arc<egui::Galley> {
+    let font = FontId::proportional(frame.points as f32);
+    if frame.kind == AppControlKind::Label {
+        let wrap_width = allocated_width
+            .filter(|_| frame.wrap)
+            .map_or(f32::INFINITY, |width| {
+                (width - text_fill_expansion(frame).x).max(1.0)
+            });
+        let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
+        job.halign = horizontal_alignment(frame.alignment);
+        job.sections[0].format.italics = frame.label_text_style.italic;
+        return painter.layout_job(job);
+    }
+    if let Some(width) = allocated_width.filter(|_| frame.wrap) {
+        painter.layout(
+            frame.text.clone(),
+            font,
+            color,
+            (width - control_padding(frame) * 2.0).max(1.0),
+        )
+    } else {
+        painter.layout_no_wrap(frame.text.clone(), font, color)
+    }
+}
+
+fn measure_control(
+    painter: &egui::Painter,
+    frame: &AppControlFrame,
+    query: GridMeasure,
+) -> Option<f64> {
+    match frame.kind {
+        AppControlKind::Label | AppControlKind::PushButton | AppControlKind::StateButton { .. } => {
+            let width = match query {
+                GridMeasure::NaturalWidth => None,
+                GridMeasure::HeightAtWidth(width) => Some(width as f32),
+            };
+            let galley = control_galley(painter, frame, Color32::WHITE, width);
+            let size = styled_text_bounds(frame, &galley).size();
+            Some(match query {
+                GridMeasure::NaturalWidth => f64::from(size.x + 2.0 * control_padding(frame)),
+                GridMeasure::HeightAtWidth(_) => f64::from(size.y),
+            })
+        }
+        AppControlKind::Panel | AppControlKind::TabGroup { .. } => Some(match query {
+            GridMeasure::NaturalWidth => frame.position[2],
+            GridMeasure::HeightAtWidth(_) => frame.position[3],
+        }),
+        _ => None,
+    }
+}
+
+fn rgb([r, g, b]: [f64; 3]) -> Color32 {
+    let byte = |channel: f64| (channel * 255.0).round() as u8;
+    Color32::from_rgb(byte(r), byte(g), byte(b))
+}
+
+#[cfg(test)]
+#[test]
+fn button_click_is_only_an_intent_on_an_interactive_control() {
+    let mut panel = AppControlFrame::defaults(3, AppControlKind::Panel);
+    panel.position = [30.0, 50.0, 120.0, 120.0];
+    let mut button = AppControlFrame::defaults(5, AppControlKind::StateButton { value: false });
+    button.parent_slot = Some(3);
+    button.position = [90.0, 10.0, 40.0, 20.0];
+    for (interactive, visible, location, accepted) in [
+        (false, true, pos2(136.0, 222.0), false),
+        (true, true, pos2(136.0, 222.0), true),
+        (true, true, pos2(154.0, 222.0), false),
+        (true, false, pos2(136.0, 222.0), false),
+    ] {
+        panel.visible = visible;
+        let frames = [panel.clone(), button.clone()];
+        assert_eq!(
+            click_at(&frames, interactive, location),
+            accepted.then_some(AppControlActivation { slot: 5 })
+        );
+    }
+    assert_eq!(button.kind, AppControlKind::StateButton { value: false });
+}
+
+#[cfg(test)]
+#[test]
+fn tab_headers_and_selected_body_share_hierarchy() {
+    let mut group = AppControlFrame::defaults(
+        0,
+        AppControlKind::TabGroup {
+            location: TabLocation::Top,
+            selected_slot: Some(1),
+        },
+    );
+    group.position = [10.0, 40.0, 200.0, 180.0];
+    let mut first = AppControlFrame::defaults(1, AppControlKind::Tab);
+    first.parent_slot = Some(0);
+    let mut second = AppControlFrame::defaults(2, AppControlKind::Tab);
+    second.parent_slot = Some(0);
+    let mut first_button = AppControlFrame::defaults(3, AppControlKind::PushButton);
+    first_button.parent_slot = Some(1);
+    first_button.position = [20.0, 20.0, 60.0, 20.0];
+    let mut second_button = AppControlFrame::defaults(4, AppControlKind::PushButton);
+    second_button.parent_slot = Some(2);
+    second_button.position = first_button.position;
+    let mut frames = [group, first, second, first_button, second_button];
+    assert_eq!(
+        click_at(&frames, true, pos2(150.0, 90.0)),
+        Some(AppControlActivation { slot: 2 })
+    );
+    assert_eq!(
+        click_at(&frames, true, pos2(45.0, 225.0)),
+        Some(AppControlActivation { slot: 3 })
+    );
+    frames[0].kind = AppControlKind::TabGroup {
+        location: TabLocation::Top,
+        selected_slot: Some(2),
+    };
+    assert_eq!(
+        click_at(&frames, true, pos2(45.0, 225.0)),
+        Some(AppControlActivation { slot: 4 })
+    );
+    assert!(click_at(&frames, false, pos2(45.0, 90.0)).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
+    use crate::plots::app_grid::{GridCell, GridSpec, GridTrack};
+
+    let mut grid = AppControlFrame::defaults(0, AppControlKind::GridLayout);
+    grid.grid = Some(GridSpec {
+        rows: vec![GridTrack::Weighted(1.0)],
+        columns: vec![
+            GridTrack::Fixed(100.0),
+            GridTrack::Weighted(2.0),
+            GridTrack::Weighted(1.0),
+        ],
+        row_spacing: 0.0,
+        column_spacing: 0.0,
+        padding: [0.0; 4],
+    });
+    let child = |slot: u8| {
+        let mut frame = AppControlFrame::defaults(u32::from(slot), AppControlKind::PushButton);
+        frame.parent_slot = Some(0);
+        frame.grid_cell = Some(GridCell {
+            row: [1, 1],
+            column: [slot, slot],
+        });
+        frame
+    };
+    let frames = [grid, child(1), child(2), child(3)];
+    let hit = |width, x| click_in_viewport(&frames, true, pos2(x, 80.0), vec2(width, 160.0));
+    assert_eq!(hit(300.0, 50.0), Some(AppControlActivation { slot: 1 }));
+    assert_eq!(hit(500.0, 50.0), Some(AppControlActivation { slot: 1 }));
+    assert_eq!(hit(300.0, 110.0), Some(AppControlActivation { slot: 2 }));
+    assert_eq!(hit(500.0, 110.0), Some(AppControlActivation { slot: 2 }));
+    assert_eq!(hit(300.0, 250.0), Some(AppControlActivation { slot: 3 }));
+    assert_eq!(hit(500.0, 250.0), Some(AppControlActivation { slot: 2 }));
+    let sample = |width| click_with_geometry(&frames, true, pos2(50.0, 80.0), vec2(width, 160.0)).1;
+    let narrow = sample(300.0);
+    let wide = sample(500.0);
+    assert_eq!(
+        narrow.get(0).unwrap().inner_position,
+        Some([0.0, 0.0, 300.0, 160.0])
+    );
+    assert_eq!(
+        wide.get(0).unwrap().inner_position,
+        Some([0.0, 0.0, 500.0, 160.0])
+    );
+    assert_eq!(narrow.get(1), wide.get(1));
+    assert_eq!(wide.get(1).unwrap().position, [0.0, 0.0, 100.0, 160.0]);
+    assert!(wide.get(2).unwrap().position[2] > narrow.get(2).unwrap().position[2]);
+    assert!(wide.get(3).unwrap().position[0] > narrow.get(3).unwrap().position[0]);
+    let mut label_frames = frames.clone();
+    label_frames[1].kind = AppControlKind::Label;
+    let label = click_with_geometry(&label_frames, true, pos2(50.0, 80.0), vec2(500.0, 160.0))
+        .1
+        .get(1)
+        .unwrap();
+    assert_eq!(label.inner_position, Some(label.position));
+    assert_eq!(label.position, [0.0, 0.0, 100.0, 160.0]);
+    let label = &mut label_frames[1];
+    let bounds = Rect::from_min_size(pos2(5.0, 10.0), vec2(100.0, 160.0));
+    let galley = Rect::from_min_size(pos2(-20.0, 0.0), vec2(20.0, 30.0));
+    label.alignment = AppTextAlignment::Right;
+    for (alignment, origin) in [
+        (AppVerticalAlignment::Top, pos2(105.0, 10.0)),
+        (AppVerticalAlignment::Center, pos2(105.0, 75.0)),
+        (AppVerticalAlignment::Bottom, pos2(105.0, 140.0)),
+    ] {
+        label.label_text_style.vertical_alignment = alignment;
+        assert_eq!(control_text_origin(bounds, label, galley), origin);
+    }
+    label.text = "Styled label".into();
+    let probe_weight = |frame: &AppControlFrame| {
+        let mut measured = None;
+        let context = egui::Context::default();
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 200.0));
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            },
+            |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    measured = measure_control(ui.painter(), frame, GridMeasure::NaturalWidth);
+                    assert!(paint_clipped(
+                        ui,
+                        bounds,
+                        screen,
+                        Id::new("label-weight"),
+                        frame,
+                        false
+                    )
+                    .is_none());
+                });
+            },
+        );
+        let positions = output
+            .shapes
+            .into_iter()
+            .filter_map(|clipped| match clipped.shape {
+                egui::Shape::Text(text) if text.galley.job.text == frame.text => Some(text.pos),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        (measured.unwrap(), positions)
+    };
+    let (normal_width, normal) = probe_weight(label);
+    label.label_text_style.font_weight = AppFontWeight::Bold;
+    let (bold_width, bold) = probe_weight(label);
+    assert_eq!(normal.len(), 1);
+    assert_eq!(bold.len(), 4);
+    assert!(bold_width > normal_width);
+    for (position, &offset) in bold.iter().zip(crate::overlay::text_fill_offsets(true)) {
+        assert!(((*position - bold[0]) - offset).length() < 0.001);
+    }
+    use crate::core::interaction::{egui_raw_input_from_plot_events, Modifiers, PlotEvent};
+    let mut disabled_label = AppControlFrame::defaults(0, AppControlKind::Label);
+    disabled_label.position = [20.0, 20.0, 80.0, 22.0];
+    disabled_label.enabled = false;
+    disabled_label.tooltip = "Threshold\nSample count".into();
+    let context = egui::Context::default();
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 200.0));
+    let shows_tooltip = |events| {
+        let output = context.run(
+            egui_raw_input_from_plot_events(screen, 1.0, events),
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    paint_tree(
+                        ui,
+                        screen,
+                        Id::new("tooltip-fixture"),
+                        std::slice::from_ref(&disabled_label),
+                        false,
+                        |_| panic!("hover cannot publish a control activation"),
+                    );
+                });
+            },
+        );
+        output.shapes.iter().any(|clipped|
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == disabled_label.tooltip)
+        )
+    };
+    let hover = |x, y| PlotEvent::MouseMove {
+        position: glam::Vec2::new(x, y),
+        delta: glam::Vec2::ZERO,
+        buttons: 0,
+        modifiers: Modifiers::default(),
+    };
+    assert!(!shows_tooltip(Vec::new()));
+    assert!(shows_tooltip(vec![hover(40.0, 163.0)]));
+    assert!(!shows_tooltip(vec![hover(160.0, 163.0)]));
+    assert!(shows_tooltip(vec![hover(40.0, 163.0)]));
+    assert!(!shows_tooltip(vec![PlotEvent::MouseLeave]));
+
+    let mut fitted = frames;
+    let spec = fitted[0].grid.as_mut().unwrap();
+    spec.rows = vec![GridTrack::Fit, GridTrack::Weighted(1.0)];
+    spec.columns = vec![GridTrack::Fit, GridTrack::Weighted(1.0)];
+    fitted[3].grid_cell = Some(GridCell {
+        row: [2, 2],
+        column: [1, 1],
+    });
+    fitted[1].text = "M".into();
+    let target = |frames: &[AppControlFrame], x, y| {
+        click_in_viewport(frames, true, pos2(x, y), vec2(400.0, 160.0))
+    };
+    assert_eq!(
+        target(&fitted, 80.0, 9.0),
+        Some(AppControlActivation { slot: 2 })
+    );
+    assert_eq!(
+        target(&fitted, 15.0, 25.0),
+        Some(AppControlActivation { slot: 3 })
+    );
+    fitted[1].points = 36.0;
+    fitted[1].text = "WWWWWW".into();
+    assert_eq!(
+        target(&fitted, 80.0, 9.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+    assert_eq!(
+        target(&fitted, 15.0, 25.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+
+    fitted[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(50.0);
+    fitted[1].points = 12.0;
+    fitted[1].text = "many words repeated ".repeat(20);
+    assert_eq!(
+        target(&fitted, 15.0, 70.0),
+        Some(AppControlActivation { slot: 3 })
+    );
+    fitted[1].wrap = true;
+    assert_eq!(
+        target(&fitted, 15.0, 70.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+
+    let [mut outer, mut leaf, neighbor, below] = fitted;
+    outer.grid.as_mut().unwrap().columns[0] = GridTrack::Fit;
+    let mut nested = AppControlFrame::defaults(4, AppControlKind::GridLayout);
+    nested.parent_slot = Some(0);
+    nested.grid_cell = leaf.grid_cell;
+    nested.grid = Some(GridSpec {
+        rows: vec![GridTrack::Weighted(1.0)],
+        columns: vec![GridTrack::Weighted(1.0), GridTrack::Fixed(30.0)],
+        row_spacing: 0.0,
+        column_spacing: 0.0,
+        padding: [0.0; 4],
+    });
+    leaf.parent_slot = Some(nested.slot);
+    leaf.text = "M".into();
+    leaf.wrap = false;
+    let mut nested_frames = [outer, nested, leaf, neighbor, below];
+    assert_eq!(
+        target(&nested_frames, 80.0, 9.0),
+        Some(AppControlActivation { slot: 2 })
+    );
+    nested_frames[2].points = 36.0;
+    nested_frames[2].text = "WWWWWW".into();
+    assert_eq!(
+        target(&nested_frames, 80.0, 9.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+    assert_eq!(
+        target(&nested_frames, 15.0, 25.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+
+    nested_frames[0].grid.as_mut().unwrap().columns[0] = GridTrack::Fixed(60.0);
+    nested_frames[2].points = 12.0;
+    nested_frames[2].text = "many words repeated ".repeat(20);
+    assert_eq!(
+        target(&nested_frames, 15.0, 70.0),
+        Some(AppControlActivation { slot: 3 })
+    );
+    nested_frames[2].wrap = true;
+    assert_eq!(
+        target(&nested_frames, 15.0, 70.0),
+        Some(AppControlActivation { slot: 1 })
+    );
+}
+
+#[cfg(test)]
+fn click_at(
+    frames: &[AppControlFrame],
+    interactive: bool,
+    location: egui::Pos2,
+) -> Option<AppControlActivation> {
+    click_in_viewport(frames, interactive, location, vec2(400.0, 300.0))
+}
+
+#[cfg(test)]
+fn click_in_viewport(
+    frames: &[AppControlFrame],
+    interactive: bool,
+    location: egui::Pos2,
+    dimensions: egui::Vec2,
+) -> Option<AppControlActivation> {
+    click_with_geometry(frames, interactive, location, dimensions).0
+}
+
+#[cfg(test)]
+fn click_with_geometry(
+    frames: &[AppControlFrame],
+    interactive: bool,
+    location: egui::Pos2,
+    dimensions: egui::Vec2,
+) -> (Option<AppControlActivation>, AppFrameGeometry) {
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), dimensions);
+    let context = egui::Context::default();
+    let frame = |events| {
+        let mut activation = None;
+        let mut geometry = AppFrameGeometry::default();
+        let _ = context.run(
+            RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    geometry = paint_tree(
+                        ui,
+                        screen,
+                        Id::new("fixture"),
+                        frames,
+                        interactive,
+                        |value| {
+                            assert!(activation.replace(value).is_none());
+                        },
+                    );
+                });
+            },
+        );
+        (activation, geometry)
+    };
+    let event = |pressed| Event::PointerButton {
+        pos: location,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    assert!(frame(Vec::new()).0.is_none());
+    assert!(frame(vec![Event::PointerMoved(location), event(true)])
+        .0
+        .is_none());
+    frame(vec![event(false)])
+}

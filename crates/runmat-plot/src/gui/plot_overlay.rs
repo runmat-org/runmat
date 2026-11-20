@@ -131,6 +131,9 @@ pub struct FrameInfo {
 
     /// Performance metrics to display
     pub metrics: OverlayMetrics,
+
+    /// Observation from the exact layout pass; the host must acknowledge its presentation.
+    pub app_geometry: crate::plots::app_geometry::AppFrameGeometry,
 }
 
 #[derive(Debug, Default)]
@@ -200,11 +203,8 @@ impl PlotOverlay {
         // One fill per glyph: a drop shadow doubles text on a light page, so plot
         // text draws without one.
         let font = FontId::proportional(font_size);
-        painter.text(pos, align, text, font.clone(), color);
-        if bold {
-            painter.text(pos + egui::vec2(0.6, 0.0), align, text, font.clone(), color);
-            painter.text(pos + egui::vec2(0.0, 0.6), align, text, font.clone(), color);
-            painter.text(pos + egui::vec2(0.6, 0.6), align, text, font, color);
+        for &offset in crate::overlay::text_fill_offsets(bold) {
+            painter.text(pos + offset, align, text, font.clone(), color);
         }
     }
 
@@ -1187,12 +1187,13 @@ impl PlotOverlay {
         let mut plot_area = None;
         self.table_icon_textures
             .prepare(ctx, plot_renderer.last_figure.as_ref());
+        let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
 
         // Render main plot area
         let central_response = egui::CentralPanel::default()
             .frame(transparent_frame()) // Transparent frame
             .show(ctx, |ui| {
-                let app_area = ui.available_rect_before_wrap();
+                let viewport = ui.available_rect_before_wrap();
                 // Toolbar (top-right)
                 if config.show_toolbar {
                     self.render_toolbar(
@@ -1205,7 +1206,17 @@ impl PlotOverlay {
                 }
                 plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
                 if let Some(figure) = &plot_renderer.last_figure {
-                    ui_table_overlay::paint(ui, app_area, figure, &self.table_icon_textures);
+                    ui_table_overlay::paint(ui, viewport, figure, &self.table_icon_textures);
+                    let layer = ui.id().with("app-controls");
+                    // A replayed frame has no callback ingress binding.
+                    app_geometry = crate::overlay::app_control::paint_tree(
+                        ui,
+                        viewport,
+                        layer,
+                        figure.app_control_frames(),
+                        false,
+                        |_| {},
+                    );
                 }
             });
 
@@ -1226,6 +1237,7 @@ impl PlotOverlay {
             plot_area,
             consumed_input,
             metrics,
+            app_geometry,
         }
     }
 

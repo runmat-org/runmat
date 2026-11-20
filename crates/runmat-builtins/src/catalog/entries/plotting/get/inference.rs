@@ -8,6 +8,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut diagnostics = Vec::new();
     let mut handle_class_known = true;
     let mut known_control = false;
+    let mut known_app_control = false;
     if request.arguments.is_empty() || request.arguments.len() > 2 {
         diagnostics.push(argument_error(
             "RM-CATALOG-GET-ARITY",
@@ -31,7 +32,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 match (object.runtime_class.as_ref(), object.handle_semantics) {
                     (Some(identity), Some(true)) => {
                         known_control = standard::is_graphics_property_control(identity);
-                        !known_control
+                        known_app_control = standard::app_control_graphics_leaf(identity).is_some();
+                        !(known_control
+                            || known_app_control
+                            || identity.is(standard::FIGURE)
+                            || identity.is(standard::UI_AXES))
                     }
                     (Some(_), Some(false)) => true,
                     _ => {
@@ -73,6 +78,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     let literal_property = request.literals.literal_string_at(1);
+    if known_app_control && request.arguments.len() == 1 {
+        diagnostics.push(argument_error(
+            "RM-CATALOG-GET-PROPERTY",
+            "select one property when getting graphics metadata from an app control",
+            0,
+        ));
+    }
     if known_control
         && literal_property
             .as_ref()
@@ -89,7 +101,18 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             Default::default(),
             false,
         )))
+    } else if known_app_control
+        && literal_property
+            .as_ref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("Type"))
+    {
+        ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::Unknown,
+            StorageFact::Dense,
+        )
     } else if handle_class_known
+        && !known_app_control
         && literal_property.is_some_and(|name| {
             (!known_control && name.eq_ignore_ascii_case("Type"))
                 || (known_control && name.eq_ignore_ascii_case("Enable"))

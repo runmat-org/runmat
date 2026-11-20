@@ -131,6 +131,19 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
+    /// Read a completed layout from the current selected viewport. Providers
+    /// without a presentation receipt do not infer geometry from a scene.
+    #[cfg(feature = "plot-core")]
+    fn presented_app_geometry(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _figure: &runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+        _slot: u32,
+    ) -> Result<Option<runmat_plot::plots::app_geometry::AppControlGeometry>, RuntimeError> {
+        Ok(None)
+    }
+
     /// Transfer a selected scene's presentation to this host without presenting
     /// pixels. The exact receiver is runtime-only authority, not a handle grant.
     fn stage_scene(

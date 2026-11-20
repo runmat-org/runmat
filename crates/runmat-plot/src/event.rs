@@ -63,6 +63,12 @@ pub struct FigureSnapshot {
         deserialize_with = "crate::plots::figure::bounded_table_presentations"
     )]
     pub ui_tables: Vec<crate::plots::figure::UiTablePresentation>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::plots::app_control::bounded_app_control_frames"
+    )]
+    pub app_controls: Vec<crate::plots::app_control::AppControlFrame>,
 }
 
 fn orientation_triad_default() -> bool {
@@ -100,6 +106,13 @@ pub struct FigureScene {
         deserialize_with = "crate::plots::figure::bounded_table_presentations"
     )]
     pub ui_tables: Vec<crate::plots::figure::UiTablePresentation>,
+    /// Display only. Replay never acquires a live Runtime or callback.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::plots::app_control::bounded_app_control_frames"
+    )]
+    pub app_controls: Vec<crate::plots::app_control::AppControlFrame>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

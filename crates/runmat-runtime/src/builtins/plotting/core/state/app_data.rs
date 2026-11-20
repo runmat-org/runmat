@@ -17,6 +17,7 @@ pub(super) struct AppData {
 #[derive(Debug)]
 pub(super) struct AxesReceiverEntry {
     pub(super) receiver: GraphicsReceiverRef,
+    pub(super) value: Option<GraphicsValueToken>,
     app_data: AppData,
 }
 
@@ -24,7 +25,15 @@ impl AxesReceiverEntry {
     pub(super) fn new(receiver: GraphicsReceiverRef) -> Self {
         Self {
             receiver,
+            value: None,
             app_data: AppData::default(),
+        }
+    }
+
+    pub(super) fn with_value(receiver: GraphicsReceiverRef, value: GraphicsValueToken) -> Self {
+        Self {
+            value: Some(value),
+            ..Self::new(receiver)
         }
     }
 }
@@ -68,6 +77,10 @@ impl PlotRegistry {
                 .entries
                 .get(&id)
                 .map(|entry| &entry.app_data),
+            GraphicsReceiverKind::AppControl { figure, slot } => self
+                .figures.get(&FigureHandle::from(figure))?
+                .app_controls.get(&slot).map(|entry| &entry.app_data),
+            GraphicsReceiverKind::GridLayoutOptions { .. } => None,
         }
     }
 
@@ -95,6 +108,10 @@ impl PlotRegistry {
                 .entries
                 .get_mut(&id)
                 .map(|entry| &mut entry.app_data),
+            GraphicsReceiverKind::AppControl { figure, slot } => self
+                .figures.get_mut(&FigureHandle::from(figure))?
+                .app_controls.get_mut(&slot).map(|entry| &mut entry.app_data),
+            GraphicsReceiverKind::GridLayoutOptions { .. } => None,
         }
     }
 }

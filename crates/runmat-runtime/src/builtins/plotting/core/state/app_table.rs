@@ -24,6 +24,7 @@ pub(crate) mod styles;
 
 pub(super) struct AppTableEntry {
     pub(super) receiver: GraphicsReceiverRef,
+    pub(super) receiver_value: GraphicsValueToken,
     pub(super) data: GraphicsValueToken,
     pub(super) app_data: AppData,
     styles: Arc<[styles::AppliedStyle]>,
@@ -146,11 +147,14 @@ pub(crate) async fn create(
         runtime,
         child: None,
     };
-    let retained = {
-        let _scope = runtime.enter();
-        retain_value_in_context(Some(runtime), data, BUILTIN)?
-    };
     retirement.arm();
+    let (retained, receiver_value) = {
+        let _scope = runtime.enter();
+        (
+            retain_value_in_context(Some(runtime), data, BUILTIN)?,
+            retain_value_in_context(Some(runtime), root.value().clone(), BUILTIN)?,
+        )
+    };
     work.check()?;
     let (entry, parent_receiver) = {
         let mut guard = registry();
@@ -161,6 +165,7 @@ pub(crate) async fn create(
             id,
             AppTableEntry {
                 receiver: receiver.clone(),
+                receiver_value,
                 data: retained,
                 app_data: AppData::default(),
                 styles: Arc::default(),

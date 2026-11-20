@@ -139,10 +139,10 @@ impl SceneExportBudget {
         self.reserve_bytes(bytes.len())
     }
 
-    /// Count the table projection's JSON without buffering a second copy of its pixels.
-    pub(super) fn reserve_tables(
+    /// Count the projected JSON without buffering a second copy of its payload.
+    pub(super) fn reserve_serialized<T: serde::Serialize + ?Sized>(
         &mut self,
-        tables: &[crate::plots::figure::UiTablePresentation],
+        value: &T,
     ) -> Result<(), SceneExportError> {
         struct Counter(SceneExportBudget, Option<SceneExportError>);
         impl std::io::Write for Counter {
@@ -160,7 +160,7 @@ impl SceneExportBudget {
         }
 
         let mut counter = Counter(*self, None);
-        if let Err(error) = serde_json::to_writer(&mut counter, tables) {
+        if let Err(error) = serde_json::to_writer(&mut counter, value) {
             return Err(counter
                 .1
                 .unwrap_or_else(|| SceneExportError::serialization(error.to_string())));

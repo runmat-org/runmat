@@ -63,6 +63,19 @@ pub(crate) async fn get_receiver_properties(
             }
             _ => return Err(property_unavailable(builtin)),
         },
+        GraphicsReceiverKind::AppControl { .. } => {
+            let runtime = crate::context::legacy::active();
+            super::super::state::app_control::read(runtime.as_ref(), &selection, property, builtin)?
+        }
+        GraphicsReceiverKind::GridLayoutOptions { .. } => {
+            let runtime = crate::context::legacy::active();
+            super::super::state::app_control::read_layout_member(
+                runtime.as_ref(),
+                &selection,
+                property,
+                builtin,
+            )?
+        }
         GraphicsReceiverKind::PlotChild { .. } => {
             async_readback::get_selected_child_properties(&selection, property, builtin).await?
         }
@@ -92,6 +105,17 @@ async fn set_selected_properties_with_runtime(
             builtin,
         ),
         GraphicsReceiverKind::UiTable { .. } => Err(property_unavailable(builtin)),
+        GraphicsReceiverKind::AppControl { .. } => {
+            super::super::state::app_control::set(runtime, &selection, args, builtin).await?;
+            Ok(PropertySetOutcome::Complete)
+        }
+        GraphicsReceiverKind::GridLayoutOptions { .. } => {
+            super::super::state::app_control::set_layout_members(
+                runtime, &selection, args, builtin,
+            )
+            .await?;
+            Ok(PropertySetOutcome::Complete)
+        }
         GraphicsReceiverKind::PlotChild { id } => {
             async_readback::set_selected_child_properties(
                 &authority, &selection, id, args, builtin,

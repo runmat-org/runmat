@@ -54,6 +54,8 @@ pub struct PlotWindow<'window> {
     /// Optional signal that lets external callers request window shutdown.
     pub close_signal: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub(super) presentation_count: PresentationCount,
+    pub(super) app_geometry: Option<crate::plots::app_geometry::AppGeometrySurface>,
+    pub(super) app_geometry_scene: Option<super::frame_command::SelectedFrameScene>,
 }
 
 /// Read-only count of frames submitted to the surface for presentation.

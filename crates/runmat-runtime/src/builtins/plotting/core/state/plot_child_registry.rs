@@ -11,6 +11,7 @@ use std::sync::Arc;
 pub(super) struct PlotChildEntry {
     pub(super) state: Arc<PlotChildHandleState>,
     pub(super) receiver: Option<GraphicsReceiverRef>,
+    pub(super) value: Option<super::callbacks::GraphicsValueToken>,
     pub(super) app_data: AppData,
 }
 
@@ -19,6 +20,7 @@ impl PlotChildEntry {
         Self {
             state: Arc::new(state),
             receiver: None,
+            value: None,
             app_data: AppData::default(),
         }
     }
@@ -66,6 +68,7 @@ impl PreparedPlotChildEdits<'_> {
                     self.registry.retired.push(PlotChildEntry {
                         state: previous,
                         receiver: None,
+                        value: None,
                         app_data: AppData::default(),
                     });
                 }
@@ -83,6 +86,7 @@ impl Drop for PreparedPlotChildEdits<'_> {
                 self.registry.retired.push(PlotChildEntry {
                     state,
                     receiver: None,
+                    value: None,
                     app_data: AppData::default(),
                 });
             }
@@ -163,6 +167,7 @@ impl PlotChildRegistry {
         self.retired.push(PlotChildEntry {
             state: previous,
             receiver: None,
+            value: None,
             app_data: AppData::default(),
         });
         true

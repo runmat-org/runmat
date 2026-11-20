@@ -189,6 +189,8 @@ pub use clear_axes::clear_current_axes;
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
+#[cfg(all(feature = "gui", target_os = "macos"))]
+pub(crate) use graphics_receiver::claim_appkit_window_move;
 pub(crate) use graphics_receiver::graphics_receiver_class;
 use graphics_receiver::issue_graphics_receiver;
 pub use graphics_receiver::{
@@ -508,6 +510,7 @@ struct FigureState {
     figure_app_data: AppData,
     axes_receivers: HashMap<usize, AxesReceiverEntry>,
     ui_table_receivers: HashMap<u32, app_table::AppTableEntry>,
+    app_controls: HashMap<u32, app_control::Entry>,
     active_axes: usize,
     tag: String,
     line_style_cycles: HashMap<usize, LineStyleCycle>,
@@ -572,6 +575,7 @@ impl FigureState {
             figure_app_data: AppData::default(),
             axes_receivers: HashMap::new(),
             ui_table_receivers: HashMap::new(),
+            app_controls: HashMap::new(),
             active_axes: 0,
             tag: String::new(),
             line_style_cycles: HashMap::new(),
@@ -1075,6 +1079,8 @@ mod app_axes;
 pub(crate) use app_axes::create_app_axes;
 #[path = "state/app_table.rs"]
 pub(crate) mod app_table;
+#[path = "state/app_control.rs"]
+pub mod app_control;
 #[path = "state/property_snapshot.rs"]
 mod property_snapshot;
 pub(crate) use property_snapshot::{
@@ -4309,7 +4315,7 @@ pub(crate) fn create_app_figure(
     tag: String,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    publish_app_figure(initial, tag, None, "uifigure", check)
+    publish_app_figure(initial, tag, None, None, "uifigure", check)
 }
 
 /// Publish a complete prepared Figure and return the requested live object.
@@ -4317,6 +4323,7 @@ fn publish_app_figure(
     initial: Figure,
     tag: String,
     axes_output: Option<usize>,
+    runtime: Option<&crate::context::RuntimeContext>,
     builtin: &'static str,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
@@ -4340,22 +4347,31 @@ fn publish_app_figure(
         figure: handle.as_u32(),
     })
     .map_err(|error| map_figure_error(builtin, error.into()))?;
-    let mut state = FigureState::new_unowned(handle, Some(receiver.clone()), initial);
-    state.tag = tag;
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
     let (class, output_receiver) = match axes_output {
-        Some(index) => {
-            let axes = app_axes::issue_axes(handle, index, builtin)?;
-            state.active_axes = index;
-            state.axes_receivers.insert(index, AxesReceiverEntry::new(axes.clone()));
-            (runmat_types::standard::UI_AXES, axes)
-        }
+        Some(index) => (
+            runmat_types::standard::UI_AXES,
+            app_axes::issue_axes(handle, index, builtin)?,
+        ),
         None => (runmat_types::standard::FIGURE, receiver.clone()),
     };
     // Do not allocate managed memory while holding the registry lock.
-    let value = graphics_receiver::materialize_receiver_object(class, output_receiver)
+    let value = graphics_receiver::materialize_receiver_object(class, output_receiver.clone())
         .map_err(|error| plotting_error_with_source(builtin, error.to_string(), error))?;
     let rooted =
         crate::execution::RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
+    let mut state = FigureState::new_unowned(handle, Some(receiver.clone()), initial);
+    state.tag = tag;
+    if let Some(index) = axes_output {
+        let retained =
+            callbacks::retain_value_in_context(runtime, rooted.value().clone(), builtin)?;
+        retirement.arm();
+        state.active_axes = index;
+        state.axes_receivers.insert(
+            index,
+            AxesReceiverEntry::with_value(output_receiver, retained),
+        );
+    }
     let figure = state.figure.clone();
     let scene = state.scene_lease.clone();
     {
@@ -4733,6 +4749,8 @@ fn close_figure_selected(
     target: Option<FigureHandle>,
     accepts: impl FnOnce(&FigureState) -> bool,
 ) -> Result<FigureHandle, FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = target.unwrap_or(reg.current);
     if !reg.figures.get(&handle).is_some_and(accepts) {
@@ -4748,6 +4766,7 @@ fn close_figure_selected(
     }
     purge_link_axes_for_figure(&mut reg, handle);
     purge_plot_children_for_figure(&mut reg, handle);
+    retirement.arm();
 
     if reg.current == handle {
         if let Some((&next_handle, _)) = reg.figures.iter().next() {
