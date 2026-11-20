@@ -5,6 +5,7 @@
 //! must compare this exact lease against the current registry owner before
 //! reading or mutating a graphics object.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -35,10 +36,60 @@ pub enum GraphicsReceiverKind {
     },
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug)]
 struct Lease {
     kind: GraphicsReceiverKind,
     generation: u64,
+    lifetime: Option<IssuedLifetime>,
+}
+
+#[derive(Debug)]
+struct IssuedLifetime {
+    issuer: Arc<()>,
+    retired: AtomicBool,
+}
+
+/// A registry's private authority to issue and recognize retired receivers.
+#[derive(Debug, Default)]
+pub struct GraphicsReceiverIssuer(Arc<()>);
+
+/// Kept only in the owning entry. Unlike receiver references, this is linear:
+/// removing the owner retires the exact lease, even if language values keep it.
+pub struct GraphicsReceiverOwner(Arc<Lease>);
+
+impl Drop for GraphicsReceiverOwner {
+    fn drop(&mut self) {
+        if let Some(lifetime) = &self.0.lifetime {
+            lifetime.retired.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl GraphicsReceiverIssuer {
+    pub fn issue(
+        &self,
+        kind: GraphicsReceiverKind,
+        generation: u64,
+    ) -> (GraphicsReceiverRef, GraphicsReceiverOwner) {
+        let lease = Arc::new(Lease {
+            kind,
+            generation,
+            lifetime: Some(IssuedLifetime {
+                issuer: self.0.clone(),
+                retired: AtomicBool::new(false),
+            }),
+        });
+        (
+            GraphicsReceiverRef(lease.clone()),
+            GraphicsReceiverOwner(lease),
+        )
+    }
+
+    pub fn is_retired(&self, receiver: &GraphicsReceiverRef) -> bool {
+        receiver.0.lifetime.as_ref().is_some_and(|lifetime| {
+            Arc::ptr_eq(&self.0, &lifetime.issuer) && lifetime.retired.load(Ordering::Acquire)
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -53,10 +104,14 @@ impl PartialEq for GraphicsReceiverRef {
 impl Eq for GraphicsReceiverRef {}
 
 impl GraphicsReceiverRef {
-    /// Issuance alone does not grant authority. The plotting registry must
-    /// retain the matching lease and compare pointer identity at every use.
+    /// A detached receiver has no retirement authority. For live authority a
+    /// registry must retain the matching lease and compare pointer identity.
     pub fn issued(kind: GraphicsReceiverKind, generation: u64) -> Self {
-        Self(Arc::new(Lease { kind, generation }))
+        Self(Arc::new(Lease {
+            kind,
+            generation,
+            lifetime: None,
+        }))
     }
 
     pub fn kind(&self) -> GraphicsReceiverKind {
@@ -83,5 +138,13 @@ mod tests {
         assert!(selected.shares_lease(&selected.clone()));
         assert!(!selected.shares_lease(&GraphicsReceiverRef::issued(kind, 11)));
         assert_eq!(selected.generation(), 11);
+        let issuer = GraphicsReceiverIssuer::default();
+        let other_issuer = GraphicsReceiverIssuer::default();
+        let (owned, owner) = issuer.issue(kind, 11);
+        assert!(!issuer.is_retired(&owned));
+        drop(owner);
+        assert!(issuer.is_retired(&owned.clone()));
+        assert!(!other_issuer.is_retired(&owned));
+        assert!(!issuer.is_retired(&selected));
     }
 }

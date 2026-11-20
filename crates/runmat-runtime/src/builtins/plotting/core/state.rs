@@ -198,8 +198,8 @@ pub(crate) use graphics_receiver::{claim_native_window_placement, record_native_
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
-pub(crate) use graphics_receiver::graphics_receiver_class;
-use graphics_receiver::issue_graphics_receiver;
+pub(crate) use graphics_receiver::{figure_receiver_retired, graphics_receiver_class};
+use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 pub use graphics_receiver::{
     axes_graphics_receiver, axes_graphics_receiver_for_scene, figure_graphics_receiver,
     graphics_receiver_object, graphics_receiver_valid, plot_child_graphics_receiver,
@@ -514,6 +514,7 @@ struct FigureState {
     /// before this lease can be exposed to a host consumer.
     scene_lease: GraphicsSceneLease,
     figure_receiver: Option<GraphicsReceiverRef>,
+    figure_receiver_owner: Option<runmat_value::GraphicsReceiverOwner>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     observed_native_position: Option<[f64; 4]>,
     figure_app_data: AppData,
@@ -556,10 +557,7 @@ impl FigureState {
     }
 
     fn with_figure(handle: FigureHandle, figure: Figure) -> Self {
-        let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
-            figure: handle.as_u32(),
-        })
-        .ok();
+        let receiver = issue_figure_receiver(handle).ok();
         let state = Self::new_unowned(handle, receiver, figure);
         #[cfg(target_arch = "wasm32")]
         let state = {
@@ -572,15 +570,17 @@ impl FigureState {
 
     fn new_unowned(
         handle: FigureHandle,
-        figure_receiver: Option<GraphicsReceiverRef>,
+        receiver: Option<(GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner)>,
         figure: Figure,
     ) -> Self {
+        let (figure_receiver, figure_receiver_owner) = receiver.unzip();
         Self {
             figure: figure.into(),
             #[cfg(target_arch = "wasm32")]
             invocation_owner: None,
             scene_lease: GraphicsSceneLease::candidate(handle.as_u32()),
             figure_receiver,
+            figure_receiver_owner,
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
             observed_native_position: None,
             figure_app_data: AppData::default(),
@@ -605,6 +605,14 @@ impl FigureState {
             waitbar: None,
             revision: 0,
         }
+    }
+
+    fn take_figure_receiver(
+        &mut self,
+    ) -> Option<(GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner)> {
+        self.figure_receiver
+            .take()
+            .zip(self.figure_receiver_owner.take())
     }
 
     fn hold(&self) -> bool {
@@ -4372,7 +4380,7 @@ fn publish_app_figure(
     builtin: &'static str,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    let (handle, receiver) = reserve_figure(builtin)?;
+    let (handle, (receiver, owner)) = reserve_figure(builtin)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
     let (class, output_receiver) = match axes_output {
         Some(index) => (
@@ -4386,7 +4394,7 @@ fn publish_app_figure(
         .map_err(|error| plotting_error_with_source(builtin, error.to_string(), error))?;
     let rooted =
         crate::execution::RootedValue::new(value).map_err(|error| error.into_runtime_error())?;
-    let mut state = FigureState::new_unowned(handle, Some(receiver.clone()), initial);
+    let mut state = FigureState::new_unowned(handle, Some((receiver.clone(), owner)), initial);
     state.tag = tag;
     if let Some(index) = axes_output {
         let retained =
@@ -4417,7 +4425,9 @@ fn publish_app_figure(
     Ok(rooted)
 }
 
-fn reserve_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, GraphicsReceiverRef)> {
+fn reserve_figure(
+    builtin: &'static str,
+) -> BuiltinResult<(FigureHandle, (GraphicsReceiverRef, runmat_value::GraphicsReceiverOwner))> {
     let handle = {
         let mut reg = registry();
         let mut candidate = reg.next_handle;
@@ -4434,10 +4444,8 @@ fn reserve_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, Graphic
             candidate = FigureHandle(next);
         }
     };
-    let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
-        figure: handle.as_u32(),
-    })
-    .map_err(|error| map_figure_error(builtin, error.into()))?;
+    let receiver =
+        issue_figure_receiver(handle).map_err(|error| map_figure_error(builtin, error.into()))?;
     Ok((handle, receiver))
 }
 
@@ -4802,7 +4810,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         // object stays live while child receivers and old scene pins retire.
         let mut successor = FigureState::new_unowned(
             handle,
-            state.figure_receiver.take(),
+            state.take_figure_receiver(),
             FigureState::blank(state.figure.kind()),
         );
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -4887,14 +4895,15 @@ fn close_figure_selected_with_notice(
     if !reg.figures.get(&handle).is_some_and(accepts) {
         return Err(FigureError::InvalidHandle(handle.as_u32()));
     }
-    let existed = reg.figures.remove(&handle);
+    let mut existed = reg
+        .figures
+        .remove(&handle)
+        .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-    let retired_receiver = existed
-        .as_ref()
-        .and_then(|state| state.figure_receiver.clone());
-    if existed.is_none() {
-        return Err(FigureError::InvalidHandle(handle.as_u32()));
-    }
+    let retired_receiver = existed.figure_receiver.clone();
+    // Establish retirement inside the same registry mutation that removes
+    // the live route, before any host callbacks or replacement can observe it.
+    drop(existed.figure_receiver_owner.take());
     purge_link_axes_for_figure(&mut reg, handle);
     purge_plot_children_for_figure(&mut reg, handle);
     retirement.arm();

@@ -139,7 +139,7 @@ pub(crate) fn clear_selected_figure(
         #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
         let before = receiver_wait::FigureScalarSnapshot::capture(handle, state);
         let mut successor =
-            FigureState::new_unowned(handle, state.figure_receiver.take(), candidate);
+            FigureState::new_unowned(handle, state.take_figure_receiver(), candidate);
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
         {
             successor.observed_native_position = state.observed_native_position;

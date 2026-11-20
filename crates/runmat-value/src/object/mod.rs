@@ -40,7 +40,9 @@ pub use graphics_callback::{
     GraphicsCallbackDisposition, GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure,
     GraphicsCallbackKind, GraphicsCallbackResult, GraphicsCallbackRolePayload,
 };
-pub use graphics_receiver::{GraphicsReceiverKind, GraphicsReceiverRef};
+pub use graphics_receiver::{
+    GraphicsReceiverIssuer, GraphicsReceiverKind, GraphicsReceiverOwner, GraphicsReceiverRef,
+};
 pub use graphics_scene::GraphicsSceneLease;
 pub use handle::HandleRef;
 pub use instance::ObjectInstance;

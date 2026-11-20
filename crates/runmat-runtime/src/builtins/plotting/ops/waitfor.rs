@@ -5,7 +5,7 @@ use super::op_common::handles::numeric_handle_scalar;
 use super::properties::{
     figure_wait_condition, resolve_plot_handle, select_graphics_property, PlotHandle,
 };
-use super::state::{figure_graphics_receiver, GraphicsPropertySelection};
+use super::state::{figure_graphics_receiver, figure_receiver_retired, GraphicsPropertySelection};
 use crate::call::BuiltinArguments;
 use crate::context::{FigureWaitCondition, FigureWaitOutcome, RuntimeContext};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
@@ -18,14 +18,17 @@ fn invalid_figure() -> RuntimeError {
 }
 
 fn invalid_figure_builder() -> crate::runtime_error::RuntimeErrorBuilder {
-    build_runtime_error("waitfor: expected a live Figure handle")
+    build_runtime_error("waitfor: expected a Figure handle")
         .with_builtin(BUILTIN)
         .with_identifier("RunMat:waitfor:SelectedFigureRequired")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
 }
 
 fn selected_figure(value: &Value) -> BuiltinResult<GraphicsPropertySelection> {
-    if matches!(value, Value::HandleObject(_)) {
+    if let Value::HandleObject(handle) = value {
+        if handle.class_name != runmat_types::standard::FIGURE {
+            return Err(invalid_figure());
+        }
         // The canonical property selector validates the object class and its
         // pointer-exact registry lease; a rejected object is never a number.
         let selected = select_graphics_property(value, BUILTIN)?.ok_or_else(invalid_figure)?;
@@ -55,6 +58,24 @@ fn selected_figure(value: &Value) -> BuiltinResult<GraphicsPropertySelection> {
         .map_err(|source| invalid_figure_builder().with_source(source).build())
 }
 
+fn was_issued_and_retired_figure(value: &Value) -> bool {
+    let Value::HandleObject(handle) = value else {
+        return false;
+    };
+    // Interaction-mode handles can share a Figure lease, but they are not
+    // Figure handles. A numeric alias cannot attest to a previous lifetime.
+    if handle.class_name != runmat_types::standard::FIGURE {
+        return false;
+    }
+    runmat_gc::gc_with_value(&handle.target, |target| match target {
+        Value::Object(object) if object.class_name() == handle.class_name.as_identity() => object
+            .graphics_receiver()
+            .is_some_and(figure_receiver_retired),
+        _ => false,
+    })
+    .unwrap_or(false)
+}
+
 impl RuntimeContext {
     /// Decode rooted language arguments and enter the selected native Figure
     /// wait. This owner is used by native qualification; it does not expose a
@@ -78,10 +99,17 @@ impl RuntimeContext {
             BUILTIN,
             "waiting for a Figure requires an unbounded workspace",
         )?;
-        let selected = selected_figure(&arguments[0])?;
+        let selected = match selected_figure(&arguments[0]) {
+            Ok(selected) => Some(selected),
+            Err(_) if was_issued_and_retired_figure(&arguments[0]) => None,
+            Err(error) => return Err(error),
+        };
         let condition = match arguments.get(1) {
             None => FigureWaitCondition::Close,
             Some(property) => figure_wait_condition(property, arguments.get(2))?,
+        };
+        let Some(selected) = selected else {
+            return Ok(FigureWaitOutcome::Retired);
         };
         let host = self
             .service_ports()
@@ -106,7 +134,8 @@ impl RuntimeContext {
 mod tests {
     use super::*;
     use crate::builtins::plotting::state::{
-        axes_graphics_receiver, close_figure, graphics_receiver_object, select_figure, FigureHandle,
+        axes_graphics_receiver, clear_figure, close_figure, graphics_receiver_object,
+        select_figure, FigureHandle,
     };
     use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
     use crate::context::{
@@ -164,7 +193,7 @@ mod tests {
         let receiver = figure_graphics_receiver(figure).unwrap().unwrap();
         let original = graphics_receiver_object(receiver.clone()).unwrap().unwrap();
         let host = Rc::new(FigureWaitHost {
-            expected: receiver,
+            expected: receiver.clone(),
             calls: Cell::new(0),
         });
         let base = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
@@ -210,16 +239,41 @@ mod tests {
                 .identifier(),
             Some("RunMat:waitfor:PropertyUnavailable")
         );
+        clear_figure(Some(figure)).unwrap();
+        assert!(figure_graphics_receiver(figure)
+            .unwrap()
+            .unwrap()
+            .shares_lease(&receiver));
+        assert!(!was_issued_and_retired_figure(&original));
+
         close_figure(Some(figure)).unwrap();
         select_figure(figure);
         assert_eq!(
-            await_args(&[original]).unwrap_err().identifier(),
-            Some("RunMat:graphics:ReceiverRetired")
+            await_args(std::slice::from_ref(&original)).unwrap(),
+            FigureWaitOutcome::Retired
         );
+        assert_eq!(
+            await_args(&[original, Value::string("Tag"), Value::string("done")]).unwrap(),
+            FigureWaitOutcome::Retired
+        );
+        let class = runmat_types::standard::FIGURE;
+        let other_issuer = runmat_value::GraphicsReceiverIssuer::default();
+        let (lookalike, foreign_owner) = other_issuer.issue(receiver.kind(), receiver.generation());
+        drop(foreign_owner);
+        let target = runmat_gc::gc_allocate(Value::Object(
+            runmat_value::ObjectInstance::new(class).with_graphics_receiver(lookalike),
+        ))
+        .unwrap();
+        assert!(await_args(&[Value::HandleObject(runmat_value::HandleRef {
+            class_name: class.into(),
+            target,
+            valid: true,
+        })])
+        .is_err());
         assert_eq!(
             host.calls.get(),
             3,
-            "unsupported and stale input never entered the presentation owner"
+            "unsupported, retired and forged input never entered the presentation owner"
         );
         close_figure(Some(figure)).unwrap();
     }

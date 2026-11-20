@@ -1,8 +1,12 @@
 //! Live Figure/Axes object authority owned by the shared plot registry.
 use super::*;
+use runmat_value::{GraphicsReceiverIssuer, GraphicsReceiverOwner};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::LazyLock;
 
 static NEXT_RECEIVER_GENERATION: AtomicU64 = AtomicU64::new(1);
+static FIGURE_RECEIVER_ISSUER: LazyLock<GraphicsReceiverIssuer> =
+    LazyLock::new(GraphicsReceiverIssuer::default);
 
 #[derive(Debug, thiserror::Error)]
 #[error("graphics receiver identity space exhausted")]
@@ -12,12 +16,33 @@ fn issue_with(
     next_generation: &AtomicU64,
     kind: GraphicsReceiverKind,
 ) -> Result<GraphicsReceiverRef, GraphicsReceiverIssueError> {
-    let generation = next_generation
+    Ok(GraphicsReceiverRef::issued(
+        kind,
+        next_generation_from(next_generation)?,
+    ))
+}
+
+fn next_generation_from(next_generation: &AtomicU64) -> Result<u64, GraphicsReceiverIssueError> {
+    next_generation
         .fetch_update(Ordering::AcqRel, Ordering::Acquire, |next| {
             next.checked_add(1)
         })
-        .map_err(|_| GraphicsReceiverIssueError)?;
-    Ok(GraphicsReceiverRef::issued(kind, generation))
+        .map_err(|_| GraphicsReceiverIssueError)
+}
+
+pub(super) fn issue_figure_receiver(
+    handle: FigureHandle,
+) -> Result<(GraphicsReceiverRef, GraphicsReceiverOwner), GraphicsReceiverIssueError> {
+    Ok(FIGURE_RECEIVER_ISSUER.issue(
+        GraphicsReceiverKind::Figure {
+            figure: handle.as_u32(),
+        },
+        next_generation_from(&NEXT_RECEIVER_GENERATION)?,
+    ))
+}
+
+pub(crate) fn figure_receiver_retired(receiver: &GraphicsReceiverRef) -> bool {
+    FIGURE_RECEIVER_ISSUER.is_retired(receiver)
 }
 
 pub(super) fn issue_graphics_receiver(
