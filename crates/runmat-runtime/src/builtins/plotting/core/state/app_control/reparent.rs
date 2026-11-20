@@ -60,7 +60,7 @@ pub(super) async fn label(
         .transpose()?;
     let defer = runtime.graphics_callback_mutation().is_some();
     if defer {
-        stage_for_callback(runtime, work, service.as_ref(), child, name)?;
+        stage_successor_for_flush(runtime, work, service.as_ref(), child, name)?;
     }
     work.check()?;
     let (scene, old_layout) = commit_control_update(

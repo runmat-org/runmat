@@ -1245,3 +1245,135 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(graphics_receiver_valid(original_label.receiver()));
     });
 }
+
+#[test]
+fn selected_app_clear_preserves_protected_subtree_until_reset() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let host = Rc::new(Host::default());
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+                );
+        let _scope = runtime.enter();
+        let args = |values: &[Value]| {
+            crate::call::BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap()
+        };
+        let selected = |value| {
+            crate::builtins::plotting::properties::select_graphics_property(value, "test")
+                .unwrap()
+                .unwrap()
+        };
+        let position = [20.0, 30.0, 400.0, 300.0];
+        let figure = crate::builtins::plotting::uifigure::uifigure_builtin(
+            Some(runtime.clone()),
+            args(&[
+                Value::from("Name"),
+                Value::from("Controls"),
+                Value::from("Tag"),
+                Value::from("preserved"),
+                Value::from("Position"),
+                Value::Tensor(Tensor::new(position.to_vec(), vec![1, 4]).unwrap()),
+            ]),
+        )
+        .unwrap();
+        let grid = futures::executor::block_on(create_grid_layout(
+            &runtime,
+            FunctionArgumentView::from_slice(std::slice::from_ref(figure.value())),
+        ))
+        .unwrap();
+        let panel = futures::executor::block_on(create_panel(
+            &runtime,
+            FunctionArgumentView::from_slice(std::slice::from_ref(figure.value())),
+        ))
+        .unwrap();
+        let label = |parent: &Value| {
+            futures::executor::block_on(create_label(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(parent)),
+            ))
+            .unwrap()
+        };
+        let kept_label = label(grid.value());
+        let removed_label = label(panel.value());
+        let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
+            Some(runtime.clone()),
+            args(std::slice::from_ref(figure.value())),
+        )
+        .unwrap();
+        let original = selected(figure.value());
+        let layout = grid::layout_value(&runtime, &selected(kept_label.value()), "test").unwrap();
+        let app_receivers = [
+            grid.value(),
+            panel.value(),
+            kept_label.value(),
+            removed_label.value(),
+        ]
+        .map(|value| selected(value).receiver().clone());
+        let axes_receiver = selected(axes.value()).receiver().clone();
+        {
+            let mut guard = registry();
+            let state = guard.figures.get_mut(&original.figure_handle()).unwrap();
+            // Host fixture seeds protected entries without exposing a public
+            // HandleVisibility property. A protected descendant does not
+            // survive the deletion of its ordinary top-level parent.
+            for receiver in [&app_receivers[0], &app_receivers[3]] {
+                let GraphicsReceiverKind::AppControl { slot, .. } = receiver.kind() else {
+                    panic!("expected app-control receiver");
+                };
+                state
+                    .app_controls
+                    .get_mut(&slot)
+                    .unwrap()
+                    .keep_on_ordinary_clear = true;
+            }
+        }
+        let clear = |reset| {
+            let mut call = vec![figure.value().clone()];
+            if reset {
+                call.push(Value::from("reset"));
+            }
+            crate::builtins::plotting::clf::clf_builtin(Some(runtime.clone()), args(&call))
+        };
+        host.refuse.set(true);
+        assert!(clear(false).is_err());
+        assert!(original.ensure_current().is_ok());
+        assert!(app_receivers.iter().all(graphics_receiver_valid));
+        assert!(graphics_receiver_valid(&axes_receiver));
+        host.refuse.set(false);
+
+        assert_eq!(clear(false).unwrap(), *figure.value());
+        assert!(original.ensure_current().is_err());
+        assert!(graphics_receiver_valid(&app_receivers[0]));
+        assert!(!graphics_receiver_valid(&app_receivers[1]));
+        assert!(graphics_receiver_valid(&app_receivers[2]));
+        assert!(!graphics_receiver_valid(&app_receivers[3]));
+        assert!(!graphics_receiver_valid(&axes_receiver));
+        assert_eq!(
+            grid::layout_value(&runtime, &selected(kept_label.value()), "test").unwrap(),
+            layout
+        );
+        {
+            let current = selected(figure.value());
+            let guard = registry();
+            let state = current.validate(&guard).unwrap();
+            assert_eq!(state.figure.name.as_deref(), Some("Controls"));
+            assert_eq!(state.figure.position, position);
+            assert_eq!(state.tag, "preserved");
+        }
+
+        assert_eq!(clear(true).unwrap(), *figure.value());
+        assert!(app_receivers
+            .iter()
+            .all(|receiver| !graphics_receiver_valid(receiver)));
+        let current = selected(figure.value());
+        let guard = registry();
+        let state = current.validate(&guard).unwrap();
+        assert!(state.app_controls.is_empty() && state.figure.app_control_frames().is_empty());
+        assert!(state.figure.name.is_none());
+        assert!(state.tag.is_empty());
+        assert_eq!(state.figure.position, position);
+    });
+}

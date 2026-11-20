@@ -135,6 +135,12 @@ as `Children`. Numeric searches still use the legacy numeric hierarchy.
 Searching from a typed Figure or axes, `Tag` searches, and `HandleVisibility`
 are not supported by the typed search.
 
+`clf(appFigure)` clears app Figure children and keeps the Figure settings.
+`clf(appFigure,'reset')` clears all children and resets the settings except
+position and identity. The selected host stages the new scene for the next
+flush. Numeric and implicit `clf` targets still use the legacy path. See
+[MathWorks' clear semantics](https://www.mathworks.com/help/matlab/ref/clf.html).
+
 Public `uilabel` still needs the remaining parent forms, text interpreters,
 and accessibility, appearance, and lifecycle properties. See the
 [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)

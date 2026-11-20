@@ -36,6 +36,9 @@ mod reparent;
 #[path = "app_control/discovery.rs"]
 mod discovery;
 pub(crate) use discovery::find_subtree;
+#[path = "app_control/clear.rs"]
+mod clear;
+pub(crate) use clear::{clear_selected_figure, AppClearMode};
 pub use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
 
@@ -44,6 +47,8 @@ pub(super) struct Entry {
     pub(super) owner: RuntimeContextLocalId,
     pub(super) app_data: AppData,
     receiver_value: callbacks::GraphicsValueToken,
+    // A nonvisual owner flag. Language HandleVisibility is not enabled yet.
+    keep_on_ordinary_clear: bool,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
     // Logical MATLAB values retained by the originating Runtime. Scene frames
@@ -330,7 +335,7 @@ async fn create_with_action(
     work.check()?;
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
-        stage_for_callback(runtime, &work, service.as_ref(), parent.selection(), NAME)?;
+        stage_successor_for_flush(runtime, &work, service.as_ref(), parent.selection(), NAME)?;
     }
     let scene = {
         let mut guard = registry();
@@ -348,6 +353,7 @@ async fn create_with_action(
                 owner: runtime.local_identity(),
                 app_data: AppData::default(),
                 receiver_value,
+                keep_on_ordinary_clear: false,
                 layout,
                 action: None,
                 label_values,
@@ -789,7 +795,7 @@ fn update_frame_with_label_values<T>(
     frames[index] = frame;
     let (service, candidate) = admit(runtime, work, selection, &source, frames, name)?;
     if defer_paint {
-        stage_for_callback(runtime, work, service.as_ref(), selection, name)?;
+        stage_successor_for_flush(runtime, work, service.as_ref(), selection, name)?;
     }
     work.check()?;
     let (scene, old_label_values) = commit_control_update(
@@ -899,7 +905,7 @@ pub(crate) async fn try_delete(
     let (service, candidate) = admit(runtime, &work, &selection, &source, frames, NAME)?;
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
-        stage_for_callback(runtime, &work, service.as_ref(), &selection, NAME)?;
+        stage_successor_for_flush(runtime, &work, service.as_ref(), &selection, NAME)?;
     }
     let (retired, scene) = {
         let mut guard = registry();
@@ -1043,22 +1049,22 @@ fn admit(
     Ok((service, candidate))
 }
 
-fn stage_for_callback(
+fn stage_successor_for_flush(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     service: &dyn RuntimeGraphicsPresentationService,
     selection: &GraphicsPropertySelection,
     name: &'static str,
 ) -> BuiltinResult<()> {
-    // The callback is already inside the selected host flush. Request the
-    // next paint without recursively entering that flush.
+    // Request a paint without starting a new flush. This can be used when a
+    // callback is already inside a flush or by a synchronous graphics command.
     let _entered = runtime.enter();
     if service.stage_scene(selection.figure_receiver().clone())?
         != crate::context::GraphicsSceneStaging::DeferredToFlush
     {
         return Err(failure(
             name,
-            "selected host cannot stage a successor control scene",
+            "selected host cannot stage a successor app scene",
         ));
     }
     work.check()
@@ -1111,6 +1117,10 @@ fn publish_with_successor(
 }
 
 fn notify_current(scene: &RuntimeGraphicsScene) {
+    notify_current_with_kind(scene, FigureEventKind::Updated);
+}
+
+fn notify_current_with_kind(scene: &RuntimeGraphicsScene, kind: FigureEventKind) {
     let current = {
         let guard = registry();
         guard
@@ -1127,7 +1137,7 @@ fn notify_current(scene: &RuntimeGraphicsScene) {
     if current {
         notify_event(FigureEventView {
             handle: scene.snapshot.handle,
-            kind: FigureEventKind::Updated,
+            kind,
             revision: Some(scene.snapshot.revision),
             figure: Some(scene.figure()),
             receiver: Some(&scene.receiver),

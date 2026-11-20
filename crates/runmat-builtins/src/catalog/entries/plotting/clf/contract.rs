@@ -17,7 +17,31 @@ const CLF_INPUTS_TARGETS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor 
     description: "Figure handle(s) or mode tokens ('all', 'reset').",
 }];
 
-const CLF_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+const CLF_APP_TARGET: [BuiltinParamDescriptor; 2] = [
+    BuiltinParamDescriptor {
+        name: "appFigure",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "One exact live app Figure.",
+    },
+    BuiltinParamDescriptor {
+        name: "mode",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Pass 'reset' to reset app Figure properties as well as its contents.",
+    },
+];
+const CLF_APP_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
+    name: "figure",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "The original live app Figure.",
+}];
+
+const CLF_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "result = clf()",
         inputs: &CLF_INPUTS_NONE,
@@ -27,6 +51,11 @@ const CLF_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
         label: "result = clf(targets...)",
         inputs: &CLF_INPUTS_TARGETS,
         outputs: &CLF_OUTPUT_RESULT,
+    },
+    BuiltinSignatureDescriptor {
+        label: "figure = clf(appFigure [, 'reset'])",
+        inputs: &CLF_APP_TARGET,
+        outputs: &CLF_APP_OUTPUT,
     },
 ];
 
