@@ -38,7 +38,9 @@ mod receiver;
 #[path = "properties/set_target.rs"]
 mod set_target;
 pub(crate) use receiver::select as select_graphics_property;
-pub(crate) use receiver::{get_receiver_properties, set_receiver_properties_with_runtime};
+pub(crate) use receiver::{
+    get_receiver_properties, graphics_handle_lease, set_receiver_properties_with_runtime,
+};
 use set_target::PropertySetHandle;
 pub(crate) use set_target::PropertySetOutcome;
 #[path = "properties/set_preflight.rs"]
@@ -86,13 +88,7 @@ pub enum PlotHandle {
 
 pub fn resolve_plot_handle(value: &Value, builtin: &'static str) -> BuiltinResult<PlotHandle> {
     if let Value::HandleObject(handle) = value {
-        let receiver = runmat_gc::gc_with_value(&handle.target, |target| match target {
-            Value::Object(object) => object.graphics_receiver().cloned(),
-            _ => None,
-        })
-        .ok()
-        .flatten();
-        if let Some(receiver) = receiver {
+        if let Some(receiver) = graphics_handle_lease(handle) {
             if !crate::is_handle_valid(handle) || !super::state::graphics_receiver_valid(&receiver)
             {
                 return Err(crate::build_runtime_error("graphics object is retired")

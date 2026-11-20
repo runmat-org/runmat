@@ -107,6 +107,9 @@ async fn gather_value(
 /// Compare two values for equality (same size and numeric values or recursive content).
 /// NaN values are NOT considered equal.
 fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
+    if let Some(equal) = super::comparison::graphics_equal(a, b) {
+        return equal;
+    }
     if let (Some(a), Some(b)) = (real_numeric_view(a), real_numeric_view(b)) {
         return real_numeric_views_equal(&a, &b, nan_equal);
     }

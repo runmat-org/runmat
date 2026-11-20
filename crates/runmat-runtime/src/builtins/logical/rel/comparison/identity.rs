@@ -1,3 +1,4 @@
+use crate::builtins::plotting::properties::graphics_handle_lease;
 use runmat_builtins::RelationalOperator;
 use runmat_value::Value;
 
@@ -11,9 +12,24 @@ pub(super) fn compare(lhs: &Value, rhs: &Value, operator: RelationalOperator) ->
     if !operator.is_equality() {
         return None;
     }
+    if let Some(equal) = graphics_equal(lhs, rhs) {
+        return Some(Value::Bool(apply(operator, equal)));
+    }
     match (identity(lhs), identity(rhs)) {
         (Some(lhs), Some(rhs)) => Some(Value::Bool(apply(operator, lhs == rhs))),
         (Some(_), None) | (None, Some(_)) => Some(Value::Bool(apply(operator, false))),
+        (None, None) => None,
+    }
+}
+
+pub(in crate::builtins::logical::rel) fn graphics_equal(lhs: &Value, rhs: &Value) -> Option<bool> {
+    let read = |value: &Value| match value {
+        Value::HandleObject(handle) => graphics_handle_lease(handle),
+        _ => None,
+    };
+    match (read(lhs), read(rhs)) {
+        (Some(left), Some(right)) => Some(left.shares_lease(&right)),
+        (Some(_), None) | (None, Some(_)) => Some(false),
         (None, None) => None,
     }
 }

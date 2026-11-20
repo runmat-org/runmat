@@ -187,6 +187,28 @@ fn uiaxes_creates_an_exact_parent_and_shares_plot_dispatch() {
         let explicit = create(&[parent.clone()]).unwrap();
         assert!(matches!(explicit.value(), Value::HandleObject(_)));
         assert_eq!(current_figure_handle(), implicit);
+        let parent_readback = property(explicit.value(), "Parent");
+        let compare = |name, left: &Value, right: &Value| {
+            futures::executor::block_on(crate::dispatcher::call_builtin_async(
+                name,
+                &[left.clone(), right.clone()],
+            ))
+            .unwrap()
+        };
+        for name in ["isequal", "isequaln", "eq"] {
+            assert_eq!(
+                compare(name, &parent_readback, &parent).value(),
+                &Value::Bool(true)
+            );
+            assert_eq!(
+                compare(name, explicit.value(), &parent).value(),
+                &Value::Bool(false)
+            );
+            assert_eq!(
+                compare(name, &parent, &Value::Num(f64::from(implicit.as_u32()))).value(),
+                &Value::Bool(false),
+            );
+        }
         let properties_only = create(&[
             Value::from("FontSize"),
             Value::Num(18.),

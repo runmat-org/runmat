@@ -1,5 +1,6 @@
 mod errors;
 mod identity;
+pub(super) use identity::graphics_equal;
 mod operands;
 mod preparation;
 mod text;
