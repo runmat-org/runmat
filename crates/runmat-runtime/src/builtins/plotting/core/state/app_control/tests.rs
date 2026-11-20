@@ -9,25 +9,35 @@ use crate::context::{
     SourceEvaluationProvenance,
 };
 use std::{
+    cell::Cell,
     future::Future,
     pin::Pin,
     rc::Rc,
     task::{Context, Poll},
 };
 
-struct Host;
+#[derive(Default)]
+struct Host {
+    refuse: Cell<bool>,
+    presented: Cell<usize>,
+}
 
 impl RuntimeGraphicsPresentationService for Host {
     fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         panic!("control must use selected presentation");
     }
     fn admit_scene_update(&self, _: &RuntimeGraphicsSceneProposal) -> BuiltinResult<()> {
-        Ok(())
+        if self.refuse.get() {
+            Err(failure("test", "selected host refused a prepared scene"))
+        } else {
+            Ok(())
+        }
     }
     fn present_scene_update(
         &self,
         _: RuntimeGraphicsScene,
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
+        self.presented.set(self.presented.get() + 1);
         Ok(Box::pin(Paint(false)))
     }
     fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
@@ -113,9 +123,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let limit = std::num::NonZeroUsize::new(8).unwrap();
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
         let executions = Rc::new(std::cell::Cell::new(0));
+        let host = Rc::new(Host::default());
         let runtime = runtime.with_service_ports(
             RuntimeServicePorts::default()
-                .with_graphics_presentation(Rc::new(Host))
+                .with_graphics_presentation(host.clone())
                 .with_graphics_callback_queue(queue.downgrade())
                 .with_source_evaluation(Rc::new(EvaluateCallback(executions.clone()))),
         );
@@ -866,9 +877,78 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             None,
         ))
         .is_err());
+        let assign_parent = |destination: &Value| {
+            futures::executor::block_on(store_member_traced_in_context(
+                &runtime,
+                left.value().clone(),
+                "Parent".into(),
+                destination.clone(),
+                None,
+            ))
+        };
+        let original_label = selected(left.value());
+        let before_move = host.presented.get();
+        assign_parent(grid.value()).unwrap();
+        assert_eq!(host.presented.get(), before_move);
+        assert_eq!(
+            member(left.value(), "Layout").unwrap().value(),
+            options.value()
+        );
+        host.refuse.set(true);
+        assert!(assign_parent(nested_grid.value()).is_err());
+        host.refuse.set(false);
+        assert!(original_label.ensure_current().is_ok());
+        assert_eq!(
+            member(left.value(), "Layout").unwrap().value(),
+            options.value()
+        );
+        assert_eq!(
+            member(options.value(), "Row").unwrap().value(),
+            &Value::Num(2.0)
+        );
+        let foreign_figure = crate::builtins::plotting::uifigure::uifigure_builtin(
+            Some(runtime.clone()),
+            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+        )
+        .unwrap();
+        assert!(assign_parent(foreign_figure.value()).is_err());
+        assert!(original_label.ensure_current().is_ok());
+
+        assign_parent(nested_grid.value()).unwrap();
+        assert_eq!(host.presented.get(), before_move + 1);
+        let moved = selected(left.value());
+        assert!(moved.receiver().shares_lease(original_label.receiver()));
+        assert!(selected(member(left.value(), "Parent").unwrap().value())
+            .receiver()
+            .shares_lease(selected(nested_grid.value()).receiver()));
+        let moved_options = member(left.value(), "Layout").unwrap();
+        assert_ne!(moved_options.value(), options.value());
+        assert!(member(options.value(), "Row").is_err());
+        assert_eq!((cell(&left).row, cell(&left).column), ([1, 1], [1, 1]));
+
+        assert!(
+            assign_parent(right.value()).is_err(),
+            "a label cannot be a parent"
+        );
+        assign_parent(inner.value()).unwrap();
+        assert_eq!(host.presented.get(), before_move + 2);
+        assert!(selected(left.value())
+            .receiver()
+            .shares_lease(original_label.receiver()));
+        assert!(selected(member(left.value(), "Parent").unwrap().value())
+            .receiver()
+            .shares_lease(selected(inner.value()).receiver()));
+        assert!(matches!(
+            member(left.value(), "Layout").unwrap().value(),
+            Value::ObjectArray(array) if array.is_empty()
+                && array.class_name().is(runmat_types::standard::UI_LAYOUT_OPTIONS)
+        ));
+        assert!(member(moved_options.value(), "Column").is_err());
         let nested_receiver = selected(right.value()).receiver().clone();
         assert!(futures::executor::block_on(try_delete(Some(&runtime), grid.value())).unwrap());
         assert!(!graphics_receiver_valid(&nested_receiver));
         assert!(member(options.value(), "Row").is_err());
+        assert!(assign_parent(nested_grid.value()).is_err());
+        assert!(graphics_receiver_valid(original_label.receiver()));
     });
 }

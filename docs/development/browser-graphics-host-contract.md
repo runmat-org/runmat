@@ -98,9 +98,18 @@ does not receive the original object, a dictionary of unused categories, or
 any handle authority. Text exceeding the scene's 4,096-byte limit is refused
 before changing either the live property or the frame.
 
-Public `uilabel` still needs the documented parent and reparenting forms,
-text interpreters, and the remaining accessibility, appearance, and
-lifecycle properties. See the [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
+Assign `Parent` on its own to move a live label to its app Figure or
+another panel, tab, or grid in that same Figure. The label keeps its
+receiver and slot. Assigning its current parent leaves the order and
+`Layout` unchanged. Entering a new grid uses that grid's automatic placement
+and a new `Layout` object. A precommit refusal leaves the old parent and
+`Layout` live. The old grid's options retire when the new parent and scene
+commit together. If paint fails after commit, Runtime tries to stage a
+repaint of the committed scene through the selected host.
+
+Public `uilabel` still needs the remaining parent forms, text interpreters,
+and accessibility, appearance, and lifecycle properties. See the
+[R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
 and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
 
 `detachGraphicsSurface()` retires the exact service/queue. Publishing the detached

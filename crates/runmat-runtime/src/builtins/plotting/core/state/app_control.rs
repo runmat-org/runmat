@@ -31,6 +31,8 @@ pub use activation::request_activation;
 mod tabs;
 #[path = "app_control/grid.rs"]
 mod grid;
+#[path = "app_control/reparent.rs"]
+mod reparent;
 pub use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
 
@@ -48,6 +50,27 @@ pub(super) struct Entry {
 struct LayoutEntry {
     receiver: GraphicsReceiverRef,
     value: callbacks::GraphicsValueToken,
+}
+
+fn new_layout_entry(
+    runtime: &RuntimeContext,
+    figure: FigureHandle,
+    slot: u32,
+    name: &'static str,
+) -> BuiltinResult<LayoutEntry> {
+    let _entered = runtime.enter();
+    let receiver = issue_graphics_receiver(GraphicsReceiverKind::GridLayoutOptions {
+        figure: figure.as_u32(),
+        slot,
+    })
+    .map_err(|source| map_figure_error(name, source.into()))?;
+    let value = graphics_receiver::materialize_receiver_object(
+        runmat_types::standard::UI_GRID_LAYOUT_OPTIONS,
+        receiver.clone(),
+    )
+    .map_err(|source| plotting_error_with_source(name, source.to_string(), source))?;
+    let value = callbacks::retain_value_in_context(Some(runtime), value, name)?;
+    Ok(LayoutEntry { receiver, value })
 }
 
 /// Validate layout identity, the original child and its current direct grid
@@ -258,23 +281,9 @@ async fn create_with_action(
     .map_err(|source| map_figure_error(NAME, source.into()))?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
-    let layout = if has_grid_layout {
-        let _entered = runtime.enter();
-        let receiver = issue_graphics_receiver(GraphicsReceiverKind::GridLayoutOptions {
-            figure: figure.as_u32(),
-            slot,
-        })
-        .map_err(|source| map_figure_error(NAME, source.into()))?;
-        let value = graphics_receiver::materialize_receiver_object(
-            runmat_types::standard::UI_GRID_LAYOUT_OPTIONS,
-            receiver.clone(),
-        )
-        .map_err(|source| plotting_error_with_source(NAME, source.to_string(), source))?;
-        let value = callbacks::retain_value_in_context(Some(runtime), value, NAME)?;
-        Some(LayoutEntry { receiver, value })
-    } else {
-        None
-    };
+    let layout = has_grid_layout
+        .then(|| new_layout_entry(runtime, figure, slot, NAME))
+        .transpose()?;
     let rooted = {
         let _enter = runtime.enter();
         let object = graphics_receiver::materialize_receiver_object(identity, receiver.clone())
@@ -585,16 +594,7 @@ fn update_frame_with_label_text<T>(
     defer_paint: bool,
 ) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
-    let (source, slot) = {
-        let guard = registry();
-        let state = selection
-            .validate(&guard)
-            .map_err(|error| map_figure_error(name, error))?;
-        (
-            state.figure.snapshot(),
-            owned_slot(runtime, selection, state, name)?,
-        )
-    };
+    let (source, slot) = selected_control_source(runtime, selection, name)?;
     let mut frames = source.app_control_frames().to_vec();
     let index = frames
         .iter()
@@ -627,35 +627,73 @@ fn update_frame_with_label_text<T>(
     if defer_paint {
         stage_for_callback(runtime, work, service.as_ref(), selection, name)?;
     }
-    let (scene, old_label_text) = {
-        let mut guard = registry();
-        let state = selection
-            .validate(&guard)
-            .map_err(|error| map_figure_error(name, error))?;
-        owned_slot(runtime, selection, state, name)?;
-        if !FigureOwner::ptr_eq(&state.figure.snapshot(), &source) {
-            return Err(failure(name, "app figure changed during control update"));
-        }
-        let figure = selection.figure_handle();
-        let parent = selection.figure_receiver();
-        let predecessor = state.scene_lease.clone();
-        let mutation = admitted_mutation(runtime, selection, state, name)?;
-        let state = get_state_mut(&mut guard, figure);
-        let old_label_text = label_text.and_then(|text| {
-            state
-                .app_controls
-                .get_mut(&slot)
-                .expect("selected control exists under the registry guard")
-                .label_text
-                .replace(text)
-        });
-        (
-            publish_with_successor(state, candidate, figure, parent, mutation, &predecessor),
-            old_label_text,
-        )
-    };
+    work.check()?;
+    let (scene, old_label_text) = commit_control_update(
+        runtime,
+        selection,
+        &source,
+        candidate,
+        None,
+        name,
+        |entry| label_text.and_then(|text| entry.label_text.replace(text)),
+    )?;
     drop(old_label_text);
     Ok((result, Some((service, scene))))
+}
+
+fn selected_control_source(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<(FigureOwner, u32)> {
+    let guard = registry();
+    let state = selection
+        .validate(&guard)
+        .map_err(|error| map_figure_error(name, error))?;
+    Ok((
+        state.figure.snapshot(),
+        owned_slot(runtime, selection, state, name)?,
+    ))
+}
+
+/// Publish one successor of the original Figure and any matching entry
+/// metadata in the same critical section. The returned metadata leaves the
+/// registry guard before its old roots are released.
+fn commit_control_update<T>(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    source: &FigureOwner,
+    candidate: Figure,
+    target_parent: Option<SelectedAppFigure>,
+    name: &'static str,
+    replace_entry: impl FnOnce(&mut Entry) -> T,
+) -> BuiltinResult<(RuntimeGraphicsScene, T)> {
+    let mut guard = registry();
+    if let Some(target_parent) = target_parent {
+        target_parent.into_current(&guard, name)?;
+    }
+    let state = selection
+        .validate(&guard)
+        .map_err(|error| map_figure_error(name, error))?;
+    let slot = owned_slot(runtime, selection, state, name)?;
+    if !FigureOwner::ptr_eq(&state.figure.snapshot(), source) {
+        return Err(failure(name, "app figure changed during control update"));
+    }
+    let figure = selection.figure_handle();
+    let parent = selection.figure_receiver();
+    let predecessor = state.scene_lease.clone();
+    let mutation = admitted_mutation(runtime, selection, state, name)?;
+    let state = get_state_mut(&mut guard, figure);
+    let old = replace_entry(
+        state
+            .app_controls
+            .get_mut(&slot)
+            .expect("selected control exists under the registry guard"),
+    );
+    Ok((
+        publish_with_successor(state, candidate, figure, parent, mutation, &predecessor),
+        old,
+    ))
 }
 
 pub(crate) async fn try_delete(

@@ -211,6 +211,11 @@ pub(crate) async fn set(
     let runtime = runtime.ok_or_else(|| failure(name, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), name)?;
     if args.len() == 2
+        && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Parent"))
+    {
+        return reparent::label(runtime, &work, selection, &args[1], name).await;
+    }
+    if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Layout"))
     {
         return grid::reaccept_layout(runtime, &work, selection, &args[1], name);
@@ -329,7 +334,7 @@ fn edit<'a>(
             "parent" if frame.kind == AppControlKind::Label => {
                 let parent = construction_parent
                     .as_deref_mut()
-                    .ok_or_else(|| failure(name, "label reparenting is not supported"))?;
+                    .ok_or_else(|| failure(name, "assign Label.Parent separately"))?;
                 if parent.is_some() {
                     return Err(failure(name, "provide the parent once"));
                 }
