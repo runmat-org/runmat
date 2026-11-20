@@ -154,6 +154,7 @@ pub struct RuntimeContext {
     selected_static_site_resolver: Option<Rc<SelectedStaticSiteResolver>>,
     selected_static_caller: Option<FunctionBindingOrigin>,
     native_resolution_scope: crate::user_functions::NativeResolutionScope,
+    session_source_lookup: bool,
     pub(super) environment: Rc<std::cell::RefCell<super::environment::EnvironmentState>>,
     // Immutable program selection is retained across invocation projections;
     // cloning a context must not copy its domain-contribution vector.
@@ -364,6 +365,7 @@ impl RuntimeContext {
             selected_static_site_resolver: None,
             selected_static_caller: None,
             native_resolution_scope: crate::user_functions::NativeResolutionScope::Session,
+            session_source_lookup: true,
             program_revision: None,
             program_sources: None,
             source_current: None,
@@ -474,6 +476,18 @@ impl RuntimeContext {
 
     pub fn native_resolution_scope(&self) -> &crate::user_functions::NativeResolutionScope {
         &self.native_resolution_scope
+    }
+
+    /// Keep compiled and invocation-local resolution, but decline source
+    /// discovery in the session loader for this private child.
+    #[doc(hidden)]
+    pub fn without_session_source_lookup(mut self) -> Self {
+        self.session_source_lookup = false;
+        self
+    }
+
+    pub(crate) fn session_source_lookup_allowed(&self) -> bool {
+        self.session_source_lookup
     }
 
     #[cfg(not(target_arch = "wasm32"))]

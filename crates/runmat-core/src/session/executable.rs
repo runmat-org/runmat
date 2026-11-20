@@ -6,7 +6,7 @@ use std::rc::Rc;
 #[cfg(not(target_arch = "wasm32"))]
 mod ready_route;
 pub(super) mod build_tool;
-mod selected_product;
+pub(super) mod selected_product;
 mod selection;
 mod benchmark;
 pub use benchmark::{CompiledNumericalBenchmark, NUMERICAL_BENCHMARK_RECIPE_V1};

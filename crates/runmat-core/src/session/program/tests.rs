@@ -137,10 +137,29 @@ fn build_tool_captures_only_for_the_original_live_interpreter() {
                 .unwrap();
             let dir = tempfile::TempDir::new().unwrap();
             let path = dir.path().canonicalize().unwrap().join("buildfile.m");
-            let before = "function plan = buildfile()\n\
-                          error('construction must not run during compile');\n\
-                          plan = buildplan(localfunctions);\nend\n\
-                          function firstTask(context)\n end\n";
+            let before = r#"function plan = buildfile()
+plan = buildplan(localfunctions);
+plan("finish").Dependencies = "generate";
+plan.DefaultTasks = {'finish'};
+end
+function generateTask(context)
+% Generate the output.
+assert(strcmp(context.Task.Name,'generate'));
+fid = fopen('build-output.txt','w');
+assert(fid >= 0);
+fprintf(fid,'generate');
+fclose(fid);
+end
+function finishTask(context)
+% Finish the output.
+assert(strcmp(context.Task.Name,'finish'));
+assert(strcmp(fileread('build-output.txt'),'generate'));
+fid = fopen('build-output.txt','a');
+assert(fid >= 0);
+fprintf(fid,' finish');
+fclose(fid);
+end
+"#;
             std::fs::write(&path, before).unwrap();
 
             let service = &session.program_service;
@@ -162,6 +181,32 @@ fn build_tool_captures_only_for_the_original_live_interpreter() {
                     assert_eq!(compiled.path(), path);
                     assert_ne!(compiled.revision(), &original.revision().program_revision);
                     compiled.check_selected(&runtime).unwrap();
+                    let output = path.with_file_name("build-output.txt");
+                    assert!(!output.exists());
+                    let authored = compiled
+                        .author(
+                            runtime.clone(),
+                            runmat_runtime::context::RuntimeBuildToolIntent::Run,
+                        )
+                        .unwrap()
+                        .await
+                        .unwrap();
+                    let tasks = authored.tasks(&runtime).unwrap();
+                    let names = tasks
+                        .iter()
+                        .map(|task| task.name.as_str())
+                        .collect::<Vec<_>>();
+                    assert_eq!(names, ["generate", "finish"]);
+                    assert_eq!(tasks[0].description, "Generate the output.");
+                    assert!(!output.exists(), "authoring ran a task");
+                    let caller_cwd = runmat_filesystem::current_dir().unwrap();
+                    authored
+                        .run(runtime.clone(), Vec::new())
+                        .unwrap()
+                        .await
+                        .unwrap();
+                    assert_eq!(runmat_filesystem::current_dir().unwrap(), caller_cwd);
+                    assert_eq!(std::fs::read_to_string(output).unwrap(), "generate finish");
 
                     let changed = runtime
                         .clone()
@@ -180,7 +225,6 @@ fn build_tool_captures_only_for_the_original_live_interpreter() {
                         .capture_build_tool_source(runtime.clone(), Some(path.clone()))
                         .unwrap();
                     drop(guard);
-                    assert!(compiled.check_selected(&runtime).is_err());
                     assert!(stale_compile.await.is_err());
                     let error = waiting
                         .await

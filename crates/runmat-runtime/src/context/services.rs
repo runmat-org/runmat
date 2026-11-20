@@ -1840,6 +1840,41 @@ pub trait RuntimeCompiledBuildFile {
     fn path(&self) -> &std::path::Path;
     fn revision(&self) -> &runmat_execution::ProgramRevision;
     fn check_selected(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError>;
+    fn author(
+        self: Box<Self>,
+        runtime: RuntimeContext,
+        intent: RuntimeBuildToolIntent,
+    ) -> Result<
+        RuntimeServiceFuture<Result<Box<dyn RuntimeAuthoredBuildPlan>, RuntimeError>>,
+        RuntimeError,
+    >;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub trait RuntimeAuthoredBuildPlan {
+    fn check_selected(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError>;
+    fn tasks(&self, runtime: &RuntimeContext) -> Result<Vec<RuntimeBuildToolTask>, RuntimeError>;
+    fn run(
+        self: Box<Self>,
+        runtime: RuntimeContext,
+        requested: Vec<String>,
+    ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError>;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeBuildToolIntent {
+    List,
+    Run,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub struct RuntimeBuildToolTask {
+    pub name: String,
+    pub description: String,
 }
 
 /// Session-owned authority over the exact immutable executable active in an invocation.
@@ -2312,6 +2347,15 @@ impl RuntimeServicePorts {
 
     pub fn source_evaluation(&self) -> Option<&Rc<dyn super::RuntimeSourceEvaluationService>> {
         self.shared.source_evaluation.as_ref()
+    }
+
+    /// A private compiled child must not invoke the caller's source service.
+    #[doc(hidden)]
+    pub fn without_source_evaluation(mut self) -> Self {
+        let ports = Rc::make_mut(&mut self.shared);
+        ports.source_evaluation = None;
+        ports.selected_source_evaluation = None;
+        self
     }
 
     pub fn with_source_analyzer(mut self, service: Rc<dyn super::RuntimeSourceAnalyzer>) -> Self {

@@ -694,6 +694,9 @@ pub async fn try_load_and_call_dynamic_function(
     let Some(context) = crate::context::legacy::active() else {
         return std::ops::ControlFlow::Continue(args);
     };
+    if !context.session_source_lookup_allowed() {
+        return std::ops::ControlFlow::Continue(args);
+    }
     let Some(loader) = context.state().call.borrow().dynamic_loader.clone() else {
         return std::ops::ControlFlow::Continue(args);
     };
@@ -737,6 +740,9 @@ pub async fn select_observed_source_handle_in_context(
     name: String,
     source: crate::builtins::common::path_search::FileCandidate,
 ) -> Result<Option<crate::execution::RootedValue>, RuntimeError> {
+    if !runtime.session_source_lookup_allowed() {
+        return Ok(None);
+    }
     let loader = runtime.state().call.borrow().dynamic_loader.clone();
     let Some(loader) = loader else {
         return Ok(None);
@@ -774,6 +780,9 @@ pub async fn try_clear_dynamic_functions(
     request: DynamicFunctionClearRequest,
 ) -> Option<Result<(), RuntimeError>> {
     let context = crate::context::legacy::active()?;
+    if !context.session_source_lookup_allowed() {
+        return None;
+    }
     let clearer = context.state().call.borrow().dynamic_clearer.clone()?;
     Some(match clearer(context, request) {
         Ok(future) => future.await,
@@ -785,6 +794,9 @@ pub async fn try_refresh_dynamic_functions(
     request: DynamicFunctionRefreshRequest,
 ) -> Option<Result<(), RuntimeError>> {
     let context = crate::context::legacy::active()?;
+    if !context.session_source_lookup_allowed() {
+        return None;
+    }
     let refresher = context.state().call.borrow().dynamic_refresher.clone()?;
     let mut cooperation = context.cpu_cooperation();
     if let Err(source) = cooperation.checkpoint(0).await {
