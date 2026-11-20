@@ -1,4 +1,4 @@
-//! Admit and publish an implicit app Figure with its first control as one scene.
+//! Admit and publish an implicit Figure and its first controls as one scene.
 
 use super::*;
 use crate::builtins::plotting::state::provisional_figure::ProvisionalFigure;
@@ -16,15 +16,17 @@ pub(super) async fn create(
         ..
     } = prepared;
     let kind = frame.kind;
-    if !(kind.has_styled_text() || kind == AppControlKind::GridLayout)
-        || (action.is_some() && !matches!(kind, AppControlKind::CheckBox { .. }))
+    let ordinary_tabs = kind.has_tab_header() || kind == AppControlKind::Tab;
+    if !(kind.has_styled_text() || kind == AppControlKind::GridLayout || ordinary_tabs)
+        || (action.is_some()
+            && !(matches!(kind, AppControlKind::CheckBox { .. }) || kind.has_tab_header()))
         || frame.parent_slot.is_some()
         || frame.grid_cell.is_some()
         || !frame.is_valid()
     {
         return Err(failure(
             name,
-            "fresh app Figure requires a valid unparented Label, CheckBox or GridLayout",
+            "fresh Figure requires an admitted control or tab hierarchy",
         ));
     }
     if runtime.graphics_callback_mutation().is_some() {
@@ -33,20 +35,37 @@ pub(super) async fn create(
             "cannot open a fresh app Figure from a selected callback",
         ));
     }
+    if ordinary_tabs && runtime.execution_assignment().is_some() {
+        return Err(failure(name, "requires a foreground ordinary Figure owner"));
+    }
     work.check()?;
     let service = runtime
         .service_ports()
         .require_fresh_app_figure_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
         .clone();
-    let (mut figure, tag) = super::super::super::properties::prepare_app_figure(
-        crate::call::FunctionArgumentView::from_slice(&[]),
-        name,
-    )?;
-    let slot = 0;
+    let (mut figure, tag) = if ordinary_tabs {
+        // The default tab containers use figure, not uifigure; stage the
+        // ordinary plot state before asking the host to present the scene.
+        (FigureState::blank(FigureKind::Plot), String::new())
+    } else {
+        super::super::super::properties::prepare_app_figure(
+            crate::call::FunctionArgumentView::from_slice(&[]),
+            name,
+        )?
+    };
+    let group = (kind == AppControlKind::Tab).then(tabs::default_group_kind);
+    let mut frames = Vec::with_capacity(1 + usize::from(group.is_some()));
+    if let Some(group) = group {
+        frames.push(AppControlFrame::defaults(0, group));
+        frame.parent_slot = Some(0);
+    }
+    let slot = u32::from(group.is_some());
     frame.slot = slot;
+    frames.push(frame);
+    reconcile_tab_selection(&mut frames);
     figure
-        .replace_app_control_frames(vec![frame])
+        .replace_app_control_frames(frames)
         .map_err(|detail| failure(name, detail))?;
 
     let (handle, receiver) = reserve_figure(name)?;
@@ -56,6 +75,26 @@ pub(super) async fn create(
         prepare_control_entry(runtime, handle, kind, slot, false, properties, name)?;
     let mut state = FigureState::new_unowned(handle, Some(receiver), figure);
     state.tag = tag;
+    if ordinary_tabs {
+        state.ordinary_control_owner = Some(runtime.local_identity());
+    }
+    let group = if let Some(group) = group {
+        let action = activation::prepare(runtime, group, None, name)?;
+        let (_rooted_group, entry) = prepare_control_entry(
+            runtime,
+            handle,
+            group,
+            0,
+            false,
+            ControlProperties::default(),
+            name,
+        )?;
+        let receiver = entry.receiver.clone();
+        state.app_controls.insert(0, entry);
+        Some((receiver, action))
+    } else {
+        None
+    };
     let child = entry.receiver.clone();
     state.app_controls.insert(slot, entry);
     let scene = ProvisionalFigure::scene_for_state(&state);
@@ -90,6 +129,15 @@ pub(super) async fn create(
     let pending = ProvisionalFigure::stage(runtime, service.as_ref(), scene, state, name, || {
         work.check()
     })?;
+    let group_receiver = group
+        .map(|(receiver, action)| {
+            if let Some(action) = action {
+                activation::install(runtime, receiver.clone(), action, name)?;
+                work.check()?;
+            }
+            Ok::<_, RuntimeError>(receiver)
+        })
+        .transpose()?;
     if let Some(action) = action {
         activation::install(runtime, child.clone(), action, name)?;
         work.check()?;
@@ -106,6 +154,12 @@ pub(super) async fn create(
                 .app_controls
                 .get(&slot)
                 .is_some_and(|entry| entry.receiver.shares_lease(&child))
+                && group_receiver.as_ref().is_none_or(|group| {
+                    state
+                        .app_controls
+                        .get(&0)
+                        .is_some_and(|entry| entry.receiver.shares_lease(group))
+                })
         },
         || {
             if let Some(reservation) = reservation {

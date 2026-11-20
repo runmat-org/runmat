@@ -85,10 +85,7 @@ pub(super) async fn create_tab_group(
         .scope(construct(
             runtime,
             args,
-            AppControlKind::TabGroup {
-                location: TabLocation::Top,
-                selected_slot: None,
-            },
+            tabs::default_group_kind(),
             "uitabgroup",
         ))
         .await
@@ -129,7 +126,9 @@ async fn construct(
     let work = CoordinateWork::admit(Some(runtime), name)?;
     let mut parent = if args.first().is_some_and(|value| {
         matches!(value, Value::HandleObject(_) | Value::Object(_))
-            || (kind.supports_ordinary_figure() && is_ordinary_figure_number(value))
+            || (kind.supports_ordinary_figure()
+                && kind.accepts_parent(None)
+                && is_ordinary_figure_number(value))
     }) {
         let (parent, properties) = args.split_first().expect("checked parent");
         args = properties;
@@ -141,15 +140,6 @@ async fn construct(
         return Err(failure(
             name,
             "requires an explicit live app Figure or panel",
-        ));
-    }
-    if kind == AppControlKind::Tab && parent.is_none() {
-        return Err(failure(name, "requires an explicit live tab group"));
-    }
-    if kind.has_tab_header() && parent.is_none() {
-        return Err(failure(
-            name,
-            "requires an explicit live app Figure or container",
         ));
     }
     if kind == AppControlKind::PushButton && !args.len().is_multiple_of(2) {
@@ -192,6 +182,12 @@ async fn construct(
     work.check()?;
     if let Some(parent) = parent {
         return create_with_action(runtime, &work, parent, prepared, name).await;
+    }
+    if kind.has_tab_header() || kind == AppControlKind::Tab {
+        if let Some(parent) = tabs::implicit_parent(runtime, kind, name)? {
+            return create_with_action(runtime, &work, parent, prepared, name).await;
+        }
+        return fresh_passive::create(runtime, &work, prepared, name).await;
     }
     if kind.has_styled_text() || kind == AppControlKind::GridLayout {
         return fresh_passive::create(runtime, &work, prepared, name).await;
@@ -428,9 +424,10 @@ fn edit<'a>(
             }
             "parent"
                 if frame.kind.has_styled_text()
+                    || frame.kind.has_tab_header()
                     || matches!(
                         frame.kind,
-                        AppControlKind::GridLayout | AppControlKind::ButtonGroup
+                        AppControlKind::GridLayout | AppControlKind::ButtonGroup | AppControlKind::Tab
                     ) =>
             {
                 let parent = construction_parent

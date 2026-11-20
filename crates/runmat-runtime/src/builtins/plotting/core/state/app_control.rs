@@ -348,7 +348,10 @@ fn select_control_parent(
     if let Some(parent) = super::super::properties::select_graphics_property(parent, name)? {
         return SelectedAppFigure::capture_child_parent(parent, runtime, kind, name);
     }
-    if kind.supports_ordinary_figure() && is_ordinary_figure_number(parent) {
+    if kind.supports_ordinary_figure()
+        && kind.accepts_parent(None)
+        && is_ordinary_figure_number(parent)
+    {
         let handle = crate::builtins::plotting::op_common::handles::parse_optional_figure_handle(
             parent, name,
         )?

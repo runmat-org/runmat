@@ -163,7 +163,13 @@ impl RuntimeGraphicsPresentationService for Host {
         &self,
         scene: RuntimeGraphicsScene,
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
-        assert_eq!(scene.figure().kind(), FigureKind::Ui);
+        if scene.figure().kind() == FigureKind::Plot {
+            assert!(scene.figure().app_control_frames().iter().all(|frame| {
+                frame.kind.has_tab_header() || frame.kind == AppControlKind::Tab
+            }));
+        } else {
+            assert_eq!(scene.figure().kind(), FigureKind::Ui);
+        }
         self.first_app_frames.set(self.first_app_frames.get() + 1);
         self.present_scene_update(scene)
     }
@@ -743,6 +749,46 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
         ))
         .is_err());
+        let tab_group = |runtime: &RuntimeContext, args: &[Value]| {
+            futures::executor::block_on(create_tab_group(
+                runtime,
+                FunctionArgumentView::from_slice(args),
+            ))
+        };
+        let make_tab = |args: &[Value]| {
+            futures::executor::block_on(create_tab(&runtime, FunctionArgumentView::from_slice(args)))
+        };
+        assert!(
+            tab_group(&foreign, &[]).is_err(),
+            "current Figure is not authority"
+        );
+        let tab_group_on_plot = tab_group(&runtime, &[]).unwrap();
+        let selection = selected(tab_group_on_plot.value());
+        assert!(selection.figure_receiver().shares_lease(&ordinary_receiver));
+        assert_eq!(
+            clone_figure(ordinary_handle).unwrap().kind(),
+            FigureKind::Plot
+        );
+        let first_tab = make_tab(&[Value::from("Title"), Value::from("Run")]).unwrap();
+        let tab_parent = |tab: &RootedValue| {
+            read(Some(&runtime), &selected(tab.value()), Some("Parent"), "test").unwrap()
+        };
+        assert!(selected(&tab_parent(&first_tab))
+            .receiver()
+            .shares_lease(selection.receiver()));
+        assert!(make_tab(&[Value::from("Parent"), ordinary.clone()]).is_err());
+        let competing = tab_group(&runtime, &[Value::from("Parent"), ordinary.clone()]).unwrap();
+        assert!(
+            make_tab(&[]).is_err(),
+            "ambiguous default does not choose by slot order"
+        );
+        let explicit_tab = make_tab(&[Value::from("Parent"), competing.value().clone()]).unwrap();
+        assert!(selected(&tab_parent(&explicit_tab))
+            .receiver()
+            .shares_lease(selected(competing.value()).receiver()));
+        for group in [tab_group_on_plot, competing] {
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+        }
         let label = futures::executor::block_on(create_label(
             &runtime,
             FunctionArgumentView::from_slice(&[
@@ -2084,6 +2130,57 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(spec.row_spacing, 7.0);
         assert!(frames[0].parent_slot.is_none());
         close_figure_receiver("test", fresh.figure_receiver()).unwrap();
+
+        // With no available parent, present a complete ordinary Figure once.
+        reset_plot_state();
+        let origin = current_figure_handle();
+        let paints = host.first_app_frames.get();
+        host.refuse.set(true);
+        assert!(make_tab(&[]).is_err());
+        host.refuse.set(false);
+        assert!(registry().figures.is_empty());
+        assert!(take_recent_figures().is_empty());
+        host.pending_frame.set(true);
+        let abandoned = {
+            let mut pending =
+                std::pin::pin!(create_tab(&runtime, FunctionArgumentView::from_slice(&[])));
+            let mut context = Context::from_waker(futures::task::noop_waker_ref());
+            assert!(pending.as_mut().poll(&mut context).is_pending());
+            let receiver = host.last_receiver.borrow().clone().unwrap();
+            let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+                panic!("fresh host request must select its Figure");
+            };
+            let figure = clone_figure(FigureHandle::from(figure)).unwrap();
+            assert_eq!(figure.kind(), FigureKind::Plot);
+            assert_eq!(figure.app_control_frames().len(), 2);
+            assert_eq!(current_figure_handle(), origin);
+            assert!(take_recent_figures().is_empty());
+            receiver
+        };
+        host.pending_frame.set(false);
+        assert!(!graphics_receiver_valid(&abandoned));
+        assert!(registry().figures.is_empty());
+        let initial_group = tab_group(&runtime, &[]).unwrap();
+        let initial_group = selected(initial_group.value());
+        assert_eq!(current_figure_handle(), initial_group.figure_handle());
+        assert_eq!(take_recent_figures(), vec![initial_group.figure_handle()]);
+        let plot = clone_figure(initial_group.figure_handle()).unwrap();
+        assert_eq!(plot.kind(), FigureKind::Plot);
+        assert_eq!(plot.app_control_frames().len(), 1);
+        close_figure_receiver("test", initial_group.figure_receiver()).unwrap();
+        let new_tab = make_tab(&[Value::from("Title"), Value::from("Results")]).unwrap();
+        let tab = selected(new_tab.value());
+        let plot = clone_figure(tab.figure_handle()).unwrap();
+        assert_eq!(plot.kind(), FigureKind::Plot);
+        let [group, child] = plot.app_control_frames() else {
+            panic!("first scene must include both the group and tab");
+        };
+        assert_eq!(group.kind.selected_tab(), Some(child.slot));
+        assert_eq!(child.parent_slot, Some(group.slot));
+        assert_eq!(child.text, "Results");
+        assert_eq!(take_recent_figures(), vec![tab.figure_handle()]);
+        assert_eq!(host.first_app_frames.get(), paints + 3);
+        close_figure_receiver("test", tab.figure_receiver()).unwrap();
     });
 }
 

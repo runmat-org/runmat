@@ -323,12 +323,16 @@ impl AppControlKind {
     pub fn supports_ordinary_figure(self) -> bool {
         matches!(
             self,
-            Self::Label | Self::ButtonGroup | Self::CheckBox { .. }
+            Self::Label
+                | Self::ButtonGroup
+                | Self::CheckBox { .. }
+                | Self::TabGroup { .. }
+                | Self::Tab
         )
     }
 
     /// The same typed relation governs live attachment and replay. None
-    /// denotes an app Figure; a leaf can never be a parent.
+    /// denotes a Figure; a leaf can never be a parent.
     pub fn accepts_parent(self, parent: Option<Self>) -> bool {
         match self {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
@@ -338,9 +342,12 @@ impl AppControlKind {
                 parent,
                 None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
             ),
+            Self::TabGroup { .. } => matches!(
+                parent,
+                None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
+            ),
             Self::Panel
             | Self::ButtonGroup
-            | Self::TabGroup { .. }
             | Self::GridLayout
             | Self::Label
             | Self::PushButton

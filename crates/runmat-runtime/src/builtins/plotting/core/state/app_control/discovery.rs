@@ -6,13 +6,13 @@ use runmat_plot::plots::figure::{AxesPresentation, FigureKind};
 use runmat_value::{BuiltinObjectArrayFamily, ObjectArray};
 
 #[derive(Clone, Copy)]
-struct HandleDiscovery {
+pub(super) struct HandleDiscovery {
     in_callback: bool,
     show_hidden: bool,
 }
 
 impl HandleDiscovery {
-    fn selected(guard: &PlotRegistry, runtime: &RuntimeContext) -> Self {
+    pub(super) fn selected(guard: &PlotRegistry, runtime: &RuntimeContext) -> Self {
         Self {
             in_callback: runtime
                 .graphics_callback_mutation()
@@ -21,7 +21,7 @@ impl HandleDiscovery {
         }
     }
 
-    fn includes(self, entry: &Entry) -> bool {
+    pub(super) fn includes(self, entry: &Entry) -> bool {
         entry
             .properties
             .handle_visibility()
