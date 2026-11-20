@@ -132,6 +132,29 @@ fn retained<'a>(
 }
 
 impl<'a> Proportional<'a> {
+    pub(super) fn initial(&self) -> &'a [f64] {
+        self.initial
+    }
+
+    pub(super) fn rates(&self, index: usize) -> [f64; 2] {
+        [
+            self.buy.map_or(0., |values| values[index]),
+            self.sell.map_or(0., |values| values[index]),
+        ]
+    }
+
+    pub(super) async fn has_nonzero(&self, work: &mut Work<'_>) -> BuiltinResult<bool> {
+        for values in self.buy.into_iter().chain(self.sell) {
+            for chunk in values.chunks(Work::CHUNK) {
+                if chunk.iter().any(|&value| value != 0.) {
+                    return Ok(true);
+                }
+                work.completed(chunk.len()).await?;
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) async fn admit(
         fields: &Fields<'a>,
         assets: usize,
@@ -185,22 +208,4 @@ impl<'a> Proportional<'a> {
         }
         Ok(charge)
     }
-}
-
-pub(super) async fn has_nonzero(
-    fields: &Fields<'_>,
-    assets: usize,
-    work: &mut Work<'_>,
-) -> BuiltinResult<bool> {
-    for property in [BUY, SELL] {
-        if let Some(values) = retained(fields, property, assets)? {
-            for chunk in values.chunks(Work::CHUNK) {
-                if chunk.iter().any(|&value| value != 0.) {
-                    return Ok(true);
-                }
-                work.completed(chunk.len()).await?;
-            }
-        }
-    }
-    Ok(false)
 }

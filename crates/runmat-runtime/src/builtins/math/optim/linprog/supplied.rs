@@ -21,12 +21,33 @@ pub(in crate::builtins) async fn solve(
     problem: Problem,
     cooperation: &mut ScalarCooperation,
 ) -> BuiltinResult<Termination> {
+    solve_selected(problem, cooperation, &mut compiled::SuppliedRows::default()).await
+}
+
+pub(in crate::builtins) async fn solve_projected(
+    problem: Problem,
+    cooperation: &mut ScalarCooperation,
+    projection: impl std::ops::AsyncFnMut(&mut [f64], &mut ScalarCooperation) -> BuiltinResult<bool>,
+) -> BuiltinResult<Termination> {
+    solve_selected(
+        problem,
+        cooperation,
+        &mut compiled::SuppliedRows::projected(projection),
+    )
+    .await
+}
+
+async fn solve_selected(
+    problem: Problem,
+    cooperation: &mut ScalarCooperation,
+    validation: &mut impl compiled::Validation,
+) -> BuiltinResult<Termination> {
     let outcome = compiled::solve(
         problem,
         None,
         compiled::Products::Primal,
         cooperation,
-        &mut compiled::SuppliedRows::default(),
+        validation,
     )
     .await?;
     Ok(match (outcome.exitflag, outcome.x) {

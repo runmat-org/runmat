@@ -2,13 +2,15 @@
 //!
 //! The shared QP owner minimizes `w'Covar*w/2`, which preserves the exact
 //! supplied covariance and has the same minimizers as variance. The shared
-//! LP owner maximizes gross portfolio return. Each solver certifies its
-//! original supplied model.
+//! LP owner maximizes portfolio return, using exact trade coordinates for
+//! supported proportional costs. Each solver certifies its supplied model.
 
 use super::*;
 use crate::builtins::math::optim::{linprog::supplied as lp, quadprog::supplied as qp};
 use clarabel::algebra::CscMatrix;
 use runmat_value::ExactHostNumericAllocationError;
+#[path = "frontier/net.rs"]
+mod net;
 
 const LIMITS: &str = "estimateFrontierLimits";
 const BY_RETURN: &str = "estimateFrontierByReturn";
@@ -64,7 +66,7 @@ pub(super) async fn estimate(
     )?;
     work.check()?;
     let choice = Choice::parse(choice, &work)?;
-    let mut model = Model::admit(source, &mut work).await?;
+    let mut model = Model::admit(source, matches!(choice, Choice::Max), &mut work).await?;
     let (weights, columns) = match choice {
         Choice::Min => (model.minimum(None, &mut work).await?, 1),
         Choice::Max => {
@@ -109,7 +111,7 @@ pub(super) async fn estimate_by_return(
         .map_err(|_| invalid("TargetReturn must be a real double vector"))?;
     targets.validate(Property::AssetMean, &mut work).await?;
 
-    let mut model = Model::admit(source, &mut work).await?;
+    let mut model = Model::admit(source, false, &mut work).await?;
     let targets = Targets::Explicit(targets.parts().0);
     let (weights, clamped) = model.sample(targets, &mut work).await?;
     let result = publish(weights, targets.count(), &model, products, &mut work).await?;
@@ -149,7 +151,7 @@ pub(super) async fn estimate_frontier(
             .flatten()
             .ok_or_else(|| invalid("NumPorts must be a representable positive double integer"))?,
     };
-    let mut model = Model::admit(source, &mut work).await?;
+    let mut model = Model::admit(source, false, &mut work).await?;
     let (weights, _) = model.sample(Targets::Grid(columns), &mut work).await?;
     publish(weights, columns, &model, products, &mut work).await
 }
@@ -209,10 +211,15 @@ struct Model<'a> {
     mean: &'a [f64],
     risk_free: f64,
     initial: Option<&'a [f64]>,
+    trade_costs: Option<costs::Proportional<'a>>,
 }
 
 impl<'a> Model<'a> {
-    async fn admit(source: &'a Value, work: &mut Work<'_>) -> BuiltinResult<Self> {
+    async fn admit(
+        source: &'a Value,
+        allow_net_maximum: bool,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<Self> {
         let Value::Object(object) = source else {
             return Err(invalid("expected an authored Portfolio"));
         };
@@ -220,12 +227,19 @@ impl<'a> Model<'a> {
         let raw = |property: Property| fields[property as usize].expect("admitted authored fields");
         let count = asset_count(raw(Property::NumAssets))?
             .ok_or_else(|| invalid("frontier endpoint requires NumAssets"))?;
-        if costs::has_nonzero(&fields, count, work).await? {
-            return Err(failure(
-                "UnsupportedTransactionCosts",
-                "nonzero transaction costs need a net-return frontier model",
-            ));
-        }
+        let trade_costs = match costs::Proportional::admit(&fields, count, work).await? {
+            Some(candidate) if candidate.has_nonzero(work).await? => {
+                if !allow_net_maximum {
+                    return Err(failure(
+                        "UnsupportedTransactionCosts",
+                        "this frontier mode does not yet lower net target returns",
+                    ));
+                }
+                net::require_convex_rates(&candidate, work).await?;
+                Some(candidate)
+            }
+            _ => None,
+        };
         let covariance = retained_tensor(raw(Property::AssetCovar), [count, count])?
             .ok_or_else(|| invalid("frontier endpoint requires AssetCovar"))?;
         let mean = retained_tensor(raw(Property::AssetMean), [count, 1])?
@@ -284,6 +298,7 @@ impl<'a> Model<'a> {
             mean: doubles(mean),
             risk_free,
             initial: initial.map(doubles),
+            trade_costs,
         })
     }
 
@@ -308,7 +323,14 @@ impl<'a> Model<'a> {
     }
 
     async fn maximum(&mut self, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>> {
-        maximum(&mut self.feasible, self.mean, self.risk_free, work).await
+        maximum(
+            &mut self.feasible,
+            self.mean,
+            self.risk_free,
+            self.trade_costs.as_ref(),
+            work,
+        )
+        .await
     }
 
     async fn sample(
@@ -795,6 +817,7 @@ async fn maximum(
     feasible: &mut FeasibleSet<'_>,
     mean: &[f64],
     risk_free: f64,
+    trade_costs: Option<&costs::Proportional<'_>>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
     // A fixed budget makes cash return constant. Otherwise a nonzero rate
@@ -814,7 +837,10 @@ async fn maximum(
     }
     let (problem, compact) = feasible.lower(f, cash, None, work).await?;
     work.check()?;
-    let outcome = lp::solve(problem, &mut work.cooperation).await?;
+    let outcome = match trade_costs {
+        Some(costs) => net::solve_maximum(problem, costs, work).await?,
+        None => lp::solve(problem, &mut work.cooperation).await?,
+    };
     work.check()?;
     match outcome {
         lp::Termination::Optimal(point) => {

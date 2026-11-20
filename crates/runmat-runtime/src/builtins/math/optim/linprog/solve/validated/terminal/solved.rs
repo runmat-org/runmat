@@ -19,7 +19,14 @@ pub(super) async fn run<V: compiled::Validation>(
         }
         cooperation.completed(chunk.len() as u64).await?;
     }
-    let checked = certificates::solution(&model, &point.x, &z, cooperation).await?;
+    let checked = if validation
+        .project_solution(&mut point.x, cooperation)
+        .await?
+    {
+        certificates::solution(&model, &point.x, &z, cooperation).await?
+    } else {
+        None
+    };
     let domain_valid = if checked.as_ref().is_some_and(|checked| checked.valid) {
         let exact = !validation.requires_exact_point()
             || compiled::feasible(&model, &point.x, cooperation, validation).await?;

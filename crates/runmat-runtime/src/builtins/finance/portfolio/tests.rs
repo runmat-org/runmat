@@ -1281,6 +1281,66 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         unresolved.identifier(),
         Some("RunMat:Portfolio:UnsupportedTransactionCosts")
     );
+    // Gross return would choose the second asset alone. These signed
+    // rates instead favor the smallest allowed holding in that asset;
+    // the first asset's buy credit must not fund a round trip.
+    let constrained = set_linear(
+        &runtime,
+        &[
+            cash_proxy.value().clone(),
+            tensor([1, 2], &[1., 0.]),
+            Value::Num(0.84375),
+        ],
+        linear::Kind::Inequality,
+    )
+    .unwrap();
+    let net_max = set_costs(
+        &runtime,
+        &[
+            constrained.value().clone(),
+            tensor([2, 1], &[-0.015625, 0.1875]),
+            tensor([2, 1], &[0.03125, 0.125]),
+            tensor([2, 1], &[0.75, 0.125]),
+        ],
+    )
+    .unwrap();
+    let max_only = Value::string("Max");
+    let [weights, purchases, sales] = block_on(frontier::estimate(
+        &runtime,
+        net_max.value(),
+        Some(&max_only),
+        3,
+    ))
+    .unwrap();
+    let [ret, _] = measure(
+        &runtime,
+        &net_max,
+        weights.as_ref().unwrap().value(),
+        evaluation::Measure::Return,
+        1,
+    )
+    .unwrap();
+    check(weights, [2, 1], &[0.84375, 0.15625]);
+    check(purchases, [2, 1], &[0.09375, 0.03125]);
+    check(sales, [2, 1], &[0., 0.]);
+    check(ret, [1, 1], &[0.14013671875]);
+    let round_trip_credit = set_costs(
+        &runtime,
+        &[net_max.value().clone(), tensor([2, 1], &[-0.25, 0.1875])],
+    )
+    .unwrap();
+    let unsupported = block_on(frontier::estimate(
+        &runtime,
+        round_trip_credit.value(),
+        Some(&max_only),
+        1,
+    ))
+    .err()
+    .expect("nonconvex rates must not use the split-trade LP");
+    assert_eq!(
+        unsupported.identifier(),
+        Some("RunMat:Portfolio:UnsupportedTransactionCosts")
+    );
     let empty = tensor([0, 0], &[]);
     assert!(set_costs(
         &runtime,
