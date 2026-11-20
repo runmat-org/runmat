@@ -306,12 +306,10 @@ if ($LASTEXITCODE -ne 0) { throw "rustup --version failed with exit code $LASTEX
 & (Join-Path $VcpkgRoot 'vcpkg.exe') version
 if ($LASTEXITCODE -ne 0) { throw "vcpkg version failed with exit code $LASTEXITCODE" }
 
-foreach ($component in @('rustfmt', 'clippy')) {
-    $componentExe = Join-Path $cargoBin "$component.exe"
-    if (-not (Test-Path $componentExe)) {
-        throw "Rust component '$component' was not found at $componentExe after rustup component add."
-    }
-}
+& $expectedCargo "+$RustToolchain" fmt --version
+if ($LASTEXITCODE -ne 0) { throw "cargo fmt is unavailable on $RustToolchain (exit $LASTEXITCODE)." }
+& $expectedCargo "+$RustToolchain" clippy --version
+if ($LASTEXITCODE -ne 0) { throw "cargo clippy is unavailable on $RustToolchain (exit $LASTEXITCODE)." }
 if (-not (Test-Path $perlExe)) {
     throw "Perl executable was not found at $perlExe after installation."
 }

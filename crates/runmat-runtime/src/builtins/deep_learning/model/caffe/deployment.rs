@@ -239,7 +239,7 @@ fn selected(layer: &Message<'_>, state: &State<'_>) -> Result<bool> {
     })
 }
 
-fn checked_name<'a>(value: &text::Value<'a>, at: usize) -> Result<Cow<'a, str>> {
+fn checked_name<'a>(value: &text::FieldValue<'a>, at: usize) -> Result<Cow<'a, str>> {
     let name = value.text(at)?;
     if name.is_empty() || name.len() > MAX_IDENTIFIER_BYTES || name.chars().any(char::is_control) {
         return Err(error(at, "invalid Caffe name"));

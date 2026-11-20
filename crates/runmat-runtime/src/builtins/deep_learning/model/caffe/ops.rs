@@ -1,5 +1,5 @@
 //! Typed controls for the admitted deployment operators; this is not an executor.
-use super::text::{error, unsupported, Message, Result, Value};
+use super::text::{error, unsupported, FieldValue, Message, Result};
 
 mod spatial;
 
@@ -72,7 +72,7 @@ impl std::fmt::Display for Op {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ImageShape(pub [usize; 4]); // N, C, H, W
 
-pub(super) fn shape(value: &Value<'_>, at: usize) -> Result<ImageShape> {
+pub(super) fn shape(value: &FieldValue<'_>, at: usize) -> Result<ImageShape> {
     let message = value.message(at)?;
     message.only(&["dim"])?;
     let dims = message
@@ -101,7 +101,7 @@ pub(super) fn nchw(
     Ok(ImageShape(dims))
 }
 
-pub(super) fn extent(value: &Value<'_>, at: usize, zero: bool) -> Result<usize> {
+pub(super) fn extent(value: &FieldValue<'_>, at: usize, zero: bool) -> Result<usize> {
     u32::try_from(value.integer(at)?)
         .ok()
         .filter(|&n| zero || n > 0)
@@ -117,7 +117,7 @@ pub(super) fn extent(value: &Value<'_>, at: usize, zero: bool) -> Result<usize> 
 fn optional<'a, T>(
     message: &Message<'a>,
     key: &str,
-    parse: impl FnOnce(&Value<'a>, usize) -> Result<T>,
+    parse: impl FnOnce(&FieldValue<'a>, usize) -> Result<T>,
 ) -> Result<Option<T>> {
     message
         .one(key)?
@@ -125,11 +125,11 @@ fn optional<'a, T>(
         .transpose()
 }
 
-fn axis(value: &Value<'_>, at: usize) -> Result<i32> {
+fn axis(value: &FieldValue<'_>, at: usize) -> Result<i32> {
     i32::try_from(value.integer(at)?).map_err(|_| error(at, "axis exceeds the signed int32 range"))
 }
 
-fn boolean(value: &Value<'_>, at: usize) -> Result<bool> {
+fn boolean(value: &FieldValue<'_>, at: usize) -> Result<bool> {
     match value.atom(at)? {
         "true" | "t" | "1" | "True" => Ok(true),
         "false" | "f" | "0" | "False" => Ok(false),
@@ -137,7 +137,7 @@ fn boolean(value: &Value<'_>, at: usize) -> Result<bool> {
     }
 }
 
-fn finite(value: &Value<'_>, at: usize) -> Result<f32> {
+fn finite(value: &FieldValue<'_>, at: usize) -> Result<f32> {
     let atom = value.atom(at)?;
     let unsigned = atom.strip_prefix(['+', '-']).unwrap_or(atom);
     if unsigned.starts_with("0x")
@@ -169,7 +169,7 @@ fn spatial(
     repeated: bool,
 ) -> Result<Option<[usize; 2]>> {
     let [key, height, width] = names;
-    let parse = |value: &Value<'_>, at| extent(value, at, allow_zero);
+    let parse = |value: &FieldValue<'_>, at| extent(value, at, allow_zero);
     let height = optional(message, height, parse)?;
     let width = optional(message, width, parse)?;
     let (first, second) = if repeated {
@@ -268,7 +268,7 @@ pub(super) fn operation(
                 "bias_term",
                 "axis",
             ])?;
-            let parse = |value: &Value<'_>, at| extent(value, at, false);
+            let parse = |value: &FieldValue<'_>, at| extent(value, at, false);
             let outputs = optional(config, "num_output", parse)?
                 .ok_or_else(|| error(at, "Convolution requires num_output"))?;
             let groups = optional(config, "group", parse)?.unwrap_or(1);
@@ -324,7 +324,7 @@ pub(super) fn operation(
                 "pad_w",
                 "global_pooling",
             ])?;
-            let average = match optional(config, "pool", Value::atom)?.unwrap_or("MAX") {
+            let average = match optional(config, "pool", FieldValue::atom)?.unwrap_or("MAX") {
                 "MAX" | "0" => false,
                 "AVE" | "1" => true,
                 _ => {
@@ -412,7 +412,7 @@ pub(super) fn operation(
         "Eltwise" => {
             config.only(&["operation", "coeff"])?;
             if !matches!(
-                optional(config, "operation", Value::atom)?,
+                optional(config, "operation", FieldValue::atom)?,
                 None | Some("SUM" | "1")
             ) {
                 return Err(unsupported(at, "only Eltwise SUM is supported"));
