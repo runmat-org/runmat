@@ -70,6 +70,10 @@ fn bounded_vector(shape: &[usize], len: usize) -> Result<(), RuntimeError> {
 fn scalar_path(value: &Value) -> Result<PathBuf, RuntimeError> {
     match value {
         Value::String(text) => text_path(text.as_str()),
+        Value::StringArray(array) if array.validate_layout().is_ok() => match array.data() {
+            [text] => text_path(text.as_str()),
+            _ => Err(invalid()),
+        },
         Value::CharArray(chars)
             if chars.rows == 1
                 && chars.validate_layout().is_ok()
@@ -112,7 +116,9 @@ mod tests {
     #[test]
     fn task_hook_inputs_keep_text_paths_and_reject_invalid_collections() {
         let startup = Value::CharArray(CharArray::new_row("workers/taskStartup.m"));
-        let finish = Value::string("workers/taskFinish.m");
+        let finish = Value::StringArray(
+            StringArray::new(vec!["workers/taskFinish.m".into()], vec![1, 1]).unwrap(),
+        );
         let expected = [
             PathBuf::from("workers/taskStartup.m"),
             PathBuf::from("workers/taskFinish.m"),
