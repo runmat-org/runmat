@@ -347,12 +347,11 @@ fn rgb(property: &str, value: &Value) -> BuiltinResult<Option<[f64; 3]>> {
     match value {
         Value::Tensor(tensor) if tensor.shape() == [0, 0] && tensor.is_empty() => Ok(None),
         Value::Tensor(tensor) if tensor.shape() == [1, 3] && tensor.len() == 3 => {
-            let rgb = [0, 1, 2].map(|index| {
-                tensor
-                    .numeric_value_at(index)
-                    .expect("validated RGB triplet length")
-                    .to_f64()
-            });
+            let mut rgb = [0.0; 3];
+            for (index, component) in rgb.iter_mut().enumerate() {
+                let scalar = tensor.numeric_value_at(index).ok_or_else(invalid)?;
+                *component = scalar.materialize_f64();
+            }
             if rgb.iter().all(|value| (0.0..=1.0).contains(value)) {
                 Ok(Some(rgb))
             } else {
