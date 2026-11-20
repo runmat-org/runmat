@@ -9,7 +9,7 @@ use crate::context::{
     SourceEvaluationProvenance,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     future::Future,
     pin::Pin,
     rc::Rc,
@@ -26,6 +26,10 @@ fn selected(value: &Value) -> GraphicsPropertySelection {
 struct Host {
     refuse: Cell<bool>,
     presented: Cell<usize>,
+    fresh_admissions: Cell<usize>,
+    pending_frame: Cell<bool>,
+    last_receiver: RefCell<Option<GraphicsReceiverRef>>,
+    retired: RefCell<Option<GraphicsReceiverRef>>,
 }
 
 impl RuntimeGraphicsPresentationService for Host {
@@ -39,15 +43,34 @@ impl RuntimeGraphicsPresentationService for Host {
             Ok(())
         }
     }
+    fn admit_fresh_app_figure(
+        &self,
+        _: &RuntimeContext,
+        retained_bytes: usize,
+    ) -> BuiltinResult<()> {
+        assert!(retained_bytes > 0);
+        self.fresh_admissions.set(self.fresh_admissions.get() + 1);
+        if self.refuse.get() {
+            return Err(failure("test", "selected host cannot open another Figure"));
+        }
+        Ok(())
+    }
     fn present_scene_update(
         &self,
-        _: RuntimeGraphicsScene,
+        scene: RuntimeGraphicsScene,
     ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
         self.presented.set(self.presented.get() + 1);
-        Ok(Box::pin(Paint(false)))
+        let _ = self.last_receiver.replace(Some(scene.receiver().clone()));
+        Ok(Box::pin(Paint {
+            published: false,
+            pending: self.pending_frame.get(),
+        }))
     }
     fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
         Ok(GraphicsSceneStaging::DeferredToFlush)
+    }
+    fn retire_scene(&self, receiver: &GraphicsReceiverRef) {
+        let _ = self.retired.replace(Some(receiver.clone()));
     }
 }
 
@@ -95,11 +118,17 @@ impl RuntimeSourceEvaluationService for EvaluateCallback {
     }
 }
 
-struct Paint(bool);
+struct Paint {
+    published: bool,
+    pending: bool,
+}
 impl Future for Paint {
     type Output = BuiltinResult<GraphicsFlushReceipt>;
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-        self.0 = true;
+        if self.pending {
+            return Poll::Pending;
+        }
+        self.published = true;
         Poll::Ready(Ok(GraphicsFlushReceipt {
             presentation: GraphicsPresentation::Presented,
             callbacks: GraphicsCallbackReceipt::Deferred,
@@ -108,7 +137,7 @@ impl Future for Paint {
 }
 impl RuntimeGraphicsFlushOperation for Paint {
     fn disposition(&self) -> GraphicsFlushDisposition {
-        if self.0 {
+        if self.published {
             GraphicsFlushDisposition::Published
         } else {
             GraphicsFlushDisposition::NotPublished
@@ -265,13 +294,61 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         assert!(request_activation(current.figure_receiver(), &scene, slot).is_err());
 
-        let label = futures::executor::block_on(create_label(
+        let previous = current_figure_handle();
+        let previous_count = registry().figures.len();
+        let fresh_count = host.fresh_admissions.get();
+        reset_recent_figures();
+        let label_args = [Value::from("Text"), Value::from("Implicit")];
+        let make_implicit =
+            || create_label(&runtime, FunctionArgumentView::from_slice(&label_args));
+        assert!(futures::executor::block_on(create_label(
             &runtime,
-            FunctionArgumentView::from_slice(&[Value::from("Text"), Value::from("Implicit")]),
+            FunctionArgumentView::from_slice(&[Value::from("OuterPosition"), Value::Num(1.0)]),
         ))
-        .unwrap();
+        .is_err());
+        assert_eq!(host.fresh_admissions.get(), fresh_count);
+        host.refuse.set(true);
+        assert!(futures::executor::block_on(make_implicit()).is_err());
+        host.refuse.set(false);
+        assert_eq!(registry().figures.len(), previous_count);
+        assert_eq!(current_figure_handle(), previous);
+        assert!(take_recent_figures().is_empty());
+
+        // This is the actual selected presentation future. Its first request
+        // carries the finished Label; dropping it abandons only its unreturned
+        // Figure without a creation or close event.
+        host.pending_frame.set(true);
+        let candidate = {
+            let mut future = std::pin::pin!(make_implicit());
+            let mut context = Context::from_waker(futures::task::noop_waker_ref());
+            assert!(future.as_mut().poll(&mut context).is_pending());
+            let candidate = host.last_receiver.borrow().clone().unwrap();
+            let GraphicsReceiverKind::Figure { figure } = candidate.kind() else {
+                panic!("fresh host request must select its Figure");
+            };
+            let snapshot = clone_figure(FigureHandle::from(figure)).unwrap();
+            assert_eq!(snapshot.app_control_frames()[0].text, "Implicit");
+            assert_eq!(current_figure_handle(), previous);
+            assert!(take_recent_figures().is_empty());
+            candidate
+        };
+        assert!(!graphics_receiver_valid(&candidate));
+        assert!(host
+            .retired
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .shares_lease(&candidate));
+        assert_eq!(registry().figures.len(), previous_count);
+        assert_eq!(current_figure_handle(), previous);
+        assert!(take_recent_figures().is_empty());
+        host.pending_frame.set(false);
+
+        let label = futures::executor::block_on(make_implicit()).unwrap();
         let label = selected(label.value());
         assert_ne!(label.figure_handle(), current.figure_handle());
+        assert_eq!(current_figure_handle(), label.figure_handle());
+        assert_eq!(take_recent_figures(), vec![label.figure_handle()]);
         assert_eq!(
             read(Some(&runtime), &label, Some("Text"), "test").unwrap(),
             Value::from("Implicit")
@@ -297,6 +374,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             char_row("normal")
         );
         assert_eq!(
+            read(Some(&runtime), &label, Some("FontName"), "test").unwrap(),
+            char_row("proportional")
+        );
+        assert_eq!(
             read(Some(&runtime), &label, Some("Tooltip"), "test").unwrap(),
             char_row("")
         );
@@ -308,6 +389,22 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &label, Some("BackgroundColor"), "test").unwrap(),
             char_row("none")
         );
+        let retired_parent = read(Some(&runtime), &label, Some("Parent"), "test").unwrap();
+        close_figure_receiver("test", label.figure_receiver()).unwrap();
+        reset_recent_figures();
+        let count_before_retired_parent = registry().figures.len();
+        let admissions_before_retired_parent = host.fresh_admissions.get();
+        assert!(futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(&[Value::from("Parent"), retired_parent]),
+        ))
+        .is_err());
+        assert_eq!(registry().figures.len(), count_before_retired_parent);
+        assert_eq!(
+            host.fresh_admissions.get(),
+            admissions_before_retired_parent
+        );
+        assert!(take_recent_figures().is_empty());
         let named_position = rect([10.0, 20.0, 140.0, 28.0]);
         let named_label = futures::executor::block_on(create_label(
             &runtime,
@@ -324,6 +421,8 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("italic"),
                 Value::from("FontWeight"),
                 Value::from("bold"),
+                Value::from("FontName"),
+                Value::from("Fixture Mono"),
             ]),
         ))
         .unwrap();
@@ -363,6 +462,19 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &selection, Some("FontWeight"), "test").unwrap(),
             char_row("bold")
         );
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
+            char_row("Fixture Mono")
+        );
+        let attempts = host.presented.get();
+        assert!(futures::executor::block_on(set(
+            Some(&runtime),
+            &selection,
+            FunctionArgumentView::from_slice(&[Value::from("FontName"), Value::from("\n")]),
+            "test",
+        ))
+        .is_err());
+        assert_eq!(host.presented.get(), attempts);
         let changed_position = rect([50.0, 75.0, 90.0, 24.0]);
         futures::executor::block_on(set(
             Some(&runtime),
@@ -378,11 +490,17 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("normal"),
                 Value::from("FontWeight"),
                 Value::from("normal"),
+                Value::from("FontName"),
+                Value::from("monospace"),
             ]),
             "test",
         ))
         .unwrap();
         let selection = selected(named_label.value());
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontName"), "test").unwrap(),
+            char_row("monospace")
+        );
         assert_eq!(
             read(Some(&runtime), &selection, Some("Position"), "test").unwrap(),
             changed_position

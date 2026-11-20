@@ -261,13 +261,18 @@ struct SceneCapacity {
 }
 
 impl Inner {
-    fn admit_receiver(&self, receiver: &GraphicsReceiverRef) -> Result<u32, RuntimeError> {
+    fn ensure_available(&self) -> Result<(), RuntimeError> {
         if self.opener.is_closed() {
             return Err(error("native window host has retired"));
         }
         if self.closed.get() {
             return Err(error("native graphics attachment has retired"));
         }
+        Ok(())
+    }
+
+    fn admit_receiver(&self, receiver: &GraphicsReceiverRef) -> Result<u32, RuntimeError> {
+        self.ensure_available()?;
         let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
             return Err(error(
                 "native presentation requires an exact Figure receiver",
@@ -276,14 +281,24 @@ impl Inner {
         if !state::graphics_receiver_valid(receiver) {
             return Err(error("native scene receiver has retired"));
         }
+        self.admit_capacity(Some((figure, receiver)))?;
+        Ok(figure)
+    }
+
+    fn admit_capacity(
+        &self,
+        selected: Option<(u32, &GraphicsReceiverRef)>,
+    ) -> Result<(), RuntimeError> {
         let pending = self.pending.borrow();
         let windows = self.windows.borrow();
-        let already = pending
-            .get(&figure)
-            .is_some_and(|owned| owned.shares_lease(receiver))
-            || windows
+        let already = selected.is_some_and(|(figure, receiver)| {
+            pending
                 .get(&figure)
-                .is_some_and(|owned| owned.receiver.shares_lease(receiver));
+                .is_some_and(|owned| owned.shares_lease(receiver))
+                || windows
+                    .get(&figure)
+                    .is_some_and(|owned| owned.receiver.shares_lease(receiver))
+        });
         let windows_count = windows
             .values()
             .filter(|owned| state::graphics_receiver_valid(&owned.receiver))
@@ -309,7 +324,21 @@ impl Inner {
                 },
             ));
         }
-        Ok(figure)
+        Ok(())
+    }
+
+    fn admit_snapshot_bytes(&self, bytes: usize) -> Result<(), RuntimeError> {
+        let maximum = self.maximum_snapshot_bytes.get();
+        if bytes > maximum {
+            return Err(source_error(
+                "native scene retention budget exhausted",
+                state::FigurePersistenceSnapshotError::BudgetExceeded {
+                    retained_bytes: bytes,
+                    maximum_bytes: maximum,
+                },
+            ));
+        }
+        Ok(())
     }
     fn prune_retired_windows(&self) -> bool {
         let mut windows = self.windows.borrow_mut();
@@ -374,6 +403,28 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
             })
     }
 
+    fn admit_fresh_app_figure(
+        &self,
+        runtime: &super::RuntimeContext,
+        retained_bytes: usize,
+    ) -> Result<(), RuntimeError> {
+        self.0.ensure_available()?;
+        if runtime.is_cancelled()
+            || !self
+                .0
+                .callbacks
+                .upgrade()
+                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+        {
+            return Err(error("native graphics selection has retired"));
+        }
+        if self.0.busy.get() {
+            return Err(error("native presentation is already flushing"));
+        }
+        self.0.admit_capacity(None)?;
+        self.0.admit_snapshot_bytes(retained_bytes)
+    }
+
     fn present_scene_update(
         &self,
         scene: super::RuntimeGraphicsScene,
@@ -388,15 +439,7 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
                 state::FigurePersistenceSnapshotError::SizeOverflow,
             )
         })?;
-        if bytes > self.0.maximum_snapshot_bytes.get() {
-            return Err(source_error(
-                "native scene retention budget exhausted",
-                state::FigurePersistenceSnapshotError::BudgetExceeded {
-                    retained_bytes: bytes,
-                    maximum_bytes: self.0.maximum_snapshot_bytes.get(),
-                },
-            ));
-        }
+        self.0.admit_snapshot_bytes(bytes)?;
         Ok(Box::pin(operation::Flush::selected(
             Rc::clone(&self.0),
             Scene {

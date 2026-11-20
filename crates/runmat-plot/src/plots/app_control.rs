@@ -8,6 +8,14 @@ use serde::{Deserialize, Serialize};
 
 pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
+pub const MAX_APP_LABEL_FONT_NAME_BYTES: usize = 1_024;
+
+/// A font-family request, never a path or a resource loader.
+pub fn valid_app_label_font_name(name: &str) -> bool {
+    name.len() <= MAX_APP_LABEL_FONT_NAME_BYTES
+        && !name.trim().is_empty()
+        && !name.chars().any(char::is_control)
+}
 
 pub(crate) fn bounded_app_control_frames<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -131,12 +139,14 @@ impl AppFontWeight {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppLabelTextStyle {
     pub vertical_alignment: AppVerticalAlignment,
     pub italic: bool,
     pub font_weight: AppFontWeight,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_name: Option<String>,
 }
 
 impl AppLabelTextStyle {
@@ -225,6 +235,11 @@ impl AppControlFrame {
             && self.grid_cell.is_none_or(GridCell::is_valid)
             && (self.kind == AppControlKind::Label || self.label_text_style.is_default())
             && self
+                .label_text_style
+                .font_name
+                .as_deref()
+                .is_none_or(valid_app_label_font_name)
+            && self
                 .position
                 .iter()
                 .all(|coordinate| coordinate.is_finite() && coordinate.abs() <= 65_536.0)
@@ -247,6 +262,12 @@ impl AppControlFrame {
         self.text
             .capacity()
             .checked_add(self.tooltip.capacity())?
+            .checked_add(
+                self.label_text_style
+                    .font_name
+                    .as_ref()
+                    .map_or(0, String::capacity),
+            )?
             .checked_add(match &self.grid {
                 Some(grid) => grid.retained_bytes()?,
                 None => 0,

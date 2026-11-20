@@ -18,6 +18,9 @@ use runmat_value::Value;
 
 #[path = "app_control/language.rs"]
 mod language;
+#[cfg(test)]
+#[path = "app_control/fresh_label.rs"]
+mod fresh_label;
 #[path = "app_control/label_text.rs"]
 mod label_text;
 pub(crate) use language::set;
@@ -284,89 +287,144 @@ async fn create(
     parent: &Value,
     frame: AppControlFrame,
 ) -> BuiltinResult<RootedValue> {
-    create_with_action(runtime, parent, frame, None, LabelValues::default(), false).await
+    const NAME: &str = "app control";
+    let work = CoordinateWork::admit(Some(runtime), NAME)?;
+    let parent = select_control_parent(runtime, parent, frame.kind, NAME)?;
+    create_with_action(
+        runtime,
+        &work,
+        parent,
+        PreparedControl {
+            frame,
+            label_values: LabelValues::default(),
+            action: None,
+            position_supplied: false,
+        },
+        NAME,
+    )
+    .await
+}
+
+#[cfg(test)]
+fn select_control_parent(
+    runtime: &RuntimeContext,
+    parent: &Value,
+    kind: AppControlKind,
+    name: &'static str,
+) -> BuiltinResult<SelectedAppFigure> {
+    let parent = super::super::properties::select_graphics_property(parent, name)?
+        .ok_or_else(|| failure(name, "requires an exact live app parent"))?;
+    SelectedAppFigure::capture_child_parent(parent, runtime, kind, name)
+}
+
+#[cfg(test)]
+struct PreparedControl {
+    frame: AppControlFrame,
+    label_values: LabelValues,
+    action: Option<activation::PreparedAction>,
+    position_supplied: bool,
+}
+
+#[cfg(test)]
+fn prepare_control_entry(
+    runtime: &RuntimeContext,
+    figure: FigureHandle,
+    kind: AppControlKind,
+    slot: u32,
+    has_grid_layout: bool,
+    label_values: LabelValues,
+    name: &'static str,
+) -> BuiltinResult<(RootedValue, Entry)> {
+    let receiver = issue_graphics_receiver(GraphicsReceiverKind::AppControl {
+        figure: figure.as_u32(),
+        slot,
+    })
+    .map_err(|source| map_figure_error(name, source.into()))?;
+    let layout = has_grid_layout
+        .then(|| new_layout_entry(runtime, figure, slot, name))
+        .transpose()?;
+    let _enter = runtime.enter();
+    let value = graphics_receiver::materialize_receiver_object(class(kind), receiver.clone())
+        .map_err(|source| plotting_error_with_source(name, source.to_string(), source))?;
+    let rooted = RootedValue::new(value).map_err(|source| source.into_runtime_error())?;
+    let receiver_value =
+        callbacks::retain_value_in_context(Some(runtime), rooted.value().clone(), name)?;
+    Ok((
+        rooted,
+        Entry {
+            receiver,
+            owner: runtime.local_identity(),
+            app_data: AppData::default(),
+            receiver_value,
+            keep_on_ordinary_clear: false,
+            layout,
+            action: None,
+            label_values,
+        },
+    ))
 }
 
 #[cfg(test)]
 async fn create_with_action(
     runtime: &RuntimeContext,
-    parent: &Value,
-    mut frame: AppControlFrame,
-    action: Option<activation::PreparedAction>,
-    label_values: LabelValues,
-    position_supplied: bool,
+    work: &CoordinateWork<'_>,
+    parent: SelectedAppFigure,
+    prepared: PreparedControl,
+    name: &'static str,
 ) -> BuiltinResult<RootedValue> {
-    const NAME: &str = "app control";
-    let work = CoordinateWork::admit(Some(runtime), NAME)?;
-    let parent = super::super::properties::select_graphics_property(parent, NAME)?
-        .ok_or_else(|| failure(NAME, "requires an exact live app parent"))?;
-    let parent = SelectedAppFigure::capture_child_parent(parent, runtime, frame.kind, NAME)?;
+    let PreparedControl {
+        mut frame,
+        action,
+        label_values,
+        position_supplied,
+    } = prepared;
     let figure = parent.selection().figure_handle();
     let source = parent.figure();
     let mut frames = source.app_control_frames().to_vec();
     let slot = (0..runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE as u32)
         .find(|slot| !frames.iter().any(|frame| frame.slot == *slot))
-        .ok_or_else(|| failure(NAME, "control limit reached"))?;
+        .ok_or_else(|| failure(name, "control limit reached"))?;
     frame.slot = slot;
     frame.parent_slot = parent.parent_slot();
-    grid::attach(&mut frames, &mut frame, position_supplied, NAME)?;
+    grid::attach(&mut frames, &mut frame, position_supplied, name)?;
     if !frame.is_valid() {
         return Err(failure(
-            NAME,
+            name,
             "control properties are outside the admitted bounds",
         ));
     }
-    let identity = class(frame.kind);
+    let kind = frame.kind;
     let has_grid_layout = frame.grid_cell.is_some();
     frames.push(frame);
     reconcile_tab_selection(&mut frames);
-    let (service, candidate) = admit(runtime, &work, parent.selection(), source, frames, NAME)?;
-    let receiver = issue_graphics_receiver(GraphicsReceiverKind::AppControl {
-        figure: figure.as_u32(),
-        slot,
-    })
-    .map_err(|source| map_figure_error(NAME, source.into()))?;
+    let (service, candidate) = admit(runtime, work, parent.selection(), source, frames, name)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
-    let layout = has_grid_layout
-        .then(|| new_layout_entry(runtime, figure, slot, NAME))
-        .transpose()?;
-    let (rooted, receiver_value) = {
-        let _enter = runtime.enter();
-        let object = graphics_receiver::materialize_receiver_object(identity, receiver.clone())
-            .map_err(|source| plotting_error_with_source(NAME, source.to_string(), source))?;
-        let rooted = RootedValue::new(object).map_err(|source| source.into_runtime_error())?;
-        let receiver_value =
-            callbacks::retain_value_in_context(Some(runtime), rooted.value().clone(), NAME)?;
-        (rooted, receiver_value)
-    };
+    let (rooted, entry) = prepare_control_entry(
+        runtime,
+        figure,
+        kind,
+        slot,
+        has_grid_layout,
+        label_values,
+        name,
+    )?;
+    let receiver = entry.receiver.clone();
     work.check()?;
     let defer_paint = runtime.graphics_callback_mutation().is_some();
     if defer_paint {
-        stage_successor_for_flush(runtime, &work, service.as_ref(), parent.selection(), NAME)?;
+        stage_successor_for_flush(runtime, work, service.as_ref(), parent.selection(), name)?;
     }
     let scene = {
         let mut guard = registry();
-        let selected = parent.into_current(&guard, NAME)?;
+        let selected = parent.into_current(&guard, name)?;
         let state = selected
             .validate(&guard)
-            .map_err(|error| map_figure_error(NAME, error))?;
-        let mutation = admitted_mutation(runtime, &selected, state, NAME)?;
+            .map_err(|error| map_figure_error(name, error))?;
+        let mutation = admitted_mutation(runtime, &selected, state, name)?;
         let predecessor = state.scene_lease.clone();
         let state = get_state_mut(&mut guard, figure);
-        state.app_controls.insert(
-            slot,
-            Entry {
-                receiver: receiver.clone(),
-                owner: runtime.local_identity(),
-                app_data: AppData::default(),
-                receiver_value,
-                keep_on_ordinary_clear: false,
-                layout,
-                action: None,
-                label_values,
-            },
-        );
+        state.app_controls.insert(slot, entry);
         publish_with_successor(
             state,
             candidate,
@@ -382,7 +440,7 @@ async fn create_with_action(
         parent: scene.receiver.clone(),
     };
     if let Some(action) = action {
-        activation::install(runtime, receiver, action, NAME)?;
+        activation::install(runtime, receiver, action, name)?;
         work.check()?;
     }
     if !defer_paint {
@@ -394,7 +452,7 @@ async fn create_with_action(
         .as_ref()
         .is_some_and(graphics_receiver_valid)
     {
-        return Err(failure(NAME, "control retired while presenting"));
+        return Err(failure(name, "control retired while presenting"));
     }
     let _ = cleanup.receiver.take();
     notify_current(&scene);
@@ -660,6 +718,15 @@ pub(crate) fn read(
         "fontweight" if frame.kind == AppControlKind::Label => Value::CharArray(
             runmat_value::CharArray::new_row(frame.label_text_style.font_weight.as_str()),
         ),
+        "fontname" if frame.kind == AppControlKind::Label => {
+            Value::CharArray(runmat_value::CharArray::new_row(
+                frame
+                    .label_text_style
+                    .font_name
+                    .as_deref()
+                    .unwrap_or("proportional"),
+            ))
+        }
         "titleposition" if frame.kind == AppControlKind::Panel => {
             Value::from(match frame.alignment {
                 AppTextAlignment::Left => "lefttop",

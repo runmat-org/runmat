@@ -247,6 +247,29 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     let mut invalid = mixed.clone();
     invalid.geometry_orientation_triad = false;
     assert!(invalid.into_figure().is_err());
+    let mut styled_label = label.clone();
+    styled_label.label_text_style.font_name = Some("Fixture Mono".into());
+    let before = app.retained_snapshot_bytes().unwrap();
+    app.replace_app_control_frames(vec![styled_label.clone()])
+        .unwrap();
+    assert!(app.retained_snapshot_bytes().unwrap() >= before + "Fixture Mono".len());
+    let named_font = FigureScene::capture(&app);
+    assert_eq!(
+        named_font.schema_version,
+        FigureScene::APP_LABEL_FONT_NAME_SCHEMA_VERSION
+    );
+    let from_wire: FigureScene =
+        serde_json::from_slice(&serde_json::to_vec(&named_font).unwrap()).unwrap();
+    assert_eq!(
+        from_wire.into_figure().unwrap().app_control_frames(),
+        &[styled_label]
+    );
+    let mut downgraded_font = named_font;
+    downgraded_font.schema_version = FigureScene::MIXED_APP_COMPONENT_SCHEMA_VERSION;
+    assert!(downgraded_font
+        .into_figure()
+        .unwrap_err()
+        .contains("app label font names"));
     let mut oversized_controls = mixed.clone();
     oversized_controls.app_controls.resize(
         crate::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE + 1,

@@ -91,11 +91,17 @@ impl FigureScene {
     pub const APP_LABEL_TEXT_STYLE_SCHEMA_VERSION: u32 = 10;
     pub const APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION: u32 = 11;
     pub const APP_LABEL_TOOLTIP_SCHEMA_VERSION: u32 = 12;
+    pub const APP_LABEL_FONT_NAME_SCHEMA_VERSION: u32 = 20;
 
     fn schema_for_controls(controls: &[crate::plots::app_control::AppControlFrame]) -> u32 {
         use crate::plots::app_control::AppFontWeight;
         if controls.is_empty() {
             Self::SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|control| control.label_text_style.font_name.is_some())
+        {
+            Self::APP_LABEL_FONT_NAME_SCHEMA_VERSION
         } else if controls.iter().any(|control| !control.tooltip.is_empty()) {
             Self::APP_LABEL_TOOLTIP_SCHEMA_VERSION
         } else if controls
@@ -121,10 +127,11 @@ impl FigureScene {
         tables: &[crate::plots::figure::UiTablePresentation],
         controls: &[crate::plots::app_control::AppControlFrame],
     ) -> u32 {
+        let features = Self::schema_for_tables(tables).max(Self::schema_for_controls(controls));
         if !tables.is_empty() && !controls.is_empty() {
-            Self::MIXED_APP_COMPONENT_SCHEMA_VERSION
+            features.max(Self::MIXED_APP_COMPONENT_SCHEMA_VERSION)
         } else {
-            Self::schema_for_tables(tables).max(Self::schema_for_controls(controls))
+            features
         }
     }
 
@@ -471,7 +478,15 @@ impl FigureScene {
         {
             return Err("app label tooltips require figure scene schema version 12".into());
         }
-        if required == Self::MIXED_APP_COMPONENT_SCHEMA_VERSION && self.schema_version != required {
+        if current == Self::APP_LABEL_FONT_NAME_SCHEMA_VERSION && self.schema_version < current {
+            return Err(format!(
+                "app label font names require figure scene schema version {current}"
+            ));
+        }
+        if !self.ui_tables.is_empty()
+            && !self.app_controls.is_empty()
+            && self.schema_version != required
+        {
             return Err(format!(
                 "mixed app controls and tables require figure scene schema version {required}"
             ));
