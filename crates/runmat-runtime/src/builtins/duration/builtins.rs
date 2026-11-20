@@ -202,7 +202,7 @@ pub(super) async fn duration_builtin(
     builtin_path = "crate::builtins::duration"
 )]
 pub(super) async fn days_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    duration_unit_value(value, "days", 1.0).await
+    duration_unit_value(value, "days", FixedDurationUnit::Day.days()).await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -211,7 +211,7 @@ pub(super) async fn days_builtin(value: Value) -> crate::BuiltinResult<Value> {
     builtin_path = "crate::builtins::duration"
 )]
 pub(super) async fn hours_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    duration_unit_value(value, "hours", 1.0 / 24.0).await
+    duration_unit_value(value, "hours", FixedDurationUnit::Hour.days()).await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -220,7 +220,7 @@ pub(super) async fn hours_builtin(value: Value) -> crate::BuiltinResult<Value> {
     builtin_path = "crate::builtins::duration"
 )]
 pub(super) async fn minutes_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    duration_unit_value(value, "minutes", 1.0 / (24.0 * 60.0)).await
+    duration_unit_value(value, "minutes", FixedDurationUnit::Minute.days()).await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -229,7 +229,7 @@ pub(super) async fn minutes_builtin(value: Value) -> crate::BuiltinResult<Value>
     builtin_path = "crate::builtins::duration"
 )]
 pub(super) async fn seconds_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    duration_unit_value(value, "seconds", 1.0 / SECONDS_PER_DAY).await
+    duration_unit_value(value, "seconds", FixedDurationUnit::Second.days()).await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -247,7 +247,7 @@ pub(super) async fn milliseconds_builtin(value: Value) -> crate::BuiltinResult<V
     builtin_path = "crate::builtins::duration"
 )]
 pub(super) async fn years_builtin(value: Value) -> crate::BuiltinResult<Value> {
-    duration_unit_value(value, "years", 365.2425).await
+    duration_unit_value(value, "years", FixedDurationUnit::Year.days()).await
 }
 
 #[runmat_macros::runtime_builtin(

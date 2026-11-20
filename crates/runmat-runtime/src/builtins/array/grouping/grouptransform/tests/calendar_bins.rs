@@ -220,7 +220,62 @@ fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
         );
     }
 
-    check_clock_boundaries(values, method);
+    check_clock_boundaries(values.clone(), method.clone());
+    check_elapsed_boundaries(values, method);
+}
+
+fn check_elapsed_boundaries(values: Value, method: Value) {
+    for (unit, constructor, suffix) in [
+        ("second", "seconds", "sec"),
+        ("minute", "minutes", "min"),
+        ("hour", "hours", "hr"),
+        ("day", "days", "days"),
+        ("year", "years", "yrs"),
+    ] {
+        let elapsed = block_on(builtin(
+            None,
+            constructor,
+            vec![tensor(&[-0.5, 0., 0.25, 1., 2.25, 2.75], 6, 1)],
+        ))
+        .unwrap();
+        for (edge, sums, first_close) in [
+            ("left", [3., 27., 27., 14., 24., 24.], ')'),
+            ("right", [23., 23., 21., 21., 24., 24.], ']'),
+        ] {
+            let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+            let output = transform(
+                values.clone(),
+                elapsed.value().clone(),
+                vec![
+                    Value::string(unit),
+                    method.clone(),
+                    Value::string("IncludedEdge"),
+                    Value::string(edge),
+                ],
+            )
+            .unwrap();
+            let Value::OutputList(results) = output.value() else {
+                panic!("expected data and elapsed bins");
+            };
+            assert_eq!(numeric(&results[0]), sums, "{unit}, {edge}");
+            let Value::Object(bins) = &results[1] else {
+                panic!("expected categorical elapsed bins");
+            };
+            let categories = categorical_categories(bins).unwrap();
+            assert_eq!(categories.len(), 4);
+            assert_eq!(
+                categories[0],
+                format!("[-1 {suffix}, 0 {suffix}{first_close}")
+            );
+            assert_eq!(
+                categories[3],
+                format!(
+                    "{}2 {suffix}, 3 {suffix}]",
+                    if edge == "left" { '[' } else { '(' }
+                )
+            );
+        }
+    }
 }
 
 fn check_clock_boundaries(values: Value, method: Value) {

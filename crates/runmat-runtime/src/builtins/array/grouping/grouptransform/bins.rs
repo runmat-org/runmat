@@ -5,6 +5,8 @@ use crate::context::RuntimeContext;
 use runmat_value::Value;
 
 mod calendar;
+mod elapsed;
+mod regular;
 
 pub(super) struct Prepared {
     pub(super) columns: Vec<GroupColumn>,
@@ -78,11 +80,15 @@ async fn apply(
 ) -> BuiltinResult<()> {
     let name = options::text(scheme).map(|name| name.to_ascii_lowercase());
     if let Some(unit) = name.as_deref().and_then(calendar::Unit::from_name) {
-        let labels = calendar::project(runtime, column.value(), unit, include_right).await?;
+        let labels = if elapsed::is_fixed_duration(column.value()) {
+            elapsed::project(runtime, column.value(), unit.name(), include_right).await?
+        } else {
+            calendar::project(runtime, column.value(), unit, include_right).await?
+        };
         column
             .replace_value(labels.value().clone())
             .map_err(|cause| {
-                cause.attach(invalid("grouptransform: invalid calendar bin labels"))
+                cause.attach(invalid("grouptransform: invalid temporal bin labels"))
             })?;
         out.labels
             .push((format!("{}_{}", unit.name(), column.name), labels));

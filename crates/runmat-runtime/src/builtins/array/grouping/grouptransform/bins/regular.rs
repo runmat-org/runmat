@@ -1,0 +1,85 @@
+//! Project uniform or calendar-aligned intervals into ordinal keys.
+
+use super::{invalid, BuiltinResult, RootedValue, RuntimeContext};
+use crate::builtins::table::categorical_bin_column;
+use runmat_value::{Tensor, Value};
+
+const MAX_TEMPORAL_BINS: usize = 1_000_000;
+
+#[derive(Clone, Copy)]
+pub(super) struct Observation {
+    pub(super) period: i64,
+    pub(super) opening_edge: bool,
+}
+
+pub(super) async fn project(
+    runtime: Option<&RuntimeContext>,
+    source: impl FnOnce() -> BuiltinResult<Tensor>,
+    include_right: bool,
+    locate: impl Fn(f64) -> BuiltinResult<Option<Observation>>,
+    label: impl Fn(i64, i64, i64) -> BuiltinResult<String>,
+) -> BuiltinResult<RootedValue> {
+    crate::context::host_allocation::require_unbounded_workspace(
+        runtime,
+        "grouptransform",
+        "temporal bin planning needs an unrestricted workspace",
+    )?;
+    let source = source()?;
+    let values = source
+        .as_f64_slice()
+        .ok_or_else(|| invalid("grouptransform: invalid temporal grouping storage"))?;
+    let mut observations = Vec::with_capacity(values.len());
+    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
+    for chunk in values.chunks(4096) {
+        for &value in chunk {
+            observations.push(locate(value)?);
+        }
+        if let Some(service) = &mut cooperation {
+            service
+                .checkpoint(chunk.len() as u64)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+        }
+    }
+    let (assignments, categories) = bins(&observations, include_right, label)?;
+    RootedValue::in_optional_context(
+        categorical_bin_column(&Value::Tensor(source), assignments, categories)?,
+        runtime,
+    )
+}
+
+fn bins(
+    observations: &[Option<Observation>],
+    include_right: bool,
+    label: impl Fn(i64, i64, i64) -> BuiltinResult<String>,
+) -> BuiltinResult<(Vec<Option<usize>>, Vec<String>)> {
+    let limits = observations.iter().flatten().fold(None, |limits, row| {
+        Some(match limits {
+            None => (row.period, row.period),
+            Some((first, last)) => (i64::min(first, row.period), i64::max(last, row.period)),
+        })
+    });
+    let Some((first, last)) = limits else {
+        return Ok((vec![None; observations.len()], Vec::new()));
+    };
+    last.checked_sub(first)
+        .and_then(|width| width.checked_add(1))
+        .and_then(|count| usize::try_from(count).ok())
+        .filter(|&count| count <= MAX_TEMPORAL_BINS)
+        .ok_or_else(|| invalid("grouptransform: temporal bin range is too large"))?;
+
+    let assignments = observations
+        .iter()
+        .map(|row| {
+            row.map(|row| {
+                // The first interval includes its outer edge under either rule.
+                let previous = include_right && row.opening_edge && row.period > first;
+                (row.period - first - i64::from(previous)) as usize
+            })
+        })
+        .collect();
+    let categories = (first..=last)
+        .map(|period| label(period, first, last))
+        .collect::<BuiltinResult<Vec<_>>>()?;
+    Ok((assignments, categories))
+}

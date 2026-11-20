@@ -9,8 +9,8 @@ pub use display::{
     duration_char_array, duration_display_text, duration_string_array, duration_summary,
 };
 use error::*;
-pub(crate) use metadata::DEFAULT_DURATION_FORMAT;
 use metadata::*;
+pub(crate) use metadata::{FixedDurationUnit, DEFAULT_DURATION_FORMAT};
 pub use model::is_duration_object;
 use model::*;
 pub(crate) use model::{

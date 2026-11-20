@@ -1,14 +1,15 @@
 //! Ordinal calendar grouping over the canonical civil datetime storage.
 
-use super::{invalid, BuiltinResult, RootedValue, RuntimeContext};
+use super::{
+    invalid,
+    regular::{self, Observation},
+    BuiltinResult, RootedValue, RuntimeContext,
+};
 use crate::builtins::datetime::{naive_from_datenum, serials_from_datetime_value};
-use crate::builtins::table::categorical_bin_column;
 use chrono::{Datelike, NaiveDateTime};
 use runmat_value::Value;
 
 mod clock;
-
-const MAX_CALENDAR_BINS: usize = 1_000_000;
 
 #[derive(Clone, Copy)]
 pub(super) enum Unit {
@@ -132,12 +133,6 @@ impl MonthUnit {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Observation {
-    period: i64,
-    opening_edge: bool,
-}
-
 pub(super) async fn project(
     runtime: Option<&RuntimeContext>,
     value: &Value,
@@ -154,68 +149,14 @@ pub(super) async fn project(
             unit.name()
         )));
     }
-    crate::context::host_allocation::require_unbounded_workspace(
+    regular::project(
         runtime,
-        "grouptransform",
-        "calendar bin planning needs an unrestricted workspace",
-    )?;
-    let serials = serials_from_datetime_value(value)?;
-    let values = serials.as_f64_slice().ok_or_else(invalid_component)?;
-    let mut observations = Vec::with_capacity(values.len());
-    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
-    for chunk in values.chunks(4096) {
-        for &serial in chunk {
-            observations.push(unit.locate(serial)?);
-        }
-        if let Some(service) = &mut cooperation {
-            service
-                .checkpoint(chunk.len() as u64)
-                .await
-                .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
-        }
-    }
-    let (assignments, categories) = bins(unit, &observations, include_right)?;
-    RootedValue::in_optional_context(
-        categorical_bin_column(&Value::Tensor(serials), assignments, categories)?,
-        runtime,
+        || serials_from_datetime_value(value),
+        include_right,
+        |serial| unit.locate(serial),
+        |period, first, _last| unit.label(period, first, include_right),
     )
-}
-
-fn bins(
-    unit: Unit,
-    observations: &[Option<Observation>],
-    include_right: bool,
-) -> BuiltinResult<(Vec<Option<usize>>, Vec<String>)> {
-    let limits = observations.iter().flatten().fold(None, |limits, row| {
-        Some(match limits {
-            None => (row.period, row.period),
-            Some((first, last)) => (i64::min(first, row.period), i64::max(last, row.period)),
-        })
-    });
-    let (assignments, categories) = match limits {
-        None => (vec![None; observations.len()], Vec::new()),
-        Some((first, last)) => {
-            usize::try_from(last - first + 1)
-                .ok()
-                .filter(|&count| count <= MAX_CALENDAR_BINS)
-                .ok_or_else(|| invalid("grouptransform: calendar bin range is too large"))?;
-            let assignments = observations
-                .iter()
-                .map(|row| {
-                    row.map(|row| {
-                        // The first interval includes its outer edge under either rule.
-                        let previous = include_right && row.opening_edge && row.period > first;
-                        (row.period - first - if previous { 1 } else { 0 }) as usize
-                    })
-                })
-                .collect();
-            let categories = (first..=last)
-                .map(|period| unit.label(period, first, include_right))
-                .collect::<BuiltinResult<Vec<_>>>()?;
-            (assignments, categories)
-        }
-    };
-    Ok((assignments, categories))
+    .await
 }
 
 fn year_label(year: i64) -> String {
