@@ -110,7 +110,9 @@ fn controls_admit_only_needed_readback_after_host_validation() {
                 Value::from("RowGroups"),
                 resident.clone(),
                 Value::from("OutputType"),
-                Value::from("timetable"),
+                Value::from("table"),
+                Value::from("RowTimes"),
+                Value::from("Time"),
             ],
         ] {
             assert!(block_on(parse(&args)).is_err());

@@ -64,13 +64,6 @@ pub(crate) async fn parquetwrite_builtin(
                 "writing remote Parquet URLs is not supported by the selected table writer",
             ));
         }
-        // The Arrow schema for row times is a separate, typed format choice.
-        // Do not silently write a timetable while dropping its time axis.
-        if table.class_name().is(TIMETABLE_CLASS) {
-            return Err(invalid(
-                "Parquet timetable row-time encoding is not available yet",
-            ));
-        }
         if selected_row_names(table, &[])?.is_some() {
             return Err(invalid(
                 "Parquet table row-name encoding is not available yet",
@@ -91,12 +84,13 @@ pub(crate) async fn parquetwrite_builtin(
         let selected = table_write::resolve(writer, owner, path)?;
         let original_names = table_variable_names_from_object(table)?;
         let rows = table_height(table)?;
+        let axis = parquet_write_axis(table, rows).map_err(|cause| invalid(cause.message()))?;
         let options =
             controls::Options::parse(args.view().range(1..)?, original_names.clone(), rows)?;
         let values =
             table_variables_ref(table)?.ok_or_else(|| invalid("missing variable storage"))?;
         work.check()?;
-        let data = encoding::encode(rows, &original_names, values, options)?;
+        let data = encoding::encode(rows, &original_names, values, options, axis)?;
         work.check()?;
         let publication = table_write::publish(runtime, writer, &selected, &data);
         match runtime {

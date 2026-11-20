@@ -9,8 +9,17 @@ pub(in crate::builtins::table) struct ParquetReadOptions {
     pub(super) selected_variable_names: Option<Vec<String>>,
     pub(super) row_groups: Option<Vec<usize>>,
     pub(super) output_type: ParquetOutputType,
-    pub(super) row_times: Option<String>,
+    pub(super) row_times: Option<ParquetRowTimes>,
+    pub(super) start_time: Option<Value>,
+    pub(super) sample_rate: Option<Value>,
+    pub(super) time_step: Option<Value>,
     pub(super) row_filter: Option<Value>,
+}
+
+#[derive(Clone)]
+pub(super) enum ParquetRowTimes {
+    Variable(String),
+    Vector(Value),
 }
 
 enum RowGroupInput<'a> {
@@ -69,8 +78,21 @@ impl ParquetReadOptions {
                         })?;
                 }
                 Some(ParquetReadControl::RowTimes) => {
-                    options.row_times = Some(scalar_text(value, "RowTimes")?)
+                    options.row_times = Some(if is_time_like_value(value) {
+                        ParquetRowTimes::Vector(value.clone())
+                    } else {
+                        let name = scalar_text(value, "RowTimes")?;
+                        if name.is_empty() {
+                            return Err(invalid_argument(
+                                "parquetread: RowTimes variable name cannot be empty",
+                            ));
+                        }
+                        ParquetRowTimes::Variable(name)
+                    })
                 }
+                Some(ParquetReadControl::StartTime) => options.start_time = Some(value.clone()),
+                Some(ParquetReadControl::SampleRate) => options.sample_rate = Some(value.clone()),
+                Some(ParquetReadControl::TimeStep) => options.time_step = Some(value.clone()),
                 Some(ParquetReadControl::RowFilter) => options.row_filter = Some(value.clone()),
                 None => {
                     return Err(invalid_argument(format!(
@@ -106,6 +128,18 @@ impl ParquetReadOptions {
         Ok(options)
     }
 
+    pub(super) fn timetable_requested(&self) -> bool {
+        self.output_type == ParquetOutputType::Timetable
+            || (self.output_type == ParquetOutputType::Auto && self.has_axis_controls())
+    }
+
+    fn has_axis_controls(&self) -> bool {
+        self.row_times.is_some()
+            || self.start_time.is_some()
+            || self.sample_rate.is_some()
+            || self.time_step.is_some()
+    }
+
     fn require_supported_route(&self) -> BuiltinResult<()> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -116,12 +150,22 @@ impl ParquetReadOptions {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.output_type == ParquetOutputType::Timetable {
-                return Err(invalid_argument("parquetread: OutputType 'timetable' requires timetable row-time synthesis and is not supported yet"));
-            }
-            if self.row_times.is_some() {
+            if self.output_type == ParquetOutputType::Table && self.has_axis_controls() {
                 return Err(invalid_argument(
-                    "parquetread: RowTimes is only valid with OutputType 'timetable'",
+                    "parquetread: timetable row-time options require OutputType 'auto' or 'timetable'",
+                ));
+            }
+            let methods = usize::from(self.row_times.is_some())
+                + usize::from(self.sample_rate.is_some())
+                + usize::from(self.time_step.is_some());
+            if methods > 1 {
+                return Err(invalid_argument(
+                    "parquetread: specify only one of RowTimes, SampleRate, or TimeStep",
+                ));
+            }
+            if self.start_time.is_some() && self.sample_rate.is_none() && self.time_step.is_none() {
+                return Err(invalid_argument(
+                    "parquetread: StartTime requires SampleRate or TimeStep",
                 ));
             }
             if self.row_filter.is_some() {

@@ -5,12 +5,16 @@ pub enum ParquetReadControl {
     RowGroups,
     OutputType,
     RowTimes,
+    StartTime,
+    SampleRate,
+    TimeStep,
     RowFilter,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ParquetOutputType {
     #[default]
+    Auto,
     Table,
     Timetable,
 }
@@ -33,6 +37,7 @@ pub(in crate::catalog::entries::io::tabular) fn scalar_text_input(
 impl ParquetOutputType {
     pub fn parse_label(label: &str) -> Option<Self> {
         match label.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
             "table" => Some(Self::Table),
             "timetable" => Some(Self::Timetable),
             _ => None,
@@ -46,6 +51,9 @@ impl ParquetReadControl {
             "rowgroups" => Some(Self::RowGroups),
             "outputtype" => Some(Self::OutputType),
             "rowtimes" => Some(Self::RowTimes),
+            "starttime" => Some(Self::StartTime),
+            "samplerate" => Some(Self::SampleRate),
+            "timestep" => Some(Self::TimeStep),
             "rowfilter" => Some(Self::RowFilter),
             _ => None,
         }
