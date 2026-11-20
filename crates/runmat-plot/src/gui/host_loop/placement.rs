@@ -37,6 +37,11 @@ pub enum NativePlacementReceipt {
         size: [f64; 2],
         content_pixels: [f64; 4],
     },
+    /// OS-observed [left, top, right, bottom] in X11 root pixels.
+    X11 {
+        outer_rect: [i64; 4],
+        content_pixels: Option<[f64; 4]>,
+    },
 }
 
 impl NativePlacementReceipt {
@@ -44,7 +49,7 @@ impl NativePlacementReceipt {
     /// the primary screen's bottom-left corner.
     pub fn figure_content_pixels(self) -> Option<[f64; 4]> {
         match self {
-            Self::Win32 { content_pixels, .. } => content_pixels,
+            Self::Win32 { content_pixels, .. } | Self::X11 { content_pixels, .. } => content_pixels,
             Self::AppKit { content_pixels, .. } => Some(content_pixels),
         }
     }
@@ -74,11 +79,11 @@ pub(super) struct PlacementRequest {
     target: (WindowId, Arc<AtomicBool>),
     selection: SelectedFrameScene,
     shutdown: Arc<AtomicBool>,
-    #[cfg(any(test, windows, target_os = "macos"))]
+    #[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
     cancellation: CancellationToken,
-    #[cfg(any(test, windows, target_os = "macos"))]
+    #[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
     authorize: AuthorizeDispatch,
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     placement: WindowPlacement,
     reply: oneshot::Sender<Result<NativePlacementReceipt, NativePlacementError>>,
     phase: Arc<AtomicU8>,
@@ -88,9 +93,21 @@ impl PlacementRequest {
     fn matches_presented(&self, presented: Option<&SelectedFrameScene>) -> bool {
         presented.is_some_and(|scene| scene.shares_selection(&self.selection))
     }
+
+    fn finish(self, result: Result<NativePlacementReceipt, NativePlacementError>) {
+        if result.is_ok() {
+            self.phase.store(OBSERVED, Ordering::Release);
+        } else {
+            // A failed observation after dispatch keeps the effect uncertain.
+            let _ =
+                self.phase
+                    .compare_exchange(QUEUED, REFUSED, Ordering::AcqRel, Ordering::Acquire);
+        }
+        let _ = self.reply.send(result);
+    }
 }
 
-#[cfg(any(test, windows, target_os = "macos"))]
+#[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
 impl PlacementRequest {
     fn stopped(&self) -> bool {
         self.shutdown.load(Ordering::Acquire)
@@ -133,7 +150,7 @@ pub struct NativePlacementTicket {
 
 impl WindowOpenPort {
     pub const fn supports_placement() -> bool {
-        cfg!(any(windows, target_os = "macos"))
+        cfg!(any(windows, target_os = "macos", target_os = "linux"))
     }
 
     /// Prepare placement for an exact live window and its presented scene.
@@ -179,9 +196,9 @@ impl NativePlacementTicket {
         cancellation: CancellationToken,
         authorize: AuthorizeDispatch,
     ) -> Self {
-        #[cfg(not(any(windows, target_os = "macos")))]
+        #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         let _ = placement;
-        #[cfg(not(any(test, windows, target_os = "macos")))]
+        #[cfg(not(any(test, windows, target_os = "macos", target_os = "linux")))]
         let _ = (cancellation, authorize);
         let (reply, receiver) = oneshot::channel();
         let phase = Arc::new(AtomicU8::new(QUEUED));
@@ -191,11 +208,11 @@ impl NativePlacementTicket {
                 target,
                 selection,
                 shutdown,
-                #[cfg(any(test, windows, target_os = "macos"))]
+                #[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
                 cancellation,
-                #[cfg(any(test, windows, target_os = "macos"))]
+                #[cfg(any(test, windows, target_os = "macos", target_os = "linux"))]
                 authorize,
-                #[cfg(any(windows, target_os = "macos"))]
+                #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                 placement,
                 reply,
                 phase: Arc::clone(&phase),
@@ -258,8 +275,8 @@ impl Drop for NativePlacementTicket {
     }
 }
 
-pub(super) fn place(request: PlacementRequest, windows: &HashMap<WindowId, HostedWindow>) {
-    let native = windows.get(&request.target.0).filter(|hosted| {
+pub(super) fn place(request: PlacementRequest, windows: &mut HashMap<WindowId, HostedWindow>) {
+    let native = windows.get_mut(&request.target.0).filter(|hosted| {
         hosted
             ._lifecycle_registration
             .signal()
@@ -268,36 +285,78 @@ pub(super) fn place(request: PlacementRequest, windows: &HashMap<WindowId, Hoste
     if request.phase.load(Ordering::Acquire) != QUEUED {
         return;
     }
-    let result = match native {
-        Some(hosted) if !request.matches_presented(hosted.presented_scene.as_ref()) => {
-            Err(NativePlacementError::SceneMismatch)
-        }
-        Some(hosted) if !request.shutdown.load(Ordering::Acquire) => {
-            place_window(&hosted.window.window, &request)
-        }
-        _ => Err(NativePlacementError::Closed),
+    let Some(hosted) = native.filter(|_| !request.shutdown.load(Ordering::Acquire)) else {
+        request.finish(Err(NativePlacementError::Closed));
+        return;
     };
-    match &result {
-        Ok(_) => request.phase.store(OBSERVED, Ordering::Release),
-        Err(NativePlacementError::Unconfirmed) => {}
-        Err(_) => {
-            let _ = request.phase.compare_exchange(
-                QUEUED,
-                REFUSED,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+    if !request.matches_presented(hosted.presented_scene.as_ref()) {
+        request.finish(Err(NativePlacementError::SceneMismatch));
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if hosted.pending_placement.is_some() {
+            request.finish(Err(NativePlacementError::Full));
+            return;
+        }
+        match x11::dispatch(&hosted.window.window, &request) {
+            Ok(observation) => {
+                hosted.pending_placement = Some(PendingX11Placement {
+                    request,
+                    observation,
+                })
+            }
+            Err(error) => request.finish(Err(error)),
         }
     }
-    let _ = request.reply.send(result);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let result = place_window(&hosted.window.window, &request);
+        request.finish(result);
+    }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn place_window(
     _: &Window,
     _: &PlacementRequest,
 ) -> Result<NativePlacementReceipt, NativePlacementError> {
     Err(NativePlacementError::Unsupported)
+}
+
+#[cfg(target_os = "linux")]
+#[path = "placement/x11.rs"]
+mod x11;
+#[cfg(target_os = "linux")]
+#[path = "placement/x11_area.rs"]
+mod x11_area;
+
+#[cfg(target_os = "linux")]
+pub(super) struct PendingX11Placement {
+    request: PlacementRequest,
+    observation: x11::Observation,
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn observe_x11_placement(hosted: &mut HostedWindow) {
+    let Some(pending) = hosted.pending_placement.take() else {
+        return;
+    };
+    let result = if pending.request.stopped() {
+        Some(Err(NativePlacementError::Closed))
+    } else if !pending
+        .request
+        .matches_presented(hosted.presented_scene.as_ref())
+    {
+        Some(Err(NativePlacementError::SceneMismatch))
+    } else {
+        pending.observation.read(&hosted.window.window)
+    };
+    if let Some(result) = result {
+        pending.request.finish(result);
+    } else {
+        hosted.pending_placement = Some(pending);
+    }
 }
 
 #[cfg(target_os = "macos")]

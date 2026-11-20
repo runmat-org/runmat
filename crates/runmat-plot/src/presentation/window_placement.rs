@@ -19,7 +19,13 @@ pub enum Anchor {
 }
 
 #[derive(Debug, Clone, Copy)]
-#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
+#[cfg(any(
+    test,
+    all(
+        any(windows, target_os = "macos", target_os = "linux"),
+        feature = "gui"
+    )
+))]
 pub(crate) struct DesktopRect {
     pub(crate) left: f64,
     pub(crate) top: f64,
@@ -28,13 +34,25 @@ pub(crate) struct DesktopRect {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
+#[cfg(any(
+    test,
+    all(
+        any(windows, target_os = "macos", target_os = "linux"),
+        feature = "gui"
+    )
+))]
 pub(crate) enum PlacementError {
     InvalidGeometry,
     CannotFit,
 }
 
-#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
+#[cfg(any(
+    test,
+    all(
+        any(windows, target_os = "macos", target_os = "linux"),
+        feature = "gui"
+    )
+))]
 impl DesktopRect {
     fn size(self) -> Option<[f64; 2]> {
         let width = self.right - self.left;
@@ -46,7 +64,7 @@ impl DesktopRect {
         }
     }
 
-    #[cfg(any(test, windows))]
+    #[cfg(any(test, windows, target_os = "linux"))]
     pub(crate) fn figure_content_pixels(
         self,
         primary_left: f64,
@@ -91,7 +109,13 @@ impl WindowPlacement {
         Some(Self::Aligned { x, y })
     }
 
-    #[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
+    #[cfg(any(
+        test,
+        all(
+            any(windows, target_os = "macos", target_os = "linux"),
+            feature = "gui"
+        )
+    ))]
     pub(crate) fn origin(
         self,
         area: DesktopRect,
@@ -127,7 +151,13 @@ impl WindowPlacement {
     }
 }
 
-#[cfg(any(test, all(any(windows, target_os = "macos"), feature = "gui")))]
+#[cfg(any(
+    test,
+    all(
+        any(windows, target_os = "macos", target_os = "linux"),
+        feature = "gui"
+    )
+))]
 impl Anchor {
     fn select(self, start: f64, end: f64) -> f64 {
         match self {

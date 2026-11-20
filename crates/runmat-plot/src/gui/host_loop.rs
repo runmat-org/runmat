@@ -203,6 +203,8 @@ impl Drop for WindowOpenReceipt {
 struct HostedWindow {
     window: PlotWindow<'static>,
     presented_scene: Option<SelectedFrameScene>,
+    #[cfg(target_os = "linux")]
+    pending_placement: Option<placement::PendingX11Placement>,
     last_render_time: Instant,
     modifiers: ModifiersState,
     _frame_registration: frame_ports::FramePortRegistration,
@@ -400,7 +402,7 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
                     &mut self.windows,
                     self.maximum_windows,
                 ),
-                Ok(HostRequest::Place(request)) => placement::place(request, &self.windows),
+                Ok(HostRequest::Place(request)) => placement::place(request, &mut self.windows),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.opens_disconnected = true;
@@ -409,6 +411,8 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
             }
         }
         for hosted in self.windows.values_mut() {
+            #[cfg(target_os = "linux")]
+            placement::observe_x11_placement(hosted);
             hosted.window.handle_event(
                 Event::AboutToWait,
                 target,
@@ -516,6 +520,8 @@ fn open_window(
             HostedWindow {
                 window,
                 presented_scene: None,
+                #[cfg(target_os = "linux")]
+                pending_placement: None,
                 last_render_time: Instant::now(),
                 modifiers: ModifiersState::default(),
                 _frame_registration: frame_registration,

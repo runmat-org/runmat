@@ -74,6 +74,10 @@ objc2 = { version = "0.5.3", optional = true }
 objc2-app-kit = { version = "0.2.2", optional = true, features = ["NSGraphics", "NSResponder", "NSScreen", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.2.2", optional = true, features = ["NSDictionary", "NSGeometry", "NSObject", "NSString", "NSValue"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Borrow the existing Winit X11 display for EWMH work-area queries.
+x11-dl = { version = "2.21.0", optional = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", optional = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
@@ -83,7 +87,7 @@ static = []  # Static image export (always enabled)
 # Lightweight egui overlay renderer (usable on wasm without winit).
 egui-overlay = ["egui", "egui-wgpu", "dep:unicode-segmentation"]
 # Interactive GUI (native windowing + egui integration; compiled only on non-wasm targets).
-gui = ["winit", "egui-overlay", "egui-winit", "rfd", "dep:runmat-execution", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
+gui = ["winit", "egui-overlay", "egui-winit", "rfd", "dep:runmat-execution", "dep:windows-sys", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:x11-dl"]
 web = []  # WebGL backend for web
 
 [[example]]

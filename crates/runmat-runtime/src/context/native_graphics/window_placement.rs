@@ -66,7 +66,7 @@ pub type NativeFigurePlacementCompletion<'a> =
 
 impl RuntimeContext {
     /// Host dispatch for explicit placement of a live Figure on
-    /// Windows and macOS with the native GUI. This is not a language registration.
+    /// Windows, macOS and X11 with the native GUI. This does not register a builtin.
     pub async fn place_explicit_native_figure(
         &self,
         target: &Value,
@@ -78,7 +78,7 @@ impl RuntimeContext {
         self.dispatch_explicit_native_figure(target, location).await
     }
 
-    /// Staged call-shape intake for Windows and macOS Figures.
+    /// Staged native placement call forms.
     /// This method does not register the language builtin.
     pub async fn place_native_figure_call(
         &self,
