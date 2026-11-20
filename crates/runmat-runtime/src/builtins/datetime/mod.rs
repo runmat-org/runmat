@@ -45,7 +45,8 @@ pub(crate) use self::business_day_builtins::{
 use self::calendar_duration::*;
 pub(crate) use self::calendar_duration::{
     calendar_duration_object_from_tensors, calendar_duration_tensors_from_value,
-    datetime_format_from_value, datetime_row_times_from_calendar_step, serials_from_datetime_value,
+    datetime_format_from_value, datetime_row_times_from_calendar_step, datetime_string_array_in,
+    serials_from_datetime_value, utc_instant_label,
 };
 pub use self::calendar_duration::{
     datetime_display_text, datetime_string_array, is_calendar_duration_object, is_datetime_object,

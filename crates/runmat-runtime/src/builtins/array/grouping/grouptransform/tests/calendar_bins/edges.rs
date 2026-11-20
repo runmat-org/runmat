@@ -49,13 +49,75 @@ pub(super) fn check(values: Value, method: Value) {
     }
     let repeated = january(&[1., 2., 2., 7.]);
     let Err(error) = transform(
-        values,
+        values.clone(),
         dates.value().clone(),
-        vec![repeated.value().clone(), method],
+        vec![repeated.value().clone(), method.clone()],
     ) else {
         panic!("repeated datetime edges must be rejected");
     };
     assert!(error.message().contains("strictly increasing"));
+    check_absolute_edges(values, method, dates.value());
+}
+
+fn check_absolute_edges(values: Value, method: Value, civil: &Value) {
+    let source = zoned(&[0, 1, 1, 2, 3, 4], "UTC");
+    let edges = zoned(&[0, 1, 2, 4], "+01:00");
+    let unbinned = transform(values.clone(), source.clone(), vec![method.clone()]).unwrap();
+    assert_eq!(numeric(unbinned.value()), [3., 27., 27., 14., 11., 13.]);
+    for (edge, sums, last) in [
+        ("left", [3., 27., 27., 38., 38., 38.], '['),
+        ("right", [30., 30., 30., 14., 24., 24.], '('),
+    ] {
+        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        let output = transform(
+            values.clone(),
+            source.clone(),
+            vec![
+                edges.clone(),
+                method.clone(),
+                Value::string("IncludedEdge"),
+                Value::string(edge),
+            ],
+        )
+        .unwrap();
+        let Value::OutputList(results) = output.value() else {
+            panic!("expected data and absolute datetime bins");
+        };
+        assert_eq!(numeric(&results[0]), sums);
+        let Value::Object(labels) = &results[1] else {
+            panic!("expected ordinal categorical interval labels");
+        };
+        let names = categorical_categories(labels).unwrap();
+        assert_eq!(names.len(), 3);
+        assert_eq!(
+            names[2],
+            format!("{last}2020-01-01T00:00:00.000000002Z, 2020-01-01T00:00:00.000000004Z]")
+        );
+    }
+    let Err(error) = transform(values, civil.clone(), vec![edges, method]) else {
+        panic!("civil and zoned timestamps have no common ordering");
+    };
+    assert!(error
+        .message()
+        .contains("both have a time zone or both be unzoned"));
+}
+
+fn zoned(nanos: &[u32], zone: &str) -> Value {
+    use runmat_value::zoned_datetime::{PosixInstant, ZonedArrayAllocation};
+    let mut fields = ZonedArrayAllocation::new(nanos.len());
+    for (index, &nanos) in nanos.iter().enumerate() {
+        fields.set(index, PosixInstant::new(1_577_836_800, nanos));
+    }
+    let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+        runmat_types::standard::DATETIME,
+        4,
+    );
+    for (name, value) in fields.finish(&[nanos.len(), 1]).unwrap() {
+        object.insert(name.into(), value);
+    }
+    object.insert("TimeZone".into(), Value::string(zone));
+    object.insert("Format".into(), Value::string("dd-MMM-yyyy HH:mm:ss"));
+    Value::Object(object.finish())
 }
 
 fn january(day: &[f64]) -> RootedValue {

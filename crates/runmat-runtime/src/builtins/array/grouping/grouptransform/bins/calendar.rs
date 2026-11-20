@@ -152,16 +152,26 @@ pub(super) async fn project(
 }
 
 pub(super) fn source_serials(value: &Value, bin_name: &str) -> BuiltinResult<runmat_value::Tensor> {
-    if !matches!(value, Value::Object(object)
-        if object.is_class(runmat_types::standard::DATETIME)
-        && object.selected_class().is_none()
-        && !object.has_native_payload())
-    {
-        return Err(invalid(format!(
-            "grouptransform: '{bin_name}' requires built-in datetime grouping values"
-        )));
-    }
+    datetime_object(value, bin_name)?;
     serials_from_datetime_value(value)
+}
+
+pub(super) fn datetime_object<'a>(
+    value: &'a Value,
+    bin_name: &str,
+) -> BuiltinResult<&'a runmat_value::ObjectInstance> {
+    match value {
+        Value::Object(object)
+            if object.is_class(runmat_types::standard::DATETIME)
+                && object.selected_class().is_none()
+                && !object.has_native_payload() =>
+        {
+            Ok(object)
+        }
+        _ => Err(invalid(format!(
+            "grouptransform: '{bin_name}' requires built-in datetime grouping values"
+        ))),
+    }
 }
 
 fn year_label(year: i64) -> String {

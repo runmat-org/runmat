@@ -302,7 +302,7 @@ pub fn datetime_string_array(value: &Value) -> BuiltinResult<Option<StringArray>
     datetime_string_array_in(value, runtime.as_ref())
 }
 
-fn datetime_string_array_in(
+pub(crate) fn datetime_string_array_in(
     value: &Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Option<StringArray>> {
@@ -367,6 +367,14 @@ fn datetime_string_array_in(
     let array = StringArray::new(strings, shape)
         .map_err(|err| datetime_error(format!("datetime: {err}")))?;
     Ok(Some(array))
+}
+
+pub(crate) fn utc_instant_label(instant: runmat_value::zoned_datetime::PosixInstant) -> String {
+    let (seconds, nanos) = instant.parts();
+    chrono::DateTime::from_timestamp(seconds, nanos).map_or_else(
+        || format!("{seconds}s + {nanos}ns since Unix epoch"),
+        |date| date.format("%Y-%m-%dT%H:%M:%S%.fZ").to_string(),
+    )
 }
 
 pub fn datetime_display_text(value: &Value) -> BuiltinResult<Option<String>> {

@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use runmat_value::{IntValue, NumericScalar};
+use runmat_value::{zoned_datetime::PosixInstant, IntValue, NumericScalar};
 
 /// One exact component of a grouping key.
 #[derive(Clone, Debug)]
@@ -10,6 +10,7 @@ pub(crate) enum KeyAtom {
     Number(f64),
     Integer(IntValue),
     CalendarDuration(f64, f64),
+    ZonedInstant(PosixInstant),
     Text(String),
 }
 
@@ -59,6 +60,7 @@ impl KeyAtom {
             Self::Number(value) => format_number(*value),
             Self::Integer(value) => format_integer(value),
             Self::CalendarDuration(months, days) => format!("{months}mo {days}d"),
+            Self::ZonedInstant(instant) => crate::builtins::datetime::utc_instant_label(*instant),
             Self::Text(text) => text.clone(),
         }
     }
@@ -69,8 +71,9 @@ impl KeyAtom {
             Self::Number(_) => 1,
             Self::Integer(_) => 2,
             Self::CalendarDuration(_, _) => 3,
-            Self::Text(_) => 4,
-            Self::Missing => 5,
+            Self::ZonedInstant(_) => 4,
+            Self::Text(_) => 5,
+            Self::Missing => 6,
         }
     }
 }
@@ -109,6 +112,7 @@ impl Ord for KeyAtom {
                 .partial_cmp(right_months)
                 .unwrap_or(Ordering::Equal)
                 .then_with(|| left_days.partial_cmp(right_days).unwrap_or(Ordering::Equal)),
+            (Self::ZonedInstant(left), Self::ZonedInstant(right)) => left.cmp(right),
             (Self::Text(left), Self::Text(right)) => left.cmp(right),
             _ => Ordering::Equal,
         }

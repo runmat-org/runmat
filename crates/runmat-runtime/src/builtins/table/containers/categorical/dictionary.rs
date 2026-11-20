@@ -14,6 +14,18 @@ pub(crate) fn categorical_bin_column(
     assignments: Vec<Option<usize>>,
     categories: Vec<String>,
 ) -> BuiltinResult<Value> {
+    categorical_bin_column_with_shape(
+        super::value_shape_or_column(source)?,
+        assignments,
+        categories,
+    )
+}
+
+pub(crate) fn categorical_bin_column_with_shape(
+    shape: Vec<usize>,
+    assignments: Vec<Option<usize>>,
+    categories: Vec<String>,
+) -> BuiltinResult<Value> {
     let codes = assignments
         .into_iter()
         .map(|assignment| match assignment {
@@ -22,7 +34,14 @@ pub(crate) fn categorical_bin_column(
             Some(_) => Err(invalid_argument("categorical bin index is out of bounds")),
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
-    super::categorical_object_from_codes(source, codes, categories, CATEGORICAL_CLASS, true, false)
+    super::categorical_object_from_codes_with_shape(
+        shape,
+        codes,
+        categories,
+        CATEGORICAL_CLASS,
+        true,
+        false,
+    )
 }
 
 /// The caller validates uniqueness/protection and retains the source and label.

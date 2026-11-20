@@ -8,7 +8,9 @@ mod dictionary;
 mod mat;
 pub(crate) use self::labels::categorical_label_view;
 pub(crate) use clip::clip_categorical;
-pub(crate) use dictionary::{append_categorical_category, categorical_bin_column};
+pub(crate) use dictionary::{
+    append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
+};
 pub(crate) use mat::restore_categorical_mat;
 
 pub(crate) fn categorical_from_args(
@@ -471,13 +473,29 @@ fn categorical_object_from_codes(
     ordinal: bool,
     protected: bool,
 ) -> BuiltinResult<Value> {
+    categorical_object_from_codes_with_shape(
+        value_shape_or_column(source)?,
+        codes,
+        categories,
+        class,
+        ordinal,
+        protected,
+    )
+}
+
+fn categorical_object_from_codes_with_shape(
+    shape: Vec<usize>,
+    codes: Vec<f64>,
+    categories: Vec<String>,
+    class: runmat_types::StaticClassIdentity,
+    ordinal: bool,
+    protected: bool,
+) -> BuiltinResult<Value> {
     let category_count = categories.len();
     let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(class, 4);
     object.insert(
         "Codes".to_string(),
-        Value::Tensor(
-            Tensor::new(codes, value_shape_or_column(source)?).map_err(invalid_variable)?,
-        ),
+        Value::Tensor(Tensor::new(codes, shape).map_err(invalid_variable)?),
     );
     object.insert(
         "Categories".to_string(),

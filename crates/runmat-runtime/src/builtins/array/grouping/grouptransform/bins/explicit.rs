@@ -1,14 +1,18 @@
-//! Datetime interval edges retain their civil ordering and formatting.
+//! Datetime interval edges retain civil or absolute ordering and formatting.
 
 use std::collections::HashSet;
 
 use crate::builtins::array::binning::interval;
-use crate::builtins::datetime::{datetime_string_array, naive_from_datenum};
+use crate::builtins::datetime::{datetime_string_array_in, naive_from_datenum};
+use runmat_value::zoned_datetime::ZonedArray;
 use runmat_value::Value;
 
 use super::{
-    calendar::source_serials, invalid, regular, BuiltinResult, RootedValue, RuntimeContext,
+    calendar::{datetime_object, source_serials},
+    invalid, regular, BuiltinResult, RootedValue, RuntimeContext,
 };
+
+mod zoned;
 
 pub(super) async fn project(
     runtime: Option<&RuntimeContext>,
@@ -21,18 +25,22 @@ pub(super) async fn project(
         "grouptransform",
         "datetime interval planning needs an unrestricted workspace",
     )?;
+    let source_instants =
+        ZonedArray::from_object(datetime_object(value, "datetime edges")?).map_err(invalid)?;
+    let edge_instants = ZonedArray::from_object(datetime_object(specification, "datetime edges")?)
+        .map_err(invalid)?;
+    match (source_instants, edge_instants) {
+        (Some(source), Some(edges)) => {
+            return zoned::project(runtime, source, edges, specification, include_right).await;
+        }
+        (None, None) => {}
+        _ => return Err(invalid("grouptransform: grouping values and edges must both have a time zone or both be unzoned")),
+    }
     let edge_tensor = source_serials(specification, "datetime edges")?;
     let edges = edge_tensor
         .as_f64_slice()
         .ok_or_else(|| invalid("grouptransform: invalid datetime edge storage"))?;
-    if !(2..=1_000_001).contains(&edges.len())
-        || crate::builtins::common::shape::effective_rank(edge_tensor.shape()) > 2
-        || (edge_tensor.rows() > 1 && edge_tensor.cols() > 1)
-    {
-        return Err(invalid(
-            "grouptransform: datetime edges must be a vector of 2 to 1000001 values",
-        ));
-    }
+    validate_shape(edge_tensor.shape(), edges.len())?;
     if edges
         .windows(2)
         .any(|pair| pair[0].partial_cmp(&pair[1]) != Some(std::cmp::Ordering::Less))
@@ -52,21 +60,39 @@ pub(super) async fn project(
         },
     )
     .await?;
-    let names = edge_labels(specification, edges)?;
-    let categories = names
+    let names = edge_labels(runtime, specification, edges)?;
+    regular::publish(runtime, source, assignments, labels(&names, include_right))
+}
+
+fn validate_shape(shape: &[usize], len: usize) -> BuiltinResult<()> {
+    if !(2..=1_000_001).contains(&len)
+        || crate::builtins::common::shape::effective_rank(shape) > 2
+        || (shape.first().copied().unwrap_or(1) > 1 && shape.get(1).copied().unwrap_or(1) > 1)
+    {
+        return Err(invalid(
+            "grouptransform: datetime edges must be a vector of 2 to 1000001 values",
+        ));
+    }
+    Ok(())
+}
+
+fn labels(names: &[String], include_right: bool) -> Vec<String> {
+    names
         .windows(2)
         .enumerate()
         .map(|(index, pair)| {
             interval::label(&pair[0], &pair[1], index, names.len() - 1, include_right)
         })
-        .collect();
-    regular::publish(runtime, source, assignments, categories)
+        .collect()
 }
 
-fn edge_labels(value: &Value, edges: &[f64]) -> BuiltinResult<Vec<String>> {
-    let rendered = datetime_string_array(value)?
+fn rendered_edge_labels(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+) -> BuiltinResult<Vec<String>> {
+    let rendered = datetime_string_array_in(value, runtime)?
         .ok_or_else(|| invalid("grouptransform: invalid datetime edge labels"))?;
-    let labels = rendered
+    rendered
         .data()
         .iter()
         .map(|label| {
@@ -75,7 +101,15 @@ fn edge_labels(value: &Value, edges: &[f64]) -> BuiltinResult<Vec<String>> {
                 .map(str::to_owned)
                 .ok_or_else(|| invalid("grouptransform: missing datetime edge label"))
         })
-        .collect::<BuiltinResult<Vec<_>>>()?;
+        .collect()
+}
+
+fn edge_labels(
+    runtime: Option<&RuntimeContext>,
+    value: &Value,
+    edges: &[f64],
+) -> BuiltinResult<Vec<String>> {
+    let labels = rendered_edge_labels(runtime, value)?;
     if unique(&labels) {
         return Ok(labels);
     }

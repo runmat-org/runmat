@@ -38,20 +38,31 @@ pub(super) async fn observe<T>(
     let values = source
         .as_f64_slice()
         .ok_or_else(|| invalid("grouptransform: invalid temporal grouping storage"))?;
-    let mut observations = Vec::with_capacity(values.len());
+    let observations =
+        observe_indices(runtime, values.len(), |index| locate(values[index])).await?;
+    Ok((source, observations))
+}
+
+pub(super) async fn observe_indices<T>(
+    runtime: Option<&RuntimeContext>,
+    count: usize,
+    locate: impl Fn(usize) -> BuiltinResult<T>,
+) -> BuiltinResult<Vec<T>> {
+    let mut observations = Vec::with_capacity(count);
     let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
-    for chunk in values.chunks(4096) {
-        for &value in chunk {
-            observations.push(locate(value)?);
+    for first in (0..count).step_by(4096) {
+        let end = first.saturating_add(4096).min(count);
+        for index in first..end {
+            observations.push(locate(index)?);
         }
         if let Some(service) = &mut cooperation {
             service
-                .checkpoint(chunk.len() as u64)
+                .checkpoint((end - first) as u64)
                 .await
                 .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
         }
     }
-    Ok((source, observations))
+    Ok(observations)
 }
 
 pub(super) fn publish(
