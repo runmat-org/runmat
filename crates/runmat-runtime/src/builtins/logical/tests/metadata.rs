@@ -99,6 +99,7 @@ impl MetadataBoundary {
                 | Value::ComplexTensor(_) => true,
                 Value::SparseTensor(value) => !value.is_logical(),
                 Value::Distributed(handle) => fact_is_numeric(&handle.value),
+                Value::Object(value) => value.half_array().is_some(),
                 _ => false,
             },
             MetadataPredicate::Real => match value {
@@ -111,12 +112,13 @@ impl MetadataBoundary {
                 | Value::Symbolic(_)
                 | Value::SymbolicArray(_) => true,
                 Value::SparseTensor(value) => !value.is_complex(),
-                Value::Object(value)
-                    if value.is_class(runmat_types::standard::DURATION)
-                        || value.is_class(runmat_types::standard::CALENDAR_DURATION) =>
-                {
-                    true
-                }
+                Value::Object(value) => match value.half_array() {
+                    Some(half) => half.is_real(),
+                    None => {
+                        value.is_class(runmat_types::standard::DURATION)
+                            || value.is_class(runmat_types::standard::CALENDAR_DURATION)
+                    }
+                },
                 Value::ObjectArray(value)
                     if value.class_name().is(runmat_types::standard::DURATION)
                         || value

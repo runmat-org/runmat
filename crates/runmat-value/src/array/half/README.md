@@ -36,13 +36,24 @@ bits. A real selection can grow into complex storage. Linear deletion uses
 the same vector survivor rules as ordinary numeric arrays. Matrix and
 higher-dimensional deletion, and release-specific mixed half assignment
 behavior, remain unqualified.
+
 The one-argument `single` and `double` conversions widen an issued half
 object into their existing host numeric arrays, preserving shape, zero sign
 and complexity. The host widener cooperates with the selected execution
-service and does not stage a GPU output. Numeric class queries, mixed
-arithmetic and other casts still need dedicated dispatch. The host conversion does not
-materialize sparse or device payloads. Those routes need their own compatibility
-evidence and selected owners. The current workspace codec refuses the
-native payload, and the MAT path refuses it before calling user serialization
-hooks. No dtype, cache, or wire representation silently stores half data as
-single, double, or an integer array.
+service and does not stage a GPU output.
+
+The existing `isa` and `isnumeric` queries recognize issued half storage as
+numeric. The [MATLAB `isa` reference](https://www.mathworks.com/help/matlab/ref/isa.html)
+also lists half in the floating-point category. `isreal` checks the stored
+representation. `isnan`, `isinf`, and `isfinite` classify the binary16
+components directly and retain the input dimensions in their logical masks.
+`allfinite` and the debugger's numeric check can stop at the first nonfinite
+element without allocating a mask. In a managed call, the mask's shape and
+logical bytes retain their own claims in the selected host allocation.
+
+Mixed arithmetic and the remaining casts still need dedicated dispatch.
+The host conversion does not materialize sparse or device payloads. Those
+routes need their own compatibility evidence and selected owners. The workspace
+codec refuses the native payload, and the MAT path refuses it before calling
+user serialization hooks. No dtype, cache, or wire representation silently
+stores half data as single, double, or an integer array.

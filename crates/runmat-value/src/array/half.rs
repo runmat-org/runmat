@@ -33,6 +33,14 @@ impl Binary16 {
         self.0 & 0x7fff > 0x7c00
     }
 
+    pub const fn is_infinite(self) -> bool {
+        self.0 & 0x7fff == 0x7c00
+    }
+
+    pub const fn is_finite(self) -> bool {
+        self.0 & 0x7c00 != 0x7c00
+    }
+
     /// Round all 53 significand bits directly to binary16, round-to-nearest
     /// ties-to-even. No intermediate single rounding or host FP mode is used.
     pub const fn from_f64(value: f64) -> Self {
@@ -213,6 +221,10 @@ impl HalfArray {
 
     pub fn shape(&self) -> &[usize] {
         self.shape.as_slice()
+    }
+
+    pub fn shared_shape(&self) -> SharedShape {
+        self.shape.clone()
     }
 
     pub fn len(&self) -> usize {

@@ -1,6 +1,6 @@
 //! Scalar finite-value reduction.
 
-use super::classification::valid_provider_truth_handle;
+use super::classification::{half_all_finite, valid_provider_truth_handle};
 use super::metadata::validate_resident_numeric_metadata;
 use crate::builtins::common::gpu_helpers;
 use crate::builtins::common::spec::{
@@ -72,6 +72,11 @@ async fn allfinite_builtin(value: Value) -> BuiltinResult<Value> {
 /// Check numeric results without a function-call output or compatibility
 /// boundary. Non-numeric values do not contain observable numeric elements.
 pub(crate) async fn numeric_storage_all_finite(value: &Value) -> BuiltinResult<bool> {
+    if let Value::Object(object) = value {
+        if let Some(half) = object.half_array() {
+            return half_all_finite(half).await;
+        }
+    }
     match value {
         Value::GpuTensor(handle) => BOUNDARY.execute_resident(handle).await,
         host => Ok(numeric_value_all_finite(host).unwrap_or(true)),
@@ -93,6 +98,11 @@ impl AllFiniteBoundary {
                 &ALLFINITE_STRING_INPUT_EXTENSION,
                 self.name(),
             )?;
+        }
+        if let Value::Object(object) = &value {
+            if let Some(half) = object.half_array() {
+                return half_all_finite(half).await.map(Value::Bool);
+            }
         }
         match value {
             Value::GpuTensor(handle) => self.execute_resident(&handle).await.map(Value::Bool),

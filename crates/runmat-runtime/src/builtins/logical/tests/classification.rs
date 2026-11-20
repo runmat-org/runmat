@@ -7,6 +7,10 @@ use runmat_value::{ComplexTensor, LogicalArray, NumericScalar, Tensor, Value};
 use crate::builtins::common::{gpu_helpers, tensor};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+#[path = "classification/half.rs"]
+mod half;
+pub(super) use half::half_all_finite;
+
 pub(super) struct ClassificationBoundary {
     entry: &'static BuiltinCatalogEntry,
     invalid: &'static BuiltinErrorDescriptor,
@@ -38,6 +42,11 @@ impl ClassificationBoundary {
 
     pub(super) async fn execute(&self, value: Value) -> BuiltinResult<Value> {
         self.reject_excess_outputs()?;
+        if let Value::Object(object) = &value {
+            if let Some(half) = object.half_array() {
+                return self.classify_half(half).await;
+            }
+        }
         match value {
             Value::GpuTensor(handle) => self.execute_resident(handle).await,
             host => self.execute_host(host),
@@ -209,14 +218,9 @@ impl ClassificationBoundary {
     }
 
     fn classify_scalar_complex(&self, real: NumericScalar, imaginary: NumericScalar) -> bool {
-        match self.predicate {
-            NumericClassificationPredicate::Finite => {
-                self.classify_scalar(real) && self.classify_scalar(imaginary)
-            }
-            NumericClassificationPredicate::Infinite | NumericClassificationPredicate::Nan => {
-                self.classify_scalar(real) || self.classify_scalar(imaginary)
-            }
-        }
+        classify_complex_components(self.predicate, real, imaginary, |value| {
+            self.classify_scalar(value)
+        })
     }
 
     fn classify_scalar(&self, value: NumericScalar) -> bool {
@@ -228,14 +232,9 @@ impl ClassificationBoundary {
     }
 
     fn classify_complex(&self, real: f64, imaginary: f64) -> bool {
-        match self.predicate {
-            NumericClassificationPredicate::Finite => {
-                self.classify_float(real) && self.classify_float(imaginary)
-            }
-            NumericClassificationPredicate::Infinite | NumericClassificationPredicate::Nan => {
-                self.classify_float(real) || self.classify_float(imaginary)
-            }
-        }
+        classify_complex_components(self.predicate, real, imaginary, |value| {
+            self.classify_float(value)
+        })
     }
 
     fn classify_float(&self, value: f64) -> bool {
@@ -286,6 +285,20 @@ impl ClassificationBoundary {
             builder = builder.with_identifier(identifier);
         }
         builder.build()
+    }
+}
+
+fn classify_complex_components<T>(
+    predicate: NumericClassificationPredicate,
+    real: T,
+    imaginary: T,
+    test: impl Fn(T) -> bool,
+) -> bool {
+    match predicate {
+        NumericClassificationPredicate::Finite => test(real) && test(imaginary),
+        NumericClassificationPredicate::Infinite | NumericClassificationPredicate::Nan => {
+            test(real) || test(imaginary)
+        }
     }
 }
 

@@ -357,6 +357,100 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
 }
 
 #[test]
+fn intrinsic_half_predicates_preserve_complex_storage_shape_and_managed_masks() {
+    use crate::{call::FunctionArgumentView, dispatcher::call_builtin_async_in_context};
+    use futures::executor::block_on;
+    use runmat_value::{ComplexTensor, ObjectInstance, StringElement, Tensor};
+
+    let (runtime, ledger, _) = runtime(1 << 20);
+    let make_half = |source| {
+        block_on(runtime.construct_half_value(
+            FunctionArgumentView::from_slice(std::slice::from_ref(&source)),
+            1,
+        ))
+        .unwrap()
+    };
+    let half = make_half(Value::ComplexTensor(
+        ComplexTensor::new(
+            vec![
+                (-0.0, 0.0),
+                (f64::INFINITY, f64::NAN),
+                (f64::NAN, -0.0),
+                (2.0_f64.powi(-24), -0.0),
+            ],
+            vec![2, 1, 2],
+        )
+        .unwrap(),
+    ));
+    let args = std::slice::from_ref(half.value());
+    let call = |name| block_on(call_builtin_async_in_context(&runtime, name, args)).unwrap();
+    let retained = ledger.snapshot().live_reserved_bytes;
+    for (name, expected) in [
+        ("isnan", [0, 1, 1, 0]),
+        ("isinf", [0, 1, 0, 0]),
+        ("isfinite", [1, 0, 0, 1]),
+    ] {
+        let result = call(name);
+        let Value::LogicalArray(result) = result.value() else {
+            panic!("{name}(half) must return a shaped logical mask");
+        };
+        assert_eq!(result.shape.as_slice(), [2, 1, 2]);
+        assert_eq!(result.data.as_slice(), expected);
+        assert!(ledger.snapshot().live_reserved_bytes > retained);
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+    assert_eq!(call("allfinite").value(), &Value::Bool(false));
+    assert_eq!(call("isnumeric").value(), &Value::Bool(true));
+    assert_eq!(call("isobject").value(), &Value::Bool(true));
+    let isa = |value: &Value, class: &str| {
+        block_on(call_builtin_async_in_context(
+            &runtime,
+            "isa",
+            &[
+                value.clone(),
+                Value::String(StringElement::Text(class.into())),
+            ],
+        ))
+        .unwrap()
+    };
+    for class in ["half", "numeric", "float"] {
+        assert_eq!(isa(half.value(), class).value(), &Value::Bool(true));
+    }
+    assert_eq!(isa(half.value(), "integer").value(), &Value::Bool(false));
+    let unissued = Value::Object(ObjectInstance::new(runmat_types::standard::HALF));
+    assert_eq!(isa(&unissued, "numeric").value(), &Value::Bool(false));
+    assert_eq!(isa(&unissued, "float").value(), &Value::Bool(false));
+
+    let scalar = make_half(Value::Complex(1.0, -0.0));
+    let args = std::slice::from_ref(scalar.value());
+    let call = |name| block_on(call_builtin_async_in_context(&runtime, name, args)).unwrap();
+    assert_eq!(call("isreal").value(), &Value::Bool(false));
+    assert_eq!(call("isfinite").value(), &Value::Bool(true));
+    let empty = make_half(Value::Tensor(Tensor::new(vec![], vec![0, 2, 3]).unwrap()));
+    let args = std::slice::from_ref(empty.value());
+    let call = |name| block_on(call_builtin_async_in_context(&runtime, name, args)).unwrap();
+    assert_eq!(call("isreal").value(), &Value::Bool(true));
+    assert_eq!(call("allfinite").value(), &Value::Bool(true));
+    let result = call("isfinite");
+    let Value::LogicalArray(mask) = result.value() else {
+        panic!("empty half returns a shaped logical mask");
+    };
+    assert_eq!(mask.shape.as_slice(), [0, 2, 3]);
+    assert!(mask.data.as_slice().is_empty());
+
+    let (denied, denied_ledger, _) = self::runtime(1);
+    assert!(block_on(call_builtin_async_in_context(
+        &denied,
+        "isfinite",
+        std::slice::from_ref(half.value()),
+    ))
+    .is_err());
+    assert_eq!(denied_ledger.snapshot().live_reserved_bytes, 0);
+    drop((result, empty, scalar, half));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn builtin_families_preserve_concrete_slots_under_managed_admission() {
     use runmat_types::standard::{
         DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, UNIT_TEST_LOGGED_RECORD,

@@ -89,6 +89,7 @@ fn is_numeric(value: &Value) -> bool {
         | Value::Int(_) => true,
         Value::SparseTensor(sparse) => !sparse.is_logical(),
         Value::GpuTensor(handle) => !handle_is_logical(handle),
+        Value::Object(object) => object.half_array().is_some(),
         _ => false,
     }
 }
@@ -102,6 +103,7 @@ fn is_float(value: &Value) -> bool {
         Value::GpuTensor(handle) => {
             !handle_is_logical(handle) && handle_integer_type(handle).is_none()
         }
+        Value::Object(object) => object.half_array().is_some(),
         _ => false,
     }
 }
