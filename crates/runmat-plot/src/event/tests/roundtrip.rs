@@ -5,8 +5,8 @@ use super::*;
 #[test]
 fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     use crate::plots::figure::{
-        FigureKind, UiTableCellStyle, UiTableFontWeight, UiTablePresentation, UiTableStyleLayer,
-        UiTableStyleTarget, UiTableTextAlignment,
+        FigureKind, UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTablePresentation,
+        UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
     };
 
     let figure = Figure::new_with_kind(FigureKind::Ui);
@@ -45,17 +45,35 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             foreground: Some([1.0, 1.0, 1.0]),
             alignment: None,
             font_weight: Some(UiTableFontWeight::Bold),
+            font_angle: None,
         },
     };
-    let cell_style = UiTableStyleLayer {
+    let mut cell_style = UiTableStyleLayer {
         target: UiTableStyleTarget::Cell { row: 0, column: 0 },
         style: UiTableCellStyle {
             background: None,
             foreground: Some([0.9, 0.8, 0.7]),
             alignment: Some(UiTableTextAlignment::Right),
             font_weight: None,
+            font_angle: None,
         },
     };
+    figure
+        .replace_ui_table_styles(7, vec![table_style, cell_style])
+        .unwrap();
+    let weight_only = FigureScene::capture(&figure);
+    assert_eq!(
+        weight_only.schema_version,
+        FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION
+    );
+    let mut downgraded = weight_only.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table font weight"));
+    assert!(weight_only.into_figure().is_ok());
+    cell_style.style.font_angle = Some(UiTableFontAngle::Italic);
     figure
         .replace_ui_table_styles(7, vec![table_style, cell_style])
         .unwrap();
@@ -75,14 +93,14 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     let scene = FigureScene::capture(&figure);
     assert_eq!(
         scene.schema_version,
-        FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION
+        FigureScene::UI_TABLE_FONT_ANGLE_SCHEMA_VERSION
     );
     let mut downgraded = scene.clone();
-    downgraded.schema_version = FigureScene::UI_TABLE_SCHEMA_VERSION;
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION;
     assert!(downgraded
         .into_figure()
         .unwrap_err()
-        .contains("app table font weight"));
+        .contains("app table font angle"));
     let content = serde_json::to_vec(&scene).unwrap();
     let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
     let mut reopened = reopened.into_figure().unwrap();

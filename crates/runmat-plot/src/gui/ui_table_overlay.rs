@@ -1,6 +1,8 @@
 //! Literal table cells painted by the shared native/browser product overlay.
 
-use crate::plots::figure::{UiTableCellStyle, UiTableFontWeight, UiTableTextAlignment};
+use crate::plots::figure::{
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableTextAlignment,
+};
 use crate::plots::Figure;
 use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
 
@@ -103,17 +105,32 @@ fn paint_styled_cell(
     let position = pos2(x, rect.center().y);
     let font = FontId::proportional(12.0);
     let color = style.foreground.map_or(default_text_color, rgb);
-    if style.font_weight != Some(UiTableFontWeight::Bold) {
+    let bold = style.font_weight == Some(UiTableFontWeight::Bold);
+    let italic = style.font_angle == Some(UiTableFontAngle::Italic);
+    if !bold && !italic {
         painter.text(position, anchor, text, font, color);
         return;
     }
-    let offsets = crate::overlay::text_fill_offsets(true);
-    let galley = painter.layout_no_wrap(text.to_owned(), font, color);
+    let offsets = crate::overlay::text_fill_offsets(bold);
+    let galley = if italic {
+        let mut job = egui::text::LayoutJob::simple(text.to_owned(), font, color, f32::INFINITY);
+        job.sections[0].format.italics = true;
+        painter.layout_job(job)
+    } else {
+        painter.layout_no_wrap(text.to_owned(), font, color)
+    };
     let expansion = offsets
         .iter()
         .copied()
         .fold(egui::Vec2::ZERO, |extent, offset| extent.max(offset));
-    let origin = anchor.anchor_size(position, galley.size() + expansion).min;
+    // Italic glyphs can extend past logical advances. Keep the overhang
+    // inside the same anchored extent used for the shared bold treatment.
+    let extent = if italic {
+        galley.rect.union(galley.mesh_bounds)
+    } else {
+        galley.rect
+    };
+    let origin = anchor.anchor_size(position, extent.size() + expansion).min - extent.min.to_vec2();
     for &offset in offsets {
         painter.galley(origin + offset, galley.clone(), color);
     }
@@ -138,10 +155,10 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
             UiTablePresentation::new(
                 0,
                 position,
-                1,
+                2,
                 1,
                 vec!["Amount".into()],
-                vec![vec!["10".into()]],
+                vec![vec!["10".into()], vec!["10".into()]],
             )
             .unwrap(),
         )
@@ -150,15 +167,30 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     figure
         .replace_ui_table_styles(
             0,
-            vec![UiTableStyleLayer {
-                target: UiTableStyleTarget::Cell { row: 0, column: 0 },
-                style: UiTableCellStyle {
-                    background: Some(selected_color),
-                    foreground: None,
-                    alignment: None,
-                    font_weight: Some(UiTableFontWeight::Bold),
+            vec![
+                UiTableStyleLayer {
+                    target: UiTableStyleTarget::Table,
+                    style: UiTableCellStyle {
+                        font_angle: Some(UiTableFontAngle::Italic),
+                        ..Default::default()
+                    },
                 },
-            }],
+                UiTableStyleLayer {
+                    target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+                    style: UiTableCellStyle {
+                        background: Some(selected_color),
+                        font_weight: Some(UiTableFontWeight::Bold),
+                        ..Default::default()
+                    },
+                },
+                UiTableStyleLayer {
+                    target: UiTableStyleTarget::Cell { row: 1, column: 0 },
+                    style: UiTableCellStyle {
+                        font_angle: Some(UiTableFontAngle::Normal),
+                        ..Default::default()
+                    },
+                },
+            ],
         )
         .unwrap();
     let context = egui::Context::default();
@@ -175,21 +207,34 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     assert!(result.shapes.iter().any(|clip| {
         matches!(&clip.shape, egui::Shape::Rect(rect) if rect.fill == rgb(selected_color))
     }));
-    let glyph_positions = |text: &str| {
+    let glyphs = |text: &str| {
         result
             .shapes
             .iter()
             .filter_map(|clip| match &clip.shape {
-                egui::Shape::Text(shape) if shape.galley.job.text == text => Some(shape.pos),
+                egui::Shape::Text(shape) if shape.galley.job.text == text => Some(shape),
                 _ => None,
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(glyph_positions("Amount").len(), 1, "headers are unstyled");
-    let bold = glyph_positions("10");
+    let headers = glyphs("Amount");
+    assert_eq!(headers.len(), 1, "headers are unstyled");
+    assert!(!headers[0].galley.job.sections[0].format.italics);
+    let (bold, upright): (Vec<_>, Vec<_>) = glyphs("10")
+        .into_iter()
+        .partition(|shape| shape.galley.job.sections[0].format.italics);
     let offsets = crate::overlay::text_fill_offsets(true);
     assert_eq!(bold.len(), offsets.len());
-    for (&position, &offset) in bold.iter().zip(offsets) {
-        assert!(((position - bold[0]) - offset).length() < 0.001);
+    assert_eq!(upright.len(), 1);
+    for (shape, &offset) in bold.iter().zip(offsets) {
+        assert!(((shape.pos - bold[0].pos) - offset).length() < 0.001);
     }
+    // Italic shifts the upper left vertex of each emitted glyph quad.
+    let shear = |shape: &egui::epaint::TextShape| {
+        let row = &shape.galley.rows[0].visuals;
+        let glyphs = &row.mesh.vertices[row.glyph_vertex_range.clone()];
+        glyphs[0].pos.x - glyphs[2].pos.x
+    };
+    assert!(shear(bold[0]) > 0.0);
+    assert_eq!(shear(upright[0]), 0.0);
 }

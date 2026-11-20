@@ -153,7 +153,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             table_height, table_variable_names_from_object, table_variables,
         };
         use runmat_plot::plots::figure::{
-            UiTableCellStyle, UiTableFontWeight, UiTableTextAlignment,
+            UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableTextAlignment,
         };
         use runmat_types::standard::UI_STYLE;
         use runmat_value::ObjectInstance;
@@ -175,6 +175,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let yellow = Value::from("#ffff00");
         let right = Value::from("right");
         let bold = Value::from("bold");
+        let italic = Value::from("italic");
         let normal = Value::from("normal");
         let missing_named_target = Value::from("Torque");
         assert!(
@@ -213,13 +214,19 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 ("BackgroundColor", &green),
                 ("HorizontalAlignment", &right),
                 ("FontWeight", &bold),
+                ("FontAngle", &italic),
             ],
         )
         .unwrap();
         assert_eq!(painted(0, 0).font_weight, Some(UiTableFontWeight::Bold));
+        assert_eq!(painted(0, 0).font_angle, Some(UiTableFontAngle::Italic));
         add(
             styles::Target::Rows(&[1, 2]),
-            &[("BackgroundColor", &yellow), ("FontWeight", &normal)],
+            &[
+                ("BackgroundColor", &yellow),
+                ("FontWeight", &normal),
+                ("FontAngle", &normal),
+            ],
         )
         .unwrap();
         let ordered = styles::read(&runtime, table.value()).unwrap();
@@ -263,12 +270,18 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 foreground: Some([0.0, 0.0, 1.0]),
                 alignment: Some(UiTableTextAlignment::Right),
                 font_weight: Some(UiTableFontWeight::Normal),
+                font_angle: Some(UiTableFontAngle::Normal),
             },
             "later rows override an earlier cell only for properties they specify",
         );
         assert_eq!(painted(1, 1).background, Some([1.0, 1.0, 0.0]));
         assert!(add(styles::Target::Columns(&[3]), &[("FontColor", &red)]).is_err());
         assert!(add(styles::Target::Table, &[("Icon", &Value::from("success"))]).is_err());
+        assert!(add(
+            styles::Target::Table,
+            &[("FontAngle", &Value::from("oblique"))]
+        )
+        .is_err());
         assert!(remove(Some(&[1, 4])).is_err());
         let other = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         assert!(styles::read(&other, table.value()).is_err());
@@ -290,6 +303,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 foreground: None,
                 alignment: Some(UiTableTextAlignment::Right),
                 font_weight: Some(UiTableFontWeight::Bold),
+                font_angle: Some(UiTableFontAngle::Italic),
             },
         );
         assert_eq!(painted(1, 1), UiTableCellStyle::default());

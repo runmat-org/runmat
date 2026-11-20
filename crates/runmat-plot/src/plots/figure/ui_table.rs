@@ -42,6 +42,13 @@ pub enum UiTableFontWeight {
     Bold,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiTableFontAngle {
+    Normal,
+    Italic,
+}
+
 /// Fields implemented by the shared renderer. Missing fields leave the
 /// current cell style unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -52,6 +59,8 @@ pub struct UiTableCellStyle {
     pub alignment: Option<UiTableTextAlignment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_weight: Option<UiTableFontWeight>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_angle: Option<UiTableFontAngle>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -162,6 +171,7 @@ impl UiTablePresentation {
                 result.foreground = layer.style.foreground.or(result.foreground);
                 result.alignment = layer.style.alignment.or(result.alignment);
                 result.font_weight = layer.style.font_weight.or(result.font_weight);
+                result.font_angle = layer.style.font_angle.or(result.font_angle);
             }
         }
         result
@@ -195,6 +205,12 @@ impl UiTablePresentation {
         self.styles
             .iter()
             .any(|layer| layer.style.font_weight.is_some())
+    }
+
+    pub(crate) fn has_font_angle(&self) -> bool {
+        self.styles
+            .iter()
+            .any(|layer| layer.style.font_angle.is_some())
     }
 
     pub(super) fn retained_snapshot_bytes(&self) -> Option<usize> {
