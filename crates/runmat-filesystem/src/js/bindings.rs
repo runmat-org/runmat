@@ -1,3 +1,4 @@
+use crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES;
 use crate::{
     DirEntry, FsMetadata, OpenFileDialogRequest, OpenFileDialogSelection, ReadManyEntry,
     SaveFileDialogRequest, SaveFileDialogSelection,
@@ -10,9 +11,9 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
 use super::convert::{
-    js_error, js_value_to_bytes, map_js_error, open_file_request_to_js, parse_dir_entries,
-    parse_metadata, parse_open_file_selection, parse_save_file_selection, path_to_string,
-    save_file_request_to_js,
+    js_error, js_value_to_bytes, js_value_to_exact_bytes, map_js_error, open_file_request_to_js,
+    parse_dir_entries, parse_metadata, parse_open_file_selection, parse_save_file_selection,
+    path_to_string, save_file_request_to_js,
 };
 use super::workspace_streaming::JsWorkspaceTransfer;
 
@@ -27,6 +28,7 @@ pub(super) struct JsFsFuncs {
     pub(super) workspace_transfer: Option<JsWorkspaceTransfer>,
     read_file: Option<Function>,
     read_version: Option<Function>,
+    read_version_range: Option<Function>,
     lookup_pinned_input: Option<Function>,
     read_pinned_input_directory_page: Option<Function>,
     atomic_create_new: Option<Function>,
@@ -76,6 +78,7 @@ impl JsFsFuncs {
             workspace_transfer: JsWorkspaceTransfer::optional(bindings)?,
             read_file: get_fn(bindings, "readFile")?,
             read_version: get_fn(bindings, "readVersion")?,
+            read_version_range: get_fn(bindings, "readVersionRange")?,
             lookup_pinned_input: get_fn(bindings, "lookupPinnedInput")?,
             read_pinned_input_directory_page: get_fn(bindings, "readPinnedInputDirectoryPage")?,
             atomic_create_new: get_fn(bindings, "atomicCreateNew")?,
@@ -203,6 +206,43 @@ impl JsFsFuncs {
             resolve_maybe_promise(value, "readVersion").await?,
             "readVersion",
         )
+    }
+
+    pub(super) async fn read_version_range_async(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        const OP: &str = "readVersionRange";
+        const MAX_JS_SAFE_INTEGER: u64 = (1 << 53) - 1;
+        if size > MAX_JS_SAFE_INTEGER
+            || length > MAX_WORKSPACE_HOST_PART_BYTES
+            || !size
+                .checked_sub(offset)
+                .is_some_and(|remaining| length as u64 <= remaining)
+        {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "readVersionRange requires a JavaScript-safe range within the pinned size and at most 256 KiB",
+            ));
+        }
+        let function = self.require_fn(&self.read_version_range, OP)?;
+        let value = function
+            .call6(
+                &self.bindings,
+                &JsValue::from(path_to_string(path)),
+                &JsValue::from(version),
+                &JsValue::from_f64(size as f64),
+                &JsValue::from(snapshot),
+                &JsValue::from_f64(offset as f64),
+                &JsValue::from(length as u32),
+            )
+            .map_err(|error| map_js_error(OP, error))?;
+        js_value_to_exact_bytes(resolve_maybe_promise(value, OP).await?, length, OP)
     }
 
     pub(super) async fn lookup_pinned_input(

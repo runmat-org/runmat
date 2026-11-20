@@ -149,7 +149,7 @@ pub(super) async fn project_control_body(
 
 /// Blocking HTTP also serves hosts whose evaluation thread is inside Tokio.
 /// Move only the bounded network operation, never its staging handle or check.
-async fn workspace_blocking<T: Send + 'static>(
+pub(super) async fn workspace_blocking<T: Send + 'static>(
     operation: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> io::Result<T> {
     match tokio::runtime::Handle::try_current() {

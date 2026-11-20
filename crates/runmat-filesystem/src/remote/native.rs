@@ -18,6 +18,8 @@ use reqwest::StatusCode;
 
 #[path = "native/pinned_inputs.rs"]
 mod pinned_inputs;
+#[path = "native/pinned_ranges.rs"]
+mod pinned_ranges;
 #[path = "native/workspace_streaming.rs"]
 mod workspace_streaming;
 use serde::{Deserialize, Serialize};
@@ -1348,6 +1350,35 @@ impl FsProvider for RemoteFsProvider {
             ));
         }
         Ok(bytes)
+    }
+
+    fn supports_sync_version_ranges(&self) -> bool {
+        self.owns_pinned_input_inventory()
+    }
+
+    fn read_version_range_sync(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.fetch_pinned_range_sync(path, version, size, snapshot, offset, length)
+    }
+
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.fetch_pinned_range(path, version, size, snapshot, offset, length)
+            .await
     }
 
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {

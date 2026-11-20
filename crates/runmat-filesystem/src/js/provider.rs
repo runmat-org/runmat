@@ -140,6 +140,20 @@ impl FsProvider for JsFsProvider {
             .await
     }
 
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.funcs
+            .read_version_range_async(path, version, size, snapshot, offset, length)
+            .await
+    }
+
     async fn publish_output(
         &self,
         path: &Path,

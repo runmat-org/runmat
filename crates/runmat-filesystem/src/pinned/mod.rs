@@ -4,6 +4,7 @@ mod mounts;
 mod inventory;
 mod output;
 mod provider;
+mod ranges;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests;
 pub use inventory::{
