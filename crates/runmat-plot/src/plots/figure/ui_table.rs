@@ -35,6 +35,13 @@ pub enum UiTableTextAlignment {
     Right,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiTableFontWeight {
+    Normal,
+    Bold,
+}
+
 /// Fields implemented by the shared renderer. Missing fields leave the
 /// current cell style unchanged.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -43,6 +50,8 @@ pub struct UiTableCellStyle {
     pub background: Option<[f64; 3]>,
     pub foreground: Option<[f64; 3]>,
     pub alignment: Option<UiTableTextAlignment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_weight: Option<UiTableFontWeight>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -152,6 +161,7 @@ impl UiTablePresentation {
                 result.background = layer.style.background.or(result.background);
                 result.foreground = layer.style.foreground.or(result.foreground);
                 result.alignment = layer.style.alignment.or(result.alignment);
+                result.font_weight = layer.style.font_weight.or(result.font_weight);
             }
         }
         result
@@ -179,6 +189,12 @@ impl UiTablePresentation {
 
     pub fn rows(&self) -> &[Vec<String>] {
         &self.rows
+    }
+
+    pub(crate) fn has_font_weight(&self) -> bool {
+        self.styles
+            .iter()
+            .any(|layer| layer.style.font_weight.is_some())
     }
 
     pub(super) fn retained_snapshot_bytes(&self) -> Option<usize> {

@@ -56,10 +56,13 @@ impl FigureSnapshot {
 impl FigureScene {
     pub const SCHEMA_VERSION: u32 = 8;
     pub const UI_TABLE_SCHEMA_VERSION: u32 = 9;
+    pub const UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION: u32 = 13;
 
     fn schema_for_tables(tables: &[crate::plots::figure::UiTablePresentation]) -> u32 {
         if tables.is_empty() {
             Self::SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.has_font_weight()) {
+            Self::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION
         } else {
             Self::UI_TABLE_SCHEMA_VERSION
         }
@@ -326,12 +329,16 @@ impl FigureScene {
         if self.schema_version == 0 || self.schema_version > current {
             return Err(format!(
                 "unsupported figure scene schema version {} (supported 1..={})",
-                self.schema_version,
-                current
+                self.schema_version, current
             ));
         }
-        if !self.ui_tables.is_empty() && self.schema_version != Self::UI_TABLE_SCHEMA_VERSION {
+        if !self.ui_tables.is_empty() && self.schema_version < Self::UI_TABLE_SCHEMA_VERSION {
             return Err("app tables require figure scene schema version 9".into());
+        }
+        if current == Self::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION && self.schema_version < current {
+            return Err(format!(
+                "app table font weight requires figure scene schema version {current}"
+            ));
         }
         if self.schema_version < 2
             && self

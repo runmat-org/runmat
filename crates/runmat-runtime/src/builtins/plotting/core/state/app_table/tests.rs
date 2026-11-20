@@ -152,7 +152,9 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         use crate::builtins::table::{
             table_height, table_variable_names_from_object, table_variables,
         };
-        use runmat_plot::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
+        use runmat_plot::plots::figure::{
+            UiTableCellStyle, UiTableFontWeight, UiTableTextAlignment,
+        };
         use runmat_types::standard::UI_STYLE;
         use runmat_value::ObjectInstance;
         let add_object = |target, style: &Value| {
@@ -172,6 +174,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let blue = Value::from("#0000ff");
         let yellow = Value::from("#ffff00");
         let right = Value::from("right");
+        let bold = Value::from("bold");
+        let normal = Value::from("normal");
         let missing_named_target = Value::from("Torque");
         assert!(
             add(
@@ -205,12 +209,17 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         drop(empty_style);
         add(
             styles::Target::Cells(&[[1, 1]]),
-            &[("BackgroundColor", &green), ("HorizontalAlignment", &right)],
+            &[
+                ("BackgroundColor", &green),
+                ("HorizontalAlignment", &right),
+                ("FontWeight", &bold),
+            ],
         )
         .unwrap();
+        assert_eq!(painted(0, 0).font_weight, Some(UiTableFontWeight::Bold));
         add(
             styles::Target::Rows(&[1, 2]),
-            &[("BackgroundColor", &yellow)],
+            &[("BackgroundColor", &yellow), ("FontWeight", &normal)],
         )
         .unwrap();
         let ordered = styles::read(&runtime, table.value()).unwrap();
@@ -253,6 +262,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 background: Some([1.0, 1.0, 0.0]),
                 foreground: Some([0.0, 0.0, 1.0]),
                 alignment: Some(UiTableTextAlignment::Right),
+                font_weight: Some(UiTableFontWeight::Normal),
             },
             "later rows override an earlier cell only for properties they specify",
         );
@@ -279,6 +289,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 background: Some([0.0, 1.0, 0.0]),
                 foreground: None,
                 alignment: Some(UiTableTextAlignment::Right),
+                font_weight: Some(UiTableFontWeight::Bold),
             },
         );
         assert_eq!(painted(1, 1), UiTableCellStyle::default());

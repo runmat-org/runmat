@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use runmat_plot::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
+use runmat_plot::plots::figure::{UiTableCellStyle, UiTableFontWeight, UiTableTextAlignment};
 use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 
 use super::super::style::rgb8_from_name_or_token;
@@ -27,12 +27,6 @@ fn canonical_property(name: &str) -> Option<&'static str> {
     ]
     .into_iter()
     .find(|key| key.eq_ignore_ascii_case(name))
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FontWeight {
-    Normal,
-    Bold,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +83,7 @@ struct UiStyleFields<'a> {
     background_color: Option<[f64; 3]>,
     font_color: Option<[f64; 3]>,
     font_name: Option<Cow<'a, str>>,
-    font_weight: Option<FontWeight>,
+    font_weight: Option<UiTableFontWeight>,
     font_angle: Option<FontAngle>,
     horizontal_alignment: Option<HorizontalAlignment>,
     horizontal_clipping: Option<HorizontalClipping>,
@@ -115,7 +109,10 @@ impl<'a> UiStyleFields<'a> {
                     style.font_weight = one_of(
                         "FontWeight",
                         value,
-                        &[("normal", FontWeight::Normal), ("bold", FontWeight::Bold)],
+                        &[
+                            ("normal", UiTableFontWeight::Normal),
+                            ("bold", UiTableFontWeight::Bold),
+                        ],
                     )?
                 }
                 Some("FontAngle") => {
@@ -259,7 +256,6 @@ pub(crate) fn prepare_table_style(
     let pairs = object.properties().iter().collect::<Vec<_>>();
     let fields = UiStyleFields::parse(&pairs)?;
     if fields.font_name.is_some()
-        || fields.font_weight.is_some()
         || fields.font_angle.is_some()
         || fields.horizontal_clipping.is_some()
         || fields.interpreter.is_some()
@@ -268,12 +264,13 @@ pub(crate) fn prepare_table_style(
     {
         return Err(plotting_error(
             "addStyle",
-            "addStyle: the selected table renderer only supports background color, font color, and horizontal alignment",
+            "addStyle: the selected table renderer supports background color, font color, font weight, and horizontal alignment",
         ));
     }
     Ok(UiTableCellStyle {
         background: fields.background_color,
         foreground: fields.font_color,
+        font_weight: fields.font_weight,
         alignment: fields
             .horizontal_alignment
             .map(|alignment| match alignment {
@@ -396,7 +393,7 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
             background_color: Some([1.0, 136.0 / 255.0, 0.0]),
             font_color: Some([0.25, 0.1, 1.0]),
             font_name: Some(Cow::Borrowed("Ångström")),
-            font_weight: Some(FontWeight::Bold),
+            font_weight: Some(UiTableFontWeight::Bold),
             font_angle: Some(FontAngle::Italic),
             horizontal_alignment: Some(HorizontalAlignment::Center),
             horizontal_clipping: Some(HorizontalClipping::Left),

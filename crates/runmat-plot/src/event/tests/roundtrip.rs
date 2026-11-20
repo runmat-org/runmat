@@ -5,8 +5,8 @@ use super::*;
 #[test]
 fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     use crate::plots::figure::{
-        FigureKind, UiTableCellStyle, UiTablePresentation, UiTableStyleLayer, UiTableStyleTarget,
-        UiTableTextAlignment,
+        FigureKind, UiTableCellStyle, UiTableFontWeight, UiTablePresentation, UiTableStyleLayer,
+        UiTableStyleTarget, UiTableTextAlignment,
     };
 
     let figure = Figure::new_with_kind(FigureKind::Ui);
@@ -27,12 +27,24 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     assert!(figure.retained_snapshot_bytes().unwrap() <= budget);
     assert!(figure.insert_ui_table(preview.clone()).is_err());
     assert!(figure.retained_snapshot_bytes().unwrap() > before);
+    let legacy_scene = FigureScene::capture(&figure);
+    assert_eq!(
+        legacy_scene.schema_version,
+        FigureScene::UI_TABLE_SCHEMA_VERSION
+    );
+    assert_eq!(
+        legacy_scene.into_figure().unwrap().ui_tables()[0]
+            .cell_style(0, 0)
+            .font_weight,
+        None
+    );
     let table_style = UiTableStyleLayer {
         target: UiTableStyleTarget::Table,
         style: UiTableCellStyle {
             background: Some([0.1, 0.2, 0.3]),
             foreground: Some([1.0, 1.0, 1.0]),
             alignment: None,
+            font_weight: Some(UiTableFontWeight::Bold),
         },
     };
     let cell_style = UiTableStyleLayer {
@@ -41,6 +53,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             background: None,
             foreground: Some([0.9, 0.8, 0.7]),
             alignment: Some(UiTableTextAlignment::Right),
+            font_weight: None,
         },
     };
     figure
@@ -48,6 +61,7 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
         .unwrap();
     let expected = UiTableCellStyle {
         background: table_style.style.background,
+        font_weight: table_style.style.font_weight,
         ..cell_style.style
     };
     let before_refusal = figure.ui_tables()[0].clone();
@@ -59,7 +73,16 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     assert_eq!(figure.ui_tables()[0], before_refusal);
     assert_eq!(figure.ui_tables()[0].cell_style(0, 0), expected);
     let scene = FigureScene::capture(&figure);
-    assert_eq!(scene.schema_version, FigureScene::UI_TABLE_SCHEMA_VERSION);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::UI_TABLE_FONT_WEIGHT_SCHEMA_VERSION
+    );
+    let mut downgraded = scene.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table font weight"));
     let content = serde_json::to_vec(&scene).unwrap();
     let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
     let mut reopened = reopened.into_figure().unwrap();

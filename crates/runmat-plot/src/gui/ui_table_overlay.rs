@@ -1,6 +1,6 @@
 //! Literal table cells painted by the shared native/browser product overlay.
 
-use crate::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
+use crate::plots::figure::{UiTableCellStyle, UiTableFontWeight, UiTableTextAlignment};
 use crate::plots::Figure;
 use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
 
@@ -100,13 +100,23 @@ fn paint_styled_cell(
         UiTableTextAlignment::Center => (rect.center().x, Align2::CENTER_CENTER),
         UiTableTextAlignment::Right => (rect.right() - 6.0, Align2::RIGHT_CENTER),
     };
-    painter.text(
-        pos2(x, rect.center().y),
-        anchor,
-        text,
-        FontId::proportional(12.0),
-        style.foreground.map_or(default_text_color, rgb),
-    );
+    let position = pos2(x, rect.center().y);
+    let font = FontId::proportional(12.0);
+    let color = style.foreground.map_or(default_text_color, rgb);
+    if style.font_weight != Some(UiTableFontWeight::Bold) {
+        painter.text(position, anchor, text, font, color);
+        return;
+    }
+    let offsets = crate::overlay::text_fill_offsets(true);
+    let galley = painter.layout_no_wrap(text.to_owned(), font, color);
+    let expansion = offsets
+        .iter()
+        .copied()
+        .fold(egui::Vec2::ZERO, |extent, offset| extent.max(offset));
+    let origin = anchor.anchor_size(position, galley.size() + expansion).min;
+    for &offset in offsets {
+        painter.galley(origin + offset, galley.clone(), color);
+    }
 }
 
 fn rgb([r, g, b]: [f64; 3]) -> egui::Color32 {
@@ -146,6 +156,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                     background: Some(selected_color),
                     foreground: None,
                     alignment: None,
+                    font_weight: Some(UiTableFontWeight::Bold),
                 },
             }],
         )
@@ -164,4 +175,21 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     assert!(result.shapes.iter().any(|clip| {
         matches!(&clip.shape, egui::Shape::Rect(rect) if rect.fill == rgb(selected_color))
     }));
+    let glyph_positions = |text: &str| {
+        result
+            .shapes
+            .iter()
+            .filter_map(|clip| match &clip.shape {
+                egui::Shape::Text(shape) if shape.galley.job.text == text => Some(shape.pos),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(glyph_positions("Amount").len(), 1, "headers are unstyled");
+    let bold = glyph_positions("10");
+    let offsets = crate::overlay::text_fill_offsets(true);
+    assert_eq!(bold.len(), offsets.len());
+    for (&position, &offset) in bold.iter().zip(offsets) {
+        assert!(((position - bold[0]) - offset).length() < 0.001);
+    }
 }

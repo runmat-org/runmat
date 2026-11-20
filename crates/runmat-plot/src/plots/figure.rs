@@ -506,7 +506,8 @@ pub use metadata_budget::FigureMetadataOverlay;
 #[path = "figure/ui_table.rs"]
 mod ui_table;
 pub use ui_table::{
-    UiTableCellStyle, UiTablePresentation, UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
+    UiTableCellStyle, UiTableFontWeight, UiTablePresentation, UiTableStyleLayer,
+    UiTableStyleTarget, UiTableTextAlignment,
 };
 
 /// One bounded replacement of the table presentation list. Preparation does
