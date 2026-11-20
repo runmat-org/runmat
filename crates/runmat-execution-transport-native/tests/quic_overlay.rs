@@ -4,7 +4,7 @@ use rcgen::{generate_simple_self_signed, CertifiedKey};
 use runmat_execution_artifact::encryption::RunKeyMaterial;
 use runmat_execution_transport_native::frame::{EncryptedFrameSession, FrameKind, FrameLimits};
 use runmat_execution_transport_native::overlay::{
-    PinnedQuicEndpoint, QuicOverlayConnection, QuicOverlayListener,
+    PinnedQuicEndpoint, QuicListenerPorts, QuicOverlayConnection, QuicOverlayListener,
 };
 
 #[tokio::test]
@@ -20,7 +20,9 @@ async fn pinned_quic_carries_only_application_encrypted_frames() {
         FrameLimits::default(),
     )
     .unwrap();
+    assert_eq!(listener.port_selection(), QuicListenerPorts::EPHEMERAL);
     let authority = listener.local_addr().unwrap();
+    assert_ne!(authority.port(), 0);
     let server = tokio::spawn(async move {
         let connection = listener.accept().await.unwrap();
         let frame = connection.receive().await.unwrap();
