@@ -383,6 +383,110 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .is_err());
         }
 
+        let strings = Value::StringArray(
+            StringArray::from_elements_unbounded(
+                vec![
+                    runmat_value::StringElement::from("High"),
+                    runmat_value::StringElement::Missing,
+                ],
+                vec![2, 1],
+            )
+            .unwrap(),
+        );
+        let typed_label = futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                parent.value().clone(),
+                Value::from("Text"),
+                strings.clone(),
+            ]),
+        ))
+        .unwrap();
+        let check_label_text = |expected: &Value, painted: &str| {
+            let selection = selected(typed_label.value());
+            assert_eq!(
+                &read(Some(&runtime), &selection, Some("Text"), "test").unwrap(),
+                expected
+            );
+            let guard = registry();
+            let state = selection.validate(&guard).unwrap();
+            let slot = owned_slot(&runtime, &selection, state, "test").unwrap();
+            assert_eq!(
+                state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .find(|frame| frame.slot == slot)
+                    .unwrap()
+                    .text,
+                painted
+            );
+        };
+        let set_label_text = |value: &Value| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(typed_label.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Text"), value.clone()]),
+                "test",
+            ))
+        };
+        check_label_text(&strings, "High\n<missing>");
+        let equivalent_char = char_row("High\n<missing>");
+        set_label_text(&equivalent_char).unwrap();
+        check_label_text(&equivalent_char, "High\n<missing>");
+
+        let cells = Value::Cell(
+            runmat_value::CellArray::from_column_major(
+                vec![char_row("A"), char_row("B"), char_row("C"), char_row("D")],
+                vec![2, 2],
+            )
+            .unwrap(),
+        );
+        set_label_text(&cells).unwrap();
+        check_label_text(&cells, "A\nB\nC\nD");
+
+        let observations = |shape| {
+            crate::builtins::table::categorical_from_args(FunctionArgumentView::from_slice(&[
+                Value::StringArray(
+                    StringArray::new(
+                        vec!["High".into(), "Low".into(), "High".into(), "Mid".into()],
+                        shape,
+                    )
+                    .unwrap(),
+                ),
+            ]))
+            .unwrap()
+        };
+        let categories = observations(vec![4, 1]);
+        set_label_text(&categories).unwrap();
+        check_label_text(&categories, "High\nLow\nHigh\nMid");
+        assert!(set_label_text(&observations(vec![2, 2])).is_err());
+        assert!(set_label_text(&Value::Cell(
+            runmat_value::CellArray::new(vec![Value::Num(1.)], 1, 1).unwrap(),
+        ))
+        .is_err());
+        let categorical_with_unused = |unused: String| {
+            crate::builtins::table::categorical_from_args(FunctionArgumentView::from_slice(&[
+                Value::StringArray(StringArray::new(vec!["High".into()], vec![1, 1]).unwrap()),
+                Value::StringArray(
+                    StringArray::new(vec!["High".into(), unused], vec![1, 2]).unwrap(),
+                ),
+            ]))
+            .unwrap()
+        };
+        check_label_text(&categories, "High\nLow\nHigh\nMid");
+        let unused = categorical_with_unused("Never projected".into());
+        set_label_text(&unused).unwrap();
+        check_label_text(&unused, "High");
+        let oversized = categorical_with_unused(
+            "x".repeat(runmat_plot::plots::app_control::MAX_APP_CONTROL_TEXT_BYTES),
+        );
+        assert!(set_label_text(&oversized).is_err());
+        check_label_text(&unused, "High");
+        assert!(
+            futures::executor::block_on(try_delete(Some(&runtime), typed_label.value())).unwrap()
+        );
+
         let panel = |container: &Value, title: &str| {
             futures::executor::block_on(create_panel(
                 &runtime,

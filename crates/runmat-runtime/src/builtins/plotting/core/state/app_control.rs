@@ -18,6 +18,8 @@ use runmat_value::Value;
 
 #[path = "app_control/language.rs"]
 mod language;
+#[path = "app_control/label_text.rs"]
+mod label_text;
 pub(crate) use language::set;
 pub use language::{
     create_button, create_grid_layout, create_label, create_panel, create_tab, create_tab_group,
@@ -38,6 +40,9 @@ pub(super) struct Entry {
     pub(super) app_data: AppData,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
+    // Logical MATLAB value retained by the originating Runtime. Scene frames
+    // contain only the renderer's bounded string projection.
+    label_text: Option<callbacks::GraphicsValueToken>,
 }
 
 struct LayoutEntry {
@@ -210,7 +215,7 @@ pub async fn create(
     parent: &Value,
     frame: AppControlFrame,
 ) -> BuiltinResult<RootedValue> {
-    create_with_action(runtime, parent, frame, None, false).await
+    create_with_action(runtime, parent, frame, None, None, false).await
 }
 
 async fn create_with_action(
@@ -218,6 +223,7 @@ async fn create_with_action(
     parent: &Value,
     mut frame: AppControlFrame,
     action: Option<activation::PreparedAction>,
+    label_text: Option<callbacks::GraphicsValueToken>,
     position_supplied: bool,
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "app control";
@@ -297,6 +303,7 @@ async fn create_with_action(
                 app_data: AppData::default(),
                 layout,
                 action: None,
+                label_text,
             },
         );
         publish_with_successor(
@@ -341,7 +348,7 @@ pub(crate) fn read(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.ok_or_else(|| failure(builtin, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), builtin)?;
-    let (frame, action, parent, measured_geometry) = {
+    let (frame, action, label_text, parent, measured_geometry) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -370,12 +377,19 @@ pub(crate) fn read(
                 && state.figure.app_control_frames().iter().any(|group| {
                     Some(group.slot) == frame.parent_slot && group.grid_cell.is_some()
                 }));
+        let entry = &state.app_controls[&slot];
+        let label_text = if name.is_some_and(|name| name.eq_ignore_ascii_case("text")) {
+            entry.label_text.clone()
+        } else {
+            None
+        };
         (
             frame,
-            state.app_controls[&slot]
+            entry
                 .action
                 .as_ref()
                 .and_then(|action| action.token.clone()),
+            label_text,
             parent,
             measured_geometry,
         )
@@ -423,6 +437,12 @@ pub(crate) fn read(
         "layout" if frame.kind != AppControlKind::Tab => {
             grid::layout_value(runtime, selection, builtin)?
         }
+        "text" if frame.kind == AppControlKind::Label => match label_text {
+            Some(text) => text
+                .resolve_in_context(Some(runtime))
+                .ok_or_else(|| failure(builtin, "label text belongs to a retired runtime"))?,
+            None => Value::CharArray(runmat_value::CharArray::new_row(&frame.text)),
+        },
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
         "parent" => graphics_receiver::graphics_receiver_object(parent)
@@ -544,6 +564,27 @@ fn update_frame<T>(
     prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<T>,
     defer_paint: bool,
 ) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
+    update_frame_with_label_text(
+        runtime,
+        work,
+        selection,
+        name,
+        |frame| prepare(frame).map(|result| (result, None)),
+        defer_paint,
+    )
+}
+
+fn update_frame_with_label_text<T>(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+    prepare: impl FnOnce(
+        &mut AppControlFrame,
+    ) -> BuiltinResult<(T, Option<callbacks::GraphicsValueToken>)>,
+    defer_paint: bool,
+) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
+    let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     let (source, slot) = {
         let guard = registry();
         let state = selection
@@ -560,7 +601,12 @@ fn update_frame<T>(
         .position(|frame| frame.slot == slot)
         .ok_or_else(|| failure(name, "control retired"))?;
     let original = frames[index].clone();
-    let result = prepare(&mut frames[index])?;
+    let (result, label_text) = prepare(&mut frames[index])?;
+    if label_text.is_some() {
+        // A later host rejection drops the proposed value; a successful
+        // install retires the old root after releasing the registry.
+        retirement.arm();
+    }
     grid::preserve_occupied_tracks(&mut frames, index, &original);
     let frame = &frames[index];
     grid::validate_placement(&frames, frame, name)?;
@@ -570,7 +616,7 @@ fn update_frame<T>(
             "control properties are outside the admitted bounds",
         ));
     }
-    if *frame == original {
+    if *frame == original && label_text.is_none() {
         work.check()?;
         selection
             .ensure_current()
@@ -581,7 +627,7 @@ fn update_frame<T>(
     if defer_paint {
         stage_for_callback(runtime, work, service.as_ref(), selection, name)?;
     }
-    let scene = {
+    let (scene, old_label_text) = {
         let mut guard = registry();
         let state = selection
             .validate(&guard)
@@ -595,8 +641,20 @@ fn update_frame<T>(
         let predecessor = state.scene_lease.clone();
         let mutation = admitted_mutation(runtime, selection, state, name)?;
         let state = get_state_mut(&mut guard, figure);
-        publish_with_successor(state, candidate, figure, parent, mutation, &predecessor)
+        let old_label_text = label_text.and_then(|text| {
+            state
+                .app_controls
+                .get_mut(&slot)
+                .expect("selected control exists under the registry guard")
+                .label_text
+                .replace(text)
+        });
+        (
+            publish_with_successor(state, candidate, figure, parent, mutation, &predecessor),
+            old_label_text,
+        )
     };
+    drop(old_label_text);
     Ok((result, Some((service, scene))))
 }
 

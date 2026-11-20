@@ -89,9 +89,18 @@ and grid fit measurements. Transparent label backgrounds read back as
 version 10; ordinary controls retain version 9 and restore without the new
 fields.
 
+The live label retains the class and shape of its assigned `Text` value.
+The renderer receives plain text: string and character-cell arrays contribute
+one line per element in MATLAB linear order, and a categorical vector
+contributes its observations in order. Missing string and undefined
+categorical elements display as `<missing>` and `<undefined>`. The renderer
+does not receive the original object, a dictionary of unused categories, or
+any handle authority. Text exceeding the scene's 4,096-byte limit is refused
+before changing either the live property or the frame.
+
 Public `uilabel` still needs the documented parent and reparenting forms,
-structured text inputs, text interpreters, and the remaining accessibility,
-appearance, and lifecycle properties. See the [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
+text interpreters, and the remaining accessibility, appearance, and
+lifecycle properties. See the [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
 and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
 
 `detachGraphicsSurface()` retires the exact service/queue. Publishing the detached

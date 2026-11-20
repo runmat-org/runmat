@@ -129,7 +129,7 @@ async fn construct(
             args = remaining;
         }
     }
-    let callback = edit(&mut frame, args, Some(&mut parent), name)?;
+    let edited = edit(&mut frame, args, Some(&mut parent), name)?;
     let position_supplied = args.chunks_exact(2).any(|pair| {
         text(&pair[0], 32, name).is_ok_and(|key| {
             key.eq_ignore_ascii_case("position")
@@ -138,10 +138,19 @@ async fn construct(
     });
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
-    let action = activation::prepare(runtime, kind, callback, name)?;
+    let action = activation::prepare(runtime, kind, edited.callback, name)?;
+    let label_text = retain_label_text(runtime, edited.label_text, name)?;
     work.check()?;
     if let Some(parent) = parent {
-        return create_with_action(runtime, parent, frame, action, position_supplied).await;
+        return create_with_action(
+            runtime,
+            parent,
+            frame,
+            action,
+            label_text,
+            position_supplied,
+        )
+        .await;
     }
 
     // Use the real uifigure owner. A host attached to a different Figure
@@ -165,8 +174,15 @@ async fn construct(
         name,
     };
     work.check()?;
-    let control =
-        create_with_action(runtime, parent.value(), frame, action, position_supplied).await?;
+    let control = create_with_action(
+        runtime,
+        parent.value(),
+        frame,
+        action,
+        label_text,
+        position_supplied,
+    )
+    .await?;
     let _ = cleanup.parent.take();
     Ok(control)
 }
@@ -241,20 +257,40 @@ pub(crate) async fn set(
         };
     }
     let defer = runtime.graphics_callback_mutation().is_some();
-    let ((), updated) = update_frame(
+    let ((), updated) = update_frame_with_label_text(
         runtime,
         &work,
         selection,
         name,
         |frame| {
-            if edit(frame, args, None, name)?.is_some() {
+            let edited = edit(frame, args, None, name)?;
+            if edited.callback.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
-            Ok(())
+            Ok(((), retain_label_text(runtime, edited.label_text, name)?))
         },
         defer,
     )?;
     complete_update(runtime, &work, updated, defer).await
+}
+
+fn retain_label_text(
+    runtime: &RuntimeContext,
+    value: Option<&Value>,
+    name: &'static str,
+) -> BuiltinResult<Option<callbacks::GraphicsValueToken>> {
+    value
+        .map(|value| {
+            let _entered = runtime.enter();
+            callbacks::retain_value_in_context(Some(runtime), value.clone(), name)
+        })
+        .transpose()
+}
+
+#[derive(Default)]
+struct EditedControl<'a> {
+    callback: Option<&'a Value>,
+    label_text: Option<&'a Value>,
 }
 
 fn edit<'a>(
@@ -262,14 +298,14 @@ fn edit<'a>(
     args: FunctionArgumentView<'a>,
     mut construction_parent: Option<&mut Option<&'a Value>>,
     name: &'static str,
-) -> BuiltinResult<Option<&'a Value>> {
+) -> BuiltinResult<EditedControl<'a>> {
     if !args.len().is_multiple_of(2) {
         return Err(failure(name, "control properties require name-value pairs"));
     }
     if args.len() > 64 {
         return Err(failure(name, "too many control properties"));
     }
-    let mut callback = None;
+    let mut edited = EditedControl::default();
     for pair in args.chunks_exact(2) {
         let key = text(pair.get(0).expect("property pair"), 32, name)?;
         let value = pair.get(1).expect("property pair");
@@ -280,6 +316,10 @@ fn edit<'a>(
             }
         }
         match key.as_str() {
+            "text" if frame.kind == AppControlKind::Label => {
+                frame.text = label_text::display(value, name)?;
+                edited.label_text = Some(value);
+            }
             "text" if !frame.kind.accepts_children() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?
             }
@@ -397,7 +437,7 @@ fn edit<'a>(
                     selected_slot: frame.kind.selected_tab(),
                 };
             }
-            key if callback_matches(key, frame.kind) => callback = Some(value),
+            key if callback_matches(key, frame.kind) => edited.callback = Some(value),
             _ => return Err(failure(name, "unsupported control property")),
         }
     }
@@ -407,7 +447,7 @@ fn edit<'a>(
             "control properties are outside the admitted bounds",
         ));
     }
-    Ok(callback)
+    Ok(edited)
 }
 
 fn is_callback(key: &str) -> bool {
