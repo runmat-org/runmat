@@ -39,6 +39,11 @@ pub(crate) mod callbacks;
 pub(crate) mod mode_properties;
 #[path = "state/property_mutation.rs"]
 mod property_mutation;
+#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+#[path = "state/receiver_wait.rs"]
+mod receiver_wait;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use receiver_wait::wait_for_captured_figure_close;
 pub(crate) use axes_modes::{
     set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
     set_y_direction_for_axes_for_property,
@@ -3143,36 +3148,59 @@ pub struct FigureEventView<'a> {
 type FigureObserver = dyn for<'a> Fn(FigureEventView<'a>) + Send + Sync + 'static;
 
 struct FigureObserverRegistry {
-    observers: Mutex<Vec<Arc<FigureObserver>>>,
+    observers: Mutex<FigureObservers>,
+}
+
+#[derive(Default)]
+struct FigureObservers {
+    persistent: Vec<Arc<FigureObserver>>,
+    waiters: Vec<(FigureHandle, std::sync::Weak<futures::task::AtomicWaker>)>,
 }
 
 impl FigureObserverRegistry {
     fn new() -> Self {
         Self {
-            observers: Mutex::new(Vec::new()),
+            observers: Mutex::new(FigureObservers::default()),
         }
     }
 
     fn install(&self, observer: Arc<FigureObserver>) {
         let mut guard = self.observers.lock().expect("figure observers poisoned");
-        guard.push(observer);
+        guard.persistent.push(observer);
     }
 
     fn notify(&self, view: FigureEventView<'_>) {
-        let snapshot = {
+        let (snapshot, waiters) = {
             let guard = self.observers.lock().expect("figure observers poisoned");
-            guard.clone()
+            (guard.persistent.clone(), guard.wakers(Some(view.handle)))
         };
+        for waiter in waiters {
+            waiter.wake();
+        }
         for observer in snapshot {
             observer(view);
         }
     }
 
-    fn is_empty(&self) -> bool {
-        self.observers
+    fn wake_waiters(&self, handle: Option<FigureHandle>) {
+        let waiters = self
+            .observers
             .lock()
-            .map(|guard| guard.is_empty())
-            .unwrap_or(true)
+            .expect("figure observers poisoned")
+            .wakers(handle);
+        for waiter in waiters {
+            waiter.wake();
+        }
+    }
+}
+
+impl FigureObservers {
+    fn wakers(&self, handle: Option<FigureHandle>) -> Vec<Arc<futures::task::AtomicWaker>> {
+        self.waiters
+            .iter()
+            .filter(|(selected, _)| handle.is_none_or(|handle| *selected == handle))
+            .filter_map(|(_, waiter)| waiter.upgrade())
+            .collect()
     }
 }
 
@@ -4201,9 +4229,6 @@ pub fn install_figure_observer(observer: Arc<FigureObserver>) -> BuiltinResult<(
 fn notify_event<'a>(view: FigureEventView<'a>) {
     note_recent_figure(view.handle);
     if let Some(registry) = FIGURE_OBSERVERS.get() {
-        if registry.is_empty() {
-            return;
-        }
         registry.notify(view);
     }
 }
@@ -4229,6 +4254,14 @@ fn notify_without_figure(handle: FigureHandle, kind: FigureEventKind) {
         receiver: None,
         scene: None,
     });
+}
+
+fn notify_figure_retired(handle: FigureHandle, notify_closed: bool) {
+    if notify_closed {
+        notify_without_figure(handle, FigureEventKind::Closed);
+    } else if let Some(observers) = FIGURE_OBSERVERS.get() {
+        observers.wake_waiters(Some(handle));
+    }
 }
 
 fn note_recent_figure(handle: FigureHandle) {
@@ -4259,6 +4292,9 @@ pub fn reset_plot_state() {
     drop(reg);
     drop(retired);
     reset_recent_figures();
+    if let Some(observers) = FIGURE_OBSERVERS.get() {
+        observers.wake_waiters(None);
+    }
 }
 
 pub fn take_recent_figures() -> Vec<FigureHandle> {
@@ -4860,9 +4896,7 @@ fn close_figure_selected_with_notice(
                 crate::context::retire_selected_scene(receiver);
             }
             drop(existed);
-            if notify_closed {
-                notify_without_figure(handle, FigureEventKind::Closed);
-            }
+            notify_figure_retired(handle, notify_closed);
             return Ok(handle);
         }
     }
@@ -4873,9 +4907,7 @@ fn close_figure_selected_with_notice(
         crate::context::retire_selected_scene(receiver);
     }
     drop(existed);
-    if notify_closed {
-        notify_without_figure(handle, FigureEventKind::Closed);
-    }
+    notify_figure_retired(handle, notify_closed);
     Ok(handle)
 }
 

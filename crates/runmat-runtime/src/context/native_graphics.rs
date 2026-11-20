@@ -119,6 +119,31 @@ impl NativeGraphicsAttachment {
         Ok(observed)
     }
 
+    /// Wait on the lifetime of this attachment's already selected native
+    /// Figure. The session's existing callback lane continues to drive input.
+    /// This prerequisite does not register the language builtin.
+    #[doc(hidden)]
+    pub async fn wait_for_selected_figure_close(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Result<(), RuntimeError> {
+        super::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "waitfor",
+            "waiting for a Figure requires an unbounded workspace",
+        )?;
+        // The same admission used by native geometry proves this attachment,
+        // its callback queue and the original Figure's window and scene.
+        let generation = runtime.cancellation();
+        self.selected_window_port(runtime, receiver, scene, &generation)?;
+        let invocation = runtime.clone().with_cancellation_token(generation);
+        invocation
+            .scope(state::wait_for_captured_figure_close(&invocation, receiver.clone()))
+            .await
+    }
+
     fn selected_window_port(
         &self,
         runtime: &super::RuntimeContext,
