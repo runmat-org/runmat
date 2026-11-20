@@ -1,6 +1,7 @@
 use super::lifecycle::delete_metadata_property;
 use super::metadata::*;
 use super::{DYNAMIC_PROPERTY_CLASS, STATIC_PROPERTY_METADATA_CLASS};
+use crate::object::handle_mutation::SelectedHandleMutation;
 use crate::BuiltinResult;
 use runmat_builtins::{
     DYNAMIC_ERROR_DUPLICATE, DYNAMIC_ERROR_INVALID_METADATA, DYNAMIC_ERROR_INVALID_TARGET,
@@ -25,6 +26,7 @@ pub(crate) async fn addprop_builtin(
         "addprop",
     )?;
     validate_property_name(&property_name, "addprop")?;
+    crate::object::handle_validity::require_language_property(&property_name)?;
     let Value::HandleObject(handle) = &target else {
         return Err(dynamic_error(
             "addprop",
@@ -76,47 +78,38 @@ pub(crate) async fn addprop_builtin(
     };
     let mut published = definition;
     published.metadata_handle = Some(metadata_handle.target);
-    runmat_gc::gc_record_handle_write(
-        &handle.target,
-        &Value::HandleObject(metadata_handle.clone()),
-    );
-    runmat_gc::gc_with_value_mut(&handle.target, |value| -> BuiltinResult<()> {
-        let Value::Object(object) = value else {
-            return Err(dynamic_error(
-                "addprop",
-                &DYNAMIC_ERROR_INVALID_TARGET,
-                "addprop: handle target is not an object",
-            ));
-        };
-        // Recheck after allocation in case a GC hook changed observable
-        // state. No property or value is published on this rejection path.
-        admitted_addprop_definition(object, &property_name)?;
-        let default = super::projection::empty_default(runtime.as_ref())?;
-        crate::execution::object::replacement::add_dynamic_property(
-            runtime.as_ref(),
-            object,
-            published,
-            default.value().clone(),
-            |message, source| {
-                dynamic_error_with_source(
-                    "addprop",
-                    &runmat_builtins::ADDPROP_ERROR_ALLOCATION,
-                    message,
-                    source,
-                )
-            },
-            |message| dynamic_error("addprop", &DYNAMIC_ERROR_INVALID_TARGET, message),
-        )?;
-        Ok(())
-    })
-    .map_err(|source| {
-        dynamic_error_with_source(
+    let error = |error| {
+        publication_error(
+            error,
             "addprop",
             &DYNAMIC_ERROR_INVALID_TARGET,
-            "addprop: invalid handle target during publication",
-            source,
+            "addprop: invalid or changed handle target during publication",
         )
-    })??;
+    };
+    let selected = SelectedHandleMutation::capture(runtime.as_ref(), handle).map_err(error)?;
+    admitted_addprop_definition(selected.original(), &property_name)?;
+    let mut replacement = selected.original().clone();
+    let default = super::projection::empty_default(runtime.as_ref())?;
+    crate::execution::object::replacement::add_dynamic_property(
+        runtime.as_ref(),
+        &mut replacement,
+        published,
+        default.value().clone(),
+        |message, source| {
+            dynamic_error_with_source(
+                "addprop",
+                &runmat_builtins::ADDPROP_ERROR_ALLOCATION,
+                message,
+                source,
+            )
+        },
+        |message| dynamic_error("addprop", &DYNAMIC_ERROR_INVALID_TARGET, message),
+    )?;
+    selected
+        .publish_object(replacement, |object| {
+            admitted_addprop_definition(object, &property_name).map(|_| ())
+        })
+        .map_err(error)?;
     Ok(metadata)
 }
 

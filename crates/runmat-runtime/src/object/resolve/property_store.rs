@@ -2,6 +2,7 @@
 //! Metadata/access admission is shared; value objects return replacements while
 //! handle objects publish to their authentic target or invoke an in-place setter.
 use super::*;
+use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
 use runmat_value::{HandleRef, ObjectInstance};
 
 enum Store {
@@ -160,6 +161,16 @@ fn invalid_handle() -> RuntimeError {
     )
 }
 
+fn publication_error(error: HandleMutationError) -> RuntimeError {
+    match error {
+        HandleMutationError::Invalid | HandleMutationError::Gc(_) => invalid_handle(),
+        HandleMutationError::Changed => {
+            mex("RunMat:PropertyChanged", "Property changed before assignment")
+        }
+        HandleMutationError::Runtime(error) => error,
+    }
+}
+
 pub(super) fn require_valid_handle(handle: &HandleRef) -> Result<(), RuntimeError> {
     if handle.valid {
         Ok(())
@@ -301,36 +312,20 @@ pub(super) async fn store_handle(
             return Ok(result);
         }
         Store::Stored => {
-            // Prepare outside the GC borrow. Allocation and retirement can
-            // reenter owners; publication checks the original generation.
-            let snapshot = runmat_gc::gc_with_value(&handle.target, |target| {
-                target_object(&handle, target).cloned()
-            })
-            .map_err(|_| invalid_handle())??;
-            let mut replacement = snapshot.clone();
+            let selected =
+                SelectedHandleMutation::capture(context, &handle).map_err(publication_error)?;
+            let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
-            let replacement =
-                RootedValue::in_optional_context(Value::Object(replacement), context)?;
-            let prepared = replacement.into_value_and_lease();
-            let _replacement_roots = prepared.1;
-            let replacement = prepared.0;
-            let old = runmat_gc::gc_with_value_mut(&handle.target, |target| {
-                let live = target_object(&handle, target)?;
-                if !live.shares_generation_with(&snapshot)
-                    || !matches!(admit(live, &field, caller)?, Store::Stored)
-                {
+            selected.publish_object(replacement, |live| {
+                if !matches!(admit(live, &field, caller)?, Store::Stored) {
                     return Err(mex(
                         "RunMat:PropertyChanged",
                         "Property changed before assignment",
                     ));
                 }
-                runmat_gc::gc_record_handle_write(&handle.target, &replacement);
-                Ok::<_, RuntimeError>(std::mem::replace(target, replacement))
+                Ok(())
             })
-            .map_err(|_| invalid_handle())??;
-            // Resource destruction may reenter owners/GC; never run it while
-            // holding the managed target's mutable borrow.
-            drop(old);
+            .map_err(publication_error)?;
         }
     }
     RootedValue::in_optional_context(Value::HandleObject(handle), context)

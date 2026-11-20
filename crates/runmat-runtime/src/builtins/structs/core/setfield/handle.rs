@@ -3,6 +3,7 @@ use super::errors;
 use super::object::ensure_object_family_enabled;
 use crate::builtins::structs::core::field_path::FieldStep;
 use crate::execution::RootedValue;
+use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
 use crate::BuiltinResult;
 use runmat_builtins::{
     SETFIELD_ERROR_INVALID_HANDLE, SETFIELD_ERROR_NON_STRUCT_ASSIGNMENT,
@@ -26,34 +27,24 @@ pub(super) async fn assign_into_handle(
             &SETFIELD_ERROR_NON_STRUCT_ASSIGNMENT,
         ));
     }
-    if !crate::is_handle_valid(&handle) {
-        return Err(invalid_handle(&handle, None));
-    }
-    let current = runmat_gc::gc_clone_value(&handle.target)
-        .map_err(|error| invalid_handle(&handle, Some(error.to_string())))?;
-    let updated = assign_into_value(runtime, current.clone(), steps, rhs).await?;
-    runmat_gc::gc_with_value_mut(&handle.target, |target| -> BuiltinResult<()> {
-        let target_valid = match target {
-            Value::Object(obj) => !matches!(
-                obj.properties().get(crate::HANDLE_VALID_FLAG_PROPERTY),
-                Some(Value::Bool(false))
-            ),
-            _ => false,
-        };
-        if !target_valid {
-            return Err(invalid_handle(&handle, None));
-        }
-        if *target != current {
-            return Err(errors::with_message(
-                "setfield: handle target changed during asynchronous assignment",
-                &SETFIELD_ERROR_OBJECT_PROPERTY,
-            ));
-        }
-        runmat_gc::gc_record_handle_write(&handle.target, updated.value());
-        *target = updated.value().clone();
-        Ok(())
-    })
-    .map_err(|error| invalid_handle(&handle, Some(error.to_string())))??;
+    let map_error = |error| match error {
+        HandleMutationError::Invalid => invalid_handle(&handle, None),
+        HandleMutationError::Gc(error) => invalid_handle(&handle, Some(error.to_string())),
+        HandleMutationError::Changed => errors::with_message(
+            "setfield: handle target changed during asynchronous assignment",
+            &SETFIELD_ERROR_OBJECT_PROPERTY,
+        ),
+        HandleMutationError::Runtime(error) => error,
+    };
+    let selected = SelectedHandleMutation::capture(runtime, &handle).map_err(map_error)?;
+    let updated = assign_into_value(
+        runtime,
+        Value::Object(selected.original().clone()),
+        steps,
+        rhs,
+    )
+    .await?;
+    selected.publish(updated, |_| Ok(())).map_err(map_error)?;
     super::super::construction::root(runtime, Value::HandleObject(handle))
 }
 

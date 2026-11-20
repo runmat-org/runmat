@@ -1,7 +1,10 @@
 //! Owner-checked dynamic-property deletion and metadata alias lifecycle.
-use super::metadata::{dynamic_error, dynamic_error_with_source, metadata_target_and_name};
+use super::metadata::{
+    dynamic_error, dynamic_error_with_source, metadata_target_and_name, publication_error,
+};
 use super::{DYNAMIC_PROPERTY_CLASS, TARGET_FIELD, VALID_FIELD};
 use crate::BuiltinResult;
+use crate::object::handle_mutation::SelectedHandleMutation;
 use runmat_builtins::{DYNAMIC_ERROR_INVALID_METADATA, DYNAMIC_ERROR_INVALID_TARGET};
 use runmat_value::{HandleRef, ObjectInstance, Value};
 
@@ -62,47 +65,44 @@ fn remove_owned_definition(
     name: &str,
     metadata_handle: runmat_gc::GcHandle,
 ) -> BuiltinResult<()> {
-    runmat_gc::gc_with_value_mut(&target.target, |value| -> BuiltinResult<()> {
-        let Value::Object(object) = value else {
-            return Err(dynamic_error(
-                DYNAMIC_PROPERTY_CLASS,
-                &DYNAMIC_ERROR_INVALID_TARGET,
-                "dynamic property target is not an object",
-            ));
-        };
-        owned_definition(object, name, metadata_handle)?;
-        let (removed, definition) = crate::execution::object::replacement::remove_dynamic_property(
-            runtime,
-            object,
-            name,
-            |message, source| {
-                dynamic_error_with_source(
-                    DYNAMIC_PROPERTY_CLASS,
-                    &DYNAMIC_ERROR_INVALID_TARGET,
-                    message,
-                    source,
-                )
-            },
-            |message| {
-                dynamic_error(
-                    DYNAMIC_PROPERTY_CLASS,
-                    &DYNAMIC_ERROR_INVALID_TARGET,
-                    message,
-                )
-            },
-        )?;
-        drop(removed);
-        drop(definition);
-        Ok(())
-    })
-    .map_err(|source| {
-        dynamic_error_with_source(
+    let error = |error| {
+        publication_error(
+            error,
             DYNAMIC_PROPERTY_CLASS,
             &DYNAMIC_ERROR_INVALID_TARGET,
-            "dynamic property target is invalid during removal",
-            source,
+            "dynamic property target is invalid or changed during removal",
         )
-    })?
+    };
+    let selected = SelectedHandleMutation::capture(runtime, target).map_err(error)?;
+    owned_definition(selected.original(), name, metadata_handle)?;
+    let mut replacement = selected.original().clone();
+    let removed = crate::execution::object::replacement::remove_dynamic_property(
+        runtime,
+        &mut replacement,
+        name,
+        |message, source| {
+            dynamic_error_with_source(
+                DYNAMIC_PROPERTY_CLASS,
+                &DYNAMIC_ERROR_INVALID_TARGET,
+                message,
+                source,
+            )
+        },
+        |message| {
+            dynamic_error(
+                DYNAMIC_PROPERTY_CLASS,
+                &DYNAMIC_ERROR_INVALID_TARGET,
+                message,
+            )
+        },
+    )?;
+    selected
+        .publish_object(replacement, |current| {
+            owned_definition(current, name, metadata_handle)
+        })
+        .map_err(error)?;
+    drop(removed);
+    Ok(())
 }
 
 fn set_metadata_validity(

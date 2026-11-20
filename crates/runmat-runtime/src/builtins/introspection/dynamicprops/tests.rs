@@ -250,6 +250,28 @@ fn dynamic_property_supports_value_access_and_metadata_mutation() {
             ],
         ))
         .expect("set dynamic property");
+        let Value::HandleObject(handle) = &target else {
+            panic!("target handle");
+        };
+        let stale = crate::object::handle_mutation::SelectedHandleMutation::capture(None, handle)
+            .expect("original stored property generation");
+        let stale_snapshot = stale.original().clone();
+        block_on(crate::object::resolve::store_member_traced(
+            target.clone(),
+            "gain".into(),
+            Value::Num(8.0),
+            None,
+        ))
+        .expect("default subsasgn writes the same dynamic property");
+        block_on(crate::call_builtin_async(
+            "setfield",
+            &[target.clone(), Value::String("gain".into()), Value::Num(7.0)],
+        ))
+        .expect("restore original value in a different generation");
+        assert!(matches!(
+            stale.publish_object(stale_snapshot, |_| Ok(())),
+            Err(crate::object::handle_mutation::HandleMutationError::Changed)
+        ));
         let value = block_on(crate::call_builtin_async(
             "getfield",
             &[target.clone(), Value::String("gain".into())],

@@ -34,6 +34,7 @@ fn setfield_updates_handle_target() {
     let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
     let mut inner = ObjectInstance::new("PointHandle".to_string());
     inner.replace_property_unbounded("x".to_string(), Value::Num(0.0));
+    inner.replace_property_unbounded("y".to_string(), Value::Num(f64::NAN));
     let gc_ptr = gc_allocate(Value::Object(inner)).expect("gc allocation");
     let handle_ptr = gc_ptr;
     let handle = HandleRef {
@@ -57,6 +58,7 @@ fn setfield_updates_handle_target() {
     match pointee {
         Value::Object(obj) => {
             assert_eq!(obj.properties().get("x"), Some(&Value::Num(7.0)));
+            assert!(matches!(obj.property("y"), Some(Value::Num(y)) if y.is_nan()));
         }
         other => panic!("expected object pointee, got {other:?}"),
     }

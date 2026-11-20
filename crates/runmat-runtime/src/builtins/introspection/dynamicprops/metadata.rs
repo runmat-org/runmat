@@ -1,4 +1,5 @@
 use super::{DYNAMICPROPS_CLASS, DYNAMIC_PROPERTY_CLASS, TARGET_FIELD, VALID_FIELD};
+use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_builtins::{
     BuiltinErrorDescriptor, DYNAMIC_ERROR_INVALID_METADATA, DYNAMIC_ERROR_INVALID_NAME,
@@ -37,6 +38,22 @@ pub(super) fn dynamic_error_with_source(
     builder.build()
 }
 
+pub(super) fn publication_error(
+    error: HandleMutationError,
+    builtin: impl AsRef<str>,
+    descriptor: &'static BuiltinErrorDescriptor,
+    detail: &'static str,
+) -> RuntimeError {
+    match error {
+        HandleMutationError::Gc(source) => {
+            dynamic_error_with_source(builtin, descriptor, detail, source)
+        }
+        HandleMutationError::Invalid | HandleMutationError::Changed => {
+            dynamic_error(builtin, descriptor, detail)
+        }
+        HandleMutationError::Runtime(error) => error,
+    }
+}
 pub fn empty_metadata_result() -> Value {
     Value::Tensor(Tensor::new(vec![], vec![0, 0]).expect("empty tensor"))
 }
@@ -477,23 +494,16 @@ pub fn metadata_assignment(
         runtime,
     )?;
     let (target, name) = metadata_target_and_name(runtime, metadata)?;
-    let source = runmat_gc::gc_with_value(&target.target, |target| match target {
-        Value::Object(object) => Ok(object.clone()),
-        _ => Err(dynamic_error(
+    let error = |error| {
+        publication_error(
+            error,
             DYNAMIC_PROPERTY_CLASS,
             &DYNAMIC_ERROR_INVALID_METADATA,
-            "dynamic property target is not an object",
-        )),
-    })
-    .map_err(|source| {
-        dynamic_error_with_source(
-            DYNAMIC_PROPERTY_CLASS,
-            &DYNAMIC_ERROR_INVALID_METADATA,
-            "dynamic property target is invalid",
-            source,
+            "dynamic property target is invalid or changed during preparation",
         )
-    })??;
-    let mut definition = source.dynamic_property(&name).cloned().ok_or_else(|| {
+    };
+    let selected = SelectedHandleMutation::capture(runtime, &target).map_err(error)?;
+    let mut definition = selected.original().dynamic_property(&name).cloned().ok_or_else(|| {
         dynamic_error(
             DYNAMIC_PROPERTY_CLASS,
             &DYNAMIC_ERROR_INVALID_METADATA,
@@ -532,7 +542,7 @@ pub fn metadata_assignment(
     let Value::Object(projected_object) = projected.value() else {
         unreachable!("metadata object")
     };
-    let mut replacement = source.clone();
+    let mut replacement = selected.original().clone();
     crate::execution::object::replacement::replace_dynamic_definition(
         runtime,
         &mut replacement,
@@ -565,32 +575,7 @@ pub fn metadata_assignment(
                 )
             })?;
     }
-    runmat_gc::gc_with_value_mut(&target.target, |target| -> BuiltinResult<()> {
-        let Value::Object(current) = target else {
-            return Err(dynamic_error(
-                DYNAMIC_PROPERTY_CLASS,
-                &DYNAMIC_ERROR_INVALID_METADATA,
-                "dynamic property target changed during preparation",
-            ));
-        };
-        if !current.shares_generation_with(&source) {
-            return Err(dynamic_error(
-                DYNAMIC_PROPERTY_CLASS,
-                &DYNAMIC_ERROR_INVALID_METADATA,
-                "dynamic property target changed during preparation",
-            ));
-        }
-        *current = replacement;
-        Ok(())
-    })
-    .map_err(|source| {
-        dynamic_error_with_source(
-            DYNAMIC_PROPERTY_CLASS,
-            &DYNAMIC_ERROR_INVALID_METADATA,
-            "dynamic property target is invalid",
-            source,
-        )
-    })??;
+    selected.publish_object(replacement, |_| Ok(())).map_err(error)?;
     *metadata = projected_object.clone();
     Ok(true)
 }
