@@ -12,6 +12,10 @@ use crate::execution::RootedValue;
 use crate::RuntimeError;
 use runmat_value::{NumericDType, Value};
 
+#[path = "explanation/predictors.rs"]
+mod predictors;
+use predictors::Predictors;
+
 /// Immutable inputs and observed predictions for the custom-data branch.
 /// This is an unfitted regression seed, not a language-level `lime` value
 /// or a claim that a surrogate was fitted.
@@ -22,7 +26,7 @@ pub struct SelectedLimeRegressionSamples {
     blackbox: RootedValue,
     synthetic_data: RootedValue,
     fitted: RootedValue,
-    shape: FloatingMatrix,
+    predictors: Predictors,
 }
 
 impl SelectedLimeRegressionSamples {
@@ -39,7 +43,7 @@ impl SelectedLimeRegressionSamples {
     }
 
     pub fn num_synthetic_data(&self) -> usize {
-        self.shape.rows
+        self.predictors.rows
     }
 
     /// Evaluate one finite matching query row without rebuilding or
@@ -59,17 +63,13 @@ impl SelectedLimeRegressionSamples {
         let query = RootedValue::in_captured_context(query, runtime, &allocation)?;
         scope
             .construct_result_unboxed(move |runtime| async move {
-                let shape = FloatingMatrix::inspect(query.value())
-                    .ok_or_else(|| invalid("QueryPoint must be a host single or double row"))?;
-                if shape.rows != 1
-                    || shape.cols != self.shape.cols
-                    || shape.dtype != self.shape.dtype
-                {
-                    return Err(invalid(
-                        "QueryPoint must match the custom data's type and predictors",
-                    ));
-                }
-                check_finite(&runtime, &allocation, query.value(), "QueryPoint").await?;
+                Predictors::inspect(
+                    &runtime,
+                    &allocation,
+                    query.value(),
+                    Some(&self.predictors.schema),
+                )
+                .await?;
                 evaluate(&runtime, &allocation, &self.callable, query.value(), 1).await
             })
             .await
@@ -79,7 +79,10 @@ impl SelectedLimeRegressionSamples {
 impl RuntimeContext {
     /// Actual `CustomSyntheticData` prediction for `Type="regression"` and
     /// an already-bound local callable. The caller supplies the explicit
-    /// form; this host path does not register partial language dispatch.
+    /// form, with a real host matrix or an ordinary table with one value per
+    /// variable and observation. Nested, sparse, and device predictors and
+    /// predictors with missing values are not admitted by this staged path.
+    /// It does not register partial language dispatch.
     #[doc(hidden)]
     pub fn prepare_selected_lime_regression_samples(
         &self,
@@ -95,26 +98,29 @@ impl RuntimeContext {
                 "this custom-data path requires an already-bound local regression function",
             ));
         }
-        let shape = FloatingMatrix::inspect(&synthetic_data).ok_or_else(|| {
-            invalid("CustomSyntheticData must be a nonempty host single or double matrix")
-        })?;
         let scope = self.prepare_poll_scope()?;
         let blackbox = RootedValue::in_captured_context(blackbox, self, &allocation)?;
         let data = RootedValue::in_captured_context(synthetic_data, self, &allocation)?;
         Ok(scope.construct_result_unboxed(move |runtime| async move {
-            check_finite(&runtime, &allocation, data.value(), "CustomSyntheticData").await?;
+            let predictors = Predictors::inspect(&runtime, &allocation, data.value(), None).await?;
             let target =
                 RootedValue::in_captured_context(blackbox.value().clone(), &runtime, &allocation)?;
             let callable = RepeatableCallable::select_deferred_rooted(Some(&runtime), target)?;
-            let fitted =
-                evaluate(&runtime, &allocation, &callable, data.value(), shape.rows).await?;
+            let fitted = evaluate(
+                &runtime,
+                &allocation,
+                &callable,
+                data.value(),
+                predictors.rows,
+            )
+            .await?;
             Ok(SelectedLimeRegressionSamples {
                 session: runtime.local_identity(),
                 callable,
                 blackbox,
                 synthetic_data: data,
                 fitted,
-                shape,
+                predictors,
             })
         }))
     }
@@ -224,23 +230,17 @@ async fn check_finite(
     match input {
         Value::Num(value) if value.is_finite() => {}
         Value::Tensor(tensor) => {
-            let mut cooperation = runtime.cpu_cooperation();
-            let len = tensor.len();
-            for start in (0..len).step_by(1024) {
-                let count = (len - start).min(1024);
-                if (start..start + count).any(|index| {
-                    !tensor
-                        .numeric_value_at(index)
-                        .is_some_and(|value| value.is_finite())
-                }) {
-                    return Err(nonfinite());
+            return predictors::scan(runtime, allocation, tensor.len(), |index| {
+                if tensor
+                    .numeric_value_at(index)
+                    .is_some_and(|value| value.is_finite())
+                {
+                    Ok(())
+                } else {
+                    Err(nonfinite())
                 }
-                cooperation
-                    .checkpoint(count as u64)
-                    .await
-                    .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
-                check(runtime, allocation)?;
-            }
+            })
+            .await;
         }
         _ => return Err(nonfinite()),
     }

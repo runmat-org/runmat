@@ -109,7 +109,10 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
     use crate::user_functions::test_support::{
         exact_fixture_runtime, exact_local_binding, exact_local_value, rooted_single_value_sequence,
     };
-    use std::{cell::Cell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     let runtime = exact_fixture_runtime();
     let _scope = runtime.enter();
@@ -127,6 +130,8 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
     let handle = exact_local_value("predict_for_lime", binding.clone());
     let calls = Rc::new(Cell::new(0));
     let seen = calls.clone();
+    let observed_tables = Rc::new(RefCell::new(Vec::new()));
+    let tables = observed_tables.clone();
     let _invoke = crate::user_functions::install_local_bound_function_invoker(Rc::new(
         move |runtime, actual, arguments, outputs, _| {
             assert_eq!(actual, binding);
@@ -134,6 +139,9 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
             let values = arguments.view();
             assert_eq!(values.len(), 1);
             let inputs = values[0].clone();
+            if crate::builtins::table::is_table_value(&inputs) {
+                tables.borrow_mut().push(inputs.clone());
+            }
             let model = model.clone();
             let seen = seen.clone();
             crate::execution::admit_executable_sequence_with(&runtime, move || async move {
@@ -166,7 +174,7 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
     let samples = tensor_value(vec![4.0, 5.0, 6.0], 3, 1);
     let prepare =
         |sample: Value| runtime.prepare_selected_lime_regression_samples(handle.clone(), sample);
-    assert!(prepare(Value::Bool(true)).is_err());
+    assert!(block_on(prepare(Value::Bool(true)).unwrap()).is_err());
     assert!(block_on(prepare(tensor_value(vec![f64::NAN], 1, 1)).unwrap()).is_err());
     assert_eq!(calls.get(), 0);
     let result = block_on(prepare(samples.clone()).unwrap()).unwrap();
@@ -212,7 +220,7 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
     let cancel = runmat_execution::CancellationSource::new();
     let cancelled = runtime.clone().with_cancellation_token(cancel.token());
     let mut pending = std::pin::pin!(cancelled
-        .prepare_selected_lime_regression_samples(handle, samples)
+        .prepare_selected_lime_regression_samples(handle.clone(), samples)
         .unwrap());
     let mut cx = std::task::Context::from_waker(futures::task::noop_waker_ref());
     for _ in 0..4 {
@@ -228,6 +236,71 @@ fn lime_custom_samples_retain_exact_regression_predictions_without_refitting() {
         std::task::Poll::Ready(Err(_))
     ));
     assert_eq!(calls.get(), 4);
+
+    let groups = |labels: &[&str]| {
+        let labels = Value::StringArray(
+            runmat_value::StringArray::new_2d(
+                labels.iter().map(|label| (*label).to_owned()).collect(),
+                labels.len(),
+                1,
+            )
+            .unwrap(),
+        );
+        let args = crate::builtins::common::test_support::builtin_arguments(vec![labels]);
+        crate::builtins::table::categorical_from_args(args.view()).unwrap()
+    };
+    let names = || vec!["x1".into(), "Group".into(), "Region".into()];
+    let regions = Value::StringArray(
+        runmat_value::StringArray::new_2d(vec!["A".into(), "B".into(), "A".into()], 3, 1).unwrap(),
+    );
+    let samples = table_from_columns(
+        names(),
+        vec![
+            tensor_value(vec![4.0, 5.0, 6.0], 3, 1),
+            groups(&["west", "east", "west"]),
+            regions,
+        ],
+    )
+    .unwrap();
+    let result = block_on(prepare(samples.clone()).unwrap()).unwrap();
+    assert_eq!(result.num_synthetic_data(), 3);
+    assert_eq!(result.synthetic_data(), &samples);
+    assert_eq!(tensor(result.fitted()).shape(), [3, 1]);
+    assert!((tensor(result.fitted()).materialize_f64()[1] - 11.0).abs() < 1.0e-10);
+
+    let query_columns = || vec![Value::Num(7.0), groups(&["east"]), Value::string("B")];
+    let query = table_from_columns(names(), query_columns()).unwrap();
+    let mut reordered = query_columns();
+    reordered.swap(0, 1);
+    let mut narrower_numeric_class = query_columns();
+    narrower_numeric_class[0] = Value::Tensor(Tensor::from_f32(vec![7.0], vec![1, 1]).unwrap());
+    let mut missing = query_columns();
+    missing[2] = Value::String(runmat_value::StringElement::missing());
+    for invalid in [
+        Value::Num(7.0),
+        samples.clone(),
+        table_from_columns(
+            vec!["Group".into(), "x1".into(), "Region".into()],
+            reordered,
+        )
+        .unwrap(),
+        table_from_columns(
+            vec!["x1".into(), "Renamed".into(), "Region".into()],
+            query_columns(),
+        )
+        .unwrap(),
+        table_from_columns(names(), narrower_numeric_class).unwrap(),
+        table_from_columns(names(), missing).unwrap(),
+    ] {
+        assert!(block_on(result.predict_query(&runtime, invalid)).is_err());
+    }
+    assert_eq!(calls.get(), 5);
+    assert_eq!(observed_tables.borrow().as_slice(), [samples.clone()]);
+
+    let prediction = block_on(result.predict_query(&runtime, query.clone())).unwrap();
+    assert!((tensor(prediction.value()).materialize_f64()[0] - 15.0).abs() < 1.0e-10);
+    assert_eq!(calls.get(), 6);
+    assert_eq!(observed_tables.borrow().as_slice(), [samples, query]);
 }
 
 #[test]
