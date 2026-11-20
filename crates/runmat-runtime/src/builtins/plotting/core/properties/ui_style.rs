@@ -1,13 +1,33 @@
-//! Validated inputs for the UI Style presentation properties. This layer
-//! neither creates a MATLAB object nor applies anything to a component.
+//! Session-issued Style objects and their validated presentation properties.
 
 use std::borrow::Cow;
 
 use runmat_plot::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
-use runmat_value::Value;
+use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 
 use super::super::style::rgb8_from_name_or_token;
-use crate::{builtins::plotting::plotting_error, BuiltinResult, RuntimeError};
+use crate::builtins::plotting::{coordinate_admission::CoordinateWork, plotting_error};
+use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult, RuntimeError};
+use runmat_types::standard::UI_STYLE;
+
+const MAX_STYLE_TEXT_BYTES: usize = 1024;
+
+fn canonical_property(name: &str) -> Option<&'static str> {
+    [
+        "BackgroundColor",
+        "FontColor",
+        "FontName",
+        "FontWeight",
+        "FontAngle",
+        "HorizontalAlignment",
+        "HorizontalClipping",
+        "Interpreter",
+        "Icon",
+        "IconAlignment",
+    ]
+    .into_iter()
+    .find(|key| key.eq_ignore_ascii_case(name))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FontWeight {
@@ -84,28 +104,28 @@ impl<'a> UiStyleFields<'a> {
     fn parse(pairs: &[(&str, &'a Value)]) -> BuiltinResult<Self> {
         let mut style = Self::default();
         for &(name, value) in pairs {
-            match name.to_ascii_lowercase().as_str() {
-                "backgroundcolor" => style.background_color = rgb("BackgroundColor", value)?,
-                "fontcolor" => style.font_color = rgb("FontColor", value)?,
-                "fontname" => {
+            match canonical_property(name) {
+                Some("BackgroundColor") => style.background_color = rgb("BackgroundColor", value)?,
+                Some("FontColor") => style.font_color = rgb("FontColor", value)?,
+                Some("FontName") => {
                     let font = text("FontName", value)?;
                     style.font_name = (!font.is_empty()).then_some(font);
                 }
-                "fontweight" => {
+                Some("FontWeight") => {
                     style.font_weight = one_of(
                         "FontWeight",
                         value,
                         &[("normal", FontWeight::Normal), ("bold", FontWeight::Bold)],
                     )?
                 }
-                "fontangle" => {
+                Some("FontAngle") => {
                     style.font_angle = one_of(
                         "FontAngle",
                         value,
                         &[("normal", FontAngle::Normal), ("italic", FontAngle::Italic)],
                     )?
                 }
-                "horizontalalignment" => {
+                Some("HorizontalAlignment") => {
                     style.horizontal_alignment = one_of(
                         "HorizontalAlignment",
                         value,
@@ -116,7 +136,7 @@ impl<'a> UiStyleFields<'a> {
                         ],
                     )?
                 }
-                "horizontalclipping" => {
+                Some("HorizontalClipping") => {
                     style.horizontal_clipping = one_of(
                         "HorizontalClipping",
                         value,
@@ -126,7 +146,7 @@ impl<'a> UiStyleFields<'a> {
                         ],
                     )?
                 }
-                "interpreter" => {
+                Some("Interpreter") => {
                     style.interpreter = one_of(
                         "Interpreter",
                         value,
@@ -138,7 +158,7 @@ impl<'a> UiStyleFields<'a> {
                         ],
                     )?
                 }
-                "icon" => {
+                Some("Icon") => {
                     // Custom file and image inputs need an authorized asset
                     // owner and an actual UI renderer, so stay unadmitted.
                     style.icon = one_of(
@@ -154,7 +174,7 @@ impl<'a> UiStyleFields<'a> {
                         ],
                     )?
                 }
-                "iconalignment" => {
+                Some("IconAlignment") => {
                     style.icon_alignment = one_of(
                         "IconAlignment",
                         value,
@@ -174,11 +194,70 @@ impl<'a> UiStyleFields<'a> {
     }
 }
 
+/// Staged constructor/property-edit boundary. The resulting immutable object
+/// preserves whether property values were specified. The language route stays
+/// gated pending the reference's post-application alias/edit behavior.
+#[allow(dead_code)]
+pub(crate) fn materialize(
+    runtime: &RuntimeContext,
+    original: Option<&Value>,
+    pairs: &[(&str, &Value)],
+) -> BuiltinResult<RootedValue> {
+    let work = CoordinateWork::admit(Some(runtime), "uistyle")?;
+    let _scope = runtime.enter();
+    UiStyleFields::parse(pairs)?;
+    let mut builder = match original {
+        Some(value) => style_object(runtime, value, "uistyle")?
+            .clone()
+            .into_unbounded_builder()
+            .map_err(|_| plotting_error("uistyle", "Style properties have a foreign owner"))?,
+        None => UnboundedObjectBuilder::with_property_capacity(UI_STYLE, 10),
+    };
+    for &(name, value) in pairs {
+        let name = canonical_property(name).expect("property name was validated");
+        builder.insert(name.to_owned(), value.clone());
+    }
+    let style = builder
+        .finish()
+        .with_ui_style_issuer(runtime.session_lease());
+    let result = RootedValue::in_context(Value::Object(style), runtime)?;
+    work.finish(Ok(result))
+}
+
+pub(crate) fn style_object<'a>(
+    runtime: &RuntimeContext,
+    value: &'a Value,
+    builtin: &'static str,
+) -> BuiltinResult<&'a ObjectInstance> {
+    let Value::Object(object) = value else {
+        return Err(plotting_error(
+            builtin,
+            "expected an issued UI Style object",
+        ));
+    };
+    if object.is_class(UI_STYLE)
+        && object.selected_class().is_none()
+        && object.ui_style_is_issued_by(&runtime.session_lease())
+    {
+        Ok(object)
+    } else {
+        Err(plotting_error(
+            builtin,
+            "Style belongs to another session or was not issued",
+        ))
+    }
+}
+
 /// Prepare the style fields implemented by the existing table renderer.
 /// Refuse styles the renderer cannot honor before changing a live table.
-#[allow(dead_code)] // Live transaction is staged until Style handle registration.
-pub(crate) fn prepare_table_style(pairs: &[(&str, &Value)]) -> BuiltinResult<UiTableCellStyle> {
-    let fields = UiStyleFields::parse(pairs)?;
+#[allow(dead_code)] // The live transaction has no language route yet.
+pub(crate) fn prepare_table_style(
+    runtime: &RuntimeContext,
+    style: &Value,
+) -> BuiltinResult<UiTableCellStyle> {
+    let object = style_object(runtime, style, "addStyle")?;
+    let pairs = object.properties().iter().collect::<Vec<_>>();
+    let fields = UiStyleFields::parse(&pairs)?;
     if fields.font_name.is_some()
         || fields.font_weight.is_some()
         || fields.font_angle.is_some()
@@ -224,11 +303,14 @@ fn one_of<P: Copy>(
 fn text<'a>(property: &str, value: &'a Value) -> BuiltinResult<Cow<'a, str>> {
     let text = match value {
         Value::String(text) => text.as_str().map(Cow::Borrowed),
-        Value::StringArray(array) if array.data().len() == 1 => {
+        Value::StringArray(array) if array.data().len() == 1 && array.validate_layout().is_ok() => {
             array.data()[0].as_str().map(Cow::Borrowed)
         }
-        Value::CharArray(array) if array.shape() == [0, 0] => Some(Cow::Borrowed("")),
-        Value::CharArray(array) if matches!(array.shape(), [1, _]) => {
+        Value::CharArray(array) if array.shape() == [0, 0] && array.validate_layout().is_ok() => {
+            Some(Cow::Borrowed(""))
+        }
+        Value::CharArray(array) if matches!(array.shape(), [1, length] if *length <= MAX_STYLE_TEXT_BYTES) =>
+        {
             array
                 .validate_layout()
                 .map_err(|_| invalid_property(property, "a valid character row"))?;
@@ -239,7 +321,13 @@ fn text<'a>(property: &str, value: &'a Value) -> BuiltinResult<Cow<'a, str>> {
         }
         _ => None,
     };
-    text.ok_or_else(|| invalid_property(property, "a nonmissing text scalar or character row"))
+    text.filter(|value| value.len() <= MAX_STYLE_TEXT_BYTES)
+        .ok_or_else(|| {
+            invalid_property(
+                property,
+                "a bounded nonmissing text scalar or character row",
+            )
+        })
 }
 
 fn rgb(property: &str, value: &Value) -> BuiltinResult<Option<[f64; 3]>> {

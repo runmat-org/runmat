@@ -3,7 +3,10 @@
 
 use super::*;
 use crate::builtins::plotting::properties::{select_graphics_property, ui_style};
+use crate::builtins::table::table_from_columns;
 use runmat_plot::plots::figure::{UiTableCellStyle, UiTableStyleLayer, UiTableStyleTarget};
+use runmat_types::standard::UI_STYLE;
+use runmat_value::{CellArray, ObjectArray, StringArray, Tensor};
 
 const ADD: &str = "addStyle";
 const REMOVE: &str = "removeStyle";
@@ -19,12 +22,13 @@ pub(crate) enum Target<'a> {
     Cells(&'a [[usize; 2]]),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone)]
 pub(crate) struct AppliedStyle {
     /// Each application is one order number, regardless of the list length.
     /// Selectors retain their input order, including entries beyond preview.
     pub(crate) targets: Box<[UiTableStyleTarget]>,
     pub(crate) style: UiTableCellStyle,
+    object: GraphicsValueToken,
 }
 
 struct SelectedTable {
@@ -112,11 +116,115 @@ pub(crate) fn read(runtime: &RuntimeContext, table: &Value) -> BuiltinResult<Arc
     Ok(selected.ordered)
 }
 
+/// The staged readback preserves application order and includes a typed Style
+/// for every row, including rows outside the bounded renderer preview.
+pub(crate) fn configurations(
+    runtime: &RuntimeContext,
+    table: &Value,
+) -> BuiltinResult<RootedValue> {
+    let work = CoordinateWork::admit(Some(runtime), READ)?;
+    let selected = SelectedTable::capture(runtime, table, READ)?;
+    let _scope = runtime.enter();
+    let count = selected.ordered.len();
+    let shape = [count, 1];
+    let mut targets = Vec::with_capacity(count);
+    let mut indices = Vec::with_capacity(count);
+    let mut objects = Vec::with_capacity(count);
+    for entry in selected.ordered.iter() {
+        work.check()?;
+        let (target, index) = index_value(&entry.targets)?;
+        targets.push(target.to_owned());
+        indices.push(index);
+        let stored = entry
+            .object
+            .resolve_in_context(Some(runtime))
+            .ok_or_else(|| style_error(READ, "applied Style has retired"))?;
+        objects.push(ui_style::style_object(runtime, &stored, READ)?.clone());
+    }
+    let result = table_from_columns(
+        vec!["Target".into(), "TargetIndex".into(), "Style".into()],
+        vec![
+            Value::StringArray(StringArray::new(targets, shape.to_vec()).map_err(read_error)?),
+            Value::Cell(CellArray::new(indices, count, 1).map_err(read_error)?),
+            Value::ObjectArray(
+                ObjectArray::from_objects(UI_STYLE, objects, shape.to_vec()).map_err(read_error)?,
+            ),
+        ],
+    )?;
+    let result = RootedValue::in_context(result, runtime)?;
+    work.check()?;
+    selected
+        .selection
+        .ensure_current()
+        .map_err(|cause| map_figure_error(READ, cause))?;
+    Ok(result)
+}
+
+fn index_value(targets: &[UiTableStyleTarget]) -> BuiltinResult<(&'static str, Value)> {
+    use UiTableStyleTarget::*;
+
+    let one_based = |n: usize| (n + 1) as f64;
+    let unexpected = || style_error(READ, "applied style contains inconsistent selectors");
+    let Some(first) = targets.first() else {
+        return Err(unexpected());
+    };
+    if matches!(first, Table) && targets.len() == 1 {
+        // No positional index is retained for whole-table mode. Its MATLAB
+        // readback spelling still needs a reference check before publication.
+        return Ok(("table", Value::from("")));
+    }
+    let mut values = Vec::with_capacity(targets.len());
+    let (name, shape) = match first {
+        Row { .. } => {
+            for &target in targets {
+                let Row { row } = target else {
+                    return Err(unexpected());
+                };
+                values.push(one_based(row));
+            }
+            ("row", vec![1, targets.len()])
+        }
+        Column { .. } => {
+            for &target in targets {
+                let Column { column } = target else {
+                    return Err(unexpected());
+                };
+                values.push(one_based(column));
+            }
+            ("column", vec![1, targets.len()])
+        }
+        Cell { .. } => {
+            for &target in targets {
+                let Cell { row, .. } = target else {
+                    return Err(unexpected());
+                };
+                values.push(one_based(row));
+            }
+            for &target in targets {
+                let Cell { column, .. } = target else {
+                    return Err(unexpected());
+                };
+                values.push(one_based(column));
+            }
+            ("cell", vec![targets.len(), 2])
+        }
+        Table => return Err(unexpected()),
+    };
+    Ok((
+        name,
+        Value::Tensor(Tensor::new(values, shape).map_err(read_error)?),
+    ))
+}
+
+fn read_error(detail: String) -> crate::RuntimeError {
+    style_error(READ, &detail)
+}
+
 pub(crate) async fn add(
     runtime: &RuntimeContext,
     table: &Value,
     target: Target<'_>,
-    pairs: &[(&str, &Value)],
+    style: &Value,
 ) -> BuiltinResult<()> {
     let work = CoordinateWork::admit(Some(runtime), ADD)?;
     let selected = SelectedTable::capture(runtime, table, ADD)?;
@@ -127,9 +235,19 @@ pub(crate) async fn add(
         ));
     }
     let targets = checked_targets(target, selected.preview(ADD)?)?;
-    let style = ui_style::prepare_table_style(pairs)?;
+    let paint = ui_style::prepare_table_style(runtime, style)?;
+    let mut retirement = retire_revoked_values_on_exit(Some(runtime));
+    let object = {
+        let _scope = runtime.enter();
+        retain_value_in_context(Some(runtime), style.clone(), ADD)?
+    };
+    retirement.arm();
     let mut ordered = selected.ordered.to_vec();
-    ordered.push(AppliedStyle { targets, style });
+    ordered.push(AppliedStyle {
+        targets,
+        style: paint,
+        object,
+    });
     commit(runtime, &work, selected, ordered, ADD).await
 }
 
@@ -139,6 +257,8 @@ pub(crate) async fn remove(
     order: Option<&[usize]>,
 ) -> BuiltinResult<()> {
     let work = CoordinateWork::admit(Some(runtime), REMOVE)?;
+    let mut retirement = retire_revoked_values_on_exit(Some(runtime));
+    retirement.arm();
     let selected = SelectedTable::capture(runtime, table, REMOVE)?;
     let ordered = match order {
         None if selected.ordered.is_empty() => {
@@ -192,7 +312,7 @@ fn checked_targets(
     }
     let mut targets = Vec::with_capacity(count);
     let index = |value: usize, bound: usize| {
-        if (1..=bound).contains(&value) {
+        if (1..=bound).contains(&value) && (value as u64) <= (1u64 << 53) {
             Ok(value - 1)
         } else {
             Err(invalid())
@@ -388,7 +508,7 @@ async fn commit(
     Ok(())
 }
 
-fn style_error(builtin: &'static str, detail: &'static str) -> RuntimeError {
+fn style_error(builtin: &'static str, detail: &str) -> RuntimeError {
     terminal(
         crate::build_runtime_error(format!("{builtin}: {detail}"))
             .with_builtin(builtin)

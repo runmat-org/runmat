@@ -1,7 +1,7 @@
 mod equation;
 use runmat_execution::resource::ExactShared;
 use runmat_gc_api::{Trace, Tracer};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, Weak};
 
 use super::optimization_model::storage::{Backing, MetadataRef};
 use super::optimization_model::{
@@ -124,6 +124,7 @@ pub(super) enum NativeObjectPayload {
     MemmapReceiver(SharedNativeState<MemmapReceiverState>),
     TcpAuthority(ForeignRef),
     GraphicsReceiver(GraphicsReceiverRef),
+    UiStyle(UiStyleIssuer),
     WebViewerReceiver,
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
@@ -132,6 +133,17 @@ pub(super) enum NativeObjectPayload {
     OptimizationProblem(SharedNativeState<OptimizationProblemData>),
     ActiveSetWarmStart(SharedNativeState<ActiveSetWarmStartData>),
     EquationProblem(SharedNativeState<EquationProblemData>),
+}
+
+/// A style object carries selected-session provenance without owning the
+/// lifetime of that session. Plain class-shaped objects cannot supply it.
+#[derive(Clone, Debug)]
+pub(super) struct UiStyleIssuer(Weak<()>);
+
+impl PartialEq for UiStyleIssuer {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.ptr_eq(&other.0)
+    }
 }
 
 impl NativeObjectPayload {
@@ -222,6 +234,7 @@ impl NativeObjectPayload {
             Self::MatFileAuthority(value) => Self::MatFileAuthority(value.clone()),
             Self::TcpAuthority(value) => Self::TcpAuthority(value.clone()),
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
+            Self::UiStyle(value) => Self::UiStyle(value.clone()),
             Self::WebViewerReceiver => Self::WebViewerReceiver,
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
@@ -247,6 +260,7 @@ pub enum ObjectPersistencePayloadKind {
     MemmapReceiver,
     TcpAuthority,
     GraphicsReceiver,
+    UiStyle,
     WebViewerReceiver,
     NumericFactor,
     AnalyzerReport,
@@ -268,6 +282,7 @@ impl Trace for NativeObjectPayload {
             | Self::MatFileAuthority(_)
             | Self::TcpAuthority(_)
             | Self::GraphicsReceiver(_)
+            | Self::UiStyle(_)
             | Self::WebViewerReceiver => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) => {}
             Self::DeferredTall(value) => value.get().source().trace(tracer),
@@ -406,7 +421,9 @@ impl ObjectInstance {
             Some(NativeObjectPayload::DatasetAuthority(_)) => {
                 ObjectPersistencePayloadKind::DatasetAuthority
             }
-            Some(NativeObjectPayload::DeferredTall(_)) => ObjectPersistencePayloadKind::DeferredTall,
+            Some(NativeObjectPayload::DeferredTall(_)) => {
+                ObjectPersistencePayloadKind::DeferredTall
+            }
             Some(NativeObjectPayload::MatFileAuthority(_)) => {
                 ObjectPersistencePayloadKind::MatFileAuthority
             }
@@ -419,6 +436,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::GraphicsReceiver(_)) => {
                 ObjectPersistencePayloadKind::GraphicsReceiver
             }
+            Some(NativeObjectPayload::UiStyle(_)) => ObjectPersistencePayloadKind::UiStyle,
             Some(NativeObjectPayload::WebViewerReceiver) => {
                 ObjectPersistencePayloadKind::WebViewerReceiver
             }
@@ -563,7 +581,9 @@ impl ObjectInstance {
         self.with_native(NativeObjectPayload::DatasetAuthority(reference))
     }
     pub fn with_deferred_tall(self, plan: DeferredTallPlan) -> Self {
-        self.with_native(NativeObjectPayload::DeferredTall(SharedNativeState::new(plan)))
+        self.with_native(NativeObjectPayload::DeferredTall(SharedNativeState::new(
+            plan,
+        )))
     }
     pub fn with_matfile_authority(self, reference: ForeignRef) -> Self {
         self.with_native(NativeObjectPayload::MatFileAuthority(reference))
@@ -573,6 +593,19 @@ impl ObjectInstance {
     }
     pub fn with_graphics_receiver(self, receiver: GraphicsReceiverRef) -> Self {
         self.with_native(NativeObjectPayload::GraphicsReceiver(receiver))
+    }
+
+    /// Mark the exact session-issued Style value as a non-durable object.
+    pub fn with_ui_style_issuer(self, issuer: Weak<()>) -> Self {
+        self.with_native(NativeObjectPayload::UiStyle(UiStyleIssuer(issuer)))
+    }
+
+    pub fn ui_style_is_issued_by(&self, issuer: &Weak<()>) -> bool {
+        matches!(
+            self.generation().native_payload.as_ref(),
+            Some(NativeObjectPayload::UiStyle(owner))
+                if owner.0.ptr_eq(issuer) && owner.0.upgrade().is_some()
+        )
     }
 
     /// Mark a non-durable Viewer receiver. The selected Runtime session must

@@ -17,7 +17,7 @@ use runmat_value::Value;
 const BUILTIN: &str = "uitable";
 
 // The live table owns the style transaction; language registration waits for
-// the full typed Style object and target contract.
+// the complete Style property, target and renderer contract.
 #[allow(dead_code)]
 #[path = "app_table/styles.rs"]
 pub(crate) mod styles;

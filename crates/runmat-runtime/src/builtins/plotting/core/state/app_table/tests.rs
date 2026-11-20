@@ -148,9 +148,19 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(host.admissions.get(), 3);
         assert_eq!(host.presentations.get(), 2);
 
+        use crate::builtins::plotting::properties::ui_style;
+        use crate::builtins::table::{
+            table_height, table_variable_names_from_object, table_variables,
+        };
         use runmat_plot::plots::figure::{UiTableCellStyle, UiTableTextAlignment};
+        use runmat_types::standard::UI_STYLE;
+        use runmat_value::ObjectInstance;
+        let add_object = |target, style: &Value| {
+            futures::executor::block_on(styles::add(&runtime, table.value(), target, style))
+        };
         let add = |target, pairs: &[(&str, &Value)]| {
-            futures::executor::block_on(styles::add(&runtime, table.value(), target, pairs))
+            let style = ui_style::materialize(&runtime, None, pairs)?;
+            add_object(target, style.value())
         };
         let remove = |order: Option<&[usize]>| {
             futures::executor::block_on(styles::remove(&runtime, table.value(), order))
@@ -162,11 +172,28 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let blue = Value::from("#0000ff");
         let yellow = Value::from("#ffff00");
         let right = Value::from("right");
-        add(
-            styles::Target::Table,
-            &[("BackgroundColor", &red), ("FontColor", &blue)],
+        let empty_style = ui_style::materialize(&runtime, None, &[]).unwrap();
+        let whole_style = ui_style::materialize(
+            &runtime,
+            Some(empty_style.value()),
+            &[("backgroundColor", &red), ("FontColor", &blue)],
         )
         .unwrap();
+        add_object(styles::Target::Table, whole_style.value()).unwrap();
+        let successor = ui_style::materialize(
+            &runtime,
+            Some(whole_style.value()),
+            &[("BackgroundColor", &green)],
+        )
+        .unwrap();
+        assert_eq!(
+            ui_style::style_object(&runtime, successor.value(), "test")
+                .unwrap()
+                .property("BackgroundColor"),
+            Some(&green),
+        );
+        drop(whole_style);
+        drop(empty_style);
         add(
             styles::Target::Cells(&[[1, 1]]),
             &[("BackgroundColor", &green), ("HorizontalAlignment", &right)],
@@ -180,6 +207,37 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let ordered = styles::read(&runtime, table.value()).unwrap();
         assert_eq!(ordered.len(), 3, "the row vector is one style application");
         assert_eq!(ordered[2].targets.len(), 2);
+        drop(ordered);
+        let configurations = |count| {
+            let rooted = styles::configurations(&runtime, table.value()).unwrap();
+            let Value::Object(value) = rooted.value() else {
+                panic!("expected a table of applied Styles");
+            };
+            assert_eq!(table_height(value).unwrap(), count);
+            assert_eq!(
+                table_variable_names_from_object(value).unwrap(),
+                ["Target", "TargetIndex", "Style"],
+            );
+            rooted
+        };
+        let applied = configurations(3);
+        let Value::Object(configurations_table) = applied.value() else {
+            unreachable!();
+        };
+        let variables = table_variables(configurations_table).unwrap();
+        let Some(Value::ObjectArray(objects)) = variables.fields.get("Style") else {
+            panic!("expected the Style column to use typed object storage");
+        };
+        assert_eq!(objects.shape(), [3, 1]);
+        let stored = ui_style::style_object(&runtime, &objects.data()[0], "test").unwrap();
+        assert_eq!(stored.property("BackgroundColor"), Some(&red));
+        let Some(Value::Cell(indices)) = variables.fields.get("TargetIndex") else {
+            panic!("expected a TargetIndex cell column");
+        };
+        assert_eq!(
+            indices.data()[2],
+            Value::Tensor(runmat_value::Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap())
+        );
         assert_eq!(
             painted(0, 0),
             UiTableCellStyle {
@@ -195,15 +253,17 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert!(remove(Some(&[1, 4])).is_err());
         let other = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
         assert!(styles::read(&other, table.value()).is_err());
+        let foreign = ui_style::materialize(&other, None, &[]).unwrap();
+        assert!(add_object(styles::Target::Table, foreign.value()).is_err());
+        let forged = Value::Object(ObjectInstance::new(UI_STYLE));
+        assert!(add_object(styles::Target::Table, &forged).is_err());
         host.reject_before_commit.set(true);
         assert!(remove(Some(&[1, 3])).is_err());
-        assert_eq!(
-            styles::read(&runtime, table.value()).unwrap().as_ref(),
-            ordered.as_ref()
-        );
+        assert_eq!(configurations(3).value(), applied.value());
         host.reject_before_commit.set(false);
         remove(Some(&[1, 3])).unwrap();
         assert_eq!(styles::read(&runtime, table.value()).unwrap().len(), 1);
+        configurations(1);
         assert_eq!(
             painted(0, 0),
             UiTableCellStyle {
@@ -215,6 +275,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         assert_eq!(painted(1, 1), UiTableCellStyle::default());
         remove(None).unwrap();
         assert!(styles::read(&runtime, table.value()).unwrap().is_empty());
+        configurations(0);
         assert_eq!(painted(0, 0), UiTableCellStyle::default());
         let staged = host.staged.get();
         host.reject_presentation.set(true);
