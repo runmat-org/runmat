@@ -165,10 +165,18 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
   readonly workspaceTransfer?: RunMatWorkspaceTransfer;
   readonly lookupPinnedInput?: NonNullable<RunMatFilesystemProvider["lookupPinnedInput"]>;
   readonly readPinnedInputDirectoryPage?: NonNullable<RunMatFilesystemProvider["readPinnedInputDirectoryPage"]>;
+  readonly readVersionRange?: NonNullable<RunMatFilesystemProvider["readVersionRange"]>;
   private readonly readWorkspaceVersion: RunMatFilesystemProvider["readVersion"];
 
   constructor(private readonly workspace: RunMatFilesystemProvider) {
     this.readWorkspaceVersion = workspace.readVersion?.bind(workspace);
+    const readRange = workspace.readVersionRange?.bind(workspace);
+    if (readRange) {
+      this.readVersionRange = (path, ...range) => {
+        requirePackageFreeRoot(normalizeAbsolute(normalizePath(path)));
+        return readRange(path, ...range);
+      };
+    }
     if (this.readWorkspaceVersion && workspace.lookupPinnedInput && workspace.readPinnedInputDirectoryPage) {
       this.lookupPinnedInput = workspace.lookupPinnedInput.bind(workspace);
       this.readPinnedInputDirectoryPage = workspace.readPinnedInputDirectoryPage.bind(workspace);
@@ -441,11 +449,15 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
   }
 }
 
-function requirePackageFreeScope(selection: WorkspaceTransferScope): void {
-  const { root } = streamedWorkspaceSchemas.scope.parse(selection);
+function requirePackageFreeRoot(root: string): void {
   if (root === PACKAGE_MOUNT_ROOT || root.startsWith(`${PACKAGE_MOUNT_ROOT}/`)) {
     throw new Error(`Package mount '${root}' is read-only`);
   }
+}
+
+function requirePackageFreeScope(selection: WorkspaceTransferScope): void {
+  const { root } = streamedWorkspaceSchemas.scope.parse(selection);
+  requirePackageFreeRoot(root);
   const prefix = root === "/" ? root : `${root}/`;
   if (PACKAGE_MOUNT_ROOT.startsWith(prefix) && !excludes(selection, PACKAGE_MOUNT_ROOT.slice(prefix.length))) {
     throw new Error("Workspace selection must exclude the package mount");

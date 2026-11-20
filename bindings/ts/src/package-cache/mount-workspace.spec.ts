@@ -88,6 +88,7 @@ it("does not emulate atomic workspace operations when the host lacks them", asyn
 
 it("keeps pinned inventory and bytes on the original package filesystem", async () => {
   const workspace = createInMemoryFsProvider();
+  expect(new BrowserPackageMountFilesystem(workspace).readVersionRange).toBeUndefined();
   const snapshotId = "snap_0123456789abcdef0123456789abcdef";
   const entry = { path: "/main.m", content: { kind: "file" as const, versionId: "old", size: 3 } };
   workspace.lookupPinnedInput = id => ({ snapshotId: id, entry });
@@ -96,13 +97,26 @@ it("keeps pinned inventory and bytes on the original package filesystem", async 
     expect([path, version, size, snapshot]).toEqual([entry.path, "old", 3, snapshotId]);
     return Uint8Array.of(1, 2, 3);
   };
+  workspace.readVersionRange = function (path, version, size, snapshot, offset, length) {
+    expect(this).toBe(workspace);
+    expect([path, version, size, snapshot, offset, length])
+      .toEqual([entry.path, "old", 3, snapshotId, 1, 2]);
+    return Uint8Array.of(2, 3);
+  };
   const mounted = new BrowserPackageMountFilesystem(workspace);
   const changed = () => { throw new Error("replacement provider was used"); };
   workspace.lookupPinnedInput = changed;
   workspace.readPinnedInputDirectoryPage = changed;
   workspace.readVersion = changed;
-  if (!mounted.lookupPinnedInput || !mounted.readPinnedInputDirectoryPage) throw new Error("missing pinned input authority");
+  workspace.readVersionRange = changed;
+  const readMountedRange = mounted.readVersionRange;
+  if (!mounted.lookupPinnedInput || !mounted.readPinnedInputDirectoryPage || !readMountedRange) {
+    throw new Error("missing pinned input authority");
+  }
   expect(await mounted.lookupPinnedInput(snapshotId, entry.path)).toEqual({ snapshotId, entry });
   expect(await mounted.readPinnedInputDirectoryPage(snapshotId, "/", null)).toEqual({ snapshotId, next: null, entries: [entry] });
   expect(await mounted.readVersion(entry.path, "old", 3, snapshotId)).toEqual(Uint8Array.of(1, 2, 3));
+  expect(await readMountedRange(entry.path, "old", 3, snapshotId, 1, 2)).toEqual(Uint8Array.of(2, 3));
+  expect(() => readMountedRange("/other/../__runmat/packages/a/main.m", "old", 3, snapshotId, 1, 2))
+    .toThrow(/read-only/);
 });

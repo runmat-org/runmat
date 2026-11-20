@@ -69,7 +69,7 @@ export interface RunMatWorkspaceTransfer {
 
 export interface RunMatFilesystemProvider {
   workspaceTransfer?: RunMatWorkspaceTransfer;
-  /** Both inventory methods and readVersion must bind to the same selected store. */
+  /** Both inventory methods and immutable reads must bind to the same selected store. */
   lookupPinnedInput?(snapshotId: string, path: string): RunMatMaybePromise<PinnedInputLookup>;
   readPinnedInputDirectoryPage?(snapshotId: string, directory: string, after: string | null): RunMatMaybePromise<PinnedInputPage>;
   /** Captures one authoritative inventory, including accepted working documents. */
@@ -82,6 +82,11 @@ export interface RunMatFilesystemProvider {
   atomicCreateNew?(path: string, data: Uint8Array): RunMatMaybePromise<AtomicCreateResult>;
   /** Immutable version read; unavailable versions must never fall back to live bytes. */
   readVersion?(path: string, versionId: string, size: number, snapshotId: string): RunMatMaybePromise<Uint8Array | ArrayBuffer>;
+  /** Read exactly one immutable range (max 256 KiB). Numeric arguments must be
+   * nonnegative safe integers with offset + length <= size. Verify path, version, size and
+   * snapshot even for an empty range. Reject unavailable ranges; never read live bytes. */
+  readVersionRange?(path: string, versionId: string, size: number, snapshotId: string,
+    offset: number, length: number): RunMatMaybePromise<Uint8Array | ArrayBuffer>;
   readFile(path: string): RunMatMaybePromise<Uint8Array | ArrayBuffer>;
   readMany?(paths: string[]): RunMatMaybePromise<Array<Uint8Array | ArrayBuffer | null>>;
   writeFile(path: string, data: Uint8Array | ArrayBuffer | ArrayBufferView): RunMatMaybePromise<void>;
