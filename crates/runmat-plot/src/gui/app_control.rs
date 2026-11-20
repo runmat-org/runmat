@@ -6,7 +6,9 @@ use crate::plots::app_control::{
 };
 use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
 use crate::plots::app_grid::{GridCell, GridMeasure};
-use egui::{pos2, vec2, Align, Align2, Color32, FontId, Id, Pos2, Rect, Sense, Vec2};
+use egui::{
+    pos2, vec2, Align, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Vec2,
+};
 
 /// Describes a click in the painted frame. The host must resolve this slot
 /// under its original surface/scene/child selection before invoking anything.
@@ -17,7 +19,8 @@ pub struct AppControlActivation {
 
 /// Compose child coordinates against their owning panel's content rectangle,
 /// and clip drawing and hit testing to all ancestor content rectangles.
-/// Read-only scene playback supplies no interactive binding.
+/// Read-only scene playback supplies no activation binding. Tooltip text is
+/// passive presentation and does not require a callable receiver.
 pub fn paint_tree(
     ui: &mut egui::Ui,
     viewport: Rect,
@@ -33,9 +36,11 @@ pub fn paint_tree(
         activation: &'a mut F,
         intrinsic: IntrinsicMeasurements<'a>,
         geometry: AppFrameGeometry,
+        track_tooltip: bool,
+        tooltip: Option<(Rect, &'a str)>,
     }
 
-    impl<F: FnMut(AppControlActivation)> Layout<'_, F> {
+    impl<'a, F: FnMut(AppControlActivation)> Layout<'a, F> {
         fn paint(
             &mut self,
             ui: &mut egui::Ui,
@@ -61,7 +66,7 @@ pub fn paint_tree(
         fn paint_child(
             &mut self,
             ui: &mut egui::Ui,
-            frame: &AppControlFrame,
+            frame: &'a AppControlFrame,
             parent_viewport: Rect,
             bounds: Rect,
             clip: Rect,
@@ -76,6 +81,12 @@ pub fn paint_tree(
             let clipped = clip.intersect(bounds).intersect(ui.clip_rect());
             if clipped.width() <= 0.0 || clipped.height() <= 0.0 {
                 return;
+            }
+            if self.track_tooltip && ui.rect_contains_pointer(clipped) {
+                // Paint order selects the topmost control. Disabled labels
+                // still offer their text without registering a click target.
+                self.tooltip = (frame.kind == AppControlKind::Label && !frame.tooltip.is_empty())
+                    .then_some((clipped, frame.tooltip.as_str()));
             }
             let position = parent_relative(parent_viewport, bounds);
             if let Some(grid) = &frame.grid {
@@ -274,9 +285,60 @@ pub fn paint_tree(
             heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
         },
         geometry: AppFrameGeometry::default(),
+        track_tooltip: frames.iter().any(|frame| !frame.tooltip.is_empty())
+            && !ui.input(|input| input.pointer.any_down()),
+        tooltip: None,
     };
     paint.paint(ui, None, viewport, viewport, 0);
+    if let Some((anchor, text)) = paint.tooltip {
+        paint_tooltip(ui, viewport, layer, anchor, text);
+    }
     paint.geometry
+}
+
+fn paint_tooltip(ui: &egui::Ui, viewport: Rect, layer: Id, anchor: Rect, text: &str) {
+    // Both selected hosts redraw on pointer input. Present this passive
+    // overlay in that same frame; there is no idle timer or popup sizing pass.
+    const PAD: f32 = 6.0;
+    let clip = viewport.intersect(ui.clip_rect());
+    if clip.width() <= PAD * 2.0 || clip.height() <= PAD * 2.0 {
+        return;
+    }
+    let painter = ui
+        .ctx()
+        .layer_painter(LayerId::new(Order::Tooltip, layer.with("label-tooltip")))
+        .with_clip_rect(clip);
+    let color = ui.visuals().text_color();
+    let galley = painter.layout(
+        text.to_owned(),
+        FontId::proportional(12.0),
+        color,
+        ui.spacing().tooltip_width.min(clip.width() - PAD * 2.0),
+    );
+    let size = (galley.size() + Vec2::splat(PAD * 2.0)).min(clip.size());
+    let below = anchor.bottom() + PAD;
+    let y = if below + size.y <= clip.bottom() {
+        below
+    } else {
+        anchor.top() - PAD - size.y
+    };
+    let origin = pos2(
+        anchor
+            .left()
+            .clamp(clip.left(), (clip.right() - size.x).max(clip.left())),
+        y.clamp(clip.top(), (clip.bottom() - size.y).max(clip.top())),
+    );
+    let rect = Rect::from_min_size(origin, size);
+    painter.rect_filled(rect, 4.0, ui.visuals().window_fill());
+    painter.rect_stroke(
+        rect,
+        4.0,
+        ui.visuals().window_stroke(),
+        crate::overlay::OUTLINE_STROKE_KIND,
+    );
+    painter
+        .with_clip_rect(rect.intersect(clip))
+        .galley(origin + Vec2::splat(PAD), galley, color);
 }
 
 fn parent_relative(parent: Rect, rect: Rect) -> [f64; 4] {
@@ -759,6 +821,44 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
     for (position, &offset) in bold.iter().zip(crate::overlay::text_fill_offsets(true)) {
         assert!(((*position - bold[0]) - offset).length() < 0.001);
     }
+    use crate::core::interaction::{egui_raw_input_from_plot_events, Modifiers, PlotEvent};
+    let mut disabled_label = AppControlFrame::defaults(0, AppControlKind::Label);
+    disabled_label.position = [20.0, 20.0, 80.0, 22.0];
+    disabled_label.enabled = false;
+    disabled_label.tooltip = "Threshold\nSample count".into();
+    let context = egui::Context::default();
+    let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, 200.0));
+    let shows_tooltip = |events| {
+        let output = context.run(
+            egui_raw_input_from_plot_events(screen, 1.0, events),
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    paint_tree(
+                        ui,
+                        screen,
+                        Id::new("tooltip-fixture"),
+                        std::slice::from_ref(&disabled_label),
+                        false,
+                        |_| panic!("hover cannot publish a control activation"),
+                    );
+                });
+            },
+        );
+        output.shapes.iter().any(|clipped|
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == disabled_label.tooltip)
+        )
+    };
+    let hover = |x, y| PlotEvent::MouseMove {
+        position: glam::Vec2::new(x, y),
+        delta: glam::Vec2::ZERO,
+        buttons: 0,
+        modifiers: Modifiers::default(),
+    };
+    assert!(!shows_tooltip(Vec::new()));
+    assert!(shows_tooltip(vec![hover(40.0, 163.0)]));
+    assert!(!shows_tooltip(vec![hover(160.0, 163.0)]));
+    assert!(shows_tooltip(vec![hover(40.0, 163.0)]));
+    assert!(!shows_tooltip(vec![PlotEvent::MouseLeave]));
 
     let mut fitted = frames;
     let spec = fitted[0].grid.as_mut().unwrap();

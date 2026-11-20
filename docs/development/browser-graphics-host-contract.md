@@ -100,6 +100,13 @@ does not receive the original object, a dictionary of unused categories, or
 any handle authority. Text exceeding the scene's 4,096-byte limit is refused
 before changing either the live property or the frame.
 
+`Tooltip` uses the same typed text input and limits as `Text`. A visible
+label displays its tooltip under the pointer even when the label is disabled.
+The shared overlay emits no callback or input claim for a tooltip. A saved
+figure carries only the plain tooltip text, which requires scene version 12
+when nonempty. Browser canvas hosts must forward a `mouseLeave` plot event on
+pointer exit so the renderer can dismiss the tooltip without another move.
+
 Assign `Parent` on its own to move a live label to its app Figure or
 another panel, tab, or grid in that same Figure. The label keeps its
 receiver and slot. Assigning its current parent leaves the order and

@@ -671,7 +671,7 @@ pub(crate) mod wasm {
                 | PlotEvent::MouseWheel { .. } => {
                     debug!("plot-web: surface_event(surface_id={surface_id}, event={event:?})");
                 }
-                PlotEvent::MouseMove { .. } | PlotEvent::Resize { .. } => {}
+                PlotEvent::MouseMove { .. } | PlotEvent::MouseLeave | PlotEvent::Resize { .. } => {}
                 PlotEvent::KeyPress { .. } | PlotEvent::KeyRelease { .. } => {}
             }
             // If no figure was ever rendered, there's nothing to manipulate.

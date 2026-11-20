@@ -139,7 +139,7 @@ async fn construct(
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let action = activation::prepare(runtime, kind, edited.callback, name)?;
-    let label_text = retain_label_text(runtime, edited.label_text, name)?;
+    let label_text = edited.retain_label_texts(runtime, name)?;
     work.check()?;
     if let Some(parent) = parent {
         return create_with_action(
@@ -272,7 +272,7 @@ pub(crate) async fn set(
             if edited.callback.is_some() {
                 return Err(failure(name, "assign a callback property separately"));
             }
-            Ok(((), retain_label_text(runtime, edited.label_text, name)?))
+            Ok(((), edited.retain_label_texts(runtime, name)?))
         },
         defer,
     )?;
@@ -296,6 +296,28 @@ fn retain_label_text(
 struct EditedControl<'a> {
     callback: Option<&'a Value>,
     label_text: Option<&'a Value>,
+    label_tooltip: Option<&'a Value>,
+}
+
+impl EditedControl<'_> {
+    fn retain_label_texts(
+        &self,
+        runtime: &RuntimeContext,
+        name: &'static str,
+    ) -> BuiltinResult<LabelTextValues> {
+        if self.label_text.is_none() && self.label_tooltip.is_none() {
+            return Ok(LabelTextValues::default());
+        }
+        // Retire a partial proposal if the second independent root fails.
+        let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+        retirement.arm();
+        let values = LabelTextValues {
+            text: retain_label_text(runtime, self.label_text, name)?,
+            tooltip: retain_label_text(runtime, self.label_tooltip, name)?,
+        };
+        retirement.disarm();
+        Ok(values)
+    }
 }
 
 fn edit<'a>(
@@ -324,6 +346,10 @@ fn edit<'a>(
             "text" if frame.kind == AppControlKind::Label => {
                 frame.text = label_text::display(value, name)?;
                 edited.label_text = Some(value);
+            }
+            "tooltip" if frame.kind == AppControlKind::Label => {
+                frame.tooltip = label_text::display(value, name)?;
+                edited.label_tooltip = Some(value);
             }
             "text" if !frame.kind.accepts_children() => {
                 frame.text = text(value, MAX_APP_CONTROL_TEXT_BYTES, name)?

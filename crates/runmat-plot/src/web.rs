@@ -626,7 +626,9 @@ impl WebRenderer {
                 true
             }
             PlotEvent::Resize { .. } => true,
-            PlotEvent::KeyPress { .. } | PlotEvent::KeyRelease { .. } => false,
+            PlotEvent::MouseLeave | PlotEvent::KeyPress { .. } | PlotEvent::KeyRelease { .. } => {
+                false
+            }
         }
     }
 
@@ -1625,9 +1627,10 @@ fn event_position(event: &PlotEvent) -> Option<glam::Vec2> {
         | PlotEvent::MouseRelease { position, .. }
         | PlotEvent::MouseMove { position, .. }
         | PlotEvent::MouseWheel { position, .. } => Some(*position),
-        PlotEvent::Resize { .. } | PlotEvent::KeyPress { .. } | PlotEvent::KeyRelease { .. } => {
-            None
-        }
+        PlotEvent::MouseLeave
+        | PlotEvent::Resize { .. }
+        | PlotEvent::KeyPress { .. }
+        | PlotEvent::KeyRelease { .. } => None,
     }
 }
 
@@ -1667,7 +1670,9 @@ fn should_forward_event_to_overlay(
     }
     match event {
         PlotEvent::MouseMove { buttons, .. } => *buttons == 0 && !camera_drag_active,
-        PlotEvent::MousePress { .. } | PlotEvent::MouseRelease { .. } => true,
+        PlotEvent::MousePress { .. } | PlotEvent::MouseRelease { .. } | PlotEvent::MouseLeave => {
+            true
+        }
         PlotEvent::MouseWheel { .. } => false,
         PlotEvent::Resize { .. } | PlotEvent::KeyPress { .. } | PlotEvent::KeyRelease { .. } => {
             false

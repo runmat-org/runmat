@@ -296,6 +296,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             char_row("normal")
         );
         assert_eq!(
+            read(Some(&runtime), &label, Some("Tooltip"), "test").unwrap(),
+            char_row("")
+        );
+        assert_eq!(
             read(Some(&runtime), &label, Some("BackgroundColor"), "test").unwrap(),
             char_row("none")
         );
@@ -433,9 +437,21 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 parent.value().clone(),
                 Value::from("Text"),
                 strings.clone(),
+                Value::from("Tooltip"),
+                strings.clone(),
             ]),
         ))
         .unwrap();
+        let tooltip = || {
+            read(
+                Some(&runtime),
+                &selected(typed_label.value()),
+                Some("Tooltip"),
+                "test",
+            )
+            .unwrap()
+        };
+        assert_eq!(tooltip(), strings);
         let check_label_text = |expected: &Value, painted: &str| {
             let selection = selected(typed_label.value());
             assert_eq!(
@@ -478,6 +494,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         set_label_text(&cells).unwrap();
         check_label_text(&cells, "A\nB\nC\nD");
+        assert_eq!(tooltip(), strings, "Text cannot replace the Tooltip value");
 
         let observations = |shape| {
             crate::builtins::table::categorical_from_args(FunctionArgumentView::from_slice(&[
@@ -492,8 +509,34 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .unwrap()
         };
         let categories = observations(vec![4, 1]);
-        set_label_text(&categories).unwrap();
+        futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(typed_label.value()),
+            FunctionArgumentView::from_slice(&[
+                Value::from("Text"),
+                categories.clone(),
+                Value::from("Tooltip"),
+                cells.clone(),
+            ]),
+            "test",
+        ))
+        .unwrap();
         check_label_text(&categories, "High\nLow\nHigh\nMid");
+        assert_eq!(tooltip(), cells);
+        assert!(futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(typed_label.value()),
+            FunctionArgumentView::from_slice(&[
+                Value::from("Text"),
+                strings.clone(),
+                Value::from("Tooltip"),
+                Value::Num(1.0),
+            ]),
+            "test",
+        ))
+        .is_err());
+        check_label_text(&categories, "High\nLow\nHigh\nMid");
+        assert_eq!(tooltip(), cells);
         assert!(set_label_text(&observations(vec![2, 2])).is_err());
         assert!(set_label_text(&Value::Cell(
             runmat_value::CellArray::new(vec![Value::Num(1.)], 1, 1).unwrap(),

@@ -44,7 +44,28 @@ pub(super) struct Entry {
     action: Option<activation::RegisteredAction>,
     // Logical MATLAB value retained by the originating Runtime. Scene frames
     // contain only the renderer's bounded string projection.
-    label_text: Option<callbacks::GraphicsValueToken>,
+    label_text: LabelTextValues,
+}
+
+#[derive(Default)]
+struct LabelTextValues {
+    text: Option<callbacks::GraphicsValueToken>,
+    tooltip: Option<callbacks::GraphicsValueToken>,
+}
+
+impl LabelTextValues {
+    fn has_replacement(&self) -> bool {
+        self.text.is_some() || self.tooltip.is_some()
+    }
+
+    fn replace_present(self, current: &mut Self) -> Self {
+        Self {
+            text: self.text.and_then(|text| current.text.replace(text)),
+            tooltip: self
+                .tooltip
+                .and_then(|tooltip| current.tooltip.replace(tooltip)),
+        }
+    }
 }
 
 struct LayoutEntry {
@@ -238,7 +259,15 @@ pub async fn create(
     parent: &Value,
     frame: AppControlFrame,
 ) -> BuiltinResult<RootedValue> {
-    create_with_action(runtime, parent, frame, None, None, false).await
+    create_with_action(
+        runtime,
+        parent,
+        frame,
+        None,
+        LabelTextValues::default(),
+        false,
+    )
+    .await
 }
 
 async fn create_with_action(
@@ -246,7 +275,7 @@ async fn create_with_action(
     parent: &Value,
     mut frame: AppControlFrame,
     action: Option<activation::PreparedAction>,
-    label_text: Option<callbacks::GraphicsValueToken>,
+    label_text: LabelTextValues,
     position_supplied: bool,
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "app control";
@@ -387,10 +416,10 @@ pub(crate) fn read(
                     Some(group.slot) == frame.parent_slot && group.grid_cell.is_some()
                 }));
         let entry = &state.app_controls[&slot];
-        let label_text = if name.is_some_and(|name| name.eq_ignore_ascii_case("text")) {
-            entry.label_text.clone()
-        } else {
-            None
+        let label_text = match name {
+            Some(name) if name.eq_ignore_ascii_case("text") => entry.label_text.text.clone(),
+            Some(name) if name.eq_ignore_ascii_case("tooltip") => entry.label_text.tooltip.clone(),
+            _ => None,
         };
         (
             frame,
@@ -446,12 +475,18 @@ pub(crate) fn read(
         "layout" if frame.kind != AppControlKind::Tab => {
             grid::layout_value(runtime, selection, builtin)?
         }
-        "text" if frame.kind == AppControlKind::Label => match label_text {
-            Some(text) => text
-                .resolve_in_context(Some(runtime))
-                .ok_or_else(|| failure(builtin, "label text belongs to a retired runtime"))?,
-            None => Value::CharArray(runmat_value::CharArray::new_row(&frame.text)),
-        },
+        property @ ("text" | "tooltip") if frame.kind == AppControlKind::Label => {
+            match label_text {
+                Some(text) => text
+                    .resolve_in_context(Some(runtime))
+                    .ok_or_else(|| failure(builtin, "label text belongs to a retired runtime"))?,
+                None => Value::CharArray(runmat_value::CharArray::new_row(if property == "text" {
+                    &frame.text
+                } else {
+                    &frame.tooltip
+                })),
+            }
+        }
         "text" if !frame.kind.accepts_children() => Value::string(frame.text),
         "title" if frame.kind.has_panel_title() => Value::string(frame.text),
         "parent" => graphics_receiver::graphics_receiver_object(parent)
@@ -581,7 +616,7 @@ fn update_frame<T>(
         work,
         selection,
         name,
-        |frame| prepare(frame).map(|result| (result, None)),
+        |frame| prepare(frame).map(|result| (result, LabelTextValues::default())),
         defer_paint,
     )
 }
@@ -591,9 +626,7 @@ fn update_frame_with_label_text<T>(
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     name: &'static str,
-    prepare: impl FnOnce(
-        &mut AppControlFrame,
-    ) -> BuiltinResult<(T, Option<callbacks::GraphicsValueToken>)>,
+    prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<(T, LabelTextValues)>,
     defer_paint: bool,
 ) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
@@ -605,7 +638,7 @@ fn update_frame_with_label_text<T>(
         .ok_or_else(|| failure(name, "control retired"))?;
     let original = frames[index].clone();
     let (result, label_text) = prepare(&mut frames[index])?;
-    if label_text.is_some() {
+    if label_text.has_replacement() {
         // A later host rejection drops the proposed value; a successful
         // install retires the old root after releasing the registry.
         retirement.arm();
@@ -619,7 +652,7 @@ fn update_frame_with_label_text<T>(
             "control properties are outside the admitted bounds",
         ));
     }
-    if *frame == original && label_text.is_none() {
+    if *frame == original && !label_text.has_replacement() {
         work.check()?;
         selection
             .ensure_current()
@@ -638,7 +671,7 @@ fn update_frame_with_label_text<T>(
         candidate,
         None,
         name,
-        |entry| label_text.and_then(|text| entry.label_text.replace(text)),
+        |entry| label_text.replace_present(&mut entry.label_text),
     )?;
     drop(old_label_text);
     Ok((result, Some((service, scene))))

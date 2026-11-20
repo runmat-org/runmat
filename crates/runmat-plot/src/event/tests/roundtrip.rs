@@ -122,6 +122,28 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
             .font_weight,
         AppFontWeight::Bold
     );
+    let mut with_tooltip = bold;
+    with_tooltip.app_controls[0].tooltip = "First line\nSecond line".into();
+    assert!(with_tooltip
+        .clone()
+        .into_figure()
+        .unwrap_err()
+        .contains("schema version 12"));
+    with_tooltip.schema_version = FigureScene::APP_LABEL_TOOLTIP_SCHEMA_VERSION;
+    let with_tooltip = FigureScene::capture(&with_tooltip.into_figure().unwrap());
+    assert_eq!(
+        with_tooltip.schema_version,
+        FigureScene::APP_LABEL_TOOLTIP_SCHEMA_VERSION
+    );
+    let restored_tooltip =
+        serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&with_tooltip).unwrap())
+            .unwrap()
+            .into_figure()
+            .unwrap();
+    assert_eq!(
+        restored_tooltip.app_control_frames()[0].tooltip,
+        "First line\nSecond line"
+    );
     let restored = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&saved).unwrap())
         .unwrap()
         .into_figure()

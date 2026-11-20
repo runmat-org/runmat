@@ -155,6 +155,8 @@ pub struct AppControlFrame {
     pub kind: AppControlKind,
     pub position: [f64; 4],
     pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tooltip: String,
     pub points: f64,
     pub font_color: Option<[f64; 3]>,
     pub background_color: Option<[f64; 3]>,
@@ -195,6 +197,7 @@ impl AppControlFrame {
             kind,
             position,
             text: text.into(),
+            tooltip: String::new(),
             points: 12.0,
             font_color: None,
             background_color: None,
@@ -225,6 +228,8 @@ impl AppControlFrame {
             && 0.0 < self.points
             && self.points <= 512.0
             && self.text.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && self.tooltip.len() <= MAX_APP_CONTROL_TEXT_BYTES
+            && (self.kind == AppControlKind::Label || self.tooltip.is_empty())
             && [self.font_color, self.background_color]
                 .iter()
                 .flatten()
@@ -233,10 +238,13 @@ impl AppControlFrame {
     }
 
     pub fn retained_payload_bytes(&self) -> Option<usize> {
-        self.text.capacity().checked_add(match &self.grid {
-            Some(grid) => grid.retained_bytes()?,
-            None => 0,
-        })
+        self.text
+            .capacity()
+            .checked_add(self.tooltip.capacity())?
+            .checked_add(match &self.grid {
+                Some(grid) => grid.retained_bytes()?,
+                None => 0,
+            })
     }
 }
 
