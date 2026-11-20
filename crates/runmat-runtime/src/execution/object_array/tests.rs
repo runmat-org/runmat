@@ -451,6 +451,110 @@ fn intrinsic_half_predicates_preserve_complex_storage_shape_and_managed_masks() 
 }
 
 #[test]
+fn intrinsic_half_unary_signs_preserve_bits_and_charge_selected_output() {
+    use crate::{
+        context::host_allocation::HostAllocationPlan,
+        dispatcher::call_builtin_async_in_context,
+        unary_arithmetic::{evaluate_in_context, UnaryArithmeticOperation},
+    };
+    use futures::executor::block_on;
+    use runmat_value::{Binary16, ComplexElement, ExactArrayStorage, HalfArray, ObjectInstance};
+
+    let shape = SharedShape::new_unmanaged(vec![1, 2, 2]);
+    let source_components = [
+        ComplexElement(Binary16::ZERO, Binary16::from_bits(0x8000)),
+        ComplexElement(Binary16::INFINITY, Binary16::from_bits(0x0001)),
+        ComplexElement(Binary16::from_bits(0x7d13), Binary16::from_bits(0xfe62)),
+        ComplexElement(Binary16::ONE, Binary16::ZERO),
+    ];
+    let source = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_shared_complex(
+            shape.clone(),
+            ExactArrayStorage::shared_unbounded(source_components.to_vec()),
+        )
+        .unwrap(),
+    ));
+    let (denied, denied_ledger, _) = runtime(1);
+    assert!(block_on(evaluate_in_context(
+        Some(&denied),
+        UnaryArithmeticOperation::Minus,
+        source.clone(),
+    ))
+    .is_err());
+    assert_eq!(denied_ledger.snapshot().live_claimed_bytes, 0);
+    assert!(!shape.is_admitted());
+
+    let shape_charge = HostAllocationPlan::retained_exact_output_bytes(
+        shape.unclaimed_shared_bytes().unwrap().unwrap() as u64,
+        1,
+    )
+    .unwrap();
+    let (runtime, ledger, cancellation) = runtime(1 << 20);
+    let args = std::slice::from_ref(&source);
+    let positive = block_on(call_builtin_async_in_context(&runtime, "uplus", args)).unwrap();
+    let Value::Object(original) = &source else {
+        unreachable!()
+    };
+    let Value::Object(plus) = positive.value() else {
+        panic!("unary plus must preserve half");
+    };
+    assert!(std::ptr::eq(
+        plus.half_array().unwrap(),
+        original.half_array().unwrap()
+    ));
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+    let result = block_on(call_builtin_async_in_context(&runtime, "uminus", args)).unwrap();
+    let Value::Object(negated) = result.value() else {
+        panic!("unary minus must preserve half");
+    };
+    let negated = negated.half_array().unwrap();
+    assert_eq!(negated.shape(), [1, 2, 2]);
+    assert_eq!(
+        negated.shared_shape().shared_storage_identity(),
+        shape.shared_storage_identity()
+    );
+    for (after, before) in negated
+        .as_complex_slice()
+        .unwrap()
+        .iter()
+        .zip(source_components)
+    {
+        assert_eq!(after.0.to_bits(), before.0.to_bits() ^ 0x8000);
+        assert_eq!(after.1.to_bits(), before.1.to_bits() ^ 0x8000);
+    }
+    assert!(ledger.snapshot().live_claimed_bytes > shape_charge);
+    drop(result);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, shape_charge);
+    cancellation.cancel(CancellationReason::User);
+    assert!(block_on(evaluate_in_context(
+        Some(&runtime),
+        UnaryArithmeticOperation::Plus,
+        source.clone(),
+    ))
+    .is_err());
+    drop((positive, source, shape));
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+    let real = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_value_unbounded(&Value::Num(-0.0)).unwrap(),
+    ));
+    let result = block_on(evaluate_in_context(
+        None,
+        UnaryArithmeticOperation::Minus,
+        real,
+    ))
+    .unwrap();
+    let Value::Object(negated) = result.value() else {
+        panic!("ordinary unary minus must preserve real half");
+    };
+    assert_eq!(
+        negated.half_array().unwrap().as_real_slice().unwrap()[0].to_bits(),
+        0x0000
+    );
+}
+
+#[test]
 fn builtin_families_preserve_concrete_slots_under_managed_admission() {
     use runmat_types::standard::{
         DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, UNIT_TEST_LOGGED_RECORD,

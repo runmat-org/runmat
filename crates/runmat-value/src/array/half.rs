@@ -128,6 +128,14 @@ impl Binary16 {
     }
 }
 
+impl std::ops::Neg for Binary16 {
+    type Output = Self;
+
+    fn neg(self) -> Self::Output {
+        Self(self.0 ^ 0x8000)
+    }
+}
+
 impl PartialEq for Binary16 {
     fn eq(&self, other: &Self) -> bool {
         !self.is_nan() && !other.is_nan() && (self.0 == other.0 || (self.0 | other.0) & 0x7fff == 0)

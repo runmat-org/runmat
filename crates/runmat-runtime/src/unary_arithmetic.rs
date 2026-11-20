@@ -64,6 +64,24 @@ pub async fn evaluate_in_context(
             ));
         }
     }
+    if let Value::Object(object) = &value {
+        if let Some(half) = object.half_array() {
+            if context.is_some_and(|runtime| runtime.vm_fusion_host_route().is_some()) {
+                return Err(crate::build_runtime_error(
+                    "prepared floating-point fusion does not own a binary16 representation",
+                )
+                .with_identifier("RunMat:Placement:InvalidDecision")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build());
+            }
+            return match operation {
+                UnaryArithmeticOperation::Plus => crate::execution::half::identity(context, value),
+                UnaryArithmeticOperation::Minus => {
+                    crate::execution::half::negate(context, half).await
+                }
+            };
+        }
+    }
     // Resolve registered object/handle methods before numeric fallback. A
     // method's own error propagates without replay or substitution by times.
     if let Some(result) = crate::dispatcher::try_call_registered_instance_method(

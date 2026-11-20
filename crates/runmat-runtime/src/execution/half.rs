@@ -13,23 +13,39 @@ use crate::{
 use runmat_value::{HalfArray, ObjectInstance, Value};
 
 mod ingress;
+mod output;
 #[cfg(test)]
 pub(super) use ingress::construct_with_budget;
+pub(crate) use output::{identity, negate};
 
 pub(crate) fn issue(
     context: Option<&RuntimeContext>,
     array: HalfArray,
 ) -> Result<Value, RuntimeError> {
-    let quote =
-        ObjectInstance::half_object_quote().map_err(|error| allocation(context, error.into()))?;
-    let bytes = u64::try_from(quote.requested_bytes)
-        .map_err(|_| allocation(context, HostAllocationError::Overflow))?;
-    let retained = HostAllocationPlan::retained_exact_output_bytes(bytes, quote.retained_claims)
-        .map_err(|error| allocation(context, error))?;
-    let plan = HostAllocationPlan::new(0, retained).map_err(|error| allocation(context, error))?;
+    let plan = output_plan(context, 0, 0)?;
     let receipt =
         HostAllocationReceipt::admit(context, plan).map_err(|error| allocation(context, error))?;
     issue_with_receipt(context, receipt.as_ref(), array)
+}
+
+fn output_plan(
+    context: Option<&RuntimeContext>,
+    array_bytes: usize,
+    array_claims: usize,
+) -> Result<HostAllocationPlan, RuntimeError> {
+    let quote =
+        ObjectInstance::half_object_quote().map_err(|error| allocation(context, error.into()))?;
+    let bytes = quote
+        .requested_bytes
+        .checked_add(array_bytes)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(|| allocation(context, HostAllocationError::Overflow))?;
+    let retained = HostAllocationPlan::retained_exact_output_bytes(
+        bytes,
+        quote.retained_claims + array_claims,
+    )
+    .map_err(|error| allocation(context, error))?;
+    HostAllocationPlan::new(0, retained).map_err(|error| allocation(context, error))
 }
 
 fn issue_with_receipt(
