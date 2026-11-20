@@ -15,7 +15,7 @@ pub use observation::{
     RuntimeObservationClockDomain, RuntimeObservationClockMode, RuntimeObservationComparisonError,
     RuntimePhysicalClockObservation, RuntimePhysicalObservationClock,
 };
-pub(crate) use platform::CapturedCalendar;
+pub(crate) use platform::ZonedCivilCalendar;
 
 use super::RuntimeServiceFuture;
 use runmat_execution::profiling::CommandThreadCpuSampler;

@@ -316,11 +316,7 @@ pub(crate) fn datetime_string_array_in(
         runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)?
     {
         use std::fmt::Write as _;
-        let zone = values.time_zone();
-        let rules = zone
-            .iana()
-            .map(|named| crate::context::CapturedCalendar::for_bundled_display(named, runtime))
-            .transpose()?;
+        let calendar = crate::context::ZonedCivilCalendar::capture(values.time_zone(), runtime)?;
         let format = zoned_display_format(&format_for_object(obj)?)?;
         let mut strings = Vec::with_capacity(values.len());
         for index in 0..values.len() {
@@ -328,25 +324,9 @@ pub(crate) fn datetime_string_array_in(
                 strings.push("NaT".to_owned());
                 continue;
             };
-            let (seconds, nanos) = instant.parts();
-            let offset = zone
-                .fixed_offset()
-                .or_else(|| {
-                    let instant = crate::context::RuntimeCalendarInstant::from_unix_timestamp(
-                        seconds, nanos,
-                    )?;
-                    rules.as_ref()?.offset_at_instant(instant)
-                })
-                .and_then(chrono::FixedOffset::east_opt)
-                .ok_or_else(|| {
-                    datetime_error("datetime: zoned date is outside the supported display range")
-                })?;
-            let date = chrono::DateTime::from_timestamp(seconds, nanos)
-                .filter(|date| date.naive_utc().checked_add_offset(offset).is_some())
-                .ok_or_else(|| {
-                    datetime_error("datetime: zoned date is outside the supported display range")
-                })?
-                .with_timezone(&offset);
+            let date = calendar.at(instant).ok_or_else(|| {
+                datetime_error("datetime: zoned date is outside the supported display range")
+            })?;
             let mut text = String::new();
             write!(&mut text, "{}", date.format(&format))
                 .map_err(|_| datetime_error("datetime: unsupported zoned display format"))?;

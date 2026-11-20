@@ -103,16 +103,28 @@ fn check_absolute_edges(values: Value, method: Value, civil: &Value) {
 }
 
 fn zoned(nanos: &[u32], zone: &str) -> Value {
-    use runmat_value::zoned_datetime::{PosixInstant, ZonedArrayAllocation};
-    let mut fields = ZonedArrayAllocation::new(nanos.len());
-    for (index, &nanos) in nanos.iter().enumerate() {
-        fields.set(index, PosixInstant::new(1_577_836_800, nanos));
+    use runmat_value::zoned_datetime::PosixInstant;
+    let instants = nanos
+        .iter()
+        .map(|&ns| PosixInstant::new(1_577_836_800, ns).unwrap())
+        .collect::<Vec<_>>();
+    zoned_instants(&instants, zone)
+}
+
+pub(super) fn zoned_instants(
+    instants: &[runmat_value::zoned_datetime::PosixInstant],
+    zone: &str,
+) -> Value {
+    use runmat_value::zoned_datetime::ZonedArrayAllocation;
+    let mut fields = ZonedArrayAllocation::new(instants.len());
+    for (index, &instant) in instants.iter().enumerate() {
+        fields.set(index, Some(instant));
     }
     let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(
         runmat_types::standard::DATETIME,
         4,
     );
-    for (name, value) in fields.finish(&[nanos.len(), 1]).unwrap() {
+    for (name, value) in fields.finish(&[instants.len(), 1]).unwrap() {
         object.insert(name.into(), value);
     }
     object.insert("TimeZone".into(), Value::string(zone));

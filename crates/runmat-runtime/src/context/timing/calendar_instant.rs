@@ -77,6 +77,12 @@ impl RuntimeCalendarInstant {
             .naive_utc()
             .checked_add_offset(FixedOffset::east_opt(seconds)?)
     }
+
+    pub(super) fn display_at_offset(self, seconds: i32) -> Option<DateTime<FixedOffset>> {
+        let offset = FixedOffset::east_opt(seconds)?;
+        self.0.naive_utc().checked_add_offset(offset)?;
+        Some(self.0.with_timezone(&offset))
+    }
 }
 
 #[cfg(test)]

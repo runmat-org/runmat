@@ -6,11 +6,12 @@ use crate::context::{
 use crate::BuiltinResult;
 #[cfg(test)]
 use chrono::NaiveDate;
-use chrono::{Datelike, NaiveDateTime, Timelike};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDateTime, Timelike};
 #[cfg(test)]
 use jiff::Timestamp;
 use jiff::{civil, tz::TimeZone};
 use runmat_time::IanaTimeZone;
+use runmat_value::zoned_datetime::{DatetimeZone, PosixInstant};
 #[cfg(test)]
 use std::time::Duration;
 
@@ -18,6 +19,39 @@ use std::time::Duration;
 /// service. The zone is never rediscovered while the service is alive.
 pub(crate) struct CapturedCalendar {
     zone: TimeZone,
+}
+
+/// A datetime value supplies the zone, independent of the host clock.
+pub(crate) enum ZonedCivilCalendar {
+    Fixed(i32),
+    Named(CapturedCalendar),
+}
+
+impl ZonedCivilCalendar {
+    pub(crate) fn capture(
+        zone: DatetimeZone<'_>,
+        runtime: Option<&RuntimeContext>,
+    ) -> BuiltinResult<Self> {
+        if let Some(offset) = zone.fixed_offset() {
+            return Ok(Self::Fixed(offset));
+        }
+        let named = zone.iana().ok_or_else(|| {
+            crate::build_runtime_error("datetime: missing time-zone rules")
+                .with_identifier("RunMat:datetime:InvalidZoneRules")
+                .build()
+        })?;
+        CapturedCalendar::for_bundled_display(named, runtime).map(Self::Named)
+    }
+
+    pub(crate) fn at(&self, value: PosixInstant) -> Option<DateTime<FixedOffset>> {
+        let (seconds, nanos) = value.parts();
+        let instant = RuntimeCalendarInstant::from_unix_timestamp(seconds, nanos)?;
+        let offset = match self {
+            Self::Fixed(offset) => *offset,
+            Self::Named(rules) => rules.offset_at_instant(instant)?,
+        };
+        instant.display_at_offset(offset)
+    }
 }
 
 impl CapturedCalendar {

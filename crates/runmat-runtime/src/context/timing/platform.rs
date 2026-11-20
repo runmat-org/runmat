@@ -6,7 +6,7 @@ use super::{
     RuntimeTimingService,
 };
 use crate::context::RuntimeServiceFuture;
-pub(crate) use calendar::CapturedCalendar;
+pub(crate) use calendar::{CapturedCalendar, ZonedCivilCalendar};
 use runmat_execution::profiling::CommandThreadCpuSampler;
 use runmat_time::Instant;
 use std::sync::Arc;

@@ -99,4 +99,58 @@ pub(super) fn check(values: Value, method: Value) {
             "{unit}"
         );
     }
+    check_zoned(values, method);
+}
+
+fn check_zoned(values: Value, method: Value) {
+    use runmat_value::zoned_datetime::PosixInstant;
+    let instants = [
+        (3, 8, 6, 0),
+        (3, 8, 7, 0),
+        (11, 1, 5, 0),
+        (11, 1, 6, 0),
+        (11, 1, 7, 0),
+        (11, 2, 4, 30),
+    ]
+    .map(|(month, day, hour, minute)| {
+        let time = chrono::NaiveDate::from_ymd_opt(2020, month, day)
+            .unwrap()
+            .and_hms_opt(hour, minute, 0)
+            .unwrap()
+            .and_utc();
+        PosixInstant::new(time.timestamp(), 0).unwrap()
+    });
+    let dates = super::edges::zoned_instants(&instants, "America/New_York");
+    for (field, rows, sums) in [
+        (
+            "hourofday",
+            [1, 3, 1, 1, 2, 23],
+            [24., 20., 24., 24., 11., 13.],
+        ),
+        (
+            "dayofmonth",
+            [8, 8, 1, 1, 1, 1],
+            [23., 23., 45., 45., 45., 45.],
+        ),
+    ] {
+        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        let output = transform(
+            values.clone(),
+            dates.clone(),
+            vec![Value::string(field), method.clone()],
+        )
+        .unwrap();
+        let Value::OutputList(results) = output.value() else {
+            panic!("expected zoned component groups");
+        };
+        assert_eq!(numeric(&results[0]), sums, "{field}");
+        let Value::Object(labels) = &results[1] else {
+            panic!("expected categorical zoned component labels");
+        };
+        assert_eq!(
+            crate::builtins::table::categorical_observation_labels(labels).unwrap(),
+            rows.map(|key| Some(key.to_string())),
+            "{field}"
+        );
+    }
 }

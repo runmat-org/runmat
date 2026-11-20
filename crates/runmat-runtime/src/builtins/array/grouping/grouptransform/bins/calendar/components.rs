@@ -1,9 +1,13 @@
 //! Recurring calendar fields, independent of the civil year.
 
-use super::{clock, invalid_component, naive_from_datenum, regular, source_serials};
+use super::{
+    clock, datetime_object, invalid, invalid_component, naive_from_datenum, regular, source_serials,
+};
 use super::{BuiltinResult, RootedValue, RuntimeContext};
-use chrono::{Datelike, NaiveDate};
-use runmat_value::Value;
+use crate::builtins::table::categorical_bin_column_with_shape;
+use crate::context::ZonedCivilCalendar;
+use chrono::{Datelike, NaiveDate, NaiveDateTime, Timelike};
+use runmat_value::{zoned_datetime::ZonedArray, Value};
 use std::ops::RangeInclusive;
 
 pub(in super::super) enum Component {
@@ -43,6 +47,11 @@ impl Component {
         name: &str,
     ) -> BuiltinResult<RootedValue> {
         let span = self.domain();
+        if let Some(values) =
+            ZonedArray::from_object(datetime_object(value, name)?).map_err(invalid)?
+        {
+            return self.project_zoned(runtime, values, span).await;
+        }
         let (serials, assignments) = regular::observe(
             runtime,
             || source_serials(value, name),
@@ -55,6 +64,37 @@ impl Component {
             assignments,
             span.map(|value| value.to_string()).collect(),
         )
+    }
+
+    async fn project_zoned(
+        &self,
+        runtime: Option<&RuntimeContext>,
+        values: ZonedArray<'_>,
+        span: RangeInclusive<u32>,
+    ) -> BuiltinResult<RootedValue> {
+        crate::context::host_allocation::require_unbounded_workspace(
+            runtime,
+            "grouptransform",
+            "temporal bin planning needs an unrestricted workspace",
+        )?;
+        let calendar = ZonedCivilCalendar::capture(values.time_zone(), runtime)?;
+        let assignments = regular::observe_indices(runtime, values.len(), |index| {
+            let Some(instant) = values.at(index).map_err(invalid)? else {
+                return Ok(None);
+            };
+            let local = calendar
+                .at(instant)
+                .ok_or_else(invalid_component)?
+                .naive_local();
+            self.civil_assignment(local, None, &span).map(Some)
+        })
+        .await?;
+        let output = categorical_bin_column_with_shape(
+            values.shape().to_vec(),
+            assignments,
+            span.map(|value| value.to_string()).collect(),
+        )?;
+        RootedValue::in_optional_context(output, runtime)
     }
 
     fn domain(&self) -> RangeInclusive<u32> {
@@ -75,21 +115,25 @@ impl Component {
         if serial.is_nan() {
             return Ok(None);
         }
-        let time = naive_from_datenum(serial)?;
+        self.civil_assignment(naive_from_datenum(serial)?, Some(serial), span)
+            .map(Some)
+    }
+
+    fn civil_assignment(
+        &self,
+        time: NaiveDateTime,
+        serial: Option<f64>,
+        span: &RangeInclusive<u32>,
+    ) -> BuiltinResult<usize> {
         let date = time.date();
         let position = match self {
-            Self::SecondOfMinute => clock::Unit::Second
-                .locate(serial, time)?
-                .period
-                .rem_euclid(60) as u32,
-            Self::MinuteOfHour => clock::Unit::Minute
-                .locate(serial, time)?
-                .period
-                .rem_euclid(60) as u32,
-            Self::HourOfDay => clock::Unit::Hour
-                .locate(serial, time)?
-                .period
-                .rem_euclid(24) as u32,
+            Self::SecondOfMinute => {
+                clock_component(serial, time, clock::Unit::Second, 60, time.second())?
+            }
+            Self::MinuteOfHour => {
+                clock_component(serial, time, clock::Unit::Minute, 60, time.minute())?
+            }
+            Self::HourOfDay => clock_component(serial, time, clock::Unit::Hour, 24, time.hour())?,
             Self::DayOfWeek => date.weekday().num_days_from_sunday() + 1,
             Self::DayOfMonth => date.day(),
             Self::DayOfYear => date.ordinal(),
@@ -101,7 +145,20 @@ impl Component {
         if !span.contains(&position) {
             return Err(invalid_component());
         }
-        Ok(Some((position - span.start()) as usize))
+        Ok((position - span.start()) as usize)
+    }
+}
+
+fn clock_component(
+    serial: Option<f64>,
+    time: NaiveDateTime,
+    unit: clock::Unit,
+    cycle: i64,
+    zoned: u32,
+) -> BuiltinResult<u32> {
+    match serial {
+        Some(serial) => Ok(unit.locate(serial, time)?.period.rem_euclid(cycle) as u32),
+        None => Ok(zoned),
     }
 }
 
