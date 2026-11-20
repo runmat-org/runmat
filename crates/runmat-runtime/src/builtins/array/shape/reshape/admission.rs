@@ -2,17 +2,18 @@
 //! The source tensor's payload claim is never treated as reshape authority.
 
 use super::{
-    finish_dimensions_in_place, parse_size_scalar, reshape_dimension_error, reshape_error,
-    reshape_size_error, DimToken,
+    finish_dimensions_in_place, issued_half, parse_size_scalar, reshape_dimension_error,
+    reshape_error, reshape_size_error, DimToken,
 };
 use crate::builtins::common::tensor;
 use crate::context::host_allocation::{
-    AdmittedCollectionAllocator, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
+    AdmittedCollectionAllocator, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+    HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::{build_runtime_error, BuiltinResult};
 use allocator_api2::vec::Vec as AdmittedVec;
-use runmat_value::{SharedShape, Value};
+use runmat_value::{HalfArray, ObjectInstance, SharedShape, Value};
 use std::alloc::Layout;
 
 pub(super) struct ReshapeDimensions {
@@ -81,13 +82,18 @@ impl ReshapeDimensions {
     pub(super) fn prepare(
         context: &RuntimeContext,
         args: crate::call::FunctionArgumentView<'_>,
+        half: Option<(&HalfArray, &CapturedHostAllocation)>,
     ) -> BuiltinResult<Option<Self>> {
-        if !context.service_ports().parallel().is_some_and(|parallel| {
-            parallel
-                .placement_resources()
-                .memory_available_bytes
-                .is_some()
-        }) {
+        let managed = match half {
+            Some((_, captured)) => captured.is_managed(),
+            None => context.service_ports().parallel().is_some_and(|parallel| {
+                parallel
+                    .placement_resources()
+                    .memory_available_bytes
+                    .is_some()
+            }),
+        };
+        if !managed {
             return Ok(None);
         }
         let rank = rank_hint(args)?;
@@ -105,19 +111,39 @@ impl ReshapeDimensions {
             .map_err(|_| reshape_size_error("reshape: size vector extent overflow"))?;
         let shape = SharedShape::requested_bytes_for_rank(rank)
             .map_err(|cause| reshape_error(format!("reshape: shape extent: {cause}")))?;
-        let retained = HostAllocationPlan::retained_exact_output_bytes(
-            u64::try_from(dimensions)
-                .ok()
-                .and_then(|bytes| bytes.checked_add(u64::try_from(shape).ok()?))
-                .ok_or_else(|| reshape_size_error("reshape: size vector extent overflow"))?,
-            AdmittedCollectionAllocator::retained_claim_count() + 1,
-        )
-        .map_err(|cause| admission_error(context, cause))?;
+        let mut bytes = dimensions
+            .checked_add(shape)
+            .ok_or_else(|| reshape_size_error("reshape: size vector extent overflow"))?;
+        let mut claims = AdmittedCollectionAllocator::retained_claim_count() + 1;
+        if let Some((half, _)) = half {
+            let quote = ObjectInstance::half_object_quote()
+                .map_err(|cause| admission_error(context, cause.into()))?;
+            bytes = bytes
+                .checked_add(quote.requested_bytes)
+                .ok_or_else(|| admission_error(context, HostAllocationError::Overflow))?;
+            claims += quote.retained_claims;
+            if let Some(payload) = half
+                .unclaimed_payload_bytes()
+                .map_err(|cause| admission_error(context, cause.into()))?
+            {
+                bytes = bytes
+                    .checked_add(payload)
+                    .ok_or_else(|| admission_error(context, HostAllocationError::Overflow))?;
+                claims += 1;
+            }
+        }
+        let bytes = u64::try_from(bytes)
+            .map_err(|_| admission_error(context, HostAllocationError::Overflow))?;
+        let retained = HostAllocationPlan::retained_exact_output_bytes(bytes, claims)
+            .map_err(|cause| admission_error(context, cause))?;
         let plan = HostAllocationPlan::new(0, retained)
             .map_err(|cause| admission_error(context, cause))?;
-        let Some(receipt) = HostAllocationReceipt::admit(Some(context), plan)
-            .map_err(|cause| admission_error(context, cause))?
-        else {
+        let receipt = match half {
+            Some((_, captured)) => captured.admit(context, plan),
+            None => HostAllocationReceipt::admit(Some(context), plan),
+        }
+        .map_err(|cause| admission_error(context, cause))?;
+        let Some(receipt) = receipt else {
             return Ok(None);
         };
         let allocator = AdmittedCollectionAllocator::new(
@@ -153,7 +179,13 @@ impl ReshapeDimensions {
                     return self.extend_vector(value);
                 }
                 Value::GpuTensor(handle) => {
+                    self.receipt
+                        .checkpoint(context)
+                        .map_err(|cause| admission_error(context, cause))?;
                     let downloaded = super::readback::download_control(context, handle).await?;
+                    self.receipt
+                        .checkpoint(context)
+                        .map_err(|cause| admission_error(context, cause))?;
                     return self.extend_vector(&downloaded.value);
                 }
                 _ => {}
@@ -162,7 +194,13 @@ impl ReshapeDimensions {
         for value in args {
             let token = match value {
                 Value::GpuTensor(handle) => {
+                    self.receipt
+                        .checkpoint(context)
+                        .map_err(|cause| admission_error(context, cause))?;
                     let downloaded = super::readback::download_control(context, handle).await?;
+                    self.receipt
+                        .checkpoint(context)
+                        .map_err(|cause| admission_error(context, cause))?;
                     parse_size_scalar(&downloaded.value).await?
                 }
                 _ => parse_size_scalar(value).await?,
@@ -213,6 +251,20 @@ impl ReshapeDimensions {
                 SharedShape::new_admitted_from_slice(&self.dimensions, permit)
             })
             .map_err(|cause| admission_error(context, cause))?;
+        if let Some(half) = issued_half(&value) {
+            let mut result = half.clone();
+            result
+                .reshape_with_shared_shape(shape)
+                .map_err(|cause| reshape_error(format!("reshape: {cause}")))?;
+            let object = self
+                .receipt
+                .with_output_allocation(context, |permit| {
+                    result.try_promote_payload_claim(permit)?;
+                    ObjectInstance::try_new_half_exact(result, permit)
+                })
+                .map_err(|cause| admission_error(context, cause))?;
+            return Ok(Value::Object(object));
+        }
         match value {
             Value::Tensor(mut tensor) => {
                 tensor

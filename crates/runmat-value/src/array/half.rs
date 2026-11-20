@@ -4,9 +4,10 @@
 
 use super::BorrowedShapeAdmission;
 use crate::{
-    exact_capacity_vec_with, ComplexElement, ComplexTensor, ExactArrayStorage,
-    ExactHostAllocationPermit, ExactHostNumericAllocationError as AllocationError, LogicalArray,
-    NumericScalar, SharedShape, Tensor, Value,
+    exact_capacity_vec_with, ComplexElement, ComplexTensor, ExactArrayClaimPromotionError,
+    ExactArrayStorage, ExactHostAllocationPermit,
+    ExactHostNumericAllocationError as AllocationError, LogicalArray, NumericScalar, SharedShape,
+    Tensor, Value,
 };
 use runmat_types::{standard, StaticClassIdentity};
 
@@ -227,6 +228,39 @@ impl HalfArray {
         self.shape.clone()
     }
 
+    /// Replace only the shape owner. The existing immutable payload keeps its
+    /// real or complex representation and every stored binary16 component.
+    pub fn reshape_with_shared_shape(&mut self, shape: SharedShape) -> Result<(), AllocationError> {
+        if checked_len(&shape)? != self.len() {
+            return Err(AllocationError::LayoutOverflow);
+        }
+        self.shape = shape;
+        Ok(())
+    }
+
+    /// Charge an existing ordinary shared payload only when it has not
+    /// already retained a claim. The source shape is outside this quote.
+    pub fn unclaimed_payload_bytes(&self) -> Result<Option<usize>, AllocationError> {
+        match &self.payload {
+            Payload::Real(values) => values.unclaimed_shared_bytes(),
+            Payload::Complex(values) => values.unclaimed_shared_bytes(),
+        }
+        .map_err(payload_claim_error)
+    }
+
+    /// Finite shape-only views attach a claim to the original shared
+    /// backing, so no binary16 copy or second data owner is required.
+    pub fn try_promote_payload_claim(
+        &self,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<(), AllocationError> {
+        match &self.payload {
+            Payload::Real(values) => values.try_promote_shared_claim(permit),
+            Payload::Complex(values) => values.try_promote_shared_claim(permit),
+        }
+        .map_err(payload_claim_error)
+    }
+
     pub fn len(&self) -> usize {
         match &self.payload {
             Payload::Real(values) => values.len(),
@@ -258,11 +292,16 @@ impl HalfArray {
 
     pub(crate) fn is_admitted(&self) -> bool {
         self.shape.is_admitted()
-            && match &self.payload {
-                Payload::Real(values) => values.unclaimed_shared_bytes(),
-                Payload::Complex(values) => values.unclaimed_shared_bytes(),
-            }
-            .is_ok_and(|quote| quote.is_none())
+            && self
+                .unclaimed_payload_bytes()
+                .is_ok_and(|quote| quote.is_none())
+    }
+}
+
+fn payload_claim_error(error: ExactArrayClaimPromotionError) -> AllocationError {
+    match error {
+        ExactArrayClaimPromotionError::UnsharedBacking => AllocationError::UnsupportedClass,
+        ExactArrayClaimPromotionError::Allocation(error) => error,
     }
 }
 

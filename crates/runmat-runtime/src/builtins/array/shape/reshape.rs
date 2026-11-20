@@ -11,7 +11,10 @@ use crate::{build_runtime_error, RuntimeError};
 pub use runmat_builtins::RESHAPE_DESCRIPTOR;
 use runmat_builtins::*;
 use runmat_macros::runtime_builtin;
-use runmat_value::{CellArray, CharArray, ComplexTensor, LogicalArray, StringArray, Tensor, Value};
+use runmat_value::{
+    CellArray, CharArray, ComplexTensor, HalfArray, LogicalArray, ObjectInstance, SharedShape,
+    StringArray, Tensor, Value,
+};
 
 #[path = "reshape/admission.rs"]
 mod admission;
@@ -47,6 +50,7 @@ async fn reshape_builtin(
     let nominal = matches!(&value, Value::Object(object)
         if object.is_class(runmat_types::standard::NOMINAL));
     if !rest.is_empty()
+        && issued_half(&value).is_none()
         && ((!nominal && matches!(value, Value::Object(_) | Value::HandleObject(_)))
             || !shape_transform_input_supported(
                 &crate::value_fact::value_fact(&value),
@@ -92,29 +96,79 @@ async fn reshape_builtin(
     reshape_array(value, rest.view(), runtime.as_ref()).await
 }
 
+fn issued_half(value: &Value) -> Option<&HalfArray> {
+    match value {
+        Value::Object(object) => object.half_array(),
+        _ => None,
+    }
+}
+
 async fn reshape_array(
     value: Value,
     dimensions: crate::call::FunctionArgumentView<'_>,
     runtime: Option<&RuntimeContext>,
 ) -> crate::BuiltinResult<Value> {
+    let half = issued_half(&value);
+    let half_authority = runtime
+        .filter(|_| half.is_some())
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(|cause| half_reshape_allocation_error(runtime, cause))?;
+    let check_half = || {
+        if let Some((runtime, captured)) = runtime.zip(half_authority.as_ref()) {
+            captured
+                .check(runtime)
+                .map_err(|cause| half_reshape_allocation_error(Some(runtime), cause))?;
+        }
+        Ok::<_, RuntimeError>(())
+    };
     if matches!(
         &value,
         Value::Tensor(_) | Value::ComplexTensor(_) | Value::LogicalArray(_)
-    ) {
+    ) || half.is_some()
+    {
         if let Some(runtime) = runtime {
-            if let Some(mut admitted) = admission::ReshapeDimensions::prepare(runtime, dimensions)?
-            {
+            if let Some(mut admitted) = admission::ReshapeDimensions::prepare(
+                runtime,
+                dimensions,
+                half.zip(half_authority.as_ref()),
+            )? {
                 admitted.parse(dimensions, runtime).await?;
                 let numel = value_numel(&value).await?;
                 admitted.finalize(numel)?;
-                return admitted.publish(value, runtime);
+                check_half()?;
+                let output = admitted.publish(value, runtime)?;
+                check_half()?;
+                return Ok(output);
             }
         }
     }
     let tokens = parse_size_arguments(dimensions).await?;
     let numel = value_numel(&value).await?;
     let dims = finalize_dimensions(tokens, numel)?;
+    if let Some(half) = half {
+        check_half()?;
+        let mut output = half.clone();
+        output
+            .reshape_with_shared_shape(SharedShape::new_unmanaged(dims))
+            .map_err(|cause| reshape_error(format!("reshape: {cause}")))?;
+        let result = Value::Object(ObjectInstance::new_half_unbounded(output));
+        check_half()?;
+        return Ok(result);
+    }
     reshape_value(value, &dims)
+}
+
+fn half_reshape_allocation_error(
+    runtime: Option<&RuntimeContext>,
+    cause: crate::context::host_allocation::HostAllocationError,
+) -> RuntimeError {
+    crate::context::host_allocation::host_allocation_runtime_error(
+        runtime,
+        "RunMat:reshape:AllocationFailed",
+        "reshape: half allocation authority is unavailable",
+        cause,
+    )
 }
 
 async fn reshape_nominal(
@@ -134,7 +188,10 @@ async fn reshape_nominal(
         .map(CapturedHostAllocation::capture)
         .transpose()
         .map_err(|cause| {
-            allocation("reshape: nominal allocation authority is unavailable", cause)
+            allocation(
+                "reshape: nominal allocation authority is unavailable",
+                cause,
+            )
         })?;
     RootedValue::in_optional_context(value, runtime)?
         .with_owned_async(|value| async move {
@@ -627,6 +684,7 @@ pub(crate) mod tests {
         let mut dimensions = admission::ReshapeDimensions::prepare(
             &runtime,
             crate::call::FunctionArgumentView::from_slice(&controls),
+            None,
         )
         .expect("shape admission")
         .expect("finite shape receipt");
@@ -697,6 +755,85 @@ pub(crate) mod tests {
         assert!(ledger.snapshot().live_claimed_bytes > shape_charge);
         drop(result);
         assert_eq!(ledger.snapshot().live_claimed_bytes, source_metadata);
+        drop(source);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+        use runmat_value::{Binary16, ComplexElement, ExactArrayStorage};
+        let components = [
+            ComplexElement(Binary16::from_bits(0x8000), Binary16::from_bits(0x7d35)),
+            ComplexElement(Binary16::from_bits(0x0001), Binary16::ZERO),
+            ComplexElement(Binary16::INFINITY, Binary16::from_bits(0x8000)),
+            ComplexElement(Binary16::ONE, Binary16::ZERO),
+        ];
+        let half = HalfArray::from_shared_complex(
+            SharedShape::new_unmanaged(vec![4, 1]),
+            ExactArrayStorage::shared_unbounded(components.to_vec()),
+        )
+        .unwrap();
+        let payload_charge = HostAllocationPlan::retained_exact_output_bytes(
+            half.unclaimed_payload_bytes().unwrap().unwrap() as u64,
+            1,
+        )
+        .unwrap();
+        let source = Value::Object(ObjectInstance::new_half_unbounded(half));
+        let apply = |source, controls| {
+            block_on(runtime.scope(super::reshape_builtin(
+                source,
+                test_support::builtin_arguments(controls),
+            )))
+        };
+        assert!(apply(source.clone(), vec![Value::Num(5.0), Value::Num(1.0)]).is_err());
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        let original = issued_half(&source).unwrap();
+        let output = apply(
+            source.clone(),
+            vec![
+                Value::Num(1.0),
+                Value::Tensor(tensor_from_slice(&[], &[0, 0])),
+                Value::Num(2.0),
+            ],
+        )
+        .expect("admitted half reshape with one inferred dimension");
+        let reshaped = issued_half(&output).unwrap();
+        assert_eq!(original.shape(), &[4, 1]);
+        assert_eq!(reshaped.shape(), &[1, 2, 2]);
+        assert_eq!(
+            reshaped.as_complex_slice().unwrap().as_ptr(),
+            original.as_complex_slice().unwrap().as_ptr()
+        );
+        for (actual, expected) in reshaped.as_complex_slice().unwrap().iter().zip(components) {
+            assert_eq!(actual.0.to_bits(), expected.0.to_bits());
+            assert_eq!(actual.1.to_bits(), expected.1.to_bits());
+        }
+        let envelope = ObjectInstance::half_object_quote().unwrap();
+        let metadata_charge = HostAllocationPlan::retained_exact_output_bytes(
+            (envelope.requested_bytes + SharedShape::requested_bytes_for_rank(3).unwrap()) as u64,
+            envelope.retained_claims + 1,
+        )
+        .unwrap();
+        assert_eq!(
+            ledger.snapshot().live_claimed_bytes,
+            payload_charge + metadata_charge
+        );
+        let second = apply(
+            output.clone(),
+            vec![Value::Tensor(tensor_from_slice(&[2.0, 2.0], &[1, 2]))],
+        )
+        .expect("reuse an already admitted half payload");
+        assert_eq!(issued_half(&second).unwrap().shape(), &[2, 2]);
+        assert_eq!(
+            ledger.snapshot().live_claimed_bytes,
+            payload_charge
+                + metadata_charge
+                + shape_charge
+                + HostAllocationPlan::retained_exact_output_bytes(
+                    envelope.requested_bytes as u64,
+                    envelope.retained_claims,
+                )
+                .unwrap()
+        );
+        drop((second, output));
+        assert_eq!(ledger.snapshot().live_claimed_bytes, payload_charge);
         drop(source);
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     }
@@ -1071,6 +1208,20 @@ pub(crate) mod tests {
             Value::Tensor(out) => assert_eq!(out.shape(), vec![0, 3]),
             other => panic!("expected tensor, got {other:?}"),
         }
+        let half = HalfArray::from_shared_complex(
+            SharedShape::new_unmanaged(vec![0, 1]),
+            runmat_value::ExactArrayStorage::empty(),
+        )
+        .unwrap();
+        let half = Value::Object(ObjectInstance::new_half_unbounded(half));
+        let result = reshape_builtin(
+            half,
+            vec![Value::Tensor(tensor_from_slice(&[2.0, 0.0, 3.0], &[1, 3]))],
+        )
+        .expect("ordinary half reshape with a zero dimension");
+        let result = issued_half(&result).unwrap();
+        assert_eq!(result.shape(), &[2, 0, 3]);
+        assert!(result.as_complex_slice().unwrap().is_empty());
     }
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

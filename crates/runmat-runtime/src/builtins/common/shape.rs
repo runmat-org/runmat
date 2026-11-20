@@ -172,14 +172,17 @@ pub async fn value_numel(value: &Value) -> Result<usize, RuntimeError> {
             .iter()
             .copied()
             .fold(1usize, |acc, dim| acc.saturating_mul(dim)),
-        Value::Object(_) => value_dimensions_borrowed(value)?
-            .iter()
-            .copied()
-            .try_fold(1usize, |count, dimension| count.checked_mul(dimension))
-            .ok_or_else(|| {
-                crate::build_runtime_error("array element count exceeds the structural range")
-                    .build()
-            })?,
+        Value::Object(object) => match object.half_array() {
+            Some(half) => half.len(),
+            None => value_dimensions_borrowed(value)?
+                .iter()
+                .copied()
+                .try_fold(1usize, |count, dimension| count.checked_mul(dimension))
+                .ok_or_else(|| {
+                    crate::build_runtime_error("array element count exceeds the structural range")
+                        .build()
+                })?,
+        },
         _ => 1,
     };
     Ok(numel)
