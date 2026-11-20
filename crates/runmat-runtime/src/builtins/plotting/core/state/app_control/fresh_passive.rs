@@ -36,7 +36,7 @@ pub(super) async fn create(
     work.check()?;
     let service = runtime
         .service_ports()
-        .require_graphics_presentation(name)
+        .require_fresh_app_figure_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
         .clone();
     let (mut figure, tag) = super::super::super::properties::prepare_app_figure(
@@ -62,10 +62,31 @@ pub(super) async fn create(
     let bound = scene
         .retained_byte_upper_bound()
         .ok_or_else(|| failure(name, "fresh Figure retention overflowed"))?;
-    {
+    let preparation = {
         let _scope = runtime.enter();
-        service.admit_fresh_app_figure(runtime, bound)?;
-    }
+        service.prepare_fresh_app_figure(runtime, bound)?
+    };
+    let reservation = if let Some(mut preparation) = preparation {
+        let reservation = runtime
+            .cpu_cooperation()
+            .await_cancellable(runtime.scope(std::future::poll_fn(|cx| {
+                if let Err(error) = work.check() {
+                    return std::task::Poll::Ready(Err(error));
+                }
+                preparation.as_mut().poll(cx)
+            })))
+            .await
+            .map_err(|error| {
+                failure(
+                    name,
+                    &format!("opening an app Figure was interrupted: {error}"),
+                )
+            })??;
+        Some(reservation)
+    } else {
+        None
+    };
+    work.check()?;
     let pending = ProvisionalFigure::stage(runtime, service.as_ref(), scene, state, name, || {
         work.check()
     })?;
@@ -74,6 +95,10 @@ pub(super) async fn create(
         work.check()?;
     }
     pending.present_first_app_scene().await?;
+    if let Some(reservation) = &reservation {
+        work.check()?;
+        reservation.check_presented(runtime, pending.scene().receiver())?;
+    }
     pending.publish_if(
         || work.check(),
         |state| {
@@ -83,5 +108,8 @@ pub(super) async fn create(
                 .is_some_and(|entry| entry.receiver.shares_lease(&child))
         },
     )?;
+    if let Some(reservation) = reservation {
+        reservation.commit();
+    }
     Ok(rooted)
 }

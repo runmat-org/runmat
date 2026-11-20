@@ -66,16 +66,10 @@ impl RunMatSession {
             queue.close();
             return Err(error);
         }
-        let previous = self
-            .runtime_context
-            .service_ports()
-            .graphics_presentation()
-            .cloned();
+        let previous = self.runtime_context.service_ports().clone();
         let previous_queue = self.graphics_callbacks.replace(queue);
         self.runtime_context = staged;
-        if let Some(previous) = previous {
-            previous.retire();
-        }
+        previous.retire_graphics_presentation();
         if let Some(previous) = previous_queue {
             previous.close();
         }
@@ -147,9 +141,9 @@ impl RunMatSession {
     }
 
     pub(super) fn retire_graphics_host(&self) {
-        if let Some(service) = self.runtime_context.service_ports().graphics_presentation() {
-            service.retire();
-        }
+        self.runtime_context
+            .service_ports()
+            .retire_graphics_presentation();
         if let Some(callbacks) = &self.graphics_callbacks {
             callbacks.close();
         }
@@ -290,9 +284,9 @@ impl RunMatSession {
         &mut self,
         service: Rc<dyn RuntimeGraphicsPresentationService>,
     ) {
-        if let Some(previous) = self.runtime_context.service_ports().graphics_presentation() {
-            previous.retire();
-        }
+        self.runtime_context
+            .service_ports()
+            .retire_graphics_presentation();
         let ports = self
             .runtime_context
             .service_ports()

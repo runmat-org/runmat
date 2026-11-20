@@ -30,6 +30,25 @@ pub use selected::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
 pub type NativeFigureWaitCompletion<'a> =
     Pin<Box<dyn Future<Output = Result<super::FigureWaitOutcome, RuntimeError>> + 'a>>;
 
+/// A host-owned reservation for the first frame of one fresh app Figure.
+/// Dropping it before commit must retire only the reserved presentation.
+#[cfg(feature = "plot-core")]
+pub trait RuntimeFreshAppFigureReservation {
+    /// Verify that the first frame belongs to this same reservation and receiver.
+    fn check_presented(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &runmat_value::GraphicsReceiverRef,
+    ) -> Result<(), RuntimeError>;
+
+    /// Retain the already presented surface after the Figure is committed.
+    fn commit(self: Box<Self>);
+}
+
+#[cfg(feature = "plot-core")]
+pub type RuntimeFreshAppFigurePreparation =
+    super::RuntimeServiceFuture<Result<Box<dyn RuntimeFreshAppFigureReservation>, RuntimeError>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsFlushRate {
     Immediate,
@@ -107,6 +126,12 @@ pub trait RuntimeGraphicsFlushOperation:
 /// Drop retires pending work where possible; callers first use `abandon` to
 /// atomically determine whether cancellation or host dispatch won.
 pub trait RuntimeGraphicsPresentationService {
+    /// A lazy host can be installed without claiming the ordinary graphics
+    /// capability until it owns a selected surface.
+    fn is_selected_for_presentation(&self) -> bool {
+        true
+    }
+
     fn flush(&self, request: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>>;
 
     /// Admit invocation-local control storage before constructing a lazy host
@@ -138,6 +163,21 @@ pub trait RuntimeGraphicsPresentationService {
         _retained_bytes: usize,
     ) -> Result<(), RuntimeError> {
         Err(selected::unavailable())
+    }
+
+    /// Admit a first surface without publishing a Figure. A host that needs
+    /// an asynchronously mounted surface can return a lazy reservation. It
+    /// must not request any host effect until polled and must revoke an
+    /// outstanding request when dropped. Already selected hosts keep the
+    /// synchronous admission path without allocating a future.
+    #[cfg(feature = "plot-core")]
+    fn prepare_fresh_app_figure(
+        &self,
+        runtime: &super::RuntimeContext,
+        retained_bytes: usize,
+    ) -> Result<Option<RuntimeFreshAppFigurePreparation>, RuntimeError> {
+        self.admit_fresh_app_figure(runtime, retained_bytes)?;
+        Ok(None)
     }
 
     /// Validate the actual retained output/resource bound before host effects;

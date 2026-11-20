@@ -5,6 +5,7 @@ use crate::context::{
     GraphicsCallbackHostEvent, GraphicsCallbackHostFailure, GraphicsCallbackReceipt,
     GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsFlushDisposition,
     GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, GraphicsSceneStaging,
+    RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation,
     RuntimeGraphicsCallbackQueue, RuntimeGraphicsFlushOperation, RuntimeServiceFuture,
     RuntimeServicePorts, RuntimeSourceEvaluationService, SessionSourceEvaluation,
     SourceEvaluationProvenance,
@@ -32,13 +33,59 @@ struct Host {
     pending_frame: Rc<Cell<bool>>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     control_wait_admissions: Cell<usize>,
+    lazy_surface: Option<Rc<LazySurface>>,
     last_receiver: RefCell<Option<GraphicsReceiverRef>>,
     retired: RefCell<Option<GraphicsReceiverRef>>,
     #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     refuse_placement: Cell<bool>,
 }
 
+#[derive(Default)]
+struct LazySurface {
+    dormant: Cell<bool>,
+    pending: Cell<bool>,
+    requests: Cell<usize>,
+    abandoned: Cell<usize>,
+    committed: Cell<usize>,
+}
+
+struct SurfaceReservation {
+    host: Rc<LazySurface>,
+    committed: bool,
+}
+
+impl RuntimeFreshAppFigureReservation for SurfaceReservation {
+    fn check_presented(
+        &self,
+        _: &RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+    ) -> BuiltinResult<()> {
+        assert!(graphics_receiver_valid(receiver));
+        Ok(())
+    }
+
+    fn commit(mut self: Box<Self>) {
+        self.committed = true;
+        self.host.dormant.set(false);
+        self.host.committed.set(self.host.committed.get() + 1);
+    }
+}
+
+impl Drop for SurfaceReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.host.abandoned.set(self.host.abandoned.get() + 1);
+        }
+    }
+}
+
 impl RuntimeGraphicsPresentationService for Host {
+    fn is_selected_for_presentation(&self) -> bool {
+        self.lazy_surface
+            .as_ref()
+            .is_none_or(|host| !host.dormant.get())
+    }
+
     fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         panic!("control must use selected presentation");
     }
@@ -74,6 +121,32 @@ impl RuntimeGraphicsPresentationService for Host {
             return Err(failure("test", "selected host cannot open another Figure"));
         }
         Ok(())
+    }
+    fn prepare_fresh_app_figure(
+        &self,
+        runtime: &RuntimeContext,
+        retained_bytes: usize,
+    ) -> BuiltinResult<Option<RuntimeFreshAppFigurePreparation>> {
+        self.admit_fresh_app_figure(runtime, retained_bytes)?;
+        Ok(self.lazy_surface.clone().map(|host| {
+            Box::pin(async move {
+                host.requests.set(host.requests.get() + 1);
+                let reservation: Box<dyn RuntimeFreshAppFigureReservation> =
+                    Box::new(SurfaceReservation {
+                        host: host.clone(),
+                        committed: false,
+                    });
+                std::future::poll_fn(|_| {
+                    if host.pending.get() {
+                        Poll::Pending
+                    } else {
+                        Poll::Ready(())
+                    }
+                })
+                .await;
+                Ok(reservation)
+            }) as RuntimeFreshAppFigurePreparation
+        }))
     }
     fn present_scene_update(
         &self,
@@ -288,7 +361,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let limit = std::num::NonZeroUsize::new(8).unwrap();
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
         let executions = Rc::new(std::cell::Cell::new(0));
-        let host = Rc::new(Host::default());
+        let lazy_surface = Rc::new(LazySurface::default());
+        let host = Rc::new(Host {
+            lazy_surface: Some(lazy_surface.clone()),
+            ..Host::default()
+        });
         let runtime = runtime.with_service_ports(
             RuntimeServicePorts::default()
                 .with_graphics_presentation(host.clone())
@@ -759,6 +836,21 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let previous_count = registry().figures.len();
         let fresh_count = host.fresh_admissions.get();
         let first_frames = host.first_app_frames.get();
+        let requests = lazy_surface.requests.get();
+        let abandoned = lazy_surface.abandoned.get();
+        let committed = lazy_surface.committed.get();
+        lazy_surface.dormant.set(true);
+        assert!(runtime.service_ports().graphics_presentation().is_none());
+        assert!(runtime
+            .service_ports()
+            .require_graphics_presentation("drawnow")
+            .is_err());
+        assert!(runtime
+            .service_ports()
+            .clone()
+            .without_graphics_presentation()
+            .require_fresh_app_figure_presentation("uilabel")
+            .is_err());
         reset_recent_figures();
         let label_args = [Value::from("Text"), Value::from("Implicit")];
         let make_implicit =
@@ -776,6 +868,33 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(registry().figures.len(), previous_count);
         assert_eq!(current_figure_handle(), previous);
         assert!(take_recent_figures().is_empty());
+
+        // Mount can span polls of a normal invocation. There is no provisional
+        // Figure, graphics event or host paint until that exact request resolves.
+        lazy_surface.pending.set(true);
+        {
+            let cancel = runmat_execution::cancellation::CancellationSource::new();
+            let invocation = runtime.clone().with_cancellation_token(cancel.token());
+            let mut future = std::pin::pin!(create_label(
+                &invocation,
+                FunctionArgumentView::from_slice(&label_args),
+            ));
+            let mut context = Context::from_waker(futures::task::noop_waker_ref());
+            assert!(future.as_mut().poll(&mut context).is_pending());
+            assert_eq!(lazy_surface.requests.get(), requests + 1);
+            assert_eq!(registry().figures.len(), previous_count);
+            assert_eq!(current_figure_handle(), previous);
+            assert_eq!(host.first_app_frames.get(), first_frames);
+            assert!(take_recent_figures().is_empty());
+            assert!(cancel.cancel(runmat_execution::cancellation::CancellationReason::User));
+            assert!(matches!(
+                future.as_mut().poll(&mut context),
+                Poll::Ready(Err(_))
+            ));
+        }
+        assert_eq!(lazy_surface.abandoned.get(), abandoned + 1);
+        assert_eq!(lazy_surface.committed.get(), committed);
+        lazy_surface.pending.set(false);
 
         // This is the actual selected presentation future. Its first request
         // carries the finished Label; dropping it abandons only its unreturned
@@ -806,10 +925,16 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(registry().figures.len(), previous_count);
         assert_eq!(current_figure_handle(), previous);
         assert!(take_recent_figures().is_empty());
+        assert_eq!(lazy_surface.abandoned.get(), abandoned + 2);
+        assert_eq!(lazy_surface.committed.get(), committed);
         host.pending_frame.set(false);
 
         let label = futures::executor::block_on(make_implicit()).unwrap();
         assert_eq!(host.first_app_frames.get(), first_frames + 2);
+        assert_eq!(lazy_surface.requests.get(), requests + 3);
+        assert_eq!(lazy_surface.abandoned.get(), abandoned + 2);
+        assert_eq!(lazy_surface.committed.get(), committed + 1);
+        assert!(runtime.service_ports().graphics_presentation().is_some());
         let label = selected(label.value());
         assert_ne!(label.figure_handle(), current.figure_handle());
         assert_eq!(current_figure_handle(), label.figure_handle());

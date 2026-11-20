@@ -206,7 +206,10 @@ pub use graphics_presentation::{
     RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService,
 };
 #[cfg(feature = "plot-core")]
-pub use graphics_presentation::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
+pub use graphics_presentation::{
+    RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation, RuntimeGraphicsScene,
+    RuntimeGraphicsSceneProposal,
+};
 pub(crate) use host_clipboard::{
     request as request_clipboard, unavailable as clipboard_unavailable,
 };
