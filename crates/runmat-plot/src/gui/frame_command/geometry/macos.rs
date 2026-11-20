@@ -4,7 +4,7 @@ use super::{
     AppKitMonitorWorkArea, AppKitScreenRect, AppKitWindowMode, NativeMonitorWorkArea,
     WindowGeometryError,
 };
-use objc2::{rc::Retained, runtime::NSObjectProtocol};
+use objc2::{rc::Retained, ClassType};
 use objc2_app_kit::{NSView, NSWindowStyleMask};
 use objc2_foundation::{ns_string, MainThreadMarker, NSNumber, NSRect};
 use winit::{
@@ -51,8 +51,11 @@ pub(super) fn observe(
         let description = screen.deviceDescription();
         let number = description
             .get(ns_string!("NSScreenNumber"))
-            .filter(|number| number.is_kind_of::<NSNumber>())
             .ok_or(WindowGeometryError::Unstable)?;
+        let mut class = number.class();
+        while !std::ptr::eq(class, NSNumber::class()) {
+            class = class.superclass().ok_or(WindowGeometryError::Unstable)?;
+        }
         // SAFETY: The object is retained by the live dictionary, and its
         // Objective-C class was checked as NSNumber before the cast.
         let number: &NSNumber = unsafe { &*(std::ptr::from_ref(number).cast::<NSNumber>()) };
