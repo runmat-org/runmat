@@ -301,8 +301,18 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
             &[("Icon", &Value::from("custom.svg"))]
         )
         .is_err());
-        let grayscale = Value::Tensor(runmat_value::Tensor::new(vec![0.5], vec![1, 1]).unwrap());
-        assert!(add(styles::Target::Table, &[("Icon", &grayscale)]).is_err());
+        use runmat_value::{IntegerStorage, Tensor};
+        for invalid_icon in [
+            Value::Tensor(Tensor::new(vec![f64::NAN], vec![1, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![1.01], vec![1, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![0.0; 129], vec![129, 1]).unwrap()),
+            Value::Tensor(Tensor::new(vec![0.0; 4], vec![1, 1, 4]).unwrap()),
+            Value::Tensor(
+                Tensor::new_integer(IntegerStorage::I16(vec![0; 3]), vec![1, 1, 3]).unwrap(),
+            ),
+        ] {
+            assert!(add(styles::Target::Table, &[("Icon", &invalid_icon)]).is_err());
+        }
         assert_eq!(host.admissions.get(), admitted);
         assert!(add(
             styles::Target::Table,
@@ -359,8 +369,69 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         );
         host.reject_presentation.set(false);
         remove(None).unwrap();
+        assert_eq!(host.presentations.get(), 9);
+
+        let grayscale = Value::Tensor(
+            Tensor::new_integer(IntegerStorage::I16(vec![i16::MIN, 0, i16::MAX]), vec![1, 3])
+                .unwrap(),
+        );
+        let rgb = Value::Tensor(
+            Tensor::new_integer(
+                IntegerStorage::U8(vec![
+                    255, 0, 128, 0, 0, 255, // red plane
+                    0, 255, 0, 0, 128, 255, // green plane
+                    0, 0, 255, 32, 64, 255, // blue plane
+                ]),
+                vec![2, 3, 3, 1],
+            )
+            .unwrap(),
+        );
+        host.reject_before_commit.set(true);
+        assert!(add(styles::Target::Table, &[("Icon", &grayscale)]).is_err());
+        assert_eq!(painted(0, 0).icon, None);
+        configurations(0);
+        host.reject_before_commit.set(false);
+        add(styles::Target::Table, &[("Icon", &grayscale)]).unwrap();
+        add(styles::Target::Cells(&[[1, 1]]), &[("Icon", &rgb)]).unwrap();
+        let Some(UiTableIcon::Raster(gray_pixels)) = painted(1, 1).icon else {
+            panic!("expected a selected grayscale texture source");
+        };
+        assert_eq!(gray_pixels.size(), [3, 1]);
+        assert_eq!(
+            gray_pixels.rgba8(),
+            &[0, 0, 0, 255, 128, 128, 128, 255, 255, 255, 255, 255]
+        );
+        let Some(UiTableIcon::Raster(color_pixels)) = painted(0, 0).icon else {
+            panic!("expected a selected RGB texture source");
+        };
+        assert_eq!(color_pixels.size(), [3, 2]);
+        assert_eq!(
+            color_pixels.rgba8(),
+            &[
+                255, 0, 0, 255, 128, 0, 255, 255, 0, 128, 64, 255, 0, 255, 0, 255, 0, 0, 32, 255,
+                255, 255, 255, 255,
+            ]
+        );
+        let icons = configurations(2);
+        let Value::Object(icons_table) = icons.value() else {
+            unreachable!();
+        };
+        let variables = table_variables(icons_table).unwrap();
+        let Some(Value::ObjectArray(objects)) = variables.fields.get("Style") else {
+            panic!("expected retained typed Styles");
+        };
+        for (stored, expected) in objects.data().iter().zip([&grayscale, &rgb]) {
+            let object = ui_style::style_object(&runtime, stored, "test").unwrap();
+            assert_eq!(object.property("Icon"), Some(expected));
+        }
+        let foreign = ui_style::materialize(&other, None, &[("Icon", &rgb)]).unwrap();
+        let admissions = host.admissions.get();
+        assert!(add_object(styles::Target::Table, foreign.value()).is_err());
+        assert_eq!(host.admissions.get(), admissions);
+        remove(None).unwrap();
+        assert_eq!(painted(0, 0).icon, None);
         let after_styles = host.presentations.get();
-        assert_eq!(after_styles, 9);
+        assert_eq!(after_styles, 12);
 
         let alias = table.value().clone();
         let delete = |target: &Value| {
@@ -391,7 +462,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
 
         host.expected_tables.set(1);
         use runmat_plot::plots::figure::UiTableStyleTarget;
-        use runmat_value::{CellArray, CharArray, StringArray, Tensor};
+        use runmat_value::{CellArray, CharArray, StringArray};
         let mut names = vec!["Torque".to_owned(), "Mass".to_owned()];
         names.extend((2..UiTablePresentation::MAX_COLUMNS).map(|n| format!("Variable{n}")));
         names.push("BeyondPreview".into());

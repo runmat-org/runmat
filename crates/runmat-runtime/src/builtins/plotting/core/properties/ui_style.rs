@@ -13,6 +13,10 @@ use crate::builtins::plotting::{coordinate_admission::CoordinateWork, plotting_e
 use crate::{context::RuntimeContext, execution::RootedValue, BuiltinResult, RuntimeError};
 use runmat_types::standard::UI_STYLE;
 
+#[path = "ui_style/icon_array.rs"]
+mod icon_array;
+use icon_array::IconArray;
+
 const MAX_STYLE_TEXT_BYTES: usize = 1024;
 
 fn canonical_property(name: &str) -> Option<&'static str> {
@@ -48,6 +52,12 @@ enum Interpreter {
     Html,
 }
 
+#[derive(Debug, PartialEq)]
+enum StyleIcon<'a> {
+    Status(UiTableIcon),
+    Image(IconArray<'a>),
+}
+
 /// Absent fields specify no override. The literal interpreter and the hidden
 /// icon are explicit values, so they remain distinct from absent fields.
 #[derive(Debug, Default, PartialEq)]
@@ -60,14 +70,14 @@ struct UiStyleFields<'a> {
     horizontal_alignment: Option<HorizontalAlignment>,
     horizontal_clipping: Option<UiTableHorizontalClipping>,
     interpreter: Option<Interpreter>,
-    icon: Option<UiTableIcon>,
+    icon: Option<StyleIcon<'a>>,
     icon_alignment: Option<UiTableIconAlignment>,
 }
 
 impl<'a> UiStyleFields<'a> {
     /// The caller supplies parsed property names and retains the original
     /// arguments. No receiver or scene is mutated if validation fails.
-    fn parse(pairs: &[(&str, &'a Value)]) -> BuiltinResult<Self> {
+    fn parse(pairs: &[(&str, &'a Value)], work: &CoordinateWork<'_>) -> BuiltinResult<Self> {
         let mut style = Self::default();
         for &(name, value) in pairs {
             match canonical_property(name) {
@@ -134,24 +144,30 @@ impl<'a> UiStyleFields<'a> {
                     )?
                 }
                 Some("Icon") => {
-                    // Custom file and image inputs need an authorized asset
-                    // owner and an actual UI renderer, so stay unadmitted.
-                    style.icon = one_of(
-                        "Icon",
-                        value,
-                        &[
-                            ("question", UiTableIcon::Question),
-                            ("info", UiTableIcon::Info),
-                            ("success", UiTableIcon::Success),
-                            ("warning", UiTableIcon::Warning),
-                            ("error", UiTableIcon::Error),
-                            ("none", UiTableIcon::Hidden),
-                        ],
-                    )
-                    .map_err(|_| plotting_error(
-                        "uistyle",
-                        "uistyle: Icon requires a built-in status name; custom image files and arrays are not supported by the selected renderer",
-                    ))?
+                    style.icon = match value {
+                        Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => one_of(
+                            "Icon",
+                            value,
+                            &[
+                                ("question", UiTableIcon::Question),
+                                ("info", UiTableIcon::Info),
+                                ("success", UiTableIcon::Success),
+                                ("warning", UiTableIcon::Warning),
+                                ("error", UiTableIcon::Error),
+                                ("none", UiTableIcon::Hidden),
+                            ],
+                        )
+                        .map_err(|_| plotting_error(
+                            "uistyle",
+                            "uistyle: text Icon requires a built-in status name; custom image filenames are not supported",
+                        ))?
+                        .map(StyleIcon::Status),
+                        _ => {
+                            let image = IconArray::parse(value, work)?;
+                            image.validate(work)?;
+                            Some(StyleIcon::Image(image))
+                        }
+                    };
                 }
                 Some("IconAlignment") => {
                     style.icon_alignment = one_of(
@@ -184,7 +200,7 @@ pub(crate) fn materialize(
 ) -> BuiltinResult<RootedValue> {
     let work = CoordinateWork::admit(Some(runtime), "uistyle")?;
     let _scope = runtime.enter();
-    UiStyleFields::parse(pairs)?;
+    UiStyleFields::parse(pairs, &work)?;
     let mut builder = match original {
         Some(value) => style_object(runtime, value, "uistyle")?
             .clone()
@@ -232,11 +248,13 @@ pub(crate) fn style_object<'a>(
 #[allow(dead_code)] // The live transaction has no language route yet.
 pub(crate) fn prepare_table_style(
     runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
     style: &Value,
 ) -> BuiltinResult<UiTableCellStyle> {
+    work.check()?;
     let object = style_object(runtime, style, "addStyle")?;
     let pairs = object.properties().iter().collect::<Vec<_>>();
-    let fields = UiStyleFields::parse(&pairs)?;
+    let fields = UiStyleFields::parse(&pairs, work)?;
     if fields.interpreter.is_some() {
         return Err(plotting_error(
             "addStyle",
@@ -250,7 +268,11 @@ pub(crate) fn prepare_table_style(
         font_angle: fields.font_angle,
         horizontal_clipping: fields.horizontal_clipping,
         font_name: fields.font_name.as_deref().map(std::sync::Arc::from),
-        icon: fields.icon,
+        icon: match fields.icon {
+            Some(StyleIcon::Status(icon)) => Some(icon),
+            Some(StyleIcon::Image(image)) => Some(image.prepare(work)?),
+            None => None,
+        },
         icon_alignment: fields.icon_alignment,
         alignment: fields
             .horizontal_alignment
@@ -355,7 +377,11 @@ fn invalid_property(property: &str, requirement: &str) -> RuntimeError {
 fn ui_style_validates_properties_without_dispatch_or_asset_io() {
     use runmat_value::{CharArray, Tensor};
 
-    assert_eq!(UiStyleFields::parse(&[]).unwrap(), UiStyleFields::default());
+    let work = CoordinateWork::admit(None, "uistyle").unwrap();
+    assert_eq!(
+        UiStyleFields::parse(&[], &work).unwrap(),
+        UiStyleFields::default()
+    );
     let font = Value::CharArray(CharArray::new_row("Ångström"));
     let color = Value::Tensor(Tensor::new(vec![0.25, 0.1, 1.0], vec![1, 3]).unwrap());
     let pairs = &[
@@ -370,7 +396,7 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
         ("Icon", &Value::from("none")),
         ("IconAlignment", &Value::from("rightmargin")),
     ];
-    let values = UiStyleFields::parse(pairs).unwrap();
+    let values = UiStyleFields::parse(pairs, &work).unwrap();
     assert_eq!(
         values,
         UiStyleFields {
@@ -382,19 +408,22 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
             horizontal_alignment: Some(HorizontalAlignment::Center),
             horizontal_clipping: Some(UiTableHorizontalClipping::Left),
             interpreter: Some(Interpreter::Html),
-            icon: Some(UiTableIcon::Hidden),
+            icon: Some(StyleIcon::Status(UiTableIcon::Hidden)),
             icon_alignment: Some(UiTableIconAlignment::RightMargin),
         }
     );
     let color_clear = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());
     let empty = Value::CharArray(CharArray::new_row(""));
     assert_eq!(
-        UiStyleFields::parse(&[
-            ("FontColor", &color_clear),
-            ("Icon", &empty),
-            ("HorizontalClipping", &empty),
-            ("FontName", &empty),
-        ])
+        UiStyleFields::parse(
+            &[
+                ("FontColor", &color_clear),
+                ("Icon", &empty),
+                ("HorizontalClipping", &empty),
+                ("FontName", &empty),
+            ],
+            &work
+        )
         .unwrap(),
         UiStyleFields::default()
     );
@@ -408,6 +437,21 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
         ("Interpreter", Value::from("javascript")),
         ("FontSize", Value::Num(20.0)),
     ] {
-        assert!(UiStyleFields::parse(&[(name, &value)]).is_err(), "{name}");
+        assert!(
+            UiStyleFields::parse(&[(name, &value)], &work).is_err(),
+            "{name}"
+        );
     }
+
+    let image = Value::Tensor(Tensor::from_f32(vec![0.25, 0.75], vec![1, 2]).unwrap());
+    let Some(StyleIcon::Image(decoded)) = UiStyleFields::parse(&[("Icon", &image)], &work)
+        .unwrap()
+        .icon
+    else {
+        panic!("expected a borrowed single-precision image");
+    };
+    let UiTableIcon::Raster(converted) = decoded.prepare(&work).unwrap() else {
+        panic!("expected a prepared grayscale image");
+    };
+    assert_eq!(converted.rgba8(), &[64, 64, 64, 255, 191, 191, 191, 255]);
 }

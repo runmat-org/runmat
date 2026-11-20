@@ -11,14 +11,11 @@ pub struct UiTableRasterIcon {
 }
 
 impl UiTableRasterIcon {
-    pub(crate) const MAX_SIDE: usize = 128;
+    pub const MAX_SIDE: usize = 128;
     pub(crate) const MAX_RGBA_BYTES: usize = Self::MAX_SIDE * Self::MAX_SIDE * 4;
 
-    pub(crate) fn from_rgba8(
-        width: u16,
-        height: u16,
-        rgba: Box<[u8]>,
-    ) -> Result<Self, &'static str> {
+    /// Accept already prepared RGBA8 pixels from a bounded ingress.
+    pub fn from_rgba8(width: u16, height: u16, rgba: Box<[u8]>) -> Result<Self, &'static str> {
         let [w, h] = [usize::from(width), usize::from(height)];
         if !(1..=Self::MAX_SIDE).contains(&w)
             || !(1..=Self::MAX_SIDE).contains(&h)
@@ -35,11 +32,11 @@ impl UiTableRasterIcon {
         })
     }
 
-    pub(crate) fn size(&self) -> [usize; 2] {
+    pub fn size(&self) -> [usize; 2] {
         [usize::from(self.width), usize::from(self.height)]
     }
 
-    pub(crate) fn rgba8(&self) -> &[u8] {
+    pub fn rgba8(&self) -> &[u8] {
         &self.rgba
     }
 }

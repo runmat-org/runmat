@@ -131,12 +131,18 @@ room for it. `center` paints the mark behind the text. If no alignment is
 specified, RunMat places the mark to the left of the text. The exact MATLAB
 default placement still needs a pinned comparison.
 
-The staged route cannot use the
-[documented custom images](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html):
-SVG, JPEG, GIF or PNG files on the selected path (or at explicit file paths),
-grayscale matrices and truecolor arrays. Those inputs still need an authorized
-asset source and bounded decoding or array conversion. `Interpreter="html"`
+The staged selected-table route accepts a dense grayscale matrix or a
+three-plane RGB array up to 128 × 128 pixels. It accepts `uint8` and
+`uint16`, and finite `single` and `double` values within [0, 1].
+Grayscale also accepts `int16`. Readback retains the authored array; the
+table scene receives only interleaved RGBA8 pixels after the original
+invocation's allocation-policy check. Finite-managed table updates, GPU
+arrays, and other image classes remain unavailable.
+
+The [documented SVG, JPEG, GIF and PNG file inputs](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html)
+still need a selected file authority and bounded decoding. `Interpreter="html"`
 also remains unavailable. An icon name never reads a file or fetches a URL.
+The Style language route remains gated.
 
 The renderer can paint prepared RGBA8 pixels up to 128 × 128. It allocates
 one texture per retained image in the selected overlay texture manager.

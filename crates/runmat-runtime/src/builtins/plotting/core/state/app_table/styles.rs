@@ -248,7 +248,6 @@ pub(crate) async fn add(
             "table has reached its applied style bound",
         ));
     }
-    let paint = ui_style::prepare_table_style(runtime, style)?;
     let preview = selected.preview(ADD)?;
     let named = match target {
         Target::ColumnNames(names) => Some(names),
@@ -260,6 +259,7 @@ pub(crate) async fn add(
     } else {
         checked_targets(target, preview)?
     };
+    let paint = ui_style::prepare_table_style(runtime, &work, style)?;
     work.check()?;
     let mut retirement = retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
