@@ -13,6 +13,8 @@ pub(super) enum Unit {
     Year,
     Quarter,
     Month,
+    Decade,
+    Century,
 }
 
 impl Unit {
@@ -21,6 +23,8 @@ impl Unit {
             "year" => Some(Self::Year),
             "quarter" => Some(Self::Quarter),
             "month" => Some(Self::Month),
+            "decade" => Some(Self::Decade),
+            "century" => Some(Self::Century),
             _ => None,
         }
     }
@@ -30,14 +34,18 @@ impl Unit {
             Self::Year => "year",
             Self::Quarter => "quarter",
             Self::Month => "month",
+            Self::Decade => "decade",
+            Self::Century => "century",
         }
     }
 
-    fn periods_per_year(self) -> i64 {
+    fn months(self) -> i64 {
         match self {
-            Self::Year => 1,
-            Self::Quarter => 4,
-            Self::Month => 12,
+            Self::Year => 12,
+            Self::Quarter => 3,
+            Self::Month => 1,
+            Self::Decade => 120,
+            Self::Century => 1200,
         }
     }
 
@@ -46,32 +54,42 @@ impl Unit {
             return Ok(None);
         }
         let civil = naive_from_datenum(serial)?;
-        let months_per_period = 12 / self.periods_per_year();
-        let month = i64::from(civil.month0());
+        let month = i64::from(civil.year()) * 12 + i64::from(civil.month0());
+        let months = self.months();
         Ok(Some(Observation {
-            period: i64::from(civil.year()) * self.periods_per_year() + month / months_per_period,
+            period: month.div_euclid(months),
             // In civil serial dates, midnight is the integral day number.
             opening_edge: civil.day() == 1
-                && month % months_per_period == 0
+                && month.rem_euclid(months) == 0
                 && serial.fract() == 0.0,
         }))
     }
 
-    fn label(self, period: i64) -> BuiltinResult<String> {
-        let divisor = self.periods_per_year();
-        let year = year_label(period.div_euclid(divisor));
-        let index = period.rem_euclid(divisor) + 1;
+    fn label(self, period: i64, first: i64, include_right: bool) -> BuiltinResult<String> {
+        let start = period * self.months();
+        let year = year_label(start.div_euclid(12));
+        let month = start.rem_euclid(12);
         match self {
             Self::Year => Ok(year),
-            Self::Quarter => Ok(format!("Q{index} {year}")),
+            Self::Quarter => Ok(format!("Q{} {year}", month / 3 + 1)),
             Self::Month => {
-                let month = u8::try_from(index)
+                let month = u8::try_from(month + 1)
                     .ok()
                     .and_then(|index| chrono::Month::try_from(index).ok())
                     .ok_or_else(invalid_component)?;
                 // Chrono's calendar month names are English ASCII. RunMat
                 // uses the same abbreviations for ordinary datetime display.
                 Ok(format!("{}-{year}", &month.name()[..3]))
+            }
+            Self::Decade | Self::Century => {
+                let end = year_label((start + self.months()).div_euclid(12));
+                let open = if include_right && period != first {
+                    '('
+                } else {
+                    '['
+                };
+                let close = if include_right { ']' } else { ')' };
+                Ok(format!("{open}{year}, {end}{close}"))
             }
         }
     }
@@ -155,7 +173,7 @@ fn bins(
                 })
                 .collect();
             let categories = (first..=last)
-                .map(|period| unit.label(period))
+                .map(|period| unit.label(period, first, include_right))
                 .collect::<BuiltinResult<Vec<_>>>()?;
             (assignments, categories)
         }

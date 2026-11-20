@@ -129,4 +129,94 @@ fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
             rows.map(|label| Some(label.to_owned()))
         );
     }
+
+    let wide = block_on(builtin(
+        None,
+        "datetime",
+        vec![tensor(
+            &[
+                1899., 1900., 1900., 1999., 2000., 2000., // year
+                12., 1., 1., 12., 1., 1., // month
+                31., 1., 2., 31., 1., 2., // day
+            ],
+            6,
+            3,
+        )],
+    ))
+    .unwrap();
+    for (unit, edge, sums, labels) in [
+        (
+            "decade",
+            "left",
+            [3., 27., 27., 14., 24., 24.],
+            [
+                "[1890, 1900)",
+                "[1900, 1910)",
+                "[1990, 2000)",
+                "[2000, 2010)",
+            ],
+        ),
+        (
+            "decade",
+            "right",
+            [23., 23., 7., 25., 25., 13.],
+            [
+                "[1890, 1900]",
+                "(1900, 1910]",
+                "(1990, 2000]",
+                "(2000, 2010]",
+            ],
+        ),
+        (
+            "century",
+            "left",
+            [3., 41., 41., 41., 24., 24.],
+            [
+                "[1800, 1900)",
+                "[1900, 2000)",
+                "[1900, 2000)",
+                "[2000, 2100)",
+            ],
+        ),
+        (
+            "century",
+            "right",
+            [23., 23., 32., 32., 32., 13.],
+            [
+                "[1800, 1900]",
+                "(1900, 2000]",
+                "(1900, 2000]",
+                "(2000, 2100]",
+            ],
+        ),
+    ] {
+        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        let output = transform(
+            values.clone(),
+            wide.value().clone(),
+            vec![
+                Value::string(unit),
+                method.clone(),
+                Value::string("IncludedEdge"),
+                Value::string(edge),
+            ],
+        )
+        .unwrap();
+        let Value::OutputList(results) = output.value() else {
+            panic!("expected data and calendar intervals");
+        };
+        assert_eq!(numeric(&results[0]), sums);
+        let Value::Object(bins) = &results[1] else {
+            panic!("expected categorical intervals");
+        };
+        let rows = if edge == "right" {
+            [0, 0, 1, 2, 2, 3]
+        } else {
+            [0, 1, 1, 2, 3, 3]
+        };
+        assert_eq!(
+            crate::builtins::table::categorical_observation_labels(bins).unwrap(),
+            rows.map(|index| Some(labels[index].to_owned()))
+        );
+    }
 }
