@@ -139,7 +139,7 @@ fn validate_nonempty_distinct_names(
     Ok(())
 }
 
-fn is_reserved_table_name(name: &str) -> bool {
+pub(super) fn is_reserved_table_name(name: &str) -> bool {
     matches!(
         name,
         PROPERTIES_MEMBER | VARIABLE_NAMES | ROW_NAMES | DIMENSION_NAMES | ":"

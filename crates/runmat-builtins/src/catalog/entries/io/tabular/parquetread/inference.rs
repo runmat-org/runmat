@@ -27,7 +27,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             0,
         ));
     }
-    use super::{ParquetOutputType, ParquetReadControl};
+    use super::{ParquetOutputType, ParquetReadControl, ParquetVariableNamingRule};
     let mut output_type = Some(ParquetOutputType::Auto);
     let mut has_axis = false;
     let mut unknown_option = false;
@@ -69,6 +69,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     }
                 } else {
                     output_type = None;
+                }
+            }
+            Some(ParquetReadControl::VariableNamingRule) => {
+                if request
+                    .literals
+                    .literal_string_at(index + 1)
+                    .is_some_and(|label| ParquetVariableNamingRule::parse_label(&label).is_none())
+                {
+                    diagnostics.push(argument_error(
+                        "RM-PARQUETREAD-VARIABLE-NAMING-RULE",
+                        "VariableNamingRule must be modify or preserve",
+                        index + 1,
+                    ));
                 }
             }
             Some(

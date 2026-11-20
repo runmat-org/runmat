@@ -2,7 +2,7 @@
 #[cfg(test)]
 mod tests;
 use super::*;
-use runmat_builtins::{ParquetOutputType, ParquetReadControl};
+use runmat_builtins::{ParquetOutputType, ParquetReadControl, ParquetVariableNamingRule};
 
 #[derive(Clone, Default)]
 pub(in crate::builtins::table) struct ParquetReadOptions {
@@ -14,6 +14,7 @@ pub(in crate::builtins::table) struct ParquetReadOptions {
     pub(super) sample_rate: Option<Value>,
     pub(super) time_step: Option<Value>,
     pub(super) row_filter: Option<Value>,
+    pub(super) naming_rule: ParquetVariableNamingRule,
 }
 
 #[derive(Clone)]
@@ -94,6 +95,15 @@ impl ParquetReadOptions {
                 Some(ParquetReadControl::SampleRate) => options.sample_rate = Some(value.clone()),
                 Some(ParquetReadControl::TimeStep) => options.time_step = Some(value.clone()),
                 Some(ParquetReadControl::RowFilter) => options.row_filter = Some(value.clone()),
+                Some(ParquetReadControl::VariableNamingRule) => {
+                    let label = scalar_text(value, "VariableNamingRule")?;
+                    options.naming_rule = ParquetVariableNamingRule::parse_label(&label)
+                        .ok_or_else(|| {
+                            invalid_argument(
+                                "parquetread: VariableNamingRule must be modify or preserve",
+                            )
+                        })?;
+                }
                 None => {
                     return Err(invalid_argument(format!(
                         "parquetread: unsupported option '{name}'"
