@@ -142,13 +142,25 @@ pub(crate) fn figure_scene_is_current(
     receiver: &GraphicsReceiverRef,
     scene: &GraphicsSceneLease,
 ) -> bool {
+    figure_scene_matches(&registry(), receiver, scene)
+}
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(target_arch = "wasm32", feature = "plot-web")
+))]
+fn figure_scene_matches(
+    registry: &PlotRegistry,
+    receiver: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+) -> bool {
     let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
         return false;
     };
     if scene.figure() != figure {
         return false;
     }
-    registry()
+    registry
         .figures
         .get(&FigureHandle::from(figure))
         .is_some_and(|state| {
@@ -158,6 +170,22 @@ pub(crate) fn figure_scene_is_current(
                     .as_ref()
                     .is_some_and(|owned| owned.shares_lease(receiver))
         })
+}
+
+/// Admit the native effect while scene mutation is excluded. The supplied
+/// claim is only the host ticket's atomic transition, never an OS call.
+#[cfg(all(feature = "gui", target_os = "macos"))]
+pub(crate) fn claim_appkit_window_move(
+    receiver: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    cancellation: &runmat_execution::cancellation::CancellationToken,
+    claim: &dyn Fn() -> bool,
+) -> bool {
+    let guard = registry();
+    figure_scene_matches(&guard, receiver, scene)
+        && !cancellation.is_cancelled()
+        && claim()
+        && !cancellation.is_cancelled()
 }
 
 /// Return the retained language object for an exact live entry, or

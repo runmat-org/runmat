@@ -189,6 +189,8 @@ pub use clear_axes::clear_current_axes;
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
+#[cfg(all(feature = "gui", target_os = "macos"))]
+pub(crate) use graphics_receiver::claim_appkit_window_move;
 pub(crate) use graphics_receiver::graphics_receiver_class;
 use graphics_receiver::issue_graphics_receiver;
 pub use graphics_receiver::{

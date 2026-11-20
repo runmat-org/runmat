@@ -20,6 +20,13 @@ use winit::window::WindowId;
 #[path = "frame_command/geometry.rs"]
 mod geometry;
 use geometry::WindowGeometryCommand;
+#[cfg(target_os = "macos")]
+#[path = "frame_command/appkit_move.rs"]
+mod appkit_move;
+#[cfg(target_os = "macos")]
+use appkit_move::AppKitMoveCommand;
+#[cfg(target_os = "macos")]
+pub use appkit_move::{AppKitMoveError, AppKitMovePlacement, AppKitMoveReceipt, AppKitMoveTicket};
 pub use geometry::{
     AppKitMonitorWorkArea, AppKitScreenRect, AppKitWindowMode, NativeMonitorWorkArea,
     NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket,
@@ -100,6 +107,8 @@ pub(super) struct FrameCommand {
 pub(super) enum NativeWindowRequest {
     Frame(FrameCommand),
     Geometry(WindowGeometryCommand),
+    #[cfg(target_os = "macos")]
+    AppKitMove(AppKitMoveCommand),
 }
 
 /// The runtime's exact selected scene. Both leases are descriptive until
@@ -108,6 +117,12 @@ pub(super) enum NativeWindowRequest {
 pub(super) struct SelectedFrameScene {
     pub(super) figure: GraphicsReceiverRef,
     pub(super) scene: GraphicsSceneLease,
+}
+
+impl SelectedFrameScene {
+    fn shares_selection(&self, other: &Self) -> bool {
+        self.figure.shares_lease(&other.figure) && self.scene.shares_lease(&other.scene)
+    }
 }
 
 enum FrameTarget {

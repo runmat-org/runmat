@@ -5,7 +5,7 @@ use winit::window::Window;
 
 #[cfg(target_os = "macos")]
 #[path = "geometry/macos.rs"]
-mod macos;
+pub(super) mod macos;
 
 /// Winit window measurements use physical desktop coordinates and a
 /// top-left origin. A monitor work area, when available, separately states
@@ -144,10 +144,7 @@ impl WindowGeometryCommand {
         }
         let result = if !self.target.matches_window_lifetime(host_lifetime) {
             Err(WindowGeometryError::WindowClosed)
-        } else if !presented.is_some_and(|presented| {
-            presented.figure.shares_lease(&self.selection.figure)
-                && presented.scene.shares_lease(&self.selection.scene)
-        }) {
+        } else if !presented.is_some_and(|presented| presented.shares_selection(&self.selection)) {
             Err(WindowGeometryError::SceneMismatch)
         } else {
             observe().and_then(|geometry| {
@@ -265,7 +262,7 @@ mod tests {
         fn take(&self) -> WindowGeometryCommand {
             match self.0.lock().unwrap().take().unwrap() {
                 NativeWindowRequest::Geometry(query) => query,
-                NativeWindowRequest::Frame(_) => panic!("expected window geometry query"),
+                _ => panic!("expected window geometry query"),
             }
         }
     }

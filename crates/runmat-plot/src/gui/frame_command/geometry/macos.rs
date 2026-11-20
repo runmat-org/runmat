@@ -5,7 +5,7 @@ use super::{
     WindowGeometryError,
 };
 use objc2::{rc::Retained, ClassType};
-use objc2_app_kit::{NSView, NSWindowStyleMask};
+use objc2_app_kit::{NSView, NSWindow, NSWindowStyleMask};
 use objc2_foundation::{ns_string, MainThreadMarker, NSNumber, NSRect};
 use winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
@@ -15,6 +15,14 @@ use winit::{
 pub(super) fn observe(
     window: &Window,
 ) -> Result<(AppKitWindowMode, Option<NativeMonitorWorkArea>), WindowGeometryError> {
+    let (mode, area) = with_window(window, window_screen)??;
+    Ok((mode, area.map(NativeMonitorWorkArea::AppKit)))
+}
+
+pub(in crate::gui::frame_command) fn with_window<T>(
+    window: &Window,
+    operation: impl FnOnce(&NSWindow) -> T,
+) -> Result<T, WindowGeometryError> {
     let _main = MainThreadMarker::new().ok_or_else(|| {
         WindowGeometryError::Unsupported(
             "AppKit window observation requires the main thread".into(),
@@ -34,46 +42,52 @@ pub(super) fn observe(
         .ok_or(WindowGeometryError::WindowClosed)?;
     objc2::rc::autoreleasepool(|_| {
         let window = view.window().ok_or(WindowGeometryError::WindowClosed)?;
-        // Winit's is_maximized can temporarily change the style mask on
-        // nonresizable windows. Keep this observation entirely read-only.
-        let mode = if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
-            AppKitWindowMode::Fullscreen
-        } else if window.isZoomed() {
-            AppKitWindowMode::Zoomed
-        } else {
-            AppKitWindowMode::Normal
-        };
-        let Some(screen) = window.screen() else {
-            // AppKit reports nil when the real window is offscreen. Do not
-            // substitute the primary screen or the entire desktop.
-            return Ok((mode, None));
-        };
-        let description = screen.deviceDescription();
-        let number = description
-            .get(ns_string!("NSScreenNumber"))
-            .ok_or(WindowGeometryError::Unstable)?;
-        let mut class = number.class();
-        while !std::ptr::eq(class, NSNumber::class()) {
-            class = class.superclass().ok_or(WindowGeometryError::Unstable)?;
-        }
-        // SAFETY: The object is retained by the live dictionary, and its
-        // Objective-C class was checked as NSNumber before the cast.
-        let number: &NSNumber = unsafe { &*(std::ptr::from_ref(number).cast::<NSNumber>()) };
-        let frame = window.frame();
-        let area = validate(AppKitMonitorWorkArea {
-            display_id: number.unsignedIntValue(),
-            screen: project(screen.frame()),
-            // The visible frame is dynamic (Dock, menu bar and camera
-            // housing). Read it from this NSScreen on each observation.
-            usable: project(screen.visibleFrame()),
-            window_frame: project(frame),
-            window_content: project(window.contentRectForFrameRect(frame)),
-            screen_backing_scale: screen.backingScaleFactor(),
-            window_backing_scale: window.backingScaleFactor(),
-            window_mode: mode,
-        })?;
-        Ok((mode, Some(NativeMonitorWorkArea::AppKit(area))))
+        Ok(operation(&window))
     })
+}
+
+pub(in crate::gui::frame_command) fn window_screen(
+    window: &NSWindow,
+) -> Result<(AppKitWindowMode, Option<AppKitMonitorWorkArea>), WindowGeometryError> {
+    // Winit's is_maximized can temporarily change the style mask on
+    // nonresizable windows. Keep this observation entirely read-only.
+    let mode = if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
+        AppKitWindowMode::Fullscreen
+    } else if window.isZoomed() {
+        AppKitWindowMode::Zoomed
+    } else {
+        AppKitWindowMode::Normal
+    };
+    let Some(screen) = window.screen() else {
+        // AppKit reports nil when the real window is offscreen. Do not
+        // substitute the primary screen or the entire desktop.
+        return Ok((mode, None));
+    };
+    let description = screen.deviceDescription();
+    let number = description
+        .get(ns_string!("NSScreenNumber"))
+        .ok_or(WindowGeometryError::Unstable)?;
+    let mut class = number.class();
+    while !std::ptr::eq(class, NSNumber::class()) {
+        class = class.superclass().ok_or(WindowGeometryError::Unstable)?;
+    }
+    // SAFETY: The object is retained by the live dictionary, and its
+    // Objective-C class was checked as NSNumber before the cast.
+    let number: &NSNumber = unsafe { &*(std::ptr::from_ref(number).cast::<NSNumber>()) };
+    let frame = window.frame();
+    let area = validate(AppKitMonitorWorkArea {
+        display_id: number.unsignedIntValue(),
+        screen: project(screen.frame()),
+        // The visible frame is dynamic (Dock, menu bar and camera
+        // housing). Read it from this NSScreen on each observation.
+        usable: project(screen.visibleFrame()),
+        window_frame: project(frame),
+        window_content: project(window.contentRectForFrameRect(frame)),
+        screen_backing_scale: screen.backingScaleFactor(),
+        window_backing_scale: window.backingScaleFactor(),
+        window_mode: mode,
+    })?;
+    Ok((mode, Some(area)))
 }
 
 fn project(rect: NSRect) -> AppKitScreenRect {

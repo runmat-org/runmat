@@ -291,6 +291,19 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
                 }
                 return;
             }
+            #[cfg(target_os = "macos")]
+            NativeWindowRequest::AppKitMove(command) => {
+                if let Some(window) = command.window_id().and_then(|id| self.windows.get(&id)) {
+                    if let Some(lifetime) = window._lifecycle_registration.signal() {
+                        command.apply(
+                            &lifetime,
+                            window.presented_scene.as_ref(),
+                            &window.window.window,
+                        );
+                    }
+                }
+                return;
+            }
         };
         let Some(window_id) = command.window_id() else {
             return;
