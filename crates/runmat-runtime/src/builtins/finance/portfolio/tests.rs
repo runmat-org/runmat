@@ -95,6 +95,10 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     let single = set_defaults(&runtime, &[empty.value().clone()]).unwrap();
     assert_eq!(object(&single).property("NumAssets"), Some(&Value::Num(1.)));
     expect_tensor(object(&single), "LowerBound", [1, 1], &[0.]);
+    let scalar = set_bounds(&runtime, &[empty.value().clone(), Value::Num(0.25)]).unwrap();
+    assert_eq!(object(&scalar).property("NumAssets"), Some(&Value::Num(1.)));
+    expect_tensor(object(&scalar), "LowerBound", [1, 1], &[0.25]);
+    expect_tensor(object(&scalar), "UpperBound", [0, 0], &[]);
     let lower_only = set_bounds(
         &runtime,
         &[
@@ -122,6 +126,65 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     assert_eq!(reversed_object.property("NumAssets"), Some(&Value::Num(2.)));
     expect_tensor(reversed_object, "LowerBound", [2, 1], &[0.25, 0.125]);
     expect_tensor(reversed_object, "UpperBound", [2, 1], &[0.75, 0.5]);
+    let updated = set_bounds(&runtime, &[reversed.value().clone(), Value::Num(0.)]).unwrap();
+    expect_tensor(object(&updated), "LowerBound", [2, 1], &[0., 0.]);
+    let Some(Value::Tensor(old_upper)) = reversed_object.property("UpperBound") else {
+        panic!("authored upper bound");
+    };
+    let Some(Value::Tensor(kept_upper)) = object(&updated).property("UpperBound") else {
+        panic!("omitted upper bound stays authored");
+    };
+    assert_eq!(
+        old_upper.as_f64_slice().unwrap().as_ptr(),
+        kept_upper.as_f64_slice().unwrap().as_ptr()
+    );
+    expect_tensor(reversed_object, "LowerBound", [2, 1], &[0.25, 0.125]);
+
+    let cleared_upper = set_bounds(
+        &runtime,
+        &[
+            updated.value().clone(),
+            Value::Num(0.1),
+            tensor([0, 0], &[]),
+            Value::string("BoundType"),
+            tensor([0, 0], &[]),
+        ],
+    )
+    .unwrap();
+    expect_tensor(object(&cleared_upper), "LowerBound", [2, 1], &[0.1; 2]);
+    expect_tensor(object(&cleared_upper), "UpperBound", [0, 0], &[]);
+
+    let bound_types = |other: &str| {
+        Value::StringArray(
+            runmat_value::StringArray::new(vec!["Simple".to_owned(), other.to_owned()], vec![2, 1])
+                .unwrap(),
+        )
+    };
+    let cell_types = Value::Cell(
+        runmat_value::CellArray::new(
+            ["SIMPLE", "simple"]
+                .into_iter()
+                .map(|name| Value::CharArray(CharArray::new_row(name)))
+                .collect(),
+            1,
+            2,
+        )
+        .unwrap(),
+    );
+    for bound_type in [bound_types("simple"), cell_types] {
+        let upper_only = set_bounds(
+            &runtime,
+            &[
+                reversed.value().clone(),
+                tensor([0, 0], &[]),
+                Value::string("BoundType"),
+                bound_type,
+            ],
+        )
+        .unwrap();
+        expect_tensor(object(&upper_only), "LowerBound", [0, 0], &[]);
+        expect_tensor(object(&upper_only), "UpperBound", [2, 1], &[0.75, 0.5]);
+    }
     let cleared = set_bounds(
         &runtime,
         &[
@@ -137,11 +200,9 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     );
     expect_tensor(object(&cleared), "LowerBound", [0, 0], &[]);
     expect_tensor(object(&cleared), "UpperBound", [0, 0], &[]);
+    let still_empty = set_bounds(&runtime, &[empty.value().clone(), tensor([0, 0], &[])]).unwrap();
+    expect_tensor(object(&still_empty), "NumAssets", [0, 0], &[]);
     for (args, detail) in [
-        (
-            vec![reversed.value().clone(), Value::Num(0.)],
-            "requires explicit UpperBound",
-        ),
         (
             vec![
                 reversed.value().clone(),
@@ -167,6 +228,26 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
                 Value::Num(0.5),
                 Value::string("BoundType"),
                 Value::string("Conditional"),
+            ],
+            "semicontinuous",
+        ),
+        (
+            vec![
+                empty.value().clone(),
+                Value::Num(0.25),
+                Value::string("NumAssets"),
+                Value::Num(3.),
+                Value::string("BoundType"),
+                bound_types("Simple"),
+            ],
+            "BoundType does not match NumAssets",
+        ),
+        (
+            vec![
+                reversed.value().clone(),
+                Value::Num(0.25),
+                Value::string("BoundType"),
+                bound_types("Conditional"),
             ],
             "semicontinuous",
         ),

@@ -31,18 +31,10 @@ pub(super) async fn set_bounds(
     };
     let (requested, bound_type) = options_in_scope(options, &mut work).await?;
     let mut count = fixed_asset_count(&fields, requested)?;
-    let upper_input = match upper_input {
-        Some(value) => value,
-        None => {
-            let previous = fields[UPPER as usize].expect("authored upper bound");
-            if !is_empty(previous) {
-                return Err(invalid(
-                    "setBounds requires explicit UpperBound for an already upper-bounded Portfolio",
-                ));
-            }
-            previous
-        }
-    };
+    // Omission leaves the other constraint in place. Only an explicit []
+    // clears it; the two existing bounds still go through ordering below.
+    let upper_input =
+        upper_input.unwrap_or_else(|| fields[UPPER as usize].expect("authored upper bound"));
     let mut lower = optional_real(Some(lower_input), LOWER)?;
     let mut upper = optional_real(Some(upper_input), UPPER)?;
     for (property, view) in [(LOWER, lower), (UPPER, upper)] {
@@ -56,10 +48,12 @@ pub(super) async fn set_bounds(
             }
         }
     }
-    // Explicit Simple is the exact currently supported feasible-set mode.
-    // The public BoundType categorical property still needs its own owner.
+    let assets = count.or((lower.is_some() || upper.is_some()).then_some(1));
+    // Simple (including its default/reset forms) has the exact feasible set
+    // understood by the continuous solver. Nothing here stores a Conditional
+    // bound as an ordinary lower or upper inequality.
     if let Some(bound_type) = bound_type {
-        admit_simple(bound_type, &work)?;
+        admit_simple(bound_type, assets, &mut work).await?;
     }
     if let (Some(lo), Some(hi)) = (lower, upper) {
         match ordering(lo, hi, &mut work).await? {
@@ -67,21 +61,19 @@ pub(super) async fn set_bounds(
             Ordering::Equal | Ordering::Less => {}
         }
     }
-    if count.is_none() && lower.is_none() && upper.is_none() {
-        return Err(invalid(
-            "setBounds requires NumAssets when clearing both bounds on an unsized Portfolio",
-        ));
-    }
     for (property, view) in [(LOWER, lower), (UPPER, upper)] {
         if let Some(view) = view {
             view.validate(property, &mut work).await?;
         }
     }
-    let assets = count.unwrap_or(1);
-    let count = Value::Num(assets as f64);
+    // With no numeric bounds to expand, clearing an unsized model does not
+    // create an asset. An existing or explicitly supplied count stays fixed.
+    let count = assets.map(|count| Value::Num(count as f64));
+    if let Some(count) = count.as_ref() {
+        fields[Property::NumAssets as usize] = Some(count);
+    }
     let lower = bound(lower, LOWER, assets, &mut work).await?;
     let upper = bound(upper, UPPER, assets, &mut work).await?;
-    fields[Property::NumAssets as usize] = Some(&count);
     fields[LOWER as usize] = Some(lower.as_ref().unwrap_or(lower_input));
     fields[UPPER as usize] = Some(upper.as_ref().unwrap_or(upper_input));
     publish_authored_fields(&work, fields)
@@ -120,22 +112,80 @@ async fn options_in_scope<'a>(
     Ok((requested, bound_type))
 }
 
-fn admit_simple(value: &Value, work: &Work<'_>) -> BuiltinResult<()> {
-    if is_text(value) {
-        let text =
-            crate::call::argument_text::convert_captured(value, work.runtime, &work.captured)?;
-        if text.as_str().eq_ignore_ascii_case("Simple") {
-            return Ok(());
-        }
-        if text.as_str().eq_ignore_ascii_case("Conditional") {
-            return Err(invalid(
+async fn admit_simple(
+    value: &Value,
+    assets: Option<usize>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<()> {
+    fn admit_token(text: Option<&str>) -> BuiltinResult<()> {
+        match text {
+            Some(text) if text.eq_ignore_ascii_case("Simple") => Ok(()),
+            Some(text) if text.eq_ignore_ascii_case("Conditional") => Err(invalid(
                 "Conditional BoundType requires a semicontinuous frontier solver",
-            ));
+            )),
+            _ => Err(invalid("BoundType must be Simple or Conditional")),
         }
     }
-    Err(invalid(
-        "the continuous setBounds owner supports only scalar Simple BoundType",
-    ))
+    fn admit_chars(value: &Value, work: &Work<'_>) -> BuiltinResult<()> {
+        let Value::CharArray(chars) = value else {
+            return Err(invalid("BoundType cells must contain character vectors"));
+        };
+        if !is_text(value) {
+            return Err(invalid("BoundType must be a character row"));
+        }
+        // The only accepted tokens are ASCII and fixed-width. Keep the
+        // conversion bounded even when a cell contains arbitrary char data.
+        if !["Simple".len(), "Conditional".len()].contains(&chars.cols) {
+            return admit_token(None);
+        }
+        let text =
+            crate::call::argument_text::convert_captured(value, work.runtime, &work.captured)?;
+        admit_token(Some(text.as_str()))
+    }
+    fn validate_shape(shape: &[usize], len: usize, assets: Option<usize>) -> BuiltinResult<()> {
+        if !matches!(shape, [1, _] | [_, 1]) || len == 0 {
+            return Err(invalid("BoundType must be a nonempty text vector or []"));
+        }
+        if len != 1 && assets != Some(len) {
+            return Err(invalid("BoundType does not match NumAssets"));
+        }
+        Ok(())
+    }
+
+    if is_empty(value) {
+        return Ok(());
+    }
+    match value {
+        Value::String(text) => admit_token(text.as_str()),
+        Value::CharArray(_) => admit_chars(value, work),
+        Value::StringArray(values) => {
+            values
+                .validate_layout()
+                .map_err(|_| invalid("invalid BoundType string layout"))?;
+            validate_shape(values.shape(), values.data().len(), assets)?;
+            for chunk in values.data().chunks(Work::CHUNK) {
+                for element in chunk {
+                    admit_token(element.as_str())?;
+                }
+                work.completed(chunk.len()).await?;
+            }
+            Ok(())
+        }
+        Value::Cell(values) => {
+            values
+                .validate_layout()
+                .map_err(|_| invalid("invalid BoundType cell layout"))?;
+            validate_shape(&values.shape, values.data().len(), assets)?;
+            for chunk in values.data().chunks(Work::CHUNK) {
+                for element in chunk {
+                    admit_chars(element, work)?;
+                }
+                work.completed(chunk.len()).await?;
+            }
+            Ok(())
+        }
+        _ => Err(invalid("BoundType must be text, a text vector, or []")),
+    }
 }
 
 async fn ordering(
@@ -170,10 +220,11 @@ async fn ordering(
 async fn bound(
     view: Option<Real<'_>>,
     property: Property,
-    assets: usize,
+    assets: Option<usize>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Option<Value>> {
     if let Some(view) = view {
+        let assets = assets.ok_or_else(|| invalid("numeric bounds require NumAssets"))?;
         Ok(Some(view.project(property, assets, work).await?))
     } else {
         Ok(None)
