@@ -12,6 +12,10 @@ use std::sync::{Arc, Mutex};
 fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
     let _guard = lock_plot_test_registry();
     runmat_gc::gc_test_context(|| {
+        let runtime = RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let _scope = runtime.enter();
         reset_plot_state();
         select_figure(FigureHandle::from(2));
         let initial_current = current_figure_handle();
@@ -37,8 +41,8 @@ fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
 
         let call = |values: &[Value]| {
             futures::executor::block_on(uifigure_builtin(
-                None,
-                BuiltinArguments::from_borrowed(values, None).unwrap(),
+                Some(runtime.clone()),
+                BuiltinArguments::from_borrowed(values, Some(&runtime)).unwrap(),
             ))
         };
         assert!(call(&[
@@ -65,12 +69,20 @@ fn uifigure_publishes_only_valid_initial_state_and_a_live_object() {
         assert!(!bare_figure.number_title);
         for property in ["Children", "CurrentAxes", "Number"] {
             let values = [bare.value().clone(), Value::from(property)];
-            let args = BuiltinArguments::from_borrowed(&values, None).unwrap();
+            let args = BuiltinArguments::from_borrowed(&values, Some(&runtime)).unwrap();
             let value = futures::executor::block_on(
                 crate::builtins::plotting::get::get_builtin_async(args),
             )
             .unwrap();
-            assert!(matches!(value, Value::Tensor(tensor) if tensor.is_empty()));
+            if property == "Children" {
+                assert!(matches!(
+                    value,
+                    Value::ObjectArray(array) if array.is_empty()
+                        && array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER)
+                ));
+            } else {
+                assert!(matches!(value, Value::Tensor(tensor) if tensor.is_empty()));
+            }
         }
 
         let named = call(&[
