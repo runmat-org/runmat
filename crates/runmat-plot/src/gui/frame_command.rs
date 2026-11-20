@@ -254,12 +254,6 @@ impl FramePort {
         (self.window_id, Arc::clone(&self.close_signal))
     }
 
-    /// Check the exact still-live window issuance, not a reusable ID.
-    pub fn shares_live_window(&self, other: &Self) -> bool {
-        self.window_id == other.window_id
-            && live_window_lifetime(&self.close_signal, &other.close_signal)
-    }
-
     /// A local routing hint. The event-loop owner checks liveness again
     /// before it accepts a command.
     pub fn is_live(&self) -> bool {
