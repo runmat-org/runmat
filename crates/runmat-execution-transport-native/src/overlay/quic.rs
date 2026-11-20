@@ -1,4 +1,6 @@
-use std::net::SocketAddr;
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -68,18 +70,89 @@ impl TryFrom<&runmat_execution::security::DirectQuicEndpoint> for PinnedQuicEndp
     }
 }
 
+/// Port policy for an explicitly selected direct worker listener. It does
+/// not choose an interface, change the pinned hostname, or publish a route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuicListenerPorts(Option<(NonZeroU16, NonZeroU16)>);
+
+impl QuicListenerPorts {
+    /// Ask the OS to select an ephemeral port for this listener.
+    pub const EPHEMERAL: Self = Self(None);
+
+    /// Admit nonzero ordered bounds, with both endpoints included. A fixed
+    /// port is represented by equal bounds. Zero has its own ephemeral form.
+    pub fn inclusive(first: u16, last: u16) -> Option<Self> {
+        let first = NonZeroU16::new(first)?;
+        let last = NonZeroU16::new(last)?;
+        (first <= last).then_some(Self(Some((first, last))))
+    }
+
+    pub fn inclusive_bounds(self) -> Option<(u16, u16)> {
+        self.0.map(|(first, last)| (first.get(), last.get()))
+    }
+
+    fn bind(self, mut interface: SocketAddr) -> io::Result<UdpSocket> {
+        let Some((first, last)) = self.inclusive_bounds() else {
+            return UdpSocket::bind(interface);
+        };
+        for port in first..last {
+            interface.set_port(port);
+            match UdpSocket::bind(interface) {
+                Ok(socket) => return Ok(socket),
+                // Continue only when this candidate is occupied. An invalid
+                // interface or denied bind must not change the selected scope.
+                Err(error) if error.kind() == io::ErrorKind::AddrInUse => {}
+                Err(error) => return Err(error),
+            }
+        }
+        interface.set_port(last);
+        UdpSocket::bind(interface)
+    }
+}
+
 pub struct QuicOverlayListener {
     endpoint: Endpoint,
     limits: FrameLimits,
+    ports: QuicListenerPorts,
 }
 
 impl QuicOverlayListener {
     pub fn bind(
-        authority: SocketAddr,
+        mut authority: SocketAddr,
         certificate_chain: Vec<Vec<u8>>,
         private_key_pkcs8: Vec<u8>,
         limits: FrameLimits,
     ) -> TransportResult<Self> {
+        let ports = match NonZeroU16::new(authority.port()) {
+            Some(port) => QuicListenerPorts(Some((port, port))),
+            None => QuicListenerPorts::EPHEMERAL,
+        };
+        authority.set_port(0);
+        Self::bind_with_ports(
+            authority,
+            ports,
+            certificate_chain,
+            private_key_pkcs8,
+            limits,
+        )
+    }
+
+    /// Open the actual authenticated direct worker listener using the
+    /// host-selected local interface (with port zero). On success this
+    /// listener retains the exact socket that won the bind. Discover its
+    /// bound port through `local_addr`, not through the requested policy.
+    pub fn bind_with_ports(
+        interface: SocketAddr,
+        ports: QuicListenerPorts,
+        certificate_chain: Vec<Vec<u8>>,
+        private_key_pkcs8: Vec<u8>,
+        limits: FrameLimits,
+    ) -> TransportResult<Self> {
+        if interface.port() != 0 {
+            return Err(unavailable(
+                "QUIC listener interface must not carry a separate port",
+            ));
+        }
         if certificate_chain.is_empty() {
             return Err(TransportError::StaleAuthority);
         }
@@ -91,7 +164,7 @@ impl QuicOverlayListener {
         let mut config =
             ServerConfig::with_single_cert(certificates, private_key).map_err(unavailable)?;
         config.transport_config(transport_config(limits));
-        let socket = std::net::UdpSocket::bind(authority).map_err(unavailable)?;
+        let socket = ports.bind(interface).map_err(unavailable)?;
         let endpoint = Endpoint::new(
             EndpointConfig::default(),
             Some(config),
@@ -99,7 +172,15 @@ impl QuicOverlayListener {
             runtime::shared()?,
         )
         .map_err(unavailable)?;
-        Ok(Self { endpoint, limits })
+        Ok(Self {
+            endpoint,
+            limits,
+            ports,
+        })
+    }
+
+    pub fn port_selection(&self) -> QuicListenerPorts {
+        self.ports
     }
 
     pub fn local_addr(&self) -> TransportResult<SocketAddr> {
