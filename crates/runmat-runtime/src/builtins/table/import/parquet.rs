@@ -3,6 +3,8 @@ use runmat_value::{IntValue, IntegerStorage, NumericScalar};
 
 mod controls;
 #[cfg(not(target_arch = "wasm32"))]
+mod naming;
+#[cfg(not(target_arch = "wasm32"))]
 mod timetable;
 #[cfg(not(target_arch = "wasm32"))]
 use super::parquet_category::{self, CategoryColumn};
@@ -124,6 +126,18 @@ async fn read_parquet_table_impl(
         selected_indices.push(index);
         selected_names.push(name.clone());
     }
+    let published_names = naming::project(
+        schema.fields().iter().map(|field| field.name().as_str()),
+        &selected_names,
+        options.naming_rule,
+    )?;
+    let published_axis = axis_name.map(|axis| {
+        published_names[selected_names
+            .iter()
+            .position(|name| *name == axis)
+            .expect("the projected axis is a decoded column")]
+        .clone()
+    });
     let selected_projection =
         ProjectionMask::roots(builder.parquet_schema(), selected_indices.to_vec());
     let row_groups = selected_row_groups(builder.metadata().num_row_groups(), options)?;
@@ -235,9 +249,16 @@ async fn read_parquet_table_impl(
         }
     }
     let table = if timetable_requested {
-        timetable::publish(runtime, selected_names, values, height, axis_name, options)?
+        timetable::publish(
+            runtime,
+            published_names,
+            values,
+            height,
+            published_axis,
+            options,
+        )?
     } else {
-        table_from_columns_with_properties(selected_names, values, None)?
+        table_from_columns_with_properties(published_names, values, None)?
     };
     check_authority()?;
     return Ok(table);
