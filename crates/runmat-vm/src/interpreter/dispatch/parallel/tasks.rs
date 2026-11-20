@@ -8,6 +8,7 @@ use runmat_value::Value;
 
 use super::{execution_error, pop};
 
+mod attachments;
 mod outputs;
 mod script;
 use outputs::{fetch_next_outputs, root_join_outputs, select_outputs, split_outputs};
@@ -263,14 +264,13 @@ pub(super) async fn submit_batch(
         return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
             "batch supports batch([cluster,] function, N, {arguments}); selected Script services additionally admit batch([cluster,] script)"));
     }
-    let profile = batch_profile_option(&values[3..], explicit_cluster)?;
-    let profile = if profile.is_some() {
-        let profile = values.pop().expect("validated Profile value");
-        values.pop(); // validated option name
-        Some(profile)
-    } else {
-        None
-    };
+    let options = function_options(&values[3..], explicit_cluster)?;
+    let profile = options.profile.cloned();
+    let attached_paths = options
+        .attachments
+        .map(|value| attachments::pinned_hook_paths(value, &context.runtime))
+        .transpose()?
+        .unwrap_or_default();
     let callable = values.remove(0);
     if !matches!(
         &callable,
@@ -331,13 +331,21 @@ pub(super) async fn submit_batch(
         target = runmat_runtime::parallel::cluster::job_target(&context.runtime, &cluster)?;
     }
     let job = match target {
-        runmat_runtime::parallel::cluster::BatchJobTarget::Remote(token) => context
-            .runtime
-            .execution()
-            .submit_remote_job_in_context(&token, call, &context.runtime)
-            .map_err(execution_error)?
-            .await
-            .map_err(execution_error)?,
+        runmat_runtime::parallel::cluster::BatchJobTarget::Remote(token) => {
+            if !attached_paths.is_empty() {
+                return Err(crate::interpreter::errors::mex(
+                    "RunMat:batch:UnsupportedSignature",
+                    "batch AttachedFiles currently requires a local retained function job",
+                ));
+            }
+            context
+                .runtime
+                .execution()
+                .submit_remote_job_in_context(&token, call, &context.runtime)
+                .map_err(execution_error)?
+                .await
+                .map_err(execution_error)?
+        }
         runmat_runtime::parallel::cluster::BatchJobTarget::Local => {
             runmat_runtime::parallel::cluster::require_local_jobs(&context.runtime)?;
             let options = context
@@ -345,18 +353,59 @@ pub(super) async fn submit_batch(
                 .execution()
                 .local_job_options()
                 .map_err(execution_error)?;
-            let job = context
-                .runtime
-                .execution()
-                .submit_job_in_context(call, options, &context.runtime)
+            let pending = if attached_paths.is_empty() {
+                context
+                    .runtime
+                    .execution()
+                    .submit_job_in_context(call, options, &context.runtime)
+            } else {
+                runmat_runtime::execution::submit_job_with_task_hook_inputs_in_context(
+                    call,
+                    options,
+                    attached_paths,
+                    &context.runtime,
+                )
+            };
+            pending
                 .map_err(execution_error)?
                 .await
-                .map_err(execution_error)?;
-            job
+                .map_err(execution_error)?
         }
     };
     stack.try_push(Value::Job(job.into()))?;
     Ok(())
+}
+
+#[derive(Debug, Default)]
+struct FunctionOptions<'a> {
+    profile: Option<&'a Value>,
+    attachments: Option<&'a Value>,
+}
+
+fn function_options(
+    values: &[Value],
+    explicit_cluster: bool,
+) -> Result<FunctionOptions<'_>, RuntimeError> {
+    fn unsupported() -> RuntimeError {
+        crate::interpreter::errors::mex(
+            "RunMat:batch:UnsupportedSignature",
+            "batch function jobs accept one Profile and one AttachedFiles name-value option",
+        )
+    }
+    if values.len() % 2 != 0 {
+        return Err(unsupported());
+    }
+    let mut options = FunctionOptions::default();
+    for pair in values.chunks_exact(2) {
+        if options.profile.is_none() && batch_option_name(&pair[0], "Profile") {
+            options.profile = batch_profile_option(pair, explicit_cluster)?;
+        } else if options.attachments.is_none() && batch_option_name(&pair[0], "AttachedFiles") {
+            options.attachments = Some(&pair[1]);
+        } else {
+            return Err(unsupported());
+        }
+    }
+    Ok(options)
 }
 
 fn batch_profile_option(
@@ -481,12 +530,26 @@ mod batch_profile_tests {
             ],
         ] {
             assert_eq!(
-                batch_profile_option(&options, false)
-                    .unwrap_err()
-                    .identifier(),
+                function_options(&options, false).unwrap_err().identifier(),
                 Some("RunMat:batch:UnsupportedSignature")
             );
         }
+        let mixed = [
+            Value::from("AttachedFiles"),
+            Value::from("taskStartup.m"),
+            Value::from("Profile"),
+            Value::from("local"),
+        ];
+        let parsed = function_options(&mixed, false).unwrap();
+        assert_eq!(parsed.attachments, Some(&mixed[1]));
+        assert_eq!(parsed.profile, Some(&mixed[3]));
+        let repeated = [
+            Value::from("AttachedFiles"),
+            Value::from("taskStartup.m"),
+            Value::from("AttachedFiles"),
+            Value::from("taskFinish.m"),
+        ];
+        assert!(function_options(&repeated, true).is_err());
     }
 }
 

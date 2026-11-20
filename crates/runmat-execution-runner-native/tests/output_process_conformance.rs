@@ -606,6 +606,109 @@ async fn verify_explicit_hook_attachment(
         actual,
         [format!("startup={task_id}"), "failing body".into()]
     );
+
+    // Exercise the public options, the pinned input service, and the real
+    // native worker in one invocation. The body must see the staged startup
+    // file, and only a successfully reached finish hook can return this error.
+    let call = submit_language_hooks(config).await;
+    let terminal = await_hook_job(client, &call).await;
+    let Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure { failure }) =
+        terminal.response
+    else {
+        panic!("expected finish hook failure from the public batch route");
+    };
+    assert_eq!(
+        failure.identifier.as_deref(),
+        Some("Fixture:AttachedFinish")
+    );
+    println!("public batch captured pinned task hooks and preserved the finish error");
+}
+
+async fn submit_language_hooks(config: &NativeExecutionConfig) -> runmat_execution::JobHandle {
+    let (provider, inputs) = task_hook_inputs([
+        "function taskStartup(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); end % languageRoute",
+        "function taskFinish(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); error('Fixture:AttachedFinish','finish reached'); end",
+    ])
+    .await;
+    let _restore = runmat_filesystem::replace_provider(provider);
+    let (captured, _) =
+        runmat_filesystem::CapturedReadScope::capture(&[std::path::Path::new(".")], None).unwrap();
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    session.install_execution_services(Rc::new(
+        NativeExecutionService::new(config.clone()).unwrap(),
+    ));
+    let filesystem = session.capture_input_filesystem(&captured, inputs).unwrap();
+    let unit = filesystem
+        .run(session.compile_executable_unit(
+            ExecutableSource::new(
+                "language-hook-submit",
+                "hook_submitter.m",
+                r#"
+function job = hook_submitter()
+    job = batch(@hook_payload,1,{},'AttachedFiles',{'/taskStartup.m','/taskFinish.m'});
+end
+function result = hook_payload()
+    path = getAttachedFilesFolder('taskStartup.m');
+    assert(contains(fileread(path),'languageRoute'));
+    result = 37;
+end
+"#,
+            ),
+            None,
+        ))
+        .await
+        .unwrap()
+        .unwrap();
+    let result = session
+        .invoke_executable_with_inputs(
+            &unit,
+            runmat_core::ProcedureInvocation {
+                target: runmat_core::ProcedureTarget::Function("hook_submitter".into()),
+                arguments: vec![].into(),
+                requested_outputs: 1,
+            },
+            &runmat_core::InvocationControl::default(),
+            &filesystem,
+        )
+        .await
+        .unwrap();
+    let [Value::Job(job)] = result.as_slice() else {
+        panic!("batch should return the retained native Job handle");
+    };
+    job.as_ref().clone()
+}
+
+async fn task_hook_inputs(
+    sources: [&str; 2],
+) -> (
+    std::sync::Arc<dyn runmat_filesystem::FsProvider>,
+    runmat_filesystem::pinned::InputManifest,
+) {
+    use runmat_filesystem::pinned::{InputManifest, PinnedContent, PinnedEntry};
+    use runmat_filesystem::{FsProvider, MemoryFsProvider};
+    use std::{path::Path, sync::Arc};
+    let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
+    let mut entries = Vec::new();
+    for (name, source) in ["/taskStartup.m", "/taskFinish.m"].into_iter().zip(sources) {
+        let version_id = provider
+            .publish_output(Path::new(name), source.as_bytes(), None)
+            .await
+            .unwrap();
+        entries.push(PinnedEntry {
+            path: name.into(),
+            content: PinnedContent::File {
+                version_id,
+                size: source.len() as u64,
+            },
+        });
+    }
+    (
+        provider,
+        InputManifest {
+            snapshot_id: "explicit-hook-input".into(),
+            entries,
+        },
+    )
 }
 
 async fn submit_explicit_hooks(
@@ -617,37 +720,17 @@ async fn submit_explicit_hooks(
 ) -> runmat_execution::JobHandle {
     use runmat_execution_runner_native::supervisor::MIN_RETENTION_MILLIS;
     {
-        use runmat_filesystem::{
-            pinned::{InputManifest, PinnedContent, PinnedEntry},
-            CapturedReadScope, FsProvider, MemoryFsProvider,
-        };
-        use std::{path::Path, sync::Arc};
-        let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
-        let mut paths = Vec::new();
-        let mut entries = Vec::new();
-        for (name, source) in ["/taskStartup.m", "/taskFinish.m"].into_iter().zip(sources) {
-            let path = Path::new(name);
-            let version_id = provider
-                .publish_output(path, source.as_bytes(), None)
-                .await
-                .unwrap();
-            entries.push(PinnedEntry {
-                path: name.into(),
-                content: PinnedContent::File {
-                    version_id,
-                    size: source.len() as u64,
-                },
-            });
-            paths.push(path.to_path_buf());
-        }
+        use runmat_filesystem::CapturedReadScope;
+        use std::path::Path;
+        let (provider, inputs) = task_hook_inputs(sources).await;
+        let paths = inputs
+            .entries
+            .iter()
+            .map(|entry| std::path::PathBuf::from(&entry.path))
+            .collect();
         let _restore = runmat_filesystem::replace_provider(provider);
         let (selected, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
-        let input = selected
-            .pin_inputs(InputManifest {
-                snapshot_id: "explicit-hook-input".into(),
-                entries,
-            })
-            .unwrap();
+        let input = selected.pin_inputs(inputs).unwrap();
         let selected = selected.pinned(input).unwrap();
         let execution = Rc::new(NativeExecutionService::new(config.clone()).unwrap());
         let runtime = original.runtime.clone().with_execution(execution);

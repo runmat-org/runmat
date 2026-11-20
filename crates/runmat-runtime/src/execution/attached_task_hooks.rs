@@ -23,6 +23,7 @@ pub struct CapturedExplicitTaskHooks {
 }
 
 pub const MAX_EXPLICIT_TASK_HOOK_BYTES: u64 = 1024 * 1024;
+pub const MAX_EXPLICIT_TASK_HOOK_PATH_BYTES: usize = 4096;
 
 /// Capture under the submitting command, then admit only those immutable
 /// attachments into the same local retained job as the callable.
@@ -135,7 +136,7 @@ fn checked_role(path: &Path) -> Result<WorkerTaskHook, ExecutionServiceError> {
     let path_text = path
         .to_str()
         .ok_or_else(|| refused("task hook path is not UTF-8"))?;
-    if path_text.len() > 4096
+    if path_text.len() > MAX_EXPLICIT_TASK_HOOK_PATH_BYTES
         || path_text.contains(['\\', ':', '\0'])
         || path_text.split('/').any(|part| part == "..")
     {

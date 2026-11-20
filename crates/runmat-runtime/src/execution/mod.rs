@@ -2,7 +2,7 @@ mod blocking_cpu;
 mod attached_task_hooks;
 pub use attached_task_hooks::{
     submit_job_with_task_hook_inputs_in_context, CapturedExplicitTaskHooks,
-    MAX_EXPLICIT_TASK_HOOK_BYTES,
+    MAX_EXPLICIT_TASK_HOOK_BYTES, MAX_EXPLICIT_TASK_HOOK_PATH_BYTES,
 };
 mod callback_batch;
 mod capture;

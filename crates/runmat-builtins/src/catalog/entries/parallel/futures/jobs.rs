@@ -68,14 +68,20 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
     BuiltinErrorDescriptor {
         code: "RM.BATCH.UNSUPPORTED_SIGNATURE",
         identifier: Some("RunMat:batch:UnsupportedSignature"),
-        when: "A script, expression, unsupported option, repeated Profile, or explicit cluster combined with Profile is requested.",
-        message: "batch supports function jobs and one Profile option without an explicit cluster",
+        when: "An expression, unsupported or repeated option, explicit cluster combined with Profile, or nonlocal hook attachment is requested.",
+        message: "batch function jobs accept one Profile and one AttachedFiles option within their supported execution paths",
     },
     BuiltinErrorDescriptor {
         code: "RM.BATCH.PROFILE",
         identifier: Some("RunMat:batch:InvalidProfile"),
         when: "Profile is empty, missing, non-scalar, non-text, contains NUL or malformed UTF-16.",
         message: "batch Profile must be nonempty scalar text",
+    },
+    BuiltinErrorDescriptor {
+        code: "RM.BATCH.ATTACHED_FILES",
+        identifier: Some("RunMat:batch:InvalidAttachedFiles"),
+        when: "AttachedFiles is not scalar text or a text vector of at most two project paths.",
+        message: "batch AttachedFiles accepts up to two nonmissing text paths for explicit task hooks",
     },
 ];
 const BATCH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
@@ -91,6 +97,11 @@ const BATCH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     },
     BuiltinSignatureDescriptor {
         label: "job = batch(function, N, {arguments...}, 'Profile', profile)",
+        inputs: INPUTS,
+        outputs: OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "job = batch(function, N, {arguments...}, 'AttachedFiles', paths)",
         inputs: INPUTS,
         outputs: OUTPUTS,
     },

@@ -106,10 +106,33 @@ wait(job);
 outputs = fetchOutputs(job);
 ```
 
-A remote profile requires the existing authenticated project transport. This
-form accepts one Profile option without an explicit cluster. Other options,
-duplicate Profile arguments and combining Profile with an explicit cluster
-are refused before submission. Omitting Profile preserves existing selection.
+A remote profile requires an authenticated project transport. Supply one
+`Profile` option or an explicit cluster. Omitting both uses the selected
+session's local job service.
+
+### Run startup and finish hooks
+
+For a local function job in a project with pinned inputs, pass the hook
+files in `AttachedFiles`:
+
+```matlab
+job = batch(@analyze, 1, {sample}, ...
+    'AttachedFiles', {'workers/taskStartup.m', 'workers/taskFinish.m'});
+wait(job);
+results = fetchOutputs(job);
+```
+
+Define `function taskStartup(task)` or `function taskFinish(task)` in the
+matching file. RunMat captures one or both files from the selected project
+before submission. Startup runs before the function. Finish runs after the
+function succeeds and its outputs pass validation. Both receive the same
+task that the function sees through `getCurrentTask()`.
+
+Pass a text scalar, string vector, or cell vector of text paths. Use project
+paths with `/` separators. An empty vector attaches no hooks. The native
+retained function worker accepts up to one file for each hook. This option
+currently does not attach arbitrary files, search `AdditionalPaths`, or run
+hooks for a script, a remote job, or a failed or cancelled function.
 
 Selected file Script jobs use the explicit native host described below.
 Expression jobs remain pending. A reopened worker receives frozen inputs and
