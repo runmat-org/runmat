@@ -4,8 +4,8 @@ use runmat_config::runtime::RunMatRuntimeConfig;
 use crate::cli::{Cli, Commands};
 use crate::commands::session::future::boxed_command;
 use crate::commands::{
-    accel, batch, benchmark, check, compile, config, fea, gc, job, mesh, mex, native_interface,
-    package, repl, script, test, version,
+    accel, batch, benchmark, buildtool, check, compile, config, fea, gc, job, mesh, mex,
+    native_interface, package, repl, script, test, version,
 };
 use crate::remote;
 
@@ -380,6 +380,16 @@ async fn execute_command(
             boxed_command(|| package::execute(package_command, cli)).await
         }
         Commands::Test(args) => boxed_command(|| test::execute(*args, cli, config)).await,
+        Commands::BuildTool {
+            list,
+            build_file,
+            task_names,
+        } => {
+            boxed_command(|| {
+                buildtool::execute(build_file.as_deref(), list, &task_names, cli, config)
+            })
+            .await
+        }
         Commands::Batch { batch_command } => boxed_command(|| batch::execute(batch_command)).await,
         Commands::Cluster { cluster_command } => {
             boxed_command(|| remote::execute_cluster_command(cluster_command)).await

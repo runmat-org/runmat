@@ -597,6 +597,19 @@ pub enum Commands {
     },
     /// Discover and run MATLAB-compatible tests, and the checks of the circuit files named
     Test(Box<TestArgs>),
+    /// List or run tasks from a local BuildFile
+    #[command(name = "buildtool")]
+    BuildTool {
+        /// List the authored tasks and descriptions without running the actions
+        #[arg(long = "tasks", conflicts_with = "task_names")]
+        list: bool,
+        /// Select a .m BuildFile or a directory containing buildfile.m
+        #[arg(long, value_name = "PATH")]
+        build_file: Option<PathBuf>,
+        /// Task names in request order; omit them to run Plan.DefaultTasks
+        #[arg(value_name = "TASK")]
+        task_names: Vec<String>,
+    },
     /// Submit and manage durable local batch jobs
     Batch {
         #[command(subcommand)]

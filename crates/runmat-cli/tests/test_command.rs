@@ -44,6 +44,102 @@ fn copy_tree(source: &Path, destination: &Path) {
 }
 
 #[test]
+fn buildtool_lists_and_runs_the_nearest_selected_buildfile() {
+    let workspace = tempfile::tempdir().unwrap();
+    let project = workspace.path().join("project");
+    let nested = project.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(
+        workspace.path().join("buildfile.m"),
+        "error('wrong BuildFile');",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("buildfile.m"),
+        r#"
+function plan = buildfile()
+plan = buildplan(localfunctions);
+plan.DefaultTasks = "make";
+plan("make").Dependencies = "prepare";
+end
+function prepareTask(context)
+assert(strcmp(context.Task.Name,'prepare'));
+fid = fopen('marker.txt','a');
+assert(fid >= 0);
+fprintf(fid,'prepare ');
+fclose(fid);
+end
+function makeTask(context)
+% Produce the fixture marker.
+assert(strcmp(context.Task.Name,'make'));
+assert(strcmp(fileread('marker.txt'),'prepare '));
+fid = fopen('marker.txt','a');
+assert(fid >= 0);
+fprintf(fid,'make');
+fclose(fid);
+end
+function failTask(context)
+assert(strcmp(context.Task.Name,'fail'));
+error('RunMat:BuildToolFixture:Failure','fixture task failure');
+end
+"#,
+    )
+    .unwrap();
+    let run = |arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_runmat"))
+            .current_dir(&nested)
+            .env(
+                "RUNMAT_PACKAGE_CACHE_DIR",
+                workspace.path().join("package-cache"),
+            )
+            .args(["--color", "never", "--no-jit", "buildtool"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let marker = project.join("marker.txt");
+    let help = run(&["--help"]);
+    assert!(help.status.success(), "{help:#?}");
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--build-file"));
+    let list = run(&["--tasks"]);
+    assert!(list.status.success(), "{list:#?}");
+    let listing = String::from_utf8_lossy(&list.stdout);
+    assert!(
+        listing.contains("make - Produce the fixture marker."),
+        "{listing}"
+    );
+    assert!(!marker.exists(), "listing must not execute actions");
+
+    let defaults = run(&[]);
+    assert!(defaults.status.success(), "{defaults:#?}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    assert!(!nested.join("marker.txt").exists());
+
+    std::fs::remove_file(&marker).unwrap();
+    let named = run(&["--build-file", "..", "make", "prepare", "make"]);
+    assert!(named.status.success(), "{named:#?}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
+    let failed = run(&["--build-file", "../buildfile.m", "fail", "make"]);
+    assert_eq!(failed.status.code(), Some(1), "{failed:#?}");
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("fixture task failure"),
+        "{failed:#?}"
+    );
+    assert!(!marker.exists(), "a task after the failure must not run");
+    let unknown = run(&["make", "absent"]);
+    assert_eq!(unknown.status.code(), Some(1), "{unknown:#?}");
+    assert!(
+        String::from_utf8_lossy(&unknown.stderr).contains("absent"),
+        "{unknown:#?}"
+    );
+    assert!(
+        !marker.exists(),
+        "all task names must be validated before execution"
+    );
+}
+
+#[test]
 fn list_uses_static_discovery_without_starting_workers() {
     let temporary = tempfile::tempdir().unwrap();
     let output = run(&["--list", "--name", "testPasses"], temporary.path());

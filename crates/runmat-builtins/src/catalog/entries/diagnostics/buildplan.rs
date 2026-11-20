@@ -100,7 +100,7 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             "The host must select and evaluate the BuildFile. The constructor accepts a cell vector of handles from that file, and the BuildFile can set `Plan.DefaultTasks` before returning its Plan.",
             "Read a task by its exact name with `task = plan(\"taskName\")`. The result is a `matlab.buildtool.Task` value. Use one nonempty string scalar; numeric, colon, and multiple selectors are unavailable.",
             "Within the selected BuildFile, `plan(\"taskName\") = task` inserts or replaces a Task. Every nonempty action must have been admitted in that invocation. Edit `Description`, `Dependencies`, or the complete `Actions` list on a detached Task or with `plan(\"taskName\").Property`. Invalid edits leave the Plan unchanged.",
-            "A standalone Plan does not grant BuildFile execution authority or accept named Task insertion. Use `matlab.buildtool.Task` to create an empty task or admit local actions within the selected BuildFile. The `buildtool` command is unavailable.",
+            "A standalone Plan does not grant BuildFile execution authority or accept named Task insertion. Use `matlab.buildtool.Task` to create an empty task or admit local actions within the selected BuildFile. Run or list its tasks in a native terminal with `runmat buildtool`; the MATLAB-language `buildtool` command is unavailable.",
         ] }],
         example_exemption: Some("The standalone and selected-file constructor forms are exercised by the BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial),

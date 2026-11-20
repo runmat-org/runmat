@@ -402,6 +402,24 @@ Remote tests use the same coordinator through the general execution scheduler an
 
 Remote jobs carry an exact compiled program artifact and frozen package identities inside the encrypted execution bundle, without source bytes or a project handoff. Drivers and workers validate the artifact, target, package graph, and source revision identities and execute it without reconstructing a source tree. Remote tests retain the separate source-project closure they need for fixtures, dynamic test discovery, and source-aware reporting; workers validate and materialize those verified logical objects into a private read-only source root. Package resolution and private-package decryption happen only on the submitting client in both cases, so remote workers need no Git, Server-project, registry, or package-decryption credentials and cannot silently select a different dependency.
 
+## BuildFile Tasks
+
+Run an existing BuildFile from a native terminal:
+
+```bash
+runmat buildtool
+runmat buildtool compile package
+runmat buildtool --tasks
+runmat buildtool --build-file tools package
+runmat buildtool --help
+```
+
+Without `--build-file`, RunMat selects the nearest `buildfile.m` in the current directory or its parents. Pass a `.m` file or a directory containing `buildfile.m` to select it explicitly. RunMat evaluates the primary function to obtain its Plan. `--tasks` prints the authored names and descriptions without running any actions.
+
+With no task names, the command runs the Plan's `DefaultTasks`. Dependencies run first, and each task runs at most once per invocation. Each task starts at the BuildFile directory. A failed task stops execution and returns a nonzero exit status; it does not undo completed actions or writes. Use Ctrl+C to cancel the run.
+
+This command runs tasks serially in the local CLI session. It does not implement the MATLAB-language `buildtool` command, task arguments, or BuildTool initialization, parallel execution, and GUI modes.
+
 ## Color and Terminal Output
 
 RunMat uses restrained ANSI styling for human-readable diagnostics, help, headings, status messages, and summaries. The default `--color=auto` mode checks stdout and stderr independently, styles only streams connected to capable interactive terminals, and stays plain when output is redirected, `TERM=dumb`, or a non-empty `NO_COLOR` value is present.

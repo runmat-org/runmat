@@ -2,6 +2,7 @@ pub mod accel;
 pub mod aot;
 pub mod batch;
 pub mod benchmark;
+pub mod buildtool;
 pub mod bytecode;
 pub mod check;
 pub mod circuit_checks;
