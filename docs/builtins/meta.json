@@ -12440,6 +12440,27 @@
               "description": "Cluster selector or durable job handle."
             }
           ]
+        },
+        {
+          "label": "job = batch(function, N, {arguments...}, 'AttachedFiles', paths)",
+          "inputs": [
+            {
+              "name": "arguments",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Arguments for the documented local-job calling form."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "value",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Cluster selector or durable job handle."
+            }
+          ]
         }
       ],
       "errors": [
@@ -12452,14 +12473,60 @@
         {
           "code": "RM.BATCH.UNSUPPORTED_SIGNATURE",
           "identifier": "RunMat:batch:UnsupportedSignature",
-          "when": "A script, expression, unsupported option, repeated Profile, or explicit cluster combined with Profile is requested.",
-          "message": "batch supports function jobs and one Profile option without an explicit cluster"
+          "when": "An expression, unsupported or repeated option, explicit cluster combined with Profile, or nonlocal hook attachment is requested.",
+          "message": "batch function jobs accept one Profile and one AttachedFiles option within their supported execution paths"
         },
         {
           "code": "RM.BATCH.PROFILE",
           "identifier": "RunMat:batch:InvalidProfile",
           "when": "Profile is empty, missing, non-scalar, non-text, contains NUL or malformed UTF-16.",
           "message": "batch Profile must be nonempty scalar text"
+        },
+        {
+          "code": "RM.BATCH.ATTACHED_FILES",
+          "identifier": "RunMat:batch:InvalidAttachedFiles",
+          "when": "AttachedFiles is not scalar text or a text vector of at most two project paths.",
+          "message": "batch AttachedFiles accepts up to two nonmissing text paths for explicit task hooks"
+        }
+      ]
+    },
+    {
+      "name": "batchStartupOptionUsed",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "tf = batchStartupOptionUsed()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "tf",
+              "ty": "LogicalArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Logical scalar that is true for sessions started with the batch startup option."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PARALLEL.CURRENT_TOO_MANY_INPUTS",
+          "identifier": "RunMat:parallel:TooManyInputs",
+          "when": "An input argument is supplied.",
+          "message": "current-execution introspection does not accept input arguments"
+        },
+        {
+          "code": "RM.PARALLEL.RUNTIME_CONTEXT_UNAVAILABLE",
+          "identifier": "RunMat:parallel:RuntimeContextUnavailable",
+          "when": "No active runtime context is installed for the call.",
+          "message": "no active runtime context"
+        },
+        {
+          "code": "RM.PARALLEL.BATCH_STARTUP_TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:batchStartupOptionUsed:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "batchStartupOptionUsed returns one logical scalar"
         }
       ]
     },
@@ -20251,7 +20318,7 @@
       "completion_policy": "Public",
       "signatures": [
         {
-          "label": "B = cat(dim, A1, A2, An...)",
+          "label": "B = cat(dim, A1, An...)",
           "inputs": [
             {
               "name": "dim",
@@ -20266,13 +20333,6 @@
               "arity": "Required",
               "default": null,
               "description": "First input array."
-            },
-            {
-              "name": "A2",
-              "ty": "Any",
-              "arity": "Required",
-              "default": null,
-              "description": "Second input array."
             },
             {
               "name": "An",
@@ -20353,8 +20413,8 @@
         {
           "code": "RM.CAT.TOO_FEW_INPUTS",
           "identifier": "RunMat:cat:TooFewInputs",
-          "when": "Fewer than two input arrays are supplied after dim.",
-          "message": "cat: at least two input arrays are required"
+          "when": "No input arrays are supplied after dim.",
+          "message": "cat: at least one input array is required"
         },
         {
           "code": "RM.CAT.INVALID_DIMENSION",
@@ -45268,7 +45328,49 @@
               "ty": "StringScalar",
               "arity": "Required",
               "default": null,
-              "description": "Currently only 'datenum' is implemented."
+              "description": "'datenum' for unzoned serial dates."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Host datetime object array."
+            }
+          ]
+        },
+        {
+          "label": "t = datetime(epochSeconds, \"ConvertFrom\", \"posixtime\", \"TimeZone\", zone)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Constructor arguments followed by Format, InputFormat, ConvertFrom, or TimeZone pairs."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "t",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Host datetime object array."
+            }
+          ]
+        },
+        {
+          "label": "t = datetime(\"now\", \"TimeZone\", zone)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Constructor arguments followed by Format, InputFormat, ConvertFrom, or TimeZone pairs."
             }
           ],
           "outputs": [
@@ -45289,7 +45391,7 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "Constructor arguments followed by Format, InputFormat, or ConvertFrom pairs."
+              "description": "Constructor arguments followed by Format, InputFormat, ConvertFrom, or TimeZone pairs."
             }
           ],
           "outputs": [
@@ -45310,7 +45412,7 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "Constructor arguments followed by Format, InputFormat, or ConvertFrom pairs."
+              "description": "Constructor arguments followed by Format, InputFormat, ConvertFrom, or TimeZone pairs."
             }
           ],
           "outputs": [
@@ -45331,7 +45433,7 @@
               "ty": "Any",
               "arity": "Variadic",
               "default": null,
-              "description": "Constructor arguments followed by Format, InputFormat, or ConvertFrom pairs."
+              "description": "Constructor arguments followed by Format, InputFormat, ConvertFrom, or TimeZone pairs."
             }
           ],
           "outputs": [
@@ -46161,7 +46263,7 @@
               "ty": "StringScalar",
               "arity": "Variadic",
               "default": null,
-              "description": "Compatibility command text. Execution breakpoints are not implemented; these words do not enable breakpoint execution."
+              "description": "All, a file name, or a file and breakpoint location."
             }
           ],
           "outputs": []
@@ -46555,7 +46657,7 @@
               "ty": "StringScalar",
               "arity": "Variadic",
               "default": null,
-              "description": "Compatibility command text. Execution breakpoints are not implemented; these words do not enable breakpoint execution."
+              "description": "Optional file name and -completenames option."
             }
           ],
           "outputs": []
@@ -46568,7 +46670,7 @@
               "ty": "StringScalar",
               "arity": "Variadic",
               "default": null,
-              "description": "Compatibility command text. Execution breakpoints are not implemented; these words do not enable breakpoint execution."
+              "description": "Optional file name and -completenames option."
             }
           ],
           "outputs": [
@@ -46577,7 +46679,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Empty 0-by-0 cell list; execution breakpoints are not implemented."
+              "description": "Column structure array of recorded file breakpoints."
             }
           ]
         }
@@ -46618,6 +46720,112 @@
           "identifier": "RunMat:dbstatus:TooManyOutputs",
           "when": "More outputs are requested than this form supports.",
           "message": "dbstatus: too many output arguments"
+        }
+      ]
+    },
+    {
+      "name": "dbstop",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "dbstop in file [at location] [if expression]",
+          "inputs": [
+            {
+              "name": "words",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "File location, conditional expression, or debugger event."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "dbstop(breakpoints)",
+          "inputs": [
+            {
+              "name": "breakpoints",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structure array containing saved breakpoint records."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "dbstop if unsuppressed output",
+          "inputs": [
+            {
+              "name": "words",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "File location, conditional expression, or debugger event."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "dbstop if warning [identifier]",
+          "inputs": [
+            {
+              "name": "words",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "File location, conditional expression, or debugger event."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "dbstop if error [identifier]",
+          "inputs": [
+            {
+              "name": "words",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "File location, conditional expression, or debugger event."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "dbstop if caught error [identifier]",
+          "inputs": [
+            {
+              "name": "words",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "File location, conditional expression, or debugger event."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "dbstop if naninf",
+          "inputs": [
+            {
+              "name": "words",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "File location, conditional expression, or debugger event."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DBSTOP.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:dbstop:TooManyOutputs",
+          "when": "The caller requests a return value.",
+          "message": "dbstop: too many output arguments"
         }
       ]
     },
@@ -46790,6 +46998,60 @@
           "backend": "HostOnly",
           "overload": "Multiple",
           "notes": "A direct integer sys rejects at the model-object boundary before provider access. Typed integer properties of an existing tf object are separately gated and checked when this call reads them."
+        }
+      ]
+    },
+    {
+      "name": "dctSchedulerMessage",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "dctSchedulerMessage(level,format,args...)",
+          "inputs": [
+            {
+              "name": "level",
+              "ty": "IntegerScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "A nonnegative whole number supplied as a double scalar."
+            },
+            {
+              "name": "format",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "A format accepted by sprintf."
+            },
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Values substituted into the format."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PARALLEL.SCHEDULER_MESSAGE_INPUT",
+          "identifier": "RunMat:dctSchedulerMessage:InvalidInput",
+          "when": "The level or format argument is missing or invalid.",
+          "message": "dctSchedulerMessage expects a nonnegative integer level and a format string"
+        },
+        {
+          "code": "RM.PARALLEL.SCHEDULER_MESSAGE_OUTPUTS",
+          "identifier": "RunMat:schedulerMessages:TooManyOutputs",
+          "when": "A result is requested.",
+          "message": "scheduler diagnostics do not return values"
+        },
+        {
+          "code": "RM.PARALLEL.RUNTIME_CONTEXT_UNAVAILABLE",
+          "identifier": "RunMat:parallel:RuntimeContextUnavailable",
+          "when": "No active runtime context is installed for the call.",
+          "message": "no active runtime context"
         }
       ]
     },
@@ -51754,6 +52016,128 @@
           "notes": "No-output host rendering sink with class-method dispatch. Resident integers gather exactly through the provider before generic formatting."
         }
       ]
+    },
+    {
+      "name": "dist",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "Z = dist(W,P)",
+          "inputs": [
+            {
+              "name": "W",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "S-by-R weight matrix."
+            },
+            {
+              "name": "P",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "R-by-Q input matrix."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "Z",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "S-by-Q distance matrix."
+            }
+          ]
+        },
+        {
+          "label": "D = dist(pos)",
+          "inputs": [
+            {
+              "name": "pos",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Neurons in columns; coordinates in rows."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "D",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "One row and column per neuron."
+            }
+          ]
+        },
+        {
+          "label": "dims = dist('size',S,R,FP)",
+          "inputs": [
+            {
+              "name": "'size'",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Character vector selecting weight sizing."
+            },
+            {
+              "name": "S",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Number of layer neurons."
+            },
+            {
+              "name": "R",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Number of input coordinates."
+            },
+            {
+              "name": "FP",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Empty scalar structure from `struct()`."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "dims",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Double row vector `[S R]`."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.DIST.INVALID_INPUT",
+          "identifier": "RunMat:dist:InvalidInput",
+          "when": "The command, dimensions, or coordinate matrices do not match a supported form.",
+          "message": "dist: invalid input"
+        },
+        {
+          "code": "RM.DIST.UNSUPPORTED_FORM",
+          "identifier": "RunMat:dist:UnsupportedForm",
+          "when": "A legacy metadata, derivative, or parameterized computation form is requested.",
+          "message": "dist: this legacy neural-network call form is not supported"
+        },
+        {
+          "code": "RM.DIST.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:dist:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "dist: too many output arguments"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The legacy weight matrices and explicit size operands accept only real double values."
+      }
     },
     {
       "name": "distances",
@@ -133070,6 +133454,55 @@
           ]
         },
         {
+          "label": "[B, BG] = grouptransform(A, groupvars, method)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Array, table, or timetable with rows to transform."
+            },
+            {
+              "name": "groupvars",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grouping vectors or table variable selector."
+            },
+            {
+              "name": "method",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Transformation name or function handle."
+            },
+            {
+              "name": "options",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Data-variable selector and name-value options."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "B",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Transformed data in source row order."
+            },
+            {
+              "name": "BG",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Grouping values aligned to array output rows."
+            }
+          ]
+        },
+        {
           "label": "[B, BG] = grouptransform(A, groupvars, groupbins, method)",
           "inputs": [
             {
@@ -133091,7 +133524,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Binning scheme: none, dayname, monthname, numeric bins for arrays, or a cell array of these schemes."
+              "description": "Binning scheme: none, calendar names and periods, numeric edges, a positive bin count, or a cell array of supported schemes."
             },
             {
               "name": "method",
@@ -133189,7 +133622,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Binning scheme: none, dayname, monthname, numeric bins for arrays, or a cell array of these schemes."
+              "description": "Binning scheme: none, calendar names and periods, numeric edges, a positive bin count, or a cell array of supported schemes."
             },
             {
               "name": "method",
@@ -181253,6 +181686,96 @@
       ]
     },
     {
+      "name": "mle",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "phat = mle(x, Name=Value, ...)",
+          "inputs": [
+            {
+              "name": "x",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real dense host double vector of observations."
+            },
+            {
+              "name": "NameValue",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Supported options: Distribution, Frequency, and Alpha."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "phat",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Double row vector of maximum likelihood parameter estimates."
+            }
+          ]
+        },
+        {
+          "label": "[phat,pci] = mle(x, Name=Value, ...)",
+          "inputs": [
+            {
+              "name": "x",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real dense host double vector of observations."
+            },
+            {
+              "name": "NameValue",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Supported options: Distribution, Frequency, and Alpha."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "phat",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Double row vector of maximum likelihood parameter estimates."
+            },
+            {
+              "name": "pci",
+              "ty": "NumericArray",
+              "arity": "Optional",
+              "default": null,
+              "description": "2-by-k double array of lower and upper confidence limits for Normal, Lognormal, or Exponential parameters."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.MLE.INVALID_ARGUMENT",
+          "identifier": "RunMat:mle:InvalidArgument",
+          "when": "An observation, frequency, or supported option is invalid.",
+          "message": "mle: invalid argument"
+        },
+        {
+          "code": "RM.MLE.NUMERICAL",
+          "identifier": "RunMat:mle:Numerical",
+          "when": "A fit or confidence bound cannot be computed within the available numerical range.",
+          "message": "mle: numerical failure"
+        },
+        {
+          "code": "RM.MLE.UNSUPPORTED_FORM",
+          "identifier": "RunMat:mle:UnsupportedForm",
+          "when": "The requested output, family, or likelihood form is not supported.",
+          "message": "mle: unsupported form"
+        }
+      ]
+    },
+    {
       "name": "mlock",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -207205,14 +207728,20 @@
         {
           "code": "RM.BATCH.UNSUPPORTED_SIGNATURE",
           "identifier": "RunMat:batch:UnsupportedSignature",
-          "when": "A script, expression, unsupported option, repeated Profile, or explicit cluster combined with Profile is requested.",
-          "message": "batch supports function jobs and one Profile option without an explicit cluster"
+          "when": "An expression, unsupported or repeated option, explicit cluster combined with Profile, or nonlocal hook attachment is requested.",
+          "message": "batch function jobs accept one Profile and one AttachedFiles option within their supported execution paths"
         },
         {
           "code": "RM.BATCH.PROFILE",
           "identifier": "RunMat:batch:InvalidProfile",
           "when": "Profile is empty, missing, non-scalar, non-text, contains NUL or malformed UTF-16.",
           "message": "batch Profile must be nonempty scalar text"
+        },
+        {
+          "code": "RM.BATCH.ATTACHED_FILES",
+          "identifier": "RunMat:batch:InvalidAttachedFiles",
+          "when": "AttachedFiles is not scalar text or a text vector of at most two project paths.",
+          "message": "batch AttachedFiles accepts up to two nonmissing text paths for explicit task hooks"
         }
       ]
     },
@@ -207581,7 +208110,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Host table with file-derived row count and variable classes."
+              "description": "Host table or timetable with file-derived rows and variable classes."
             }
           ]
         },
@@ -207609,7 +208138,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Host table with file-derived row count and variable classes."
+              "description": "Host table or timetable with file-derived rows and variable classes."
             }
           ]
         }
@@ -207696,7 +208225,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Table to encode."
+              "description": "Table or timetable to encode."
             }
           ],
           "outputs": []
@@ -207716,7 +208245,7 @@
               "ty": "Any",
               "arity": "Required",
               "default": null,
-              "description": "Table to encode."
+              "description": "Table or timetable to encode."
             },
             {
               "name": "name",
@@ -218337,6 +218866,89 @@
       ]
     },
     {
+      "name": "profile",
+      "output_mode": "ByRequestedOutputCount",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "profile action [options]",
+          "inputs": [
+            {
+              "name": "actionAndOptions",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Profiler action and optional history or timer settings."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "s = profile('status')",
+          "inputs": [
+            {
+              "name": "actionAndOptions",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Profiler action and optional history or timer settings."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "status",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structure with the selected session's profiler status and settings."
+            }
+          ]
+        }
+      ],
+      "errors": []
+    },
+    {
+      "name": "profsave",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "profsave(profinfo)",
+          "inputs": [
+            {
+              "name": "profinfo",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Profiler statistics structure containing a FunctionTable."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "profsave(profinfo,foldername)",
+          "inputs": [
+            {
+              "name": "profinfo",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Profiler statistics structure containing a FunctionTable."
+            },
+            {
+              "name": "foldername",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Directory that will contain the HTML report."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": []
+    },
+    {
       "name": "pskmod",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -226137,6 +226749,41 @@
               "arity": "Required",
               "default": null,
               "description": "Column vector of positive (1), neutral (0), or negative (-1) classifications."
+            }
+          ]
+        },
+        {
+          "label": "[scores, positive, negative] = ratioSentimentScores(documents)",
+          "inputs": [
+            {
+              "name": "documents",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "A tokenizedDocument array."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "compoundScores",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Column vector of positive (1), neutral (0), or negative (-1) classifications."
+            },
+            {
+              "name": "positiveScores",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Sum of the positive lexical scores in each document."
+            },
+            {
+              "name": "negativeScores",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Sum of the negative lexical scores in each document."
             }
           ]
         },
@@ -240339,6 +240986,52 @@
       ]
     },
     {
+      "name": "setSchedulerMessageHandler",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "setSchedulerMessageHandler(handler)",
+          "inputs": [
+            {
+              "name": "handler",
+              "ty": "Callable",
+              "arity": "Required",
+              "default": null,
+              "description": "Function handle that receives one formatted character row."
+            }
+          ],
+          "outputs": []
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.PARALLEL.SCHEDULER_HANDLER_INPUT",
+          "identifier": "RunMat:setSchedulerMessageHandler:InvalidInput",
+          "when": "The argument is missing or is not a function handle.",
+          "message": "setSchedulerMessageHandler expects one function handle"
+        },
+        {
+          "code": "RM.PARALLEL.SCHEDULER_HANDLER_LIFETIME",
+          "identifier": "RunMat:setSchedulerMessageHandler:UnretainedHandler",
+          "when": "The handle is scoped to one invocation, or the program cannot select a retained callable.",
+          "message": "scheduler messages require a callable selected by the current program and valid beyond this invocation"
+        },
+        {
+          "code": "RM.PARALLEL.SCHEDULER_MESSAGE_OUTPUTS",
+          "identifier": "RunMat:schedulerMessages:TooManyOutputs",
+          "when": "A result is requested.",
+          "message": "scheduler diagnostics do not return values"
+        },
+        {
+          "code": "RM.PARALLEL.RUNTIME_CONTEXT_UNAVAILABLE",
+          "identifier": "RunMat:parallel:RuntimeContextUnavailable",
+          "when": "No active runtime context is installed for the call.",
+          "message": "no active runtime context"
+        }
+      ]
+    },
+    {
       "name": "setappdata",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -243949,6 +244642,105 @@
           "backend": "HostOnly",
           "overload": "StructuralParameter",
           "notes": "Integer controls do not change the floating input's output class."
+        }
+      ]
+    },
+    {
+      "name": "slice",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "s = slice(V,xslice,yslice,zslice)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional leading axes; optional X,Y,Z; V,xslice,yslice,zslice; optional interpolation method. See the supported host forms and limits."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The native Surface object created for the slice."
+            }
+          ]
+        },
+        {
+          "label": "s = slice(X,Y,Z,V,xslice,yslice,zslice)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional leading axes; optional X,Y,Z; V,xslice,yslice,zslice; optional interpolation method. See the supported host forms and limits."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The native Surface object created for the slice."
+            }
+          ]
+        },
+        {
+          "label": "s = slice(___,method)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional leading axes; optional X,Y,Z; V,xslice,yslice,zslice; optional interpolation method. See the supported host forms and limits."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The native Surface object created for the slice."
+            }
+          ]
+        },
+        {
+          "label": "s = slice(ax,___)",
+          "inputs": [
+            {
+              "name": "args",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional leading axes; optional X,Y,Z; V,xslice,yslice,zslice; optional interpolation method. See the supported host forms and limits."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "s",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The native Surface object created for the slice."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "too-many-outputs",
+          "identifier": "RunMat:slice:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "slice returns at most one output"
         }
       ]
     },
@@ -254899,6 +255691,77 @@
       ]
     },
     {
+      "name": "struct2array",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "A = struct2array(S)",
+          "inputs": [
+            {
+              "name": "S",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Structure or structure array whose field values are compatible with horizontal concatenation."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Horizontally concatenated field values. Their classes and sizes determine the output."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.STRUCT2ARRAY.INVALID_INPUT",
+          "identifier": "RunMat:struct2array:InvalidInput",
+          "when": "The call does not supply exactly one structure or structure array.",
+          "message": "struct2array requires one structure or structure array"
+        },
+        {
+          "code": "RM.STRUCT2ARRAY.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:struct2array:TooManyOutputs",
+          "when": "The call requests more than one output.",
+          "message": "struct2array returns one array"
+        }
+      ],
+      "integer_capabilities": [
+        {
+          "form": "A = struct2array(S) with real integer fields",
+          "inputs": [
+            {
+              "name": "S",
+              "classes": [
+                "Int8",
+                "Int16",
+                "Int32",
+                "Int64",
+                "Uint8",
+                "Uint16",
+                "Uint32",
+                "Uint64"
+              ],
+              "availability": "Documented",
+              "scalar_double": "Allowed",
+              "notes": "The real integer field values keep their exact classes through projection into horzcat."
+            }
+          ],
+          "computation_domain": "Structural",
+          "output_class": "FunctionSpecific",
+          "overflow": "Saturate",
+          "backend": "HostAndGpu",
+          "overload": "Multiple",
+          "notes": "The selected horizontal concatenation determines the output class, saturation, and residency."
+        }
+      ]
+    },
+    {
       "name": "struct2table",
       "output_mode": "Fixed",
       "completion_policy": "Public",
@@ -260050,6 +260913,18 @@
           "identifier": "RunMat:tail:TooManyOutputs",
           "when": "More than one output is requested.",
           "message": "tail: too many output arguments"
+        },
+        {
+          "code": "RM.TAIL.DISTRIBUTED_PLACEMENT_UNAVAILABLE",
+          "identifier": "RunMat:tail:DistributedPlacementUnavailable",
+          "when": "The distributed layout, value class, or execution owner cannot select global rows.",
+          "message": "tail: distributed row selection is unavailable"
+        },
+        {
+          "code": "RM.TAIL.DISTRIBUTED_DISPLAY_UNAVAILABLE",
+          "identifier": "RunMat:tail:DistributedDisplayUnavailable",
+          "when": "The distributed owner cannot prepare a console preview, the value cannot be materialized, or the selected rows exceed the preview budget.",
+          "message": "tail: distributed console preview is unavailable"
         }
       ],
       "integer_capabilities": [
@@ -260108,6 +260983,46 @@
           "notes": "A positive count above the available rows selects every row."
         }
       ]
+    },
+    {
+      "name": "tall",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "T = tall(A)",
+          "inputs": [
+            {
+              "name": "A",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Dense host numeric or logical array, table, timetable, or row-wise arrayDatastore over one of these sources with OutputType='same'."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "T",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Tall value retaining the source's original class and shape."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TALL.TOO_MANY_OUTPUTS",
+          "identifier": "RunMat:tall:TooManyOutputs",
+          "when": "More than one output is requested.",
+          "message": "tall: too many output arguments"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "The deferred plan retains the original integer source and performs no arithmetic or type conversion."
+      }
     },
     {
       "name": "tan",
@@ -261588,6 +262503,76 @@
           "backend": "GatherFallback",
           "overload": "StructuralParameter",
           "notes": "Typed repetition indices are gated before provider access, decoded without binary64 conversion, and select logical output columns."
+        }
+      ]
+    },
+    {
+      "name": "testrunner",
+      "output_mode": "Fixed",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "runner = testrunner(nameValue...)",
+          "inputs": [
+            {
+              "name": "nameValue",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional OutputDetail and LoggingLevel pairs. Use a numeric level from 0 to 4, its name, or a Verbosity member."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "runner",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "TestRunner handle; addPlugin returns the same handle."
+            }
+          ]
+        },
+        {
+          "label": "runner = testrunner(preset, nameValue...)",
+          "inputs": [
+            {
+              "name": "preset",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "Use minimal for a silent runner or textoutput for console reporting."
+            },
+            {
+              "name": "nameValue",
+              "ty": "Any",
+              "arity": "Variadic",
+              "default": null,
+              "description": "Optional OutputDetail and LoggingLevel pairs. Use a numeric level from 0 to 4, its name, or a Verbosity member."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "runner",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "TestRunner handle; addPlugin returns the same handle."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.TESTING.RUNNER_OPTIONS",
+          "identifier": "RunMat:Testing:InvalidRunner",
+          "when": "The number of option arguments is odd or runner allocation fails.",
+          "message": "TestRunner.withTextOutput options must be name-value pairs"
+        },
+        {
+          "code": "RM.TESTING.UNSUPPORTED_RUNNER_OPTION",
+          "identifier": "RunMat:Testing:UnsupportedRunnerOption",
+          "when": "The name is not OutputDetail or LoggingLevel.",
+          "message": "expected OutputDetail or LoggingLevel"
         }
       ]
     },
@@ -268860,6 +269845,27 @@
               "arity": "Required",
               "default": null,
               "description": "Variance, with the size and floating class of nu."
+            }
+          ]
+        },
+        {
+          "label": "m = tstat(nu)",
+          "inputs": [
+            {
+              "name": "nu",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Real single or double degrees of freedom."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "m",
+              "ty": "NumericArray",
+              "arity": "Required",
+              "default": null,
+              "description": "Mean, with the size and floating class of nu."
             }
           ]
         }
@@ -276694,6 +277700,227 @@
           "notes": "Integer sizes do not select output class or execution residency."
         }
       ]
+    },
+    {
+      "name": "web",
+      "output_mode": "ByRequestedOutputCount",
+      "completion_policy": "Public",
+      "signatures": [
+        {
+          "label": "web()",
+          "inputs": [],
+          "outputs": []
+        },
+        {
+          "label": "web(address, options...)",
+          "inputs": [
+            {
+              "name": "address",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Web address, HTML file, or text:// URL as a character vector or string scalar."
+            },
+            {
+              "name": "options",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "'-browser', '-new', '-noaddressbox', or '-notoolbar'."
+            }
+          ],
+          "outputs": []
+        },
+        {
+          "label": "status = web()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "status",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "0 if accepted, 1 if the desktop reports no handler, or 2 if it fails or cannot confirm the launch."
+            }
+          ]
+        },
+        {
+          "label": "status = web(address, options...)",
+          "inputs": [
+            {
+              "name": "address",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Web address, HTML file, or text:// URL as a character vector or string scalar."
+            },
+            {
+              "name": "options",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "'-browser', '-new', '-noaddressbox', or '-notoolbar'."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "status",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "0 if accepted, 1 if the desktop reports no handler, or 2 if it fails or cannot confirm the launch."
+            }
+          ]
+        },
+        {
+          "label": "[status, viewer] = web()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "status",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "0 if accepted, 1 if the desktop reports no handler, or 2 if it fails or cannot confirm the launch."
+            },
+            {
+              "name": "viewer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The selected HTML Viewer tab handle, or [] for an external launch."
+            }
+          ]
+        },
+        {
+          "label": "[status, viewer] = web(address, options...)",
+          "inputs": [
+            {
+              "name": "address",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Web address, HTML file, or text:// URL as a character vector or string scalar."
+            },
+            {
+              "name": "options",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "'-browser', '-new', '-noaddressbox', or '-notoolbar'."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "status",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "0 if accepted, 1 if the desktop reports no handler, or 2 if it fails or cannot confirm the launch."
+            },
+            {
+              "name": "viewer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The selected HTML Viewer tab handle, or [] for an external launch."
+            }
+          ]
+        },
+        {
+          "label": "[status, viewer, url] = web()",
+          "inputs": [],
+          "outputs": [
+            {
+              "name": "status",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "0 if accepted, 1 if the desktop reports no handler, or 2 if it fails or cannot confirm the launch."
+            },
+            {
+              "name": "viewer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The selected HTML Viewer tab handle, or [] for an external launch."
+            },
+            {
+              "name": "url",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The current Viewer URL, or an empty character array for an external launch."
+            }
+          ]
+        },
+        {
+          "label": "[status, viewer, url] = web(address, options...)",
+          "inputs": [
+            {
+              "name": "address",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "Web address, HTML file, or text:// URL as a character vector or string scalar."
+            },
+            {
+              "name": "options",
+              "ty": "StringScalar",
+              "arity": "Variadic",
+              "default": null,
+              "description": "'-browser', '-new', '-noaddressbox', or '-notoolbar'."
+            }
+          ],
+          "outputs": [
+            {
+              "name": "status",
+              "ty": "NumericScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "0 if accepted, 1 if the desktop reports no handler, or 2 if it fails or cannot confirm the launch."
+            },
+            {
+              "name": "viewer",
+              "ty": "Any",
+              "arity": "Required",
+              "default": null,
+              "description": "The selected HTML Viewer tab handle, or [] for an external launch."
+            },
+            {
+              "name": "url",
+              "ty": "StringScalar",
+              "arity": "Required",
+              "default": null,
+              "description": "The current Viewer URL, or an empty character array for an external launch."
+            }
+          ]
+        }
+      ],
+      "errors": [
+        {
+          "code": "RM.WEB.ARGUMENT",
+          "identifier": "RunMat:web:InvalidArgument",
+          "when": "Address, option, or requested output count is invalid.",
+          "message": "invalid web arguments"
+        },
+        {
+          "code": "RM.WEB.EXTERNAL_UNAVAILABLE",
+          "identifier": "RunMat:host:ExternalWebUnavailable",
+          "when": "The selected host has no external browser launcher for this route.",
+          "message": "external browser launch unavailable"
+        },
+        {
+          "code": "RM.WEB.VIEWER_UNAVAILABLE",
+          "identifier": "RunMat:host:WebViewerUnavailable",
+          "when": "The selected host has no HTML Viewer presenter.",
+          "message": "HTML Viewer unavailable"
+        }
+      ],
+      "integer_audit": {
+        "kind": "NotApplicable",
+        "notes": "Addresses and options are text; the status is a MATLAB-compatible double scalar."
+      }
     },
     {
       "name": "weboptions",

@@ -37,9 +37,15 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection {
         heading: "Device and execution policy",
         paragraphs: &[
-            "The check uses the same device selection and worker assignment as gpuArray. It returns false while the session has deselected its device. A backend explicitly identified as a CPU fallback does not count as a GPU.",
-            "The result describes availability at the time of the call. Device loss or a later resource limit can still prevent a GPU operation.",
+            "The check uses the same device selection and worker assignment as gpuArray. It returns false if the session has disabled GPU use, deselected its device, or is waiting for a reset. It also returns false for a worker without an authorized GPU and for a CPU fallback.",
+            "The check does not initialize or reset a device, transfer data, or submit work. A subsequent device loss or resource limit can still prevent a GPU operation.",
         ],
+    }],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB R2026a canUseGPU reference",
+        target: BuiltinDocumentationLinkTarget::External(
+            "https://www.mathworks.com/help/releases/R2026a/matlab/ref/canusegpu.html",
+        ),
     }],
     examples: &[BuiltinExample {
         id: "can-use-gpu",

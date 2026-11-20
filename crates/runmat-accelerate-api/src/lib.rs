@@ -5770,12 +5770,8 @@ fn primary_provider_without_registry_scan() -> Option<&'static dyn AccelProvider
         })
 }
 
-/// Select the same current/default/registered owner as `provider` without
-/// constructing the registry's fallback candidate vector before a finite
-/// request's host-preparation receipt. Authorization runs outside the registry
-/// lock, and the fallback retains device-id order.
-pub fn provider_without_registry_allocation() -> Option<&'static dyn AccelProvider> {
-    let selected = primary_provider_without_registry_scan().or_else(|| {
+fn authorized_provider_without_registry_allocation() -> Option<&'static dyn AccelProvider> {
+    primary_provider_without_registry_scan().or_else(|| {
         let mut prior_device = None;
         while let Some((device, provider)) = provider_registry::next_after(prior_device) {
             if matches!(
@@ -5787,8 +5783,23 @@ pub fn provider_without_registry_allocation() -> Option<&'static dyn AccelProvid
             prior_device = Some(device);
         }
         None
-    });
-    audit_vm_region_provider_selection(selected)
+    })
+}
+
+/// Select the same current/default/registered owner as `provider` without
+/// constructing the registry's fallback candidate vector before a finite
+/// request's host-preparation receipt. Authorization runs outside the registry
+/// lock, and the fallback retains device-id order.
+pub fn provider_without_registry_allocation() -> Option<&'static dyn AccelProvider> {
+    audit_vm_region_provider_selection(authorized_provider_without_registry_allocation())
+}
+
+/// Check the currently authorized owner without acquiring a compute facade or
+/// attributing a provider route to the active execution audit. The selected
+/// backend supplies its own read-only health and compute capability.
+pub fn selected_gpu_compute_is_available() -> bool {
+    authorized_provider_without_registry_allocation()
+        .is_some_and(|provider| provider.gpu_compute_available())
 }
 
 pub fn provider() -> Option<&'static dyn AccelProvider> {

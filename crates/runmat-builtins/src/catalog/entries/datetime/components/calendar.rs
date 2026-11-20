@@ -79,7 +79,7 @@ pub const CALENDAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[
             BuiltinDocumentationSection {
                 heading: "Choose a month",
-                paragraphs: &["Use the current month, pass a nonnegative integer year and a month from 1 to 12, or pass a scalar datetime or text timestamp. Include the year, month, and day in a text timestamp. The day and time do not appear in the result. Existing scripts can also pass a scalar serial date number."],
+                paragraphs: &["Use the current month, pass a nonnegative integer year and a month from 1 to 12, or pass a scalar datetime or text timestamp. A zoned datetime selects the month in its own time zone. Include the year, month, and day in a text timestamp. Existing scripts can also pass a scalar serial date number."],
             },
             BuiltinDocumentationSection {
                 heading: "Display or return the calendar",

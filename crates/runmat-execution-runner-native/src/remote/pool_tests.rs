@@ -27,7 +27,9 @@ use runmat_execution_runner::{
     AttemptReport, AttemptSuccess, PoolSpec, TaskSubmission, WorkerSpec,
 };
 use runmat_execution_transport_native::frame::FrameLimits;
-use runmat_execution_transport_native::overlay::{PinnedQuicEndpoint, QuicOverlayListener};
+use runmat_execution_transport_native::overlay::{
+    PinnedQuicEndpoint, QuicListenerPorts, QuicOverlayListener,
+};
 use tokio::sync::Notify;
 
 use super::{
@@ -1484,14 +1486,47 @@ async fn pinned_quic_ready_v1_upgrades_only_the_opted_in_worker() {
     let CertifiedKey { cert, signing_key } =
         generate_simple_self_signed(vec!["runmat.execution".into()]).unwrap();
     let certificate_der = cert.der().to_vec();
-    let listener = QuicOverlayListener::bind(
-        SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+    let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+    // Keep the first candidate occupied through the real worker handshake.
+    // Leave a few possible successors so unrelated sockets cannot make a
+    // single free-port check racy. Neither failure nor success may fall back
+    // to an unrequested interface or ephemeral port.
+    let (_occupied, first, last) = (0..32)
+        .find_map(|_| {
+            let socket = std::net::UdpSocket::bind(loopback).unwrap();
+            let first = socket.local_addr().unwrap().port();
+            let last = first.checked_add(4)?;
+            let available = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, first + 1)).ok()?;
+            drop(available);
+            Some((socket, first, last))
+        })
+        .expect("available adjacent loopback ports");
+    assert!(QuicListenerPorts::inclusive(0, last).is_none());
+    assert!(QuicListenerPorts::inclusive(last, first).is_none());
+    assert!(QuicOverlayListener::bind_with_ports(
+        loopback,
+        QuicListenerPorts::inclusive(first, first).unwrap(),
+        vec![certificate_der.clone()],
+        signing_key.serialize_der(),
+        FrameLimits::default(),
+    )
+    .is_err());
+    let ports = QuicListenerPorts::inclusive(first, last).unwrap();
+    let listener = QuicOverlayListener::bind_with_ports(
+        loopback,
+        ports,
         vec![certificate_der.clone()],
         signing_key.serialize_der(),
         FrameLimits::default(),
     )
     .unwrap();
+    assert_eq!(
+        listener.port_selection().inclusive_bounds(),
+        Some((first, last))
+    );
     let authority = listener.local_addr().unwrap();
+    assert_eq!(authority.ip(), loopback.ip());
+    assert!((first + 1..=last).contains(&authority.port()));
     let worker = WorkerSpec {
         id: WorkerId::derive(&[b"quic-ready-worker"]),
         pool_id: PoolId::derive(&[b"quic-ready-pool"]),

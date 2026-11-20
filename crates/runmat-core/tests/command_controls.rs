@@ -534,7 +534,10 @@ fn debugger_compat_commands_execute_through_core() {
     let unlocked = runmat_core::execute_text_request_for_testing(&mut engine, "unlocked").unwrap();
     assert_eq!(unlocked.value.as_ref(), Some(&Value::Bool(false)));
     let status = runmat_core::execute_text_request_for_testing(&mut engine, "status").unwrap();
-    assert!(matches!(status.value.as_ref(), Some(Value::Cell(cell)) if cell.data().is_empty()));
+    assert!(matches!(
+        status.value.as_ref(),
+        Some(Value::StructArray(array)) if array.is_empty() && array.shape() == [0, 1]
+    ));
     let info = runmat_core::execute_text_request_for_testing(&mut engine, "info").unwrap();
     assert!(matches!(info.value.as_ref(), Some(Value::Struct(_))));
 
