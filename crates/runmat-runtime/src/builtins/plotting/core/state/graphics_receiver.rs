@@ -174,8 +174,8 @@ fn figure_scene_matches(
 
 /// Admit the native effect while scene mutation is excluded. The supplied
 /// claim is only the host ticket's atomic transition, never an OS call.
-#[cfg(all(feature = "gui", target_os = "macos"))]
-pub(crate) fn claim_appkit_window_move(
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn claim_native_window_placement(
     receiver: &GraphicsReceiverRef,
     scene: &GraphicsSceneLease,
     cancellation: &runmat_execution::cancellation::CancellationToken,

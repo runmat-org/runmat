@@ -184,13 +184,13 @@ pub use clear_axes::clear_axes_target;
 pub(crate) use clear_axes::clear_axes_target_for_property;
 #[cfg(test)]
 pub use clear_axes::clear_current_axes;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use graphics_receiver::claim_native_window_placement;
 #[cfg(any(
     all(feature = "gui", not(target_arch = "wasm32")),
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
 pub(crate) use graphics_receiver::figure_scene_is_current;
-#[cfg(all(feature = "gui", target_os = "macos"))]
-pub(crate) use graphics_receiver::claim_appkit_window_move;
 pub(crate) use graphics_receiver::graphics_receiver_class;
 use graphics_receiver::issue_graphics_receiver;
 pub use graphics_receiver::{
@@ -4426,6 +4426,41 @@ pub fn current_figure_handle_if_exists() -> Option<FigureHandle> {
     let reg = registry();
     if reg.figures.contains_key(&reg.current) {
         Some(reg.current)
+    } else {
+        None
+    }
+}
+
+/// Pin the ordinary Figure selected by an implicit native placement call.
+/// A callback scene is exact authority; never fall back to the current
+/// Figure if it has retired or belongs to an app Figure.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn implicit_native_figure_receiver(
+    callback: Option<&GraphicsSceneLease>,
+) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    let handle = callback.map_or(reg.current, |scene| FigureHandle::from(scene.figure()));
+    let selected = reg.figures.get(&handle)?;
+    if callback.is_some_and(|scene| !selected.scene_lease.shares_lease(scene)) {
+        return None;
+    }
+    ordinary_figure_receiver(selected)
+}
+
+/// Resolve a RunMat figure coordinate once to the current ordinary Figure
+/// issuance. The selected native host must independently own its open window.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn native_figure_coordinate_receiver(
+    handle: FigureHandle,
+) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    ordinary_figure_receiver(reg.figures.get(&handle)?)
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn ordinary_figure_receiver(state: &FigureState) -> Option<GraphicsReceiverRef> {
+    if state.figure.kind() == FigureKind::Plot {
+        state.figure_receiver.clone()
     } else {
         None
     }

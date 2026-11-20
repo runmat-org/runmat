@@ -1,0 +1,23 @@
+# Native Figure placement
+
+The Windows and macOS graphics hosts share one placement command for an
+already-open Figure. Runtime captures the current Figure scene and the host's
+window lease, then queues a bounded request on the OS main thread. The host
+checks that the same window still presents that scene. Runtime admits
+dispatch while holding the scene registry lock, then releases the lock
+before the OS call. The host reads the actual outer bounds before returning
+a receipt. The MATLAB-syntax builtin is not registered.
+
+The staged `RuntimeContext::place_native_figure_call` entry uses the session's selected graphics service. Pass an explicit live Figure, or omit the Figure to use the ordinary Figure of the active callback, otherwise the existing ordinary current Figure. A retired callback never falls back to the current Figure. Pass a documented compass name, `center`, `onscreen`, or a finite real two-element offset vector. Omit the location to keep the Figure onscreen.
+
+RunMat's `figure` and `gcf` currently return double coordinates. The staged bridge accepts that representation for an ordinary Figure, resolves it once to its current live receiver, and still requires the selected graphics host to own that receiver's open window. It does not open a missing Figure or treat its coordinate as a window lease. Closing and recreating the Figure invalidates any pending request, even when the number is reused. MATLAB documents an explicit Figure object; this bridge handles RunMat's representation.
+
+The Windows adapter uses the nearest monitor's working area and the window's scale for offsets. It returns the observed Win32 outer rectangle. The macOS adapter uses the work area from the selected NSWindow's own NSScreen, which excludes the Dock and menu bar. It converts MATLAB's nominal 96-per-inch offsets to AppKit points at 72 per inch, independent of the display's backing scale. The receipt reports the observed bottom-left origin and outer size in AppKit screen points.
+
+Placement does not request a resize, activation, or Z-order change. Both hosts refuse hidden, minimized, and maximized windows. The macOS host also refuses full-screen windows, windows outside the active Space, and windows without an associated screen. The OS thread checks the original cancellation token before submitting the move. If cancellation arrives after submission, the runtime may report an observed or uncertain effect.
+
+Before exposing `movegui`, qualify both hosts on real desktops with multiple display scales and an off-center secondary monitor. Check Windows invisible resize borders and whether AppKit rounds fractional frame origins. Both adapters refuse to certify a frame that differs from the requested position or changes size. Verify oversized and maximized windows and the open-and-place path when there is no applicable Figure. The receipt does not update the Figure's ordinary property readback.
+
+Linux does not yet have a native placement adapter. The X11 window manager's [EWMH work area](https://specifications.freedesktop.org/wm/latest/ar01s03.html) describes a virtual desktop viewport, not each monitor. Winit's X11 position request also does not acknowledge the final window-manager frame. An X11 adapter needs a work area for the selected window's monitor and a bounded configure/readback operation on the existing display connection. The Wayland host cannot report successful placement when its compositor does not grant a top-level absolute move. The browser and sessions without an attached native positioning owner refuse placement.
+
+References: [MATLAB R2026a `movegui`](https://www.mathworks.com/help/releases/R2026a/matlab/ref/movegui.html); [Win32 working bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmonitorinfow), [position changes](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos), and [window bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect); [AppKit work area](https://developer.apple.com/documentation/appkit/nsscreen/visibleframe), [frame origin](https://developer.apple.com/documentation/appkit/nswindow/setframeorigin(_:)), and [coordinate units](https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/CocoaDrawingGuide/Transforms/Transforms.html).
