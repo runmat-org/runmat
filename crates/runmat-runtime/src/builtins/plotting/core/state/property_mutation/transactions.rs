@@ -45,10 +45,16 @@ pub(in super::super) fn with_figure_mut_for_property<R>(
     let mut reg = property.registry(PropertyLocation::Figure(handle))?;
     target.validate(&reg)?;
     let state = get_state_mut(&mut reg, handle);
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    let before = receiver_wait::FigureScalarSnapshot::capture(handle, state);
     let result = f(state);
     state.revision = state.revision.wrapping_add(1);
     let figure = state.figure.owned_clone();
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    let waiters = receiver_wait::latch_figure_property_commit(handle, state, before);
     drop(reg);
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    receiver_wait::wake_figure_property_waiters(waiters);
     Ok((result, figure))
 }
 

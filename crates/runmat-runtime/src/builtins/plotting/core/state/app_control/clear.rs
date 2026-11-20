@@ -121,6 +121,8 @@ pub(crate) fn clear_selected_figure(
     let handle = selection.figure_handle();
     let receiver = selection.figure_receiver();
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    let waiters;
     let (mut retired, scene) = {
         let mut guard = registry();
         let state = selection
@@ -134,6 +136,8 @@ pub(crate) fn clear_selected_figure(
         let mutation = admitted_mutation(runtime, selection, state, name)?;
         work.check()?;
         let state = guard.figures.get_mut(&handle).expect("selected app Figure");
+        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+        let before = receiver_wait::FigureScalarSnapshot::capture(handle, state);
         let mut successor =
             FigureState::new_unowned(handle, state.figure_receiver.take(), candidate);
         #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -170,6 +174,10 @@ pub(crate) fn clear_selected_figure(
                 figure: state.figure.snapshot(),
             },
         };
+        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+        {
+            waiters = receiver_wait::latch_figure_property_commit(handle, state, before);
+        }
         purge_link_axes_for_figure(&mut guard, handle);
         purge_plot_children_for_figure(&mut guard, handle);
         (retired, scene)
@@ -184,6 +192,8 @@ pub(crate) fn clear_selected_figure(
             .collect(),
     );
     drop(retired);
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    receiver_wait::wake_figure_property_waiters(waiters);
     notify_current_with_kind(&scene, FigureEventKind::Cleared);
     Ok(())
 }

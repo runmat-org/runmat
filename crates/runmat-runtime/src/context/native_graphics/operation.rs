@@ -150,7 +150,7 @@ impl Future for Flush {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         loop {
-            if self.owner.closed.get() {
+            if self.owner.is_closed() {
                 return Poll::Ready(Err(error("native graphics attachment has retired")));
             }
             let phase = std::mem::replace(&mut self.phase, Phase::Done);

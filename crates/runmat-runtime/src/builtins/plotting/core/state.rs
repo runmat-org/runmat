@@ -43,7 +43,9 @@ mod property_mutation;
 #[path = "state/receiver_wait.rs"]
 mod receiver_wait;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-pub(crate) use receiver_wait::wait_for_captured_figure_close;
+pub(crate) use receiver_wait::wait_for_captured_figure;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub use receiver_wait::{FigureWaitCondition, FigureWaitOutcome};
 pub(crate) use axes_modes::{
     set_axis_limit_method_for_axes_for_property, set_hidden_line_removal_for_axes_for_property,
     set_y_direction_for_axes_for_property,
@@ -3154,7 +3156,11 @@ struct FigureObserverRegistry {
 #[derive(Default)]
 struct FigureObservers {
     persistent: Vec<Arc<FigureObserver>>,
-    waiters: Vec<(FigureHandle, std::sync::Weak<futures::task::AtomicWaker>)>,
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    waiters: Vec<(
+        FigureHandle,
+        std::sync::Weak<receiver_wait::FigureWaitState>,
+    )>,
 }
 
 impl FigureObserverRegistry {
@@ -3170,18 +3176,22 @@ impl FigureObserverRegistry {
     }
 
     fn notify(&self, view: FigureEventView<'_>) {
-        let (snapshot, waiters) = {
-            let guard = self.observers.lock().expect("figure observers poisoned");
-            (guard.persistent.clone(), guard.wakers(Some(view.handle)))
-        };
-        for waiter in waiters {
-            waiter.wake();
+        let snapshot = self
+            .observers
+            .lock()
+            .expect("figure observers poisoned")
+            .persistent
+            .clone();
+        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+        if view.kind == FigureEventKind::Closed {
+            self.wake_waiters(Some(view.handle));
         }
         for observer in snapshot {
             observer(view);
         }
     }
 
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     fn wake_waiters(&self, handle: Option<FigureHandle>) {
         let waiters = self
             .observers
@@ -3189,13 +3199,14 @@ impl FigureObserverRegistry {
             .expect("figure observers poisoned")
             .wakers(handle);
         for waiter in waiters {
-            waiter.wake();
+            waiter.waker.wake();
         }
     }
 }
 
+#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
 impl FigureObservers {
-    fn wakers(&self, handle: Option<FigureHandle>) -> Vec<Arc<futures::task::AtomicWaker>> {
+    fn wakers(&self, handle: Option<FigureHandle>) -> Vec<Arc<receiver_wait::FigureWaitState>> {
         self.waiters
             .iter()
             .filter(|(selected, _)| handle.is_none_or(|handle| *selected == handle))
@@ -4259,8 +4270,11 @@ fn notify_without_figure(handle: FigureHandle, kind: FigureEventKind) {
 fn notify_figure_retired(handle: FigureHandle, notify_closed: bool) {
     if notify_closed {
         notify_without_figure(handle, FigureEventKind::Closed);
-    } else if let Some(observers) = FIGURE_OBSERVERS.get() {
-        observers.wake_waiters(Some(handle));
+    } else {
+        #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+        if let Some(observers) = FIGURE_OBSERVERS.get() {
+            observers.wake_waiters(Some(handle));
+        }
     }
 }
 
@@ -4292,6 +4306,7 @@ pub fn reset_plot_state() {
     drop(reg);
     drop(retired);
     reset_recent_figures();
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     if let Some(observers) = FIGURE_OBSERVERS.get() {
         observers.wake_waiters(None);
     }
@@ -4776,6 +4791,8 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = target.unwrap_or(reg.current);
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    let before = reg.figures.get(&handle).and_then(|state| receiver_wait::FigureScalarSnapshot::capture(handle, state));
     let retired = {
         let state = reg
             .figures
@@ -4803,15 +4820,15 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
     };
     purge_link_axes_for_figure(&mut reg, handle);
     purge_plot_children_for_figure(&mut reg, handle);
-    let figure_clone = reg
-        .figures
-        .get(&handle)
-        .expect("figure exists")
-        .figure
-        .clone();
+    let current = reg.figures.get(&handle).expect("figure exists");
+    let figure_clone = current.figure.clone();
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    let waiters = receiver_wait::latch_figure_property_commit(handle, current, before);
     drop(reg);
     retirement.arm();
     drop(retired);
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    receiver_wait::wake_figure_property_waiters(waiters);
     notify_with_figure(handle, &figure_clone, FigureEventKind::Cleared);
     Ok(handle)
 }

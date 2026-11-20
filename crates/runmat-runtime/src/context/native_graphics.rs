@@ -5,9 +5,11 @@ use super::{
     GraphicsFlushRequest, GraphicsSceneStaging, RuntimeGraphicsFlushOperation,
     RuntimeGraphicsPresentationService, WeakRuntimeGraphicsCallbackQueue,
 };
-use crate::builtins::plotting::state::{self, FigureSnapshotEntry};
+use crate::builtins::plotting::state::{
+    self, FigureSnapshotEntry, FigureWaitCondition, FigureWaitOutcome,
+};
 use crate::{build_runtime_error, RuntimeError};
-use runmat_execution::cancellation::CancellationToken;
+use runmat_execution::{CancellationReason, CancellationSource, CancellationToken};
 use runmat_plot::gui::frame_command::{FramePort, NativeWindowGeometry};
 use runmat_plot::gui::host_loop::{WindowOpenPort, WindowOpenReceipt};
 use runmat_plot::plots::app_geometry::AppControlGeometry;
@@ -46,7 +48,7 @@ pub(super) struct Inner {
     maximum_snapshot_bytes: NonZeroUsize,
     window_config: runmat_plot::gui::WindowConfig,
     busy: Cell<bool>,
-    closed: Cell<bool>,
+    retirement: CancellationSource,
     last_presented: Cell<Option<Instant>>,
 }
 
@@ -77,7 +79,7 @@ impl NativeGraphicsAttachment {
             maximum_snapshot_bytes,
             window_config,
             busy: Cell::new(false),
-            closed: Cell::new(false),
+            retirement: CancellationSource::new(),
             last_presented: Cell::new(None),
         })))
     }
@@ -119,16 +121,17 @@ impl NativeGraphicsAttachment {
         Ok(observed)
     }
 
-    /// Wait on the lifetime of this attachment's already selected native
-    /// Figure. The session's existing callback lane continues to drive input.
+    /// Wait on this attachment's exact, already selected native Figure. The
+    /// session's existing callback lane continues to drive input.
     /// This prerequisite does not register the language builtin.
     #[doc(hidden)]
-    pub async fn wait_for_selected_figure_close(
+    pub async fn wait_for_selected_figure(
         &self,
         runtime: &super::RuntimeContext,
         receiver: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
-    ) -> Result<(), RuntimeError> {
+        condition: FigureWaitCondition,
+    ) -> Result<FigureWaitOutcome, RuntimeError> {
         super::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "waitfor",
@@ -137,10 +140,33 @@ impl NativeGraphicsAttachment {
         // The same admission used by native geometry proves this attachment,
         // its callback queue and the original Figure's window and scene.
         let generation = runtime.cancellation();
-        self.selected_window_port(runtime, receiver, scene, &generation)?;
+        let window = self.selected_window_port(runtime, receiver, scene, &generation)?;
+        if !window.is_live() {
+            return Err(error("the selected native Figure window has closed"));
+        }
+        // Nested callback invocations can temporarily install another token in
+        // the session. Only the original invocation owns this cancellation.
         let invocation = runtime.clone().with_cancellation_token(generation);
+        let mut wait = std::pin::pin!(state::wait_for_captured_figure(
+            &invocation,
+            receiver.clone(),
+            condition,
+        ));
+        let mut retirement = std::pin::pin!(self.0.retirement.token().cancelled());
         invocation
-            .scope(state::wait_for_captured_figure_close(&invocation, receiver.clone()))
+            .scope(poll_fn(|cx| {
+                if retirement.as_mut().poll(cx).is_ready()
+                    || self.0.opener.is_closed()
+                    || !self.is_selected_by(runtime)
+                {
+                    return Poll::Ready(Err(error(
+                        "the selected native graphics attachment retired",
+                    )));
+                }
+                // Property edits advance the scene; hiding a Figure can close
+                // its OS window without retiring the original object lease.
+                wait.as_mut().poll(cx)
+            }))
             .await
     }
 
@@ -179,17 +205,9 @@ impl NativeGraphicsAttachment {
         if runtime.execution_assignment().is_some()
             || !generation.same_generation(&runtime.cancellation())
             || generation.is_cancelled()
-            || self.0.closed.get()
+            || self.0.is_closed()
             || self.0.opener.is_closed()
-            || !runtime
-                .service_ports()
-                .graphics_presentation()
-                .is_some_and(|selected| {
-                    std::ptr::addr_eq(
-                        selected.as_ref(),
-                        self as &dyn RuntimeGraphicsPresentationService,
-                    )
-                })
+            || !self.is_selected_by(runtime)
             || !self
                 .0
                 .callbacks
@@ -202,6 +220,18 @@ impl NativeGraphicsAttachment {
             ));
         }
         Ok(())
+    }
+
+    fn is_selected_by(&self, runtime: &super::RuntimeContext) -> bool {
+        runtime
+            .service_ports()
+            .graphics_presentation()
+            .is_some_and(|selected| {
+                std::ptr::addr_eq(
+                    selected.as_ref(),
+                    self as &dyn RuntimeGraphicsPresentationService,
+                )
+            })
     }
 }
 
@@ -228,11 +258,15 @@ struct SceneCapacity {
 }
 
 impl Inner {
+    fn is_closed(&self) -> bool {
+        self.retirement.token().is_cancelled()
+    }
+
     fn ensure_available(&self) -> Result<(), RuntimeError> {
         if self.opener.is_closed() {
             return Err(error("native window host has retired"));
         }
-        if self.closed.get() {
+        if self.is_closed() {
             return Err(error("native graphics attachment has retired"));
         }
         Ok(())
@@ -444,7 +478,7 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         slot: u32,
     ) -> Result<Option<AppControlGeometry>, RuntimeError> {
         if runtime.is_cancelled()
-            || self.0.closed.get()
+            || self.0.is_closed()
             || self.0.opener.is_closed()
             || !self
                 .0
@@ -483,7 +517,7 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
     }
 
     fn retire(&self) {
-        self.0.closed.set(true);
+        self.0.retirement.cancel(CancellationReason::Shutdown);
         self.0.pending.borrow_mut().clear();
         // Linear receipts close exact windows even if routing handles are reused.
         self.0.windows.borrow_mut().clear();

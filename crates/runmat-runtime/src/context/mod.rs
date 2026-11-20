@@ -27,6 +27,9 @@ pub use web_graphics::WebGraphicsAttachment;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use native_graphics::window_placement::{
     NativeFigurePlacementCompletion, NativeFigurePlacementRequest,
 };
