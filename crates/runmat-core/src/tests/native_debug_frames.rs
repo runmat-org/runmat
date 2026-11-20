@@ -77,8 +77,7 @@ fn forced_native_nested_functions_project_exact_debug_frames() {
 
 #[test]
 fn forced_native_companion_uses_its_admitted_file_not_primary() {
-    runmat_gc::gc_test_context(|| {
-        let _cwd_lock = super::cwd_lock();
+    super::with_filesystem_and_gc(|| {
         let directory = tempfile::TempDir::new().expect("companion directory");
         let driver = "function value = nativeFrameDriver()\nvalue = nativeFrameCompanion();\nend\n";
         std::fs::write(directory.path().join("nativeFrameDriver.m"), driver)
