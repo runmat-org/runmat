@@ -178,18 +178,16 @@ pub(crate) fn values_equal(a: &Value, b: &Value, nan_equal: bool) -> bool {
         (Value::Struct(a), Value::Struct(b)) => structs_equal(a, b, nan_equal),
         (Value::StructArray(a), Value::StructArray(b)) => {
             array_shapes_equal(a.shape(), b.shape())
-                && a.field_names().count() == b.field_names().count()
-                && a.field_names().all(|name| {
-                    a.field_values(name)
-                        .zip(b.field_values(name))
-                        .is_some_and(|(left, right)| {
-                            left.len() == right.len()
-                                && left
-                                    .iter()
-                                    .zip(right)
-                                    .all(|(left, right)| values_equal(left, right, nan_equal))
+                && equal_structure_fields(
+                    a.field_names().map(|name| (name, a.field_values(name))),
+                    b.field_names().len(),
+                    |name| b.field_values(name),
+                    |left, right| left.is_some_and(|left| {
+                        equal_sequence(left, right, |left, right| {
+                            values_equal(left, right, nan_equal)
                         })
-                })
+                    }),
+                )
         }
 
         (Value::HandleObject(a), Value::HandleObject(b)) => same_live_builtin_handle(a, b),
@@ -428,13 +426,27 @@ fn string_arrays_equal(a: &StringArray, b: &StringArray, nan_equal: bool) -> boo
 }
 
 fn cells_equal(a: &CellArray, b: &CellArray, nan_equal: bool) -> bool {
-    if a.data().len() != b.data().len() {
-        return false;
-    }
-    a.data()
-        .iter()
-        .zip(b.data().iter())
-        .all(|(x, y)| values_equal(x, y, nan_equal))
+    equal_sequence(a.data(), b.data(), |left, right| values_equal(left, right, nan_equal))
+}
+
+pub(crate) fn equal_sequence<L, R>(
+    left: &[L],
+    right: &[R],
+    mut compare: impl FnMut(&L, &R) -> bool,
+) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(left, right)| compare(left, right))
+}
+
+/// Structure field names are exact but insertion order is not meaningful.
+pub(crate) fn equal_structure_fields<'a, L, R>(
+    mut left: impl ExactSizeIterator<Item = (&'a str, L)>,
+    right_len: usize,
+    mut lookup: impl FnMut(&str) -> Option<R>,
+    mut compare: impl FnMut(L, R) -> bool,
+) -> bool {
+    left.len() == right_len
+        && left.all(|(name, value)| lookup(name).is_some_and(|found| compare(value, found)))
 }
 
 fn structs_equal(
@@ -442,14 +454,12 @@ fn structs_equal(
     b: &runmat_value::StructValue,
     nan_equal: bool,
 ) -> bool {
-    if a.fields.len() != b.fields.len() {
-        return false;
-    }
-    a.fields.iter().all(|(name, left)| {
-        b.fields
-            .get(name)
-            .is_some_and(|right| values_equal(left, right, nan_equal))
-    })
+    equal_structure_fields(
+        a.fields.iter(),
+        b.fields.len(),
+        |name| b.fields.get(name),
+        |left, right| values_equal(left, right, nan_equal),
+    )
 }
 
 fn equality_error(

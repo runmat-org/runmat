@@ -1,14 +1,17 @@
 //! Observe an exact admitted stored property without invoking code under GC.
 
-use crate::builtins::logical::rel::isequal::values_equal;
+use crate::builtins::common::shape::array_shapes_equal;
+use crate::builtins::logical::rel::isequal::{
+    equal_sequence, equal_structure_fields, values_equal,
+};
 use crate::call::BuiltinArguments;
 use crate::class_registry::SelectedReceiverView;
 use crate::{RuntimeError, Value};
 use futures::task::AtomicWaker;
 use runmat_types::MemberAccess;
 use runmat_value::{
-    CharArray, ComplexTensor, IntValue, LogicalArray, ObjectInstance, StringArray, StringElement,
-    Tensor,
+    CharArray, ComplexTensor, IntValue, LogicalArray, ObjectInstance, SharedShape, StringArray,
+    StringElement, Tensor,
 };
 use std::future::poll_fn;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -92,10 +95,103 @@ impl HostValue {
     }
 }
 
+/// Keep structural payloads independent of GC and executor-local Values.
+/// Immutable host leaves retain their physical owners; only the aggregate
+/// shape/field traversal is projected, once, before acquiring the read guard.
+enum HostStructural {
+    Leaf(HostValue),
+    Cell(SharedShape, Vec<HostStructural>),
+    Struct(Vec<(String, HostStructural)>),
+    StructArray(SharedShape, Vec<(String, Vec<HostStructural>)>),
+}
+
+// Keep comparator recursion small enough for a native/Wasm execution stack
+// while the collector's borrowing gate is held.
+const MAX_STRUCTURAL_NESTING: usize = 64;
+
+impl HostStructural {
+    fn capture(value: &Value, remaining: usize) -> Option<Self> {
+        if let Some(leaf) = HostValue::capture(value) {
+            return Some(Self::Leaf(leaf));
+        }
+        let child = remaining.checked_sub(1)?;
+        let sequence = |items: &[Value]| {
+            items
+                .iter()
+                .map(|item| Self::capture(item, child))
+                .collect::<Option<Vec<_>>>()
+        };
+        match value {
+            Value::Cell(cell) => Some(Self::Cell(cell.shape.clone(), sequence(cell.data())?)),
+            Value::Struct(record) => record
+                .fields
+                .iter()
+                .map(|(name, item)| Some((name.to_owned(), Self::capture(item, child)?)))
+                .collect::<Option<Vec<_>>>()
+                .map(Self::Struct),
+            Value::StructArray(records) => Some(Self::StructArray(
+                records.shape_owner().clone(),
+                records
+                    .field_names()
+                    .map(|name| Some((name.to_owned(), sequence(records.field_values(name)?)?)))
+                    .collect::<Option<Vec<_>>>()?,
+            )),
+            _ => None,
+        }
+    }
+
+    fn supports(value: &Value, remaining: usize) -> bool {
+        if HostValue::supported(value) {
+            return true;
+        }
+        let Some(child) = remaining.checked_sub(1) else {
+            return false;
+        };
+        let sequence = |items: &[Value]| items.iter().all(|item| Self::supports(item, child));
+        match value {
+            Value::Cell(cell) => sequence(cell.data()),
+            Value::Struct(record) => record
+                .fields
+                .values()
+                .all(|item| Self::supports(item, child)),
+            Value::StructArray(records) => records
+                .field_names()
+                .all(|name| records.field_values(name).is_some_and(sequence)),
+            _ => false,
+        }
+    }
+
+    fn matches(&self, value: &Value) -> bool {
+        match (self, value) {
+            (Self::Leaf(leaf), value) if HostValue::supported(value) => leaf.matches(value),
+            (Self::Cell(shape, values), Value::Cell(cell)) => {
+                array_shapes_equal(shape.as_slice(), cell.shape.as_slice())
+                    && equal_sequence(values, cell.data(), Self::matches)
+            }
+            (Self::Struct(fields), Value::Struct(record)) => equal_structure_fields(
+                fields.iter().map(|(name, value)| (name.as_str(), value)),
+                record.fields.len(),
+                |name| record.fields.get(name),
+                Self::matches,
+            ),
+            (Self::StructArray(shape, fields), Value::StructArray(records)) => {
+                array_shapes_equal(shape.as_slice(), records.shape())
+                    && equal_structure_fields(
+                        fields.iter().map(|(name, values)| (name.as_str(), values)),
+                        records.field_names().len(),
+                        |name| records.field_values(name),
+                        |values, actual| equal_sequence(values, actual, Self::matches),
+                    )
+            }
+            _ => false,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct PropertyCondition {
     name: Arc<str>,
-    expected: Option<HostValue>,
+    expected: Option<Arc<HostStructural>>,
 }
 
 #[derive(Clone, Copy)]
@@ -124,11 +220,13 @@ impl PropertyCondition {
         let expected = arguments
             .get(2)
             .map(|value| {
-                HostValue::capture(value).ok_or_else(|| {
-                    unavailable(
-                        "waitfor: comparison value needs immutable host numeric or text storage",
-                    )
-                })
+                HostStructural::capture(value, MAX_STRUCTURAL_NESTING)
+                    .map(Arc::new)
+                    .ok_or_else(|| {
+                        unavailable(
+                            "waitfor: comparison value needs immutable host data without handles",
+                        )
+                    })
             })
             .transpose()?;
         Ok(Some(Self { name, expected }))
@@ -163,10 +261,10 @@ impl PropertyCondition {
         };
         let initial = object
             .property(&self.name)
-            .filter(|value| HostValue::supported(value))
+            .filter(|value| HostStructural::supports(value, MAX_STRUCTURAL_NESTING))
             .ok_or_else(|| {
                 unavailable(
-                    "waitfor: the stored property needs immutable host numeric or text storage",
+                    "waitfor: the stored property needs immutable host data without handles",
                 )
             })?;
         if self
@@ -242,7 +340,9 @@ impl StoredPropertyWatch {
         let Some((before, after)) = before.property(name).zip(after.property(name)) else {
             return Self::UNAVAILABLE;
         };
-        if !HostValue::supported(before) || !HostValue::supported(after) {
+        if !HostStructural::supports(before, MAX_STRUCTURAL_NESTING)
+            || !HostStructural::supports(after, MAX_STRUCTURAL_NESTING)
+        {
             return Self::UNAVAILABLE;
         }
         // Unchanged missing/NaN values do not count as a transition. The

@@ -188,8 +188,9 @@ fn selected_receiver_retains_canonical_dynamicprops_ancestry() {
 fn selected_stored_property_wait_latches_a_transient_commit() {
     use crate::call::BuiltinArguments;
     use runmat_value::{
-        BoundFunctionBinding, FunctionDefinitionOwner, HandleRef, IntValue, LocalExport,
-        ObjectInstance, SelectedObjectClassFacts, SelectedReceiverDeclarationSeal,
+        BoundFunctionBinding, CellArray, FunctionDefinitionOwner, HandleRef, IntValue, LocalExport,
+        ObjectInstance, SelectedObjectClassFacts, SelectedReceiverDeclarationSeal, StructArray,
+        StructValue,
     };
     use std::future::Future;
     use std::sync::Arc;
@@ -215,6 +216,7 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
                 parent: Some(runmat_types::standard::DYNAMIC_PROPERTIES.owned()),
                 properties: [
                     property("level", MemberAccess::Public, false),
+                    property("packet", MemberAccess::Public, false),
                     property("hiddenLevel", MemberAccess::Private, false),
                     property("computed", MemberAccess::Public, true),
                 ]
@@ -251,6 +253,21 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
         let exact_boundary = 1_u64 << 53;
         let initial = exact_boundary + 1;
         object.replace_property_unbounded("level".into(), Value::Int(IntValue::U64(initial)));
+        let packet = |number, reverse| {
+            let mut fields = [
+                (
+                    "values".to_owned(),
+                    Value::Cell(CellArray::new(vec![Value::Num(number)], 1, 1).unwrap()),
+                ),
+                ("label".to_owned(), Value::from("fixed")),
+            ];
+            if reverse {
+                fields.reverse();
+            }
+            let record = StructValue::from_fields_unbounded(fields);
+            Value::StructArray(StructArray::new(vec![record.clone(), record], vec![2, 1]).unwrap())
+        };
+        object.replace_property_unbounded("packet".into(), packet(3.0, false));
         let root = runmat_gc::gc_allocate_rooted(Value::Object(object)).unwrap();
         let receiver = Value::HandleObject(HandleRef {
             class_name: class.into(),
@@ -270,6 +287,16 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
                 .as_mut()
                 .poll(&mut cx),
             Poll::Ready(Ok(()))
+        ));
+        assert!(matches!(
+            wait("packet", Some(packet(3.0, true))).as_mut().poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
+        let handles = Value::Cell(CellArray::new(vec![receiver.clone()], 1, 1).unwrap());
+        assert!(matches!(
+            wait("packet", Some(handles)).as_mut().poll(&mut cx),
+            Poll::Ready(Err(error))
+                if error.identifier() == Some("RunMat:waitfor:StoredPropertyUnavailable")
         ));
         for name in ["hiddenLevel", "computed"] {
             assert!(matches!(
@@ -291,6 +318,19 @@ fn selected_stored_property_wait_latches_a_transient_commit() {
             .unwrap();
         }
         assert!(matches!(transient.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+        let mut nested = wait("packet", Some(packet(8.0, true)));
+        assert!(nested.as_mut().poll(&mut cx).is_pending());
+        for number in [8.0, 3.0] {
+            futures::executor::block_on(crate::object::resolve::store_member_traced_in_context(
+                &runtime,
+                receiver.clone(),
+                "packet".into(),
+                packet(number, false),
+                None,
+            ))
+            .unwrap();
+        }
+        assert!(matches!(nested.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
         {
             use crate::builtins::introspection::dynamicprops::operations::{
                 addprop_builtin, dynamic_property_delete_builtin,
