@@ -266,8 +266,33 @@ impl Drop for GcValueBorrowGuard<'_> {
 /// active. Unlike `GcHandle`, this type may dereference because its lifetime is
 /// tied to an active GC borrow guard.
 pub struct GcValueRef<'gc> {
+    owner: GcHandle,
     raw: *const Value,
     _borrow: GcValueBorrowGuard<'gc>,
+}
+
+/// Read-only, one-shot signal for a semantic retirement in this GC slot.
+/// The receiver must stay rooted for the lifetime of the observation.
+pub struct GcValueRetirement(Arc<runmat_execution::cancellation::CancellationSource>);
+
+impl GcValueRetirement {
+    pub async fn retired(&self) {
+        self.0.token().cancelled().await;
+    }
+}
+
+impl GcValueRef<'_> {
+    /// Subscribe after validating the live receiver under this same read
+    /// guard. No write can slip between the caller's check and subscription.
+    pub fn observe_retirement(&self) -> Result<GcValueRetirement> {
+        self._borrow
+            .gc
+            .allocator
+            .lock()
+            .observe_value_retirement(&self.owner)
+            .map(GcValueRetirement)
+            .ok_or_else(|| GcError::InvalidPointer("retirement receiver is not live".into()))
+    }
 }
 
 impl Deref for GcValueRef<'_> {
@@ -288,6 +313,23 @@ pub struct GcValueMut<'gc> {
     owner: GcHandle,
     raw: *mut Value,
     _borrow: GcValueBorrowGuard<'gc>,
+}
+
+impl GcValueMut<'_> {
+    /// Complete an already committed semantic retirement, such as object
+    /// deletion. Release the exclusive value borrow before waking observers.
+    pub fn publish_retirement(self) {
+        let signal = self
+            ._borrow
+            .gc
+            .allocator
+            .lock()
+            .take_value_retirement(&self.owner);
+        drop(self);
+        if let Some(signal) = signal {
+            signal.cancel(runmat_execution::CancellationReason::Shutdown);
+        }
+    }
 }
 
 impl Drop for GcValueMut<'_> {
@@ -538,6 +580,7 @@ impl GarbageCollector {
         let raw = Self::non_null_value_ptr(ptr)?;
         self.validate_value_handle(ptr, raw)?;
         Ok(GcValueRef {
+            owner: *ptr,
             raw,
             _borrow: borrow,
         })

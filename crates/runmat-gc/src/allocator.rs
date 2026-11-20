@@ -10,6 +10,9 @@ use std::collections::{HashMap, HashSet};
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
+
+use runmat_execution::cancellation::CancellationSource;
 
 /// Size classes for object allocation
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -295,7 +298,7 @@ pub struct GenerationalAllocator {
 
     /// Allocation epoch for each live pointer. Incremented before each new
     /// allocation so stale handles to reused slots do not validate.
-    live_epochs: HashMap<*const u8, (usize, GcAllocationKind)>,
+    live_epochs: HashMap<*const u8, LiveAllocation>,
 
     /// Monotonic allocation epoch source.
     next_epoch: usize,
@@ -305,6 +308,24 @@ pub struct GenerationalAllocator {
 pub(crate) enum GcAllocationKind {
     Value,
     LexicalActivation,
+}
+
+struct LiveAllocation {
+    epoch: usize,
+    kind: GcAllocationKind,
+    // Allocated only by an active observer. All waiters share this one
+    // read-only signal until the semantic owner retires the value.
+    retirement: Option<Weak<CancellationSource>>,
+}
+
+impl LiveAllocation {
+    fn new(epoch: usize, kind: GcAllocationKind) -> Self {
+        Self {
+            epoch,
+            kind,
+            retirement: None,
+        }
+    }
 }
 
 /// An unsuccessful allocation returns its input for destruction by the caller,
@@ -377,7 +398,7 @@ impl GenerationalAllocator {
         self.next_epoch = next_epoch;
         self.live_ptrs.insert(raw);
         self.live_epochs
-            .insert(raw, (epoch, GcAllocationKind::Value));
+            .insert(raw, LiveAllocation::new(epoch, GcAllocationKind::Value));
 
         // Update statistics
         self.total_allocations.fetch_add(1, Ordering::Relaxed);
@@ -419,8 +440,10 @@ impl GenerationalAllocator {
         let raw = ptr.cast_const();
         self.next_epoch = next_epoch;
         self.live_ptrs.insert(raw);
-        self.live_epochs
-            .insert(raw, (epoch, GcAllocationKind::LexicalActivation));
+        self.live_epochs.insert(
+            raw,
+            LiveAllocation::new(epoch, GcAllocationKind::LexicalActivation),
+        );
         self.total_allocations.fetch_add(1, Ordering::Relaxed);
         stats.record_allocation(size);
         Ok(handle)
@@ -509,7 +532,7 @@ impl GenerationalAllocator {
     pub fn promote(&mut self, ptr: *const Value, _from_gen: usize) -> Result<GcHandle> {
         // Non-moving logical promotion: mark pointer as promoted for barrier/collection logic
         let raw = ptr as *const u8;
-        let Some((epoch, _)) = self.live_epochs.get(&raw).copied() else {
+        let Some(epoch) = self.live_epochs.get(&raw).map(|record| record.epoch) else {
             return Err(GcError::InvalidPointer(format!(
                 "cannot promote non-live GC value pointer {:p}",
                 ptr
@@ -560,20 +583,48 @@ impl GenerationalAllocator {
             && self
                 .live_epochs
                 .get(&ptr.cast::<u8>())
-                .is_some_and(|(_, kind)| *kind == GcAllocationKind::Value)
+                .is_some_and(|record| record.kind == GcAllocationKind::Value)
     }
 
     pub fn is_live_handle(&self, handle: &GcHandle) -> bool {
         let ptr = handle.addr() as *const u8;
         self.live_epochs
             .get(&ptr)
-            .is_some_and(|(epoch, _)| *epoch == handle.epoch())
+            .is_some_and(|record| record.epoch == handle.epoch())
     }
 
     pub(crate) fn allocation_kind(&self, handle: &GcHandle) -> Option<GcAllocationKind> {
         self.live_epochs
             .get(&(handle.addr() as *const u8))
-            .and_then(|(epoch, kind)| (*epoch == handle.epoch()).then_some(*kind))
+            .and_then(|record| (record.epoch == handle.epoch()).then_some(record.kind))
+    }
+
+    fn live_value_record(&mut self, handle: &GcHandle) -> Option<&mut LiveAllocation> {
+        self.live_epochs
+            .get_mut(&(handle.addr() as *const u8))
+            .filter(|record| {
+                record.epoch == handle.epoch() && record.kind == GcAllocationKind::Value
+            })
+    }
+
+    pub(crate) fn observe_value_retirement(
+        &mut self,
+        handle: &GcHandle,
+    ) -> Option<Arc<CancellationSource>> {
+        let record = self.live_value_record(handle)?;
+        if let Some(source) = record.retirement.as_ref().and_then(Weak::upgrade) {
+            return Some(source);
+        }
+        let source = Arc::new(CancellationSource::new());
+        record.retirement = Some(Arc::downgrade(&source));
+        Some(source)
+    }
+
+    pub(crate) fn take_value_retirement(
+        &mut self,
+        handle: &GcHandle,
+    ) -> Option<Arc<CancellationSource>> {
+        self.live_value_record(handle)?.retirement.take()?.upgrade()
     }
 
     pub fn has_live_allocations(&self) -> bool {
@@ -585,8 +636,8 @@ impl GenerationalAllocator {
     }
 
     pub fn handle_for_live_ptr(&self, ptr: *const u8) -> Option<GcHandle> {
-        let (epoch, _) = self.live_epochs.get(&ptr).copied()?;
-        value_handle_from_ptr(ptr.cast::<Value>(), epoch).ok()
+        let record = self.live_epochs.get(&ptr)?;
+        value_handle_from_ptr(ptr.cast::<Value>(), record.epoch).ok()
     }
 
     /// Get young generation usage as a percentage
