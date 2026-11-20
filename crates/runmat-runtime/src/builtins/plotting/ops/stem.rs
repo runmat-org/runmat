@@ -22,9 +22,12 @@ use crate::{build_runtime_error, RuntimeError};
 
 use super::common::numeric_plot_data_pair;
 use super::gpu_helpers::gpu_xy_bounds_async;
-use super::op_common::line_inputs::NumericInput;
+use super::op_common::{
+    axes_target::{prepare_axes_call, PreparedAxesTarget},
+    line_inputs::NumericInput,
+};
 use super::plotting_error;
-use super::state::{render_active_plot, PlotRenderOptions};
+use super::state::{PlotRenderOptions, PreparedPlotTarget};
 use super::style::{
     marker_metadata_from_appearance, parse_line_style_args, LineAppearance, LineStyleParseOptions,
 };
@@ -102,14 +105,28 @@ pub async fn stem_builtin(
     let work = super::coordinate_admission::CoordinateWork::admit(runtime.as_ref(), "stem")?;
     // Keep the original rooted owner alive even when helpers extract native data.
     let _arguments = args.fork();
-    work.finish(stem_impl(args, &work).await)
+    work.finish(stem_impl(runtime.as_ref(), args, &work).await)
 }
 
 async fn stem_impl(
+    runtime: Option<&crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
 ) -> crate::BuiltinResult<f64> {
-    let (target_axes, x, y, rest) = parse_stem_args(args).map_err(map_stem_invalid_argument)?;
+    // A single numeric value is data even when its value matches a legacy
+    // axes ID. An actual graphics object keeps its selected receiver.
+    let prepared = if args.len() == 1 && !matches!(args.first(), Some(Value::HandleObject(_))) {
+        PreparedAxesTarget::current(runtime)
+    } else {
+        prepare_axes_call(runtime, BUILTIN_NAME, args.view())?.0
+    };
+    let explicit = prepared.is_explicit();
+    let data = if explicit {
+        args.into_range(1..)?
+    } else {
+        args
+    };
+    let (x, y, rest) = parse_stem_args(data).map_err(map_stem_invalid_argument)?;
     let parsed = parse_stem_style_args(&rest).map_err(map_stem_invalid_argument)?;
     let x_input = NumericInput::from_value(x, BUILTIN_NAME).map_err(map_stem_invalid_argument)?;
     let y_input = NumericInput::from_value(y, BUILTIN_NAME).map_err(map_stem_invalid_argument)?;
@@ -143,10 +160,10 @@ async fn stem_impl(
     let opts = PlotRenderOptions::default();
     let plot_index_out = Rc::new(RefCell::new(None));
     let plot_index_slot = Rc::clone(&plot_index_out);
-    let figure_handle = crate::builtins::plotting::current_figure_handle();
     work.check()?;
-    let render_result = render_active_plot(BUILTIN_NAME, opts, move |figure, axes| {
-        let axes = target_axes.unwrap_or(axes);
+    let target = PreparedPlotTarget::prepare(prepared.resolve(BUILTIN_NAME)?, explicit)
+        .map_err(|source| super::properties::map_figure_error(BUILTIN_NAME, source))?;
+    let render_result = target.render(runtime, BUILTIN_NAME, opts, move |figure, axes| {
         let plot = plot.take().expect("stem plot consumed once");
         let plot_index = figure.add_stem_plot_on_axes(plot, axes);
         *plot_index_slot.borrow_mut() = Some((axes, plot_index));
@@ -155,15 +172,14 @@ async fn stem_impl(
     let Some((axes, plot_index)) = *plot_index_out.borrow() else {
         return render_result.map(|_| f64::NAN);
     };
-    let handle =
-        crate::builtins::plotting::state::register_stem_handle(figure_handle, axes, plot_index);
     if let Err(err) = render_result {
-        if crate::builtins::plotting::state::presentation_unavailable(&err) {
-            return Ok(handle);
+        if !crate::builtins::plotting::state::presentation_unavailable(&err) {
+            return Err(map_stem_internal(err));
         }
-        return Err(map_stem_internal(err));
     }
-    Ok(handle)
+    target
+        .register_stem(axes, plot_index)
+        .map_err(|source| super::properties::map_figure_error(BUILTIN_NAME, source))
 }
 
 fn build_stem_plot(
@@ -450,7 +466,7 @@ fn parse_stem_style_args(args: &[Value]) -> crate::BuiltinResult<ParsedStemStyle
 
 fn parse_stem_args(
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<(Option<usize>, Value, Value, Vec<Value>)> {
+) -> crate::BuiltinResult<(Value, Value, Vec<Value>)> {
     if args.is_empty() {
         return Err(plotting_error(
             BUILTIN_NAME,
@@ -458,30 +474,20 @@ fn parse_stem_args(
         ));
     }
     let mut it = args.into_iter();
-    let mut target_axes = None;
     let first = it.next().unwrap();
-    let first = if let Ok(crate::builtins::plotting::properties::PlotHandle::Axes(_, axes)) =
-        crate::builtins::plotting::properties::resolve_plot_handle(&first, BUILTIN_NAME)
-    {
-        target_axes = Some(axes);
-        it.next()
-            .ok_or_else(|| plotting_error(BUILTIN_NAME, "stem: expected data after axes handle"))?
-    } else {
-        first
-    };
     let Some(second) = it.next() else {
         let y = first;
         let x = NumericInput::implicit_x(&y, BUILTIN_NAME, 0)?;
-        return Ok((target_axes, x, y, Vec::new()));
+        return Ok((x, y, Vec::new()));
     };
     if matches!(second, Value::String(_) | Value::CharArray(_)) {
         let y = first;
         let x = NumericInput::implicit_x(&y, BUILTIN_NAME, 0)?;
         let mut rest = vec![second];
         rest.extend(it);
-        return Ok((target_axes, x, y, rest));
+        return Ok((x, y, rest));
     }
-    Ok((target_axes, first, second, it.collect()))
+    Ok((first, second, it.collect()))
 }
 
 #[cfg(test)]
@@ -518,8 +524,10 @@ mod tests {
         assert!(matches!(fig.plots().next().unwrap(), PlotElement::Stem(_)));
         let ty = get_builtin(vec![Value::Num(handle), Value::String("Type".into())]).unwrap();
         assert_eq!(ty, Value::String("stem".into()));
+        let live_axes_id = subplot_builtin(Value::Num(1.0), Value::Num(1.0), Value::Num(1.0))
+            .expect("live axes handle");
         for y in [
-            Value::Num(4.0),
+            Value::Num(live_axes_id),
             Value::Int(runmat_value::IntValue::U64(9_007_199_254_740_993)),
             Value::Tensor(Tensor::from_f32(vec![4.0], vec![1, 1]).unwrap()),
         ] {
@@ -589,6 +597,8 @@ mod tests {
         reset_hold_state_for_run();
         let _ = clear_figure(None);
         let ax = subplot_builtin(Value::Num(1.0), Value::Num(2.0), Value::Num(2.0)).unwrap();
+        let target = current_figure_handle();
+        let other = crate::builtins::plotting::state::new_figure_handle();
         let result = stem_builtin(vec![
             Value::Num(ax),
             Value::Tensor(tensor_from(&[1.0, 2.0])),
@@ -605,7 +615,8 @@ mod tests {
             ));
         }
         let handle = result.unwrap_or(-1.0);
-        let fig = clone_figure(current_figure_handle()).unwrap();
+        assert!(clone_figure(other).unwrap().plots().next().is_none());
+        let fig = clone_figure(target).unwrap();
         assert_eq!(fig.plot_axes_indices()[0], 1);
         let PlotElement::Stem(stem) = fig.plots().next().unwrap() else {
             panic!("expected stem");
@@ -621,6 +632,24 @@ mod tests {
         .unwrap();
         let filled = get_builtin(vec![Value::Num(handle), Value::String("Filled".into())]).unwrap();
         assert_eq!(filled, Value::Bool(false));
+
+        runmat_gc::gc_test_context(|| {
+            use crate::builtins::plotting::state::{
+                axes_graphics_receiver, graphics_receiver_object, select_figure,
+            };
+            select_figure(other);
+            let receiver = axes_graphics_receiver(target, 1).unwrap().unwrap();
+            let axes = graphics_receiver_object(receiver).unwrap().unwrap();
+            assert!(matches!(axes, Value::HandleObject(_)));
+            let stem = stem_builtin(vec![axes, Value::Num(7.0)]).unwrap();
+            assert_eq!(
+                get_builtin(vec![Value::Num(stem), Value::from("Type")]).unwrap(),
+                Value::from("stem")
+            );
+            let figure = clone_figure(target).unwrap();
+            assert_eq!(figure.plot_axes_indices(), &[1]);
+            assert!(clone_figure(other).unwrap().plots().next().is_none());
+        });
     }
 
     #[test]

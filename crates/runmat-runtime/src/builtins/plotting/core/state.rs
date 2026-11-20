@@ -3382,16 +3382,6 @@ pub fn register_bar_handle(figure: FigureHandle, axes_index: usize, plot_index: 
     register_simple_plot_handle(figure, axes_index, plot_index, PlotChildHandleState::Bar)
 }
 
-pub fn register_stem_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
-    register_simple_plot_handle(figure, axes_index, plot_index, |state| {
-        PlotChildHandleState::Stem(StemHandleState {
-            figure: state.figure,
-            axes_index: state.axes_index,
-            plot_index: state.plot_index,
-        })
-    })
-}
-
 pub fn register_errorbar_handle(figure: FigureHandle, axes_index: usize, plot_index: usize) -> f64 {
     register_simple_plot_handle(figure, axes_index, plot_index, |state| {
         PlotChildHandleState::ErrorBar(ErrorBarHandleState {

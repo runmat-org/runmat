@@ -83,6 +83,36 @@ impl PreparedPlotTarget {
     }
 
     pub(crate) fn register_line(&self, axes: usize, plot: usize) -> Result<f64, FigureError> {
+        self.register_child(
+            axes,
+            plot,
+            |element| matches!(element, PlotElement::Line(_)),
+            PlotChildHandleState::Line,
+        )
+    }
+
+    pub(crate) fn register_stem(&self, axes: usize, plot: usize) -> Result<f64, FigureError> {
+        self.register_child(
+            axes,
+            plot,
+            |element| matches!(element, PlotElement::Stem(_)),
+            |state| {
+                PlotChildHandleState::Stem(StemHandleState {
+                    figure: state.figure,
+                    axes_index: state.axes_index,
+                    plot_index: state.plot_index,
+                })
+            },
+        )
+    }
+
+    fn register_child(
+        &self,
+        axes: usize,
+        plot: usize,
+        belongs_to_kind: impl FnOnce(&PlotElement) -> bool,
+        constructor: fn(SimplePlotHandleState) -> PlotChildHandleState,
+    ) -> Result<f64, FigureError> {
         if axes != self.axes {
             return Err(FigureError::InvalidAxesHandle);
         }
@@ -93,7 +123,9 @@ impl PreparedPlotTarget {
             .figures
             .get(&self.handle)
             .ok_or(FigureError::StalePlotSnapshot)?;
-        if !matches!(state.figure.plots().nth(plot), Some(PlotElement::Line(_))) {
+        if state.figure.plot_axes_indices().get(plot) != Some(&axes)
+            || !state.figure.plots().nth(plot).is_some_and(belongs_to_kind)
+        {
             return Err(FigureError::InvalidPlotObjectHandle);
         }
         Ok(register_simple_plot_handle_in_registry(
@@ -101,7 +133,7 @@ impl PreparedPlotTarget {
             self.handle,
             axes,
             plot,
-            PlotChildHandleState::Line,
+            constructor,
         ))
     }
 
