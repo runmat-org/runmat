@@ -113,9 +113,11 @@ async fn stem_impl(
     args: crate::call::BuiltinArguments,
     work: &super::coordinate_admission::CoordinateWork<'_>,
 ) -> crate::BuiltinResult<f64> {
-    // A single numeric value is data even when its value matches a legacy
-    // axes ID. An actual graphics object keeps its selected receiver.
-    let prepared = if args.len() == 1 && !matches!(args.first(), Some(Value::HandleObject(_))) {
+    // A single data value, including one followed by options, is not an
+    // axes alias. An actual graphics object keeps its selected receiver.
+    let implicit_data = !matches!(args.first(), Some(Value::HandleObject(_)))
+        && (args.len() == 1 || matches!(args.get(1), Some(Value::String(_) | Value::CharArray(_))));
+    let prepared = if implicit_data {
         PreparedAxesTarget::current(runtime)
     } else {
         prepare_axes_call(runtime, BUILTIN_NAME, args.view())?.0
@@ -551,6 +553,11 @@ mod tests {
             assert_eq!(y.integer_storage(), expected.integer_storage());
             assert_eq!(y.materialize_f64(), expected.materialize_f64());
         }
+        let styled = stem_builtin(vec![Value::Num(live_axes_id), Value::from("filled")]).unwrap();
+        assert_eq!(
+            get_builtin(vec![Value::Num(styled), Value::from("Filled")]).unwrap(),
+            Value::Bool(true)
+        );
     }
 
     #[test]
