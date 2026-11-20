@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::call::FunctionArgumentView;
-use runmat_plot::plots::app_control::{TabLocation, MAX_APP_CONTROL_TEXT_BYTES};
+use runmat_plot::plots::app_control::{
+    AppVerticalAlignment, TabLocation, MAX_APP_CONTROL_TEXT_BYTES,
+};
 
 pub async fn create_label(
     runtime: &RuntimeContext,
@@ -336,6 +338,28 @@ fn edit<'a>(
                         ))
                     }
                 };
+            }
+            "verticalalignment" if frame.kind == AppControlKind::Label => {
+                frame.label_text_style.vertical_alignment =
+                    match text(value, 6, name)?.to_ascii_lowercase().as_str() {
+                        "top" => AppVerticalAlignment::Top,
+                        "center" => AppVerticalAlignment::Center,
+                        "bottom" => AppVerticalAlignment::Bottom,
+                        _ => {
+                            return Err(failure(
+                                name,
+                                "VerticalAlignment must be 'top', 'center' or 'bottom'",
+                            ))
+                        }
+                    };
+            }
+            "fontangle" if frame.kind == AppControlKind::Label => {
+                frame.label_text_style.italic =
+                    match text(value, 6, name)?.to_ascii_lowercase().as_str() {
+                        "normal" => false,
+                        "italic" => true,
+                        _ => return Err(failure(name, "FontAngle must be 'normal' or 'italic'")),
+                    };
             }
             "titleposition" if frame.kind == AppControlKind::Panel => {
                 frame.alignment = match text(value, 9, name)?.to_ascii_lowercase().as_str() {

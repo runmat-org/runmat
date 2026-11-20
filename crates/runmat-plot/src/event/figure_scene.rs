@@ -56,10 +56,16 @@ impl FigureSnapshot {
 impl FigureScene {
     pub const SCHEMA_VERSION: u32 = 8;
     pub const APP_CONTROL_SCHEMA_VERSION: u32 = 9;
+    pub const APP_LABEL_TEXT_STYLE_SCHEMA_VERSION: u32 = 10;
 
     fn scene_version(controls: &[crate::plots::app_control::AppControlFrame]) -> u32 {
         if controls.is_empty() {
             Self::SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|control| !control.label_text_style.is_default())
+        {
+            Self::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
         } else {
             Self::APP_CONTROL_SCHEMA_VERSION
         }
@@ -324,12 +330,16 @@ impl FigureScene {
         if self.schema_version == 0 || self.schema_version > current {
             return Err(format!(
                 "unsupported figure scene schema version {} (supported 1..={})",
-                self.schema_version,
-                current
+                self.schema_version, current
             ));
         }
         if !self.app_controls.is_empty() && self.schema_version < Self::APP_CONTROL_SCHEMA_VERSION {
             return Err("app controls require figure scene schema version 9".into());
+        }
+        if current == Self::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
+            && self.schema_version < Self::APP_LABEL_TEXT_STYLE_SCHEMA_VERSION
+        {
+            return Err("app label text styles require figure scene schema version 10".into());
         }
         if self.schema_version < 2
             && self

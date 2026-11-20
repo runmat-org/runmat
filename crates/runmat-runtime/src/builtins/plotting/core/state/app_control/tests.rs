@@ -271,6 +271,19 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &label, Some("InnerPosition"), "test").unwrap(),
             rect([100.0, 100.0, 31.0, 22.0])
         );
+        let char_row = |text| Value::CharArray(runmat_value::CharArray::new_row(text));
+        assert_eq!(
+            read(Some(&runtime), &label, Some("VerticalAlignment"), "test").unwrap(),
+            char_row("center")
+        );
+        assert_eq!(
+            read(Some(&runtime), &label, Some("FontAngle"), "test").unwrap(),
+            char_row("normal")
+        );
+        assert_eq!(
+            read(Some(&runtime), &label, Some("BackgroundColor"), "test").unwrap(),
+            char_row("none")
+        );
         let named_position = rect([10.0, 20.0, 140.0, 28.0]);
         let named_label = futures::executor::block_on(create_label(
             &runtime,
@@ -281,6 +294,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 parent.value().clone(),
                 Value::from("InnerPosition"),
                 named_position.clone(),
+                Value::from("VerticalAlignment"),
+                Value::from("top"),
+                Value::from("FontAngle"),
+                Value::from("italic"),
             ]),
         ))
         .unwrap();
@@ -302,6 +319,20 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &selection, Some("Enable"), "test").unwrap(),
             Value::Bool(false)
         );
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selection,
+                Some("VerticalAlignment"),
+                "test"
+            )
+            .unwrap(),
+            char_row("top")
+        );
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontAngle"), "test").unwrap(),
+            char_row("italic")
+        );
         let changed_position = rect([50.0, 75.0, 90.0, 24.0]);
         futures::executor::block_on(set(
             Some(&runtime),
@@ -311,6 +342,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::Bool(true),
                 Value::from("InnerPosition"),
                 changed_position.clone(),
+                Value::from("VerticalAlignment"),
+                Value::from("bottom"),
+                Value::from("FontAngle"),
+                Value::from("normal"),
             ]),
             "test",
         ))
@@ -323,6 +358,20 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(
             read(Some(&runtime), &selection, Some("Enable"), "test").unwrap(),
             Value::Bool(true)
+        );
+        assert_eq!(
+            read(
+                Some(&runtime),
+                &selection,
+                Some("VerticalAlignment"),
+                "test"
+            )
+            .unwrap(),
+            char_row("bottom")
+        );
+        assert_eq!(
+            read(Some(&runtime), &selection, Some("FontAngle"), "test").unwrap(),
+            char_row("normal")
         );
         for readonly in ["Type", "OuterPosition"] {
             assert!(futures::executor::block_on(set(

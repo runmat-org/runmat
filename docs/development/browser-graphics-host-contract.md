@@ -82,6 +82,18 @@ dims disabled labels in both native and browser rendering. Runtime readback
 currently represents the on/off state as logical. These forms use the existing
 selected Figure owner; they do not enable public label registration.
 
+The shared renderer aligns label text at the top, center, or bottom of
+the assigned rectangle. It uses the same italic text layout for painting
+and grid fit measurements. Transparent label backgrounds read back as
+`'none'`. Figure scenes with nondefault label text styling use scene
+version 10; ordinary controls retain version 9 and restore without the new
+fields.
+
+Public `uilabel` still needs the documented parent and reparenting forms,
+structured text inputs, text interpreters, and the remaining accessibility,
+appearance, and lifecycle properties. See the [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
+and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
+
 `detachGraphicsSurface()` retires the exact service/queue. Publishing the detached
 service snapshot requires the unbounded host policy; retirement still happens
 if that later replacement is refused. Normal Core shutdown/drop, Wasm disposal

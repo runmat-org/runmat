@@ -89,6 +89,38 @@ pub enum AppTextAlignment {
     Right,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AppVerticalAlignment {
+    Top,
+    #[default]
+    Center,
+    Bottom,
+}
+
+impl AppVerticalAlignment {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Center => "center",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppLabelTextStyle {
+    pub vertical_alignment: AppVerticalAlignment,
+    pub italic: bool,
+}
+
+impl AppLabelTextStyle {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppControlFrame {
@@ -109,6 +141,8 @@ pub struct AppControlFrame {
     pub font_color: Option<[f64; 3]>,
     pub background_color: Option<[f64; 3]>,
     pub alignment: AppTextAlignment,
+    #[serde(default, skip_serializing_if = "AppLabelTextStyle::is_default")]
+    pub label_text_style: AppLabelTextStyle,
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
@@ -147,6 +181,7 @@ impl AppControlFrame {
             font_color: None,
             background_color: None,
             alignment,
+            label_text_style: AppLabelTextStyle::default(),
             wrap: false,
             visible: true,
             enabled: true,
@@ -161,6 +196,7 @@ impl AppControlFrame {
                 (None, _) => true,
             }
             && self.grid_cell.is_none_or(GridCell::is_valid)
+            && (self.kind == AppControlKind::Label || self.label_text_style.is_default())
             && self
                 .position
                 .iter()

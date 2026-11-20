@@ -1,12 +1,12 @@
 //! RunMat-styled controls in the common native/browser overlay.
 
 use crate::plots::app_control::{
-    direct_tabs, AppControlFrame, AppControlKind, AppTextAlignment, TabLocation,
-    MAX_APP_CONTROLS_PER_FIGURE,
+    direct_tabs, AppControlFrame, AppControlKind, AppTextAlignment, AppVerticalAlignment,
+    TabLocation, MAX_APP_CONTROLS_PER_FIGURE,
 };
 use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
 use crate::plots::app_grid::{GridCell, GridMeasure};
-use egui::{pos2, vec2, Align2, Color32, FontId, Id, Rect, Sense};
+use egui::{pos2, vec2, Align, Align2, Color32, FontId, Id, Pos2, Rect, Sense};
 
 /// Describes a click in the painted frame. The host must resolve this slot
 /// under its original surface/scene/child selection before invoking anything.
@@ -449,28 +449,44 @@ fn paint_clipped(
         },
         rgb,
     );
-    let padding = control_padding(frame);
-    let (x, anchor) = match frame.alignment {
-        AppTextAlignment::Left => (rect.left() + padding, Align2::LEFT_CENTER),
-        AppTextAlignment::Center => (rect.center().x, Align2::CENTER_CENTER),
-        AppTextAlignment::Right => (rect.right() - padding, Align2::RIGHT_CENTER),
-    };
-    let text_position = pos2(
-        x,
-        if panel {
-            rect.top() + 4.0 + frame.points as f32 * 0.5
-        } else {
-            rect.center().y
-        },
-    );
     let galley = control_galley(&painter, frame, color, Some(rect.width()));
-    let bounds = anchor.anchor_size(text_position, galley.size());
-    painter.galley(bounds.min, galley, color);
+    let origin = control_text_origin(rect, frame, galley.rect);
+    painter.galley(origin, galley, color);
     // State changes are performed by the Runtime owner. Painting a pressed
     // appearance never writes a value or fires a callback on its own.
     response
         .is_some_and(|response| response.clicked())
         .then_some(AppControlActivation { slot: frame.slot })
+}
+
+fn control_text_origin(rect: Rect, frame: &AppControlFrame, galley_rect: Rect) -> Pos2 {
+    let padding = control_padding(frame);
+    let x = match frame.alignment {
+        AppTextAlignment::Left => rect.left() + padding,
+        AppTextAlignment::Center => rect.center().x,
+        AppTextAlignment::Right => rect.right() - padding,
+    };
+    let (y, vertical) = if frame.kind == AppControlKind::Panel {
+        (rect.top() + 4.0 + frame.points as f32 * 0.5, Align::Center)
+    } else {
+        match frame.label_text_style.vertical_alignment {
+            AppVerticalAlignment::Top => (rect.top(), Align::Min),
+            AppVerticalAlignment::Center => (rect.center().y, Align::Center),
+            AppVerticalAlignment::Bottom => (rect.bottom(), Align::Max),
+        }
+    };
+    // The galley aligns individual lines around its own origin. Offset its
+    // actual bounds to anchor the entire text without changing the clip.
+    let anchor = Align2([horizontal_alignment(frame.alignment), vertical]);
+    anchor.anchor_size(pos2(x, y), galley_rect.size()).min - galley_rect.min.to_vec2()
+}
+
+fn horizontal_alignment(alignment: AppTextAlignment) -> Align {
+    match alignment {
+        AppTextAlignment::Left => Align::Min,
+        AppTextAlignment::Center => Align::Center,
+        AppTextAlignment::Right => Align::Max,
+    }
 }
 
 fn control_padding(frame: &AppControlFrame) -> f32 {
@@ -490,6 +506,15 @@ fn control_galley(
     allocated_width: Option<f32>,
 ) -> std::sync::Arc<egui::Galley> {
     let font = FontId::proportional(frame.points as f32);
+    if frame.kind == AppControlKind::Label {
+        let wrap_width = allocated_width
+            .filter(|_| frame.wrap)
+            .map_or(f32::INFINITY, |width| width.max(1.0));
+        let mut job = egui::text::LayoutJob::simple(frame.text.clone(), font, color, wrap_width);
+        job.halign = horizontal_alignment(frame.alignment);
+        job.sections[0].format.italics = frame.label_text_style.italic;
+        return painter.layout_job(job);
+    }
     if let Some(width) = allocated_width.filter(|_| frame.wrap) {
         painter.layout(
             frame.text.clone(),
@@ -654,6 +679,18 @@ fn grid_hit_targets_reflow_without_resizing_fixed_tracks() {
         .unwrap();
     assert_eq!(label.inner_position, Some(label.position));
     assert_eq!(label.position, [0.0, 0.0, 100.0, 160.0]);
+    let label = &mut label_frames[1];
+    let bounds = Rect::from_min_size(pos2(5.0, 10.0), vec2(100.0, 160.0));
+    let galley = Rect::from_min_size(pos2(-20.0, 0.0), vec2(20.0, 30.0));
+    label.alignment = AppTextAlignment::Right;
+    for (alignment, origin) in [
+        (AppVerticalAlignment::Top, pos2(105.0, 10.0)),
+        (AppVerticalAlignment::Center, pos2(105.0, 75.0)),
+        (AppVerticalAlignment::Bottom, pos2(105.0, 140.0)),
+    ] {
+        label.label_text_style.vertical_alignment = alignment;
+        assert_eq!(control_text_origin(bounds, label, galley), origin);
+    }
 
     let mut fitted = frames;
     let spec = fitted[0].grid.as_mut().unwrap();

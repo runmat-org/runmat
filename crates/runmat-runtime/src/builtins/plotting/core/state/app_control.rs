@@ -447,6 +447,11 @@ pub(crate) fn read(
         }
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
         "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
+        "backgroundcolor"
+            if frame.kind == AppControlKind::Label && frame.background_color.is_none() =>
+        {
+            Value::CharArray(runmat_value::CharArray::new_row("none"))
+        }
         "backgroundcolor" if !frame.kind.has_tab_header() => {
             color(frame.background_color, builtin)?
         }
@@ -462,6 +467,16 @@ pub(crate) fn read(
                 AppTextAlignment::Right => "right",
             })
         }
+        "verticalalignment" if frame.kind == AppControlKind::Label => Value::CharArray(
+            runmat_value::CharArray::new_row(frame.label_text_style.vertical_alignment.as_str()),
+        ),
+        "fontangle" if frame.kind == AppControlKind::Label => Value::CharArray(
+            runmat_value::CharArray::new_row(if frame.label_text_style.italic {
+                "italic"
+            } else {
+                "normal"
+            }),
+        ),
         "titleposition" if frame.kind == AppControlKind::Panel => {
             Value::from(match frame.alignment {
                 AppTextAlignment::Left => "lefttop",
