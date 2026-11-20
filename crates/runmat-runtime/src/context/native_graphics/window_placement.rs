@@ -1,7 +1,7 @@
 //! Selected Runtime bridge for already-open native Figure placement.
 
 use super::{error, source_error, NativeGraphicsAttachment, RuntimeGraphicsPresentationService};
-use crate::builtins::plotting::{properties, state};
+use crate::builtins::plotting::{op_common::handles::handle_from_scalar, properties, state};
 use crate::context::{
     graphics_presentation::native_placement_unavailable, host_allocation::CapturedHostAllocation,
     GraphicsCallbackMutationScope, NativeFigurePlacementReceipt, RuntimeContext,
@@ -94,7 +94,11 @@ impl RuntimeContext {
     ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
         let (target, location) = match arguments {
             [] => (None, None),
-            [figure @ Value::HandleObject(_)] => (Some(figure), None),
+            [figure]
+                if matches!(figure, Value::HandleObject(_)) || figure_number(figure).is_some() =>
+            {
+                (Some(figure), None)
+            }
             [location] => (None, Some(location)),
             [figure, location] => (Some(figure), Some(location)),
             _ => return Err(invalid_call("movegui accepts at most two inputs")),
@@ -134,15 +138,7 @@ impl RuntimeContext {
             // runtime. Never resolve a handle under an ambient caller context.
             let _scope = self.enter();
             if let Some(target) = target {
-                let selected = properties::select_graphics_property(target, "movegui")?
-                    .filter(|selected| {
-                        matches!(
-                            selected.receiver().kind(),
-                            GraphicsReceiverKind::Figure { .. }
-                        )
-                    })
-                    .ok_or_else(|| invalid_call("placement requires an exact Figure handle"))?;
-                (selected.receiver().clone(), None)
+                (select_explicit_figure(target)?, None)
             } else {
                 let callback = self
                     .graphics_callback_mutation()
@@ -285,6 +281,43 @@ impl NativeGraphicsAttachment {
     }
 }
 
+fn figure_number(target: &Value) -> Option<f64> {
+    match target {
+        Value::Num(number) => Some(*number),
+        Value::Tensor(tensor) => match tensor.as_f64_slice()? {
+            &[number] => Some(number),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn select_explicit_figure(target: &Value) -> Result<GraphicsReceiverRef, RuntimeError> {
+    if let Some(number) = figure_number(target) {
+        if !number.is_finite()
+            || number.fract() != 0.0
+            || matches!(target, Value::Tensor(tensor) if tensor.validate_shape().is_err())
+        {
+            return Err(invalid_call("invalid RunMat Figure coordinate"));
+        }
+        let handle = handle_from_scalar(number, "movegui")?;
+        return state::native_figure_coordinate_receiver(handle).ok_or_else(|| {
+            invalid_call("the RunMat Figure coordinate has no live ordinary Figure")
+        });
+    }
+    properties::select_graphics_property(target, "movegui")?
+        .filter(|selected| {
+            matches!(
+                selected.receiver().kind(),
+                GraphicsReceiverKind::Figure { .. }
+            )
+        })
+        .map(|selected| selected.receiver().clone())
+        .ok_or_else(|| {
+            invalid_call("placement requires a Figure handle or a RunMat Figure coordinate")
+        })
+}
+
 fn invalid_call(message: &str) -> RuntimeError {
     build_runtime_error(message)
         .with_builtin("movegui")
@@ -379,13 +412,13 @@ mod tests {
     };
     use futures::executor::block_on;
     use runmat_value::{CharArray, IntegerStorage, Tensor};
-    use std::{cell::Cell, rc::Rc};
+    use std::{cell::RefCell, rc::Rc};
 
     #[test]
     fn explicit_placement_dispatches_only_the_selected_live_figure() {
         struct Witness {
-            expected: std::cell::RefCell<(GraphicsReceiverRef, WindowPlacement)>,
-            preparations: Cell<usize>,
+            expected: RefCell<(GraphicsReceiverRef, WindowPlacement)>,
+            preparations: RefCell<Vec<NativeFigurePlacementRequest>>,
         }
         impl RuntimeGraphicsPresentationService for Witness {
             fn flush(
@@ -404,7 +437,7 @@ mod tests {
                 let expected = self.expected.borrow();
                 assert!(request.receiver().shares_lease(&expected.0));
                 assert_eq!(request.placement(), expected.1);
-                self.preparations.set(self.preparations.get() + 1);
+                self.preparations.borrow_mut().push(request);
                 // This witness proves selection and refusal; it never forges
                 // a native window or a final placement receipt.
                 Err(native_placement_unavailable())
@@ -423,8 +456,8 @@ mod tests {
             // A different current Figure must not redirect explicit selection.
             let other = state::new_figure_handle();
             let service = Rc::new(Witness {
-                expected: std::cell::RefCell::new((expected, WindowPlacement::Onscreen)),
-                preparations: Cell::new(0),
+                expected: RefCell::new((expected, WindowPlacement::Onscreen)),
+                preparations: RefCell::new(Vec::new()),
             });
             let unattached =
                 RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
@@ -450,7 +483,7 @@ mod tests {
                 ))
                 .is_err()
             );
-            assert_eq!(service.preparations.get(), 0);
+            assert!(service.preparations.borrow().is_empty());
             assert_eq!(
                 block_on(runtime.dispatch_native_figure_call(std::slice::from_ref(figure.value())))
                     .unwrap_err()
@@ -458,7 +491,7 @@ mod tests {
                     .as_deref(),
                 Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
             );
-            assert_eq!(service.preparations.get(), 1);
+            assert_eq!(service.preparations.borrow().len(), 1);
             let current = state::figure_graphics_receiver(other).unwrap().unwrap();
             let callback_scene = state::GraphicsPropertySelection::capture(current.clone())
                 .unwrap()
@@ -476,8 +509,40 @@ mod tests {
             let unrelated = GraphicsSceneLease::candidate(other.as_u32());
             assert!(state::implicit_native_figure_receiver(Some(&unrelated)).is_none());
             assert!(state::implicit_native_figure_receiver(None).is_none());
-            state::select_current_figure_if_exists(other).unwrap();
+            let number = f64::from(other.as_u32());
+            *service.expected.borrow_mut() = (current.clone(), WindowPlacement::Onscreen);
+            assert_eq!(
+                block_on(runtime.dispatch_native_figure_call(&[Value::Num(number)]))
+                    .unwrap_err()
+                    .identifier
+                    .as_deref(),
+                Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
+            );
             let location = WindowPlacement::named("west").unwrap();
+            *service.expected.borrow_mut() = (current.clone(), location);
+            let scalar = Value::Tensor(Tensor::new(vec![number], vec![1, 1]).unwrap());
+            assert_eq!(
+                block_on(runtime.dispatch_native_figure_call(&[scalar, Value::from("west")]))
+                    .unwrap_err()
+                    .identifier
+                    .as_deref(),
+                Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
+            );
+            for invalid in [
+                Value::Num(number + 0.25),
+                Value::Num(f64::NAN),
+                Value::Num(f64::from(u32::MAX) + 1.0),
+                Value::from(number.to_string()),
+                Value::Int(runmat_value::IntValue::U32(other.as_u32())),
+                Value::Tensor(Tensor::from_f32(vec![number as f32], vec![1, 1]).unwrap()),
+            ] {
+                assert!(block_on(
+                    runtime.dispatch_native_figure_call(&[invalid, Value::from("west")])
+                )
+                .is_err());
+            }
+            assert_eq!(service.preparations.borrow().len(), 3);
+            state::select_current_figure_if_exists(other).unwrap();
             *service.expected.borrow_mut() = (current, location);
             assert_eq!(
                 block_on(runtime.dispatch_native_figure_call(&[Value::from("west")]))
@@ -486,13 +551,19 @@ mod tests {
                     .as_deref(),
                 Some("RunMat:graphics:NativeWindowPlacementUnavailable"),
             );
-            assert_eq!(service.preparations.get(), 2);
+            assert_eq!(service.preparations.borrow().len(), 4);
             state::close_figure(Some(coordinate)).unwrap();
             state::select_figure(coordinate);
             assert!(
                 block_on(runtime.dispatch_explicit_native_figure(figure.value(), None)).is_err()
             );
-            assert_eq!(service.preparations.get(), 2);
+            assert_eq!(service.preparations.borrow().len(), 4);
+            state::close_figure(Some(other)).unwrap();
+            state::select_figure(other);
+            assert!(
+                service.preparations.borrow()[1].check(&runtime).is_err(),
+                "an already admitted numeric selection must not retarget a recycled Figure number",
+            );
         });
     }
 

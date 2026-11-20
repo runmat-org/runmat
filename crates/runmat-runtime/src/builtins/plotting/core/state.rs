@@ -4399,12 +4399,27 @@ pub(crate) fn implicit_native_figure_receiver(
     let reg = registry();
     let handle = callback.map_or(reg.current, |scene| FigureHandle::from(scene.figure()));
     let selected = reg.figures.get(&handle)?;
-    if selected.figure.kind() != FigureKind::Plot
-        || callback.is_some_and(|scene| !selected.scene_lease.shares_lease(scene))
-    {
+    if callback.is_some_and(|scene| !selected.scene_lease.shares_lease(scene)) {
         return None;
     }
-    selected.figure_receiver.clone()
+    ordinary_figure_receiver(selected)
+}
+
+/// Resolve a RunMat figure coordinate once to the current ordinary Figure
+/// issuance. The selected native host must independently own its open window.
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn native_figure_coordinate_receiver(handle: FigureHandle) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    ordinary_figure_receiver(reg.figures.get(&handle)?)
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+fn ordinary_figure_receiver(state: &FigureState) -> Option<GraphicsReceiverRef> {
+    if state.figure.kind() == FigureKind::Plot {
+        state.figure_receiver.clone()
+    } else {
+        None
+    }
 }
 
 pub fn select_current_figure_if_exists(handle: FigureHandle) -> Result<(), FigureError> {
