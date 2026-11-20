@@ -56,6 +56,14 @@ pub(super) fn check(method: Value) {
     for unit in ["month", "quarter", "year", "decade", "century"] {
         check_sums(&january, "+05:30", unit, &method, "right", [3., 3., 4.]);
     }
+
+    // Local midnight at +05:45 is 18:15 UTC, not a UTC hour boundary.
+    let local_hour = instant(1969, 12, 31, 18, 15);
+    let clock = [shift(local_hour, -1), local_hour, shift(local_hour, 1)];
+    for unit in ["second", "minute", "hour"] {
+        check_sums(&clock, "+05:45", unit, &method, "left", [1., 6., 6.]);
+        check_sums(&clock, "+05:45", unit, &method, "right", [3., 3., 4.]);
+    }
 }
 
 fn check_sums(

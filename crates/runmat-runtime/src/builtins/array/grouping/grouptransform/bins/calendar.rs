@@ -161,17 +161,21 @@ pub(super) async fn project(
     unit: Unit,
     include_right: bool,
 ) -> BuiltinResult<RootedValue> {
-    if unit.uses_civil_dates() {
-        let object = datetime_object(value, unit.name())?;
-        if let Some(values) =
-            runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(invalid)?
-        {
-            return zoned::project(runtime, values, unit, include_right).await;
+    let object = datetime_object(value, unit.name())?;
+    if let Some(values) =
+        runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(invalid)?
+    {
+        if !unit.uses_civil_dates() && values.time_zone().fixed_offset().is_none() {
+            return Err(invalid(format!(
+                "grouptransform: use explicit datetime edges for '{}' bins in a named time zone",
+                unit.name()
+            )));
         }
+        return zoned::project(runtime, values, unit, include_right).await;
     }
     regular::project(
         runtime,
-        || source_serials(value, unit.name()),
+        || serials_from_datetime_value(value),
         include_right,
         |serial| unit.locate(serial),
         |period, first, _last| unit.label(period, first, include_right),
