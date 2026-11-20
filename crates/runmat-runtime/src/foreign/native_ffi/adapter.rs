@@ -600,6 +600,7 @@ impl NativeFfiAdapter {
             NativeFfiOperation::Unload => self.unload(&call.arguments),
             NativeFfiOperation::IsLoaded => self.is_loaded(&call.arguments),
             NativeFfiOperation::Functions => self.functions(&call.arguments),
+            NativeFfiOperation::FunctionViewRows => self.function_view_rows(&call.arguments),
             NativeFfiOperation::Pointer => self.pointer(&call.arguments),
             NativeFfiOperation::Structure => self.structure(&call.arguments),
             NativeFfiOperation::PointerValue => self.pointer_value(&call.arguments),

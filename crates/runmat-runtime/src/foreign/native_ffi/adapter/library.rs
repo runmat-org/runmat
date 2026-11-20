@@ -283,6 +283,54 @@ impl NativeFfiAdapter {
             .map(Value::Cell)
             .map_err(invalid_call)
     }
+
+    pub(super) fn function_view_rows(
+        &self,
+        arguments: &(impl InvocationArguments + ?Sized),
+    ) -> Result<Value, RuntimeError> {
+        if arguments.len() != 1 {
+            return Err(invalid_call(
+                "native function viewer expects one library alias",
+            ));
+        }
+        let alias = string_argument(arguments, 0, "function_view_rows")?;
+        let library = self.library(&alias)?;
+        let symbols = &library
+            .metadata
+            .libraries
+            .first()
+            .ok_or_else(|| invalid_call("the loaded native library has no interface metadata"))?
+            .symbols;
+        let limit = crate::context::MAX_VIEWER_DOCUMENT_BYTES;
+        let too_large = || invalid_call("native function signatures exceed the viewer byte limit");
+        let slots = symbols.len().checked_mul(3).ok_or_else(too_large)?;
+        let mut bytes = slots
+            .checked_mul(std::mem::size_of::<Value>())
+            .filter(|bytes| *bytes <= limit)
+            .ok_or_else(too_large)?;
+        let mut rows = Vec::with_capacity(slots);
+        for symbol in symbols {
+            let (outputs, arguments) = legacy_signature_parts(symbol);
+            let returns = match outputs.as_slice() {
+                [] => "void".to_owned(),
+                [output] => output.clone(),
+                outputs => format!("[{}]", outputs.join(", ")),
+            };
+            bytes = [returns.len(), symbol.name.len(), arguments.len()]
+                .into_iter()
+                .try_fold(bytes, usize::checked_add)
+                .filter(|bytes| *bytes <= limit)
+                .ok_or_else(too_large)?;
+            rows.extend([
+                Value::string(returns),
+                Value::string(symbol.name.clone()),
+                Value::string(arguments),
+            ]);
+        }
+        CellArray::new(rows, symbols.len(), 3)
+            .map(Value::Cell)
+            .map_err(invalid_call)
+    }
     pub(super) fn library(&self, alias: &str) -> Result<LibraryEntry, RuntimeError> {
         self.state
             .borrow()
@@ -407,6 +455,15 @@ fn parse_load_trailer(
     }
 }
 pub(super) fn legacy_signature(symbol: &SymbolPrototype) -> String {
+    let (outputs, inputs) = legacy_signature_parts(symbol);
+    match outputs.as_slice() {
+        [] => format!("{}({inputs})", symbol.name),
+        [output] => format!("{output} {}({inputs})", symbol.name),
+        outputs => format!("[{}] {}({inputs})", outputs.join(", "), symbol.name),
+    }
+}
+
+fn legacy_signature_parts(symbol: &SymbolPrototype) -> (Vec<String>, String) {
     let outputs = std::iter::once((&symbol.return_type, None))
         .filter(|(ty, _)| !matches!(ty, NativeType::Void))
         .chain(symbol.parameters.iter().filter_map(|parameter| {
@@ -427,11 +484,7 @@ pub(super) fn legacy_signature(symbol: &SymbolPrototype) -> String {
         .map(|parameter| legacy_type_name(&parameter.ty))
         .collect::<Vec<_>>()
         .join(", ");
-    match outputs.as_slice() {
-        [] => format!("{}({inputs})", symbol.name),
-        [output] => format!("{output} {}({inputs})", symbol.name),
-        outputs => format!("[{}] {}({inputs})", outputs.join(", "), symbol.name),
-    }
+    (outputs, inputs)
 }
 
 pub(super) fn legacy_type_name(ty: &NativeType) -> String {

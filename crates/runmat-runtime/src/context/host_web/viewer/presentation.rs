@@ -1,11 +1,10 @@
 //! Prepare host presentation and language outputs before publishing either.
 
 use super::receivers::PreparedViewerReceiver;
-use super::{viewer_error, viewer_owner_mismatch, viewer_unavailable, TabOwner, TabState};
+use super::{viewer_error, viewer_owner_mismatch, SelectedWebViewer, TabOwner, TabState};
 use super::{WebViewerRequest, WebViewerTab};
 use crate::context::{
-    host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeHostService,
-    RuntimeServiceFuture,
+    host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeServiceFuture,
 };
 use crate::execution::{CpuCooperationBudget, RootedValueSequence};
 use crate::RuntimeError;
@@ -44,27 +43,23 @@ pub enum WebViewerCommitOutcome {
 }
 
 impl RuntimeContext {
-    pub(in crate::context::host_web) async fn present_web_viewer_with_outputs(
+    pub(crate) async fn present_to_selected_web_viewer(
         &self,
+        presenter: &SelectedWebViewer,
         request: WebViewerRequest,
         wants_receiver: bool,
         admit_outputs: impl FnOnce(Option<Value>, String) -> Result<RootedValueSequence, RuntimeError>,
     ) -> Result<RootedValueSequence, RuntimeError> {
-        check_workspace(self)?;
-        let host = self
-            .service_ports()
-            .host()
-            .filter(|host| host.supports_web_viewer())
-            .ok_or_else(viewer_unavailable)?;
         let budget = self.cpu_cooperation();
         let prepared = budget
             .await_cancellable(async {
                 check_workspace(self)?;
-                host.prepare_web_viewer(request).await
+                check_presenter(self, presenter)?;
+                presenter.prepare(request).await
             })
             .await
             .map_err(|error| error.into_runtime_error_in_context(Some(self)))??;
-        let reservation = PresentationReservation::new(self, host, &prepared.tab)?;
+        let reservation = PresentationReservation::new(self, presenter, &prepared.tab)?;
         // Drop the presenter reservation before releasing the Runtime tab
         // reservation, including on a rejected admission or cancelled commit.
         let PreparedWebViewerPresentation {
@@ -97,15 +92,36 @@ fn check_workspace(runtime: &RuntimeContext) -> Result<(), RuntimeError> {
     )
 }
 
+fn check_presenter(
+    runtime: &RuntimeContext,
+    presenter: &SelectedWebViewer,
+) -> Result<(), RuntimeError> {
+    if runtime
+        .selected_web_viewer()
+        .is_some_and(|current| presenter.downgrade().matches(&current))
+    {
+        Ok(())
+    } else {
+        Err(retired_presenter())
+    }
+}
+
+fn retired_presenter() -> RuntimeError {
+    viewer_error(
+        "The HTML Viewer returned a retired tab or presenter",
+        "RunMat:web:ViewerRetired",
+    )
+}
+
 struct PresentationReservation<'a> {
-    host: &'a Rc<dyn RuntimeHostService>,
+    presenter: &'a SelectedWebViewer,
     tab: WebViewerTab,
 }
 
 impl<'a> PresentationReservation<'a> {
     fn new(
         runtime: &RuntimeContext,
-        host: &'a Rc<dyn RuntimeHostService>,
+        presenter: &'a SelectedWebViewer,
         tab: &WebViewerTab,
     ) -> Result<Self, RuntimeError> {
         if tab.0.presenting.replace(true) {
@@ -115,7 +131,7 @@ impl<'a> PresentationReservation<'a> {
             ));
         }
         let reservation = Self {
-            host,
+            presenter,
             tab: tab.clone(),
         };
         reservation.check(runtime)?;
@@ -123,16 +139,9 @@ impl<'a> PresentationReservation<'a> {
     }
 
     fn check(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
-        if !runtime
-            .service_ports()
-            .host()
-            .is_some_and(|current| Rc::ptr_eq(current, self.host) && current.supports_web_viewer())
-            || self.tab.0.state.get() != TabState::Open
-        {
-            return Err(viewer_error(
-                "The HTML Viewer returned a retired tab or presenter",
-                "RunMat:web:ViewerRetired",
-            ));
+        check_presenter(runtime, self.presenter)?;
+        if self.tab.0.state.get() != TabState::Open {
+            return Err(retired_presenter());
         }
         if self
             .tab
@@ -154,7 +163,7 @@ impl<'a> PresentationReservation<'a> {
         }
         *owner = Some(TabOwner {
             session: Rc::downgrade(runtime.state()),
-            presenter: Rc::downgrade(self.host),
+            presenter: self.presenter.downgrade(),
         });
         true
     }

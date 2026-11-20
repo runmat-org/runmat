@@ -105,7 +105,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     summary: "List functions in a loaded native library interface.",
     description: "`libfunctions(alias)` returns a row cell array of declared symbol names. `libfunctions(alias, '-full')` returns readable signatures from the prepared interface metadata. Unknown aliases and unsupported options raise a native FFI call error.",
     keywords: &["libfunctions", "shared library", "native", "symbols", "signatures"],
-    related: &["loadlibrary", "calllib", "libisloaded", "unloadlibrary"],
+    related: &["loadlibrary", "calllib", "libfunctionsview", "libisloaded", "unloadlibrary"],
     sections: &[BuiltinDocumentationSection { heading: "Prepared declarations", paragraphs: &["Only symbols admitted by the prepared C header/interface manifest are listed. The result is not a dynamic scan of every exported symbol in the library file."] }],
     examples: &[BuiltinExample {
         id: "list-fixture-symbol", title: "Inspect a declared C function",

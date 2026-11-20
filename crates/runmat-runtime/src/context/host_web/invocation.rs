@@ -49,13 +49,7 @@ impl RuntimeContext {
                     .await
             }
             viewer => {
-                if !self
-                    .service_ports()
-                    .host()
-                    .is_some_and(|host| host.supports_web_viewer())
-                {
-                    return Err(viewer_unavailable());
-                }
+                let presenter = self.selected_web_viewer().ok_or_else(viewer_unavailable)?;
                 let request = match viewer {
                     WebNavigation::BlankViewer => WebViewerRequest {
                         content: WebViewerContent::CurrentOrBlank,
@@ -81,22 +75,27 @@ impl RuntimeContext {
                         unreachable!("external routes were handled separately")
                     }
                 };
-                self.present_web_viewer_with_outputs(request, outputs > 1, |receiver, address| {
-                    let address = || {
-                        if string_address {
-                            Value::string(address)
-                        } else {
-                            character(&address)
-                        }
-                    };
-                    output_sequence(
-                        self,
-                        outputs,
-                        0,
-                        || receiver.expect("admitted Viewer receiver"),
-                        address,
-                    )
-                })
+                self.present_to_selected_web_viewer(
+                    &presenter,
+                    request,
+                    outputs > 1,
+                    |receiver, address| {
+                        let address = || {
+                            if string_address {
+                                Value::string(address)
+                            } else {
+                                character(&address)
+                            }
+                        };
+                        output_sequence(
+                            self,
+                            outputs,
+                            0,
+                            || receiver.expect("admitted Viewer receiver"),
+                            address,
+                        )
+                    },
+                )
                 .await
             }
         }
@@ -412,7 +411,9 @@ mod tests {
                     assert!(request.options.new_tab && request.options.hide_toolbar);
                     format!("text://{html}")
                 }
-                WebViewerContent::Document(_) => panic!("test expects no file effects"),
+                WebViewerContent::Document(_) | WebViewerContent::GeneratedReport(_) => {
+                    panic!("test expects only blank or raw inline content")
+                }
             };
             let tab = self.tab.clone();
             Box::pin(async move {

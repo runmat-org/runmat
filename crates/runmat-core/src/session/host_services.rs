@@ -199,6 +199,20 @@ impl RunMatSession {
         self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
     }
 
+    /// Select this session's application viewer without replacing console or
+    /// per-invocation interaction. Live tabs belong to this exact presenter.
+    pub fn install_web_viewer_service(
+        &mut self,
+        service: Rc<dyn runmat_runtime::context::RuntimeWebViewerService>,
+    ) {
+        let ports = self
+            .runtime_context
+            .service_ports()
+            .clone()
+            .with_web_viewer(service);
+        self.runtime_context = self.runtime_context.clone().with_service_ports(ports);
+    }
+
     /// Install the owning application's frame-presentation and callback-pump
     /// service. A host must supply actual completion receipts; merely having
     /// a plot registry or numeric figure handle does not grant this port.

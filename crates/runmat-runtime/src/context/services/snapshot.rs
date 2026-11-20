@@ -11,6 +11,7 @@ pub(super) struct ServicePortSnapshot {
     pub(super) object: Option<Rc<dyn RuntimeObjectService>>,
     pub(super) host: Option<Rc<dyn RuntimeHostService>>,
     pub(super) external_web: Option<Rc<dyn crate::context::RuntimeExternalWebService>>,
+    pub(super) web_viewer: Option<Rc<dyn crate::context::RuntimeWebViewerService>>,
     pub(super) graphics_presentation: Option<Rc<dyn RuntimeGraphicsPresentationService>>,
     pub(super) graphics_callbacks: Option<crate::context::WeakRuntimeGraphicsCallbackQueue>,
     pub(super) http: Option<Rc<dyn RuntimeHttpService>>,

@@ -28,6 +28,7 @@ fn native_identities_are_canonical_and_ordered() {
             "calllib",
             "clibgen.buildInterface",
             "libfunctions",
+            "libfunctionsview",
             "libisloaded",
             "libpointer",
             "libstruct",
@@ -71,6 +72,34 @@ fn loaded_state_and_declared_functions_have_useful_shapes() {
     };
     assert_eq!(cell.element.kind, ValueKindFact::String);
     assert_eq!(names.outputs[0].shape, ShapeFact::from(vec![Some(1), None]));
+
+    for shape in [[1, 6], [6, 1]] {
+        let alias = ValueFact::proven(
+            ValueKindFact::Character,
+            ShapeFact::from(shape.map(Some).to_vec()),
+            StorageFact::Dense,
+        );
+        let call = infer_catalog_call(
+            &LIBFUNCTIONSVIEW_CATALOG_ENTRY,
+            &request(vec![alias.clone()], 0),
+        );
+        assert!(call.outputs.is_empty() && call.diagnostics.is_empty());
+        assert!(call
+            .capabilities
+            .0
+            .contains(&CapabilityRequirement::UserInterface));
+        assert!(
+            !infer_catalog_call(&LIBFUNCTIONSVIEW_CATALOG_ENTRY, &request(vec![alias], 1))
+                .diagnostics
+                .is_empty()
+        );
+    }
+    assert!(
+        infer_catalog_call(&LIBFUNCTIONSVIEW_CATALOG_ENTRY, &request(vec![text()], 0))
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == "RM-LIBFUNCTIONSVIEW-ALIAS")
+    );
 }
 
 #[test]
@@ -234,6 +263,7 @@ fn identity_descriptors_match_fixed_output_facts_and_dynamic_call_abi() {
         (&UNLOADLIBRARY_CATALOG_ENTRY, 0),
         (&LIBISLOADED_CATALOG_ENTRY, 1),
         (&LIBFUNCTIONS_CATALOG_ENTRY, 1),
+        (&LIBFUNCTIONSVIEW_CATALOG_ENTRY, 0),
         (&LIBPOINTER_CATALOG_ENTRY, 1),
         (&LIBSTRUCT_CATALOG_ENTRY, 1),
         (&SETDATATYPE_CATALOG_ENTRY, 0),

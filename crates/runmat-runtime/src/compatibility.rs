@@ -2882,6 +2882,7 @@ mod tests {
                 "jsondecode",
                 "legend",
                 "libfunctions",
+                "libfunctionsview",
                 "libisloaded",
                 "loadlibrary",
                 "localfunctions",

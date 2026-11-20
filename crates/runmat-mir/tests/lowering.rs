@@ -3314,31 +3314,33 @@ fn mir_call_records_explicit_async_behavior() {
 }
 
 #[test]
-fn command_call_lowers_to_zero_output_call_with_string_args() {
-    let mir = lower_mir("function y = f()\nformat long\ny = 1\nend");
-    let body = mir.bodies.values().next().unwrap();
+fn command_call_lowers_to_zero_output_with_the_commands_text_carrier() {
+    for (statement, literal) in [
+        ("format long", "long"),
+        ("libfunctionsview filters", "'filters'"),
+        ("libfunctionsview 'filters'", "'filters'"),
+    ] {
+        let mir = lower_mir(&format!("function y = f()\n{statement}\ny = 1\nend"));
+        let body = mir.bodies.values().next().unwrap();
+        let Some(call) = body.blocks[0]
+            .statements
+            .iter()
+            .find_map(|stmt| match &stmt.kind {
+                MirStmtKind::Expr(MirRvalue::Call(call)) => Some(call),
+                _ => None,
+            })
+        else {
+            panic!("expected command call expression for {statement}");
+        };
 
-    let Some(call) = body.blocks[0]
-        .statements
-        .iter()
-        .find_map(|stmt| match &stmt.kind {
-            MirStmtKind::Expr(MirRvalue::Call(call)) => Some(call),
-            _ => None,
-        })
-    else {
-        panic!("expected command call expression");
-    };
-
-    assert!(matches!(
-        call.requested_outputs,
-        runmat_hir::RequestedOutputCount::Zero
-    ));
-    assert_eq!(call.syntax, runmat_hir::CallSyntax::Command);
-    assert_eq!(call.args.len(), 1);
-    assert!(matches!(
-        call.args[0],
-        MirCallArg::Single(MirOperand::Constant(runmat_mir::MirConstant::String(ref value))) if value.0 == "long"
-    ));
+        assert_eq!(call.requested_outputs, RequestedOutputCount::Zero);
+        assert_eq!(call.syntax, CallSyntax::Command);
+        assert!(matches!(
+            call.args.as_slice(),
+            [MirCallArg::Single(MirOperand::Constant(MirConstant::String(value)))]
+                if value.0 == literal
+        ), "{statement} must pass {literal}");
+    }
 }
 
 fn assert_aggregate_preparation(body: &MirBody, expected_kind: MirAggregateKind) {

@@ -1,11 +1,9 @@
 //! Public web calls use the existing selected browser and Viewer owners.
 
 use crate::call::BuiltinArguments;
-use crate::context::RuntimeContext;
+use crate::context::{RuntimeContext, MAX_VIEWER_DOCUMENT_BYTES};
 use crate::execution::RootedValueSequence;
 use crate::BuiltinResult;
-
-const MAX_VIEWER_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 
 #[runmat_macros::runtime_builtin(
     name = "web",

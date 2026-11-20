@@ -20,6 +20,7 @@ enum CommandArgKind {
     },
     Any,
     StringifyWords,
+    CharacterWords,
     PathWords {
         optional: bool,
     },
@@ -107,6 +108,10 @@ const COMMAND_VERBS: &[CommandVerb] = &[
     CommandVerb {
         name: "diary",
         arg_kind: OPTIONAL_PATH_WORDS,
+    },
+    CommandVerb {
+        name: "libfunctionsview",
+        arg_kind: CommandArgKind::CharacterWords,
     },
     CommandVerb {
         name: "dbstack",
@@ -802,6 +807,14 @@ impl Parser {
                 }
             }
             CommandArgKind::Any => {}
+            CommandArgKind::CharacterWords => {
+                for arg in args {
+                    let span = arg.span();
+                    if let Expr::Ident(word, _) | Expr::Number(word, _) = arg {
+                        *arg = Expr::String(format!("'{}'", word.replace('\'', "''")), span);
+                    }
+                }
+            }
             CommandArgKind::StringifyWords | CommandArgKind::PathWords { .. } => {
                 for arg in args {
                     let span = arg.span();

@@ -10,14 +10,18 @@ use runmat_builtins::{
 };
 pub use runmat_builtins::{
     NativeBuildOption, NativeLoadOption, CALLLIB_DESCRIPTOR, CLIBGEN_BUILD_INTERFACE_DESCRIPTOR,
-    LIBFUNCTIONS_DESCRIPTOR, LIBISLOADED_DESCRIPTOR, LIBPOINTER_DESCRIPTOR, LIBSTRUCT_DESCRIPTOR,
-    LOADLIBRARY_DESCRIPTOR, SETDATATYPE_DESCRIPTOR, UNLOADLIBRARY_DESCRIPTOR,
+    LIBFUNCTIONSVIEW_DESCRIPTOR, LIBFUNCTIONS_DESCRIPTOR, LIBISLOADED_DESCRIPTOR,
+    LIBPOINTER_DESCRIPTOR, LIBSTRUCT_DESCRIPTOR, LOADLIBRARY_DESCRIPTOR, SETDATATYPE_DESCRIPTOR,
+    UNLOADLIBRARY_DESCRIPTOR,
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
-use crate::execution::RootedValue;
+use crate::execution::{RootedValue, RootedValueSequence};
 use crate::{build_runtime_error, BuiltinResult};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod function_view;
 
 async fn invoke_native(
     context: Option<crate::context::RuntimeContext>,
@@ -380,6 +384,48 @@ async fn libfunctions_builtin(
         }
     }
     invoke_native(context, NativeFfiOperation::Functions, arguments, 1).await
+}
+
+#[runtime_builtin(
+    name = "libfunctionsview",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    output_sequence = true,
+    builtin_path = "crate::builtins::interop::native_ffi"
+)]
+async fn libfunctionsview_builtin(
+    context: Option<crate::context::RuntimeContext>,
+    requested_outputs: Option<usize>,
+    arguments: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValueSequence> {
+    const NAME: &str = "libfunctionsview";
+    validate_output_count(&LIBFUNCTIONSVIEW_DESCRIPTOR, NAME, requested_outputs)?;
+    if arguments.len() != 1 {
+        return Err(native_error(
+            &ERROR_INVALID,
+            NAME,
+            "libfunctionsview expects one loaded library alias",
+        ));
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = context;
+        Err(native_error(
+            &ERROR_UNAVAILABLE,
+            NAME,
+            ERROR_UNAVAILABLE.message,
+        ))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let runtime = transform_runtime(context.as_ref())?;
+        let alias = function_view::character_alias(&arguments[0], runtime)?;
+        runtime
+            .show_loaded_library_functions(alias.as_str())
+            .await?;
+        Ok(RootedValueSequence::empty())
+    }
 }
 
 #[runtime_builtin(

@@ -22,9 +22,15 @@ use std::process::Command;
 use std::rc::Rc;
 
 #[cfg(not(target_arch = "wasm32"))]
+use runmat_execution::CancellationToken;
+#[cfg(not(target_arch = "wasm32"))]
 use runmat_native_ffi::NativeInterfaceArtifactManifest;
 #[cfg(not(target_arch = "wasm32"))]
-use runmat_runtime::context::{ForeignCall, RuntimeContext, RuntimeServicePorts};
+use runmat_runtime::context::{
+    ForeignCall, PreparedWebViewerPresentation, RuntimeContext, RuntimePreparedWebViewer,
+    RuntimeServiceFuture, RuntimeServicePorts, RuntimeWebViewerService, RuntimeWebViewerTab,
+    WebViewerCommitOutcome, WebViewerContent, WebViewerRequest, WebViewerTab,
+};
 #[cfg(not(target_arch = "wasm32"))]
 use runmat_runtime::execution::RuntimeExecutionService;
 #[cfg(not(target_arch = "wasm32"))]
@@ -35,7 +41,7 @@ use runmat_runtime::foreign::{
 #[cfg(not(target_arch = "wasm32"))]
 use runmat_types::ForeignOwnership;
 #[cfg(not(target_arch = "wasm32"))]
-use runmat_value::{IntValue, Tensor, Value};
+use runmat_value::{CharArray, IntValue, Tensor, Value};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
@@ -195,6 +201,55 @@ fn library_and_pointer_state_are_owned_by_one_runtime_session() {
         .data()
         .iter()
         .any(|value| { value == &Value::String("int32 fixture_add(int32, int32)".into()) }));
+    let view = |runtime: &RuntimeContext, alias, outputs| {
+        futures::executor::block_on(
+            runmat_runtime::call_builtin_sequence_async_with_outputs_in_context(
+                runtime,
+                "libfunctionsview",
+                &[alias],
+                outputs,
+            ),
+        )
+    };
+    let alias_row = CharArray::new_row("session_fixture");
+    let alias_column =
+        CharArray::from_code_units(alias_row.data().to_vec(), alias_row.cols, 1).unwrap();
+    let name = Value::CharArray(alias_row);
+    let viewer_unavailable = view(&context, name.clone(), 0).unwrap_err();
+    assert_eq!(
+        viewer_unavailable.identifier(),
+        Some("RunMat:libfunctionsview:ViewerUnavailable"),
+    );
+    let host = Rc::new(SignaturesViewer::new("session_fixture"));
+    let displayed = context.clone().with_service_ports(
+        context
+            .service_ports()
+            .clone()
+            .with_web_viewer(host.clone()),
+    );
+    assert_eq!(
+        view(&displayed, name.clone(), 1).unwrap_err().identifier(),
+        Some("RunMat:Foreign:InvalidCall"),
+    );
+    assert_eq!(
+        view(&displayed, Value::string("session_fixture"), 0)
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:libfunctionsview:InvalidAlias"),
+    );
+    assert!(view(
+        &displayed,
+        Value::CharArray(CharArray::new_row(&library_path.display().to_string())),
+        0,
+    )
+    .is_err());
+    assert_eq!(host.0.get(), 0);
+    for name in [name, Value::CharArray(alias_column)] {
+        assert!(view(&displayed, name, 0)
+            .expect("acknowledged loaded-library viewer")
+            .is_empty());
+    }
+    assert_eq!(host.0.get(), 2);
 
     let census_header = temporary.path().join("census.h");
     std::fs::write(
@@ -618,6 +673,70 @@ fn library_and_pointer_state_are_owned_by_one_runtime_session() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+struct SignaturesViewer(Rc<std::cell::Cell<usize>>, &'static str);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl SignaturesViewer {
+    fn new(expected_alias: &'static str) -> Self {
+        Self(Rc::new(std::cell::Cell::new(0)), expected_alias)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RuntimeWebViewerService for SignaturesViewer {
+    fn prepare_web_viewer(
+        &self,
+        request: WebViewerRequest,
+    ) -> RuntimeServiceFuture<Result<PreparedWebViewerPresentation, runmat_runtime::RuntimeError>>
+    {
+        assert!(request.options.new_tab);
+        let WebViewerContent::GeneratedReport(report) = request.content else {
+            panic!("the library viewer must present a generated report");
+        };
+        assert_eq!(report.title(), format!("Library Functions: {}", self.1));
+        let html = report.into_html();
+        assert!(html.contains(&format!("<title>{}</title>", self.1)));
+        assert!(html.contains("<th>Return Type</th><th>Name</th><th>Arguments</th>"));
+        assert!(html.contains("<tr><td>int32</td><td>fixture_add</td><td>int32, int32</td></tr>"));
+        let receipts = self.0.clone();
+        Box::pin(async move {
+            Ok(PreparedWebViewerPresentation {
+                tab: WebViewerTab::new(Rc::new(SignaturesTab)),
+                current_address: "about:blank".to_owned(),
+                publication: Box::new(SignaturesPublication(receipts)),
+            })
+        })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct SignaturesTab;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RuntimeWebViewerTab for SignaturesTab {
+    fn close(&self, _: CancellationToken) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
+        panic!("publishing the view must not close a tab");
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct SignaturesPublication(Rc<std::cell::Cell<usize>>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl RuntimePreparedWebViewer for SignaturesPublication {
+    fn commit(
+        self: Box<Self>,
+        token: CancellationToken,
+    ) -> RuntimeServiceFuture<WebViewerCommitOutcome> {
+        Box::pin(async move {
+            assert!(!token.is_cancelled());
+            self.0.set(self.0.get() + 1);
+            WebViewerCommitOutcome::Committed
+        })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn isolated_direct_capture_retirement_replays(
     library_path: &Path,
     manifest_path: &Path,
@@ -635,8 +754,13 @@ fn isolated_direct_capture_retirement_replays(
         .install_prepared_artifact(library_path, manifest_path)
         .expect("direct isolated install captures private bytes");
     isolated.register_adapter(isolated_adapter.clone()).unwrap();
+    let host = Rc::new(SignaturesViewer::new("prepared_fixture"));
     let isolated_context = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
-        .with_service_ports(RuntimeServicePorts::default().with_foreign(Rc::new(isolated)));
+        .with_service_ports(
+            RuntimeServicePorts::default()
+                .with_foreign(Rc::new(isolated))
+                .with_web_viewer(host.clone()),
+        );
     let append_library = scratch.join("append-library.bin");
     std::fs::copy(library_path, &append_library).unwrap();
     std::fs::remove_file(library_path).unwrap();
@@ -667,6 +791,16 @@ fn isolated_direct_capture_retirement_replays(
             isolated_add(&isolated_context).await,
             Value::Int(IntValue::I32(42))
         );
+        let report = runmat_runtime::call_builtin_sequence_async_with_outputs_in_context(
+            &isolated_context,
+            "libfunctionsview",
+            &[Value::CharArray(CharArray::new_row("prepared_fixture"))],
+            0,
+        )
+        .await
+        .expect("view signatures from the replayed process-owned library");
+        assert!(report.is_empty());
+        assert_eq!(host.0.get(), 1);
         isolated_adapter
             .shutdown()
             .await

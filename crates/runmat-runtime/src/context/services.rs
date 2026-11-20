@@ -1894,6 +1894,7 @@ impl RuntimeServicePorts {
                 object: None,
                 host: None,
                 external_web: None,
+                web_viewer: None,
                 graphics_presentation: None,
                 graphics_callbacks: None,
                 http: None,
@@ -2391,6 +2392,26 @@ impl RuntimeServicePorts {
         !self.shared.deny_ambient_local
             && self.shared.selected_local.is_none()
             && self.shared.selected_ui.is_none()
+    }
+
+    pub fn with_web_viewer(mut self, service: Rc<dyn crate::context::RuntimeWebViewerService>) -> Self {
+        Rc::make_mut(&mut self.shared).web_viewer = Some(service);
+        self
+    }
+
+    pub(super) fn web_viewer(&self) -> Option<&Rc<dyn crate::context::RuntimeWebViewerService>> {
+        if self.shared.deny_ambient_local
+            || self.shared.selected_local.is_some()
+            || self.shared.selected_ui.is_some()
+        {
+            return None;
+        }
+        self.shared.web_viewer.as_ref()
+    }
+
+    pub(super) fn without_web_viewer(mut self) -> Self {
+        Rc::make_mut(&mut self.shared).web_viewer = None;
+        self
     }
 
     pub fn host(&self) -> Option<&Rc<dyn RuntimeHostService>> {

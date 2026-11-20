@@ -8,6 +8,7 @@ mod descriptor;
 mod documentation_support;
 mod inference_support;
 mod libfunctions;
+mod libfunctionsview;
 mod libisloaded;
 mod libpointer;
 mod libstruct;
@@ -27,6 +28,7 @@ pub use descriptor::{
     NATIVE_FFI_ERROR_HOST_UNAVAILABLE, NATIVE_FFI_ERROR_INVALID, NATIVE_FFI_ERROR_UNAVAILABLE,
 };
 pub use libfunctions::{LIBFUNCTIONS_CATALOG_ENTRY, LIBFUNCTIONS_DESCRIPTOR};
+pub use libfunctionsview::{LIBFUNCTIONSVIEW_CATALOG_ENTRY, LIBFUNCTIONSVIEW_DESCRIPTOR};
 pub use libisloaded::{LIBISLOADED_CATALOG_ENTRY, LIBISLOADED_DESCRIPTOR};
 pub use libpointer::{LIBPOINTER_CATALOG_ENTRY, LIBPOINTER_DESCRIPTOR};
 pub use libstruct::{LIBSTRUCT_CATALOG_ENTRY, LIBSTRUCT_DESCRIPTOR};
@@ -41,6 +43,7 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &UNLOADLIBRARY_CATALOG_ENTRY,
     &LIBISLOADED_CATALOG_ENTRY,
     &LIBFUNCTIONS_CATALOG_ENTRY,
+    &LIBFUNCTIONSVIEW_CATALOG_ENTRY,
     &CALLLIB_CATALOG_ENTRY,
     &LIBPOINTER_CATALOG_ENTRY,
     &LIBSTRUCT_CATALOG_ENTRY,

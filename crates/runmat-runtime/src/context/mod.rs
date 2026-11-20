@@ -211,9 +211,11 @@ pub use host_script_vault::{
     ScriptVaultLease, ScriptVaultQuery, ScriptVaultReply,
 };
 pub(crate) use host_web::invalid_viewer_close_handle;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use host_web::MAX_VIEWER_DOCUMENT_BYTES;
 pub use host_web::{
-    ExternalWebLaunch, ExternalWebTarget, PreparedWebViewerPresentation,
-    RuntimeExternalWebService, RuntimePreparedWebViewer, RuntimeWebViewerTab,
+    ExternalWebLaunch, ExternalWebTarget, GeneratedWebViewerReport, PreparedWebViewerPresentation,
+    RuntimeExternalWebService, RuntimePreparedWebViewer, RuntimeWebViewerService, RuntimeWebViewerTab,
     SelectedWebDocument, WebFileLocation, WebNavigation, WebViewerCommitOutcome,
     WebViewerContent, WebViewerOptions, WebViewerRequest, WebViewerTab,
 };

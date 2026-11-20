@@ -4,6 +4,8 @@ use crate::RuntimeError;
 use runmat_execution::CancellationToken;
 use url::Url;
 
+pub(crate) const MAX_VIEWER_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
+
 mod navigation;
 mod document;
 mod invocation;
@@ -14,8 +16,9 @@ pub use invocation::ExternalWebFile;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};
 pub(super) use viewer::{viewer_unavailable, WebViewerReceivers};
 pub use viewer::{
-    PreparedWebViewerPresentation, RuntimePreparedWebViewer, RuntimeWebViewerTab,
-    WebViewerCommitOutcome, WebViewerContent, WebViewerRequest, WebViewerTab,
+    GeneratedWebViewerReport, PreparedWebViewerPresentation, RuntimePreparedWebViewer,
+    RuntimeWebViewerService, RuntimeWebViewerTab, WebViewerCommitOutcome, WebViewerContent,
+    WebViewerRequest, WebViewerTab,
 };
 
 pub(crate) fn invalid_viewer_close_handle() -> RuntimeError {

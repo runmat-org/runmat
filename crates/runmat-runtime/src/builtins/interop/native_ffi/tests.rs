@@ -117,8 +117,20 @@ mod native {
     #[test]
     fn unpolled_native_query_has_no_foreign_effect() {
         let (runtime, calls) = recording_context();
-        let future = libisloaded_builtin(Some(runtime), None, Value::String("fixture".into()));
+        let future =
+            libisloaded_builtin(Some(runtime.clone()), None, Value::String("fixture".into()));
         drop(future);
+        let no_viewer = futures::executor::block_on(libfunctionsview_builtin(
+            Some(runtime),
+            Some(0),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::CharArray(
+                runmat_value::CharArray::new_row("fixture"),
+            )]),
+        ));
+        assert_eq!(
+            no_viewer.unwrap_err().identifier(),
+            Some("RunMat:libfunctionsview:ViewerUnavailable")
+        );
         assert_eq!(calls.get(), 0);
     }
 
@@ -219,6 +231,17 @@ fn valid_native_call_reports_unsupported_browser_host() {
     ));
     assert_eq!(
         result.expect_err("native FFI unavailable").identifier(),
+        Some("RunMat:Foreign:UnsupportedOnWasm")
+    );
+    let viewer = futures::executor::block_on(libfunctionsview_builtin(
+        None,
+        Some(0),
+        crate::builtins::common::test_support::builtin_arguments(vec![Value::CharArray(
+            runmat_value::CharArray::new_row("fixture"),
+        )]),
+    ));
+    assert_eq!(
+        viewer.unwrap_err().identifier(),
         Some("RunMat:Foreign:UnsupportedOnWasm")
     );
 }
