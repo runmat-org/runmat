@@ -125,7 +125,7 @@ impl FrameCommand {
     }
 }
 
-fn live_window_lifetime(
+pub(super) fn live_window_lifetime(
     issued: &Arc<std::sync::atomic::AtomicBool>,
     current: &Arc<std::sync::atomic::AtomicBool>,
 ) -> bool {
@@ -197,6 +197,10 @@ impl FramePort {
     /// Retire this exact window, never another attachment's handle route.
     pub fn close(&self) {
         self.close_signal.store(true, Ordering::Release);
+    }
+
+    pub(super) fn window_target(&self) -> (WindowId, Arc<std::sync::atomic::AtomicBool>) {
+        (self.window_id, Arc::clone(&self.close_signal))
     }
 
     pub fn present(&self, figure: Figure) -> FrameTicket {

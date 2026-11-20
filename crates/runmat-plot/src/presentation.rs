@@ -2,6 +2,9 @@
 
 use thiserror::Error;
 
+pub(crate) mod window_placement;
+pub use window_placement::{Anchor as WindowPlacementAnchor, WindowPlacement};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PresentationFailureKind {
     Unavailable,

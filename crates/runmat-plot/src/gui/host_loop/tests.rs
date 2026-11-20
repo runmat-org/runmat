@@ -24,7 +24,10 @@ fn queued_open_drop_excludes_host_start_without_creating_window() {
     );
     drop(ticket);
     assert_eq!(state.load(Ordering::Acquire), RETIRED);
-    let request = receiver.try_recv().expect("queued metadata is still owned");
+    let HostRequest::Open(request) = receiver.try_recv().expect("queued metadata is still owned")
+    else {
+        panic!("expected an open request");
+    };
     assert!(request
         .state
         .compare_exchange(QUEUED, DISPATCHED, Ordering::AcqRel, Ordering::Acquire)
@@ -48,7 +51,9 @@ fn dispatched_open_cannot_be_reclassified_as_no_effect() {
     let waker = noop_waker();
     let mut context = Context::from_waker(&waker);
     assert!(ticket.as_mut().poll(&mut context).is_pending());
-    let request = receiver.try_recv().expect("queued open");
+    let HostRequest::Open(request) = receiver.try_recv().expect("queued open") else {
+        panic!("expected an open request");
+    };
     request
         .state
         .compare_exchange(QUEUED, DISPATCHED, Ordering::AcqRel, Ordering::Acquire)
@@ -86,7 +91,9 @@ fn finite_open_ingress_and_invalid_handle_fail_before_host_effects() {
         Poll::Ready(Err(WindowOpenError::Full))
     ));
     drop(first);
-    let admitted = receiver.try_recv().expect("first request retained");
+    let HostRequest::Open(admitted) = receiver.try_recv().expect("first request retained") else {
+        panic!("expected an open request");
+    };
     assert_eq!(admitted.figure_handle, 7);
     assert_eq!(admitted.state.load(Ordering::Acquire), RETIRED);
 }

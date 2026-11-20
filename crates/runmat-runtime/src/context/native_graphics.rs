@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 mod operation;
+mod window_placement;
 
 pub(super) struct Scene {
     receiver: GraphicsReceiverRef,
