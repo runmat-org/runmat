@@ -25,6 +25,19 @@ pub(super) fn prepare_report(
                 let lines = object_lines(&runtime, &allocation, value, &subject).await?;
                 publish(&runtime, &allocation, Some(&subject), lines)
             }
+            Value::GpuTensor(handle) => {
+                // The resident view owns its shape and physical class. A report
+                // must not download the buffer or render a provider/device ID.
+                let class = crate::builtins::introspection::class_identity::class_name_view(value);
+                let shape = super::super::canonical_dims(handle.shape());
+                let dimensions = super::super::dims_to_string(&shape);
+                publish(
+                    &runtime,
+                    &allocation,
+                    None,
+                    vec![format!("{dimensions} {class}")],
+                )
+            }
             Value::Num(_)
             | Value::Int(_)
             | Value::Tensor(_)
@@ -36,9 +49,17 @@ pub(super) fn prepare_report(
             | Value::CharArray(_)
             | Value::String(_)
             | Value::StringArray(_)
+            | Value::Symbolic(_)
+            | Value::SymbolicArray(_)
             | Value::Cell(_)
             | Value::Struct(_)
-            | Value::StructArray(_) => {
+            | Value::StructArray(_)
+            | Value::FunctionHandle(_)
+            | Value::ExternalFunctionHandle(_)
+            | Value::MethodFunctionHandle(_)
+            | Value::BoundFunctionHandle(_)
+            | Value::ScopedFunctionHandle(_)
+            | Value::Closure(_) => {
                 // Use the ordinary renderer, not either overridable display call.
                 publish(
                     &runtime,
@@ -47,7 +68,20 @@ pub(super) fn prepare_report(
                     super::super::format_for_display(value),
                 )
             }
-            _ => Err(unavailable(
+            // These representations are not renderer-owned intrinsic values.
+            // In particular, rendering a Listener through Value::Display
+            // would expose its raw target address rather than its properties.
+            Value::Listener(_)
+            | Value::ClassRef(_)
+            | Value::MException(_)
+            | Value::Future(_)
+            | Value::Task(_)
+            | Value::Pool(_)
+            | Value::Job(_)
+            | Value::Distributed(_)
+            | Value::Composite(_)
+            | Value::Foreign(_)
+            | Value::OutputList(_) => Err(unavailable(
                 "other value representations require their display owner",
             )),
         }

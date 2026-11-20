@@ -825,6 +825,10 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
     let ordinary = Value::Cell(runmat_value::CellArray::new(vec![Value::Num(7.0)], 1, 1).unwrap());
     let ordinary_text = super::super::format_for_display(&ordinary).join("\n") + "\n";
     let ordinary_report = super::report::prepare_report(&runtime, ordinary).unwrap();
+    let expression = Value::Symbolic(runmat_value::SymbolicExpr::variable("x"));
+    let expression_report = super::report::prepare_report(&runtime, expression).unwrap();
+    let function = Value::FunctionHandle("sin".into());
+    let function_report = super::report::prepare_report(&runtime, function).unwrap();
     {
         let unrelated = exact_fixture_runtime();
         let _other = unrelated.enter();
@@ -832,12 +836,14 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
         futures::executor::block_on(report).unwrap();
         assert!(futures::executor::block_on(rejected).is_err());
         futures::executor::block_on(ordinary_report).unwrap();
+        futures::executor::block_on(expression_report).unwrap();
+        futures::executor::block_on(function_report).unwrap();
         assert!(other_capture.finish_entries().is_empty());
     }
     let captured = selected_capture.finish_entries();
     assert_eq!(
         captured.len(),
-        2,
+        4,
         "the rejected report has no partial output"
     );
     assert_eq!(captured[0].stream, crate::console::ConsoleStream::Stdout);
@@ -849,4 +855,32 @@ fn selected_object_arrays_list_names_from_exact_retained_provenance() {
         )
     );
     assert_eq!(captured[1].text.as_str(), ordinary_text);
+    assert_eq!(captured[2].text.as_str(), "x\n");
+    assert_eq!(captured[3].text.as_str(), "@sin\n");
+
+    crate::builtins::common::test_support::with_test_provider(|provider| {
+        use runmat_accelerate_api::{
+            GpuHandleProvenance, GpuTensorStorage, HostNumericDataView, HostNumericTensorView,
+        };
+
+        let handle = provider
+            .upload_numeric(&HostNumericTensorView {
+                data: HostNumericDataView::F32(&[7.0, 8.0]),
+                shape: &[1, 2],
+                storage: GpuTensorStorage::Real,
+            })
+            .unwrap();
+        let explicit = handle
+            .with_provenance(GpuHandleProvenance::Explicit)
+            .unwrap();
+        let capture = crate::console::begin_capture().unwrap();
+        for handle in [handle, explicit] {
+            let report = super::report::prepare_report(&runtime, Value::GpuTensor(handle)).unwrap();
+            futures::executor::block_on(report).unwrap();
+        }
+        let entries = capture.finish_entries();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].text.as_str(), "1x2 single\n");
+        assert_eq!(entries[1].text.as_str(), "1x2 gpuArray\n");
+    });
 }

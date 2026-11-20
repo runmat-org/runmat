@@ -309,6 +309,13 @@ containing deleted handles. The accessor reference describes omitting
 properties whose getter errors during ordinary display; compare that rule
 against `details` before changing the current selected getter-error behavior.
 
+For symbolic values and function handles, the report uses the existing
+display renderer without invoking user code. For resident arrays, it reads
+the admitted shape and class from the retained view without downloading the
+buffer. An explicit resident array prints as `gpuArray`; an automatically
+resident array keeps its numeric class. Built-in object types with their own
+property service still need that service's report adapter.
+
 The report fixture checks an inherited static declaration, a private
 same-name override, a visible explicit constructor, and known display methods.
 It also checks that unknown visibility and accessors do not contribute
