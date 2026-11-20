@@ -17,6 +17,11 @@ use std::task::{Context, Poll};
 use winit::event_loop::EventLoopProxy;
 use winit::window::WindowId;
 
+#[path = "frame_command/geometry.rs"]
+mod geometry;
+use geometry::WindowGeometryCommand;
+pub use geometry::{NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket};
+
 const QUEUED: u8 = 0;
 const RETIRED: u8 = 1;
 const DISPATCHED: u8 = 2;
@@ -89,8 +94,14 @@ pub(super) struct FrameCommand {
     state: Arc<FrameState>,
 }
 
+pub(super) enum NativeWindowRequest {
+    Frame(FrameCommand),
+    Geometry(WindowGeometryCommand),
+}
+
 /// The runtime's exact selected scene. Both leases are descriptive until
 /// the owning runtime and live native window verify them independently.
+#[derive(Clone)]
 pub(super) struct SelectedFrameScene {
     pub(super) figure: GraphicsReceiverRef,
     pub(super) scene: GraphicsSceneLease,
@@ -107,22 +118,14 @@ enum FrameTarget {
 
 impl FrameCommand {
     pub(super) fn window_id(&self) -> Option<WindowId> {
-        match &self.target {
-            FrameTarget::Window { id, .. } => Some(*id),
-            #[cfg(test)]
-            FrameTarget::Synthetic => None,
-        }
+        self.target.window_id()
     }
 
     pub(super) fn matches_window_lifetime(
         &self,
         current: &Arc<std::sync::atomic::AtomicBool>,
     ) -> bool {
-        match &self.target {
-            FrameTarget::Window { lifetime, .. } => live_window_lifetime(lifetime, current),
-            #[cfg(test)]
-            FrameTarget::Synthetic => false,
-        }
+        self.target.matches_window_lifetime(current)
     }
 
     pub(super) fn begin(mut self) -> Option<InFlightFrame> {
@@ -135,6 +138,24 @@ impl FrameCommand {
             result: self.result.take().expect("queued command owns receipt"),
             state: Arc::clone(&self.state),
         })
+    }
+}
+
+impl FrameTarget {
+    fn window_id(&self) -> Option<WindowId> {
+        match self {
+            FrameTarget::Window { id, .. } => Some(*id),
+            #[cfg(test)]
+            FrameTarget::Synthetic => None,
+        }
+    }
+
+    fn matches_window_lifetime(&self, current: &Arc<std::sync::atomic::AtomicBool>) -> bool {
+        match self {
+            FrameTarget::Window { lifetime, .. } => live_window_lifetime(lifetime, current),
+            #[cfg(test)]
+            FrameTarget::Synthetic => false,
+        }
     }
 }
 
@@ -186,13 +207,13 @@ pub struct FramePort {
 // Keep the native event-loop transport behind its typed sending boundary.
 // Ports and receipts expose frame authority, not the renderer's type graph.
 trait FrameCommandSender: Send + Sync {
-    fn send(&self, command: FrameCommand) -> Result<(), FrameError>;
+    fn send(&self, command: NativeWindowRequest) -> Result<(), FrameError>;
 }
 
-struct NativeFrameCommandSender(EventLoopProxy<FrameCommand>);
+struct NativeFrameCommandSender(EventLoopProxy<NativeWindowRequest>);
 
 impl FrameCommandSender for NativeFrameCommandSender {
-    fn send(&self, command: FrameCommand) -> Result<(), FrameError> {
+    fn send(&self, command: NativeWindowRequest) -> Result<(), FrameError> {
         self.0
             .send_event(command)
             .map_err(|_| FrameError::WindowClosed)
@@ -201,7 +222,7 @@ impl FrameCommandSender for NativeFrameCommandSender {
 
 impl FramePort {
     pub(super) fn new(
-        proxy: EventLoopProxy<FrameCommand>,
+        proxy: EventLoopProxy<NativeWindowRequest>,
         window_id: WindowId,
         close_signal: Arc<std::sync::atomic::AtomicBool>,
         app_geometry: AppGeometrySurface,
@@ -230,7 +251,7 @@ impl FramePort {
         receiver: &GraphicsReceiverRef,
         scene: &GraphicsSceneLease,
     ) -> FrameTicket {
-        let selection = (!figure.app_control_frames().is_empty()).then(|| SelectedFrameScene {
+        let selection = Some(SelectedFrameScene {
             figure: receiver.clone(),
             scene: scene.clone(),
         });
@@ -294,7 +315,7 @@ impl Future for FrameTicket {
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         if let Some(command) = self.command.take() {
-            if let Err(error) = self.sender.send(command) {
+            if let Err(error) = self.sender.send(NativeWindowRequest::Frame(command)) {
                 self.state.abandon();
                 return Poll::Ready(Err(error));
             }
@@ -401,7 +422,7 @@ mod tests {
 
         struct UnusedSender;
         impl FrameCommandSender for UnusedSender {
-            fn send(&self, _: FrameCommand) -> Result<(), FrameError> {
+            fn send(&self, _: NativeWindowRequest) -> Result<(), FrameError> {
                 panic!("receipt lookup must never dispatch a frame")
             }
         }

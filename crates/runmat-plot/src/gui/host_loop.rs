@@ -3,7 +3,9 @@
 //! Only metadata, figures, and Send frame tickets cross into this loop. A
 //! RunMat session, RuntimeContext, callable, or GC root never does.
 
-use super::frame_command::{FrameCommand, FrameError, FramePort};
+use super::frame_command::{
+    FrameError, FramePort, NativeWindowGeometry, NativeWindowRequest, SelectedFrameScene,
+};
 use super::lifecycle::{self, frame_ports};
 use super::{PlotWindow, WindowConfig};
 use crate::plots::app_geometry::AppGeometrySurface;
@@ -190,6 +192,7 @@ impl Drop for WindowOpenReceipt {
 
 struct HostedWindow {
     window: PlotWindow<'static>,
+    presented_scene: Option<SelectedFrameScene>,
     last_render_time: Instant,
     modifiers: ModifiersState,
     _frame_registration: frame_ports::FramePortRegistration,
@@ -200,7 +203,7 @@ struct HostedWindow {
 /// constructed separately on its own current-thread lane after `open_port`
 /// has been transferred; no session-local Rc may be moved into this owner.
 pub struct NativeGraphicsHost {
-    event_loop: EventLoop<FrameCommand>,
+    event_loop: EventLoop<NativeWindowRequest>,
     opens: Receiver<OpenRequest>,
     sender: SyncSender<OpenRequest>,
     shutdown: Arc<AtomicBool>,
@@ -213,7 +216,7 @@ impl NativeGraphicsHost {
         maximum_pending_opens: NonZeroUsize,
         maximum_windows: NonZeroUsize,
     ) -> Result<Self, WindowOpenError> {
-        let event_loop = EventLoop::<FrameCommand>::with_user_event()
+        let event_loop = EventLoop::<NativeWindowRequest>::with_user_event()
             .build()
             .map_err(|error| WindowOpenError::Create(error.to_string()))?;
         let (sender, opens) = mpsc::sync_channel(maximum_pending_opens.get());
@@ -264,7 +267,7 @@ impl NativeGraphicsHost {
 
 struct HostApplication {
     opens: Receiver<OpenRequest>,
-    proxy: EventLoopProxy<FrameCommand>,
+    proxy: EventLoopProxy<NativeWindowRequest>,
     shutdown: Arc<AtomicBool>,
     maximum_windows: usize,
     windows: HashMap<WindowId, HostedWindow>,
@@ -272,10 +275,23 @@ struct HostApplication {
     _host_lifetime: Arc<()>,
 }
 
-impl ApplicationHandler<FrameCommand> for HostApplication {
+impl ApplicationHandler<NativeWindowRequest> for HostApplication {
     fn resumed(&mut self, _target: &ActiveEventLoop) {}
 
-    fn user_event(&mut self, _target: &ActiveEventLoop, command: FrameCommand) {
+    fn user_event(&mut self, _target: &ActiveEventLoop, request: NativeWindowRequest) {
+        let command = match request {
+            NativeWindowRequest::Frame(command) => command,
+            NativeWindowRequest::Geometry(command) => {
+                if let Some(window) = command.window_id().and_then(|id| self.windows.get(&id)) {
+                    if let Some(lifetime) = window._lifecycle_registration.signal() {
+                        command.read(&lifetime, window.presented_scene.as_ref(), || {
+                            NativeWindowGeometry::observe(&window.window.window)
+                        });
+                    }
+                }
+                return;
+            }
+        };
         let Some(window_id) = command.window_id() else {
             return;
         };
@@ -300,9 +316,15 @@ impl ApplicationHandler<FrameCommand> for HostApplication {
             return;
         };
         let (figure, selected_scene) = frame.take_figure();
+        hosted.presented_scene = None;
+        let app_scene = if figure.app_control_frames().is_empty() {
+            None
+        } else {
+            selected_scene.clone()
+        };
         let result = hosted
             .window
-            .set_frame_figure(figure, selected_scene)
+            .set_frame_figure(figure, app_scene)
             .map_err(|error| FrameError::Prepare(error.to_string()))
             .and_then(|()| {
                 hosted
@@ -310,6 +332,9 @@ impl ApplicationHandler<FrameCommand> for HostApplication {
                     .render(std::time::Duration::ZERO)
                     .map_err(|error| FrameError::Render(error.to_string()))
             });
+        if result.is_ok() {
+            hosted.presented_scene = selected_scene;
+        }
         // render() returns only after output.present(); mere delivery is not a receipt.
         frame.complete(result);
     }
@@ -412,7 +437,7 @@ impl Drop for HostedWindow {
 fn open_window(
     request: OpenRequest,
     target: &ActiveEventLoop,
-    proxy: &EventLoopProxy<FrameCommand>,
+    proxy: &EventLoopProxy<NativeWindowRequest>,
     windows: &mut HashMap<WindowId, HostedWindow>,
     maximum_windows: usize,
 ) {
@@ -479,6 +504,7 @@ fn open_window(
             port,
             HostedWindow {
                 window,
+                presented_scene: None,
                 last_render_time: Instant::now(),
                 modifiers: ModifiersState::default(),
                 _frame_registration: frame_registration,

@@ -7,14 +7,17 @@ use super::{
 };
 use crate::builtins::plotting::state::{self, FigureSnapshotEntry};
 use crate::{build_runtime_error, RuntimeError};
+use runmat_plot::gui::frame_command::{FramePort, NativeWindowGeometry};
 use runmat_plot::gui::host_loop::{WindowOpenPort, WindowOpenReceipt};
 use runmat_plot::plots::app_geometry::AppControlGeometry;
 use runmat_value::{GraphicsReceiverKind, GraphicsReceiverRef, GraphicsSceneLease};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::future::{poll_fn, Future};
 use std::num::NonZeroUsize;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::task::Poll;
 use std::time::Instant;
 
 mod operation;
@@ -72,6 +75,84 @@ impl NativeGraphicsAttachment {
             closed: Cell::new(false),
             last_presented: Cell::new(None),
         })))
+    }
+
+    /// Observe the live OS window for this attachment's exact presented
+    /// Figure. This read does not infer the monitor's usable work area or
+    /// acquire permission to reposition a window.
+    pub async fn selected_window_geometry(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> Result<NativeWindowGeometry, RuntimeError> {
+        let generation = runtime.cancellation();
+        let select = || -> Result<FramePort, RuntimeError> {
+            super::host_allocation::require_unbounded_workspace(
+                Some(runtime),
+                "movegui",
+                "the native window geometry transport requires an unbounded workspace",
+            )?;
+            if runtime.execution_assignment().is_some()
+                || !generation.same_generation(&runtime.cancellation())
+                || generation.is_cancelled()
+                || self.0.closed.get()
+                || self.0.opener.is_closed()
+                || !runtime
+                    .service_ports()
+                    .graphics_presentation()
+                    .is_some_and(|selected| {
+                        std::ptr::addr_eq(
+                            selected.as_ref(),
+                            self as &dyn RuntimeGraphicsPresentationService,
+                        )
+                    })
+                || !self
+                    .0
+                    .callbacks
+                    .upgrade()
+                    .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+                || !state::figure_scene_is_current(receiver, scene)
+            {
+                return Err(error(
+                    "native window geometry selection is no longer current",
+                ));
+            }
+            let windows = self
+                .0
+                .windows
+                .try_borrow()
+                .map_err(|_| error("native window owner is busy"))?;
+            windows
+                .get(&scene.figure())
+                .filter(|window| window.receiver.shares_lease(receiver))
+                .map(|window| window.receipt.frame_port().clone())
+                .ok_or_else(|| error("the selected Figure has no owned native window"))
+        };
+        let port = select()?;
+        let check = || {
+            if port.shares_live_window(&select()?) {
+                Ok(())
+            } else {
+                Err(error("the selected window was replaced"))
+            }
+        };
+        let mut ticket = std::pin::pin!(port.query_window_geometry(receiver, scene));
+        let observed = runtime
+            .cpu_cooperation()
+            .await_cancellable(runtime.scope(poll_fn(|cx| {
+                if let Err(error) = check() {
+                    return Poll::Ready(Err(error));
+                }
+                ticket.as_mut().poll(cx).map(|result| {
+                    result
+                        .map_err(|cause| source_error("native window geometry read failed", cause))
+                })
+            })))
+            .await
+            .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))??;
+        check()?;
+        Ok(observed)
     }
 }
 
