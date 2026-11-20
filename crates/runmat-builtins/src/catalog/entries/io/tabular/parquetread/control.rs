@@ -9,6 +9,26 @@ pub enum ParquetReadControl {
     SampleRate,
     TimeStep,
     RowFilter,
+    VariableNamingRule,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ParquetVariableNamingRule {
+    #[default]
+    Modify,
+    Preserve,
+}
+
+impl ParquetVariableNamingRule {
+    pub fn parse_label(label: &str) -> Option<Self> {
+        if label.eq_ignore_ascii_case("modify") {
+            Some(Self::Modify)
+        } else if label.eq_ignore_ascii_case("preserve") {
+            Some(Self::Preserve)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -55,6 +75,7 @@ impl ParquetReadControl {
             "samplerate" => Some(Self::SampleRate),
             "timestep" => Some(Self::TimeStep),
             "rowfilter" => Some(Self::RowFilter),
+            "variablenamingrule" => Some(Self::VariableNamingRule),
             _ => None,
         }
     }

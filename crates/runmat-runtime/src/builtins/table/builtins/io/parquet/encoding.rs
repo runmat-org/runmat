@@ -610,7 +610,7 @@ mod tests {
         let properties = table_public_properties(object).unwrap();
         let dimensions = Value::StringArray(
             runmat_value::StringArray::new(
-                vec!["CaptureTime".into(), "Variables".into()],
+                vec!["Capture Time".into(), "Variables".into()],
                 vec![1, 2],
             )
             .unwrap(),
@@ -648,7 +648,46 @@ mod tests {
         let plain = read(&path, &[]);
         assert_eq!(
             table_variable_names_from_object(&plain).unwrap(),
-            ["CaptureTime", "sample"]
+            ["Capture_Time", "sample"]
+        );
+        let preserved = read(
+            &path,
+            &[
+                text("VariableNamingRule"),
+                text("preserve"),
+                text("SelectedVariableNames"),
+                text("Capture Time"),
+            ],
+        );
+        assert_eq!(
+            table_variable_names_from_object(&preserved).unwrap(),
+            ["Capture Time"]
+        );
+        let modified = read(
+            ordinary_file,
+            &[
+                text("VariableNamingRule"),
+                text("modify"),
+                text("SelectedVariableNames"),
+                text("μ count"),
+            ],
+        );
+        assert_eq!(
+            table_variable_names_from_object(&modified).unwrap(),
+            ["Var1"]
+        );
+        let preserved = read(
+            ordinary_file,
+            &[
+                text("VariableNamingRule"),
+                text("preserve"),
+                text("SelectedVariableNames"),
+                text("μ count"),
+            ],
+        );
+        assert_eq!(
+            table_variable_names_from_object(&preserved).unwrap(),
+            ["μ count"]
         );
         let projected = read(
             &path,
@@ -672,6 +711,19 @@ mod tests {
             panic!("typed duration");
         };
         assert_eq!(days.as_f64_slice().unwrap(), &[0.25]);
+        assert_eq!(
+            table_public_properties(&projected)
+                .unwrap()
+                .fields
+                .get("DimensionNames"),
+            Some(&Value::StringArray(
+                runmat_value::StringArray::new(
+                    vec!["Capture_Time".into(), "Variables".into()],
+                    vec![1, 2],
+                )
+                .unwrap()
+            )),
+        );
         let named = read(
             ordinary_file,
             &[

@@ -1,6 +1,7 @@
 use super::*;
+use crate::builtins::table::{table_variable_names_from_object, table_variables_ref};
 use futures::executor::block_on;
-use runmat_value::Tensor;
+use runmat_value::{IntegerStorage, LogicalArray, StringArray, Tensor};
 
 fn tensor(data: &[f64], rows: usize, cols: usize) -> Value {
     Value::Tensor(Tensor::new(data.to_vec(), vec![rows, cols]).unwrap())
@@ -50,6 +51,49 @@ fn grouptransform_scatter_preserves_source_rows_and_broadcasts_callback() {
         numeric(output.value()),
         [3., 10., 7., 14., 2., 1., 6., 5., 10., 24., 10., 24., 8., 6., 8., 6.]
     );
+}
+
+#[test]
+fn grouptransform_keeps_each_grouping_column_when_there_is_one_observation() {
+    let data = tensor(&[3., 4.], 1, 2);
+    let method = Value::FunctionHandle("sum".into());
+    let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+    let numeric = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U64(vec![9_007_199_254_740_992, 9_007_199_254_740_993]),
+            vec![1, 2],
+        )
+        .unwrap(),
+    );
+    let logical = Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap());
+    let text =
+        Value::StringArray(StringArray::new(vec!["b".into(), "a".into()], vec![1, 2]).unwrap());
+    for groups in [numeric, logical, text] {
+        let out = transform(data.clone(), groups.clone(), vec![method.clone()]).unwrap();
+        let Value::OutputList(results) = out.value() else {
+            panic!("expected transformed data and grouping columns");
+        };
+        assert_eq!(results[0], data);
+        let Value::Cell(labels) = &results[1] else {
+            panic!("expected one cell per grouping column");
+        };
+        assert_eq!(labels.data().len(), 2);
+        for (column, label) in labels.data().iter().enumerate() {
+            let expected = super::super::splitapply::select_columns(&groups, &[column]).unwrap();
+            assert_eq!(*label, expected);
+        }
+    }
+
+    // A paged grouping array must not discard its later pages. A row
+    // vector also cannot supply one group key per observation of a column.
+    let paged = Value::Tensor(Tensor::new(vec![1., 2., 3., 4.], vec![1, 2, 2]).unwrap());
+    assert!(transform(data, paged, vec![method.clone()]).is_err());
+    assert!(transform(
+        tensor(&[3., 4.], 2, 1),
+        tensor(&[1., 2.], 1, 2),
+        vec![method],
+    )
+    .is_err());
 }
 
 #[test]

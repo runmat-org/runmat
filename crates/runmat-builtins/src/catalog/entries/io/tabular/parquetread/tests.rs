@@ -53,6 +53,14 @@ fn file_schema_is_a_host_table_not_a_guessed_scalar_struct() {
             if fact.runtime_class == Some(standard::TIMETABLE.owned()))
         );
     }
+    let preserve = request(vec![
+        text("f"),
+        text("VariableNamingRule"),
+        text("preserve"),
+    ]);
+    assert!(inference::infer(&preserve, &PARQUETREAD_CATALOG_ENTRY)
+        .diagnostics
+        .is_empty());
     let mut paged_text = valid.clone();
     for index in [0, 1, 3] {
         let length = paged_text
@@ -78,6 +86,7 @@ fn file_schema_is_a_host_table_not_a_guessed_scalar_struct() {
         vec![],
         vec![text("f"), text("RowGroups")],
         vec![text("f"), text("Unknown"), LiteralValue::Unknown],
+        vec![text("f"), text("VariableNamingRule"), text("unknown")],
         vec![
             text("f"),
             text("OutputType"),
