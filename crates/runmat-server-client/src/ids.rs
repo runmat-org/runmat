@@ -104,6 +104,7 @@ prefixed_id!(ProjectId, "proj_");
 prefixed_id!(ClusterId, "cls_");
 prefixed_id!(ClusterNodeId, "node_");
 prefixed_id!(FsVersionId, "fsv_");
+prefixed_id!(FsEntryId, "fse_");
 prefixed_id!(SnapshotId, "snap_");
 prefixed_id!(SimulationRunId, "run_");
 prefixed_id!(SimulationLeaseId, "simlease_");

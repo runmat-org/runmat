@@ -4,6 +4,7 @@ pub mod execution;
 pub mod fea;
 pub mod simulation;
 pub mod package_snapshot;
+pub mod snapshot_restore;
 pub mod packages;
 pub mod public_api;
 pub mod ids;
