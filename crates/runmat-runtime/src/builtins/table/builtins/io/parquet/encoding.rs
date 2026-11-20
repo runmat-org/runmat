@@ -422,8 +422,8 @@ mod tests {
             &DataType::Time64(TimeUnit::Microsecond)
         );
         assert_eq!(
-            reader.parquet_schema().column(1).logical_type(),
-            Some(LogicalType::time(false, ParquetTimeUnit::MICROS)),
+            reader.parquet_schema().column(1).logical_type_ref(),
+            Some(&LogicalType::time(false, ParquetTimeUnit::MICROS)),
         );
         for (column, tz) in [(2, None), (3, Some(zone))] {
             assert_eq!(
@@ -431,16 +431,16 @@ mod tests {
                 &DataType::Timestamp(TimeUnit::Microsecond, tz.map(Arc::from)),
             );
             assert_eq!(
-                reader.parquet_schema().column(column).logical_type(),
-                Some(LogicalType::timestamp(
+                reader.parquet_schema().column(column).logical_type_ref(),
+                Some(&LogicalType::timestamp(
                     tz.is_some(),
                     ParquetTimeUnit::MICROS
                 )),
             );
         }
         assert_eq!(
-            reader.parquet_schema().column(4).logical_type(),
-            Some(LogicalType::String),
+            reader.parquet_schema().column(4).logical_type_ref(),
+            Some(&LogicalType::String),
         );
         let category_field = reader.schema().field(4);
         assert_eq!(
