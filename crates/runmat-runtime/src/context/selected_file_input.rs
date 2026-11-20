@@ -77,22 +77,18 @@ impl CapturedFileInput {
             self.check()
         };
         check()?;
-        let lease = self
-            .lease
-            .as_ref()
-            .filter(|lease| {
-                lease.contract().opened_input_handle
-                    == Some(fs::FsFilePayloadContract::CallerOwnedBuffer)
-            })
-            .ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::Unsupported,
-                    format!(
-                        "selected {} provider has no bounded input handle",
-                        self.format
-                    ),
-                )
-            })?;
+        // The provider lease pins the selected filesystem revision. Its
+        // ordinary open contract may differ from the dedicated bounded input
+        // contract, which FsBoundedInput validates on the opened handle.
+        let lease = self.lease.as_ref().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!(
+                    "selected {} input has no filesystem resource lease",
+                    self.format
+                ),
+            )
+        })?;
         let metadata = self.provider.metadata(path).await?;
         check()?;
         if !metadata.is_file() || metadata.is_empty() || metadata.len() > maximum as u64 {
@@ -128,6 +124,12 @@ impl CapturedFileInput {
                 )
             })?;
         check()?;
+        if !source.is_valid() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("{} opened input authority was revoked", self.format),
+            ));
+        }
         let size = metadata.len();
         if source.resource_revision() != lease.contract().revision || source.opened_extent() != size
         {
