@@ -147,8 +147,8 @@ pub(super) const PROFSAVE: BuiltinCatalogEntry = BuiltinCatalogEntry {
         workspace_effect: None,
         environment_effect: None,
         effects: &[
-            EffectKind::Clock,
             EffectKind::FilesystemWrite,
+            EffectKind::Clock,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
         ],
