@@ -43,6 +43,22 @@ fn set_moments(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<Rooted
     ))
 }
 
+fn measure(
+    runtime: &RuntimeContext,
+    model: &RootedValue,
+    weights: &Value,
+    method: evaluation::Measure,
+    outputs: usize,
+) -> BuiltinResult<[Option<RootedValue>; 2]> {
+    let args = [model.value().clone(), weights.clone()];
+    block_on(evaluation::evaluate(
+        runtime,
+        FunctionArgumentView::from_slice(&args),
+        method,
+        outputs,
+    ))
+}
+
 fn set_linear(
     runtime: &RuntimeContext,
     args: &[Value],
@@ -766,6 +782,19 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     expect_tensor(object(&moments), "AssetMean", [2, 1], &[0.25; 2]);
     expect_tensor(object(&moments), "AssetCovar", [2, 2], &[1., 0., 0., 4.]);
     assert!(ledger.snapshot().free_bytes() < retained);
+    let moment_storage = ledger.snapshot().free_bytes();
+    let measured = measure(
+        &runtime,
+        &moments,
+        &tensor([2, 1], &[0.5, 0.5]),
+        evaluation::Measure::Moments,
+        2,
+    )
+    .unwrap();
+    assert!(measured.iter().all(Option::is_some));
+    assert!(ledger.snapshot().free_bytes() < moment_storage);
+    drop(measured);
+    assert_eq!(ledger.snapshot().free_bytes(), moment_storage);
     drop(moments);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
     let denied = set_moments(
@@ -987,6 +1016,16 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     let [mean, covariance] = moments::get(&runtime, receiver_args(&correlated), 2).unwrap();
     check(mean, [2, 1], &[0.125; 2]);
     check(covariance, [2, 2], &[1., 0.25, 0.25, 4.]);
+    let [risk, rest] = measure(
+        &runtime,
+        &correlated,
+        &tensor([2, 1], &[0.5, 0.25]),
+        evaluation::Measure::Risk,
+        1,
+    )
+    .unwrap();
+    check(risk, [1, 1], &[0.75]);
+    assert!(rest.is_none());
     let retained = set_moments(&runtime, &[correlated.value().clone(), Value::Num(0.25)]).unwrap();
     let field = |model: &RootedValue| {
         let Some(Value::Tensor(covariance)) = object(model).property("AssetCovar") else {
@@ -1011,6 +1050,16 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         [2, 2],
         &[1., 0.25, 0.25, 4.],
     );
+    let [expected, rest] = measure(
+        &runtime,
+        &cleared,
+        &tensor([2, 1], &[0.5, 0.25]),
+        evaluation::Measure::Return,
+        1,
+    )
+    .unwrap();
+    check(expected, [1, 1], &[0.1875]);
+    assert!(rest.is_none());
     let nonconvex = set_moments(
         &runtime,
         &[
@@ -1030,7 +1079,10 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         .is_err());
     }
     // Explicit Both, omitted Choice and [] all select min risk first.
-    for choice in [None, Some(Value::string("Both")), Some(tensor([0, 0], &[]))] {
+    for (case, choice) in [None, Some(Value::string("Both")), Some(tensor([0, 0], &[]))]
+        .into_iter()
+        .enumerate()
+    {
         let [weights, purchases, sales] = block_on(frontier::estimate(
             &runtime,
             original.value(),
@@ -1038,9 +1090,67 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
             3,
         ))
         .unwrap();
+        if case == 0 {
+            let [risk, ret] = measure(
+                &runtime,
+                &original,
+                weights.as_ref().unwrap().value(),
+                evaluation::Measure::Moments,
+                2,
+            )
+            .unwrap();
+            check(risk, [2, 1], &[0.8_f64.sqrt(), 2.]);
+            check(ret, [2, 1], &[0.15, 0.25]);
+        }
         check(weights, [2, 2], &[0.8, 0.2, 0.0, 1.0]);
         check(purchases, [2, 2], &[0.3, 0.0, 0.0, 0.5]);
         check(sales, [2, 2], &[0.0, 0.3, 0.5, 0.0]);
+    }
+    let cash_proxy = run(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::string("RiskFreeRate"),
+            Value::Num(0.0625),
+        ],
+    )
+    .unwrap();
+    // Zero and short/leveraged supplied holdings are measured as supplied,
+    // even though this model's ordinary frontier fixes its risky sum at one.
+    let explicit = tensor([2, 3], &[0.5, 0.25, 0., 0., 1.25, -0.25]);
+    let [risk, ret] = measure(
+        &runtime,
+        &cash_proxy,
+        &explicit,
+        evaluation::Measure::Moments,
+        2,
+    )
+    .unwrap();
+    check(risk, [3, 1], &[0.5_f64.sqrt(), 0., 1.8125_f64.sqrt()]);
+    check(ret, [3, 1], &[0.140625, 0.0625, 0.09375]);
+    let [risk, not_requested] = measure(
+        &runtime,
+        &cash_proxy,
+        &tensor([2, 1], &[f64::MAX / 2., 0.]),
+        evaluation::Measure::Moments,
+        1,
+    )
+    .unwrap();
+    check(risk, [1, 1], &[f64::MAX / 2.]);
+    assert!(not_requested.is_none());
+    for malformed in [
+        tensor([1, 2], &[0.5, 0.5]),
+        tensor([2, 1], &[0.5, f64::NAN]),
+        tensor([2, 0], &[]),
+    ] {
+        assert!(measure(
+            &runtime,
+            &cash_proxy,
+            &malformed,
+            evaluation::Measure::Return,
+            1
+        )
+        .is_err());
     }
     // Interior, below range, above range, then the repeated interior target.
     // Preserve column order, and compute all trades against the same InitPort.

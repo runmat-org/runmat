@@ -14,6 +14,7 @@ use crate::execution::{RootedValue, RootedValueLease};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_types::standard;
 use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
+use std::ops::AsyncFnMut;
 
 #[path = "portfolio/frontier.rs"]
 mod frontier;
@@ -27,6 +28,8 @@ mod box_budget;
 mod linear;
 #[path = "portfolio/moments.rs"]
 mod moments;
+#[path = "portfolio/evaluation.rs"]
+mod evaluation;
 
 use runmat_builtins::PortfolioProperty as Property;
 
@@ -397,6 +400,28 @@ fn asset_count(value: &Value) -> BuiltinResult<Option<usize>> {
     Ok(Some(n as usize))
 }
 
+fn retained_tensor(value: &Value, shape: [usize; 2]) -> BuiltinResult<Option<&Tensor>> {
+    if is_empty(value) {
+        return Ok(None);
+    }
+    let Value::Tensor(tensor) = value else {
+        return Err(invalid(
+            "portfolio data must be a canonical real double tensor",
+        ));
+    };
+    if tensor.shape() != shape || tensor.as_f64_slice().is_none() {
+        return Err(invalid("portfolio data does not match NumAssets"));
+    }
+    tensor
+        .validate_shape()
+        .map_err(|_| invalid("invalid retained portfolio shape"))?;
+    Ok(Some(tensor))
+}
+
+fn doubles(tensor: &Tensor) -> &[f64] {
+    tensor.as_f64_slice().expect("validated retained double")
+}
+
 #[derive(Clone, Copy)]
 enum Real<'a> {
     Scalar(f64),
@@ -572,6 +597,20 @@ impl<'a> Work<'a> {
         shape: [usize; 2],
         value: impl Fn(usize) -> f64,
     ) -> BuiltinResult<Value> {
+        self.write_double_tensor(shape, async |_, start, values| {
+            for (offset, entry) in values.iter_mut().enumerate() {
+                *entry = value(start + offset);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn write_double_tensor(
+        &mut self,
+        shape: [usize; 2],
+        mut fill: impl AsyncFnMut(&mut Self, usize, &mut [f64]) -> BuiltinResult<()>,
+    ) -> BuiltinResult<Value> {
         let runtime = self.runtime;
         let failure = |source| allocation(runtime, source);
         self.check()?;
@@ -587,9 +626,7 @@ impl<'a> Work<'a> {
                 .map_err(failure)?;
             let data = output.as_f64_slice_mut().expect("double tensor");
             for (chunk, values) in data.chunks_mut(Self::CHUNK).enumerate() {
-                for (offset, entry) in values.iter_mut().enumerate() {
-                    *entry = value(chunk * Self::CHUNK + offset);
-                }
+                fill(self, chunk * Self::CHUNK, values).await?;
                 self.completed(values.len()).await?;
                 receipt.checkpoint(runtime).map_err(failure)?;
             }
@@ -603,7 +640,8 @@ impl<'a> Work<'a> {
             runmat_value::exact_capacity_vec(count).map_err(|source| failure(source.into()))?;
         for start in (0..count).step_by(Self::CHUNK) {
             let end = count.min(start.saturating_add(Self::CHUNK));
-            output.extend((start..end).map(&value));
+            output.resize(end, 0.);
+            fill(self, start, &mut output[start..end]).await?;
             self.completed(end - start).await?;
         }
         self.check()?;

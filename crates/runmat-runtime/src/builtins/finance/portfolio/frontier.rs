@@ -355,28 +355,14 @@ impl<'a> Model<'a> {
     }
 
     async fn gross_return(&self, weights: &[f64], work: &mut Work<'_>) -> BuiltinResult<f64> {
-        let mut risky = 0.;
-        let mut invested = 0.;
-        let fixed_budget = self.feasible.fixed_budget();
-        let variable_cash = self.risk_free != 0. && fixed_budget.is_none();
-        for (holdings, means) in weights
-            .chunks(Work::CHUNK)
-            .zip(self.mean.chunks(Work::CHUNK))
-        {
-            for (&weight, &mean) in holdings.iter().zip(means) {
-                risky = weight.mul_add(mean, risky);
-                if variable_cash {
-                    invested += weight;
-                }
-            }
-            work.completed(holdings.len()).await?;
-        }
-        let gross = if self.risk_free == 0. {
-            risky
-        } else {
-            self.risk_free
-                .mul_add(1. - fixed_budget.unwrap_or(invested), risky)
-        };
+        let gross = moments::gross_return(
+            weights,
+            self.mean,
+            self.risk_free,
+            self.feasible.fixed_budget(),
+            work,
+        )
+        .await?;
         if !gross.is_finite() {
             return Err(failure(
                 "Unverified",
@@ -463,28 +449,6 @@ fn failure(code: &str, detail: &str) -> RuntimeError {
         .with_builtin("Portfolio")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()
-}
-
-fn retained_tensor(value: &Value, shape: [usize; 2]) -> BuiltinResult<Option<&Tensor>> {
-    if is_empty(value) {
-        return Ok(None);
-    }
-    let Value::Tensor(tensor) = value else {
-        return Err(invalid(
-            "portfolio data must be a canonical real double tensor",
-        ));
-    };
-    if tensor.shape() != shape || tensor.as_f64_slice().is_none() {
-        return Err(invalid("portfolio data does not match NumAssets"));
-    }
-    tensor
-        .validate_shape()
-        .map_err(|_| invalid("invalid retained portfolio shape"))?;
-    Ok(Some(tensor))
-}
-
-fn doubles(tensor: &Tensor) -> &[f64] {
-    tensor.as_f64_slice().expect("validated retained double")
 }
 
 fn backing<T>(count: usize, runtime: &RuntimeContext) -> BuiltinResult<Vec<T>> {

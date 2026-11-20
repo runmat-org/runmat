@@ -52,7 +52,7 @@ pub(super) async fn set(
     }
     let assets = assets.unwrap_or(1);
     if let Some(covariance) = covariance {
-        verify_covariance(covariance, &mut work).await?;
+        covariance_kind(covariance, SET, &mut work).await?;
     }
     let count = Value::Num(assets as f64);
     let new_mean = mean.project(MEAN, assets, &mut work).await?;
@@ -68,23 +68,67 @@ pub(super) async fn set(
     publish_authored_fields(&work, fields)
 }
 
-async fn verify_covariance(value: Real<'_>, work: &mut Work<'_>) -> BuiltinResult<()> {
+#[derive(Clone, Copy)]
+pub(super) enum CovarianceKind {
+    Diagonal,
+    Correlated,
+}
+
+/// The input has already passed the shared Real covariance shape/value checks.
+pub(super) async fn covariance_kind(
+    value: Real<'_>,
+    method: &'static str,
+    work: &mut Work<'_>,
+) -> BuiltinResult<CovarianceKind> {
     let (data, [rows, columns]) = value.parts();
     // The validated scalar and vector inputs expand to a nonnegative
     // diagonal, so they need no solver workspace to certify.
     if rows == 1 || columns == 1 {
-        return Ok(());
+        return Ok(CovarianceKind::Diagonal);
     }
     for (column, values) in data.chunks_exact(rows).enumerate() {
         // Symmetry is already checked; test only the strict upper triangle.
         for chunk in values[..column].chunks(Work::CHUNK) {
             if chunk.iter().any(|&value| value != 0.) {
-                return frontier::verify_covariance(rows, data, SET, work).await;
+                frontier::verify_covariance(rows, data, method, work).await?;
+                return Ok(CovarianceKind::Correlated);
             }
             work.completed(chunk.len()).await?;
         }
     }
-    Ok(())
+    Ok(CovarianceKind::Diagonal)
+}
+
+/// Return proxy shared with the numerical frontier. A solver certificate
+/// may supply its exact fixed risky budget; explicit weights supply their
+/// own cash position and never inherit the constraint.
+pub(super) async fn gross_return(
+    weights: &[f64],
+    mean: &[f64],
+    risk_free: f64,
+    fixed_budget: Option<f64>,
+    work: &mut Work<'_>,
+) -> BuiltinResult<f64> {
+    if weights.len() != mean.len() {
+        return Err(invalid("weights do not match AssetMean"));
+    }
+    let mut risky = 0.;
+    let mut invested = 0.;
+    let variable_cash = risk_free != 0. && fixed_budget.is_none();
+    for (holdings, means) in weights.chunks(Work::CHUNK).zip(mean.chunks(Work::CHUNK)) {
+        for (&weight, &mean) in holdings.iter().zip(means) {
+            risky = weight.mul_add(mean, risky);
+            if variable_cash {
+                invested += weight;
+            }
+        }
+        work.completed(holdings.len()).await?;
+    }
+    Ok(if risk_free == 0. {
+        risky
+    } else {
+        risk_free.mul_add(1. - fixed_budget.unwrap_or(invested), risky)
+    })
 }
 
 pub(super) fn get(
