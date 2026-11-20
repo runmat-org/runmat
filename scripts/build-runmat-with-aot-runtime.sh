@@ -6,6 +6,7 @@ build_root="$(mktemp -d "${TMPDIR:-/tmp}/runmat-aot-build.XXXXXX")"
 trap 'rm -rf "$build_root"' EXIT
 rustc_log="$build_root/native-static-libs.log"
 target="${RUNMAT_BUILD_TARGET:-${CARGO_BUILD_TARGET:-}}"
+linux_hdf5_mode="${RUNMAT_LINUX_HDF5_MODE:-system}"
 locked_args=()
 build_args=()
 runtime_no_default=false
@@ -19,6 +20,10 @@ record_runtime_features() {
     case "$feature" in
       wgpu|runmat/wgpu) runtime_wgpu=true ;;
       cuda|runmat/cuda) runtime_cuda=true ;;
+      release-hdf5/*|runmat/release-hdf5/*)
+        echo "Set RUNMAT_LINUX_HDF5_MODE=bundled to select HDF5 for both deployment phases" >&2
+        exit 2
+        ;;
     esac
   done
 }
@@ -55,8 +60,8 @@ while (($#)); do
       runtime_no_default=true
       build_args+=("$argument")
       ;;
-    --features)
-      [[ $# -ge 2 ]] || { echo "--features requires a value" >&2; exit 2; }
+    --features|-F)
+      [[ $# -ge 2 ]] || { echo "$argument requires a value" >&2; exit 2; }
       record_runtime_features "$2"
       build_args+=("$argument" "$2")
       shift
@@ -107,6 +112,22 @@ host_target="$("${RUSTC:-rustc}" -vV | sed -n 's/^host: //p')"
 # Keep the deployment minimum shared without changing the caller's environment.
 darwin_command=(env)
 effective_target="${target:-$host_target}"
+case "$linux_hdf5_mode" in
+  system) ;;
+  bundled)
+    if [[ "$effective_target" != x86_64-unknown-linux-gnu || "$host_target" != "$effective_target" ]]; then
+      echo "Bundled Linux HDF5 requires a native x86_64-unknown-linux-gnu build" >&2
+      exit 2
+    fi
+    hdf5_features=release-hdf5/static,release-hdf5/zlib
+    runtime_build+=(--features "$hdf5_features")
+    build_args+=(--features "$hdf5_features")
+    ;;
+  *)
+    echo "RUNMAT_LINUX_HDF5_MODE must be system or bundled" >&2
+    exit 2
+    ;;
+esac
 if [[ "$effective_target" == *-apple-darwin || "$host_target" == *-apple-darwin ]]; then
   macos_minimum="${MACOSX_DEPLOYMENT_TARGET:-}"
   cmake_minimum="${CMAKE_OSX_DEPLOYMENT_TARGET:-}"
@@ -130,6 +151,10 @@ fi
 deployment_command=(env)
 if [[ "$effective_target" == *-apple-darwin ]]; then
   deployment_command=("${darwin_command[@]}")
+elif [[ "$linux_hdf5_mode" == bundled ]]; then
+  # The pinned hdf5-metno-sys build script uses dynamic discovery when this
+  # variable is present, even when its static feature is enabled.
+  deployment_command=(env -u HDF5_DIR)
 fi
 pack_deployment_command=(env)
 if [[ "$host_target" == *-apple-darwin ]]; then
@@ -187,6 +212,10 @@ pack_args=(
 )
 read -r -a native_tokens <<< "$native_line"
 for token in "${native_tokens[@]}"; do
+  if [[ "$linux_hdf5_mode" == bundled && ( "$token" == *hdf5* || "$token" == *HDF5* ) ]]; then
+    echo "Bundled AOT runtime unexpectedly requires an external HDF5 linker input: $token" >&2
+    exit 1
+  fi
   pack_args+=(--native-link-token "$token")
 done
 pack_command+=(-p runmat-aot --bin runmat-aot-pack --)

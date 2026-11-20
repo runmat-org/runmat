@@ -51,7 +51,7 @@ The native build touches numerical, graphics, and networking libraries.
 | OpenSSL | Linux release builds use system OpenSSL. Non-Linux release targets enable `vendored-openssl`. |
 | WGPU/GUI stack | Native plotting and GPU builds pull WGPU, windowing, EGL/GL, Wayland/X11, udev, and related platform packages. |
 | ZeroMQ | CI and runner provisioning install ZeroMQ packages for environments that need the server/client stack. |
-| HDF5 | Native runtime builds require HDF5 headers and libraries for `h5read`, `h5write`, and related builtins. Linux uses the distro package, macOS uses Homebrew, and Windows uses vcpkg. |
+| HDF5 | Ordinary Linux builds use the distro package and Windows uses vcpkg. macOS builds use the locked static source by default. The Linux distribution helper can opt into the same source build. |
 
 `crates/runmat-runtime/build.rs` participates in BLAS/LAPACK discovery when `blas-lapack` is enabled. It honors the standard library hints used by local packages and vcpkg: `VCPKG_ROOT`, `VCPKGRS_TRIPLET`, `VCPKG_DEFAULT_TRIPLET`, `OPENBLAS_DIR`, `BLAS_LIB_DIR`, `BLAS_LIBS`, `LAPACK_LIB_DIR`, and `LAPACK_LIBS`.
 
@@ -64,7 +64,7 @@ sudo apt-get install -y libhdf5-dev libopenblas-dev liblapack-dev libzmq3-dev pk
 On macOS, install the corresponding native dependencies with:
 
 ```bash
-brew install hdf5 zeromq
+brew install cmake zeromq
 ```
 
 On Windows, install `hdf5`, `openblas`, `lapack-reference` (or the CI-specific LAPACK package), `zeromq`, and `opencascade` through the same vcpkg triplet. Set `HDF5_DIR` to the absolute vcpkg installed-prefix directory so `hdf5-metno-sys` finds the matching headers, import library, and runtime DLL.
@@ -103,7 +103,7 @@ cargo build --locked --release --bin runmat --features blas-lapack
 cargo build --locked --release --bin runmat --features blas-lapack,vendored-openssl
 ```
 
-Linux release builds use the first form. Windows and macOS release builds use the vendored OpenSSL form.
+The first form uses Linux system libraries, including HDF5. Windows and macOS release builds use the vendored OpenSSL form.
 
 ### Native standalone runtime
 
@@ -151,6 +151,39 @@ node scripts/distribution/accept-aot-runtime-pack.mjs \
 This check uses synthetic source and a temporary `RUNMAT_AOT_CACHE_DIR`. It exercises ordinary execution without a pack, offline and unattended misses, concurrent installation, bounded retention, offline compilation, standalone output and corrupt-pack refusal. The receipt binds the binary and pack digests. The temporary cache is removed after the check.
 
 Published download retrieval and interactive terminal consent need separate release checks; this offline cohort does not exercise them.
+
+#### Build with bundled HDF5 on Linux
+
+On a native x86-64 RHEL 9-compatible build environment with glibc 2.34, opt
+into the locked HDF5 source and its zlib filter for both the CLI and the
+matching AOT runtime pack:
+
+```bash
+RUNMAT_LINUX_HDF5_MODE=bundled bash scripts/build-runmat-with-aot-runtime.sh \
+  --locked --offline --release --target x86_64-unknown-linux-gnu \
+  --bin runmat --features blas-lapack,occt-native
+```
+
+Prepare the locked Cargo inputs, repository Rust toolchain, CMake, C/C++
+toolchain, and the normal release BLAS/LAPACK, OpenSSL, ZeroMQ, graphics and
+OpenCASCADE dependencies in that environment. Keep the system HDF5
+development package (for example, `hdf5-devel` on the qualified RHEL build
+host) for the host packer. It is not an installation requirement for
+the bundled-HDF5 CLI or its compiled programs. Any bundled native libraries
+must also use the glibc 2.34 baseline. The mode removes `HDF5_DIR` for the
+two target builds so a system HDF5 install cannot override the source
+selection. Ordinary Cargo builds and the host packer keep their existing
+dependency policy. Selecting the Rust target triple alone does not set a
+glibc baseline.
+
+Pass `--bundled-linux-hdf5` as the first argument to either verifier above.
+This mode uses `readelf` (binutils) and checks the CLI and the executable
+produced by the matching pack for shared HDF5 imports. It does not consult
+`pkg-config` for HDF5 or use inherited library-path overrides. Qualify the
+same packaged bytes on clean RHEL and Ubuntu hosts, including the glibc
+and other loader imports, compressed HDF5 data, and the supported Level 5
+MAT format. The staged-product smoke (`accept-native-product.mjs`) accepts
+the same flag to run its compiler probe without HDF5 development paths.
 
 #### Select execution backends
 

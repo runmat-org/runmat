@@ -7752,6 +7752,7 @@ dependencies = [
  "env_logger",
  "futures",
  "git2",
+ "hdf5-metno",
  "hex",
  "keyring",
  "libc",
@@ -8035,6 +8036,7 @@ dependencies = [
 name = "runmat-aot-runtime"
 version = "0.7.2"
 dependencies = [
+ "hdf5-metno",
  "runmat-accelerate",
  "runmat-accelerate-api",
  "runmat-builtins",
