@@ -219,4 +219,72 @@ fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
             rows.map(|index| Some(labels[index].to_owned()))
         );
     }
+
+    check_clock_boundaries(values, method);
+}
+
+fn check_clock_boundaries(values: Value, method: Value) {
+    let dates = block_on(builtin(
+        None,
+        "datetime",
+        vec![tensor(
+            &[
+                2020., 2020., 2020., 2020., 2020., 2020., // year
+                1., 1., 1., 1., 1., 1., // month
+                1., 2., 2., 2., 2., 2., // day
+                23., 0., 0., 0., 0., 1., // hour
+                59., 0., 0., 0., 1., 0., // minute
+                59.999, 0., 0.25, 1., 0., 0., // second
+            ],
+            6,
+            6,
+        )],
+    ))
+    .unwrap();
+    for (unit, left, right) in [
+        (
+            "second",
+            ([3., 27., 27., 14., 11., 13.], "02-Jan-2020 00:00:00"),
+            ([23., 23., 21., 21., 11., 13.], "01-Jan-2020 23:59:59"),
+        ),
+        (
+            "minute",
+            ([3., 41., 41., 41., 11., 13.], "02-Jan-2020 00:00:00"),
+            ([23., 23., 32., 32., 32., 13.], "01-Jan-2020 23:59:00"),
+        ),
+        (
+            "hour",
+            ([3., 52., 52., 52., 52., 13.], "02-Jan-2020 00:00:00"),
+            ([23., 23., 45., 45., 45., 45.], "01-Jan-2020 23:00:00"),
+        ),
+        (
+            "day",
+            ([3., 65., 65., 65., 65., 65.], "02-Jan-2020"),
+            ([23., 23., 45., 45., 45., 45.], "01-Jan-2020"),
+        ),
+    ] {
+        for (edge, (sums, midnight)) in [("left", left), ("right", right)] {
+            let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+            let output = transform(
+                values.clone(),
+                dates.value().clone(),
+                vec![
+                    Value::string(unit),
+                    method.clone(),
+                    Value::string("IncludedEdge"),
+                    Value::string(edge),
+                ],
+            )
+            .unwrap();
+            let Value::OutputList(results) = output.value() else {
+                panic!("expected data and civil clock bins");
+            };
+            assert_eq!(numeric(&results[0]), sums, "{unit}, {edge}");
+            let Value::Object(bins) = &results[1] else {
+                panic!("expected categorical civil clock bins");
+            };
+            let labels = crate::builtins::table::categorical_observation_labels(bins).unwrap();
+            assert_eq!(labels[1].as_deref(), Some(midnight), "{unit}, {edge}");
+        }
+    }
 }

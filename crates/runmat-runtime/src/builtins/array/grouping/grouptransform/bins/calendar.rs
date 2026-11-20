@@ -3,13 +3,54 @@
 use super::{invalid, BuiltinResult, RootedValue, RuntimeContext};
 use crate::builtins::datetime::{naive_from_datenum, serials_from_datetime_value};
 use crate::builtins::table::categorical_bin_column;
-use chrono::Datelike;
+use chrono::{Datelike, NaiveDateTime};
 use runmat_value::Value;
+
+mod clock;
 
 const MAX_CALENDAR_BINS: usize = 1_000_000;
 
 #[derive(Clone, Copy)]
 pub(super) enum Unit {
+    Clock(clock::Unit),
+    Months(MonthUnit),
+}
+
+impl Unit {
+    pub(super) fn from_name(name: &str) -> Option<Self> {
+        clock::Unit::from_name(name)
+            .map(Self::Clock)
+            .or_else(|| MonthUnit::from_name(name).map(Self::Months))
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Clock(unit) => unit.name(),
+            Self::Months(unit) => unit.name(),
+        }
+    }
+
+    fn locate(self, serial: f64) -> BuiltinResult<Option<Observation>> {
+        if serial.is_nan() {
+            return Ok(None);
+        }
+        let civil = naive_from_datenum(serial)?;
+        match self {
+            Self::Clock(unit) => unit.locate(serial, civil).map(Some),
+            Self::Months(unit) => Ok(Some(unit.locate(serial, civil))),
+        }
+    }
+
+    fn label(self, period: i64, first: i64, include_right: bool) -> BuiltinResult<String> {
+        match self {
+            Self::Clock(unit) => unit.label(period),
+            Self::Months(unit) => unit.label(period, first, include_right),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum MonthUnit {
     Year,
     Quarter,
     Month,
@@ -17,8 +58,8 @@ pub(super) enum Unit {
     Century,
 }
 
-impl Unit {
-    pub(super) fn from_name(value: &str) -> Option<Self> {
+impl MonthUnit {
+    fn from_name(value: &str) -> Option<Self> {
         match value {
             "year" => Some(Self::Year),
             "quarter" => Some(Self::Quarter),
@@ -29,7 +70,7 @@ impl Unit {
         }
     }
 
-    pub(super) fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             Self::Year => "year",
             Self::Quarter => "quarter",
@@ -49,20 +90,16 @@ impl Unit {
         }
     }
 
-    fn locate(self, serial: f64) -> BuiltinResult<Option<Observation>> {
-        if serial.is_nan() {
-            return Ok(None);
-        }
-        let civil = naive_from_datenum(serial)?;
+    fn locate(self, serial: f64, civil: NaiveDateTime) -> Observation {
         let month = i64::from(civil.year()) * 12 + i64::from(civil.month0());
         let months = self.months();
-        Ok(Some(Observation {
+        Observation {
             period: month.div_euclid(months),
             // In civil serial dates, midnight is the integral day number.
             opening_edge: civil.day() == 1
                 && month.rem_euclid(months) == 0
                 && serial.fract() == 0.0,
-        }))
+        }
     }
 
     fn label(self, period: i64, first: i64, include_right: bool) -> BuiltinResult<String> {
