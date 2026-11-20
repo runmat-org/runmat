@@ -57,7 +57,7 @@ impl Unit {
     }
 
     pub(super) fn locate(self, serial: f64, civil: NaiveDateTime) -> BuiltinResult<Observation> {
-        let mut period = (civil.and_utc().timestamp() - self.anchor()).div_euclid(self.seconds());
+        let mut period = self.period(civil);
         let mut opening = datenum_from_naive(self.start(period)?);
         // Converting a civil serial back to a timestamp can round an exact
         // input edge to just before that edge. Compare against the same
@@ -108,7 +108,11 @@ impl Unit {
         Ok(start.format(format).to_string())
     }
 
-    fn start(self, period: i64) -> BuiltinResult<NaiveDateTime> {
+    pub(super) fn period(self, civil: NaiveDateTime) -> i64 {
+        (civil.and_utc().timestamp() - self.anchor()).div_euclid(self.seconds())
+    }
+
+    pub(super) fn start(self, period: i64) -> BuiltinResult<NaiveDateTime> {
         let seconds = period * self.seconds() + self.anchor();
         DateTime::from_timestamp(seconds, 0)
             .map(|date| date.naive_utc())

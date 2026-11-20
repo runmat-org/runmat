@@ -3,6 +3,7 @@ use super::*;
 mod cyclic;
 mod edges;
 mod weeks;
+mod zoned_periods;
 
 #[test]
 fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
@@ -227,6 +228,7 @@ fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
     check_clock_boundaries(values.clone(), method.clone());
     check_elapsed_boundaries(values.clone(), method.clone());
     cyclic::check(values.clone(), method.clone());
+    zoned_periods::check(method.clone());
     weeks::check(values.clone(), method.clone());
     edges::check(values, method);
 }

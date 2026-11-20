@@ -20,7 +20,8 @@ pub(super) async fn project(
     label: impl Fn(i64, i64, i64) -> BuiltinResult<String>,
 ) -> BuiltinResult<RootedValue> {
     let (source, observations) = observe(runtime, source, locate).await?;
-    let (assignments, categories) = bins(&observations, include_right, label)?;
+    let (assignments, categories) =
+        bins(&observations, include_right, label, |period| Ok(period - 1))?;
     publish(runtime, source, assignments, categories)
 }
 
@@ -77,10 +78,11 @@ pub(super) fn publish(
     )
 }
 
-fn bins(
+pub(super) fn bins(
     observations: &[Option<Observation>],
     include_right: bool,
     label: impl Fn(i64, i64, i64) -> BuiltinResult<String>,
+    preceding: impl Fn(i64) -> BuiltinResult<i64>,
 ) -> BuiltinResult<(Vec<Option<usize>>, Vec<String>)> {
     let limits = observations.iter().flatten().fold(None, |limits, row| {
         Some(match limits {
@@ -100,13 +102,18 @@ fn bins(
     let assignments = observations
         .iter()
         .map(|row| {
-            row.map(|row| {
+            row.map(|row| -> BuiltinResult<usize> {
                 // The first interval includes its outer edge under either rule.
-                let previous = include_right && row.opening_edge && row.period > first;
-                (row.period - first - i64::from(previous)) as usize
+                let period = if include_right && row.opening_edge && row.period > first {
+                    preceding(row.period)?.max(first)
+                } else {
+                    row.period
+                };
+                Ok((period - first) as usize)
             })
+            .transpose()
         })
-        .collect();
+        .collect::<BuiltinResult<_>>()?;
     let categories = (first..=last)
         .map(|period| label(period, first, last))
         .collect::<BuiltinResult<Vec<_>>>()?;

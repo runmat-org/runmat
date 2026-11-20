@@ -4,12 +4,13 @@ use crate::context::{
     RuntimeContext,
 };
 use crate::BuiltinResult;
-#[cfg(test)]
-use chrono::NaiveDate;
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDateTime, Timelike};
+use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, NaiveDateTime, Timelike};
 #[cfg(test)]
 use jiff::Timestamp;
-use jiff::{civil, tz::TimeZone};
+use jiff::{
+    civil,
+    tz::{AmbiguousOffset, TimeZone},
+};
 use runmat_time::IanaTimeZone;
 use runmat_value::zoned_datetime::{DatetimeZone, PosixInstant};
 #[cfg(test)]
@@ -51,6 +52,18 @@ impl ZonedCivilCalendar {
             Self::Named(rules) => rules.offset_at_instant(instant)?,
         };
         instant.display_at_offset(offset)
+    }
+
+    /// The first instant at the civil date boundary. If midnight falls inside
+    /// a gap, the boundary is the transition itself, even for a skipped date.
+    pub(crate) fn date_boundary(&self, date: NaiveDate) -> Option<PosixInstant> {
+        match self {
+            Self::Fixed(offset) => {
+                let seconds = date.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
+                PosixInstant::new(seconds.checked_sub(i64::from(*offset))?, 0)
+            }
+            Self::Named(rules) => rules.date_boundary(date),
+        }
     }
 }
 
@@ -106,6 +119,31 @@ impl CapturedCalendar {
 
     fn capture_with<E>(capture: impl FnOnce() -> Result<TimeZone, E>) -> Result<Self, E> {
         capture().map(|zone| Self { zone })
+    }
+
+    fn date_boundary(&self, date: NaiveDate) -> Option<PosixInstant> {
+        let midnight = civil::Date::new(
+            date.year().try_into().ok()?,
+            date.month().try_into().ok()?,
+            date.day().try_into().ok()?,
+        )
+        .ok()?
+        .at(0, 0, 0, 0);
+        let boundary = self.zone.to_ambiguous_timestamp(midnight);
+        let earliest = boundary.earlier().ok()?;
+        let timestamp = if matches!(boundary.offset(), AmbiguousOffset::Gap { .. }) {
+            let latest = boundary.later().ok()?;
+            let transition = self.zone.following(earliest).next()?.timestamp();
+            if transition > latest {
+                return None;
+            }
+            transition
+        } else {
+            // In a fold, the first occurrence opens the new period.
+            earliest
+        };
+        // A midnight or transition in these rules is at a whole second.
+        PosixInstant::new(timestamp.as_second(), 0)
     }
 
     pub(super) fn local_to_instant(&self, local: NaiveDateTime) -> Option<RuntimeCalendarInstant> {

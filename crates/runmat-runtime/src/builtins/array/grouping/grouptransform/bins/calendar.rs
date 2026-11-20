@@ -12,6 +12,7 @@ use runmat_value::Value;
 mod clock;
 mod components;
 mod name;
+mod zoned;
 pub(super) use components::Component;
 pub(super) use name::Name;
 
@@ -51,6 +52,13 @@ impl Unit {
             Self::Clock(unit) => unit.label(period, first, include_right),
             Self::Months(unit) => unit.label(period, first, include_right),
         }
+    }
+
+    fn uses_civil_dates(self) -> bool {
+        matches!(
+            self,
+            Self::Clock(clock::Unit::Day | clock::Unit::Week) | Self::Months(_)
+        )
     }
 }
 
@@ -95,15 +103,25 @@ impl MonthUnit {
         }
     }
 
+    fn period(self, civil: NaiveDateTime) -> i64 {
+        (i64::from(civil.year()) * 12 + i64::from(civil.month0())).div_euclid(self.months())
+    }
+
+    fn date(self, period: i64) -> Option<chrono::NaiveDate> {
+        let start = period.checked_mul(self.months())?;
+        chrono::NaiveDate::from_ymd_opt(
+            start.div_euclid(12).try_into().ok()?,
+            (start.rem_euclid(12) + 1) as u32,
+            1,
+        )
+    }
+
     fn locate(self, serial: f64, civil: NaiveDateTime) -> Observation {
-        let month = i64::from(civil.year()) * 12 + i64::from(civil.month0());
-        let months = self.months();
+        let period = self.period(civil);
         Observation {
-            period: month.div_euclid(months),
+            period,
             // In civil serial dates, midnight is the integral day number.
-            opening_edge: civil.day() == 1
-                && month.rem_euclid(months) == 0
-                && serial.fract() == 0.0,
+            opening_edge: serial.fract() == 0.0 && self.date(period) == Some(civil.date()),
         }
     }
 
@@ -143,6 +161,14 @@ pub(super) async fn project(
     unit: Unit,
     include_right: bool,
 ) -> BuiltinResult<RootedValue> {
+    if unit.uses_civil_dates() {
+        let object = datetime_object(value, unit.name())?;
+        if let Some(values) =
+            runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(invalid)?
+        {
+            return zoned::project(runtime, values, unit, include_right).await;
+        }
+    }
     regular::project(
         runtime,
         || source_serials(value, unit.name()),
