@@ -2,14 +2,14 @@ use runmat_value::{LogicalArray, NumericStorage, Tensor, Value};
 
 use crate::builtins::common::tensor as tensor_utils;
 
-use super::{GroupColumn, VariableResult};
+use super::{column::ColumnLayout, GroupColumn, VariableResult};
 
 pub(super) fn tensor_columns(
     name: &str,
     value: Tensor,
-    split: bool,
+    layout: ColumnLayout,
 ) -> VariableResult<Vec<GroupColumn>> {
-    if !split || value.cols() <= 1 || value.rows() == 1 {
+    if !layout.split(value.shape(), value.len())? {
         let rows = tensor_utils::tensor_element_len(&value);
         let value = value
             .reshape(vec![rows, 1])
@@ -39,11 +39,11 @@ pub(super) fn tensor_columns(
 pub(super) fn logical_columns(
     name: &str,
     value: LogicalArray,
-    split: bool,
+    layout: ColumnLayout,
 ) -> VariableResult<Vec<GroupColumn>> {
     let rows = value.shape.first().copied().unwrap_or(value.data.len());
     let columns = value.shape.get(1).copied().unwrap_or(1);
-    if !split || columns <= 1 || rows == 1 {
+    if !layout.split(value.shape.as_slice(), value.data.len())? {
         let rows = value.data.len();
         let value = LogicalArray::from_host_buffer(value.data, vec![rows, 1])
             .map_err(super::VariableError::from)?;

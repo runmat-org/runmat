@@ -45,9 +45,13 @@ pub(super) fn columns(
         // Numeric/logical buffer clones retain their physical payload. The
         // normalizers construct the requested column metadata and, for a
         // matrix split, only the actual output columns.
-        Value::Tensor(value) => numeric::tensor_columns(name, value.clone(), split_matrices),
-        Value::LogicalArray(value) => numeric::logical_columns(name, value.clone(), split_matrices),
-        Value::StringArray(value) => text::string_columns(name, value.clone(), split_matrices),
+        Value::Tensor(value) => numeric::tensor_columns(name, value.clone(), split_matrices.into()),
+        Value::LogicalArray(value) => {
+            numeric::logical_columns(name, value.clone(), split_matrices.into())
+        }
+        Value::StringArray(value) => {
+            text::string_columns(name, value.clone(), split_matrices.into())
+        }
         _ => GroupColumn::retained(name, source).map(|column| vec![column]),
     }
 }

@@ -92,10 +92,75 @@ pub(crate) fn columns_from_value(
     value: Value,
     split_matrices: bool,
 ) -> VariableResult<Vec<GroupColumn>> {
+    columns_with_layout(base_name, value, ColumnLayout::from(split_matrices))
+}
+
+/// Grouping matrices have one observation per known input row and one
+/// grouping vector per column, even when there is only one input row.
+pub(crate) fn columns_for_observations(
+    base_name: &str,
+    value: Value,
+    rows: usize,
+) -> VariableResult<Vec<GroupColumn>> {
+    columns_with_layout(base_name, value, ColumnLayout::Observations(rows))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ColumnLayout {
+    Vector,
+    InferredMatrix,
+    Observations(usize),
+}
+
+impl From<bool> for ColumnLayout {
+    fn from(split_matrices: bool) -> Self {
+        if split_matrices {
+            Self::InferredMatrix
+        } else {
+            Self::Vector
+        }
+    }
+}
+
+impl ColumnLayout {
+    pub(super) fn split(self, shape: &[usize], elements: usize) -> VariableResult<bool> {
+        let rows = shape.first().copied().unwrap_or(1);
+        let columns = shape.get(1).copied().unwrap_or(1);
+        match self {
+            Self::Vector => Ok(false),
+            Self::InferredMatrix => Ok(columns > 1 && rows != 1),
+            Self::Observations(expected) => {
+                if shape
+                    .get(2..)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|&size| size != 1)
+                {
+                    return Err("grouping matrices must be two-dimensional".into());
+                }
+                if rows != expected || columns == 0 {
+                    return Err(format!(
+                        "expected at least one grouping column with {expected} rows; got {rows} rows and {columns} columns"
+                    ).into());
+                }
+                if rows.checked_mul(columns) != Some(elements) {
+                    return Err("grouping matrix shape does not match its storage".into());
+                }
+                Ok(columns > 1)
+            }
+        }
+    }
+}
+
+fn columns_with_layout(
+    base_name: &str,
+    value: Value,
+    layout: ColumnLayout,
+) -> VariableResult<Vec<GroupColumn>> {
     match value {
-        Value::Tensor(value) => numeric::tensor_columns(base_name, value, split_matrices),
-        Value::LogicalArray(value) => numeric::logical_columns(base_name, value, split_matrices),
-        Value::StringArray(value) => text::string_columns(base_name, value, split_matrices),
+        Value::Tensor(value) => numeric::tensor_columns(base_name, value, layout),
+        Value::LogicalArray(value) => numeric::logical_columns(base_name, value, layout),
+        Value::StringArray(value) => text::string_columns(base_name, value, layout),
         Value::Cell(value) if is_group_vector_list(&value) => {
             let mut columns = Vec::with_capacity(value.data().len());
             match value.into_owned_data() {
