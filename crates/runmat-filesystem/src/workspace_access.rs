@@ -12,7 +12,7 @@ pub use immutable_batch::{ImmutableBatch, ImmutableStage};
 pub(crate) use resource::exceeded as resource_error;
 pub use resource::{resource_limit, WorkspaceResourceLimit};
 use std::{io, path::Path};
-pub use transaction::WorkspaceTransaction;
+pub use transaction::{StreamedWorkspaceSnapshot, WorkspaceTransaction};
 
 /// The in-process owner of coherent snapshots and atomic publication. These
 /// operations must not perform network I/O. The caller holds the whole bounded

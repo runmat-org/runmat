@@ -880,6 +880,61 @@ fn scoped_workspace_streaming_publishes_only_the_staged_artifact_changes() {
     let selected: Arc<dyn FsProvider> =
         Arc::new(crate::SelectedFsProvider::new(underlying, true, true).unwrap());
     block_on(async {
+        let request = crate::workspace::WorkspaceCaptureRequest {
+            root: "/.artifacts".into(),
+            excluded_subtrees: vec!["generated".into()],
+            max_files: 2,
+            max_bytes: (2 * FILE.len()) as u64,
+        };
+        let stale = WorkspaceTransaction::capture_streamed_snapshot(
+            &selected,
+            request.clone(),
+            Some(ABSENT_REVISION),
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(stale.unwrap_err(), REVISION);
+        assert_eq!(*harness.observed.lock().unwrap(), ["manifest"]);
+        let limit = WorkspaceTransaction::capture_streamed_snapshot(
+            &selected,
+            crate::workspace::WorkspaceCaptureRequest {
+                max_bytes: request.max_bytes - 1,
+                ..request.clone()
+            },
+            None,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap_err();
+        assert!(limit.to_string().contains("byte limit"));
+        assert_eq!(*harness.observed.lock().unwrap(), ["manifest", "manifest"]);
+        let captured = WorkspaceTransaction::capture_streamed_snapshot(
+            &selected,
+            request.clone(),
+            Some(REVISION),
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(captured.snapshot.root, request.root);
+        assert_eq!(
+            captured.snapshot.excluded_subtrees,
+            request.excluded_subtrees
+        );
+        assert_eq!(captured.snapshot.revision, REVISION);
+        assert_eq!(captured.wire_selection.root, "/design/.artifacts");
+        assert_eq!(captured.wire_selection.excluded_subtrees, ["generated"]);
+        let files = captured.snapshot.files;
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].path, std::path::Path::new("old.m"));
+        assert_eq!(files[0].version, "frontier-12");
+        assert!(!files[0].readonly);
+        assert_eq!(files[1].path, std::path::Path::new("selected.m"));
+        assert_eq!(files[1].version, "frontier-13");
+        assert!(files[1].readonly);
+        assert!(files.iter().all(|file| file.bytes == FILE));
         let transaction = WorkspaceTransaction::capture(
             selected,
             ".artifacts".into(),

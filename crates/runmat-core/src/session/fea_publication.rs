@@ -5,9 +5,14 @@ use super::{
     FeaCapturedDependency, FeaWorkspaceCapture, FeaWorkspaceCheckRequest, FeaWorkspaceCheckResult,
     RunMatSession,
 };
-use runmat_filesystem::{workspace::*, FsProvider};
+use runmat_filesystem::{
+    workspace::{streaming::WorkspaceTransferScope, *},
+    workspace_access::StreamedWorkspaceSnapshot,
+    FsProvider,
+};
 use runmat_runtime::analysis::{FeaWorkspaceEdit, FeaWorkspaceFile, LogicalSourcePath};
 use std::{
+    future::Future,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -18,6 +23,18 @@ pub struct PreparedFeaWorkspacePublication {
     pub(super) request: WorkspacePublicationRequest,
     check: FeaWorkspaceCheckResult,
     pub(super) original_sources: std::collections::BTreeMap<LogicalSourcePath, String>,
+    streamed_selection: Option<WorkspaceTransferScope>,
+}
+
+enum CheckedSourceCapture {
+    Legacy(WorkspaceSnapshot),
+    Streamed(StreamedWorkspaceSnapshot),
+}
+
+impl From<StreamedWorkspaceSnapshot> for CheckedSourceCapture {
+    fn from(snapshot: StreamedWorkspaceSnapshot) -> Self {
+        Self::Streamed(snapshot)
+    }
 }
 
 impl PreparedFeaWorkspacePublication {
@@ -61,6 +78,35 @@ impl RunMatSession {
         edits: Vec<FeaWorkspaceEdit>,
         expected: Option<WorkspaceRevision>,
     ) -> Result<Result<PreparedFeaWorkspacePublication, WorkspaceRevision>, String> {
+        // Keep the stock route until streamed capture, commit and durable
+        // receipt recovery can be selected together.
+        self.prepare_fea_workspace_publication_with_capture(
+            edits,
+            expected,
+            |provider, request, _| async move {
+                let snapshot = provider
+                    .capture_workspace(request)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                Ok(Ok(CheckedSourceCapture::Legacy(snapshot)))
+            },
+        )
+        .await
+    }
+
+    async fn prepare_fea_workspace_publication_with_capture<F>(
+        &mut self,
+        edits: Vec<FeaWorkspaceEdit>,
+        expected: Option<WorkspaceRevision>,
+        capture: impl FnOnce(
+            Arc<dyn FsProvider>,
+            WorkspaceCaptureRequest,
+            Option<WorkspaceRevision>,
+        ) -> F,
+    ) -> Result<Result<PreparedFeaWorkspacePublication, WorkspaceRevision>, String>
+    where
+        F: Future<Output = Result<Result<CheckedSourceCapture, WorkspaceRevision>, String>>,
+    {
         if edits.is_empty() || edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
             return Err("a source publication must contain between 1 and 10000 edits".into());
         }
@@ -106,8 +152,9 @@ impl RunMatSession {
             .project_handoff
             .as_ref()
             .map(|handoff| handoff.project.revision());
-        let capture = provider
-            .capture_workspace(WorkspaceCaptureRequest {
+        let (capture, streamed_selection) = match capture(
+            Arc::clone(&provider),
+            WorkspaceCaptureRequest {
                 root,
                 excluded_subtrees: vec![
                     ".artifacts".into(),
@@ -117,9 +164,17 @@ impl RunMatSession {
                 ],
                 max_files: runmat_fea_source::MAX_FEA_WORKSPACE_FILES as u32,
                 max_bytes: runmat_fea_source::MAX_FEA_CAPTURE_BYTES as u64,
-            })
-            .await
-            .map_err(|error| error.to_string())?;
+            },
+            expected,
+        )
+        .await?
+        {
+            Ok(CheckedSourceCapture::Legacy(snapshot)) => (snapshot, None),
+            Ok(CheckedSourceCapture::Streamed(capture)) => {
+                (capture.snapshot, Some(capture.wire_selection))
+            }
+            Err(current) => return Ok(Err(current)),
+        };
         // Detect stale proposals before applying a rename/remove or compiling
         // against a changed graph. The provider still arbitrates at publication.
         if expected.is_some_and(|revision| revision != capture.revision) {
@@ -206,6 +261,7 @@ impl RunMatSession {
             project_revision,
             check,
             original_sources,
+            streamed_selection,
             request: WorkspacePublicationRequest {
                 id: WorkspacePublicationId::new(),
                 root: capture.root,
@@ -235,10 +291,72 @@ impl RunMatSession {
         {
             return Err("the admitted project or provider changed after checking".into());
         }
+        if prepared.streamed_selection.is_some() {
+            return Err("streamed checked source publication is not enabled".into());
+        }
         prepared
             .provider
             .publish_workspace(prepared.request.clone())
             .await
             .map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use futures::executor::block_on;
+    use runmat_filesystem::MemoryFsProvider;
+
+    #[test]
+    fn checked_streamed_capture_cannot_reach_legacy_publication() {
+        let _lock = runmat_filesystem::provider_override_lock();
+        let provider = Arc::new(MemoryFsProvider::with_current_dir("/project"));
+        provider
+            .write_project_path("/project/model.fea", b"model original {}\n")
+            .unwrap();
+        runmat_filesystem::with_provider_override(provider.clone(), || {
+            let mut session = RunMatSession::with_options(false, false).unwrap();
+            let path = LogicalSourcePath::new("model.fea").unwrap();
+            let prepared = block_on(session.prepare_fea_workspace_publication_with_capture(
+                vec![FeaWorkspaceEdit::Write {
+                    path: path.clone(),
+                    bytes: b"model updated {}\n".to_vec(),
+                }],
+                None,
+                |provider, request, _| async move {
+                    // The filesystem's streamed witness proves capture. Here
+                    // exercise Core's compiler and transport fence with the
+                    // same bounded snapshot interface, without an HTTP host.
+                    let snapshot = provider.capture_workspace(request).await.unwrap();
+                    Ok(Ok(StreamedWorkspaceSnapshot {
+                        snapshot,
+                        wire_selection: WorkspaceTransferScope {
+                            root: "/mounted/project".into(),
+                            excluded_subtrees: vec![
+                                ".artifacts".into(),
+                                ".git".into(),
+                                "node_modules".into(),
+                                "target".into(),
+                            ],
+                        },
+                    }
+                    .into()))
+                },
+            ))
+            .unwrap()
+            .ok()
+            .expect("prepare from streamed capture");
+            assert!(prepared.check().publication_valid);
+            assert_eq!(prepared.request.root, Path::new("/project"));
+            assert_eq!(prepared.original_sources[&path], "model original {}\n");
+            assert!(block_on(session.publish_fea_workspace(&prepared))
+                .unwrap_err()
+                .contains("streamed checked source publication is not enabled"));
+            assert_eq!(
+                provider.read_project_path("/project/model.fea").unwrap(),
+                b"model original {}\n"
+            );
+        });
     }
 }

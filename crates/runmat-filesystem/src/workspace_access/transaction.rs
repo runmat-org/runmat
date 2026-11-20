@@ -15,6 +15,8 @@ use std::{
 };
 
 mod local;
+mod snapshot;
+pub use snapshot::StreamedWorkspaceSnapshot;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -115,15 +117,12 @@ impl WorkspaceTransaction {
             WorkspaceManifestTraversal::new(access.wire.clone()).map_err(invalid)?;
         let mut stage = Staging::new(&root, maximum_resident_bytes)?;
         let revision = loop {
-            check()?;
-            let request = traversal
+            let at_root = traversal
                 .request()
-                .ok_or_else(|| invalid("incomplete workspace traversal"))?;
-            let outcome = access.transfer.manifest(request, &mut check).await?;
-            check()?;
+                .is_some_and(|request| request.cursor.is_none());
+            let outcome = read_manifest_page(access.transfer, &mut traversal, &mut check).await?;
             match outcome {
                 WorkspaceManifestOutcome::Page { page } => {
-                    traversal.accept(&page).map_err(invalid)?;
                     for entry in page.entries {
                         check()?;
                         let mut target = stage.create_file(&entry)?;
@@ -149,14 +148,12 @@ impl WorkspaceTransaction {
                         break revision;
                     }
                 }
-                WorkspaceManifestOutcome::MissingRoot { revision }
-                    if request.cursor.is_none() && writable =>
-                {
+                WorkspaceManifestOutcome::MissingRoot { revision } if at_root && writable => {
                     // Staging may create a local view of an absent root. The
                     // project root remains absent until the atomic finalization.
                     break revision;
                 }
-                WorkspaceManifestOutcome::MissingRoot { .. } if request.cursor.is_none() => {
+                WorkspaceManifestOutcome::MissingRoot { .. } if at_root => {
                     return Err(io::Error::new(
                         ErrorKind::NotFound,
                         "selected workspace root is absent",
@@ -313,6 +310,23 @@ impl WorkspaceTransaction {
             }
         }
     }
+}
+
+async fn read_manifest_page(
+    transfer: &dyn WorkspaceTransfer,
+    traversal: &mut WorkspaceManifestTraversal,
+    checkpoint: WorkspaceTransferCheckpoint<'_>,
+) -> io::Result<WorkspaceManifestOutcome> {
+    checkpoint()?;
+    let request = traversal
+        .request()
+        .ok_or_else(|| invalid("incomplete workspace traversal"))?;
+    let outcome = transfer.manifest(request, checkpoint).await?;
+    checkpoint()?;
+    if let WorkspaceManifestOutcome::Page { page } = &outcome {
+        traversal.accept(page).map_err(invalid)?;
+    }
+    Ok(outcome)
 }
 
 fn open<'a>(
