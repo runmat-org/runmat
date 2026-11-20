@@ -691,6 +691,102 @@ fn intrinsic_half_additive_broadcast_rounds_once_and_owns_selected_output() {
 }
 
 #[test]
+fn intrinsic_half_complex_components_preserve_bits_shape_and_selected_claims() {
+    use crate::dispatcher::call_builtin_async_in_context;
+    use futures::executor::block_on;
+    use runmat_value::{Binary16, ComplexElement, ExactArrayStorage, HalfArray, ObjectInstance};
+
+    let shape = SharedShape::new_unmanaged(vec![1, 2, 2]);
+    let bits = [
+        (0x8000, 0),
+        (0x7d13, 0xfe62),
+        (0x7c00, 0x8001),
+        (0x3c00, 0x8000),
+    ];
+    let source = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_shared_complex(
+            shape.clone(),
+            ExactArrayStorage::shared_unbounded(
+                bits.into_iter()
+                    .map(|(re, im)| {
+                        ComplexElement(Binary16::from_bits(re), Binary16::from_bits(im))
+                    })
+                    .collect(),
+            ),
+        )
+        .unwrap(),
+    ));
+    let (runtime, ledger, _) = runtime(1 << 20);
+    let call = |name: &str, input: &Value| {
+        block_on(call_builtin_async_in_context(
+            &runtime,
+            name,
+            std::slice::from_ref(input),
+        ))
+        .unwrap()
+    };
+    let real = call("real", &source);
+    let imag = call("imag", &source);
+    let conjugate = call("conj", &source);
+    for (output, index) in [(&real, 0), (&imag, 1)] {
+        let Value::Object(output) = output.value() else {
+            panic!("half projection must keep its numeric class");
+        };
+        let output = output.half_array().unwrap();
+        assert_eq!(output.shape(), [1, 2, 2]);
+        assert_eq!(
+            output.shared_shape().shared_storage_identity(),
+            shape.shared_storage_identity()
+        );
+        for (component, (re, im)) in output.as_real_slice().unwrap().iter().zip(bits) {
+            assert_eq!(component.to_bits(), if index == 0 { re } else { im });
+        }
+    }
+    let Value::Object(output) = conjugate.value() else {
+        panic!("half conjugate must keep its numeric class");
+    };
+    let output = output.half_array().unwrap();
+    assert_eq!(output.shape(), [1, 2, 2]);
+    for (component, (re, im)) in output.as_complex_slice().unwrap().iter().zip(bits) {
+        assert_eq!(
+            (component.0.to_bits(), component.1.to_bits()),
+            (re, im ^ 0x8000)
+        );
+    }
+
+    let Value::Object(real_input) = real.value() else {
+        unreachable!()
+    };
+    let live = ledger.snapshot().live_claimed_bytes;
+    for name in ["real", "conj"] {
+        let output = call(name, real.value());
+        let Value::Object(output) = output.value() else {
+            panic!("real half is an identity for {name}");
+        };
+        assert!(std::ptr::eq(
+            output.half_array().unwrap(),
+            real_input.half_array().unwrap()
+        ));
+        assert_eq!(ledger.snapshot().live_claimed_bytes, live);
+    }
+    let zeros = call("imag", real.value());
+    let Value::Object(output) = zeros.value() else {
+        panic!("imag(real half) must be typed half zeros");
+    };
+    let output = output.half_array().unwrap();
+    assert_eq!(output.shape(), [1, 2, 2]);
+    assert!(output
+        .as_real_slice()
+        .unwrap()
+        .iter()
+        .all(|value| value.to_bits() == 0));
+
+    assert!(shape.is_admitted());
+    drop((conjugate, real, imag, zeros, source, shape));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
 fn builtin_families_preserve_concrete_slots_under_managed_admission() {
     use runmat_types::standard::{
         DROPOUT_LAYER_CLASS, INPUT_LAYER_CLASS, UNIT_TEST_LOGGED_RECORD,

@@ -42,6 +42,12 @@ object into their existing host numeric arrays, preserving shape, zero sign
 and complexity. The host widener cooperates with the selected execution
 service and does not stage a GPU output.
 
+`real` and `imag` return real half arrays with the input shape. They copy
+the selected components without rounding. For real input, `real` shares the
+value and `imag` returns positive zeros. `conj` shares real input and flips
+only the imaginary sign bit of complex input. The host writer reuses the
+shape and admits any new binary16 payload under the selected budget.
+
 The existing `isa` and `isnumeric` queries recognize issued half storage as
 numeric. The [MATLAB `isa` reference](https://www.mathworks.com/help/matlab/ref/isa.html)
 also lists half in the floating-point category. `isreal` checks the stored
