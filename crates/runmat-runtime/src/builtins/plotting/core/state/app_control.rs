@@ -1402,7 +1402,7 @@ impl Drop for UnreturnedControl<'_> {
     }
 }
 
-fn failure(name: &'static str, detail: &'static str) -> RuntimeError {
+fn failure(name: &'static str, detail: impl std::fmt::Display) -> RuntimeError {
     crate::build_runtime_error(format!("{name}: {detail}"))
         .with_builtin(name)
         .with_identifier("RunMat:graphics:AppControl")
