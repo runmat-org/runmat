@@ -121,6 +121,23 @@ across native and browser hosts requires a host-owned way to supply those
 families. A Style name does not request a file read, download or font
 registration. The table Style language APIs remain staged.
 
+### App table status icons
+
+The shared painter draws `question`, `info`, `success`, `warning` and `error`
+as fixed RunMat status marks. An empty Icon adds no override; explicit
+`none` clears an earlier icon. `left` and `right` place the mark beside
+the visible text; margin placements keep it at the cell margin and reserve
+room for it. `center` paints the mark behind the text. If no alignment is
+specified, RunMat places the mark to the left of the text. The exact MATLAB
+default placement still needs a pinned comparison.
+
+The staged route cannot use the
+[documented custom images](https://www.mathworks.com/help/matlab/ref/matlab.ui.style.style-properties.html):
+SVG, JPEG, GIF or PNG files on the selected path (or at explicit file paths),
+grayscale matrices and truecolor arrays. Those inputs need a selected asset
+owner, bounded decoding and a canvas image handoff. `Interpreter="html"`
+also remains unavailable. An icon name never reads a file or fetches a URL.
+
 ## Qualification
 
 The focused synthetic lifetime fixture checks original versus foreign Runtime,

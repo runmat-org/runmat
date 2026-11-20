@@ -1,8 +1,8 @@
 //! Literal table cells painted by the shared native/browser product overlay.
 
 use crate::plots::figure::{
-    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
-    UiTableTextAlignment,
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
+    UiTableIconAlignment, UiTableTextAlignment,
 };
 use crate::plots::Figure;
 use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
@@ -10,6 +10,8 @@ use std::{borrow::Cow, sync::Arc};
 use unicode_segmentation::UnicodeSegmentation;
 
 const CELL_HORIZONTAL_PAD: f32 = 6.0;
+const CELL_ICON_SIZE: f32 = 13.0;
+const CELL_ICON_GAP: f32 = 3.0;
 
 pub(super) fn paint(ui: &egui::Ui, available: Rect, figure: &Figure) {
     const ROW: f32 = 21.0;
@@ -111,10 +113,26 @@ fn paint_styled_cell(
     if let Some(background) = style.background {
         painter.rect_filled(rect, 0.0, rgb(background));
     }
+    let inner = rect.shrink2(vec2(CELL_HORIZONTAL_PAD, 0.0));
+    let icon_size = CELL_ICON_SIZE.min(inner.width()).min(inner.height());
+    let icon = style
+        .icon
+        .filter(|&kind| kind != UiTableIcon::Hidden && icon_size > 0.0);
+    let icon_alignment = style.icon_alignment.unwrap_or(UiTableIconAlignment::Left);
+    let mut body = inner;
+    let has_side_icon = icon.is_some() && icon_alignment != UiTableIconAlignment::Center;
+    if has_side_icon {
+        let slot = (icon_size + CELL_ICON_GAP).min(inner.width());
+        match icon_alignment {
+            UiTableIconAlignment::Left | UiTableIconAlignment::LeftMargin => body.min.x += slot,
+            UiTableIconAlignment::Right | UiTableIconAlignment::RightMargin => body.max.x -= slot,
+            UiTableIconAlignment::Center => unreachable!("a center icon has no reservation"),
+        }
+    }
     let (x, anchor) = match style.alignment.unwrap_or(UiTableTextAlignment::Left) {
-        UiTableTextAlignment::Left => (rect.left() + CELL_HORIZONTAL_PAD, Align2::LEFT_CENTER),
-        UiTableTextAlignment::Center => (rect.center().x, Align2::CENTER_CENTER),
-        UiTableTextAlignment::Right => (rect.right() - CELL_HORIZONTAL_PAD, Align2::RIGHT_CENTER),
+        UiTableTextAlignment::Left => (body.left(), Align2::LEFT_CENTER),
+        UiTableTextAlignment::Center => (inner.center().x, Align2::CENTER_CENTER),
+        UiTableTextAlignment::Right => (body.right(), Align2::RIGHT_CENTER),
     };
     let position = pos2(x, rect.center().y);
     let font = style.font_name.as_deref().map_or_else(
@@ -129,7 +147,7 @@ fn paint_styled_cell(
     let color = style.foreground.map_or(default_text_color, rgb);
     let bold = style.font_weight == Some(UiTableFontWeight::Bold);
     let italic = style.font_angle == Some(UiTableFontAngle::Italic);
-    if !bold && !italic && style.horizontal_clipping.is_none() {
+    if icon.is_none() && !bold && !italic && style.horizontal_clipping.is_none() {
         painter.text(position, anchor, text, font, color);
         return;
     }
@@ -147,26 +165,68 @@ fn paint_styled_cell(
         .iter()
         .copied()
         .fold(egui::Vec2::ZERO, |extent, offset| extent.max(offset));
-    let galley = match style.horizontal_clipping {
-        Some(side) => {
-            let body = if side == UiTableHorizontalClipping::Left {
-                tail.unwrap_or(text)
-            } else {
-                text
-            };
-            let fits = |galley: &egui::Galley| {
-                text_bounds(galley, italic).width() + expansion.x
-                    <= rect.width() - 2.0 * CELL_HORIZONTAL_PAD
-            };
-            let Some(galley) = clipped_galley(body, tail.is_some(), side, &layout, fits) else {
-                return;
-            };
-            galley
+    let galley = if has_side_icon && body.width() <= 0.0 {
+        None
+    } else {
+        match style.horizontal_clipping {
+            Some(side) => {
+                let visible_source = if side == UiTableHorizontalClipping::Left {
+                    tail.unwrap_or(text)
+                } else {
+                    text
+                };
+                let fits = |galley: &egui::Galley| {
+                    text_bounds(galley, italic).width() + expansion.x <= body.width()
+                };
+                clipped_galley(visible_source, tail.is_some(), side, &layout, fits)
+            }
+            None => Some(layout(text.to_owned())),
         }
-        None => layout(text.to_owned()),
     };
-    let extent = text_bounds(&galley, italic);
-    let origin = anchor.anchor_size(position, extent.size() + expansion).min - extent.min.to_vec2();
+    let extent = galley.as_ref().map_or_else(
+        || Rect::from_min_size(egui::Pos2::ZERO, egui::Vec2::ZERO),
+        |galley| text_bounds(galley, italic),
+    );
+    let mut text_rect = anchor.anchor_size(position, extent.size() + expansion);
+    // Keep the requested alignment unless the icon reservation would cover
+    // text. A short centered label does not move for a margin mark.
+    if has_side_icon && text_rect.width() <= body.width() {
+        let left = text_rect
+            .left()
+            .max(body.left())
+            .min(body.right() - text_rect.width());
+        text_rect = text_rect.translate(vec2(left - text_rect.left(), 0.0));
+    }
+    if let Some(icon) = icon {
+        let half = icon_size / 2.0;
+        let visible = |x: f32| x.max(body.left()).min(body.right());
+        let center_x = match icon_alignment {
+            UiTableIconAlignment::Left => visible(text_rect.left()) - CELL_ICON_GAP - half,
+            UiTableIconAlignment::Right => visible(text_rect.right()) + CELL_ICON_GAP + half,
+            UiTableIconAlignment::LeftMargin => inner.left() + half,
+            UiTableIconAlignment::RightMargin => inner.right() - half,
+            UiTableIconAlignment::Center => rect.center().x,
+        }
+        .max(inner.left() + half)
+        .min(inner.right() - half);
+        crate::overlay::product_ui::paint_status_icon(
+            &painter,
+            Rect::from_center_size(
+                pos2(center_x, rect.center().y),
+                egui::Vec2::splat(icon_size),
+            ),
+            icon,
+        );
+    }
+    let Some(galley) = galley else {
+        return;
+    };
+    let painter = if has_side_icon {
+        painter.with_clip_rect(body.intersect(bounds))
+    } else {
+        painter
+    };
+    let origin = text_rect.min - extent.min.to_vec2();
     for &offset in offsets {
         painter.galley(origin + offset, galley.clone(), color);
     }
@@ -259,7 +319,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
     };
 
     let mut figure = Figure::new_with_kind(FigureKind::Ui);
-    let position = [20.0, 20.0, 115.0, 197.0];
+    let position = [20.0, 20.0, 115.0, 346.0];
     let oversized = format!("start-A {} tail-e\u{301}", "middle ".repeat(60));
     let installed: Arc<str> = "Fixture Mono".into();
     let unavailable: Arc<str> = "Not installed in this context".into();
@@ -268,7 +328,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
             UiTablePresentation::from_cell_previews(
                 0,
                 position,
-                7,
+                14,
                 1,
                 vec!["Amount".into()],
                 [
@@ -281,6 +341,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
                     "iiiiii",
                 ]
                 .into_iter()
+                .chain(std::iter::repeat_n("anchor", 7))
                 .map(|text| vec![UiTablePreviewText::from_literal(text)])
                 .collect(),
             )
@@ -288,57 +349,80 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         )
         .unwrap();
     let selected_color = [1.0, 0.0, 1.0];
-    figure
-        .replace_ui_table_styles(
-            0,
-            vec![
-                UiTableStyleLayer {
-                    target: UiTableStyleTarget::Table,
-                    style: UiTableCellStyle {
-                        font_angle: Some(UiTableFontAngle::Italic),
-                        horizontal_clipping: Some(UiTableHorizontalClipping::Left),
-                        ..Default::default()
-                    },
+    let mut layers = vec![
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Table,
+            style: UiTableCellStyle {
+                font_angle: Some(UiTableFontAngle::Italic),
+                horizontal_clipping: Some(UiTableHorizontalClipping::Left),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Cell { row: 0, column: 0 },
+            style: UiTableCellStyle {
+                background: Some(selected_color),
+                font_weight: Some(UiTableFontWeight::Bold),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Cell { row: 1, column: 0 },
+            style: UiTableCellStyle {
+                font_angle: Some(UiTableFontAngle::Normal),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Row { row: 3 },
+            style: UiTableCellStyle {
+                horizontal_clipping: Some(UiTableHorizontalClipping::Right),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Row { row: 5 },
+            style: UiTableCellStyle {
+                font_name: Some(installed.clone()),
+                ..Default::default()
+            },
+        },
+        UiTableStyleLayer {
+            target: UiTableStyleTarget::Row { row: 6 },
+            style: UiTableCellStyle {
+                font_name: Some(unavailable.clone()),
+                ..Default::default()
+            },
+        },
+    ];
+    let icon_alignments = [
+        Some(UiTableIconAlignment::Left),
+        Some(UiTableIconAlignment::Right),
+        Some(UiTableIconAlignment::Center),
+        Some(UiTableIconAlignment::LeftMargin),
+        Some(UiTableIconAlignment::RightMargin),
+        None,
+        None,
+    ];
+    layers.extend(
+        icon_alignments
+            .into_iter()
+            .enumerate()
+            .map(|(index, alignment)| UiTableStyleLayer {
+                target: UiTableStyleTarget::Row { row: 7 + index },
+                style: UiTableCellStyle {
+                    alignment: Some(UiTableTextAlignment::Center),
+                    icon: Some(if index == 6 {
+                        UiTableIcon::Hidden
+                    } else {
+                        UiTableIcon::Success
+                    }),
+                    icon_alignment: alignment,
+                    ..Default::default()
                 },
-                UiTableStyleLayer {
-                    target: UiTableStyleTarget::Cell { row: 0, column: 0 },
-                    style: UiTableCellStyle {
-                        background: Some(selected_color),
-                        font_weight: Some(UiTableFontWeight::Bold),
-                        ..Default::default()
-                    },
-                },
-                UiTableStyleLayer {
-                    target: UiTableStyleTarget::Cell { row: 1, column: 0 },
-                    style: UiTableCellStyle {
-                        font_angle: Some(UiTableFontAngle::Normal),
-                        ..Default::default()
-                    },
-                },
-                UiTableStyleLayer {
-                    target: UiTableStyleTarget::Row { row: 3 },
-                    style: UiTableCellStyle {
-                        horizontal_clipping: Some(UiTableHorizontalClipping::Right),
-                        ..Default::default()
-                    },
-                },
-                UiTableStyleLayer {
-                    target: UiTableStyleTarget::Row { row: 5 },
-                    style: UiTableCellStyle {
-                        font_name: Some(installed.clone()),
-                        ..Default::default()
-                    },
-                },
-                UiTableStyleLayer {
-                    target: UiTableStyleTarget::Row { row: 6 },
-                    style: UiTableCellStyle {
-                        font_name: Some(unavailable.clone()),
-                        ..Default::default()
-                    },
-                },
-            ],
-        )
-        .unwrap();
+            }),
+    );
+    figure.replace_ui_table_styles(0, layers).unwrap();
     let context = egui::Context::default();
     let mut fonts = egui::FontDefinitions::default();
     let mono = fonts.families[&egui::FontFamily::Monospace].clone();
@@ -346,7 +430,7 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         .families
         .insert(egui::FontFamily::Name(installed.clone()), mono);
     context.set_fonts(fonts);
-    let display_area = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 300.0));
+    let display_area = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 450.0));
     let result = context.run(
         egui::RawInput {
             screen_rect: Some(display_area),
@@ -428,4 +512,45 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         figure.ui_tables()[0].cell_style(6, 0).font_name,
         Some(unavailable)
     );
+    let rings = result
+        .shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, clip)| match &clip.shape {
+            egui::Shape::Circle(circle) if circle.stroke.width > 0.0 => {
+                Some((index, circle.center))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let anchors = result
+        .shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, clip)| match &clip.shape {
+            egui::Shape::Text(shape) if shape.galley.job.text == "anchor" => Some((
+                index,
+                text_bounds(&shape.galley, true).translate(shape.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rings.len(), 6, "the explicitly hidden icon emits no mark");
+    assert_eq!(anchors.len(), 7);
+    assert!(rings[0].1.x < anchors[0].1.left());
+    assert!(rings[1].1.x > anchors[1].1.right());
+    assert!((rings[2].1.x - anchors[2].1.center().x).abs() < 0.001);
+    assert!(
+        rings[2].0 < anchors[2].0,
+        "center icon must paint behind the text"
+    );
+    assert!(rings[3].1.x < rings[0].1.x);
+    assert!(rings[4].1.x > rings[1].1.x);
+    assert!((anchors[3].1.center().x - rings[2].1.x).abs() < 0.001);
+    assert!((anchors[4].1.center().x - rings[2].1.x).abs() < 0.001);
+    assert_eq!(
+        rings[5].1.x, rings[0].1.x,
+        "unset placement defaults to beside the text"
+    );
+    assert!((anchors[6].1.center().x - rings[2].1.x).abs() < 0.001);
 }

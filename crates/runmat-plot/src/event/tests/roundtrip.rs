@@ -6,8 +6,8 @@ use super::*;
 fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     use crate::plots::figure::{
         FigureKind, UiTableCellStyle, UiTableFontAngle, UiTableFontWeight,
-        UiTableHorizontalClipping, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer,
-        UiTableStyleTarget, UiTableTextAlignment,
+        UiTableHorizontalClipping, UiTableIcon, UiTableIconAlignment, UiTablePresentation,
+        UiTablePreviewText, UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
     };
 
     let figure = Figure::new_with_kind(FigureKind::Ui);
@@ -50,6 +50,8 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             font_angle: None,
             horizontal_clipping: None,
             font_name: None,
+            icon: None,
+            icon_alignment: None,
         },
     };
     let mut cell_style = UiTableStyleLayer {
@@ -62,6 +64,8 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
             font_angle: None,
             horizontal_clipping: None,
             font_name: None,
+            icon: None,
+            icon_alignment: None,
         },
     };
     figure
@@ -115,6 +119,23 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     figure
         .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
         .unwrap();
+    let named = FigureScene::capture(&figure);
+    assert_eq!(
+        named.schema_version,
+        FigureScene::UI_TABLE_FONT_NAME_SCHEMA_VERSION
+    );
+    let mut downgraded = named.clone();
+    downgraded.schema_version = FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION;
+    assert!(downgraded
+        .into_figure()
+        .unwrap_err()
+        .contains("app table font family"));
+    assert!(named.into_figure().is_ok());
+    cell_style.style.icon = Some(UiTableIcon::Warning);
+    cell_style.style.icon_alignment = Some(UiTableIconAlignment::RightMargin);
+    figure
+        .replace_ui_table_styles(7, vec![table_style.clone(), cell_style.clone()])
+        .unwrap();
     let expected = UiTableCellStyle {
         background: table_style.style.background,
         font_weight: table_style.style.font_weight,
@@ -144,14 +165,14 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     let scene = FigureScene::capture(&figure);
     assert_eq!(
         scene.schema_version,
-        FigureScene::UI_TABLE_FONT_NAME_SCHEMA_VERSION
+        FigureScene::UI_TABLE_ICON_SCHEMA_VERSION
     );
     let mut downgraded = scene.clone();
-    downgraded.schema_version = FigureScene::UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION;
+    downgraded.schema_version = FigureScene::UI_TABLE_FONT_NAME_SCHEMA_VERSION;
     assert!(downgraded
         .into_figure()
         .unwrap_err()
-        .contains("app table font family"));
+        .contains("app table icons"));
     let content = serde_json::to_vec(&scene).unwrap();
     let reopened: FigureScene = serde_json::from_slice(&content).unwrap();
     let mut reopened = reopened.into_figure().unwrap();

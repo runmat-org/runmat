@@ -281,7 +281,7 @@ fn paint_toolbar_icon(
         ProductToolbarIcon::Grid => paint_grid_icon(ui, icon_rect, scale, stroke),
         ProductToolbarIcon::Xray => paint_xray_icon(ui, icon_rect, scale, stroke),
         ProductToolbarIcon::Tree => paint_tree_icon(ui, icon_rect, scale, stroke),
-        ProductToolbarIcon::Info => paint_info_icon(ui, icon_rect, scale, stroke, color),
+        ProductToolbarIcon::Info => paint_info_icon(ui.painter(), icon_rect, scale, stroke, color),
     }
 }
 
@@ -395,21 +395,81 @@ fn paint_tree_icon(ui: &egui::Ui, rect: egui::Rect, scale: f32, stroke: egui::St
 }
 
 fn paint_info_icon(
-    ui: &egui::Ui,
+    painter: &egui::Painter,
     rect: egui::Rect,
     scale: f32,
     stroke: egui::Stroke,
     color: egui::Color32,
 ) {
     let center = rect.center();
-    ui.painter().circle_stroke(center, 6.6 * scale, stroke);
-    ui.painter()
-        .circle_filled(center + egui::vec2(0.0, -3.3 * scale), 1.0 * scale, color);
-    ui.painter().line_segment(
+    painter.circle_stroke(center, 6.6 * scale, stroke);
+    painter.circle_filled(center + egui::vec2(0.0, -3.3 * scale), 1.0 * scale, color);
+    painter.line_segment(
         [
             center + egui::vec2(0.0, -0.3 * scale),
             center + egui::vec2(0.0, 4.4 * scale),
         ],
         egui::Stroke::new(1.55 * scale, color),
     );
+}
+
+/// Status marks share the product painter; they need no font, texture asset,
+/// filesystem or URL permission.
+pub(crate) fn paint_status_icon(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    icon: crate::plots::figure::UiTableIcon,
+) {
+    use crate::plots::figure::UiTableIcon::*;
+    use egui::{vec2, Color32, Shape, Stroke};
+
+    let ink = match icon {
+        Hidden => return,
+        Info | Question => Color32::from_rgb(69, 136, 218),
+        Success => Color32::from_rgb(40, 157, 109),
+        Warning => Color32::from_rgb(197, 132, 37),
+        Error => Color32::from_rgb(218, 81, 97),
+    };
+    let scale = rect.width().min(rect.height()) / 15.0;
+    let center = rect.center();
+    let point = |x, y| center + vec2(x, y) * scale;
+    let stroke = Stroke::new(1.45 * scale, ink);
+    if icon == Info {
+        paint_info_icon(painter, rect, scale, stroke, ink);
+        return;
+    }
+    if icon != Warning {
+        painter.circle_stroke(center, 6.6 * scale, stroke);
+    }
+    let line = |pairs: &[[f32; 2]]| {
+        painter.add(Shape::line(
+            pairs.iter().map(|&[x, y]| point(x, y)).collect(),
+            stroke,
+        ));
+    };
+    match icon {
+        Question => {
+            line(&[
+                [-2.3, -2.5],
+                [-1.8, -3.5],
+                [0.3, -4.1],
+                [2.1, -2.7],
+                [2.0, -1.3],
+                [0.0, 0.3],
+                [0.0, 1.25],
+            ]);
+            painter.circle_filled(point(0.0, 3.6), scale * 0.8, ink);
+        }
+        Success => line(&[[-3.6, 0.0], [-1.15, 2.5], [3.7, -2.5]]),
+        Warning => {
+            line(&[[0.0, -6.4], [6.5, 5.6], [-6.5, 5.6], [0.0, -6.4]]);
+            painter.line_segment([point(0.0, -2.2), point(0.0, 1.0)], stroke);
+            painter.circle_filled(point(0.0, 3.5), scale * 0.75, ink);
+        }
+        Error => {
+            painter.line_segment([point(-2.4, -2.4), point(2.4, 2.4)], stroke);
+            painter.line_segment([point(-2.4, 2.4), point(2.4, -2.4)], stroke);
+        }
+        Hidden | Info => unreachable!("handled by the fixed glyph prelude"),
+    }
 }

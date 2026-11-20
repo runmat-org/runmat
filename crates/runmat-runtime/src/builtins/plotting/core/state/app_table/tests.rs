@@ -154,7 +154,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         };
         use runmat_plot::plots::figure::{
             UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
-            UiTableTextAlignment,
+            UiTableIcon, UiTableIconAlignment, UiTableTextAlignment,
         };
         use runmat_types::standard::UI_STYLE;
         use runmat_value::ObjectInstance;
@@ -181,6 +181,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
         let normal = Value::from("normal");
         let monospace = Value::from("Fixture Mono");
         let proportional = Value::from("proportional");
+        let success = Value::from("success");
+        let no_icon = Value::from("none");
         let missing_named_target = Value::from("Torque");
         assert!(
             add(
@@ -221,6 +223,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 ("FontAngle", &italic),
                 ("HorizontalClipping", &left),
                 ("FontName", &monospace),
+                ("Icon", &success),
+                ("IconAlignment", &right),
             ],
         )
         .unwrap();
@@ -234,6 +238,7 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 ("FontAngle", &normal),
                 ("HorizontalClipping", &right),
                 ("FontName", &proportional),
+                ("Icon", &no_icon),
             ],
         )
         .unwrap();
@@ -283,12 +288,22 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 font_angle: Some(UiTableFontAngle::Normal),
                 horizontal_clipping: Some(UiTableHorizontalClipping::Right),
                 font_name: Some("proportional".into()),
+                icon: Some(UiTableIcon::Hidden),
+                icon_alignment: Some(UiTableIconAlignment::Right),
             },
             "later rows override an earlier cell only for properties they specify",
         );
         assert_eq!(painted(1, 1).background, Some([1.0, 1.0, 0.0]));
         assert!(add(styles::Target::Columns(&[3]), &[("FontColor", &red)]).is_err());
-        assert!(add(styles::Target::Table, &[("Icon", &Value::from("success"))]).is_err());
+        let admitted = host.admissions.get();
+        assert!(add(
+            styles::Target::Table,
+            &[("Icon", &Value::from("custom.svg"))]
+        )
+        .is_err());
+        let grayscale = Value::Tensor(runmat_value::Tensor::new(vec![0.5], vec![1, 1]).unwrap());
+        assert!(add(styles::Target::Table, &[("Icon", &grayscale)]).is_err());
+        assert_eq!(host.admissions.get(), admitted);
         assert!(add(
             styles::Target::Table,
             &[("FontAngle", &Value::from("oblique"))]
@@ -323,6 +338,8 @@ fn selected_table_publishes_exact_data_and_rolls_back_if_host_refuses() {
                 font_angle: Some(UiTableFontAngle::Italic),
                 horizontal_clipping: Some(UiTableHorizontalClipping::Left),
                 font_name: Some("Fixture Mono".into()),
+                icon: Some(UiTableIcon::Success),
+                icon_alignment: Some(UiTableIconAlignment::Right),
             },
         );
         assert_eq!(painted(1, 1), UiTableCellStyle::default());

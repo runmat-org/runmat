@@ -60,10 +60,13 @@ impl FigureScene {
     pub const UI_TABLE_FONT_ANGLE_SCHEMA_VERSION: u32 = 14;
     pub const UI_TABLE_HORIZONTAL_CLIPPING_SCHEMA_VERSION: u32 = 15;
     pub const UI_TABLE_FONT_NAME_SCHEMA_VERSION: u32 = 16;
+    pub const UI_TABLE_ICON_SCHEMA_VERSION: u32 = 17;
 
     fn schema_for_tables(tables: &[crate::plots::figure::UiTablePresentation]) -> u32 {
         if tables.is_empty() {
             Self::SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.has_icons()) {
+            Self::UI_TABLE_ICON_SCHEMA_VERSION
         } else if tables.iter().any(|table| table.has_font_name()) {
             Self::UI_TABLE_FONT_NAME_SCHEMA_VERSION
         } else if tables.iter().any(|table| table.has_horizontal_clipping()) {
@@ -343,6 +346,13 @@ impl FigureScene {
         }
         if !self.ui_tables.is_empty() && self.schema_version < Self::UI_TABLE_SCHEMA_VERSION {
             return Err("app tables require figure scene schema version 9".into());
+        }
+        if required_by_tables == Self::UI_TABLE_ICON_SCHEMA_VERSION
+            && self.schema_version < required_by_tables
+        {
+            return Err(format!(
+                "app table icons require figure scene schema version {required_by_tables}"
+            ));
         }
         if required_by_tables == Self::UI_TABLE_FONT_NAME_SCHEMA_VERSION
             && self.schema_version < required_by_tables

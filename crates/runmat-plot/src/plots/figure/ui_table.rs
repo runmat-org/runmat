@@ -147,6 +147,29 @@ pub enum UiTableHorizontalClipping {
     Right,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiTableIcon {
+    Question,
+    Info,
+    Success,
+    Warning,
+    Error,
+    /// Explicitly remove an earlier layer's icon.
+    #[serde(rename = "none")]
+    Hidden,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiTableIconAlignment {
+    Left,
+    Right,
+    Center,
+    LeftMargin,
+    RightMargin,
+}
+
 /// Fields implemented by the shared renderer. Missing fields leave the
 /// current cell style unchanged.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -163,6 +186,10 @@ pub struct UiTableCellStyle {
     pub horizontal_clipping: Option<UiTableHorizontalClipping>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub font_name: Option<Arc<str>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<UiTableIcon>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_alignment: Option<UiTableIconAlignment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -333,6 +360,8 @@ impl UiTablePresentation {
                 if let Some(name) = &layer.style.font_name {
                     result.font_name = Some(Arc::clone(name));
                 }
+                result.icon = layer.style.icon.or(result.icon);
+                result.icon_alignment = layer.style.icon_alignment.or(result.icon_alignment);
             }
         }
         result
@@ -392,6 +421,12 @@ impl UiTablePresentation {
         self.styles
             .iter()
             .any(|layer| layer.style.font_name.is_some())
+    }
+
+    pub(crate) fn has_icons(&self) -> bool {
+        self.styles
+            .iter()
+            .any(|layer| layer.style.icon.is_some() || layer.style.icon_alignment.is_some())
     }
 
     pub(super) fn retained_snapshot_bytes(&self) -> Option<usize> {

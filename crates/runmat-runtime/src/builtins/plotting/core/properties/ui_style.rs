@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 
 use runmat_plot::plots::figure::{
-    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
-    UiTablePresentation, UiTableTextAlignment,
+    UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
+    UiTableIconAlignment, UiTablePresentation, UiTableTextAlignment,
 };
 use runmat_value::{ObjectInstance, UnboundedObjectBuilder, Value};
 
@@ -48,25 +48,6 @@ enum Interpreter {
     Html,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Icon {
-    Question,
-    Info,
-    Success,
-    Warning,
-    Error,
-    Hidden,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum IconAlignment {
-    Left,
-    Right,
-    Center,
-    LeftMargin,
-    RightMargin,
-}
-
 /// Absent fields specify no override. The literal interpreter and the hidden
 /// icon are explicit values, so they remain distinct from absent fields.
 #[derive(Debug, Default, PartialEq)]
@@ -79,8 +60,8 @@ struct UiStyleFields<'a> {
     horizontal_alignment: Option<HorizontalAlignment>,
     horizontal_clipping: Option<UiTableHorizontalClipping>,
     interpreter: Option<Interpreter>,
-    icon: Option<Icon>,
-    icon_alignment: Option<IconAlignment>,
+    icon: Option<UiTableIcon>,
+    icon_alignment: Option<UiTableIconAlignment>,
 }
 
 impl<'a> UiStyleFields<'a> {
@@ -159,25 +140,29 @@ impl<'a> UiStyleFields<'a> {
                         "Icon",
                         value,
                         &[
-                            ("question", Icon::Question),
-                            ("info", Icon::Info),
-                            ("success", Icon::Success),
-                            ("warning", Icon::Warning),
-                            ("error", Icon::Error),
-                            ("none", Icon::Hidden),
+                            ("question", UiTableIcon::Question),
+                            ("info", UiTableIcon::Info),
+                            ("success", UiTableIcon::Success),
+                            ("warning", UiTableIcon::Warning),
+                            ("error", UiTableIcon::Error),
+                            ("none", UiTableIcon::Hidden),
                         ],
-                    )?
+                    )
+                    .map_err(|_| plotting_error(
+                        "uistyle",
+                        "uistyle: Icon requires a built-in status name; custom image files and arrays are not supported by the selected renderer",
+                    ))?
                 }
                 Some("IconAlignment") => {
                     style.icon_alignment = one_of(
                         "IconAlignment",
                         value,
                         &[
-                            ("left", IconAlignment::Left),
-                            ("right", IconAlignment::Right),
-                            ("center", IconAlignment::Center),
-                            ("leftmargin", IconAlignment::LeftMargin),
-                            ("rightmargin", IconAlignment::RightMargin),
+                            ("left", UiTableIconAlignment::Left),
+                            ("right", UiTableIconAlignment::Right),
+                            ("center", UiTableIconAlignment::Center),
+                            ("leftmargin", UiTableIconAlignment::LeftMargin),
+                            ("rightmargin", UiTableIconAlignment::RightMargin),
                         ],
                     )?
                 }
@@ -252,10 +237,10 @@ pub(crate) fn prepare_table_style(
     let object = style_object(runtime, style, "addStyle")?;
     let pairs = object.properties().iter().collect::<Vec<_>>();
     let fields = UiStyleFields::parse(&pairs)?;
-    if fields.interpreter.is_some() || fields.icon.is_some() || fields.icon_alignment.is_some() {
+    if fields.interpreter.is_some() {
         return Err(plotting_error(
             "addStyle",
-            "addStyle: the selected table renderer does not support the requested interpreter, icon, or icon alignment",
+            "addStyle: the selected table renderer does not support the requested text interpreter",
         ));
     }
     Ok(UiTableCellStyle {
@@ -265,6 +250,8 @@ pub(crate) fn prepare_table_style(
         font_angle: fields.font_angle,
         horizontal_clipping: fields.horizontal_clipping,
         font_name: fields.font_name.as_deref().map(std::sync::Arc::from),
+        icon: fields.icon,
+        icon_alignment: fields.icon_alignment,
         alignment: fields
             .horizontal_alignment
             .map(|alignment| match alignment {
@@ -392,8 +379,8 @@ fn ui_style_validates_properties_without_dispatch_or_asset_io() {
             horizontal_alignment: Some(HorizontalAlignment::Center),
             horizontal_clipping: Some(UiTableHorizontalClipping::Left),
             interpreter: Some(Interpreter::Html),
-            icon: Some(Icon::Hidden),
-            icon_alignment: Some(IconAlignment::RightMargin),
+            icon: Some(UiTableIcon::Hidden),
+            icon_alignment: Some(UiTableIconAlignment::RightMargin),
         }
     );
     let color_clear = Value::Tensor(Tensor::new(vec![], vec![0, 0]).unwrap());

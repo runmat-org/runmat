@@ -507,8 +507,8 @@ pub use metadata_budget::FigureMetadataOverlay;
 mod ui_table;
 pub use ui_table::{
     UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping,
-    UiTablePresentation, UiTablePreviewText, UiTableStyleLayer, UiTableStyleTarget,
-    UiTableTextAlignment,
+    UiTableIcon, UiTableIconAlignment, UiTablePresentation, UiTablePreviewText,
+    UiTableStyleLayer, UiTableStyleTarget, UiTableTextAlignment,
 };
 
 /// One bounded replacement of the table presentation list. Preparation does
