@@ -1179,6 +1179,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 None,
             ))
         };
+        let live_panel = panel(parent.value(), "Reparent target");
         let original_label = selected(left.value());
         let before_move = host.presented.get();
         assign_parent(grid.value()).unwrap();
@@ -1223,14 +1224,19 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assign_parent(right.value()).is_err(),
             "a label cannot be a parent"
         );
-        assign_parent(inner.value()).unwrap();
+        assert_eq!(
+            assign_parent(inner.value()).unwrap_err().identifier(),
+            Some("RunMat:graphics:ReceiverRetired"),
+            "the earlier subtree deletion retires the inner panel"
+        );
+        assign_parent(live_panel.value()).unwrap();
         assert_eq!(host.presented.get(), before_move + 2);
         assert!(selected(left.value())
             .receiver()
             .shares_lease(original_label.receiver()));
         assert!(selected(member(left.value(), "Parent").unwrap().value())
             .receiver()
-            .shares_lease(selected(inner.value()).receiver()));
+            .shares_lease(selected(live_panel.value()).receiver()));
         assert!(matches!(
             member(left.value(), "Layout").unwrap().value(),
             Value::ObjectArray(array) if array.is_empty()
@@ -1516,7 +1522,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(!graphics_receiver_valid(&app_receivers[3]));
         assert!(!graphics_receiver_valid(&axes_receiver));
         assert!(!graphics_receiver_valid(&table_receiver));
-        assert!(clone_figure(original.figure_handle()).unwrap().ui_tables().is_empty());
+        assert!(clone_figure(original.figure_handle())
+            .unwrap()
+            .ui_tables()
+            .is_empty());
         assert!(children(axes.value()).is_err());
         assert!(
             graphics_receiver::graphics_receiver_object(axes_receiver.clone())
