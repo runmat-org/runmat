@@ -205,6 +205,23 @@ pub trait RuntimeGraphicsPresentationService {
         )
     }
 
+    /// Select this control's existing parent window and the owning callback
+    /// lane before observing a committed control update.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    fn prepare_native_app_control_wait<'a>(
+        &'a self,
+        _runtime: &'a super::RuntimeContext,
+        _request: super::NativeAppControlWaitRequest,
+    ) -> Result<NativeFigureWaitCompletion<'a>, RuntimeError> {
+        Err(crate::build_runtime_error(
+            "the selected graphics host cannot wait on a native app control",
+        )
+        .with_builtin("waitfor")
+        .with_identifier("RunMat:waitfor:NativeAppControlWaitUnavailable")
+        .build())
+    }
+
     /// Transfer a selected scene's presentation to this host without presenting
     /// pixels. The exact receiver is runtime-only authority, not a handle grant.
     fn stage_scene(

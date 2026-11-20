@@ -1,4 +1,4 @@
-//! A selected native Figure wait may suspend its exact bound callback. The
+//! A selected native graphics wait may suspend its exact bound callback. The
 //! ordered queue retains the parent, and only the next admitted child can run.
 
 use super::{mutation::MutationSuspension, *};
@@ -23,7 +23,8 @@ impl RuntimeGraphicsCallbackQueue {
         &self,
         runtime: &RuntimeContext,
     ) -> Result<Option<CallbackSuspension>, RuntimeError> {
-        if !self.belongs_to(runtime.local_identity())
+        if self.is_closed()
+            || !self.belongs_to(runtime.local_identity())
             || !runtime
                 .service_ports()
                 .graphics_callback_queue()
@@ -33,6 +34,16 @@ impl RuntimeGraphicsCallbackQueue {
         }
         let frames = self.0.active.borrow();
         let Some(frame) = frames.last() else {
+            // A foreground wait relies on the existing session driver; an
+            // installed queue without that driver would leave it pending.
+            if !self.0.driving.get() || self.drain_in_progress() {
+                return Err(build_runtime_error(
+                    "waitfor: the selected session is not driving graphics callbacks",
+                )
+                .with_builtin("waitfor")
+                .with_identifier("RunMat:waitfor:CallbackDriverUnavailable")
+                .build());
+            }
             return Ok(None);
         };
         let selected = runtime
@@ -67,7 +78,7 @@ impl RuntimeGraphicsCallbackQueue {
 
     // A wait outcome is sticky, but the suspended callback cannot resume
     // while an admitted child still owns a workspace frame or host receipt.
-    pub(in crate::context) async fn drive_selected_figure_wait<T>(
+    pub(in crate::context) async fn drive_selected_graphics_wait<T>(
         &self,
         runtime: &RuntimeContext,
         wait: impl Future<Output = Result<T, RuntimeError>>,

@@ -176,6 +176,16 @@ fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
         let (queue, base) = owner();
         let cancellation = CancellationSource::new();
         let selected = base.with_cancellation_token(cancellation.token());
+        let foreground = || queue.drive_selected_graphics_wait(&selected, async { Ok(()) });
+        assert_eq!(
+            futures::executor::block_on(foreground())
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:waitfor:CallbackDriverUnavailable"),
+        );
+        futures::executor::block_on(queue.drive_execution_with_host_callbacks(foreground()))
+            .unwrap()
+            .unwrap();
         let axes = match &payload {
             GraphicsCallbackRolePayload::Action { axes, .. } => axes.clone(),
             _ => unreachable!(),
@@ -201,12 +211,12 @@ fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
                 let axes = axes.clone();
                 Box::pin(async move {
                     let error = queue
-                        .drive_selected_figure_wait(&forged, async { Ok(()) })
+                        .drive_selected_graphics_wait(&forged, async { Ok(()) })
                         .await
                         .expect_err("same Runtime without exact callback scope must not drain");
                     assert_eq!(error.identifier(), Some("RunMat:waitfor:CallbackSelection"));
                     queue
-                        .drive_selected_figure_wait(&runtime, async move {
+                        .drive_selected_graphics_wait(&runtime, async move {
                             wait.await.unwrap();
                             Ok(())
                         })

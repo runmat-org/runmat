@@ -132,14 +132,60 @@ impl NativeGraphicsAttachment {
         scene: &GraphicsSceneLease,
         condition: FigureWaitCondition,
     ) -> Result<FigureWaitOutcome, RuntimeError> {
+        let selected = receiver.clone();
+        self.drive_selected_wait(
+            runtime,
+            receiver,
+            scene,
+            runtime.cancellation(),
+            move |invocation| async move {
+                state::wait_for_captured_figure(&invocation, selected, condition).await
+            },
+        )
+        .await
+    }
+
+    async fn wait_for_selected_app_control(
+        &self,
+        runtime: &super::RuntimeContext,
+        request: super::NativeAppControlWaitRequest,
+    ) -> Result<FigureWaitOutcome, RuntimeError> {
+        request.check(runtime)?;
+        let (receiver, scene) = request.parent_scene();
+        let receiver = receiver.clone();
+        let scene = scene.clone();
+        let generation = request.generation().clone();
+        self.drive_selected_wait(
+            runtime,
+            &receiver,
+            &scene,
+            generation,
+            move |invocation| async move { request.observe(&invocation).await },
+        )
+        .await
+    }
+
+    /// Both observations borrow the same physical parent selection and the
+    /// same invocation-scoped callback lane. The wait body itself cannot
+    /// start a presentation or admit a second dispatcher.
+    async fn drive_selected_wait<F>(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        generation: CancellationToken,
+        observe: impl FnOnce(super::RuntimeContext) -> F,
+    ) -> Result<FigureWaitOutcome, RuntimeError>
+    where
+        F: Future<Output = Result<FigureWaitOutcome, RuntimeError>>,
+    {
         super::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "waitfor",
-            "waiting for a Figure requires an unbounded workspace",
+            "waiting for a native graphics object requires an unbounded workspace",
         )?;
         // The same admission used by native geometry proves this attachment,
         // its callback queue and the original Figure's window and scene.
-        let generation = runtime.cancellation();
         let window = self.selected_window_port(runtime, receiver, scene, &generation)?;
         if !window.is_live() {
             return Err(error("the selected native Figure window has closed"));
@@ -152,19 +198,16 @@ impl NativeGraphicsAttachment {
         // Nested callback invocations can temporarily install another token in
         // the session. Only the original invocation owns this cancellation.
         let invocation = runtime.clone().with_cancellation_token(generation);
-        let mut wait = std::pin::pin!(state::wait_for_captured_figure(
-            &invocation,
-            receiver.clone(),
-            condition,
-        ));
+        let mut wait = std::pin::pin!(observe(invocation.clone()));
         let mut retirement = std::pin::pin!(self.0.retirement.token().cancelled());
         invocation
-            .scope(queue.drive_selected_figure_wait(
+            .scope(queue.drive_selected_graphics_wait(
                 &invocation,
                 poll_fn(|cx| {
                     if retirement.as_mut().poll(cx).is_ready()
                         || self.0.opener.is_closed()
                         || !self.is_selected_by(runtime)
+                        || queue.is_closed()
                     {
                         return Poll::Ready(Err(error(
                             "the selected native graphics attachment retired",
@@ -399,6 +442,14 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
             self.wait_for_selected_figure(runtime, &receiver, &scene, condition)
                 .await
         }))
+    }
+
+    fn prepare_native_app_control_wait<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: super::NativeAppControlWaitRequest,
+    ) -> Result<super::NativeFigureWaitCompletion<'a>, RuntimeError> {
+        Ok(Box::pin(self.wait_for_selected_app_control(runtime, request)))
     }
 
     fn prepare_native_figure_placement<'a>(

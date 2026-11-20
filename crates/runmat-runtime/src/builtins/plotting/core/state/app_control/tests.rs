@@ -1,3 +1,4 @@
+use super::super::receiver_wait::FigureWaitOutcome;
 use super::*;
 use crate::call::FunctionArgumentView;
 use crate::context::{
@@ -28,6 +29,8 @@ struct Host {
     presented: Cell<usize>,
     fresh_admissions: Cell<usize>,
     pending_frame: Cell<bool>,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    control_wait_admissions: Cell<usize>,
     last_receiver: RefCell<Option<GraphicsReceiverRef>>,
     retired: RefCell<Option<GraphicsReceiverRef>>,
     #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
@@ -37,6 +40,20 @@ struct Host {
 impl RuntimeGraphicsPresentationService for Host {
     fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         panic!("control must use selected presentation");
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    fn prepare_native_app_control_wait<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        request: crate::context::NativeAppControlWaitRequest,
+    ) -> BuiltinResult<crate::context::NativeFigureWaitCompletion<'a>> {
+        request.check(runtime)?;
+        let (figure, scene) = request.parent_scene();
+        assert!(figure_scene_is_current(figure, scene));
+        self.control_wait_admissions
+            .set(self.control_wait_admissions.get() + 1);
+        Ok(Box::pin(request.observe(runtime)))
     }
     fn admit_scene_update(&self, _: &RuntimeGraphicsSceneProposal) -> BuiltinResult<()> {
         if self.refuse.get() {
@@ -274,10 +291,32 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         };
         let control = build();
         let original = selected(control.value());
+        let args = crate::call::BuiltinArguments::from_borrowed(
+            std::slice::from_ref(control.value()),
+            Some(&runtime),
+        )
+        .unwrap();
+        let old_request = wait::NativeAppControlWaitRequest::prepare(&runtime, args).unwrap();
+        let successor_invocation = runtime.clone().with_cancellation_token(
+            runmat_execution::cancellation::CancellationSource::new().token(),
+        );
+        assert!(old_request.check(&successor_invocation).is_err());
+        drop(old_request);
         let wait = |args: &[Value]| {
-            Box::pin(runtime.wait_for_selected_app_control_arguments(
-                crate::call::BuiltinArguments::from_borrowed(args, Some(&runtime)).unwrap(),
-            ))
+            let runtime = &runtime;
+            let args = crate::call::BuiltinArguments::from_borrowed(args, Some(runtime)).unwrap();
+            Box::pin(async move {
+                #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+                {
+                    runtime.wait_for_selected_app_control_arguments(args).await
+                }
+                #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
+                {
+                    wait::NativeAppControlWaitRequest::prepare(runtime, args)?
+                        .observe(runtime)
+                        .await
+                }
+            })
         };
         #[derive(Default)]
         struct WaitWake(std::sync::atomic::AtomicUsize);
@@ -289,9 +328,9 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let wakes = Arc::new(WaitWake::default());
         let waker = std::task::Waker::from(wakes.clone());
         let count_wakes = || wakes.0.load(std::sync::atomic::Ordering::Relaxed);
-        let poll_wait = |wait: Pin<
-            &mut dyn Future<Output = BuiltinResult<crate::context::FigureWaitOutcome>>,
-        >| { wait.poll(&mut Context::from_waker(&waker)) };
+        let poll_wait = |wait: Pin<&mut dyn Future<Output = BuiltinResult<FigureWaitOutcome>>>| {
+            wait.poll(&mut Context::from_waker(&waker))
+        };
         let mut retired_wait = wait(std::slice::from_ref(control.value()));
         assert!(poll_wait(retired_wait.as_mut()).is_pending());
         assert_eq!(
@@ -344,7 +383,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(count_wakes(), 1);
         assert!(matches!(
             poll_wait(retired_wait.as_mut()),
-            Poll::Ready(Ok(crate::context::FigureWaitOutcome::Retired))
+            Poll::Ready(Ok(FigureWaitOutcome::Retired))
+        ));
+        assert!(matches!(
+            poll_wait(wait(std::slice::from_ref(&alias)).as_mut()),
+            Poll::Ready(Err(_))
         ));
         futures::executor::block_on(queue.process()).unwrap();
         assert_eq!(
@@ -399,7 +442,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(count_wakes(), 2);
         assert!(matches!(
             poll_wait(equality_wait.as_mut()),
-            Poll::Ready(Ok(crate::context::FigureWaitOutcome::PropertySatisfied))
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
         ));
         // A matching current value completes immediately. Change-only waits
         // span the same original handle's later callback-driven scene edit.
@@ -410,7 +453,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         ]);
         assert!(matches!(
             poll_wait(current_value.as_mut()),
-            Poll::Ready(Ok(crate::context::FigureWaitOutcome::PropertySatisfied))
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
         ));
         let mut change_wait = wait(&[control.value().clone(), Value::from("Value")]);
         assert!(poll_wait(change_wait.as_mut()).is_pending());
@@ -440,8 +483,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(count_wakes(), 3);
         assert!(matches!(
             poll_wait(change_wait.as_mut()),
-            Poll::Ready(Ok(crate::context::FigureWaitOutcome::PropertySatisfied))
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
         ));
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        assert_eq!(host.control_wait_admissions.get(), 4);
         let current = selected(control.value());
         assert_eq!(
             read(Some(&runtime), &current, Some("Value"), "test").unwrap(),

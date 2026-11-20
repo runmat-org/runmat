@@ -33,6 +33,9 @@ mod native_graphics;
 #[doc(hidden)]
 pub use crate::builtins::plotting::state::{FigureWaitCondition, FigureWaitOutcome};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub use crate::builtins::plotting::state::app_control::NativeAppControlWaitRequest;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub use native_graphics::window_placement::{
     NativeFigurePlacementCompletion, NativeFigurePlacementRequest,
 };

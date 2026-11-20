@@ -77,15 +77,20 @@ fn was_issued_and_retired_figure(value: &Value) -> bool {
 }
 
 impl RuntimeContext {
-    /// Observe an exact selected control. The caller remains responsible for
-    /// driving its host callbacks; this pending operation does not start a
-    /// second dispatcher or register a MATLAB builtin.
+    /// Observe a control through its existing native window and callback lane.
+    /// Catalog registration remains separate until the object forms are complete.
     #[doc(hidden)]
     pub async fn wait_for_selected_app_control_arguments(
         &self,
         arguments: BuiltinArguments,
     ) -> BuiltinResult<FigureWaitOutcome> {
-        super::state::app_control::observe_wait(self, arguments).await
+        let request =
+            super::state::app_control::NativeAppControlWaitRequest::prepare(self, arguments)?;
+        let host = self
+            .service_ports()
+            .require_graphics_presentation(BUILTIN)
+            .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+        host.prepare_native_app_control_wait(self, request)?.await
     }
 
     /// Decode rooted language arguments and enter the selected native Figure

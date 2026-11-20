@@ -18,9 +18,11 @@ use runmat_value::Value;
 
 #[path = "app_control/language.rs"]
 mod language;
+#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
 #[path = "app_control/wait.rs"]
 mod wait;
-pub(crate) use wait::observe as observe_wait;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub use wait::NativeAppControlWaitRequest;
 #[cfg(test)]
 #[path = "app_control/fresh_passive.rs"]
 mod fresh_passive;
@@ -65,6 +67,7 @@ pub(super) struct Entry {
     // Logical MATLAB values retained by the originating Runtime. Scene frames
     // contain only the renderer's bounded string projections.
     label_values: LabelValues,
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     waiters: wait::ControlWaiters,
 }
 
@@ -944,8 +947,11 @@ fn commit_control_update<T>(
             .expect("selected control exists under the registry guard"),
     );
     let scene = publish_with_successor(state, candidate, figure, parent, mutation, &predecessor);
-    let entry = state.app_controls.get_mut(&slot).expect("selected control");
-    let wakeups = if entry.waiters.has_waiters() {
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+    let wakeups = state.app_controls.get_mut(&slot).and_then(|entry| {
+        if !entry.waiters.has_waiters() {
+            return None;
+        }
         let before = source
             .app_control_frames()
             .iter()
@@ -958,10 +964,9 @@ fn commit_control_update<T>(
         before
             .zip(after)
             .map(|(before, after)| entry.waiters.latch_commit(before, after))
-    } else {
-        None
-    };
+    });
     drop(guard);
+    #[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
     if let Some(wakeups) = wakeups {
         wakeups.wake();
     }

@@ -1,10 +1,11 @@
 //! Observe the original app-control entry across committed scene successors.
 
+use super::super::receiver_wait::FigureWaitOutcome;
 use super::*;
-use crate::context::FigureWaitOutcome;
 use crate::execution::await_cancellable_with_token;
 use futures::future::poll_fn;
 use futures::task::AtomicWaker;
+use runmat_execution::cancellation::CancellationToken;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Weak};
 use std::task::Poll;
@@ -129,93 +130,165 @@ impl Drop for ControlWaiters {
     }
 }
 
-pub(crate) async fn observe(
-    runtime: &RuntimeContext,
+/// Root the exact original language handle while the selected host verifies
+/// its parent window and drives this invocation. This request is not a grant
+/// to enact callbacks on the app's numeric Figure or slot.
+#[doc(hidden)]
+pub struct NativeAppControlWaitRequest {
+    runtime: RuntimeContextLocalId,
+    generation: CancellationToken,
+    selection: GraphicsPropertySelection,
+    condition: Option<(Property, Option<bool>)>,
     arguments: crate::call::BuiltinArguments,
-) -> BuiltinResult<FigureWaitOutcome> {
-    if !(1..=3).contains(&arguments.len()) {
-        return Err(failure(
-            NAME,
-            "expected a control and optional property and value",
-        ));
-    }
-    let work = CoordinateWork::admit(Some(runtime), NAME)?;
-    let cancellation = runtime.cancellation();
-    let selection =
-        crate::builtins::plotting::properties::select_graphics_property(&arguments[0], NAME)?
-            .filter(|selected| {
-                matches!(
-                    selected.receiver().kind(),
-                    GraphicsReceiverKind::AppControl { .. }
-                )
-            })
-            .ok_or_else(|| failure(NAME, "requires an exact live app control"))?;
-    let condition = arguments
-        .get(1)
-        .map(|property| {
-            Ok::<_, RuntimeError>((
-                Property::parse(property)?,
-                arguments
-                    .get(2)
-                    .map(|value| language::on_off(value, NAME))
-                    .transpose()?,
-            ))
-        })
-        .transpose()?;
+}
 
-    let watch = {
-        let mut guard = registry();
-        let state = selection
-            .validate(&guard)
-            .map_err(|source| map_figure_error(NAME, source))?;
-        let slot = owned_slot(runtime, &selection, state, NAME)?;
-        work.check()?;
-        if let Some((property, expected)) = condition {
-            let control = HierarchyControl::at(state, runtime.local_identity(), slot, NAME)?;
-            let current = property
-                .read(control.frame)
-                .ok_or_else(|| failure(NAME, "this control does not have the selected property"))?;
-            if expected == Some(current) {
-                return Ok(FigureWaitOutcome::PropertySatisfied);
-            }
+impl NativeAppControlWaitRequest {
+    pub(crate) fn prepare(
+        runtime: &RuntimeContext,
+        arguments: crate::call::BuiltinArguments,
+    ) -> BuiltinResult<Self> {
+        if !(1..=3).contains(&arguments.len()) {
+            return Err(failure(
+                NAME,
+                "expected a control and optional property and value",
+            ));
         }
-        let entry = guard
-            .figures
-            .get_mut(&selection.figure_handle())
-            .expect("selected figure under registry guard")
-            .app_controls
-            .get_mut(&slot)
-            .expect("selected control under registry guard");
-        let watch = Arc::new(Watch {
+        let work = CoordinateWork::admit(Some(runtime), NAME)?;
+        let generation = runtime.cancellation();
+        let selection =
+            crate::builtins::plotting::properties::select_graphics_property(&arguments[0], NAME)?
+                .filter(|selected| {
+                    matches!(
+                        selected.receiver().kind(),
+                        GraphicsReceiverKind::AppControl { .. }
+                    )
+                })
+                .ok_or_else(|| failure(NAME, "requires an exact live app control"))?;
+        let condition = arguments
+            .get(1)
+            .map(|property| {
+                Ok::<_, RuntimeError>((
+                    Property::parse(property)?,
+                    arguments
+                        .get(2)
+                        .map(|value| language::on_off(value, NAME))
+                        .transpose()?,
+                ))
+            })
+            .transpose()?;
+        {
+            let guard = registry();
+            let state = selection
+                .validate(&guard)
+                .map_err(|source| map_figure_error(NAME, source))?;
+            owned_slot(runtime, &selection, state, NAME)?;
+            work.check()?;
+        }
+        Ok(Self {
+            runtime: runtime.local_identity(),
+            generation,
+            selection,
             condition,
-            terminal: AtomicU8::new(Watch::PENDING),
-            waker: AtomicWaker::new(),
-        });
-        entry
-            .waiters
-            .0
-            .retain(|watcher| watcher.strong_count() != 0);
-        entry.waiters.0.push(Arc::downgrade(&watch));
-        watch
-    };
+            arguments,
+        })
+    }
 
-    // Leave the registry and admission scene behind. Only the control entry
-    // can publish a result; normal scene successors do not cancel this wait.
-    drop(selection);
-    let outcome = await_cancellable_with_token(
-        &cancellation,
-        poll_fn(|cx| {
-            watch.waker.register(cx.waker());
-            match watch.terminal.load(Ordering::Acquire) {
-                Watch::MATCHED => Poll::Ready(FigureWaitOutcome::PropertySatisfied),
-                Watch::RETIRED => Poll::Ready(FigureWaitOutcome::Retired),
-                _ => Poll::Pending,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn parent_scene(&self) -> (&GraphicsReceiverRef, &GraphicsSceneLease) {
+        (
+            self.selection.figure_receiver(),
+            self.selection.scene_lease(),
+        )
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(crate) fn generation(&self) -> &CancellationToken {
+        &self.generation
+    }
+
+    pub(crate) fn check(&self, runtime: &RuntimeContext) -> BuiltinResult<()> {
+        if self.runtime != runtime.local_identity()
+            || !self.generation.same_generation(&runtime.cancellation())
+        {
+            return Err(failure(
+                NAME,
+                "the original app wait invocation is no longer selected",
+            ));
+        }
+        if self.generation.is_cancelled() {
+            return Err(crate::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(Some(runtime)));
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn observe(
+        self,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<FigureWaitOutcome> {
+        self.check(runtime)?;
+        let work = CoordinateWork::admit(Some(runtime), NAME)?;
+        let Self {
+            arguments,
+            selection,
+            condition,
+            generation,
+            ..
+        } = self;
+        let watch = {
+            let mut guard = registry();
+            let state = selection
+                .validate(&guard)
+                .map_err(|source| map_figure_error(NAME, source))?;
+            let slot = owned_slot(runtime, &selection, state, NAME)?;
+            work.check()?;
+            if let Some((property, expected)) = condition {
+                let control = HierarchyControl::at(state, runtime.local_identity(), slot, NAME)?;
+                let current = property.read(control.frame).ok_or_else(|| {
+                    failure(NAME, "this control does not have the selected property")
+                })?;
+                if expected == Some(current) {
+                    return Ok(FigureWaitOutcome::PropertySatisfied);
+                }
             }
-        }),
-    )
-    .await
-    .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
-    work.check()?;
-    drop(arguments);
-    Ok(outcome)
+            let entry = guard
+                .figures
+                .get_mut(&selection.figure_handle())
+                .expect("selected figure under registry guard")
+                .app_controls
+                .get_mut(&slot)
+                .expect("selected control under registry guard");
+            let watch = Arc::new(Watch {
+                condition,
+                terminal: AtomicU8::new(Watch::PENDING),
+                waker: AtomicWaker::new(),
+            });
+            entry
+                .waiters
+                .0
+                .retain(|watcher| watcher.strong_count() != 0);
+            entry.waiters.0.push(Arc::downgrade(&watch));
+            watch
+        };
+
+        // Leave the registry and admission scene behind. Only the control entry
+        // can publish a result; normal scene successors do not cancel this wait.
+        drop(selection);
+        let outcome = await_cancellable_with_token(
+            &generation,
+            poll_fn(|cx| {
+                watch.waker.register(cx.waker());
+                match watch.terminal.load(Ordering::Acquire) {
+                    Watch::MATCHED => Poll::Ready(FigureWaitOutcome::PropertySatisfied),
+                    Watch::RETIRED => Poll::Ready(FigureWaitOutcome::Retired),
+                    _ => Poll::Pending,
+                }
+            }),
+        )
+        .await
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?;
+        work.check()?;
+        drop(arguments);
+        Ok(outcome)
+    }
 }
