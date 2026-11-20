@@ -49,7 +49,7 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 8] = [
         outputs: &OUTPUT,
     },
     BuiltinSignatureDescriptor {
-        label: "h = findobj(appControl, controls...)",
+        label: "h = findobj(appRoot, controls...)",
         inputs: &ROOTS,
         outputs: &ROOT_OUTPUT,
     },

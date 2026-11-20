@@ -27,10 +27,10 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 app_root = true;
                 object.handle_semantics == Some(false)
                     || first.shape.element_count().is_some_and(|count| count != 1)
-                    || object
-                        .runtime_class
-                        .as_ref()
-                        .is_some_and(|class| standard::app_control_graphics_leaf(class).is_none())
+                    || object.runtime_class.as_ref().is_some_and(|class| {
+                        !class.is(standard::FIGURE)
+                            && standard::app_control_graphics_leaf(class).is_none()
+                    })
             }
             ValueKindFact::Unknown => {
                 unknown_root = true;

@@ -1,31 +1,88 @@
 //! Downward discovery through the existing selected app-control hierarchy.
 use super::*;
 use crate::execution::object_array::{Class, ObjectArrayConstruction};
+use runmat_plot::plots::figure::FigureKind;
 use runmat_value::{BuiltinObjectArrayFamily, ObjectArray};
 
 fn direct_children<'a>(
     state: &'a FigureState,
-    parent: &HierarchyControl<'a>,
+    parent: Option<&HierarchyControl<'a>>,
     owner: RuntimeContextLocalId,
     name: &'static str,
 ) -> BuiltinResult<Vec<HierarchyControl<'a>>> {
+    let slot = parent.map(|parent| parent.frame.slot);
     let mut children = state
         .figure
         .app_control_frames()
         .iter()
-        .filter(|frame| frame.parent_slot == Some(parent.frame.slot))
+        .filter(|frame| frame.parent_slot == slot)
         .map(|frame| {
             // The frame describes placement. The live Runtime entry owns
             // the handle; a replay-only or foreign child supplies no handle.
             HierarchyControl::from_frame(state, owner, frame, name)
         })
         .collect::<BuiltinResult<Vec<_>>>()?;
-    if !parent.frame.kind.has_tab_header() {
+    if parent.is_none_or(|parent| !parent.frame.kind.has_tab_header()) {
         // Ordinary controls paint back-to-front. Tab children instead follow
         // the display order of the tab headers.
         children.reverse();
     }
     Ok(children)
+}
+
+fn require_ui_figure(state: &FigureState, name: &'static str) -> BuiltinResult<()> {
+    if state.figure.kind() != FigureKind::Ui {
+        return Err(failure(name, "typed Figure discovery requires a uifigure"));
+    }
+    Ok(())
+}
+
+fn has_plot_children(guard: &PlotRegistry, state: &FigureState, figure: FigureHandle) -> bool {
+    (0..axes_count(state)).any(|index| state.figure.axes_is_live(index))
+        || state.figure.sg_title.is_some()
+        || state.figure.plots().next().is_some()
+        || state.figure.geometry_source().is_some()
+        || guard
+            .plot_children
+            .iter()
+            .any(|(_, child)| child.figure_axes().0 == figure)
+}
+
+enum DiscoveryHandle<'a> {
+    Original(&'a Value),
+    Control(callbacks::GraphicsValueToken),
+}
+
+/// Pure app figures project their live top-level app receivers. Pure plot
+/// children keep the existing numeric property result; publishing both would
+/// require a typed receiver for every plot child.
+pub(crate) fn read_figure_children(
+    runtime: &RuntimeContext,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<Option<RootedValue>> {
+    let work = CoordinateWork::admit(Some(runtime), name)?;
+    let children = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        require_ui_figure(state, name)?;
+        if has_plot_children(&guard, state, selection.figure_handle()) {
+            if state.figure.app_control_frames().is_empty() {
+                return Ok(None);
+            }
+            return Err(failure(
+                name,
+                "cannot read typed Children for a Figure that mixes app controls and plot children",
+            ));
+        }
+        direct_children(state, None, runtime.local_identity(), name)?
+            .into_iter()
+            .map(|child| DiscoveryHandle::Control(child.entry.receiver_value.clone()))
+            .collect()
+    };
+    publish_handles(runtime, &work, selection, children, name).map(Some)
 }
 
 pub(super) fn read_children(
@@ -45,18 +102,19 @@ pub(super) fn read_children(
         if !parent.frame.kind.accepts_children() {
             return Err(failure(name, "control has no Children property"));
         }
-        direct_children(state, &parent, owner, name)?
+        direct_children(state, Some(&parent), owner, name)?
             .into_iter()
-            .map(|child| child.entry.receiver_value.clone())
+            .map(|child| DiscoveryHandle::Control(child.entry.receiver_value.clone()))
             .collect()
     };
-    publish_handles(runtime, work, selection, children, name)
+    Ok(publish_handles(runtime, work, selection, children, name)?.with_owned(|value| value))
 }
 
 pub(crate) fn find_subtree(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
+    original: &Value,
     max_depth: Option<usize>,
     matches_type: impl Fn(&str) -> BuiltinResult<bool>,
     name: &'static str,
@@ -68,20 +126,42 @@ pub(crate) fn find_subtree(
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
-        let slot = owned_slot(runtime, selection, state, name)?;
         let owner = runtime.local_identity();
-        let mut stack = vec![(HierarchyControl::at(state, owner, slot, name)?, 0usize)];
+        let mut stack = Vec::new();
         let mut candidates = Vec::new();
+        let app_limit = if matches!(
+            selection.receiver().kind(),
+            GraphicsReceiverKind::Figure { .. }
+        ) {
+            require_ui_figure(state, name)?;
+            candidates.push((DiscoveryHandle::Original(original), "figure"));
+            if max_depth != Some(0) {
+                if has_plot_children(&guard, state, selection.figure_handle()) {
+                    return Err(failure(
+                        name,
+                        "typed Figure search cannot include plot children; use flat or a numeric plot search",
+                    ));
+                }
+                for child in direct_children(state, None, owner, name)?.into_iter().rev() {
+                    stack.push((child, 1));
+                }
+            }
+            LIMIT + 1
+        } else {
+            let slot = owned_slot(runtime, selection, state, name)?;
+            stack.push((HierarchyControl::at(state, owner, slot, name)?, 0));
+            LIMIT
+        };
         while let Some((control, depth)) = stack.pop() {
-            if candidates.len() >= LIMIT {
+            if candidates.len() >= app_limit {
                 return Err(failure(name, "app subtree exceeds the live control limit"));
             }
             candidates.push((
-                control.entry.receiver_value.clone(),
+                DiscoveryHandle::Control(control.entry.receiver_value.clone()),
                 graphics_type(control.frame.kind),
             ));
             if control.frame.kind.accepts_children() && max_depth.is_none_or(|max| depth < max) {
-                for child in direct_children(state, &control, owner, name)?
+                for child in direct_children(state, Some(&control), owner, name)?
                     .into_iter()
                     .rev()
                 {
@@ -100,16 +180,16 @@ pub(crate) fn find_subtree(
             matched.push(value);
         }
     }
-    publish_handles(runtime, work, selection, matched, name)
+    Ok(publish_handles(runtime, work, selection, matched, name)?.with_owned(|value| value))
 }
 
 fn publish_handles(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
-    handles: Vec<callbacks::GraphicsValueToken>,
+    handles: Vec<DiscoveryHandle<'_>>,
     name: &'static str,
-) -> BuiltinResult<Value> {
+) -> BuiltinResult<RootedValue> {
     work.check()?;
     let _scope = runtime.enter();
     let value = if handles.is_empty() {
@@ -120,9 +200,12 @@ fn publish_handles(
         let mut values = Vec::with_capacity(handles.len());
         for handle in handles {
             work.check()?;
-            let value = handle
-                .resolve_in_context(Some(runtime))
-                .ok_or_else(|| failure(name, "app handle retired during discovery"))?;
+            let value = match handle {
+                DiscoveryHandle::Original(value) => value.clone(),
+                DiscoveryHandle::Control(token) => token
+                    .resolve_in_context(Some(runtime))
+                    .ok_or_else(|| failure(name, "app handle retired during discovery"))?,
+            };
             values.push(RootedValue::in_context(value, runtime)?);
         }
         if values.len() == 1 {
@@ -150,5 +233,5 @@ fn publish_handles(
     selection
         .ensure_current()
         .map_err(|error| map_figure_error(name, error))?;
-    Ok(value.with_owned(|value| value))
+    Ok(value)
 }

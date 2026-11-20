@@ -35,11 +35,11 @@ pub async fn findobj_builtin_async(
     if let Some(root) = args.first() {
         match root {
             Value::HandleObject(_) => {
-                return find_app_control(root, args.view().range(1..).expect("root tail"));
+                return find_app_subtree(root, args.view().range(1..).expect("root tail"));
             }
             Value::ObjectArray(_) => {
                 return Err(invalid_argument(
-                    "typed search currently accepts one app control, not an object array",
+                    "typed search currently accepts one app graphics root, not an object array",
                 ));
             }
             _ => {}
@@ -106,7 +106,7 @@ fn parse_search_tail(
     Ok((max_depth, expr))
 }
 
-fn find_app_control(
+fn find_app_subtree(
     root: &Value,
     controls: crate::call::FunctionArgumentView<'_>,
 ) -> crate::BuiltinResult<Value> {
@@ -119,11 +119,11 @@ fn find_app_control(
             .filter(|selection| {
                 matches!(
                     selection.receiver().kind(),
-                    GraphicsReceiverKind::AppControl { .. }
+                    GraphicsReceiverKind::AppControl { .. } | GraphicsReceiverKind::Figure { .. }
                 )
             })
             .ok_or_else(|| {
-                invalid_argument("typed search requires a live app control as its root")
+                invalid_argument("typed search requires a live app control or uifigure as its root")
             })?;
         let (max_depth, expr) = parse_search_tail(controls)?;
         expr.validate_app_predicates()?;
@@ -131,6 +131,7 @@ fn find_app_control(
             &runtime,
             &work,
             &selection,
+            root,
             max_depth,
             |graphics_type| expr.matches_app_type(graphics_type),
             BUILTIN_NAME,

@@ -753,7 +753,6 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .identifier(),
             Some("RunMat:findobj:InvalidArgument")
         );
-        assert!(search(std::slice::from_ref(parent.value())).is_err());
         assert!(search(std::slice::from_ref(owned_children.value())).is_err());
         {
             let _foreign = other.enter();
@@ -1298,12 +1297,57 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         };
         let kept_label = label(grid.value());
         let removed_label = label(panel.value());
+        let children = |value: &Value| {
+            futures::executor::block_on(crate::builtins::plotting::get::get_builtin_async(args(&[
+                value.clone(),
+                Value::from("Children"),
+            ])))
+        };
+        let search = |values: &[Value]| {
+            futures::executor::block_on(crate::builtins::plotting::findobj::findobj_builtin_async(
+                args(values),
+            ))
+        };
+        assert!(
+            matches!(children(figure.value()).unwrap(), Value::ObjectArray(array)
+            if array.data() == &[panel.value().clone(), grid.value().clone()])
+        );
+        assert!(
+            matches!(search(&[figure.value().clone(), Value::from("-depth"),
+            Value::Num(1.0)]).unwrap(), Value::ObjectArray(array)
+            if array.data() == &[figure.value().clone(), panel.value().clone(), grid.value().clone()])
+        );
+        assert_eq!(
+            search(&[
+                figure.value().clone(),
+                Value::from("Type"),
+                Value::from("uigridlayout"),
+            ])
+            .unwrap(),
+            *grid.value()
+        );
         let axes = crate::builtins::plotting::uiaxes::uiaxes_builtin(
             Some(runtime.clone()),
             args(std::slice::from_ref(figure.value())),
         )
         .unwrap();
         let original = selected(figure.value());
+        assert!(children(figure.value()).is_err());
+        assert!(search(std::slice::from_ref(figure.value())).is_err());
+        assert_eq!(
+            search(&[figure.value().clone(), Value::from("flat")]).unwrap(),
+            *figure.value()
+        );
+        let axes_selection = selected(axes.value());
+        let GraphicsReceiverKind::Axes { index, .. } = axes_selection.receiver().kind() else {
+            panic!("expected exact uiaxes receiver");
+        };
+        let numeric_figure = Value::Num(original.figure_handle().as_u32() as f64);
+        let alias = encode_axes_handle(original.figure_handle(), index);
+        assert_eq!(
+            children(&numeric_figure).unwrap(),
+            Value::Tensor(Tensor::new(vec![alias], vec![1, 1]).unwrap())
+        );
         let layout = grid::layout_value(&runtime, &selected(kept_label.value()), "test").unwrap();
         let app_receivers = [
             grid.value(),
@@ -1351,6 +1395,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(graphics_receiver_valid(&app_receivers[2]));
         assert!(!graphics_receiver_valid(&app_receivers[3]));
         assert!(!graphics_receiver_valid(&axes_receiver));
+        assert_eq!(children(figure.value()).unwrap(), *grid.value());
         assert_eq!(
             grid::layout_value(&runtime, &selected(kept_label.value()), "test").unwrap(),
             layout
@@ -1368,6 +1413,11 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(app_receivers
             .iter()
             .all(|receiver| !graphics_receiver_valid(receiver)));
+        assert!(
+            matches!(children(figure.value()).unwrap(), Value::ObjectArray(array)
+            if array.is_empty()
+                && array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER))
+        );
         let current = selected(figure.value());
         let guard = registry();
         let state = current.validate(&guard).unwrap();

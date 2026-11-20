@@ -66,6 +66,11 @@ fn explicit_app_control_root_admits_typed_handle_results_only() {
         ValueKindFact::Object(object) if object.handle_semantics == Some(true)
             && object.runtime_class.is_none()));
     root.runtime_class = Some(standard::FIGURE.owned());
+    let result = infer(root.clone());
+    assert!(result.diagnostics.is_empty());
+    assert!(matches!(&result.outputs[0].kind,
+        ValueKindFact::Object(object) if object.handle_semantics == Some(true)));
+    root.runtime_class = Some(standard::AXES.owned());
     assert!(!infer(root).diagnostics.is_empty());
 }
 

@@ -14,6 +14,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "`get(h)` returns a struct of the known properties for the selected graphics handle. `get(h, 'PropertyName')` returns one property value; unsupported properties raise a plotting error.",
                 "Figure, axes, text, legend, and child plot objects expose different fields. Zoom, pan, and data-cursor control objects expose controls such as `Enable`, but do not expose a universal `Type` field. Axes-local fields include limits, scale modes, legend visibility, and text metadata. The returned property payload keeps its stored class, including integer data.",
+                "For a uifigure containing only app controls, `Children` returns its live top-level controls as graphics handles. Reading Children on a typed uifigure with both app controls and plot children raises an error. Query the app containers directly or use the existing numeric figure alias to read plot children.",
                 "Typed integer aliases for RunMat's numeric graphics handles require RunMat compatibility mode and exact representability. The documented compatibility surface is graphics objects, not arbitrary numeric arrays.",
             ],
         },

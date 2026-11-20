@@ -81,6 +81,21 @@ fn get_accepts_known_graphics_control_object_and_keeps_unknown_object_conservati
     assert!(app_type.diagnostics.is_empty());
     assert_eq!(app_type.outputs[0].kind, ValueKindFact::Character);
     assert!(!infer(vec![app], vec![]).diagnostics.is_empty());
+    let figure_children = infer(
+        vec![
+            object(Some(standard::FIGURE.owned())),
+            ValueFact::scalar(ValueKindFact::String),
+        ],
+        vec![
+            LiteralValue::Unknown,
+            LiteralValue::String("Children".into()),
+        ],
+    );
+    assert!(figure_children.diagnostics.is_empty());
+    assert!(matches!(
+        figure_children.outputs[0].kind,
+        ValueKindFact::Unknown
+    ));
     let unknown = infer(vec![object(None)], vec![]);
     assert!(unknown.diagnostics.is_empty());
     assert!(matches!(

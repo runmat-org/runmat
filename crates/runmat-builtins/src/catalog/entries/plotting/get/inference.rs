@@ -33,7 +33,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     (Some(identity), Some(true)) => {
                         known_control = standard::is_graphics_property_control(identity);
                         known_app_control = standard::app_control_graphics_leaf(identity).is_some();
-                        !(known_control || known_app_control)
+                        !(known_control || known_app_control || identity.is(standard::FIGURE))
                     }
                     (Some(_), Some(false)) => true,
                     _ => {
