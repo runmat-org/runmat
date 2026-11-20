@@ -39,6 +39,7 @@ pub mod console;
 pub mod context;
 pub mod coverage;
 pub mod data;
+pub mod documentation_search;
 pub mod execution;
 pub mod foreign;
 pub mod http;
