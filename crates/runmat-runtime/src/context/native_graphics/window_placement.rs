@@ -1,4 +1,4 @@
-//! Selected Runtime bridge for already-open native Figure placement.
+//! Selected Runtime bridge for acknowledged native Figure placement.
 
 use super::{error, source_error, NativeGraphicsAttachment, RuntimeGraphicsPresentationService};
 use crate::builtins::plotting::{op_common::handles::handle_from_scalar, properties, state};
@@ -65,7 +65,7 @@ pub type NativeFigurePlacementCompletion<'a> =
     Pin<Box<dyn Future<Output = Result<NativeFigurePlacementReceipt, RuntimeError>> + 'a>>;
 
 impl RuntimeContext {
-    /// Host dispatch for explicit placement of an already-open Figure on
+    /// Host dispatch for explicit placement of a live Figure on
     /// Windows and macOS with the native GUI. This is not a language registration.
     pub async fn place_explicit_native_figure(
         &self,
@@ -237,9 +237,36 @@ impl NativeGraphicsAttachment {
             return Err(native_placement_unavailable());
         }
         request.check(runtime)?;
+        self.check_selected_window_scope(
+            runtime,
+            &request.receiver,
+            &request.scene,
+            &request.owner.cancellation_token(),
+        )?;
+        Ok(Box::pin(self.present_and_place(runtime, request)))
+    }
+
+    async fn present_and_place(
+        &self,
+        runtime: &RuntimeContext,
+        request: NativeFigurePlacementRequest,
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
+        let frame = if let Some(frame) = self.placement_frame(runtime, &request)? {
+            frame
+        } else {
+            // Figure creation and property changes can be staged for a later
+            // frame. Present only the selected visible Figure and defer the
+            // callback queue; placement needs an exact displayed scene.
+            let selected = RuntimeGraphicsScene::capture_visible_figure(&request.receiver)?;
+            if !selected.scene().shares_lease(&request.scene) {
+                return Err(error("the selected Figure changed before presentation"));
+            }
+            selected.admit_selected(runtime)?;
+            selected.present_selected(runtime).await?;
+            self.placement_frame(runtime, &request)?
+                .ok_or_else(|| error("the selected Figure did not present its requested scene"))?
+        };
         let generation = request.owner.cancellation_token();
-        let frame =
-            self.selected_window_port(runtime, &request.receiver, &request.scene, &generation)?;
         let effect_receiver = request.receiver.clone();
         let effect_scene = request.scene.clone();
         let effect_generation = generation.clone();
@@ -262,9 +289,42 @@ impl NativeGraphicsAttachment {
                 },
             )
             .map_err(|source| source_error("native Figure placement was refused", source))?;
-        Ok(Box::pin(
-            self.complete_placement(runtime, request, frame, ticket),
-        ))
+        self.complete_placement(runtime, request, frame, ticket)
+            .await
+    }
+
+    fn placement_frame(
+        &self,
+        runtime: &RuntimeContext,
+        request: &NativeFigurePlacementRequest,
+    ) -> Result<Option<FramePort>, RuntimeError> {
+        request.check(runtime)?;
+        self.check_selected_window_scope(
+            runtime,
+            &request.receiver,
+            &request.scene,
+            &request.owner.cancellation_token(),
+        )?;
+        let windows = self
+            .0
+            .windows
+            .try_borrow()
+            .map_err(|_| error("native window owner is busy"))?;
+        let Some(window) = windows
+            .get(&request.scene.figure())
+            .filter(|owned| owned.receiver.shares_lease(&request.receiver))
+        else {
+            return Ok(None);
+        };
+        let frame = window.receipt.frame_port();
+        if !frame.is_live() {
+            return Err(error("the selected Figure's native window has retired"));
+        }
+        Ok(window
+            .last_presented_scene
+            .as_ref()
+            .filter(|scene| scene.shares_lease(&request.scene))
+            .map(|_| frame.clone()))
     }
 
     async fn complete_placement(

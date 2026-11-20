@@ -260,6 +260,12 @@ impl FramePort {
             && live_window_lifetime(&self.close_signal, &other.close_signal)
     }
 
+    /// A local routing hint. The event-loop owner checks liveness again
+    /// before it accepts a command.
+    pub fn is_live(&self) -> bool {
+        !self.close_signal.load(Ordering::Acquire)
+    }
+
     pub fn present(&self, figure: Figure) -> FrameTicket {
         self.prepare(figure, None)
     }

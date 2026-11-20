@@ -102,7 +102,8 @@ impl Flush {
             drop(removed);
             return Ok(Phase::Next);
         }
-        if let Some(window) = windows.get(&handle) {
+        if let Some(window) = windows.get_mut(&handle) {
+            window.last_presented_scene = None;
             let frame = window.receipt.frame_port().present_selected(
                 scene.snapshot.figure.as_ref().clone(),
                 &scene.receiver,
@@ -236,6 +237,7 @@ impl Future for Flush {
                                     OwnedWindow {
                                         receiver: scene.receiver.clone(),
                                         receipt,
+                                        last_presented_scene: None,
                                     },
                                 );
                                 Phase::Presenting(scene, frame)
@@ -267,6 +269,16 @@ impl Future for Flush {
                             )));
                         }
                         Poll::Ready(Ok(())) => {
+                            if let Some(window) = self
+                                .owner
+                                .windows
+                                .borrow_mut()
+                                .get_mut(&scene.snapshot.handle.as_u32())
+                                .filter(|window| window.receiver.shares_lease(&scene.receiver))
+                            {
+                                window.last_presented_scene =
+                                    Some(scene.snapshot.scene_lease.clone());
+                            }
                             if self.selected
                                 && !state::figure_scene_is_current(
                                     &scene.receiver,

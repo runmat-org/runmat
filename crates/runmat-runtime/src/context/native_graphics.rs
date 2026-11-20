@@ -32,6 +32,9 @@ pub(super) struct Scene {
 pub(super) struct OwnedWindow {
     receiver: GraphicsReceiverRef,
     receipt: WindowOpenReceipt,
+    // A hint to avoid resubmitting a frame. The OS owner still verifies the
+    // window, presented scene, and live Runtime lease before placement.
+    last_presented_scene: Option<GraphicsSceneLease>,
 }
 
 pub(super) struct Inner {
@@ -123,6 +126,26 @@ impl NativeGraphicsAttachment {
         scene: &GraphicsSceneLease,
         generation: &CancellationToken,
     ) -> Result<FramePort, RuntimeError> {
+        self.check_selected_window_scope(runtime, receiver, scene, generation)?;
+        let windows = self
+            .0
+            .windows
+            .try_borrow()
+            .map_err(|_| error("native window owner is busy"))?;
+        windows
+            .get(&scene.figure())
+            .filter(|window| window.receiver.shares_lease(receiver))
+            .map(|window| window.receipt.frame_port().clone())
+            .ok_or_else(|| error("the selected Figure has no owned native window"))
+    }
+
+    fn check_selected_window_scope(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        generation: &CancellationToken,
+    ) -> Result<(), RuntimeError> {
         super::host_allocation::require_unbounded_workspace(
             Some(runtime),
             "movegui",
@@ -153,16 +176,7 @@ impl NativeGraphicsAttachment {
                 "native window geometry selection is no longer current",
             ));
         }
-        let windows = self
-            .0
-            .windows
-            .try_borrow()
-            .map_err(|_| error("native window owner is busy"))?;
-        windows
-            .get(&scene.figure())
-            .filter(|window| window.receiver.shares_lease(receiver))
-            .map(|window| window.receipt.frame_port().clone())
-            .ok_or_else(|| error("the selected Figure has no owned native window"))
+        Ok(())
     }
 }
 

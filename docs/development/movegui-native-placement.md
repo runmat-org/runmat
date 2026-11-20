@@ -1,8 +1,10 @@
 # Native Figure placement
 
-The Windows and macOS graphics hosts share one placement command for an
-already-open Figure. Runtime captures the current Figure scene and the host's
-window lease, then queues a bounded request on the OS main thread. The host
+The Windows and macOS graphics hosts share one Figure placement command.
+Runtime first presents the exact selected Figure if its native window has
+not opened or its current scene has not reached that window. This does not
+flush other Figures or run callbacks. Runtime then captures the host's
+window lease and queues a bounded request on the OS main thread. The host
 checks that the same window still presents that scene. Runtime admits
 dispatch while holding the scene registry lock, then releases the lock
 before the OS call. The host reads the actual outer bounds before returning
