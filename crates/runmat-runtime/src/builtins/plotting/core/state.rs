@@ -4327,7 +4327,7 @@ fn publish_app_figure(
     builtin: &'static str,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    let (handle, receiver) = reserve_app_figure(builtin)?;
+    let (handle, receiver) = reserve_figure(builtin)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
     let (class, output_receiver) = match axes_output {
         Some(index) => (
@@ -4358,7 +4358,7 @@ fn publish_app_figure(
     {
         let mut reg = registry();
         check()?;
-        insert_reserved_app_figure(&mut reg, handle, state, builtin)?;
+        insert_reserved_figure(&mut reg, handle, state, builtin)?;
         reg.current = handle;
     }
     notify_event(FigureEventView {
@@ -4372,7 +4372,7 @@ fn publish_app_figure(
     Ok(rooted)
 }
 
-fn reserve_app_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, GraphicsReceiverRef)> {
+fn reserve_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, GraphicsReceiverRef)> {
     let handle = {
         let mut reg = registry();
         let mut candidate = reg.next_handle;
@@ -4396,7 +4396,7 @@ fn reserve_app_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, Gra
     Ok((handle, receiver))
 }
 
-fn insert_reserved_app_figure(
+fn insert_reserved_figure(
     registry: &mut PlotRegistry,
     handle: FigureHandle,
     state: FigureState,
@@ -4417,6 +4417,12 @@ fn insert_reserved_app_figure(
     slot.insert(state);
     Ok(())
 }
+
+#[cfg(any(test, all(feature = "gui", not(target_arch = "wasm32"))))]
+#[path = "state/provisional_figure.rs"]
+mod provisional_figure;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) use provisional_figure::stage_fresh_native_plot;
 
 pub fn current_figure_handle() -> FigureHandle {
     registry().current

@@ -30,6 +30,8 @@ struct Host {
     pending_frame: Cell<bool>,
     last_receiver: RefCell<Option<GraphicsReceiverRef>>,
     retired: RefCell<Option<GraphicsReceiverRef>>,
+    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
+    refuse_placement: Cell<bool>,
 }
 
 impl RuntimeGraphicsPresentationService for Host {
@@ -71,6 +73,40 @@ impl RuntimeGraphicsPresentationService for Host {
     }
     fn retire_scene(&self, receiver: &GraphicsReceiverRef) {
         let _ = self.retired.replace(Some(receiver.clone()));
+    }
+    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
+    fn admit_fresh_native_figure_placement(
+        &self,
+        runtime: &RuntimeContext,
+        retained_bytes: usize,
+    ) -> BuiltinResult<()> {
+        self.admit_fresh_app_figure(runtime, retained_bytes)
+    }
+    #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
+    fn prepare_native_figure_placement<'a>(
+        &'a self,
+        runtime: &'a RuntimeContext,
+        request: crate::context::NativeFigurePlacementRequest,
+    ) -> BuiltinResult<crate::context::NativeFigurePlacementCompletion<'a>> {
+        request.check(runtime)?;
+        assert!(self
+            .last_receiver
+            .borrow()
+            .as_ref()
+            .is_some_and(|presented| presented.shares_lease(request.receiver())));
+        assert_ne!(request.receiver().kind(), GraphicsReceiverKind::Figure {
+            figure: current_figure_handle().as_u32(),
+        });
+        if self.refuse_placement.get() {
+            return Err(failure("test", "host refused to move the provisional Figure"));
+        }
+        let receipt = crate::context::NativeFigurePlacementReceipt::Win32 {
+            outer_rect: [0, 0, 640, 480],
+        };
+        Ok(Box::pin(async move {
+            request.check(runtime)?;
+            Ok(receipt)
+        }))
     }
 }
 
@@ -146,6 +182,49 @@ impl RuntimeGraphicsFlushOperation for Paint {
     fn abandon(self: Pin<&mut Self>) -> GraphicsFlushDisposition {
         self.disposition()
     }
+}
+
+#[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
+#[test]
+fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
+    let _registry = lock_plot_test_registry();
+    runmat_gc::gc_test_context(|| {
+        reset_plot_state();
+        let host = Rc::new(Host::default());
+        let runtime = RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ))
+        .with_service_ports(RuntimeServicePorts::default().with_graphics_presentation(host.clone()));
+        let _scope = runtime.enter();
+        let _app_figure = crate::builtins::plotting::uifigure::uifigure_builtin(
+            Some(runtime.clone()),
+            crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+        )
+        .unwrap();
+        let previous = current_figure_handle();
+        let place = |args: &[Value]| {
+            futures::executor::block_on(runtime.place_native_figure_call(args))
+        };
+        assert!(place(&[Value::from("invalid")]).is_err());
+        assert_eq!(host.fresh_admissions.get(), 0);
+
+        host.refuse_placement.set(true);
+        assert!(place(&[Value::from("west")]).is_err());
+        let abandoned = host.last_receiver.borrow().clone().unwrap();
+        assert!(!graphics_receiver_valid(&abandoned));
+        assert!(host.retired.borrow().as_ref().unwrap().shares_lease(&abandoned));
+        assert_eq!(previous, current_figure_handle());
+
+        host.refuse_placement.set(false);
+        assert!(place(&[]).is_ok());
+        let completed = host.last_receiver.borrow().clone().unwrap();
+        assert!(implicit_native_figure_receiver(None)
+            .unwrap()
+            .shares_lease(&completed));
+        assert!(!abandoned.shares_lease(&completed));
+        assert_eq!(host.fresh_admissions.get(), 2);
+        reset_plot_state();
+    });
 }
 
 #[test]

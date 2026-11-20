@@ -1,10 +1,11 @@
 //! Selected Runtime bridge for already-open native Figure placement.
 
-use super::{error, source_error, NativeGraphicsAttachment};
+use super::{error, source_error, NativeGraphicsAttachment, RuntimeGraphicsPresentationService};
 use crate::builtins::plotting::{op_common::handles::handle_from_scalar, properties, state};
 use crate::context::{
     graphics_presentation::native_placement_unavailable, host_allocation::CapturedHostAllocation,
     GraphicsCallbackMutationScope, NativeFigurePlacementReceipt, RuntimeContext,
+    RuntimeGraphicsScene,
 };
 use crate::{build_runtime_error, RuntimeError};
 use runmat_plot::gui::frame_command::FramePort;
@@ -77,8 +78,8 @@ impl RuntimeContext {
         self.dispatch_explicit_native_figure(target, location).await
     }
 
-    /// Staged call-shape intake for already-open Windows and macOS Figures.
-    /// It does not create a Figure or register an incomplete language builtin.
+    /// Staged call-shape intake for Windows and macOS Figures.
+    /// This method does not register the language builtin.
     pub async fn place_native_figure_call(
         &self,
         arguments: &[Value],
@@ -139,7 +140,7 @@ impl RuntimeContext {
             // runtime. Never resolve a handle under an ambient caller context.
             let _scope = self.enter();
             if let Some(target) = target {
-                (select_explicit_figure(target)?, None)
+                (Some(select_explicit_figure(target)?), None)
             } else {
                 let callback = self
                     .graphics_callback_mutation()
@@ -152,10 +153,19 @@ impl RuntimeContext {
                     .transpose()?;
                 let receiver = state::implicit_native_figure_receiver(
                     callback.as_ref().map(|(_, scene)| scene),
-                )
-                .ok_or_else(|| error("this placement requires an existing ordinary Figure"))?;
+                );
                 (receiver, callback)
             }
+        };
+        let Some(receiver) = receiver else {
+            // A callback only authorizes its own live selection. A stale or
+            // app callback cannot fall through to a different Figure.
+            if callback.is_some() {
+                return Err(error("the selected callback has no live ordinary Figure"));
+            }
+            return self
+                .open_and_place_native_figure(service.as_ref(), owner, placement)
+                .await;
         };
         let scene = state::GraphicsPropertySelection::capture(receiver.clone())
             .map_err(|source| source_error("cannot select the original Figure scene", source))?
@@ -172,6 +182,48 @@ impl RuntimeContext {
         service
             .prepare_native_figure_placement(self, request)?
             .await
+    }
+
+    async fn open_and_place_native_figure(
+        &self,
+        service: &dyn RuntimeGraphicsPresentationService,
+        owner: CapturedHostAllocation,
+        placement: WindowPlacement,
+    ) -> Result<NativeFigurePlacementReceipt, RuntimeError> {
+        let pending = state::stage_fresh_native_plot(self, service, || {
+            owner
+                .check(self)
+                .map_err(|source| source_error("cannot admit the initial Figure", source))
+        })?;
+        let scene = pending.scene();
+        self.scope(crate::context::complete_selected_graphics(
+            self,
+            service,
+            RuntimeGraphicsScene {
+                receiver: scene.receiver.clone(),
+                snapshot: scene.snapshot.clone(),
+            },
+        ))
+        .await?;
+        let generation = owner.cancellation_token();
+        let request = NativeFigurePlacementRequest {
+            owner,
+            receiver: scene.receiver().clone(),
+            scene: scene.scene().clone(),
+            placement,
+            callback: None,
+        };
+        request.check(self)?;
+        let receipt = service
+            .prepare_native_figure_placement(self, request)?
+            .await?;
+        pending.publish(|| {
+            if generation.is_cancelled() || !generation.same_generation(&self.cancellation()) {
+                return Err(error("the placement invocation retired before publication"));
+            }
+            Ok(())
+        })?;
+        Ok(receipt)
     }
 }
 
@@ -385,8 +437,7 @@ fn parse_location(location: Option<&Value>) -> Result<WindowPlacement, RuntimeEr
 mod tests {
     use super::*;
     use crate::context::{
-        GraphicsFlushRequest, RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService,
-        RuntimeServicePorts,
+        GraphicsFlushRequest, RuntimeGraphicsFlushOperation, RuntimeServicePorts,
     };
     use futures::executor::block_on;
     use runmat_value::{CharArray, IntegerStorage, Tensor};

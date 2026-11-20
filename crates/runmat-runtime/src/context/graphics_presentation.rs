@@ -169,6 +169,17 @@ pub trait RuntimeGraphicsPresentationService {
         Err(native_placement_unavailable())
     }
 
+    /// Admit the first native window of an implicit placement before Runtime
+    /// inserts or presents a candidate Figure.
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    fn admit_fresh_native_figure_placement(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _retained_bytes: usize,
+    ) -> Result<(), RuntimeError> {
+        Err(native_placement_unavailable())
+    }
+
     /// Transfer a selected scene's presentation to this host without presenting
     /// pixels. The exact receiver is runtime-only authority, not a handle grant.
     fn stage_scene(

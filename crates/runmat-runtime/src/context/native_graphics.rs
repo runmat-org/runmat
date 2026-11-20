@@ -315,6 +315,18 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         self.prepare_placement(runtime, request)
     }
 
+    fn admit_fresh_native_figure_placement(
+        &self,
+        runtime: &super::RuntimeContext,
+        retained_bytes: usize,
+    ) -> Result<(), RuntimeError> {
+        if !WindowOpenPort::supports_placement() || runtime.execution_assignment().is_some() {
+            return Err(super::graphics_presentation::native_placement_unavailable());
+        }
+        // Fresh app and ordinary Figures share the same native window owner.
+        self.admit_fresh_app_figure(runtime, retained_bytes)
+    }
+
     fn flush(&self, request: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         Box::pin(operation::Flush::new(Rc::clone(&self.0), request))
     }
