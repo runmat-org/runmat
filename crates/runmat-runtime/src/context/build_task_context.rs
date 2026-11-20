@@ -572,16 +572,46 @@ pub(crate) fn propose_named_task(
     }
     let tasks = tasks.finish()?;
     let source = plan_object(plan)?;
+    rebuild_plan(
+        runtime,
+        source,
+        task_property(source, "DefaultTasks")?.clone(),
+        tasks.value().clone(),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn normalize_plan_default_tasks(
+    runtime: &RuntimeContext,
+    proposal: &Value,
+) -> BuiltinResult<RootedValue> {
+    check_cancellation(runtime)?;
+    let source = plan_object(proposal)?;
+    let defaults = decode_task_names(task_property(source, "DefaultTasks")?, "DefaultTasks")?;
+    let defaults = defaults.iter().map(String::as_str).collect::<Vec<_>>();
+    rebuild_plan(
+        runtime,
+        source,
+        string_row(&defaults)?,
+        task_property(source, "Tasks")?.clone(),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn rebuild_plan(
+    runtime: &RuntimeContext,
+    source: &runmat_value::ObjectInstance,
+    defaults: Value,
+    tasks: Value,
+) -> BuiltinResult<RootedValue> {
+    check_cancellation(runtime)?;
     fields(
         runtime,
         PLAN,
         &[
             ("RootFolder", task_property(source, "RootFolder")?.clone()),
-            (
-                "DefaultTasks",
-                task_property(source, "DefaultTasks")?.clone(),
-            ),
-            ("Tasks", tasks.value().clone()),
+            ("DefaultTasks", defaults),
+            ("Tasks", tasks),
         ],
     )
 }

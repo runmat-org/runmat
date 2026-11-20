@@ -99,6 +99,7 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         sections: &[
             BuiltinDocumentationSection { heading: "Edit a plan", paragraphs: &[
                 "Use one nonempty string scalar to read or replace a task by name, for example `task = plan(\"check\")`. The result is a `matlab.buildtool.Task` value. Edit `Description` or `Dependencies` when defining a standalone plan. Invalid assignments leave the plan unchanged.",
+                "Set `DefaultTasks` to a string vector, a character vector, or a cell vector of character vectors. The plan stores the names in a string row vector in the order you supplied them.",
                 "The root of a standalone plan is the current folder. Its tasks can contain metadata. Executable actions are admitted only while evaluating their selected BuildFile.",
             ] },
             BuiltinDocumentationSection { heading: "Collect tasks from a BuildFile", paragraphs: &[

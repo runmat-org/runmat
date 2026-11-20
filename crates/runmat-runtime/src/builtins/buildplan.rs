@@ -206,14 +206,15 @@ async fn plan_subsasgn(
             .await
         }
         ObjectIndexKind::Member => {
-            protocol::assign_builtin_subscript_path(
+            let proposal = protocol::assign_builtin_subscript_path(
                 Some(runtime),
                 plan,
                 path,
                 vec![rhs],
                 ObjectAccessContext::default(),
             )
-            .await
+            .await?;
+            crate::context::normalize_plan_default_tasks(runtime, proposal.value())
         }
         ObjectIndexKind::Brace => Err(invalid_key()),
     }

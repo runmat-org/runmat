@@ -647,9 +647,22 @@ assert(strcmp(first.RootFolder,'/parent'));
 assert(strcmp(first.RootFolder,second.RootFolder));
 emptyTask.Description = "Check the source";
 first("check") = emptyTask;
-first.DefaultTasks = "check";
+first("other") = emptyTask;
+first.DefaultTasks = 'check';
 assert(strcmp(first("check").Description, "Check the source"));
+assert(isstring(first.DefaultTasks));
 assert(strcmp(first.DefaultTasks, "check"));
+first.DefaultTasks = {'other'; 'check'};
+assert(isequal(first.DefaultTasks, ["other", "check"]));
+first.DefaultTasks = ["check"; "other"];
+assert(isequal(first.DefaultTasks, ["check", "other"]));
+failedDefaults = false;
+try
+    first.DefaultTasks = ["bad", "matrix"; "not", "a vector"];
+catch
+    failedDefaults = true;
+end
+assert(failedDefaults && isequal(first.DefaultTasks, ["check", "other"]));
 assert(isempty(first("check").Actions));
 assert(isempty(second.Tasks));
 failed = false;
