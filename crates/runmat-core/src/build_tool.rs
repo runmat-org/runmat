@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use runmat_execution::{
     ExecutableEntrypointKind, FunctionBindingOrigin, LanguageCompatibilityMode,
@@ -57,7 +58,12 @@ pub struct SelectedBuildFile {
     primary: FunctionBindingOrigin,
     locals: HashMap<FunctionBindingOrigin, Option<usize>>,
     tasks: Vec<BuildTaskDeclaration>,
-    captured_path: Option<PathBuf>,
+    captured: Option<Rc<BuildFileAccess>>,
+}
+
+struct BuildFileAccess {
+    path: PathBuf,
+    read_scope: runmat_filesystem::CapturedReadScope,
 }
 
 /// A selected build file's live task callables in caller-supplied order.
@@ -67,7 +73,7 @@ pub struct AdmittedBuildTaskFunctions {
     tasks: Vec<AdmittedBuildTaskFunction>,
     source: SelectedProgramSourceOwner,
     build_file: FunctionBindingOrigin,
-    root_folder: Option<PathBuf>,
+    captured: Option<Rc<BuildFileAccess>>,
 }
 
 impl AdmittedBuildTaskFunctions {
@@ -83,6 +89,7 @@ impl AdmittedBuildTaskFunctions {
 pub struct AdmittedBuildTaskFunction {
     declaration: BuildTaskDeclaration,
     callable: RepeatableCallable,
+    callback: RootedValue,
 }
 
 impl AdmittedBuildTaskFunction {
@@ -209,20 +216,33 @@ impl SelectedBuildFile {
             primary,
             locals,
             tasks,
-            captured_path: None,
+            captured: None,
         })
     }
 
-    pub(crate) fn with_captured_path(mut self, path: PathBuf) -> Self {
-        self.captured_path = Some(path);
+    pub(crate) fn with_captured_path(
+        mut self,
+        path: PathBuf,
+        scope: runmat_filesystem::CapturedReadScope,
+    ) -> Self {
+        self.captured = Some(Rc::new(BuildFileAccess {
+            path,
+            read_scope: scope,
+        }));
         self
+    }
+
+    pub(crate) fn read_scope(&self) -> Option<&runmat_filesystem::CapturedReadScope> {
+        self.captured.as_ref().map(|captured| &captured.read_scope)
     }
 
     /// The descriptive host path captured by Core from the selected provider.
     /// It does not grant future I/O. A portable executable or an inline
     /// display name cannot supply a BuildFile path.
     pub fn captured_path(&self) -> Option<&Path> {
-        self.captured_path.as_deref()
+        self.captured
+            .as_ref()
+            .map(|captured| captured.path.as_path())
     }
 
     pub fn executable(&self) -> &ExecutableUnit {
@@ -325,10 +345,7 @@ impl SelectedBuildFile {
             tasks,
             source: source.clone(),
             build_file: self.primary,
-            root_folder: self
-                .captured_path()
-                .and_then(Path::parent)
-                .map(Path::to_path_buf),
+            captured: self.captured.clone(),
         }
     }
 
@@ -383,7 +400,7 @@ impl SelectedBuildFile {
             &self.executable,
             runtime,
             registry,
-            callback,
+            callback.clone(),
         )?;
         let body = registry
             .get_current(function)
@@ -402,6 +419,7 @@ impl SelectedBuildFile {
         Ok(declaration.map(|declaration| AdmittedBuildTaskFunction {
             declaration: declaration.clone(),
             callable,
+            callback,
         }))
     }
 }

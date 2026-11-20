@@ -6,7 +6,7 @@ use runmat_runtime::execution::RootedValue;
 
 use crate::build_tool::{
     check_task_admission, require_task_admission_workspace, AdmittedBuildTaskFunctions,
-    SelectedBuildFile,
+    SelectedBuildFile, SelectedBuildPlan,
 };
 use crate::{ExecutableSource, InvocationControl, RunError, RunMatSession};
 
@@ -72,13 +72,79 @@ impl RunMatSession {
                 ensure_invocation_allowed(control, &runtime)?;
                 check_task_admission(&runtime)?;
                 let file = SelectedBuildFile::from_executable(executable)
-                    .map(|file| file.with_captured_path(path))
+                    .map(|file| file.with_captured_path(path, filesystem.clone()))
                     .map_err(build_file_error)?;
                 ensure_invocation_allowed(control, &runtime)?;
                 Ok(file)
             })))
             .await
             .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
+            .map_err(|error| build_file_error(error.to_string()))?
+    }
+
+    /// Run one exact, prerequisite-free callback under the original read-only
+    /// capture. The working directory must already be the BuildFile root.
+    /// This host primitive does not schedule prerequisites or claim plan
+    /// success; full graph execution needs an isolated writable directory.
+    #[doc(hidden)]
+    pub async fn invoke_selected_build_task_readonly(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        task: &str,
+        control: &InvocationControl,
+    ) -> Result<(), RunError> {
+        ensure_invocation_allowed(control, &self.runtime_context)?;
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let runtime = self
+            .execution_runtime_context(file.executable().revision().program_revision.clone())
+            .with_cancellation_token(admission.token());
+        if !plan.is_issued_in(&runtime) || !plan.matches_captured_file(file) {
+            return Err(build_file_error(
+                "task plan differs from the original BuildFile selection",
+            ));
+        }
+        let selected = plan
+            .task(task)
+            .ok_or_else(|| build_file_error("task is not part of the selected build plan"))?;
+        if selected.dependencies().next().is_some() {
+            return Err(build_file_error(
+                "task prerequisites require the build graph runner",
+            ));
+        }
+        let read_scope = file
+            .read_scope()
+            .ok_or_else(|| build_file_error("selected BuildFile has no captured filesystem"))?;
+        let root = plan
+            .root_folder()
+            .ok_or_else(|| build_file_error("selected BuildFile has no captured directory"))?;
+        runtime
+            .scope(read_scope.run(async {
+                let cwd = runmat_filesystem::current_dir()
+                    .map_err(|error| build_file_error(error.to_string()))?;
+                if cwd != root {
+                    return Err(build_file_error(
+                        "captured working directory must already be the BuildFile root",
+                    ));
+                }
+                check_task_admission(&runtime)?;
+                require_task_admission_workspace(&runtime)?;
+                let (callback, context) = plan.prepare_selected_task(runtime.clone(), task)?;
+                let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
+                    std::slice::from_ref(context.value()),
+                    Some(&runtime),
+                )?;
+                ensure_invocation_allowed(control, &runtime)?;
+                self.invoke_executable(
+                    file.executable(),
+                    crate::ProcedureInvocation::retained_callable(callback, arguments),
+                    control,
+                )
+                .await?;
+                Ok(())
+            }))
+            .await
             .map_err(|error| build_file_error(error.to_string()))?
     }
 

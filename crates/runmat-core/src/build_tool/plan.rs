@@ -6,16 +6,22 @@
 use std::{
     collections::{HashMap, HashSet},
     fmt,
-    path::{Path, PathBuf},
+    path::Path,
+    rc::Rc,
 };
 
 use runmat_execution::FunctionBindingOrigin;
 use runmat_runtime::{
-    call::descriptor::RepeatableCallable, context::RuntimeContext,
+    call::descriptor::RepeatableCallable,
+    context::{BuildPlanSnapshot, BuildTaskSnapshot, RuntimeContext},
+    execution::RootedValue,
     source_context::SelectedProgramSourceOwner,
 };
 
-use super::{AdmittedBuildTaskFunction, AdmittedBuildTaskFunctions, BuildTaskDeclaration};
+use super::{
+    AdmittedBuildTaskFunction, AdmittedBuildTaskFunctions, BuildFileAccess, BuildTaskDeclaration,
+    SelectedBuildFile,
+};
 
 /// Edits captured from authoring before the plan is finalized. Empty
 /// defaults do not select a task. Task names use their authored spelling.
@@ -79,7 +85,7 @@ pub struct SelectedBuildPlan {
     by_name: HashMap<String, TaskIndex>,
     defaults: Vec<TaskIndex>,
     primary: FunctionBindingOrigin,
-    root_folder: Option<PathBuf>,
+    captured: Option<Rc<BuildFileAccess>>,
     source: SelectedProgramSourceOwner,
 }
 
@@ -175,13 +181,63 @@ impl AdmittedBuildTaskFunctions {
             by_name,
             defaults,
             primary: self.build_file,
-            root_folder: self.root_folder,
+            captured: self.captured,
             source: self.source,
         })
     }
 }
 
 impl SelectedBuildPlan {
+    pub(crate) fn prepare_selected_task(
+        &self,
+        runtime: RuntimeContext,
+        name: &str,
+    ) -> Result<(RootedValue, RootedValue), runmat_runtime::RuntimeError> {
+        let error = |message: &str| {
+            runmat_runtime::build_runtime_error(message)
+                .with_identifier("RunMat:BuildTool:SelectedTask")
+                .build()
+        };
+        let runtime = self
+            .source
+            .bind_runtime(runtime)
+            .map_err(|_| error("build plan belongs to another or ended session"))?;
+        let slot = *self
+            .by_name
+            .get(name)
+            .ok_or_else(|| error("task is not part of the selected build plan"))?;
+        let root = self
+            .root_folder()
+            .and_then(Path::to_str)
+            .ok_or_else(|| error("selected build task has no captured root directory"))?;
+        let dependencies = self
+            .tasks()
+            .map(|task| task.dependencies().collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let tasks = self
+            .tasks()
+            .zip(&dependencies)
+            .map(|(task, dependencies)| BuildTaskSnapshot {
+                name: task.name(),
+                description: task.description(),
+                dependencies,
+            })
+            .collect::<Vec<_>>();
+        let defaults = self.default_tasks().collect::<Vec<_>>();
+        let selection = &self.tasks[slot.0].action;
+        let context = runtime.prepare_build_task_context(
+            &self.source,
+            selection.declaration.origin(),
+            BuildPlanSnapshot {
+                root_folder: root,
+                defaults: &defaults,
+                tasks: &tasks,
+            },
+            slot.0,
+        )?;
+        Ok((selection.callback.clone(), context))
+    }
+
     pub fn build_file(&self) -> FunctionBindingOrigin {
         self.primary
     }
@@ -189,7 +245,14 @@ impl SelectedBuildPlan {
     /// Descriptive folder of the captured BuildFile, if it had a host path.
     /// The path grants no filesystem access and is absent for portable input.
     pub fn root_folder(&self) -> Option<&Path> {
-        self.root_folder.as_deref()
+        self.captured
+            .as_ref()
+            .and_then(|captured| captured.path.parent())
+    }
+
+    pub(crate) fn matches_captured_file(&self, file: &SelectedBuildFile) -> bool {
+        self.primary == file.primary()
+            && matches!((&self.captured, &file.captured), (Some(a), Some(b)) if Rc::ptr_eq(a, b))
     }
 
     pub fn source_is_live(&self) -> bool {

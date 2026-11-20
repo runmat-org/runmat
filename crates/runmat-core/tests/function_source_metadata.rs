@@ -289,3 +289,99 @@ async fn function_file_excludes_primary_from_localfunctions() {
         );
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn captured_leaf_task_receives_typed_context_and_original_read_scope() {
+    use std::{path::Path, sync::Arc};
+    let _serial = runmat_filesystem::provider_override_lock();
+    let original = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
+        "/workspace",
+    ));
+    let source = br#"
+function plan = buildfile()
+plan = 0;
+error('the leaf runner must not call the constructor')
+end
+function observeTask(context)
+assert(isa(context,'matlab.buildtool.TaskContext'));
+assert(isa(context,'handle'));
+assert(isa(context.Plan,'matlab.buildtool.Plan'));
+assert(isa(context.Task,'matlab.buildtool.Task'));
+assert(strcmp(context.Task.Name,'observe'));
+assert(strcmp(context.Plan.RootFolder,'/workspace'));
+assert(strcmp(pwd(),context.Plan.RootFolder));
+assert(strcmp(fileread('marker.txt'),'original'));
+writeDenied = false;
+try
+    cd('/workspace');
+catch
+    writeDenied = true;
+end
+assert(writeDenied);
+end
+function failureTask(context)
+assert(strcmp(context.Task.Name,'failure'));
+error('RunMat:BuildToolFixture:Failed','task failed');
+end
+"#;
+    original
+        .write_project_path("/workspace/buildfile.m", source)
+        .unwrap();
+    original
+        .write_project_path("/workspace/marker.txt", b"original")
+        .unwrap();
+    let _provider = runmat_filesystem::replace_provider(original);
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    let control = InvocationControl::default();
+    let file = session
+        .capture_build_file(Path::new("buildfile.m"), &control)
+        .await
+        .unwrap();
+    let plan = session
+        .discover_build_file_task_functions(&file, &control)
+        .unwrap()
+        .into_plan(BuildPlanConfiguration {
+            default_tasks: &["observe"],
+            dependencies: &[],
+        })
+        .unwrap();
+    let other_capture = session
+        .capture_build_file(Path::new("buildfile.m"), &control)
+        .await
+        .unwrap();
+    assert!(session
+        .invoke_selected_build_task_readonly(&other_capture, &plan, "observe", &control)
+        .await
+        .is_err());
+
+    let unrelated = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
+        "/workspace",
+    ));
+    unrelated
+        .write_project_path("/workspace/buildfile.m", source)
+        .unwrap();
+    unrelated
+        .write_project_path("/workspace/marker.txt", b"wrong provider")
+        .unwrap();
+    let _replacement = runmat_filesystem::replace_provider(unrelated);
+    session
+        .invoke_selected_build_task_readonly(&file, &plan, "observe", &control)
+        .await
+        .unwrap();
+    let failure = session
+        .invoke_selected_build_task_readonly(&file, &plan, "failure", &control)
+        .await
+        .unwrap_err();
+    assert!(matches!(failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:BuildToolFixture:Failed")));
+    let cancellation = runmat_execution::cancellation::CancellationSource::new();
+    cancellation.cancel(runmat_execution::CancellationReason::User);
+    let cancelled = InvocationControl::default().with_cancellation(cancellation.token());
+    let failure = session
+        .invoke_selected_build_task_readonly(&file, &plan, "observe", &cancelled)
+        .await
+        .unwrap_err();
+    assert!(matches!(failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:ExecutionCancelled")));
+}

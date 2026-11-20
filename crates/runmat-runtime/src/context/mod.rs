@@ -4,6 +4,9 @@
 //! calls, and future native/foreign/parallel adapters. Legacy ambient APIs are
 //! migrated through [`legacy`] and must not become new semantic dependencies.
 
+mod build_task_context;
+pub(crate) use build_task_context::is_installed_build_task_snapshot_class;
+pub use build_task_context::{BuildPlanSnapshot, BuildTaskSnapshot};
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;

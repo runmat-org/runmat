@@ -989,6 +989,11 @@ pub async fn create_class_object(class_name: String) -> crate::BuiltinResult<Val
 async fn create_class_object_by_identity(
     class_identity: runmat_types::ClassIdentity,
 ) -> crate::BuiltinResult<Value> {
+    if crate::context::is_installed_build_task_snapshot_class(&class_identity) {
+        return Err(build_runtime_error("selected build task snapshots are issued by the task host")
+            .with_identifier("RunMat:BuildTool:SnapshotConstruction")
+            .build());
+    }
     if crate::class_registry::is_class_abstract(&class_identity) {
         return Err(build_runtime_error(format!(
             "Cannot instantiate abstract class '{}'.",

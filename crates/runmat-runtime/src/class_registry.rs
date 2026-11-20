@@ -541,6 +541,9 @@ pub fn get_class(name: &ClassIdentity) -> Option<RuntimeClass> {
 /// fallback dispatch. Filesystem class folders are not registry authority.
 pub fn registered_constructor_identity(name: &str) -> Option<ClassIdentity> {
     let identity = ClassIdentity::new(name).ok()?;
+    if crate::context::is_installed_build_task_snapshot_class(&identity) {
+        return None;
+    }
     let selected = selected_projection();
     with_state(|state| effective_class(state, selected.as_deref(), &identity).is_some())
         .then_some(identity)
