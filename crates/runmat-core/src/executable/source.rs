@@ -236,15 +236,6 @@ impl ExecutableSource {
         })
     }
 
-    pub(crate) async fn from_project_primary_text(
-        project: &runmat_package::FrozenProject,
-        selected: &Path,
-        text: String,
-    ) -> Result<Self, String> {
-        let admitted = AdmittedProjectPrimary::issue(project, selected, &text).await?;
-        Self::from_admitted_project_primary(admitted, text)
-    }
-
     fn from_admitted_project_primary(
         admitted: AdmittedProjectPrimary,
         text: String,
