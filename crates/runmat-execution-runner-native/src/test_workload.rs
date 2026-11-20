@@ -585,7 +585,6 @@ async fn execute_host_selected_graph_request(
             .request()
             .recipe
             .program_revision
-            .environment()
             .compatibility_mode();
         session.set_compat_mode(match mode {
             LanguageCompatibilityMode::RunMat => runmat_core::CompatMode::RunMat,
