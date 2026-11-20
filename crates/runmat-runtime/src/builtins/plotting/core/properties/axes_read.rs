@@ -2,6 +2,7 @@
 
 use super::super::state::{AxesPropertySnapshot, GraphicsPropertySelection};
 use super::*;
+use crate::execution::RootedValue;
 
 pub(super) fn get_compatibility(
     handle: FigureHandle,
@@ -11,7 +12,7 @@ pub(super) fn get_compatibility(
 ) -> BuiltinResult<Value> {
     let snapshot = super::super::state::axes_property_snapshot_alias(handle, index)
         .map_err(|error| map_figure_error(builtin, error))?;
-    render(snapshot, property, builtin)
+    render(snapshot, property, None, builtin)
 }
 
 pub(super) fn get_selected(
@@ -22,12 +23,28 @@ pub(super) fn get_selected(
     let snapshot = selection
         .axes_snapshot()
         .map_err(|error| map_figure_error(builtin, error))?;
-    render(snapshot, property, builtin)
+    let typed_children = if snapshot.meta.presentation
+        == runmat_plot::plots::figure::AxesPresentation::Ui
+        && matches!(
+            property.map(canonical_property_name).as_deref(),
+            None | Some("children")
+        ) {
+        let runtime = crate::context::legacy::active();
+        Some(super::super::state::app_control::read_axes_children(
+            runtime.as_ref(),
+            selection,
+            builtin,
+        )?)
+    } else {
+        None
+    };
+    render(snapshot, property, typed_children, builtin)
 }
 
 fn render(
     snapshot: AxesPropertySnapshot,
     property: Option<&str>,
+    typed_children: Option<RootedValue>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     let AxesPropertySnapshot {
@@ -52,6 +69,24 @@ fn render(
     let displayed_color = || -> BuiltinResult<Value> { Ok(limit_value(color_limits)) };
     let displayed_z = || -> BuiltinResult<Value> { Ok(limit_value(z_limits.or(Some((0.0, 1.0))))) };
     let next_plot = || Value::string(meta.next_plot.unwrap_or(AxesNextPlot::Replace).as_str());
+    let children = || {
+        if let Some(children) = &typed_children {
+            return children.value().clone();
+        }
+        handles_value(
+            [
+                PlotObjectKind::Title,
+                PlotObjectKind::Subtitle,
+                PlotObjectKind::XLabel,
+                PlotObjectKind::YLabel,
+                PlotObjectKind::ZLabel,
+                PlotObjectKind::Legend,
+            ]
+            .into_iter()
+            .map(|kind| super::super::state::encode_plot_object_handle(handle, axes_index, kind))
+            .collect(),
+        )
+    };
     let parent = || -> BuiltinResult<Value> {
         if meta.presentation == runmat_plot::plots::figure::AxesPresentation::Ui {
             if let Some(selection) = &selection {
@@ -150,41 +185,7 @@ fn render(
                 st.insert("OuterPosition", figure_position_value(meta.position));
             }
             st.insert("Units", Value::string(meta.units.clone()));
-            st.insert(
-                "Children",
-                handles_value(vec![
-                    super::super::state::encode_plot_object_handle(
-                        handle,
-                        axes_index,
-                        PlotObjectKind::Title,
-                    ),
-                    super::super::state::encode_plot_object_handle(
-                        handle,
-                        axes_index,
-                        PlotObjectKind::Subtitle,
-                    ),
-                    super::super::state::encode_plot_object_handle(
-                        handle,
-                        axes_index,
-                        PlotObjectKind::XLabel,
-                    ),
-                    super::super::state::encode_plot_object_handle(
-                        handle,
-                        axes_index,
-                        PlotObjectKind::YLabel,
-                    ),
-                    super::super::state::encode_plot_object_handle(
-                        handle,
-                        axes_index,
-                        PlotObjectKind::ZLabel,
-                    ),
-                    super::super::state::encode_plot_object_handle(
-                        handle,
-                        axes_index,
-                        PlotObjectKind::Legend,
-                    ),
-                ]),
-            );
+            st.insert("Children", children());
             st.insert("Grid", Value::Bool(meta.grid_enabled));
             st.insert("MinorGrid", Value::Bool(meta.minor_grid_enabled));
             st.insert(
@@ -402,38 +403,7 @@ fn render(
         }
         Some("units") => Ok(Value::string(meta.units)),
         Some("legendvisible") => Ok(Value::Bool(meta.legend_enabled)),
-        Some("children") => Ok(handles_value(vec![
-            super::super::state::encode_plot_object_handle(
-                handle,
-                axes_index,
-                PlotObjectKind::Title,
-            ),
-            super::super::state::encode_plot_object_handle(
-                handle,
-                axes_index,
-                PlotObjectKind::Subtitle,
-            ),
-            super::super::state::encode_plot_object_handle(
-                handle,
-                axes_index,
-                PlotObjectKind::XLabel,
-            ),
-            super::super::state::encode_plot_object_handle(
-                handle,
-                axes_index,
-                PlotObjectKind::YLabel,
-            ),
-            super::super::state::encode_plot_object_handle(
-                handle,
-                axes_index,
-                PlotObjectKind::ZLabel,
-            ),
-            super::super::state::encode_plot_object_handle(
-                handle,
-                axes_index,
-                PlotObjectKind::Legend,
-            ),
-        ])),
+        Some("children") => Ok(children()),
         Some(other) => Err(plotting_error(
             builtin,
             format!("{builtin}: unsupported axes property `{other}`"),

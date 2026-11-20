@@ -1361,6 +1361,11 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             *figure.value()
         );
         let axes_selection = selected(axes.value());
+        assert!(
+            matches!(children(axes.value()).unwrap(), Value::ObjectArray(array)
+            if array.is_empty()
+                && array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER))
+        );
         assert_eq!(
             graphics_receiver::graphics_receiver_object(axes_selection.receiver().clone()).unwrap(),
             Some(axes.value().clone()),
@@ -1374,6 +1379,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
                     .unwrap()
                     .is_none()
             );
+            assert!(children(axes.value()).is_err());
         }
         let GraphicsReceiverKind::Axes { index, .. } = axes_selection.receiver().kind() else {
             panic!("expected exact uiaxes receiver");
@@ -1406,6 +1412,8 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             )
             .unwrap();
         assert_eq!(search(&surface_search).unwrap(), *chart.value());
+        assert!(read_axes_children(Some(&runtime), &axes_selection, "get").is_err());
+        assert_eq!(children(axes.value()).unwrap(), *chart.value());
         let original = selected(figure.value());
         let numeric_figure = Value::Num(original.figure_handle().as_u32() as f64);
         assert!(matches!(search(&[
@@ -1431,6 +1439,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             ),
         );
         let alias = encode_axes_handle(original.figure_handle(), index);
+        assert!(
+            matches!(children(&Value::Num(alias)).unwrap(), Value::Tensor(array)
+            if array.shape() == &[1, 6])
+        );
         assert_eq!(
             children(&numeric_figure).unwrap(),
             Value::Tensor(Tensor::new(vec![alias], vec![1, 1]).unwrap())
@@ -1482,6 +1494,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         assert!(graphics_receiver_valid(&app_receivers[2]));
         assert!(!graphics_receiver_valid(&app_receivers[3]));
         assert!(!graphics_receiver_valid(&axes_receiver));
+        assert!(children(axes.value()).is_err());
         assert!(
             graphics_receiver::graphics_receiver_object(axes_receiver.clone())
                 .unwrap()

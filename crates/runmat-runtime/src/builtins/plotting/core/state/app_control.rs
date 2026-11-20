@@ -35,7 +35,7 @@ mod grid;
 mod reparent;
 #[path = "app_control/discovery.rs"]
 mod discovery;
-pub(crate) use discovery::{find_subtree, read_figure_children};
+pub(crate) use discovery::{find_subtree, read_axes_children, read_figure_children};
 #[path = "app_control/clear.rs"]
 mod clear;
 pub(crate) use clear::{clear_selected_figure, AppClearMode};

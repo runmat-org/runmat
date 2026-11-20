@@ -106,25 +106,26 @@ fn direct_axes_children(
     figure: FigureHandle,
     index: usize,
     work: &CoordinateWork<'_>,
-    runtime: &RuntimeContext,
+    runtime: Option<&RuntimeContext>,
     name: &'static str,
 ) -> BuiltinResult<Vec<callbacks::GraphicsValueToken>> {
     let metadata = state
         .figure
         .axes_metadata(index)
+        .filter(|metadata| metadata.presentation == AxesPresentation::Ui)
         .ok_or_else(|| failure(name, "ui axes retired during discovery"))?;
     // Rulers and title/label text are dedicated axes properties, not chart
     // children of a typed UIAxes. Legacy numeric findobj still visits them.
     if metadata.legend_enabled || !metadata.world_text_annotations.is_empty() {
         return Err(failure(
             name,
-            "typed axes search requires exact legend and annotation handles",
+            "typed axes discovery requires exact legend and annotation handles",
         ));
     }
     let unsupported = || {
         failure(
             name,
-            "typed axes search requires exact handles for all charts",
+            "typed axes discovery requires exact handles for all charts",
         )
     };
     let mut charts = Vec::new();
@@ -140,7 +141,7 @@ fn direct_axes_children(
         let Some(value) = entry.value.as_ref() else {
             return Err(unsupported());
         };
-        if !value.is_visible_to(Some(runtime)) {
+        if !value.is_visible_to(runtime) {
             return Err(failure(name, "chart belongs to another or retired Runtime"));
         }
         if plot_axes.get(surface.plot_index) != Some(&index) {
@@ -205,7 +206,50 @@ pub(crate) fn read_figure_children(
             .map(DiscoveryHandle::Retained)
             .collect()
     };
-    publish_handles(runtime, &work, selection, children, name).map(Some)
+    publish_handles(Some(runtime), &work, selection, children, name).map(Some)
+}
+
+pub(crate) fn read_axes_children(
+    runtime: Option<&RuntimeContext>,
+    selection: &GraphicsPropertySelection,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let work = CoordinateWork::admit(runtime, name)?;
+    let GraphicsReceiverKind::Axes { index, .. } = selection.receiver().kind() else {
+        return Err(failure(
+            name,
+            "typed Children requires an exact axes receiver",
+        ));
+    };
+    let children = {
+        let guard = registry();
+        let state = selection
+            .validate(&guard)
+            .map_err(|error| map_figure_error(name, error))?;
+        let owner = state
+            .axes_receivers
+            .get(&index)
+            .and_then(|entry| entry.value.as_ref());
+        if !owner.is_some_and(|owner| owner.is_visible_to(runtime)) {
+            return Err(failure(
+                name,
+                "typed Children requires an axes owned by this Runtime",
+            ));
+        }
+        direct_axes_children(
+            &guard,
+            state,
+            selection.figure_handle(),
+            index,
+            &work,
+            runtime,
+            name,
+        )?
+        .into_iter()
+        .map(DiscoveryHandle::Retained)
+        .collect()
+    };
+    publish_handles(runtime, &work, selection, children, name)
 }
 
 pub(super) fn read_children(
@@ -230,7 +274,7 @@ pub(super) fn read_children(
             .map(|child| DiscoveryHandle::Retained(child.entry.receiver_value.clone()))
             .collect()
     };
-    Ok(publish_handles(runtime, work, selection, children, name)?.with_owned(|value| value))
+    Ok(publish_handles(Some(runtime), work, selection, children, name)?.with_owned(|value| value))
 }
 
 pub(crate) fn find_subtree(
@@ -311,7 +355,7 @@ pub(crate) fn find_subtree(
                     selection.figure_handle(),
                     index,
                     work,
-                    runtime,
+                    Some(runtime),
                     name,
                 )?;
                 candidates.extend(
@@ -332,22 +376,22 @@ pub(crate) fn find_subtree(
             matched.push(value);
         }
     }
-    Ok(publish_handles(runtime, work, selection, matched, name)?.with_owned(|value| value))
+    Ok(publish_handles(Some(runtime), work, selection, matched, name)?.with_owned(|value| value))
 }
 
 fn publish_handles(
-    runtime: &RuntimeContext,
+    runtime: Option<&RuntimeContext>,
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     handles: Vec<DiscoveryHandle<'_>>,
     name: &'static str,
 ) -> BuiltinResult<RootedValue> {
     work.check()?;
-    let _scope = runtime.enter();
+    let _scope = runtime.map(RuntimeContext::enter);
     let value = if handles.is_empty() {
         let empty = ObjectArray::empty(runmat_types::standard::GRAPHICS_PLACEHOLDER, vec![0, 0])
             .map_err(|message| plotting_error(name, message))?;
-        RootedValue::in_context(Value::ObjectArray(empty), runtime)?
+        RootedValue::in_optional_context(Value::ObjectArray(empty), runtime)?
     } else {
         let mut values = Vec::with_capacity(handles.len());
         for handle in handles {
@@ -355,10 +399,10 @@ fn publish_handles(
             let value = match handle {
                 DiscoveryHandle::Original(value) => value.clone(),
                 DiscoveryHandle::Retained(token) => token
-                    .resolve_in_context(Some(runtime))
+                    .resolve_in_context(runtime)
                     .ok_or_else(|| failure(name, "app handle retired during discovery"))?,
             };
-            values.push(RootedValue::in_context(value, runtime)?);
+            values.push(RootedValue::in_optional_context(value, runtime)?);
         }
         if values.len() == 1 {
             values.pop().expect("one rooted graphics handle")
@@ -368,7 +412,7 @@ fn publish_handles(
                 .common_class(values.iter().map(|child| Some(child.value())))
                 .ok_or_else(|| failure(name, "app handle has an unexpected graphics class"))?;
             let mut output = ObjectArrayConstruction::with_capacity(
-                Some(runtime),
+                runtime,
                 Class::BuiltinFamily(family, class),
                 values.len(),
                 &[values.len(), 1],
