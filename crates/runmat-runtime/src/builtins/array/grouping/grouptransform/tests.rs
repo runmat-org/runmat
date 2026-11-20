@@ -265,62 +265,86 @@ fn grouptransform_appends_ordinal_numeric_bins_to_tables() {
 }
 
 #[test]
-fn grouptransform_uses_civil_calendar_years_for_datetime_bins() {
+fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
     let dates = block_on(builtin(
         None,
         "datetime",
         vec![tensor(
-            &[2019., 2020., 2019., 2022., 12., 1., 1., 1., 31., 1., 1., 1.],
-            4,
+            &[
+                2019., 2020., 2019., 2022., 2020., 2020., // year
+                12., 1., 1., 1., 3., 4., // month
+                31., 1., 1., 1., 31., 1., // day
+            ],
+            6,
             3,
         )],
     ))
     .unwrap();
-    let values = tensor(&[3., 20., 7., 14.], 4, 1);
+    let values = tensor(&[3., 20., 7., 14., 11., 13.], 6, 1);
     let method = Value::FunctionHandle("sum".into());
-    let out = {
-        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
-        transform(
-            values.clone(),
-            dates.value().clone(),
-            vec![Value::string("year"), method.clone()],
-        )
-        .unwrap()
-    };
-    let Value::OutputList(results) = out.value() else {
-        panic!("expected data and bins");
-    };
-    assert_eq!(numeric(&results[0]), [10., 20., 10., 14.]);
-    let Value::Object(labels) = &results[1] else {
-        panic!("expected categorical years");
-    };
-    assert_eq!(
-        categorical_categories(labels).unwrap(),
-        ["2019", "2020", "2021", "2022"]
-    );
-    assert_eq!(
-        crate::builtins::table::categorical_observation_labels(labels).unwrap(),
-        ["2019", "2020", "2019", "2022"].map(|label| Some(label.to_owned()))
-    );
     let source = crate::builtins::table::table_from_columns(
         vec!["Date".into(), "Score".into()],
-        vec![dates.value().clone(), values],
+        vec![dates.value().clone(), values.clone()],
     )
     .unwrap();
-    let transformed = transform(
-        source,
-        Value::string("Date"),
-        vec![Value::string("year"), method],
-    )
-    .unwrap();
-    let Value::Object(table) = transformed.value() else {
-        panic!("expected table");
-    };
-    let fields = &table_variables_ref(table).unwrap().unwrap().fields;
-    assert_eq!(
-        table_variable_names_from_object(table).unwrap(),
-        ["Date", "Score", "year_Date"]
-    );
-    assert_eq!(fields.get("Date"), Some(dates.value()));
-    assert_eq!(fields.get("year_Date"), Some(&results[1]));
+    for (unit, sums, rows, boundaries) in [
+        (
+            "year",
+            [10., 44., 10., 14., 44., 44.],
+            ["2019", "2020", "2019", "2022", "2020", "2020"],
+            ("2019", "2022", 4, 2, "2021"),
+        ),
+        (
+            "quarter",
+            [3., 31., 7., 14., 31., 13.],
+            [
+                "Q4 2019", "Q1 2020", "Q1 2019", "Q1 2022", "Q1 2020", "Q2 2020",
+            ],
+            ("Q1 2019", "Q1 2022", 13, 8, "Q1 2021"),
+        ),
+        (
+            "month",
+            [3., 20., 7., 14., 11., 13.],
+            [
+                "Dec-2019", "Jan-2020", "Jan-2019", "Jan-2022", "Mar-2020", "Apr-2020",
+            ],
+            ("Jan-2019", "Jan-2022", 37, 13, "Feb-2020"),
+        ),
+    ] {
+        let controls = || vec![Value::string(unit), method.clone()];
+        let out = {
+            let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+            transform(values.clone(), dates.value().clone(), controls()).unwrap()
+        };
+        let Value::OutputList(results) = out.value() else {
+            panic!("expected data and bins");
+        };
+        assert_eq!(numeric(&results[0]), sums);
+        let Value::Object(labels) = &results[1] else {
+            panic!("expected categorical periods");
+        };
+        assert_eq!(labels.property("Ordinal"), Some(&Value::Bool(true)));
+        let categories = categorical_categories(labels).unwrap();
+        let (first, last, count, index, empty_bin) = boundaries;
+        assert_eq!(categories.len(), count);
+        assert_eq!(categories.first().map(String::as_str), Some(first));
+        assert_eq!(categories.last().map(String::as_str), Some(last));
+        assert_eq!(categories[index], empty_bin);
+        assert_eq!(
+            crate::builtins::table::categorical_observation_labels(labels).unwrap(),
+            rows.map(|label| Some(label.to_owned()))
+        );
+        let transformed = transform(source.clone(), Value::string("Date"), controls()).unwrap();
+        let Value::Object(table) = transformed.value() else {
+            panic!("expected table");
+        };
+        let fields = &table_variables_ref(table).unwrap().unwrap().fields;
+        let name = format!("{unit}_Date");
+        assert_eq!(
+            table_variable_names_from_object(table).unwrap(),
+            ["Date", "Score", name.as_str()]
+        );
+        assert_eq!(fields.get("Date"), Some(dates.value()));
+        assert_eq!(fields.get(&name), Some(&results[1]));
+    }
 }

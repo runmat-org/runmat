@@ -77,19 +77,20 @@ async fn apply(
     table: bool,
 ) -> BuiltinResult<()> {
     let name = options::text(scheme).map(|name| name.to_ascii_lowercase());
+    if let Some(unit) = name.as_deref().and_then(calendar::Unit::from_name) {
+        let labels = calendar::project(runtime, column.value(), unit, include_right).await?;
+        column
+            .replace_value(labels.value().clone())
+            .map_err(|cause| {
+                cause.attach(invalid("grouptransform: invalid calendar bin labels"))
+            })?;
+        out.labels
+            .push((format!("{}_{}", unit.name(), column.name), labels));
+        out.columns.push(column);
+        return Ok(());
+    }
     let named_component = match name.as_deref() {
         Some("none") => {
-            out.columns.push(column);
-            return Ok(());
-        }
-        Some("year") => {
-            let labels = calendar::year(runtime, column.value(), include_right).await?;
-            column
-                .replace_value(labels.value().clone())
-                .map_err(|cause| {
-                    cause.attach(invalid("grouptransform: invalid calendar-year bin labels"))
-                })?;
-            out.labels.push((format!("year_{}", column.name), labels));
             out.columns.push(column);
             return Ok(());
         }
