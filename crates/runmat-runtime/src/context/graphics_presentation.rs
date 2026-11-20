@@ -121,6 +121,17 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
+    /// Admit a fresh app Figure before it enters the registry. A host selected
+    /// for one existing surface must not grant a new Figure implicitly.
+    #[cfg(feature = "plot-core")]
+    fn admit_fresh_app_figure(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _retained_bytes: usize,
+    ) -> Result<(), RuntimeError> {
+        Err(selected::unavailable())
+    }
+
     /// Validate the actual retained output/resource bound before host effects;
     /// the returned lazy operation owns real publication and cancellation.
     #[cfg(feature = "plot-core")]

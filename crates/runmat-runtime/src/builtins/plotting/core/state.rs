@@ -4327,26 +4327,7 @@ fn publish_app_figure(
     builtin: &'static str,
     check: impl FnOnce() -> BuiltinResult<()>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
-    let handle = {
-        let mut reg = registry();
-        let mut candidate = reg.next_handle;
-        loop {
-            let next = candidate.as_u32().checked_add(1).ok_or_else(|| {
-                super::plotting_error(builtin, "figure identifier space exhausted")
-            })?;
-            if !reg.figures.contains_key(&candidate) {
-                // Reserve this ID for fresh allocation without changing
-                // current figure or placing incomplete state in the registry.
-                reg.next_handle = FigureHandle(next);
-                break candidate;
-            }
-            candidate = FigureHandle(next);
-        }
-    };
-    let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
-        figure: handle.as_u32(),
-    })
-    .map_err(|error| map_figure_error(builtin, error.into()))?;
+    let (handle, receiver) = reserve_app_figure(builtin)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
     let (class, output_receiver) = match axes_output {
         Some(index) => (
@@ -4377,15 +4358,7 @@ fn publish_app_figure(
     {
         let mut reg = registry();
         check()?;
-        let Entry::Vacant(slot) = reg.figures.entry(handle) else {
-            return Err(super::plotting_error(
-                builtin,
-                "figure route was selected before publication",
-            ));
-        };
-        #[cfg(target_arch = "wasm32")]
-        invocation_retirement::claim(&mut state, handle);
-        slot.insert(state);
+        insert_reserved_app_figure(&mut reg, handle, state, builtin)?;
         reg.current = handle;
     }
     notify_event(FigureEventView {
@@ -4397,6 +4370,52 @@ fn publish_app_figure(
         scene: Some(&scene),
     });
     Ok(rooted)
+}
+
+fn reserve_app_figure(builtin: &'static str) -> BuiltinResult<(FigureHandle, GraphicsReceiverRef)> {
+    let handle = {
+        let mut reg = registry();
+        let mut candidate = reg.next_handle;
+        loop {
+            let next = candidate.as_u32().checked_add(1).ok_or_else(|| {
+                super::plotting_error(builtin, "figure identifier space exhausted")
+            })?;
+            if !reg.figures.contains_key(&candidate) {
+                // Reserve this ID for fresh allocation without changing
+                // current figure or placing incomplete state in the registry.
+                reg.next_handle = FigureHandle(next);
+                break candidate;
+            }
+            candidate = FigureHandle(next);
+        }
+    };
+    let receiver = issue_graphics_receiver(GraphicsReceiverKind::Figure {
+        figure: handle.as_u32(),
+    })
+    .map_err(|error| map_figure_error(builtin, error.into()))?;
+    Ok((handle, receiver))
+}
+
+fn insert_reserved_app_figure(
+    registry: &mut PlotRegistry,
+    handle: FigureHandle,
+    state: FigureState,
+    builtin: &'static str,
+) -> BuiltinResult<()> {
+    let Entry::Vacant(slot) = registry.figures.entry(handle) else {
+        return Err(super::plotting_error(
+            builtin,
+            "figure route was selected before publication",
+        ));
+    };
+    #[cfg(target_arch = "wasm32")]
+    let state = {
+        let mut state = state;
+        invocation_retirement::claim(&mut state, handle);
+        state
+    };
+    slot.insert(state);
+    Ok(())
 }
 
 pub fn current_figure_handle() -> FigureHandle {
@@ -4730,24 +4749,44 @@ pub(crate) fn close_figure_receiver(
     builtin: &'static str,
     receiver: &GraphicsReceiverRef,
 ) -> BuiltinResult<FigureHandle> {
+    close_figure_receiver_with_notice(builtin, receiver, true)
+}
+
+fn close_figure_receiver_with_notice(
+    builtin: &'static str,
+    receiver: &GraphicsReceiverRef,
+    notify_closed: bool,
+) -> BuiltinResult<FigureHandle> {
     let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
         return Err(map_figure_error(
             builtin,
             FigureError::InvalidPlotObjectHandle,
         ));
     };
-    close_figure_selected(Some(FigureHandle::from(figure)), |state| {
-        state
-            .figure_receiver
-            .as_ref()
-            .is_some_and(|current| current.shares_lease(receiver))
-    })
+    close_figure_selected_with_notice(
+        Some(FigureHandle::from(figure)),
+        |state| {
+            state
+                .figure_receiver
+                .as_ref()
+                .is_some_and(|current| current.shares_lease(receiver))
+        },
+        notify_closed,
+    )
     .map_err(|error| map_figure_error(builtin, error))
 }
 
 fn close_figure_selected(
     target: Option<FigureHandle>,
     accepts: impl FnOnce(&FigureState) -> bool,
+) -> Result<FigureHandle, FigureError> {
+    close_figure_selected_with_notice(target, accepts, true)
+}
+
+fn close_figure_selected_with_notice(
+    target: Option<FigureHandle>,
+    accepts: impl FnOnce(&FigureState) -> bool,
+    notify_closed: bool,
 ) -> Result<FigureHandle, FigureError> {
     let runtime = crate::context::legacy::active();
     let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
@@ -4776,23 +4815,28 @@ fn close_figure_selected(
             reg.current = default;
             reg.next_handle = default.next();
             drop(reg);
+            // A provisional creation retires its captured host explicitly.
             #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-            if let Some(receiver) = &retired_receiver {
+            if let Some(receiver) = retired_receiver.as_ref().filter(|_| notify_closed) {
                 crate::context::retire_selected_scene(receiver);
             }
             drop(existed);
-            notify_without_figure(handle, FigureEventKind::Closed);
+            if notify_closed {
+                notify_without_figure(handle, FigureEventKind::Closed);
+            }
             return Ok(handle);
         }
     }
 
     drop(reg);
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
-    if let Some(receiver) = &retired_receiver {
+    if let Some(receiver) = retired_receiver.as_ref().filter(|_| notify_closed) {
         crate::context::retire_selected_scene(receiver);
     }
     drop(existed);
-    notify_without_figure(handle, FigureEventKind::Closed);
+    if notify_closed {
+        notify_without_figure(handle, FigureEventKind::Closed);
+    }
     Ok(handle)
 }
 
