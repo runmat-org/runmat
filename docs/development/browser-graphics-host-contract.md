@@ -107,6 +107,11 @@ figure carries only the plain tooltip text, which requires scene version 12
 when nonempty. Browser canvas hosts must forward a `mouseLeave` plot event on
 pointer exit so the renderer can dismiss the tooltip without another move.
 
+`UserData` starts as an empty double matrix. A live label can keep a MATLAB
+value in this property, preserving its type and shape. The originating
+Runtime retains it until replacement or deletion. A `UserData`-only update
+does not repaint the Figure, and scene snapshots never include the value.
+
 Assign `Parent` on its own to move a live label to its app Figure or
 another panel, tab, or grid in that same Figure. The label keeps its
 receiver and slot. Assigning its current parent leaves the order and

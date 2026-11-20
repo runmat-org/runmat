@@ -42,20 +42,21 @@ pub(super) struct Entry {
     pub(super) app_data: AppData,
     layout: Option<LayoutEntry>,
     action: Option<activation::RegisteredAction>,
-    // Logical MATLAB value retained by the originating Runtime. Scene frames
-    // contain only the renderer's bounded string projection.
-    label_text: LabelTextValues,
+    // Logical MATLAB values retained by the originating Runtime. Scene frames
+    // contain only the renderer's bounded string projections.
+    label_values: LabelValues,
 }
 
 #[derive(Default)]
-struct LabelTextValues {
+struct LabelValues {
     text: Option<callbacks::GraphicsValueToken>,
     tooltip: Option<callbacks::GraphicsValueToken>,
+    user_data: Option<callbacks::GraphicsValueToken>,
 }
 
-impl LabelTextValues {
+impl LabelValues {
     fn has_replacement(&self) -> bool {
-        self.text.is_some() || self.tooltip.is_some()
+        self.text.is_some() || self.tooltip.is_some() || self.user_data.is_some()
     }
 
     fn replace_present(self, current: &mut Self) -> Self {
@@ -64,6 +65,9 @@ impl LabelTextValues {
             tooltip: self
                 .tooltip
                 .and_then(|tooltip| current.tooltip.replace(tooltip)),
+            user_data: self
+                .user_data
+                .and_then(|user_data| current.user_data.replace(user_data)),
         }
     }
 }
@@ -259,15 +263,7 @@ pub async fn create(
     parent: &Value,
     frame: AppControlFrame,
 ) -> BuiltinResult<RootedValue> {
-    create_with_action(
-        runtime,
-        parent,
-        frame,
-        None,
-        LabelTextValues::default(),
-        false,
-    )
-    .await
+    create_with_action(runtime, parent, frame, None, LabelValues::default(), false).await
 }
 
 async fn create_with_action(
@@ -275,7 +271,7 @@ async fn create_with_action(
     parent: &Value,
     mut frame: AppControlFrame,
     action: Option<activation::PreparedAction>,
-    label_text: LabelTextValues,
+    label_values: LabelValues,
     position_supplied: bool,
 ) -> BuiltinResult<RootedValue> {
     const NAME: &str = "app control";
@@ -341,7 +337,7 @@ async fn create_with_action(
                 app_data: AppData::default(),
                 layout,
                 action: None,
-                label_text,
+                label_values,
             },
         );
         publish_with_successor(
@@ -386,7 +382,7 @@ pub(crate) fn read(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.ok_or_else(|| failure(builtin, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), builtin)?;
-    let (frame, action, label_text, parent, measured_geometry) = {
+    let (frame, action, label_value, parent, measured_geometry) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
@@ -416,9 +412,14 @@ pub(crate) fn read(
                     Some(group.slot) == frame.parent_slot && group.grid_cell.is_some()
                 }));
         let entry = &state.app_controls[&slot];
-        let label_text = match name {
-            Some(name) if name.eq_ignore_ascii_case("text") => entry.label_text.text.clone(),
-            Some(name) if name.eq_ignore_ascii_case("tooltip") => entry.label_text.tooltip.clone(),
+        let label_value = match name {
+            Some(name) if name.eq_ignore_ascii_case("text") => entry.label_values.text.clone(),
+            Some(name) if name.eq_ignore_ascii_case("tooltip") => {
+                entry.label_values.tooltip.clone()
+            }
+            Some(name) if name.eq_ignore_ascii_case("userdata") => {
+                entry.label_values.user_data.clone()
+            }
             _ => None,
         };
         (
@@ -427,7 +428,7 @@ pub(crate) fn read(
                 .action
                 .as_ref()
                 .and_then(|action| action.token.clone()),
-            label_text,
+            label_value,
             parent,
             measured_geometry,
         )
@@ -475,11 +476,12 @@ pub(crate) fn read(
         "layout" if frame.kind != AppControlKind::Tab => {
             grid::layout_value(runtime, selection, builtin)?
         }
-        property @ ("text" | "tooltip") if frame.kind == AppControlKind::Label => {
-            match label_text {
-                Some(text) => text
+        property @ ("text" | "tooltip" | "userdata") if frame.kind == AppControlKind::Label => {
+            match label_value {
+                Some(value) => value
                     .resolve_in_context(Some(runtime))
-                    .ok_or_else(|| failure(builtin, "label text belongs to a retired runtime"))?,
+                    .ok_or_else(|| failure(builtin, "label value belongs to a retired runtime"))?,
+                None if property == "userdata" => Value::Tensor(Tensor::zeros(vec![0, 0])),
                 None => Value::CharArray(runmat_value::CharArray::new_row(if property == "text" {
                     &frame.text
                 } else {
@@ -611,69 +613,95 @@ fn update_frame<T>(
     prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<T>,
     defer_paint: bool,
 ) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
-    update_frame_with_label_text(
+    update_frame_with_label_values(
         runtime,
         work,
         selection,
         name,
-        |frame| prepare(frame).map(|result| (result, LabelTextValues::default())),
+        |frame| prepare(frame).map(|result| (result, LabelValues::default())),
         defer_paint,
     )
 }
 
-fn update_frame_with_label_text<T>(
+fn update_frame_with_label_values<T>(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     name: &'static str,
-    prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<(T, LabelTextValues)>,
+    prepare: impl FnOnce(&mut AppControlFrame) -> BuiltinResult<(T, LabelValues)>,
     defer_paint: bool,
 ) -> BuiltinResult<(T, Option<UpdatedFrame>)> {
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     let (source, slot) = selected_control_source(runtime, selection, name)?;
-    let mut frames = source.app_control_frames().to_vec();
+    let frames = source.app_control_frames();
     let index = frames
         .iter()
         .position(|frame| frame.slot == slot)
         .ok_or_else(|| failure(name, "control retired"))?;
-    let original = frames[index].clone();
-    let (result, label_text) = prepare(&mut frames[index])?;
-    if label_text.has_replacement() {
+    let original = &frames[index];
+    let mut frame = original.clone();
+    let (result, label_values) = prepare(&mut frame)?;
+    if label_values.has_replacement() {
         // A later host rejection drops the proposed value; a successful
         // install retires the old root after releasing the registry.
         retirement.arm();
     }
-    grid::preserve_occupied_tracks(&mut frames, index, &original);
-    let frame = &frames[index];
-    grid::validate_placement(&frames, frame, name)?;
+    grid::preserve_occupied_tracks(frames, &mut frame, original);
+    grid::validate_placement(frames, &frame, name)?;
     if !frame.is_valid() {
         return Err(failure(
             name,
             "control properties are outside the admitted bounds",
         ));
     }
-    if *frame == original && !label_text.has_replacement() {
+    if &frame == original {
         work.check()?;
-        selection
-            .ensure_current()
-            .map_err(|error| map_figure_error(name, error))?;
+        if label_values.has_replacement() {
+            // Commit nonvisual values under the same selection and callback
+            // authority as a scene edit, without publishing a new frame.
+            let displaced = {
+                let mut guard = registry();
+                let state = selection
+                    .validate(&guard)
+                    .map_err(|error| map_figure_error(name, error))?;
+                owned_slot(runtime, selection, state, name)?;
+                let _ = admitted_mutation(runtime, selection, state, name)?;
+                // This modifies the language entry only. get_state_mut would
+                // open a new scene transaction for an untouched Figure.
+                let entry = guard
+                    .figures
+                    .get_mut(&selection.figure_handle())
+                    .expect("selected figure exists under the registry guard")
+                    .app_controls
+                    .get_mut(&slot)
+                    .expect("selected control exists under the registry guard");
+                label_values.replace_present(&mut entry.label_values)
+            };
+            drop(displaced);
+        } else {
+            selection
+                .ensure_current()
+                .map_err(|error| map_figure_error(name, error))?;
+        }
         return Ok((result, None));
     }
+    let mut frames = frames.to_vec();
+    frames[index] = frame;
     let (service, candidate) = admit(runtime, work, selection, &source, frames, name)?;
     if defer_paint {
         stage_for_callback(runtime, work, service.as_ref(), selection, name)?;
     }
     work.check()?;
-    let (scene, old_label_text) = commit_control_update(
+    let (scene, old_label_values) = commit_control_update(
         runtime,
         selection,
         &source,
         candidate,
         None,
         name,
-        |entry| label_text.replace_present(&mut entry.label_text),
+        |entry| label_values.replace_present(&mut entry.label_values),
     )?;
-    drop(old_label_text);
+    drop(old_label_values);
     Ok((result, Some((service, scene))))
 }
 

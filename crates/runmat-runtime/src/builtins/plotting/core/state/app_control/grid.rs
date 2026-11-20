@@ -46,8 +46,8 @@ pub(super) fn attach(
 /// A request cannot delete tracks still occupied by a child. Leave that
 /// axis intact instead of moving the children or silently dropping them.
 pub(super) fn preserve_occupied_tracks(
-    frames: &mut [AppControlFrame],
-    index: usize,
+    frames: &[AppControlFrame],
+    edited: &mut AppControlFrame,
     old: &AppControlFrame,
 ) {
     let Some(old_spec) = &old.grid else { return };
@@ -61,7 +61,7 @@ pub(super) fn preserve_occupied_tracks(
                 column.max(usize::from(cell.column[1])),
             )
         });
-    if let Some(spec) = &mut frames[index].grid {
+    if let Some(spec) = &mut edited.grid {
         if spec.rows.len() < last_row {
             spec.rows.clone_from(&old_spec.rows);
         }
