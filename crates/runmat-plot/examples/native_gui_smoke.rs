@@ -5,17 +5,33 @@
 //! completion or display timing; the separate PNG readback checks real pixels.
 //! Pass `--cli /absolute/path/to/runmat` to qualify the actual CLI/Core/native
 //! host path instead; it must have been built with its `gui` feature.
+//! On Linux, `--x11-placement` checks two acknowledged moves on an X11
+//! display with an EWMH window manager.
 
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native_gui_smoke/cli.rs"]
 mod cli;
 
+#[cfg(target_os = "linux")]
+#[path = "native_gui_smoke/x11_placement.rs"]
+mod x11_placement;
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut arguments = std::env::args_os().skip(1);
     if let Some(option) = arguments.next() {
+        #[cfg(target_os = "linux")]
+        if option == "--x11-placement" {
+            if arguments.next().is_some() {
+                return Err(std::io::Error::other("unexpected placement smoke argument").into());
+            }
+            return x11_placement::run();
+        }
         if option != "--cli" {
-            return Err(std::io::Error::other("expected --cli /absolute/path/to/runmat").into());
+            return Err(std::io::Error::other(
+                "expected --cli /absolute/path/to/runmat or --x11-placement on Linux",
+            )
+            .into());
         }
         let executable = arguments
             .next()
