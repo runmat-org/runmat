@@ -592,6 +592,8 @@ export interface AxesGridCell {
 export interface FigureMetadata {
   /** Presentation only. Older scenes and ordinary plot figures omit this field. */
   kind?: "plot" | "ui";
+  /** Hidden figures carry `false`; the default visible state may be omitted. */
+  visible?: boolean;
   title?: string;
   sgTitle?: string;
   sgTitleStyle?: FigureTextStyle;
