@@ -341,11 +341,49 @@ impl RunMatSession {
                     .build(),
             )
         })?;
+        let requires_foreign_receipt = selected_interop != runmat_types::InteropManifest::empty()
+            || interactive_unit.requires_python_runtime();
+        // Private companion definitions already belong to this invocation
+        // but do not enter the durable named registry.
+        let execution_only = selected_current_function_ids
+            .iter()
+            .copied()
+            .filter(|function| {
+                active_registry.get_current(*function).is_some_and(|body| {
+                    private_companion_function_names.contains(&body.display_name)
+                })
+            })
+            .collect::<HashSet<_>>();
+        #[cfg(not(target_arch = "wasm32"))]
+        let interpreter_local = {
+            let local_script = matches!(
+                &source_selection,
+                crate::executable::SourceProductSelection::Script
+            ) && interactive_unit.has_local_script_vault_code();
+            if local_script {
+                if requires_foreign_receipt
+                    || !interactive_unit.original_dependencies().is_empty()
+                    || !selected_static_imports.targets.is_empty()
+                {
+                    return Err(crate::session::run::script_vault::denied(
+                        "Vault approval does not yet cover external executable products",
+                    ));
+                }
+                if !selected_current_function_ids.is_subset(&execution_only) {
+                    return Err(crate::session::run::script_vault::denied(
+                        "A local vault script cannot publish durable callable definitions",
+                    ));
+                }
+            }
+            local_script
+        };
+        #[cfg(target_arch = "wasm32")]
+        let interpreter_local = false;
         // A declaration-only class may still own method bodies. Its methods
         // retain their callable artifact while class metadata retains the
         // declaration product; neither role manufactures a script entrypoint.
         let declaration_class = source_selection.declaration().cloned();
-        let callable_artifact = if has_current_artifact_origin {
+        let callable_artifact = if has_current_artifact_origin && !interpreter_local {
             Some(Arc::<[u8]>::from(
                 source_selection
                     .envelope(
@@ -414,20 +452,6 @@ impl RunMatSession {
         } else {
             None
         };
-        let requires_foreign_receipt = selected_interop != runmat_types::InteropManifest::empty()
-            || interactive_unit.requires_python_runtime();
-        // Preserve the compiler's exact private-companion publication choice:
-        // those selected bodies execute from this request but are not named in
-        // the durable session registry.
-        let execution_only = selected_current_function_ids
-            .iter()
-            .copied()
-            .filter(|function| {
-                active_registry.get_current(*function).is_some_and(|body| {
-                    private_companion_function_names.contains(&body.display_name)
-                })
-            })
-            .collect::<HashSet<_>>();
         let mut selected_static_targets = Some(selected_static_imports.targets);
         let graph_span = tracing::info_span!("runtime.prepare_product.admit_artifacts").entered();
         let selected_graph = if declaration_class.is_none()
