@@ -199,6 +199,12 @@ impl FramePort {
         self.close_signal.store(true, Ordering::Release);
     }
 
+    /// Check the exact still-live window issuance, not a reusable ID.
+    pub fn shares_live_window(&self, other: &Self) -> bool {
+        self.window_id == other.window_id
+            && live_window_lifetime(&self.close_signal, &other.close_signal)
+    }
+
     pub(super) fn window_target(&self) -> (WindowId, Arc<std::sync::atomic::AtomicBool>) {
         (self.window_id, Arc::clone(&self.close_signal))
     }

@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 mod operation;
-mod window_placement;
+pub(super) mod window_placement;
 
 pub(super) struct Scene {
     receiver: GraphicsReceiverRef,
@@ -187,6 +187,14 @@ impl Inner {
 }
 
 impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
+    fn prepare_native_figure_placement<'a>(
+        &'a self,
+        runtime: &'a super::RuntimeContext,
+        request: window_placement::NativeFigurePlacementRequest,
+    ) -> Result<window_placement::NativeFigurePlacementCompletion<'a>, RuntimeError> {
+        self.prepare_placement(runtime, request)
+    }
+
     fn flush(&self, request: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         Box::pin(operation::Flush::new(Rc::clone(&self.0), request))
     }
