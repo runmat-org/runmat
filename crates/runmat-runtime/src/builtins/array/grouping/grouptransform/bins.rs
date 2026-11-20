@@ -4,6 +4,8 @@ use super::{builtin, invalid, options, BuiltinResult, Controls, GroupColumn, Roo
 use crate::context::RuntimeContext;
 use runmat_value::Value;
 
+mod calendar;
+
 pub(super) struct Prepared {
     pub(super) columns: Vec<GroupColumn>,
     pub(super) labels: Vec<(String, RootedValue)>,
@@ -77,6 +79,17 @@ async fn apply(
     let name = options::text(scheme).map(|name| name.to_ascii_lowercase());
     let named_component = match name.as_deref() {
         Some("none") => {
+            out.columns.push(column);
+            return Ok(());
+        }
+        Some("year") => {
+            let labels = calendar::year(runtime, column.value(), include_right).await?;
+            column
+                .replace_value(labels.value().clone())
+                .map_err(|cause| {
+                    cause.attach(invalid("grouptransform: invalid calendar-year bin labels"))
+                })?;
+            out.labels.push((format!("year_{}", column.name), labels));
             out.columns.push(column);
             return Ok(());
         }

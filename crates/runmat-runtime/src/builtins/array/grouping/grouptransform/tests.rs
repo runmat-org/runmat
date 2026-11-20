@@ -263,3 +263,64 @@ fn grouptransform_appends_ordinal_numeric_bins_to_tables() {
         );
     }
 }
+
+#[test]
+fn grouptransform_uses_civil_calendar_years_for_datetime_bins() {
+    let dates = block_on(builtin(
+        None,
+        "datetime",
+        vec![tensor(
+            &[2019., 2020., 2019., 2022., 12., 1., 1., 1., 31., 1., 1., 1.],
+            4,
+            3,
+        )],
+    ))
+    .unwrap();
+    let values = tensor(&[3., 20., 7., 14.], 4, 1);
+    let method = Value::FunctionHandle("sum".into());
+    let out = {
+        let _count = crate::output_count::push_output_count(Some(2)).unwrap();
+        transform(
+            values.clone(),
+            dates.value().clone(),
+            vec![Value::string("year"), method.clone()],
+        )
+        .unwrap()
+    };
+    let Value::OutputList(results) = out.value() else {
+        panic!("expected data and bins");
+    };
+    assert_eq!(numeric(&results[0]), [10., 20., 10., 14.]);
+    let Value::Object(labels) = &results[1] else {
+        panic!("expected categorical years");
+    };
+    assert_eq!(
+        categorical_categories(labels).unwrap(),
+        ["2019", "2020", "2021", "2022"]
+    );
+    assert_eq!(
+        crate::builtins::table::categorical_observation_labels(labels).unwrap(),
+        ["2019", "2020", "2019", "2022"].map(|label| Some(label.to_owned()))
+    );
+    let source = crate::builtins::table::table_from_columns(
+        vec!["Date".into(), "Score".into()],
+        vec![dates.value().clone(), values],
+    )
+    .unwrap();
+    let transformed = transform(
+        source,
+        Value::string("Date"),
+        vec![Value::string("year"), method],
+    )
+    .unwrap();
+    let Value::Object(table) = transformed.value() else {
+        panic!("expected table");
+    };
+    let fields = &table_variables_ref(table).unwrap().unwrap().fields;
+    assert_eq!(
+        table_variable_names_from_object(table).unwrap(),
+        ["Date", "Score", "year_Date"]
+    );
+    assert_eq!(fields.get("Date"), Some(dates.value()));
+    assert_eq!(fields.get("year_Date"), Some(&results[1]));
+}
