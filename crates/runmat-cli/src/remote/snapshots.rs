@@ -1,5 +1,8 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use runmat_server_client::snapshot_restore::{
+    PreparedSnapshotRestore, SnapshotRestoreError, SnapshotRestoreOptions,
+};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -142,22 +145,53 @@ pub async fn restore_snapshot(
     token: &str,
     project_id: &runmat_server_client::ids::ProjectId,
     snapshot_id: Uuid,
+    prepared: bool,
 ) -> Result<()> {
     let snapshot_id = runmat_server_client::ids::SnapshotId::from_uuid(snapshot_id);
-    let (client, base) = build_http_client(server_url, token)?;
-    let url = format!(
-        "{}/v1/projects/{}/fs/snapshots/{}/restore",
-        base, project_id, snapshot_id
-    );
-    let response = client
-        .post(&url)
-        .send()
-        .await
-        .context("Failed to restore snapshot")?;
-    if !response.status().is_success() {
-        let status = response.status();
-        let text = response.text().await.unwrap_or_default();
-        anyhow::bail!("Snapshot restore failed ({status}): {text}")
+    if prepared {
+        let restore = PreparedSnapshotRestore::new(
+            server_url,
+            token,
+            project_id,
+            &snapshot_id,
+            SnapshotRestoreOptions::default(),
+        )?;
+        let mut interrupt_failed = false;
+        match restore
+            .restore(async {
+                interrupt_failed = tokio::signal::ctrl_c().await.is_err();
+            })
+            .await
+        {
+            Ok(_) => {}
+            Err(SnapshotRestoreError::Cancelled) if interrupt_failed => {
+                anyhow::bail!("Could not listen for Ctrl-C. No snapshot changes were applied.");
+            }
+            Err(SnapshotRestoreError::Cancelled) => {
+                anyhow::bail!("Snapshot restore cancelled before applying changes.");
+            }
+            Err(SnapshotRestoreError::FinishUncertain(_)) => {
+                anyhow::bail!("Snapshot restore may have completed. Check the project's files and history before trying again.");
+            }
+            Err(SnapshotRestoreError::Rejected { status: 409, .. }) => {
+                anyhow::bail!("The project changed during snapshot restore. Review the current changes before trying again.");
+            }
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        let (client, base) = build_http_client(server_url, token)?;
+        let url = format!(
+            "{}/v1/projects/{}/fs/snapshots/{}/restore",
+            base, project_id, snapshot_id
+        );
+        let response = client
+            .post(&url)
+            .send()
+            .await
+            .context("Failed to restore snapshot")?;
+        if !response.status().is_success() {
+            anyhow::bail!("Snapshot restore failed ({})", response.status());
+        }
     }
     println!(
         "{} {}",
