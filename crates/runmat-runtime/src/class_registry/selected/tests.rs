@@ -183,3 +183,146 @@ fn selected_receiver_retains_canonical_dynamicprops_ancestry() {
         Some([runmat_types::standard::HANDLE.owned()].as_slice())
     );
 }
+
+#[test]
+fn selected_stored_property_wait_latches_a_transient_commit() {
+    use crate::call::BuiltinArguments;
+    use runmat_value::{
+        BoundFunctionBinding, FunctionDefinitionOwner, HandleRef, IntValue, LocalExport,
+        ObjectInstance, SelectedObjectClassFacts, SelectedReceiverDeclarationSeal,
+    };
+    use std::future::Future;
+    use std::sync::Arc;
+    use std::task::Context;
+
+    runmat_gc::gc_test_context(|| {
+        let runtime = crate::user_functions::test_support::exact_fixture_runtime();
+        let class = ClassIdentity::new("StoredWaitFixture").unwrap();
+        let property = |name: &str, get_access, is_dependent| RuntimeProperty {
+            display: None,
+            name: MemberName::from(name),
+            is_static: false,
+            is_constant: false,
+            is_dependent,
+            get_access,
+            set_access: MemberAccess::Public,
+            default_value: None,
+        };
+        let projection = prepare_selected_class_projection(vec![CheckedClassRegistration {
+            class: RuntimeClass {
+                display: None,
+                name: class.clone(),
+                parent: Some(runmat_types::standard::DYNAMIC_PROPERTIES.owned()),
+                properties: [
+                    property("level", MemberAccess::Public, false),
+                    property("hiddenLevel", MemberAccess::Private, false),
+                    property("computed", MemberAccess::Public, true),
+                ]
+                .map(|entry| (entry.name.clone(), entry))
+                .into_iter()
+                .collect(),
+                methods: HashMap::new(),
+                events: HashMap::new(),
+            },
+            method_bindings: HashMap::new(),
+            is_sealed: false,
+            is_abstract: false,
+            enumerations: Vec::new(),
+        }])
+        .unwrap();
+        let declarations = projection.receiver_declarations(&class).unwrap();
+        let definition = Arc::new(FunctionDefinitionOwner::default());
+        let (seal, key) = SelectedReceiverDeclarationSeal::issue();
+        assert!(definition.admit_selected_receiver_seal(seal.clone()));
+        assert!(seal.fill(&key, declarations.clone()));
+        let binding = BoundFunctionBinding::local(
+            1,
+            runtime.session_lease(),
+            FunctionDefinitionOwner::issue(&definition, 1),
+            Vec::new(),
+            LocalExport::Ephemeral,
+        );
+        let facts = SelectedObjectClassFacts::new(declarations, binding, HashMap::new()).unwrap();
+        let runtime = runtime.with_selected_class_projection(projection);
+        let _scope = runtime.enter();
+        let mut object = ObjectInstance::new(class.clone())
+            .with_selected_class(Rc::new(facts))
+            .unwrap();
+        let exact_boundary = 1_u64 << 53;
+        let initial = exact_boundary + 1;
+        object.replace_property_unbounded("level".into(), Value::Int(IntValue::U64(initial)));
+        let root = runmat_gc::gc_allocate_rooted(Value::Object(object)).unwrap();
+        let receiver = Value::HandleObject(HandleRef {
+            class_name: class.into(),
+            target: root.handle(),
+            valid: true,
+        });
+        let wait = |name: &str, expected: Option<Value>| {
+            let mut args = vec![receiver.clone(), Value::from(name)];
+            args.extend(expected);
+            Box::pin(runtime.wait_for_selected_ordinary_handle(
+                BuiltinArguments::from_borrowed(&args, Some(&runtime)).unwrap(),
+            ))
+        };
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        assert!(matches!(
+            wait("level", Some(Value::Int(IntValue::U64(initial))))
+                .as_mut()
+                .poll(&mut cx),
+            Poll::Ready(Ok(()))
+        ));
+        for name in ["hiddenLevel", "computed"] {
+            assert!(matches!(
+                wait(name, None).as_mut().poll(&mut cx),
+                Poll::Ready(Err(error))
+                    if error.identifier() == Some("RunMat:waitfor:StoredPropertyUnavailable")
+            ));
+        }
+        let mut transient = wait("level", Some(Value::Num(exact_boundary as f64)));
+        assert!(transient.as_mut().poll(&mut cx).is_pending());
+        for level in [exact_boundary, initial] {
+            futures::executor::block_on(crate::object::resolve::store_member_traced_in_context(
+                &runtime,
+                receiver.clone(),
+                "level".into(),
+                Value::Int(IntValue::U64(level)),
+                None,
+            ))
+            .unwrap();
+        }
+        assert!(matches!(transient.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+        {
+            use crate::builtins::introspection::dynamicprops::operations::{
+                addprop_builtin, dynamic_property_delete_builtin,
+            };
+            let metadata = futures::executor::block_on(addprop_builtin(
+                Some(runtime.clone()),
+                receiver.clone(),
+                "gain".into(),
+            ))
+            .unwrap();
+            let mut removed = wait("gain", Some(Value::Num(99.0)));
+            assert!(removed.as_mut().poll(&mut cx).is_pending());
+            futures::executor::block_on(dynamic_property_delete_builtin(
+                Some(runtime.clone()),
+                metadata.value().clone(),
+            ))
+            .unwrap();
+            assert!(matches!(
+                removed.as_mut().poll(&mut cx),
+                Poll::Ready(Err(error))
+                    if error.identifier() == Some("RunMat:waitfor:StoredPropertyUnavailable")
+            ));
+        }
+        let mut retired = wait("level", Some(Value::Num(0.0)));
+        assert!(retired.as_mut().poll(&mut cx).is_pending());
+        futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+            &runtime,
+            "delete",
+            std::slice::from_ref(&receiver),
+            0,
+        ))
+        .unwrap();
+        assert!(matches!(retired.as_mut().poll(&mut cx), Poll::Ready(Ok(()))));
+    });
+}
