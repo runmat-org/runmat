@@ -15,6 +15,23 @@ pub(crate) mod cad_overlay;
 #[path = "../gui/product_ui.rs"]
 pub(crate) mod product_ui;
 
+/// Glyph fills for the shared RunMat overlay text. Keep this cluster of
+/// offsets together so glyph placement and styled bounds agree.
+pub(crate) fn text_fill_offsets(bold: bool) -> &'static [egui::Vec2] {
+    const NORMAL: [egui::Vec2; 1] = [egui::Vec2::ZERO];
+    const BOLD: [egui::Vec2; 4] = [
+        egui::Vec2::ZERO,
+        egui::vec2(0.6, 0.0),
+        egui::vec2(0.0, 0.6),
+        egui::vec2(0.6, 0.6),
+    ];
+    if bold {
+        &BOLD
+    } else {
+        &NORMAL
+    }
+}
+
 // egui 0.27 painted native rect strokes centered on their bounds. The
 // existing browser overlay used inside strokes. Preserve each presentation.
 #[cfg(not(target_arch = "wasm32"))]
