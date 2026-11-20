@@ -20,7 +20,10 @@ use winit::window::WindowId;
 #[path = "frame_command/geometry.rs"]
 mod geometry;
 use geometry::WindowGeometryCommand;
-pub use geometry::{NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket};
+pub use geometry::{
+    AppKitMonitorWorkArea, AppKitScreenRect, AppKitWindowMode, NativeMonitorWorkArea,
+    NativeWindowGeometry, WindowGeometryError, WindowGeometryTicket,
+};
 
 const QUEUED: u8 = 0;
 const RETIRED: u8 = 1;

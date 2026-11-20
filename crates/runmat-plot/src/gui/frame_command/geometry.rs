@@ -3,8 +3,13 @@
 use super::*;
 use winit::window::Window;
 
-/// Winit measurements in physical desktop coordinates with a top-left
-/// origin. These are window bounds, not a monitor or its usable work area.
+#[cfg(target_os = "macos")]
+#[path = "geometry/macos.rs"]
+mod macos;
+
+/// Winit window measurements use physical desktop coordinates and a
+/// top-left origin. A monitor work area, when available, separately states
+/// its platform coordinate space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NativeWindowGeometry {
     pub outer_position: [i32; 2],
@@ -14,6 +19,45 @@ pub struct NativeWindowGeometry {
     pub scale_factor: f64,
     pub maximized: bool,
     pub fullscreen: bool,
+    /// Absent when the host has no work-area provider or the OS reports
+    /// that the selected window isn't on a screen.
+    pub monitor_work_area: Option<NativeMonitorWorkArea>,
+}
+
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NativeMonitorWorkArea {
+    AppKit(AppKitMonitorWorkArea),
+}
+
+/// AppKit global screen points, with x rightwards and y upwards relative
+/// to the primary screen's bottom-left. Coordinates may be negative. Do
+/// not scale this global origin by a monitor's local backing scale.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AppKitScreenRect {
+    pub origin: [f64; 2],
+    pub size: [f64; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppKitWindowMode {
+    Normal,
+    Zoomed,
+    Fullscreen,
+}
+
+/// One screen selected by NSWindow and observed on the same main-thread
+/// query as its window bounds. Scales are backing pixels per AppKit point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AppKitMonitorWorkArea {
+    pub display_id: u32,
+    pub screen: AppKitScreenRect,
+    pub usable: AppKitScreenRect,
+    pub window_frame: AppKitScreenRect,
+    pub window_content: AppKitScreenRect,
+    pub screen_backing_scale: f64,
+    pub window_backing_scale: f64,
+    pub window_mode: AppKitWindowMode,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -39,14 +83,29 @@ impl NativeWindowGeometry {
                 .map_err(|error| WindowGeometryError::Unsupported(error.to_string()))?;
             let outer_size = window.outer_size();
             let inner_size = window.inner_size();
+            #[cfg(target_os = "macos")]
+            let (maximized, fullscreen, monitor_work_area) = {
+                let (mode, area) = macos::observe(window)?;
+                (
+                    mode == AppKitWindowMode::Zoomed,
+                    mode == AppKitWindowMode::Fullscreen,
+                    area,
+                )
+            };
+            #[cfg(not(target_os = "macos"))]
+            let (maximized, fullscreen, monitor_work_area) = {
+                let fullscreen = window.fullscreen().is_some();
+                (!fullscreen && window.is_maximized(), fullscreen, None)
+            };
             Ok(Self {
                 outer_position: [outer.x, outer.y],
                 outer_size: [outer_size.width, outer_size.height],
                 inner_position: [inner.x, inner.y],
                 inner_size: [inner_size.width, inner_size.height],
                 scale_factor: window.scale_factor(),
-                maximized: window.is_maximized(),
-                fullscreen: window.fullscreen().is_some(),
+                maximized,
+                fullscreen,
+                monitor_work_area,
             })
         };
         let geometry = sample()?;
@@ -275,6 +334,7 @@ mod tests {
             scale_factor: 1.25,
             maximized: false,
             fullscreen: false,
+            monitor_work_area: None,
         };
         queue
             .take()
