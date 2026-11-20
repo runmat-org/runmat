@@ -1,4 +1,4 @@
-//! Flat standard value-class families admitted in object arrays.
+//! Flat standard class families admitted in object arrays.
 
 use runmat_types::{standard, ClassIdentity, StaticClassIdentity};
 
@@ -10,11 +10,12 @@ use crate::Value;
 pub enum BuiltinObjectArrayFamily {
     Layer,
     DiagnosticRecord,
+    GraphicsHandle,
 }
 
 impl BuiltinObjectArrayFamily {
     pub fn from_root(class: &ClassIdentity) -> Option<Self> {
-        [Self::Layer, Self::DiagnosticRecord]
+        [Self::Layer, Self::DiagnosticRecord, Self::GraphicsHandle]
             .into_iter()
             .find(|family| class.is(family.root()))
     }
@@ -23,6 +24,7 @@ impl BuiltinObjectArrayFamily {
         match self {
             Self::Layer => standard::LAYER_CLASS,
             Self::DiagnosticRecord => standard::UNIT_TEST_DIAGNOSTIC_RECORD,
+            Self::GraphicsHandle => standard::GRAPHICS_HANDLE,
         }
     }
 
@@ -36,10 +38,32 @@ impl BuiltinObjectArrayFamily {
             ]
             .into_iter()
             .find(|&member| class.is(member)),
+            Self::GraphicsHandle => [
+                standard::FIGURE,
+                standard::AXES,
+                standard::UI_AXES,
+                standard::UI_LABEL,
+                standard::UI_PANEL,
+                standard::UI_TAB_GROUP,
+                standard::UI_TAB,
+                standard::UI_GRID_LAYOUT,
+                standard::UI_PUSH_BUTTON,
+                standard::UI_STATE_BUTTON,
+            ]
+            .into_iter()
+            .find(|&member| class.is(member)),
         }
     }
 
     pub fn leaf(self, value: &Value) -> Option<StaticClassIdentity> {
+        if self == Self::GraphicsHandle {
+            // Array membership checks storage class only. Resolving any live
+            // operation still requires the originating graphics registry.
+            return match value {
+                Value::HandleObject(handle) => self.leaf_class(handle.class_name.as_identity()),
+                _ => None,
+            };
+        }
         let Value::Object(value) = value else {
             return None;
         };

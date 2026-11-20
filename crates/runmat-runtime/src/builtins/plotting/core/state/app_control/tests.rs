@@ -635,11 +635,68 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         };
         let outer = panel(parent.value(), "Inputs");
         let inner = panel(outer.value(), "Materials");
+        let children = |parent: &Value| {
+            let args = [parent.clone(), Value::from("Children")];
+            futures::executor::block_on(crate::builtins::plotting::get::get_builtin_async(
+                crate::call::BuiltinArguments::from_borrowed(&args, Some(&runtime)).unwrap(),
+            ))
+            .unwrap()
+        };
+        assert!(matches!(
+            children(inner.value()),
+            Value::ObjectArray(array) if array.is_empty() &&
+                array.class_name().is(runmat_types::standard::GRAPHICS_PLACEHOLDER)
+        ));
+        let outer_label = futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                outer.value().clone(),
+                Value::from("Visible"),
+                Value::Bool(false),
+            ]),
+        ))
+        .unwrap();
         let nested = futures::executor::block_on(create_button(
             &runtime,
             FunctionArgumentView::from_slice(&[inner.value().clone(), Value::from("state")]),
         ))
         .unwrap();
+        let owned_children = RootedValue::in_context(children(outer.value()), &runtime).unwrap();
+        let Value::ObjectArray(mixed) = owned_children.value() else {
+            panic!("mixed Children must use a graphics handle array");
+        };
+        assert_eq!(mixed.shape(), &[2, 1]);
+        assert!(mixed
+            .class_name()
+            .is(runmat_types::standard::GRAPHICS_HANDLE));
+        assert!(read(
+            Some(&other),
+            &selected(outer.value()),
+            Some("Children"),
+            "test"
+        )
+        .is_err());
+        for (actual, expected) in mixed
+            .data()
+            .iter()
+            .zip([outer_label.value(), inner.value()])
+        {
+            assert!(selected(actual)
+                .receiver()
+                .shares_lease(selected(expected).receiver()));
+        }
+        let subset = crate::execution::object_array::select(
+            mixed,
+            [1usize].into_iter(),
+            &[1, 1],
+            Some(&runtime),
+        )
+        .unwrap();
+        assert!(matches!(subset.value(), Value::ObjectArray(array)
+            if array.class_name().is(runmat_types::standard::UI_PANEL)));
+        assert!(selected(&children(inner.value()))
+            .receiver()
+            .shares_lease(selected(nested.value()).receiver()));
         let selected_nested = selected(nested.value());
         assert!(futures::executor::block_on(create_label(
             &runtime,
@@ -715,6 +772,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(futures::executor::block_on(try_delete(Some(&runtime), outer.value())).unwrap());
         assert!(!graphics_receiver_valid(&inner_receiver));
         assert!(!graphics_receiver_valid(selected_nested.receiver()));
+        assert!(mixed.data().iter().all(|value| matches!(
+            value,
+            Value::HandleObject(handle) if !crate::is_handle_valid(handle)
+        )));
         assert!(matches!(
             ancestor(nested.value(), "figure", false),
             Value::Tensor(tensor) if tensor.is_empty()
@@ -760,6 +821,20 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         };
         let first = tab(group.value(), "Overview");
         let second = tab(group.value(), "Settings");
+        let tab_children = RootedValue::in_context(children(group.value()), &runtime).unwrap();
+        let Value::ObjectArray(tab_children) = tab_children.value() else {
+            panic!("tab group with two tabs must return both Children");
+        };
+        assert!(tab_children.class_name().is(runmat_types::standard::UI_TAB));
+        for (actual, expected) in tab_children
+            .data()
+            .iter()
+            .zip([first.value(), second.value()])
+        {
+            assert!(selected(actual)
+                .receiver()
+                .shares_lease(selected(expected).receiver()));
+        }
         assert!(selected(&selected_tab())
             .receiver()
             .shares_lease(selected(first.value()).receiver()));

@@ -6,6 +6,11 @@
 
 use super::StaticClassIdentity;
 
+pub const GRAPHICS_HANDLE: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.Graphics");
+pub const GRAPHICS_PLACEHOLDER: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.GraphicsPlaceholder");
+
 pub const GRAPHICS_COLOR_BAR: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.illustration.ColorBar");
 pub const GRAPHICS_HISTOGRAM: StaticClassIdentity =

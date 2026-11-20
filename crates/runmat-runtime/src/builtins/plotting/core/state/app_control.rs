@@ -33,6 +33,8 @@ mod tabs;
 mod grid;
 #[path = "app_control/reparent.rs"]
 mod reparent;
+#[path = "app_control/discovery.rs"]
+mod discovery;
 pub use grid::{assign_grid_layout_axes, grid_layout_cell};
 pub(crate) use grid::{read_layout_member, set_layout_members};
 
@@ -394,9 +396,18 @@ impl<'a> HierarchyControl<'a> {
             .iter()
             .find(|frame| frame.slot == slot)
             .ok_or_else(|| failure(name, "app control retired"))?;
+        Self::from_frame(state, owner, frame, name)
+    }
+
+    fn from_frame(
+        state: &'a FigureState,
+        owner: RuntimeContextLocalId,
+        frame: &'a AppControlFrame,
+        name: &'static str,
+    ) -> BuiltinResult<Self> {
         let receiver = &state
             .app_controls
-            .get(&slot)
+            .get(&frame.slot)
             .filter(|entry| entry.owner == owner)
             .ok_or_else(|| failure(name, "app control belongs to another runtime"))?
             .receiver;
@@ -458,6 +469,9 @@ pub(crate) fn read(
 ) -> BuiltinResult<Value> {
     let runtime = runtime.ok_or_else(|| failure(builtin, "requires the original runtime"))?;
     let work = CoordinateWork::admit(Some(runtime), builtin)?;
+    if name.is_some_and(|name| name.eq_ignore_ascii_case("children")) {
+        return discovery::read_children(runtime, &work, selection, builtin);
+    }
     let (frame, action, label_value, parent, measured_geometry) = {
         let guard = registry();
         let state = selection

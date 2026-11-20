@@ -124,8 +124,12 @@ repaint of the committed scene through the selected host.
 The live `Parent` property and scalar `ancestor` queries follow the same
 owned app-control hierarchy. A matching app control or Figure returns its
 live receiver; frame slots and numeric handles do not stand in for an app
-control. `findobj` and `Children` still need a typed graphics collection before
-they can discover app controls and apply `Tag` or `HandleVisibility`.
+control. Reading `Children` on a live app container returns its direct
+children as graphics handles, with stacking order for ordinary controls
+and display order for tabs. Mixed collections keep the concrete handle of
+each child. Empty containers return a graphics placeholder array. This does
+not change legacy numeric Figure children or `findobj` results. Reordering
+through `Children`, `Tag` searches, and `HandleVisibility` are not wired yet.
 
 Public `uilabel` still needs the remaining parent forms, text interpreters,
 and accessibility, appearance, and lifecycle properties. See the
