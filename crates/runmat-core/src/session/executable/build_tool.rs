@@ -13,13 +13,50 @@ use crate::build_tool::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::build_tool::{
-    BuildToolAction, BuildToolListedTask, BuildToolOutcome, SelectedBuildFileSource,
+    BuildToolAction, BuildToolCommand, BuildToolListedTask, BuildToolOutcome,
+    SelectedBuildFileSource,
 };
 use crate::{ExecutableSource, InvocationControl, RunError, RunMatSession};
 
 use super::{ensure_invocation_allowed, runtime_error};
 
 impl RunMatSession {
+    /// Execute an already-resolved foreground BuildTool command in this
+    /// session's installed project. The caller owns name resolution; parsed
+    /// words alone must not bypass a shadowing variable or function. An
+    /// explicit path uses this session's provider and project source policy.
+    /// This entry does not open or switch projects.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn execute_foreground_build_tool_command(
+        &mut self,
+        command: BuildToolCommand,
+        control: &InvocationControl,
+    ) -> Result<BuildToolOutcome, RunError> {
+        self.require_build_tool_foreground(control)?;
+        let external = control.cancellation();
+        let _admission = self.admit_execution(external.as_ref());
+        let selected = self
+            .select_build_file_source(command.build_file.as_deref().map(Path::new), control)
+            .await?;
+        self.execute_captured_build_tool(selected, command.action, control)
+            .await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn require_build_tool_foreground(&self, control: &InvocationControl) -> Result<(), RunError> {
+        if self.is_executing
+            || !self.program_service.can_select_foreground_build_file()
+            || runmat_runtime::context::legacy::active_local_identity()
+                .is_some_and(|caller| caller != self.runtime_context.local_identity())
+        {
+            return Err(build_file_error(
+                "BuildTool requires the original idle foreground session",
+            ));
+        }
+        ensure_invocation_allowed(control, &self.runtime_context)
+    }
+
     /// Execute a foreground command after the host has selected immutable
     /// BuildFile bytes and installed the appropriate project configuration.
     /// This borrows the session; it is not a reentrant call into a running VM.
@@ -31,13 +68,35 @@ impl RunMatSession {
         action: BuildToolAction,
         control: &InvocationControl,
     ) -> Result<BuildToolOutcome, RunError> {
-        ensure_invocation_allowed(control, &self.runtime_context)?;
+        self.require_build_tool_foreground(control)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
         let runtime = self
             .runtime_context
             .clone()
             .with_cancellation_token(admission.token());
+        if selected.session != runtime.local_identity() {
+            return Err(build_file_error(
+                "selected BuildFile belongs to another session",
+            ));
+        }
+        require_task_admission_workspace(&runtime)?;
+        check_task_admission(&runtime)?;
+        if matches!(&action, BuildToolAction::Run(_)) {
+            // The authoring function is executable user code. Refuse a
+            // missing task root or unavailable isolation before invoking it;
+            // the runner still derives a fresh directory for every task.
+            let root = selected
+                .path
+                .parent()
+                .ok_or_else(|| build_file_error("selected BuildFile has no task root"))?;
+            runtime
+                .cpu_cooperation()
+                .await_cancellable(runtime.scope(selected.filesystem.isolated_execution_at(root)))
+                .await
+                .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
+                .map_err(|error| build_file_error(error.to_string()))?;
+        }
         let file = self
             .compile_selected_build_file_source(selected, control)
             .await?;

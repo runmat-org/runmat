@@ -27,7 +27,7 @@ pub use plan::{
     BuildPlanConfiguration, BuildPlanError, BuildTaskDependencies, BuildTaskRef, SelectedBuildPlan,
     SelectedBuildPlanAuthoring,
 };
-pub use runmat_parser::build_tool::BuildToolAction;
+pub use runmat_parser::build_tool::{BuildToolAction, BuildToolCommand};
 
 /// The foreground BuildFile command's result after successful execution.
 pub enum BuildToolOutcome {

@@ -302,6 +302,11 @@ async fn function_file_excludes_primary_from_localfunctions() {
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
 async fn captured_leaf_task_receives_typed_context_and_original_read_scope() {
+    use runmat_core::build_tool::{BuildToolAction, BuildToolOutcome};
+    use runmat_parser::{
+        build_tool::parse_build_tool_arguments, parse_with_options, CompatMode, Expr,
+        ParserOptions, Stmt,
+    };
     use std::{path::Path, sync::Arc};
     let _serial = runmat_filesystem::provider_override_lock();
     let original = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
@@ -463,6 +468,46 @@ end
     let _provider = runmat_filesystem::replace_provider(original.clone());
     let mut session = RunMatSession::with_options(false, false).unwrap();
     let control = InvocationControl::default();
+    let command = parse_with_options(
+        "buildtool -tasks -buildFile buildfile.m",
+        ParserOptions::new(CompatMode::Matlab),
+    )
+    .unwrap();
+    let [Stmt::ExprStmt(Expr::CommandCall(name, args, _), _, _)] = command.body.as_slice() else {
+        panic!("expected the ordinary BuildTool command syntax");
+    };
+    assert_eq!(name, "buildtool");
+    let build_tool_request = parse_build_tool_arguments(args).unwrap();
+    let BuildToolOutcome::Listed(tasks) = session
+        .execute_foreground_build_tool_command(build_tool_request.clone(), &control)
+        .await
+        .unwrap()
+    else {
+        panic!("the already-resolved listing command must not run tasks");
+    };
+    assert!(tasks
+        .iter()
+        .any(|task| { task.name == "package" && task.description == "Checked constructor" }));
+    assert!(original
+        .read_project_path("/workspace/outputs.txt")
+        .is_err());
+    let (read_only, _) =
+        runmat_filesystem::CapturedReadScope::capture_selected(&[Path::new(".")], None).unwrap();
+    // badbuild.m fails when authored. Execution authority must fail first.
+    let source_only = read_only
+        .run(session.select_build_file_source(Some(Path::new("badbuild.m")), &control))
+        .await
+        .unwrap()
+        .unwrap();
+    let Err(error) = session
+        .execute_captured_build_tool(source_only, BuildToolAction::Run(Vec::new()), &control)
+        .await
+    else {
+        panic!("an attenuated BuildFile capture must not authorize task execution");
+    };
+    assert!(matches!(error, runmat_core::RunError::Runtime(ref error)
+        if error.message().contains("cannot derive execution authority")));
+
     let file = session
         .capture_build_file(Path::new("buildfile.m"), &control)
         .await
@@ -618,6 +663,14 @@ end
     };
     let runtime =
         ordinary.execution_runtime_context(standalone.revision().program_revision.clone());
+    let Err(error) = runtime
+        .scope(session.execute_foreground_build_tool_command(build_tool_request, &control))
+        .await
+    else {
+        panic!("a foreign active runtime must not issue a foreground BuildTool command");
+    };
+    assert!(matches!(error, runmat_core::RunError::Runtime(ref error)
+        if error.message().contains("original idle foreground session")));
     let alias = (*first).clone();
     assert!(runtime.matches_authored_build_plan(first, &alias).unwrap());
     assert!(!runtime.matches_authored_build_plan(first, second).unwrap());

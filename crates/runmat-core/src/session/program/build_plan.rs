@@ -142,14 +142,16 @@ impl BuildFileAuthoring {
 
 impl SessionProgramService {
     #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::session) fn can_select_foreground_build_file(&self) -> bool {
+        self.build_file_authoring.borrow().is_none() && self.active.borrow().is_empty()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::session) fn select_build_file(
         self: &Rc<Self>,
         file: &SelectedBuildFile,
     ) -> Result<BuildFileGuard, RuntimeError> {
-        if file.captured_path().is_none()
-            || self.build_file_authoring.borrow().is_some()
-            || !self.active.borrow().is_empty()
-        {
+        if file.captured_path().is_none() || !self.can_select_foreground_build_file() {
             return Err(build_file_required());
         }
         let selected = Rc::new(BuildFileAuthoring {
