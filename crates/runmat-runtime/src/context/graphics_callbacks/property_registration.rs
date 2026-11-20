@@ -13,11 +13,11 @@ impl RuntimeGraphicsCallbackQueue {
     ) -> Result<T, RuntimeError> {
         let representation = callback.representation();
         if kind.is_app_control() && representation != IngressRepresentation::Bound {
-            return Err(
-                build_runtime_error("app control callbacks require an exact scene payload")
-                    .with_identifier("RunMat:graphics:CallbackSource")
-                    .build(),
-            );
+            return Err(build_runtime_error(
+                "app control callbacks require an exact scene payload",
+            )
+            .with_identifier("RunMat:graphics:CallbackSource")
+            .build());
         }
         let figure = self.validate_graphics_source(&selected, &receiver, kind)?;
         self.prune_retired_graphics_properties();
@@ -44,6 +44,7 @@ impl RuntimeGraphicsCallbackQueue {
                 closed: Arc::clone(&self.0.closed),
                 sender: self.0.sender.clone(),
                 admission_wake: Arc::clone(&self.0.admission_wake),
+                wait_wake: Arc::clone(&self.0.wait_wake),
             };
             // The bounded publisher validates before changing its slot. Until
             // it succeeds, the old queue record and claim are untouched.
@@ -65,6 +66,7 @@ impl RuntimeGraphicsCallbackQueue {
             debug_assert!(old.is_some(), "property slot has one registration owner");
             drop(properties);
             old_live.retire();
+            signal_waiters(&self.0.wait_wake);
             drop(old);
             return Ok(output);
         }

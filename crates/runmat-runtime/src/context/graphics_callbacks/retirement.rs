@@ -13,8 +13,16 @@ impl RuntimeGraphicsCallbackQueue {
         // Wake the one session-lane idle pump even when an embedding host
         // retains its strong queue clone after session retirement.
         self.0.admission_wake.notify_one();
+        signal_waiters(&self.0.wait_wake);
 
         let in_flight = self.0.in_flight.borrow_mut().take();
+        let active = std::mem::take(&mut *self.0.active.borrow_mut());
+        for frame in &active {
+            frame.envelope.claim.retire();
+            if let Some(reply) = &frame.envelope.reply {
+                reply.close_started();
+            }
+        }
         if let Some(state) = &in_flight {
             let envelope = state.envelope();
             // A property owner may already have been removed while its
@@ -24,13 +32,13 @@ impl RuntimeGraphicsCallbackQueue {
                 match state {
                     InFlight::Ready(_) => {
                         // Ready can also describe the narrow interval after
-                        // the reply's DISPATCHED CAS but before process()
-                        // publishes Invoking. The queued rejection wins only
+                        // the reply's DISPATCHED CAS but before publishing
+                        // the active frame. The queued rejection wins only
                         // before that CAS; otherwise close the started reply.
                         reply.reject_queued(GraphicsCallbackHostFailure::Retired);
                         reply.close_started();
                     }
-                    InFlight::Invoking(_) | InFlight::Indeterminate(_) => reply.close_started(),
+                    InFlight::Indeterminate(_) => reply.close_started(),
                 }
             }
         }
@@ -61,6 +69,7 @@ impl RuntimeGraphicsCallbackQueue {
             }
         }
         drop(in_flight);
+        drop(active);
         drop(properties);
         drop(registrations);
     }

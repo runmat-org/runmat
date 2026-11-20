@@ -41,6 +41,9 @@ mod drive;
 mod retirement;
 #[path = "graphics_callbacks/wake.rs"]
 mod wake;
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[path = "graphics_callbacks/suspension.rs"]
+mod suspension;
 pub use runmat_value::{GraphicsCallbackDisposition, GraphicsCallbackHostFailure};
 
 /// Host metadata only. The session-side adapter constructs callable arguments
@@ -75,12 +78,20 @@ pub struct GraphicsCallbackIngress {
     closed: Arc<AtomicBool>,
     sender: SyncSender<Envelope>,
     admission_wake: Arc<Notify>,
+    wait_wake: Arc<Notify>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum IngressRepresentation {
     Metadata,
     Bound,
+}
+
+fn signal_waiters(wake: &Notify) {
+    // Nested waits can be polled by the same task. Wake every registered
+    // level and retain one permit for an arrival before registration.
+    wake.notify_waiters();
+    wake.notify_one();
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,7 +110,9 @@ impl GraphicsCallbackIngress {
     }
 
     pub fn revoke(&self) -> GraphicsCallbackDisposition {
-        self.live.retire()
+        let disposition = self.live.retire();
+        signal_waiters(&self.wait_wake);
+        disposition
     }
 
     pub fn is_live(&self) -> bool {
@@ -152,6 +165,7 @@ impl GraphicsCallbackIngress {
         // in the following race check. Wake the session owner to discard it
         // and release bounded ingress capacity.
         self.admission_wake.notify_one();
+        signal_waiters(&self.wait_wake);
         // A concurrent host admission can race session close between the
         // first liveness check and try_send. Closed queues never execute it.
         if !self.is_live() {
@@ -234,6 +248,7 @@ impl GraphicsCallbackIngress {
             reply.reject_queued(GraphicsCallbackHostFailure::Retired);
         }
         self.admission_wake.notify_one();
+        signal_waiters(&self.wait_wake);
         Ok(ticket)
     }
 }
@@ -307,20 +322,25 @@ enum InFlight {
     /// A checkpoint may suspend before the callback has been invoked. An
     /// abandoned drain leaves this event at the logical FIFO head for retry.
     Ready(Arc<Envelope>),
-    /// The callback may already have produced effects. Abandonment must not
+    /// A callback may already have produced effects. Abandonment must not
     /// invoke it again without an explicit host reconciliation decision.
-    Invoking(Arc<Envelope>),
     Indeterminate(Arc<Envelope>),
 }
 
 impl InFlight {
     fn envelope(&self) -> Arc<Envelope> {
         match self {
-            Self::Ready(envelope) | Self::Invoking(envelope) | Self::Indeterminate(envelope) => {
-                Arc::clone(envelope)
-            }
+            Self::Ready(envelope) | Self::Indeterminate(envelope) => Arc::clone(envelope),
         }
     }
+}
+
+struct ActiveCallback {
+    envelope: Arc<Envelope>,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    mutation: Option<GraphicsCallbackMutationScope>,
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    cancellation: runmat_execution::cancellation::CancellationToken,
 }
 
 struct Inner {
@@ -329,6 +349,7 @@ struct Inner {
     sender: SyncSender<Envelope>,
     closed: Arc<AtomicBool>,
     admission_wake: Arc<Notify>,
+    wait_wake: Arc<Notify>,
     registrations: RefCell<HashMap<u64, Registration>>,
     /// The session queue, not a process-global scene or a RuntimeContext
     /// service port, owns the selected callable's registration lifetime.
@@ -338,6 +359,7 @@ struct Inner {
     driving: Cell<bool>,
     draining: Cell<bool>,
     in_flight: RefCell<Option<InFlight>>,
+    active: RefCell<Vec<ActiveCallback>>,
 }
 
 /// Strong owner belongs to the session, not a service port or GUI window.
@@ -394,6 +416,7 @@ impl Drop for GraphicsCallbackRegistration {
     fn drop(&mut self) {
         self.live.retire();
         if let Some(owner) = self.owner.upgrade() {
+            signal_waiters(&owner.wait_wake);
             let removed = { owner.registrations.borrow_mut().remove(&self.id) };
             // Callback/context destructors may reenter this session queue.
             drop(removed);
@@ -439,6 +462,7 @@ impl RuntimeGraphicsCallbackQueue {
             sender,
             closed: Arc::new(AtomicBool::new(false)),
             admission_wake: Arc::new(Notify::new()),
+            wait_wake: Arc::new(Notify::new()),
             registrations: RefCell::new(HashMap::new()),
             property_registrations: RefCell::new(Vec::new()),
             maximum_registrations,
@@ -446,6 +470,7 @@ impl RuntimeGraphicsCallbackQueue {
             driving: Cell::new(false),
             draining: Cell::new(false),
             in_flight: RefCell::new(None),
+            active: RefCell::new(Vec::new()),
         }))
     }
 
@@ -487,11 +512,11 @@ impl RuntimeGraphicsCallbackQueue {
         callback: Rc<GraphicsCallbackResponder>,
     ) -> Result<(GraphicsCallbackRegistration, GraphicsCallbackIngress), RuntimeError> {
         if kind.is_app_control() {
-            return Err(
-                build_runtime_error("app control callbacks require an exact scene payload")
-                    .with_identifier("RunMat:graphics:CallbackSource")
-                    .build(),
-            );
+            return Err(build_runtime_error(
+                "app control callbacks require an exact scene payload",
+            )
+            .with_identifier("RunMat:graphics:CallbackSource")
+            .build());
         }
         let figure = self.validate_graphics_source(&selected, &receiver, kind)?;
         self.register_inner(selected, figure, kind, Some(receiver), callback)
@@ -728,6 +753,7 @@ impl RuntimeGraphicsCallbackQueue {
                 closed: Arc::clone(&self.0.closed),
                 sender: self.0.sender.clone(),
                 admission_wake: Arc::clone(&self.0.admission_wake),
+                wait_wake: Arc::clone(&self.0.wait_wake),
             },
         ))
     }
@@ -793,15 +819,40 @@ impl Drop for CallbackDrain<'_> {
     }
 }
 
-/// Dropping one dispatch must fence an invocation even if its caller still
-/// owns the drain. A pre-invocation Ready envelope remains the FIFO head.
-struct DispatchGuard<'a>(&'a Inner);
+/// The invocation owns its envelope independently of the pre-invocation
+/// FIFO head. Dropping it after effects may have begun cannot replay it.
+struct ActiveCallbackGuard<'a> {
+    owner: &'a Inner,
+    envelope: Arc<Envelope>,
+    settled: bool,
+}
 
-impl Drop for DispatchGuard<'_> {
+impl Drop for ActiveCallbackGuard<'_> {
     fn drop(&mut self) {
-        let mut in_flight = self.0.in_flight.borrow_mut();
-        if let Some(InFlight::Invoking(envelope)) = in_flight.as_ref() {
-            *in_flight = Some(InFlight::Indeterminate(Arc::clone(envelope)));
+        let active = self.owner.active.borrow_mut().pop();
+        if self.owner.closed.load(Ordering::Acquire) {
+            // Close already retired the original claims and host tickets.
+            return;
+        }
+        debug_assert!(active.is_some_and(|frame| Arc::ptr_eq(&frame.envelope, &self.envelope)));
+        if !self.settled {
+            let mut head = self.owner.in_flight.borrow_mut();
+            if matches!(head.as_ref(), Some(InFlight::Indeterminate(_))) {
+                // Preserve the first unsettled effect and retire this other
+                // started ticket. An error caught by the parent cannot replay either.
+                drop(head);
+                if let Some(reply) = &self.envelope.reply {
+                    reply.close_started();
+                }
+                return;
+            }
+            let queued = head.replace(InFlight::Indeterminate(Arc::clone(&self.envelope)));
+            drop(head);
+            if let Some(InFlight::Ready(ready)) = queued {
+                if let Some(reply) = &ready.reply {
+                    reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+                }
+            }
         }
     }
 }
@@ -816,17 +867,46 @@ impl CallbackDrain<'_> {
     /// Settle at most one FIFO envelope, including a retired envelope. Keep
     /// the next envelope queued until the same exclusive drain asks for it.
     async fn dispatch_one(&mut self) -> Result<DispatchStep, GraphicsCallbackDriveError> {
-        let queue = self.queue;
+        self.queue.dispatch_next(None).await
+    }
+}
+
+impl RuntimeGraphicsCallbackQueue {
+    async fn dispatch_next(
+        &self,
+        parent: Option<&Arc<Envelope>>,
+    ) -> Result<DispatchStep, GraphicsCallbackDriveError> {
+        let queue = self;
         if queue.is_closed() {
             return Err(build_runtime_error("graphics callback session has retired")
                 .with_identifier("RunMat:graphics:CallbackSessionRetired")
                 .build()
                 .into());
         }
-        let _dispatch = DispatchGuard(&queue.0);
+        {
+            let frames = queue.0.active.borrow();
+            match (frames.last(), parent) {
+                (None, None) => {}
+                #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+                (Some(frame), Some(parent))
+                    if Arc::ptr_eq(&frame.envelope, parent)
+                        && frame
+                            .mutation
+                            .as_ref()
+                            .is_some_and(GraphicsCallbackMutationScope::is_suspended) => {}
+                _ => {
+                    return Err(
+                        build_runtime_error("graphics callback frame is not selected")
+                            .with_identifier("RunMat:graphics:CallbackFrameMismatch")
+                            .build()
+                            .into(),
+                    );
+                }
+            }
+        }
         let current = queue.0.in_flight.borrow().clone();
         let envelope = match current {
-            Some(InFlight::Invoking(envelope) | InFlight::Indeterminate(envelope)) => {
+            Some(InFlight::Indeterminate(envelope)) => {
                 return Err(build_runtime_error(format!(
                     "graphics callback may have run before drain abandonment (registration {}, figure {}, kind {:?})",
                     envelope.registration, envelope.event.figure, envelope.event.kind
@@ -884,6 +964,23 @@ impl CallbackDrain<'_> {
             *queue.0.in_flight.borrow_mut() = None;
             return Ok(DispatchStep::Settled);
         };
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let selected = if let Some(parent) = parent {
+            let frames = queue.0.active.borrow();
+            let frame = frames.last().expect("validated parent frame");
+            debug_assert!(Arc::ptr_eq(&frame.envelope, parent));
+            if !queue.belongs_to(selected.local_identity()) || selected.is_cancelled() {
+                return Err(
+                    build_runtime_error("nested graphics callback authority has retired")
+                        .with_identifier("RunMat:graphics:CallbackFrameMismatch")
+                        .build()
+                        .into(),
+                );
+            }
+            selected.with_cancellation_token(frame.cancellation.clone())
+        } else {
+            selected
+        };
         if envelope
             .reply
             .as_ref()
@@ -910,16 +1007,35 @@ impl CallbackDrain<'_> {
                     )
                 }),
         };
-        if !payload_valid() {
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let nested_scene_admitted = queue.nested_scene_admitted(parent, &envelope);
+        #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
+        let nested_scene_admitted = parent.is_none();
+        if !payload_valid() || !nested_scene_admitted {
             if let Some(reply) = &envelope.reply {
                 reply.reject_queued(GraphicsCallbackHostFailure::Retired);
             }
             *queue.0.in_flight.borrow_mut() = None;
             return Ok(DispatchStep::Settled);
         }
+        queue.0.active.borrow_mut().try_reserve(1).map_err(|_| {
+            build_runtime_error("cannot reserve a graphics callback frame")
+                .with_identifier("RunMat:graphics:CallbackFrameCapacity")
+                .build()
+        })?;
         // The owner may replace or retire this registration while the
         // cooperation turn is pending. Starting an invocation and
         // retiring its claim have one atomic winner.
+        let event = envelope.event;
+        let mutation = receiver
+            .as_ref()
+            .zip(envelope.payload.as_ref())
+            .map(|(_, payload)| {
+                GraphicsCallbackMutationScope::begin(
+                    payload.figure_and_scene().0.clone(),
+                    payload.figure_and_scene().1.clone(),
+                )
+            });
         let Some(mut invocation) = claim.begin() else {
             if let Some(reply) = &envelope.reply {
                 reply.reject_queued(GraphicsCallbackHostFailure::Retired);
@@ -934,20 +1050,22 @@ impl CallbackDrain<'_> {
                 return Ok(DispatchStep::Settled);
             }
         }
-        *queue.0.in_flight.borrow_mut() = Some(InFlight::Invoking(Arc::clone(&envelope)));
-        let event = envelope.event;
-        let mutation = receiver
-            .as_ref()
-            .zip(envelope.payload.as_ref())
-            .map(|(_, payload)| {
-                GraphicsCallbackMutationScope::begin(
-                    payload.figure_and_scene().0.clone(),
-                    payload.figure_and_scene().1.clone(),
-                )
-            });
         let callback_selected = selected
             .clone()
             .with_graphics_callback_mutation(mutation.as_ref().map(|(scope, _)| scope.clone()));
+        queue.0.active.borrow_mut().push(ActiveCallback {
+            envelope: Arc::clone(&envelope),
+            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            mutation: mutation.as_ref().map(|(scope, _)| scope.clone()),
+            #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+            cancellation: callback_selected.cancellation(),
+        });
+        let mut active = ActiveCallbackGuard {
+            owner: &queue.0,
+            envelope: Arc::clone(&envelope),
+            settled: false,
+        };
+        *queue.0.in_flight.borrow_mut() = None;
         let result = callback_selected
             .scope(async {
                 match &callback {
@@ -967,7 +1085,6 @@ impl CallbackDrain<'_> {
                 }
             })
             .await;
-        *queue.0.in_flight.borrow_mut() = None;
         let payload_after_valid = mutation
             .as_ref()
             .zip(receiver.as_ref())
@@ -984,18 +1101,29 @@ impl CallbackDrain<'_> {
                         )
                     })
             });
-        if callback.representation() == IngressRepresentation::Bound
+        let authority_lost = callback.representation() == IngressRepresentation::Bound
             && (!payload_after_valid
                 || !claim.is_live()
                 || queue.is_closed()
-                || selected.is_cancelled())
-        {
+                || selected.is_cancelled());
+        let authority_lost = authority_lost
+            || matches!(
+                queue.0.in_flight.borrow().as_ref(),
+                Some(InFlight::Indeterminate(_))
+            );
+        #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+        let authority_lost = authority_lost
+            || !queue.adopt_nested_scene(
+                parent,
+                &envelope,
+                mutation.as_ref().map(|(scope, _)| scope),
+            );
+        if authority_lost {
             // Effects may already have occurred. Retire the ticket without
             // publishing success or replacing the callback's primary error.
             if let Some(reply) = &envelope.reply {
                 reply.close_started();
             }
-            *queue.0.in_flight.borrow_mut() = Some(InFlight::Indeterminate(Arc::clone(&envelope)));
             return match result {
                 Err(error) => Err(error.into()),
                 Ok(_) => Err(build_runtime_error(
@@ -1007,6 +1135,7 @@ impl CallbackDrain<'_> {
             };
         }
         invocation.terminal();
+        active.settled = true;
         drop(mutation);
         match result {
             Ok(value) => {

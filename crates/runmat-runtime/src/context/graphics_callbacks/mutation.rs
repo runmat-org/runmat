@@ -12,6 +12,7 @@ struct Inner {
     original: GraphicsSceneLease,
     current: RefCell<GraphicsSceneLease>,
     live: Cell<bool>,
+    suspended: Cell<bool>,
 }
 
 /// Callback exit revokes even clones retained by suspended work.
@@ -22,10 +23,20 @@ impl Drop for MutationInvocation {
     }
 }
 
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(super) struct MutationSuspension(GraphicsCallbackMutationScope);
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+impl Drop for MutationSuspension {
+    fn drop(&mut self) {
+        self.0 .0.suspended.set(false);
+    }
+}
+
 impl GraphicsCallbackMutationScope {
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     pub(crate) fn live_scene(&self) -> Option<GraphicsSceneLease> {
-        self.0.live.get().then(|| self.0.current.borrow().clone())
+        (self.0.live.get() && !self.0.suspended.get()).then(|| self.0.current.borrow().clone())
     }
 
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -46,6 +57,7 @@ impl GraphicsCallbackMutationScope {
             original: scene.clone(),
             current: RefCell::new(scene),
             live: Cell::new(true),
+            suspended: Cell::new(false),
         }));
         let invocation = MutationInvocation(scope.clone());
         (scope, invocation)
@@ -53,6 +65,43 @@ impl GraphicsCallbackMutationScope {
 
     pub(crate) fn selects(&self, receiver: &GraphicsReceiverRef) -> bool {
         self.0.receiver.shares_lease(receiver)
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(super) fn suspend(&self) -> Option<MutationSuspension> {
+        (self.0.live.get() && !self.0.suspended.replace(true))
+            .then(|| MutationSuspension(self.clone()))
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(super) fn is_suspended(&self) -> bool {
+        self.0.live.get() && self.0.suspended.get()
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(super) fn can_delegate(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+    ) -> bool {
+        self.is_suspended() && self.selects(receiver) && self.0.current.borrow().shares_lease(scene)
+    }
+
+    #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+    pub(super) fn adopt_child(
+        &self,
+        child: &Self,
+        receiver: &GraphicsReceiverRef,
+        original: &GraphicsSceneLease,
+    ) -> bool {
+        if !self.can_delegate(receiver, original) {
+            return false;
+        }
+        let Some(successor) = child.final_scene(receiver, original) else {
+            return false;
+        };
+        *self.0.current.borrow_mut() = successor;
+        true
     }
 
     /// Called under the actual guard, before effects.
@@ -63,6 +112,7 @@ impl GraphicsCallbackMutationScope {
         predecessor: &GraphicsSceneLease,
     ) -> bool {
         self.0.live.get()
+            && !self.0.suspended.get()
             && self.selects(receiver)
             && self.0.current.borrow().shares_lease(predecessor)
     }

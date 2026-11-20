@@ -36,8 +36,8 @@ fn owner() -> (RuntimeGraphicsCallbackQueue, RuntimeContext) {
     let base = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
     let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
         &base,
-        NonZeroUsize::new(1).unwrap(),
-        NonZeroUsize::new(1).unwrap(),
+        NonZeroUsize::new(2).unwrap(),
+        NonZeroUsize::new(2).unwrap(),
     );
     let ports = base
         .service_ports()
@@ -160,4 +160,165 @@ fn dropping_pending_callback_revokes_retained_invocation_authority() {
         ticket.disposition(),
         GraphicsCallbackDisposition::Indeterminate
     );
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+#[test]
+fn selected_wait_parks_parent_receipt_until_same_figure_callback_settles() {
+    use futures::channel::oneshot;
+    use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+    use std::task::Poll;
+
+    let _guard = lock_plot_registry();
+    ensure_plot_test_env();
+    for disposition in ["finish", "close", "cancel"] {
+        let (figure, receiver, payload) = source();
+        let (queue, base) = owner();
+        let cancellation = CancellationSource::new();
+        let selected = base.with_cancellation_token(cancellation.token());
+        let axes = match &payload {
+            GraphicsCallbackRolePayload::Action { axes, .. } => axes.clone(),
+            _ => unreachable!(),
+        };
+        let (matched, wait) = oneshot::channel::<()>();
+        let (release_child, child_gate) = oneshot::channel::<()>();
+        let parent_wait = Rc::new(RefCell::new(Some(wait)));
+        let child = Rc::new(RefCell::new(Some((matched, child_gate))));
+        let resumed = Rc::new(Cell::new(false));
+        let weak = queue.downgrade();
+        let outer: Rc<GraphicsSelectedBoundCallbackResponder> = {
+            let resumed = Rc::clone(&resumed);
+            let axes = axes.clone();
+            let forged = selected.clone();
+            Rc::new(move |runtime, _, _| {
+                let wait = parent_wait
+                    .borrow_mut()
+                    .take()
+                    .expect("parent only runs once");
+                let queue = weak.upgrade().expect("selected queue");
+                let forged = forged.clone();
+                let resumed = Rc::clone(&resumed);
+                let axes = axes.clone();
+                Box::pin(async move {
+                    let error = queue
+                        .drive_selected_figure_wait(&forged, async { Ok(()) })
+                        .await
+                        .expect_err("same Runtime without exact callback scope must not drain");
+                    assert_eq!(error.identifier(), Some("RunMat:waitfor:CallbackSelection"));
+                    queue
+                        .drive_selected_figure_wait(&runtime, async move {
+                            wait.await.unwrap();
+                            Ok(())
+                        })
+                        .await?;
+                    resumed.set(true);
+                    let object = crate::builtins::plotting::state::graphics_receiver_object(axes)
+                        .unwrap()
+                        .unwrap();
+                    let args = [
+                        object,
+                        Value::String("XLim".into()),
+                        Value::Tensor(Tensor::new(vec![0., 10.], vec![1, 2]).unwrap()),
+                    ];
+                    crate::call_builtin_async_with_outputs_in_context(&runtime, "set", &args, 0)
+                        .await?;
+                    Ok(GraphicsCallbackResult::Completed)
+                })
+            })
+        };
+        let inner: Rc<GraphicsSelectedBoundCallbackResponder> = Rc::new(move |runtime, _, _| {
+            let axes = axes.clone();
+            let (matched, gate) = child.borrow_mut().take().expect("child only runs once");
+            Box::pin(async move {
+                let object = crate::builtins::plotting::state::graphics_receiver_object(axes)
+                    .unwrap()
+                    .unwrap();
+                let args = [
+                    object,
+                    Value::String("XLim".into()),
+                    Value::Tensor(Tensor::new(vec![0., 4.], vec![1, 2]).unwrap()),
+                ];
+                crate::call_builtin_async_with_outputs_in_context(&runtime, "set", &args, 0)
+                    .await?;
+                matched.send(()).unwrap();
+                gate.await.unwrap();
+                Ok(GraphicsCallbackResult::Completed)
+            })
+        });
+        let request = |kind, responder| {
+            queue
+                .replace_selected_graphics_bound_property_response(
+                    selected.clone(),
+                    receiver.clone(),
+                    kind,
+                    responder,
+                )
+                .unwrap()
+                .request_bound(
+                    GraphicsCallbackHostEvent {
+                        figure: figure.as_u32(),
+                        kind,
+                        position: None,
+                    },
+                    payload.clone(),
+                )
+                .unwrap()
+        };
+        let outer_ticket = request(GraphicsCallbackKind::PanActionPre, outer);
+        let inner_ticket = request(GraphicsCallbackKind::PanActionPost, inner);
+        let mut drain = Box::pin(queue.process());
+        for _ in 0..2 {
+            futures::executor::block_on(futures::future::poll_fn(|cx| {
+                assert!(drain.as_mut().poll(cx).is_pending());
+                Poll::Ready(())
+            }));
+        }
+        assert!(
+            !resumed.get(),
+            "the matching wait cannot overtake the child receipt"
+        );
+        assert_eq!(
+            outer_ticket.disposition(),
+            GraphicsCallbackDisposition::Indeterminate
+        );
+        assert_eq!(
+            inner_ticket.disposition(),
+            GraphicsCallbackDisposition::Indeterminate
+        );
+        match disposition {
+            "finish" => {
+                release_child.send(()).unwrap();
+                futures::executor::block_on(drain).unwrap();
+                assert!(resumed.get());
+                assert_eq!(
+                    futures::executor::block_on(inner_ticket),
+                    Ok(GraphicsCallbackResult::Completed)
+                );
+                assert_eq!(
+                    futures::executor::block_on(outer_ticket),
+                    Ok(GraphicsCallbackResult::Completed)
+                );
+            }
+            "cancel" | "close" => {
+                if disposition == "close" {
+                    queue.close();
+                } else {
+                    cancellation.cancel(CancellationReason::User);
+                }
+                assert!(futures::executor::block_on(drain).is_err());
+                assert!(!resumed.get());
+                // Closing also settles any remaining quarantined receipt.
+                queue.close();
+                assert_eq!(
+                    futures::executor::block_on(inner_ticket),
+                    Err(GraphicsCallbackHostFailure::Indeterminate)
+                );
+                assert_eq!(
+                    futures::executor::block_on(outer_ticket),
+                    Err(GraphicsCallbackHostFailure::Indeterminate)
+                );
+            }
+            _ => unreachable!(),
+        }
+    }
 }

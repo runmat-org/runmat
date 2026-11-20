@@ -144,6 +144,11 @@ impl NativeGraphicsAttachment {
         if !window.is_live() {
             return Err(error("the selected native Figure window has closed"));
         }
+        let queue = self
+            .0
+            .callbacks
+            .upgrade()
+            .ok_or_else(|| error("graphics callback owner has retired"))?;
         // Nested callback invocations can temporarily install another token in
         // the session. Only the original invocation owns this cancellation.
         let invocation = runtime.clone().with_cancellation_token(generation);
@@ -154,19 +159,22 @@ impl NativeGraphicsAttachment {
         ));
         let mut retirement = std::pin::pin!(self.0.retirement.token().cancelled());
         invocation
-            .scope(poll_fn(|cx| {
-                if retirement.as_mut().poll(cx).is_ready()
-                    || self.0.opener.is_closed()
-                    || !self.is_selected_by(runtime)
-                {
-                    return Poll::Ready(Err(error(
-                        "the selected native graphics attachment retired",
-                    )));
-                }
-                // Property edits advance the scene; hiding a Figure can close
-                // its OS window without retiring the original object lease.
-                wait.as_mut().poll(cx)
-            }))
+            .scope(queue.drive_selected_figure_wait(
+                &invocation,
+                poll_fn(|cx| {
+                    if retirement.as_mut().poll(cx).is_ready()
+                        || self.0.opener.is_closed()
+                        || !self.is_selected_by(runtime)
+                    {
+                        return Poll::Ready(Err(error(
+                            "the selected native graphics attachment retired",
+                        )));
+                    }
+                    // Property edits advance the scene; hiding a Figure can close
+                    // its OS window without retiring the original object lease.
+                    wait.as_mut().poll(cx)
+                }),
+            ))
             .await
     }
 
