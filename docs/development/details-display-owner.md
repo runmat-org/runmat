@@ -273,6 +273,16 @@ intrinsic `handle` methods. It does not infer a public method from a missing
 attribute or a dispatch-only accessor. No presenter treats this projection
 as a complete list or assigns a MATLAB ordering to it.
 
+Declared events use the same sealed ancestry and effective declaration as
+selected listener lookup. The inventory includes an event when it is visible
+and has public `ListenAccess`; private `NotifyAccess` does not hide it. A
+hidden or restricted effective declaration cannot expose a same-named ancestor.
+The [MathWorks events reference](https://www.mathworks.com/help/matlab/ref/events.html)
+describes these visibility rules. The available page is R2026b; verify ordering
+and intrinsic handle events with the pinned R2026a executable. The inventory
+flags handle classes because their intrinsic base lacks retained declarations.
+This projection does not publish a partial event list or add a console link.
+
 The report fixture checks an inherited static declaration, a private
 same-name override, a visible explicit constructor, and known display methods.
 It also checks that unknown visibility and accessors do not contribute

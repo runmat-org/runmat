@@ -132,18 +132,8 @@ impl SelectedReceiverView {
         class: &ClassIdentity,
         name: &MemberName,
     ) -> Option<(EventDeclaration, ClassIdentity)> {
-        let mut cursor = Some(class);
-        while let Some(owner) = cursor {
-            if owner.is(runmat_types::standard::HANDLE) {
-                return None;
-            }
-            let selected = self.declarations.class_declarations().get(owner)?;
-            if let Some(event) = selected.events.get(name) {
-                return Some((event.clone(), owner.clone()));
-            }
-            cursor = selected.parent.as_ref();
-        }
-        None
+        receiver_event(self.declarations.as_ref(), class, name)
+            .map(|(event, owner)| (event.clone(), owner.clone()))
     }
 
     pub fn receiver_declares_method(&self, class: &ClassIdentity, name: &MethodName) -> bool {
@@ -231,6 +221,25 @@ impl SelectedReceiverView {
     }
 }
 
+fn receiver_event<'a>(
+    declarations: &'a runmat_value::SelectedReceiverDeclarations,
+    class: &'a ClassIdentity,
+    name: &MemberName,
+) -> Option<(&'a EventDeclaration, &'a ClassIdentity)> {
+    let mut cursor = Some(class);
+    while let Some(owner) = cursor {
+        if owner.is(runmat_types::standard::HANDLE) {
+            return None;
+        }
+        let selected = declarations.class_declarations().get(owner)?;
+        if let Some(event) = selected.events.get(name) {
+            return Some((event, owner));
+        }
+        cursor = selected.parent.as_ref();
+    }
+    None
+}
+
 /// Borrowed, port-free display facts. Use the checked property indices for
 /// ordering. The method inventory retains unknown facts and has no list order.
 #[cfg(test)]
@@ -295,6 +304,35 @@ impl SelectedReceiverDisplayLayout<'_> {
             declarations: self.declarations,
             constructor: &self.class.constructor,
         }
+    }
+
+    /// Public listening is sufficient for a declared event to appear; its
+    /// notify access does not control display. Resolve effective membership
+    /// before filtering, just like the receiver's listener lookup.
+    pub(crate) fn declared_public_events(
+        &self,
+    ) -> impl Iterator<Item = (&EventDeclaration, &ClassIdentity)> + '_ {
+        let declarations = self.declarations;
+        declarations.ancestry().iter().flat_map(move |owner| {
+            declarations.class_declarations()[owner]
+                .events
+                .iter()
+                .filter_map(move |(name, event)| {
+                    if event.attributes.is_hidden
+                        || event.attributes.listen_access != runmat_types::EventAccess::Public
+                    {
+                        return None;
+                    }
+                    let (_, effective_owner) =
+                        receiver_event(declarations, declarations.class(), name)?;
+                    (owner == effective_owner).then_some((event, owner))
+                })
+        })
+    }
+
+    /// Authored events do not describe the unrecorded intrinsic handle base.
+    pub(crate) fn event_inventory_needs_intrinsics(&self) -> bool {
+        self.declarations.is_handle_class()
     }
 }
 

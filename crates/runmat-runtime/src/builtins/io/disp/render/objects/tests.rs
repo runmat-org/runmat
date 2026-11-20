@@ -1,8 +1,8 @@
 use super::*;
 use crate::user_functions::test_support::{exact_fixture_runtime, rooted_single_value_sequence};
 use runmat_types::{
-    ClassIdentity, ClassMethodOwner, ClassMethodRole, DisplayAttributeFacts, MemberName,
-    PropertyDisplayFacts,
+    ClassIdentity, ClassMethodOwner, ClassMethodRole, DisplayAttributeFacts, EventAccess,
+    EventAttributes, EventDeclaration, MemberName, PropertyDisplayFacts,
 };
 use runmat_value::{
     BoundFunctionBinding, FunctionDefinitionOwner, LocalExport, ObjectInstance,
@@ -19,6 +19,28 @@ const ORDINARY: DisplayAttributeFacts = DisplayAttributeFacts {
     is_hidden: Some(false),
     is_abstract: Some(false),
 };
+
+fn event_declarations<const N: usize>(
+    specs: [(&str, bool, EventAccess); N],
+) -> HashMap<MemberName, EventDeclaration> {
+    specs
+        .into_iter()
+        .map(|(name, is_hidden, listen_access)| {
+            let name = MemberName::from(name);
+            let event = EventDeclaration {
+                name: name.clone(),
+                attributes: EventAttributes {
+                    is_hidden,
+                    listen_access,
+                    notify_access: EventAccess::Private,
+                },
+                declared_attributes: Vec::new(),
+                span: Default::default(),
+            };
+            (name, event)
+        })
+        .collect()
+}
 
 fn selected_receiver(
     runtime: &RuntimeContext,
@@ -225,7 +247,21 @@ fn selected_receiver_with_ancestry(
                 .then(|| ancestor.clone())
                 .or_else(|| builtin_parent.clone()),
             properties,
-            events: HashMap::new(),
+            events: if inherited {
+                event_declarations([
+                    ("DetailChanged", false, EventAccess::Public),
+                    ("PrivateShadow", false, EventAccess::Private),
+                    ("HiddenShadow", true, EventAccess::Public),
+                    ("ProtectedEvent", false, EventAccess::Protected),
+                    (
+                        "ListedClasses",
+                        false,
+                        EventAccess::Classes(vec![ancestor.clone()]),
+                    ),
+                ])
+            } else {
+                HashMap::new()
+            },
         },
     )]);
     let mut ancestry = vec![class.clone()];
@@ -242,7 +278,12 @@ fn selected_receiver_with_ancestry(
                 constructor: SelectedReceiverConstructorDisplay::Absent,
                 parent: Some(hidden_ancestor.clone()),
                 properties,
-                events: HashMap::new(),
+                events: event_declarations([
+                    ("InheritedChanged", false, EventAccess::Public),
+                    ("DetailChanged", false, EventAccess::Public),
+                    ("PrivateShadow", false, EventAccess::Public),
+                    ("HiddenShadow", false, EventAccess::Public),
+                ]),
             },
         );
         classes.insert(
@@ -313,6 +354,30 @@ fn selected_object_report_inherits_public_values_and_rechecks_dynamic_visibility
         "example.DisplayBase"
     );
     assert_eq!(&ordinary.owner.declaring_class, &class);
+    assert!(layout.event_inventory_needs_intrinsics());
+    let mut events = layout
+        .declared_public_events()
+        .map(|(event, owner)| (event.name.display_name(), owner.display_name()))
+        .collect::<Vec<_>>();
+    events.sort_unstable();
+    assert_eq!(
+        events,
+        [
+            ("DetailChanged", "example.DetailedObject"),
+            ("InheritedChanged", "example.DisplayBase"),
+        ]
+    );
+    for (name, owner) in [
+        ("DetailChanged", "example.DetailedObject"),
+        ("InheritedChanged", "example.DisplayBase"),
+        ("HiddenShadow", "example.DetailedObject"),
+        ("PrivateShadow", "example.DetailedObject"),
+    ] {
+        let (_, effective_owner) = selected
+            .receiver_event(&class, &MemberName::from(name))
+            .unwrap();
+        assert_eq!(effective_owner.display_name(), owner);
+    }
     let mut builder = object.into_unbounded_builder().ok().unwrap();
     for (name, hidden, get_access) in [
         ("zDynamic", false, MemberAccess::Public),
