@@ -19,6 +19,8 @@ use runmat_value::{NumericDType, ObjectInstance, Tensor, Value};
 mod frontier;
 #[path = "portfolio/asset_names.rs"]
 mod asset_names;
+#[path = "portfolio/box_budget.rs"]
+mod box_budget;
 #[path = "portfolio/linear.rs"]
 mod linear;
 
@@ -70,6 +72,23 @@ fn publish_fields<'a>(
         None,
         None,
     )
+}
+
+fn publish_authored_fields(work: &Work<'_>, fields: Fields<'_>) -> BuiltinResult<RootedValue> {
+    publish_fields(
+        work,
+        Property::ALL
+            .into_iter()
+            .zip(fields)
+            .map(|(property, value)| (property, value.expect("authored field"))),
+    )
+}
+
+fn validate_budget_order(lower: Option<f64>, upper: Option<f64>) -> BuiltinResult<()> {
+    if lower.zip(upper).is_some_and(|(lower, upper)| lower > upper) {
+        return Err(invalid("LowerBudget exceeds UpperBudget"));
+    }
+    Ok(())
 }
 
 async fn construct(
@@ -142,14 +161,10 @@ async fn construct(
             .map(|numeric| numeric.scalar_value(property))
             .transpose()?;
     }
-    if let (Some(lower), Some(upper)) = (
+    validate_budget_order(
         scalars[Property::LowerBudget as usize],
         scalars[Property::UpperBudget as usize],
-    ) {
-        if lower > upper {
-            return Err(invalid("LowerBudget exceeds UpperBudget"));
-        }
-    }
+    )?;
 
     // Resolve explicit and nonscalar evidence first within each call. A
     // scalar dimensioned property establishes one asset only if neither

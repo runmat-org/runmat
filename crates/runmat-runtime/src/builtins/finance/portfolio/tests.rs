@@ -18,6 +18,17 @@ fn set_assets(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedV
     ))
 }
 
+fn set_defaults(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(box_budget::set_default_constraints(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+    ))
+}
+
+fn set_budget(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    box_budget::set_budget(runtime, FunctionArgumentView::from_slice(args))
+}
+
 fn object(result: &RootedValue) -> &ObjectInstance {
     let Value::Object(object) = result.value() else {
         panic!("typed Portfolio object");
@@ -45,6 +56,49 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
     expect_tensor(object(&empty), "NumAssets", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetCovar", [0, 0], &[]);
     expect_tensor(object(&empty), "AssetList", [0, 0], &[]);
+    let single = set_defaults(&runtime, &[empty.value().clone()]).unwrap();
+    assert_eq!(object(&single).property("NumAssets"), Some(&Value::Num(1.)));
+    expect_tensor(object(&single), "LowerBound", [1, 1], &[0.]);
+    let requested = set_defaults(&runtime, &[empty.value().clone(), Value::Num(3.)]).unwrap();
+    assert_eq!(
+        object(&requested).property("NumAssets"),
+        Some(&Value::Num(3.))
+    );
+    expect_tensor(object(&requested), "LowerBound", [3, 1], &[0.; 3]);
+    assert!(set_defaults(&runtime, &[requested.value().clone(), Value::Num(2.)]).is_err());
+    let lower = set_budget(&runtime, &[empty.value().clone(), Value::Num(0.5)]).unwrap();
+    expect_tensor(object(&lower), "NumAssets", [0, 0], &[]);
+    expect_tensor(object(&lower), "UpperBudget", [0, 0], &[]);
+    assert_eq!(
+        object(&lower).property("LowerBudget"),
+        Some(&Value::Num(0.5))
+    );
+    let upper = set_budget(
+        &runtime,
+        &[lower.value().clone(), tensor([0, 0], &[]), Value::Num(1.)],
+    )
+    .unwrap();
+    expect_tensor(object(&upper), "LowerBudget", [0, 0], &[]);
+    assert_eq!(
+        object(&upper).property("UpperBudget"),
+        Some(&Value::Num(1.))
+    );
+    let cleared = set_budget(
+        &runtime,
+        &[upper.value().clone(), Value::Num(0.25), tensor([0, 0], &[])],
+    )
+    .unwrap();
+    expect_tensor(object(&cleared), "UpperBudget", [0, 0], &[]);
+    assert_eq!(
+        object(&cleared).property("LowerBudget"),
+        Some(&Value::Num(0.25))
+    );
+    assert!(set_budget(&runtime, &[upper.value().clone(), Value::Num(0.)]).is_err());
+    assert!(set_budget(
+        &runtime,
+        &[upper.value().clone(), Value::Num(2.), Value::Num(1.)],
+    )
+    .is_err());
     let original = run(
         &runtime,
         &[
@@ -396,6 +450,14 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     }
     assert!(ledger.snapshot().free_bytes() < before);
     let retained = ledger.snapshot().free_bytes();
+    let default_constraints = set_defaults(&runtime, &[result.value().clone()]).unwrap();
+    let Some(Value::Tensor(lower)) = object(&default_constraints).property("LowerBound") else {
+        panic!("managed lower bound");
+    };
+    assert_eq!(lower.as_f64_slice().unwrap(), &[0., 0.]);
+    assert!(ledger.snapshot().free_bytes() < retained);
+    drop(default_constraints);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let renamed = set_assets(
         &runtime,
         &[
@@ -434,6 +496,15 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     .err()
     .expect("large covariance cannot be expanded under this selected budget");
     assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
+    assert_eq!(ledger.snapshot().free_bytes(), before);
+    let empty = run(&runtime, &[]).unwrap();
+    let retained = ledger.snapshot().free_bytes();
+    let error = set_defaults(&runtime, &[empty.value().clone(), Value::Num(1_000_000.)])
+        .err()
+        .expect("lower weight vector must be admitted before allocation");
+    assert_eq!(error.identifier(), Some("RunMat:Portfolio:Allocation"));
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
+    drop(empty);
     assert_eq!(ledger.snapshot().free_bytes(), before);
     let error = run(
         &runtime,
@@ -508,14 +579,21 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         check(sales, [2, 2], &[0.0, 0.3, 0.5, 0.0]);
     }
     // Sum >= .5 and per-asset upper bound .3: both must bind.
-    let adjusted = run(
+    let box_constraints = run(
         &runtime,
         &[
             original.value().clone(),
-            Value::string("LowerBudget"),
-            Value::Num(0.5),
             Value::string("ub"),
             Value::Num(0.3),
+        ],
+    )
+    .unwrap();
+    let adjusted = set_budget(
+        &runtime,
+        &[
+            box_constraints.value().clone(),
+            Value::Num(0.5),
+            Value::Num(1.),
         ],
     )
     .unwrap();
@@ -583,7 +661,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     assert_eq!(object(&constrained).property("AEquality"), Some(&a));
     assert_eq!(object(&constrained).property("AInequality"), Some(&ai));
     expect_tensor(object(&constrained), "bInequality", [2, 1], &[0.25, 0.25]);
-    let full = run(
+    let authored = run(
         &runtime,
         &[
             constrained.value().clone(),
@@ -592,12 +670,44 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
             Value::string("covar"),
             tensor([3, 1], &[1., 8., 4.]),
             Value::string("lb"),
-            Value::Num(0.),
+            Value::Num(-0.125),
+            Value::string("ub"),
+            Value::Num(0.625),
             Value::string("budget"),
-            Value::Num(1.),
+            Value::Num(0.75),
         ],
     )
     .unwrap();
+    let full = set_defaults(&runtime, &[authored.value().clone(), Value::Num(3.)]).unwrap();
+    expect_tensor(object(&authored), "UpperBound", [3, 1], &[0.625; 3]);
+    expect_tensor(object(&full), "LowerBound", [3, 1], &[0.; 3]);
+    expect_tensor(object(&full), "UpperBound", [0, 0], &[]);
+    assert_eq!(
+        object(&authored).property("UpperBudget"),
+        Some(&Value::Num(0.75))
+    );
+    for property in ["LowerBudget", "UpperBudget"] {
+        assert_eq!(object(&full).property(property), Some(&Value::Num(1.)));
+    }
+    for property in [
+        "AssetMean",
+        "AssetCovar",
+        "AEquality",
+        "bEquality",
+        "bInequality",
+    ] {
+        let (Some(Value::Tensor(old)), Some(Value::Tensor(new))) = (
+            object(&authored).property(property),
+            object(&full).property(property),
+        ) else {
+            panic!("retained tensor {property}");
+        };
+        assert_eq!(
+            old.as_f64_slice().unwrap().as_ptr(),
+            new.as_f64_slice().unwrap().as_ptr()
+        );
+    }
+    assert_eq!(object(&full).property("AInequality"), Some(&ai));
     let [weights, _, _] = block_on(frontier::estimate(&runtime, full.value(), None, 1)).unwrap();
     check(weights, [3, 2], &[2. / 3., 1. / 12., 0.25, 0.5, 0.25, 0.25]);
     let cash_with_rows = run(

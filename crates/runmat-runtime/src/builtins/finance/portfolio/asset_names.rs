@@ -3,8 +3,8 @@
 
 use super::{
     allocation, asset_count, authored_fields, has_asset_contents, invalid, is_empty, is_text,
-    publish_fields, BuiltinResult, FunctionArgumentView, Property, RootedValue, RootedValueLease,
-    RuntimeContext, Value, Work,
+    publish_authored_fields, BuiltinResult, FunctionArgumentView, Property, RootedValue,
+    RootedValueLease, RuntimeContext, Value, Work,
 };
 use crate::builtins::strings::common::{transform_character_case, TextCase};
 use crate::context::host_allocation::{
@@ -168,13 +168,7 @@ pub(super) async fn set_asset_list(
         fields[Property::NumAssets as usize] = Some(inferred);
     }
     fields[Property::AssetList as usize] = Some(list.value());
-    let result = publish_fields(
-        &work,
-        Property::ALL
-            .into_iter()
-            .zip(fields)
-            .map(|(property, value)| (property, value.expect("authored field"))),
-    )?;
+    let result = publish_authored_fields(&work, fields)?;
     if let (Some(names), Some(count)) = (names, new_count) {
         names.warn_about_size(count, &work, METHOD)?;
     }
