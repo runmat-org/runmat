@@ -284,6 +284,47 @@ impl SelectedBuildPlan {
             .iter()
             .map(move |slot| self.tasks[slot.0].name())
     }
+
+    /// Resolve requested names before any task runs. Visit each prerequisite
+    /// in declaration order and run shared prerequisites once in this build.
+    pub(crate) fn ordered_tasks(&self, requested: &[&str]) -> Result<Vec<&str>, BuildPlanError> {
+        let explicit;
+        let roots = if requested.is_empty() {
+            &self.defaults[..]
+        } else {
+            explicit = requested
+                .iter()
+                .map(|name| {
+                    self.by_name
+                        .get(*name)
+                        .copied()
+                        .ok_or_else(|| BuildPlanError::UnknownTaskName((*name).into()))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            &explicit[..]
+        };
+        let mut ordered = Vec::new();
+        let mut included = vec![false; self.tasks.len()];
+        let mut stack = Vec::new();
+        for root in roots {
+            stack.push((root.0, 0));
+            while let Some((slot, next)) = stack.last_mut() {
+                let index = *slot;
+                let node = &self.tasks[index];
+                if included[index] {
+                    stack.pop();
+                } else if let Some(dependency) = node.dependencies.get(*next) {
+                    *next += 1;
+                    stack.push((dependency.0, 0));
+                } else {
+                    included[index] = true;
+                    ordered.push(node.name());
+                    stack.pop();
+                }
+            }
+        }
+        Ok(ordered)
+    }
 }
 
 fn validate_name(name: &str) -> Result<(), BuildPlanError> {

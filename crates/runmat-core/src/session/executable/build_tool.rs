@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValue;
 
 use crate::build_tool::{
@@ -85,7 +86,7 @@ impl RunMatSession {
     /// Run one exact, prerequisite-free callback under the original read-only
     /// capture. The working directory must already be the BuildFile root.
     /// This host primitive does not schedule prerequisites or claim plan
-    /// success; full graph execution needs an isolated writable directory.
+    /// success. The writable host graph entrypoint uses a separate CWD owner.
     #[doc(hidden)]
     pub async fn invoke_selected_build_task_readonly(
         &mut self,
@@ -128,24 +129,95 @@ impl RunMatSession {
                         "captured working directory must already be the BuildFile root",
                     ));
                 }
-                check_task_admission(&runtime)?;
-                require_task_admission_workspace(&runtime)?;
-                let (callback, context) = plan.prepare_selected_task(runtime.clone(), task)?;
-                let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
-                    std::slice::from_ref(context.value()),
-                    Some(&runtime),
-                )?;
-                ensure_invocation_allowed(control, &runtime)?;
-                self.invoke_executable(
-                    file.executable(),
-                    crate::ProcedureInvocation::retained_callable(callback, arguments),
-                    control,
-                )
-                .await?;
-                Ok(())
+                self.invoke_prepared_build_task(file, plan, task, control, &runtime)
+                    .await
             }))
             .await
             .map_err(|error| build_file_error(error.to_string()))?
+    }
+
+    /// Run the selected tasks of an ordinary, captured BuildFile. An empty
+    /// request selects its defaults. A task's relative I/O and `cd` use a
+    /// private CWD starting at the BuildFile root, with the original provider's
+    /// write policy. Effects already performed by failed tasks are retained.
+    #[doc(hidden)]
+    pub async fn run_selected_build_plan(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        requested: &[&str],
+        control: &InvocationControl,
+    ) -> Result<(), RunError> {
+        ensure_invocation_allowed(control, &self.runtime_context)?;
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let runtime = self
+            .execution_runtime_context(file.executable().revision().program_revision.clone())
+            .with_cancellation_token(admission.token());
+        if !plan.is_issued_in(&runtime) || !plan.matches_captured_file(file) {
+            return Err(build_file_error(
+                "task plan differs from the original BuildFile selection",
+            ));
+        }
+        let original = file
+            .read_scope()
+            .ok_or_else(|| build_file_error("selected BuildFile has no captured filesystem"))?;
+        let root = plan
+            .root_folder()
+            .ok_or_else(|| build_file_error("selected BuildFile has no captured directory"))?;
+        runtime
+            .scope(async {
+                check_task_admission(&runtime)?;
+                require_task_admission_workspace(&runtime)?;
+                let ordered = plan
+                    .ordered_tasks(requested)
+                    .map_err(|error| build_file_error(error.to_string()))?;
+                for task in ordered {
+                    ensure_invocation_allowed(control, &runtime)?;
+                    check_task_admission(&runtime)?;
+                    let filesystem = runtime
+                        .cpu_cooperation()
+                        .await_cancellable(original.isolated_execution_at(root))
+                        .await
+                        .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
+                        .map_err(|error| build_file_error(error.to_string()))?;
+                    filesystem
+                        .run(self.invoke_prepared_build_task(file, plan, task, control, &runtime))
+                        .await
+                        .map_err(|error| build_file_error(error.to_string()))??;
+                }
+                ensure_invocation_allowed(control, &runtime)?;
+                check_task_admission(&runtime)?;
+                Ok(())
+            })
+            .await
+    }
+
+    async fn invoke_prepared_build_task(
+        &mut self,
+        file: &SelectedBuildFile,
+        plan: &SelectedBuildPlan,
+        task: &str,
+        control: &InvocationControl,
+        runtime: &RuntimeContext,
+    ) -> Result<(), RunError> {
+        check_task_admission(runtime)?;
+        require_task_admission_workspace(runtime)?;
+        let (callback, context) = plan.prepare_selected_task(runtime.clone(), task)?;
+        let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
+            std::slice::from_ref(context.value()),
+            Some(runtime),
+        )?;
+        ensure_invocation_allowed(control, runtime)?;
+        self.invoke_executable(
+            file.executable(),
+            crate::ProcedureInvocation::retained_callable(callback, arguments),
+            control,
+        )
+        .await?;
+        ensure_invocation_allowed(control, runtime)?;
+        check_task_admission(runtime)?;
+        Ok(())
     }
 
     /// Select real callable descriptors for the file's declared task

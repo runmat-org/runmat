@@ -22,6 +22,7 @@ struct Selection {
     invocation_provider: Arc<dyn FsProvider>,
     invocation_owner: Option<crate::invocation::InvocationFilesystem>,
     directory: Option<crate::invocation::InvocationFilesystem>,
+    isolated_directory: bool,
     readonly: bool,
     pinned_inputs: Option<Arc<PinnedFsProvider>>,
 }
@@ -116,8 +117,10 @@ impl CapturedReadScope {
                 }
             })
             .collect::<io::Result<Vec<_>>>()?;
-        let original_selection =
-            inputs.is_none() && !local.as_ref().is_some_and(|scope| scope.readonly);
+        let original_selection = inputs.is_none()
+            && !local
+                .as_ref()
+                .is_some_and(|scope| scope.readonly || scope.isolated_directory);
         let provider: Arc<dyn FsProvider> = match inputs {
             Some(inputs) => Arc::new(PinnedFsProvider::from_selection(original.clone(), inputs)?),
             None => original.clone(),
@@ -132,6 +135,7 @@ impl CapturedReadScope {
                     invocation_provider,
                     invocation_owner,
                     directory: directory_owner,
+                    isolated_directory: local.is_some_and(|scope| scope.isolated_directory),
                     readonly: true,
                     pinned_inputs: None,
                 },
@@ -176,11 +180,59 @@ impl CapturedReadScope {
                     invocation_provider: self.original.clone(),
                     invocation_owner: self.selected.invocation_owner.clone(),
                     directory: Some(directory),
+                    isolated_directory: false,
                     readonly: false,
                     pinned_inputs: None,
                 },
             },
         })
+    }
+
+    /// Give an ordinary captured provider a private execution directory.
+    /// The caller selects the absolute directory in the captured provider's
+    /// namespace. This does not grant access beyond the provider's policy.
+    /// An active selected invocation or enclosing scoped provider must use its
+    /// own authority; this scope cannot displace either one.
+    pub async fn isolated_execution_at(
+        &self,
+        directory: &Path,
+    ) -> io::Result<CapturedExecutionScope> {
+        if !self.original_selection || self.selected.invocation_owner.is_some() {
+            return Err(derivation_denied());
+        }
+        require_isolated_entry()?;
+        let directory_owner = crate::invocation::InvocationFilesystem::new(
+            self.original.clone(),
+            directory.to_path_buf(),
+            true,
+            true,
+        )?;
+        let execution = CapturedExecutionScope {
+            scope: Self {
+                original: self.original.clone(),
+                original_selection: false,
+                selected: Selection {
+                    provider: self.original.clone(),
+                    invocation_provider: self.original.clone(),
+                    invocation_owner: None,
+                    directory: Some(directory_owner),
+                    isolated_directory: true,
+                    readonly: false,
+                    pinned_inputs: None,
+                },
+            },
+        };
+        if !execution
+            .run(crate::metadata_async(directory))
+            .await??
+            .is_dir()
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "isolated execution root is not a directory",
+            ));
+        }
+        Ok(execution)
     }
 
     /// Reuse this exact existing immutable-input/owned-output owner. A read
@@ -207,6 +259,7 @@ impl CapturedReadScope {
                     invocation_owner: self.selected.invocation_owner.clone(),
                     provider: provider_view,
                     directory: Some(directory),
+                    isolated_directory: false,
                     readonly: false,
                     pinned_inputs: Some(provider),
                 },
@@ -246,6 +299,9 @@ impl CapturedReadScope {
         Ok(())
     }
     fn enter(&self) -> io::Result<Guard> {
+        if self.selected.isolated_directory && !self.selected.readonly {
+            require_isolated_entry()?;
+        }
         self.check_invocation(crate::invocation::snapshot())?;
         check_owner(&self.selected)?;
         let previous = READ_SCOPE.with(|slot| slot.replace(Some(self.selected.clone())));
@@ -276,6 +332,20 @@ fn derivation_denied() -> io::Error {
     io::Error::new(
         io::ErrorKind::PermissionDenied,
         "an attenuated read view cannot derive execution authority",
+    )
+}
+
+fn require_isolated_entry() -> io::Result<()> {
+    if crate::invocation::selected().is_some() || READ_SCOPE.with(|slot| slot.borrow().is_some()) {
+        return Err(isolated_owner_changed());
+    }
+    Ok(())
+}
+
+fn isolated_owner_changed() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "isolated execution cannot replace another invocation filesystem",
     )
 }
 
@@ -419,6 +489,9 @@ pub(super) fn check_selected(provider: &Arc<dyn FsProvider>) -> io::Result<()> {
     })
 }
 fn check_owner(scope: &Selection) -> io::Result<()> {
+    if scope.isolated_directory && crate::invocation::selected().is_some() {
+        return Err(isolated_owner_changed());
+    }
     if let Some(expected) = &scope.invocation_owner {
         if !matches!(crate::invocation::selected(), Some(crate::invocation::InvocationFilesystemSelection::Selected(ref current)) if current.same_owner(expected))
         {
@@ -680,6 +753,23 @@ mod tests {
             assert!(nested.execution().is_err());
         }))
         .unwrap();
+        let private =
+            futures::executor::block_on(scope.isolated_execution_at(Path::new("/first"))).unwrap();
+        futures::executor::block_on(private.run(async {
+            assert_eq!(crate::current_dir().unwrap(), Path::new("/first"));
+            let (nested, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
+            assert!(nested.execution().is_err());
+            crate::set_current_dir_async("/").await.unwrap();
+        }))
+        .unwrap();
+        let next =
+            futures::executor::block_on(scope.isolated_execution_at(Path::new("/first"))).unwrap();
+        let nested = futures::executor::block_on(scope.run(
+            next.run(async { panic!("an isolated scope cannot replace the outer read scope") }),
+        ))
+        .unwrap();
+        assert_eq!(nested.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(crate::current_dir().unwrap(), ambient_directory);
         let hook_path = Path::new("/first/taskStartup.m");
         let hook_version =
             futures::executor::block_on(first.publish_output(hook_path, b"pinned hook", None))

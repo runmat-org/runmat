@@ -324,6 +324,35 @@ function failureTask(context)
 assert(strcmp(context.Task.Name,'failure'));
 error('RunMat:BuildToolFixture:Failed','task failed');
 end
+function generateTask(context)
+assert(strcmp(pwd(),context.Plan.RootFolder));
+assert(strcmp(fileread('marker.txt'),'original'));
+fid = fopen('outputs.txt','w');
+assert(fid >= 0);
+fprintf(fid,'generate');
+fclose(fid);
+cd('child');
+assert(strcmp(pwd(),'/workspace/child'));
+end
+function checkTask(context)
+assert(strcmp(pwd(),context.Plan.RootFolder));
+assert(strcmp(fileread('outputs.txt'),'generate'));
+fid = fopen('outputs.txt','a');
+assert(fid >= 0);
+fprintf(fid,' check');
+fclose(fid);
+end
+function packageTask(context)
+assert(strcmp(pwd(),context.Plan.RootFolder));
+assert(strcmp(fileread('outputs.txt'),'generate check'));
+fid = fopen('outputs.txt','a');
+assert(fid >= 0);
+fprintf(fid,' package');
+fclose(fid);
+end
+function blockedTask(context)
+error('RunMat:BuildToolFixture:UnexpectedDependent','dependent callback ran');
+end
 "#;
     original
         .write_project_path("/workspace/buildfile.m", source)
@@ -331,7 +360,10 @@ end
     original
         .write_project_path("/workspace/marker.txt", b"original")
         .unwrap();
-    let _provider = runmat_filesystem::replace_provider(original);
+    original
+        .create_dir_project_path("/workspace/child", true)
+        .unwrap();
+    let _provider = runmat_filesystem::replace_provider(original.clone());
     let mut session = RunMatSession::with_options(false, false).unwrap();
     let control = InvocationControl::default();
     let file = session
@@ -344,6 +376,33 @@ end
         .into_plan(BuildPlanConfiguration {
             default_tasks: &["observe"],
             dependencies: &[],
+        })
+        .unwrap();
+    // An absolute selection does not inherit the parent's CWD. Use it to
+    // exercise a graph that still starts each callback at the BuildFile root.
+    let graph_file = session
+        .capture_build_file(Path::new("/workspace/buildfile.m"), &control)
+        .await
+        .unwrap();
+    let graph = session
+        .discover_build_file_task_functions(&graph_file, &control)
+        .unwrap()
+        .into_plan(BuildPlanConfiguration {
+            default_tasks: &["package", "check"],
+            dependencies: &[
+                BuildTaskDependencies {
+                    task: "check",
+                    depends_on: &["generate"],
+                },
+                BuildTaskDependencies {
+                    task: "package",
+                    depends_on: &["check", "generate"],
+                },
+                BuildTaskDependencies {
+                    task: "blocked",
+                    depends_on: &["failure"],
+                },
+            ],
         })
         .unwrap();
     let other_capture = session
@@ -364,7 +423,8 @@ end
     unrelated
         .write_project_path("/workspace/marker.txt", b"wrong provider")
         .unwrap();
-    let _replacement = runmat_filesystem::replace_provider(unrelated);
+    unrelated.create_dir_project_path("/parent", true).unwrap();
+    let _replacement = runmat_filesystem::replace_provider(unrelated.clone());
     session
         .invoke_selected_build_task_readonly(&file, &plan, "observe", &control)
         .await
@@ -384,4 +444,48 @@ end
         .unwrap_err();
     assert!(matches!(failure, runmat_core::RunError::Runtime(error)
         if error.identifier() == Some("RunMat:ExecutionCancelled")));
+
+    runmat_filesystem::set_current_dir_async("/parent")
+        .await
+        .unwrap();
+    assert!(session
+        .run_selected_build_plan(&graph_file, &graph, &["generate", "unknown"], &control)
+        .await
+        .is_err());
+    let failure = session
+        .run_selected_build_plan(&graph_file, &graph, &[], &cancelled)
+        .await
+        .unwrap_err();
+    assert!(matches!(failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:ExecutionCancelled")));
+    assert!(original
+        .read_project_path("/workspace/outputs.txt")
+        .is_err());
+    session
+        .run_selected_build_plan(&graph_file, &graph, &[], &control)
+        .await
+        .unwrap();
+    assert_eq!(
+        original
+            .read_project_path("/workspace/outputs.txt")
+            .unwrap(),
+        b"generate check package"
+    );
+    assert!(unrelated
+        .read_project_path("/workspace/outputs.txt")
+        .is_err());
+    assert_eq!(
+        runmat_filesystem::current_dir().unwrap(),
+        Path::new("/parent")
+    );
+    let failure = session
+        .run_selected_build_plan(&graph_file, &graph, &["blocked"], &control)
+        .await
+        .unwrap_err();
+    assert!(matches!(failure, runmat_core::RunError::Runtime(error)
+        if error.identifier() == Some("RunMat:BuildToolFixture:Failed")));
+    assert_eq!(
+        runmat_filesystem::current_dir().unwrap(),
+        Path::new("/parent")
+    );
 }
