@@ -1976,6 +1976,7 @@ fn zero_output_call_accepts_expanded_input_arguments() {
         fallback_policy: runmat_hir::CallableFallbackPolicy::ExternalBoundary,
         workspace_first_name: None,
         bare_identifier: false,
+        local_script_secret: None,
         async_behavior: runmat_mir::AsyncBehaviorFact::MaySuspend,
         effects: runmat_builtins::BuiltinEffects::unknown(),
         workspace_effect: None,

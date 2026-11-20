@@ -24,6 +24,7 @@ fn catalog_call(name: &str) -> MirCall {
         fallback_policy: CallableFallbackPolicy::None,
         workspace_first_name: None,
         bare_identifier: false,
+        local_script_secret: None,
         async_behavior: match semantics.async_behavior {
             BuiltinAsyncBehavior::NeverSuspends => AsyncBehaviorFact::NeverSuspends,
             BuiltinAsyncBehavior::MaySuspend | BuiltinAsyncBehavior::MaySuspendLocally => {

@@ -33,9 +33,6 @@ impl InstructionWireRevision {
     }
 
     pub fn validate_bytecode(self, bytecode: &Bytecode) -> Result<(), &'static str> {
-        if self == Self::DisplayFacts {
-            return Ok(());
-        }
         self.validate_instructions(&bytecode.instructions)?;
         for body in bytecode.bound_functions.values() {
             self.validate_instructions(&body.instructions)?;
@@ -44,9 +41,6 @@ impl InstructionWireRevision {
     }
 
     pub fn validate_registry(self, registry: &FunctionRegistry) -> Result<(), &'static str> {
-        if self == Self::DisplayFacts {
-            return Ok(());
-        }
         for body in registry.functions.values() {
             self.validate_instructions(&body.instructions)?;
         }
@@ -54,10 +48,13 @@ impl InstructionWireRevision {
     }
 
     fn validate_instructions(self, instructions: &[Instr]) -> Result<(), &'static str> {
-        if self == Self::DisplayFacts {
-            return Ok(());
-        }
         for instruction in instructions {
+            if matches!(instruction, Instr::CallLocalScriptSecret(..)) {
+                return Err("interpreter transport cannot carry a local script vault call");
+            }
+            if self == Self::DisplayFacts {
+                continue;
+            }
             if let Instr::RegisterClass {
                 display,
                 properties,

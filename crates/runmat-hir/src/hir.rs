@@ -235,7 +235,7 @@ impl HirStmt {
     /// Lowering a builtin that consumes this fact must carry it with the exact
     /// call and handle its corresponding statement output. A missing fact
     /// must not be reconstructed from bytecode output count or source spelling.
-    pub fn direct_builtin_result_use(&self, builtin: &BuiltinId) -> Option<DirectBuiltinResultUse> {
+    pub fn direct_builtin_result_use(&self, builtin: &str) -> Option<DirectBuiltinResultUse> {
         let (expression, result_use) = match &self.kind {
             HirStmtKind::ExprStmt(expression, suppressed) => (
                 expression,
@@ -261,7 +261,7 @@ impl HirStmt {
                 .args
                 .iter()
                 .any(HirExpr::expands_call_argument_sequence)
-            || !matches!(&call.callee, HirCallableRef::Builtin(selected) if selected == builtin)
+            || !matches!(&call.callee, HirCallableRef::Builtin(selected) if selected.0 == builtin)
         {
             return None;
         }

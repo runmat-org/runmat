@@ -72,6 +72,7 @@ pub(in crate::interpreter) fn family(instruction: &Instr) -> InstructionDispatch
         | Instr::CommitPreparedOutputTargets { .. } => PreparedOutput,
 
         Instr::CallBuiltinMulti(..)
+        | Instr::CallLocalScriptSecret(..)
         | Instr::CallBuiltinMultiUsingOutputSlot(..)
         | Instr::CallSuperConstructorMulti { .. }
         | Instr::CallSuperMethodMulti { .. }

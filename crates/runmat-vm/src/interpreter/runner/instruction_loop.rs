@@ -1345,6 +1345,7 @@ async fn run(loop_context: InstructionLoopContext<'_>) -> InstructionLoopResult 
             | Instr::CurrentPool(_)
             | Instr::CallBuiltinMulti(_, _, _)
             | Instr::CallBuiltinMultiUsingOutputSlot(_, _, _)
+            | Instr::CallLocalScriptSecret(..)
             | Instr::CallSuperConstructorMulti { .. }
             | Instr::CallSuperMethodMulti { .. }
             | Instr::CallSemanticFunctionMulti(_, _, _)

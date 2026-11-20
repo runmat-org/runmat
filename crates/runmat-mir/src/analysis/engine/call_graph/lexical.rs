@@ -333,6 +333,7 @@ mod tests {
                             fallback_policy: runmat_hir::CallableFallbackPolicy::None,
                             workspace_first_name: None,
                             bare_identifier: false,
+                            local_script_secret: None,
                             async_behavior: crate::AsyncBehaviorFact::MaySuspend,
                             effects: runmat_builtins::BuiltinEffects::none(),
                             workspace_effect: None,

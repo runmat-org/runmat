@@ -340,6 +340,7 @@ impl Instr {
             | Instr::Return
             | Instr::ReturnValue
             | Instr::CallBuiltinMulti(..)
+            | Instr::CallLocalScriptSecret(..)
             | Instr::CallSuperConstructorMulti { .. }
             | Instr::CallSuperMethodMulti { .. }
             | Instr::CallFunctionMulti { .. }

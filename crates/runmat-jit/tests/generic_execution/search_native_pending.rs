@@ -167,6 +167,7 @@ fn quartet_builtin_fixture(case: SearchControlCase) -> runmat_native_codegen::Na
                     fallback_policy: CallableFallbackPolicy::None,
                     workspace_first_name: None,
                     bare_identifier: false,
+                    local_script_secret: None,
                     async_behavior: match semantics.async_behavior {
                         BuiltinAsyncBehavior::NeverSuspends => AsyncBehaviorFact::NeverSuspends,
                         BuiltinAsyncBehavior::MaySuspend
