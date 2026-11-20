@@ -321,7 +321,10 @@ impl AppControlKind {
     /// Keeping an ordinary Figure in its original plotting mode does not
     /// grant every app-only control or container permission to live on it.
     pub fn supports_ordinary_figure(self) -> bool {
-        matches!(self, Self::ButtonGroup | Self::CheckBox { .. })
+        matches!(
+            self,
+            Self::Label | Self::ButtonGroup | Self::CheckBox { .. }
+        )
     }
 
     /// The same typed relation governs live attachment and replay. None

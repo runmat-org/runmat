@@ -728,6 +728,30 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert!(foreign_error
             .to_string()
             .contains("admitted live app container"));
+        assert!(futures::executor::block_on(create_label(
+            &foreign,
+            FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+        ))
+        .is_err());
+        let label = futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                ordinary.clone(),
+                Value::from("Text"),
+                Value::from("Threshold"),
+            ]),
+        ))
+        .unwrap();
+        let label = selected(label.value());
+        assert_eq!(label.figure_handle(), ordinary_handle);
+        let label_parent = read(Some(&runtime), &label, Some("Parent"), "test").unwrap();
+        assert!(selected(&label_parent)
+            .receiver()
+            .shares_lease(&ordinary_receiver));
+        assert_eq!(
+            read(Some(&runtime), &label, Some("Text"), "test").unwrap(),
+            Value::from("Threshold")
+        );
         let group = futures::executor::block_on(create_button_group(
             &runtime,
             FunctionArgumentView::from_slice(&[
@@ -829,6 +853,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             Err(GraphicsCallbackHostFailure::Retired)
         );
         assert!(!graphics_receiver_valid(direct.receiver()));
+        assert!(!graphics_receiver_valid(label.receiver()));
         assert!(graphics_receiver_valid(&ordinary_receiver));
         close_figure(Some(ordinary_handle)).unwrap();
 
