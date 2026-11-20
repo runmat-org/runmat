@@ -360,4 +360,50 @@ fn grouptransform_uses_civil_calendar_periods_for_datetime_bins() {
         assert_eq!(fields.get("Date"), Some(dates.value()));
         assert_eq!(fields.get(&name), Some(&results[1]));
     }
+
+    for (unit, sums, rows) in [
+        (
+            "year",
+            [30., 30., 30., 14., 24., 24.],
+            ["2019", "2019", "2019", "2021", "2020", "2020"],
+        ),
+        (
+            "quarter",
+            [23., 23., 7., 14., 24., 24.],
+            [
+                "Q4 2019", "Q4 2019", "Q1 2019", "Q4 2021", "Q1 2020", "Q1 2020",
+            ],
+        ),
+        (
+            "month",
+            [23., 23., 7., 14., 24., 24.],
+            [
+                "Dec-2019", "Dec-2019", "Jan-2019", "Dec-2021", "Mar-2020", "Mar-2020",
+            ],
+        ),
+    ] {
+        let transformed = transform(
+            source.clone(),
+            Value::string("Date"),
+            vec![
+                Value::string(unit),
+                method.clone(),
+                Value::string("IncludedEdge"),
+                Value::string("right"),
+            ],
+        )
+        .unwrap();
+        let Value::Object(table) = transformed.value() else {
+            panic!("expected table");
+        };
+        let fields = &table_variables_ref(table).unwrap().unwrap().fields;
+        assert_eq!(numeric(fields.get("Score").unwrap()), sums);
+        let Value::Object(labels) = fields.get(&format!("{unit}_Date")).unwrap() else {
+            panic!("expected categorical periods");
+        };
+        assert_eq!(
+            crate::builtins::table::categorical_observation_labels(labels).unwrap(),
+            rows.map(|label| Some(label.to_owned()))
+        );
+    }
 }

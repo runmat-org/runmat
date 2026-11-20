@@ -119,7 +119,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ] },
         BuiltinDocumentationSection { heading: "Bin grouping values", paragraphs: &[
             "Group datetime values by full day or month name with `dayname` or `monthname`. For a table variable named `Date`, `dayname` appends a categorical variable named `dayname_Date` and keeps `Date` unchanged.",
-            "Group unzoned datetime values into calendar periods with `year`, `quarter`, or `month`. Labels look like `2024`, `Q1 2024`, or `Mar-2024`. A table with grouping variable `Date` gains a variable named `year_Date`, `quarter_Date`, or `month_Date`. These schemes support the default `IncludedEdge='left'`.",
+            "Group unzoned datetime values into calendar periods with `year`, `quarter`, or `month`. Labels look like `2024`, `Q1 2024`, or `Mar-2024`. A table with grouping variable `Date` gains a variable named `year_Date`, `quarter_Date`, or `month_Date`. With `IncludedEdge='right'`, a datetime exactly at an interior period boundary belongs to the previous period.",
             "Use one binning scheme for all grouping variables, give each variable its own scheme in a cell array, or use several schemes on one variable. Use `none` to keep a variable's original values as group keys. For numeric groups, pass strictly increasing bin edges or a positive bin count for equally wide bins. If you bin a numeric table variable named `Age`, the output keeps `Age` and adds an ordinal categorical variable named `disc_Age`. Set `IncludedEdge` to `left` (default) or `right` to choose which side of each interior edge owns values on that edge.",
         ] },
         BuiltinDocumentationSection { heading: "Execution limits", paragraphs: &[

@@ -1,7 +1,9 @@
-//! Ordinal calendar grouping through the existing civil datetime components.
+//! Ordinal calendar grouping over the canonical civil datetime storage.
 
-use super::{builtin, invalid, BuiltinResult, RootedValue, RuntimeContext};
+use super::{invalid, BuiltinResult, RootedValue, RuntimeContext};
+use crate::builtins::datetime::{naive_from_datenum, serials_from_datetime_value};
 use crate::builtins::table::categorical_bin_column;
+use chrono::Datelike;
 use runmat_value::Value;
 
 const MAX_CALENDAR_BINS: usize = 1_000_000;
@@ -39,24 +41,20 @@ impl Unit {
         }
     }
 
-    fn period(self, year: f64, month: Option<f64>) -> BuiltinResult<Option<i64>> {
-        let year = iso_year(year)?;
-        let offset = match (self, month) {
-            (Self::Year, None) => 0,
-            (_, Some(month)) if month.is_nan() && year.is_none() => return Ok(None),
-            (Self::Quarter | Self::Month, Some(month))
-                if year.is_some() && (1.0..=12.0).contains(&month) && month.fract() == 0.0 =>
-            {
-                let month_index = month as i64 - 1;
-                if matches!(self, Self::Quarter) {
-                    month_index / 3
-                } else {
-                    month_index
-                }
-            }
-            _ => return Err(invalid_component()),
-        };
-        Ok(year.map(|year| i64::from(year) * self.periods_per_year() + offset))
+    fn locate(self, serial: f64) -> BuiltinResult<Option<Observation>> {
+        if serial.is_nan() {
+            return Ok(None);
+        }
+        let civil = naive_from_datenum(serial)?;
+        let months_per_period = 12 / self.periods_per_year();
+        let month = i64::from(civil.month0());
+        Ok(Some(Observation {
+            period: i64::from(civil.year()) * self.periods_per_year() + month / months_per_period,
+            // In civil serial dates, midnight is the integral day number.
+            opening_edge: civil.day() == 1
+                && month % months_per_period == 0
+                && serial.fract() == 0.0,
+        }))
     }
 
     fn label(self, period: i64) -> BuiltinResult<String> {
@@ -79,6 +77,12 @@ impl Unit {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Observation {
+    period: i64,
+    opening_edge: bool,
+}
+
 pub(super) async fn project(
     runtime: Option<&RuntimeContext>,
     value: &Value,
@@ -95,96 +99,68 @@ pub(super) async fn project(
             unit.name()
         )));
     }
-    if include_right {
-        return Err(invalid(
-            "grouptransform: calendar bins require IncludedEdge='left'",
-        ));
-    }
-    let years = builtin(runtime, "year", vec![value.clone()]).await?;
-    let months = if matches!(unit, Unit::Year) {
-        None
-    } else {
-        Some(builtin(runtime, "month", vec![value.clone()]).await?)
-    };
     crate::context::host_allocation::require_unbounded_workspace(
         runtime,
         "grouptransform",
         "calendar bin planning needs an unrestricted workspace",
     )?;
-    let components = component_values(years.value())?;
-    let months = months
-        .as_ref()
-        .map(|value| component_values(value.value()))
-        .transpose()?;
-    if months.is_some_and(|months| months.len() != components.len()) {
-        return Err(invalid_component());
-    }
-    let periods = || {
-        components
-            .iter()
-            .enumerate()
-            .map(|(row, &year)| unit.period(year, months.map(|months| months[row])))
-    };
-    let mut limits = None;
-    for period in periods() {
-        if let Some(period) = period? {
-            limits = Some(match limits {
-                None => (period, period),
-                Some((first, last)) => (i64::min(first, period), i64::max(last, period)),
-            });
+    let serials = serials_from_datetime_value(value)?;
+    let values = serials.as_f64_slice().ok_or_else(invalid_component)?;
+    let mut observations = Vec::with_capacity(values.len());
+    let mut cooperation = runtime.map(RuntimeContext::cpu_cooperation);
+    for chunk in values.chunks(4096) {
+        for &serial in chunk {
+            observations.push(unit.locate(serial)?);
+        }
+        if let Some(service) = &mut cooperation {
+            service
+                .checkpoint(chunk.len() as u64)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
         }
     }
+    let (assignments, categories) = bins(unit, &observations, include_right)?;
+    RootedValue::in_optional_context(
+        categorical_bin_column(&Value::Tensor(serials), assignments, categories)?,
+        runtime,
+    )
+}
+
+fn bins(
+    unit: Unit,
+    observations: &[Option<Observation>],
+    include_right: bool,
+) -> BuiltinResult<(Vec<Option<usize>>, Vec<String>)> {
+    let limits = observations.iter().flatten().fold(None, |limits, row| {
+        Some(match limits {
+            None => (row.period, row.period),
+            Some((first, last)) => (i64::min(first, row.period), i64::max(last, row.period)),
+        })
+    });
     let (assignments, categories) = match limits {
-        None => (vec![None; components.len()], Vec::new()),
+        None => (vec![None; observations.len()], Vec::new()),
         Some((first, last)) => {
-            let count = usize::try_from(last - first + 1)
+            usize::try_from(last - first + 1)
                 .ok()
                 .filter(|&count| count <= MAX_CALENDAR_BINS)
                 .ok_or_else(|| invalid("grouptransform: calendar bin range is too large"))?;
-            let assignments = periods()
-                .map(|period| {
-                    let Some(period) = period? else {
-                        return Ok(None);
-                    };
-                    usize::try_from(period - first)
-                        .ok()
-                        .filter(|&index| index < count)
-                        .map(Some)
-                        .ok_or_else(invalid_component)
+            let assignments = observations
+                .iter()
+                .map(|row| {
+                    row.map(|row| {
+                        // The first interval includes its outer edge under either rule.
+                        let previous = include_right && row.opening_edge && row.period > first;
+                        (row.period - first - if previous { 1 } else { 0 }) as usize
+                    })
                 })
-                .collect::<BuiltinResult<Vec<_>>>()?;
+                .collect();
             let categories = (first..=last)
                 .map(|period| unit.label(period))
                 .collect::<BuiltinResult<Vec<_>>>()?;
             (assignments, categories)
         }
     };
-    RootedValue::in_optional_context(
-        categorical_bin_column(years.value(), assignments, categories)?,
-        runtime,
-    )
-}
-
-fn component_values(value: &Value) -> BuiltinResult<&[f64]> {
-    match value {
-        Value::Num(value) => Ok(std::slice::from_ref(value)),
-        Value::Tensor(value) => value.as_f64_slice().ok_or_else(invalid_component),
-        _ => Err(invalid_component()),
-    }
-}
-
-fn iso_year(value: f64) -> BuiltinResult<Option<i32>> {
-    if value.is_nan() {
-        return Ok(None);
-    }
-    if !value.is_finite()
-        || value.fract() != 0.0
-        || value < f64::from(i32::MIN)
-        || value > f64::from(i32::MAX)
-    {
-        return Err(invalid_component());
-    }
-    Ok(Some(value as i32))
+    Ok((assignments, categories))
 }
 
 fn year_label(year: i64) -> String {
