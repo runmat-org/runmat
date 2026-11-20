@@ -5,6 +5,7 @@ use crate::context::{
     GraphicsCallbackHostEvent, GraphicsCallbackHostFailure, GraphicsCallbackReceipt,
     GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsFlushDisposition,
     GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, GraphicsSceneStaging,
+    RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation,
     RuntimeGraphicsCallbackQueue, RuntimeGraphicsFlushOperation, RuntimeServiceFuture,
     RuntimeServicePorts, RuntimeSourceEvaluationService, SessionSourceEvaluation,
     SourceEvaluationProvenance,
@@ -28,16 +29,63 @@ struct Host {
     refuse: Cell<bool>,
     presented: Cell<usize>,
     fresh_admissions: Cell<usize>,
-    pending_frame: Cell<bool>,
+    first_app_frames: Cell<usize>,
+    pending_frame: Rc<Cell<bool>>,
     #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
     control_wait_admissions: Cell<usize>,
+    lazy_surface: Option<Rc<LazySurface>>,
     last_receiver: RefCell<Option<GraphicsReceiverRef>>,
     retired: RefCell<Option<GraphicsReceiverRef>>,
     #[cfg(all(feature = "gui", any(windows, target_os = "macos")))]
     refuse_placement: Cell<bool>,
 }
 
+#[derive(Default)]
+struct LazySurface {
+    dormant: Cell<bool>,
+    pending: Cell<bool>,
+    requests: Cell<usize>,
+    abandoned: Cell<usize>,
+    committed: Cell<usize>,
+}
+
+struct SurfaceReservation {
+    host: Rc<LazySurface>,
+    committed: bool,
+}
+
+impl RuntimeFreshAppFigureReservation for SurfaceReservation {
+    fn check_presented(
+        &self,
+        _: &RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+    ) -> BuiltinResult<()> {
+        assert!(graphics_receiver_valid(receiver));
+        Ok(())
+    }
+
+    fn commit(mut self: Box<Self>) {
+        self.committed = true;
+        self.host.dormant.set(false);
+        self.host.committed.set(self.host.committed.get() + 1);
+    }
+}
+
+impl Drop for SurfaceReservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.host.abandoned.set(self.host.abandoned.get() + 1);
+        }
+    }
+}
+
 impl RuntimeGraphicsPresentationService for Host {
+    fn is_selected_for_presentation(&self) -> bool {
+        self.lazy_surface
+            .as_ref()
+            .is_none_or(|host| !host.dormant.get())
+    }
+
     fn flush(&self, _: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>> {
         panic!("control must use selected presentation");
     }
@@ -74,6 +122,32 @@ impl RuntimeGraphicsPresentationService for Host {
         }
         Ok(())
     }
+    fn prepare_fresh_app_figure(
+        &self,
+        runtime: &RuntimeContext,
+        retained_bytes: usize,
+    ) -> BuiltinResult<Option<RuntimeFreshAppFigurePreparation>> {
+        self.admit_fresh_app_figure(runtime, retained_bytes)?;
+        Ok(self.lazy_surface.clone().map(|host| {
+            Box::pin(async move {
+                host.requests.set(host.requests.get() + 1);
+                let reservation: Box<dyn RuntimeFreshAppFigureReservation> =
+                    Box::new(SurfaceReservation {
+                        host: host.clone(),
+                        committed: false,
+                    });
+                std::future::poll_fn(|_| {
+                    if host.pending.get() {
+                        Poll::Pending
+                    } else {
+                        Poll::Ready(())
+                    }
+                })
+                .await;
+                Ok(reservation)
+            }) as RuntimeFreshAppFigurePreparation
+        }))
+    }
     fn present_scene_update(
         &self,
         scene: RuntimeGraphicsScene,
@@ -82,8 +156,22 @@ impl RuntimeGraphicsPresentationService for Host {
         let _ = self.last_receiver.replace(Some(scene.receiver().clone()));
         Ok(Box::pin(Paint {
             published: false,
-            pending: self.pending_frame.get(),
+            pending: self.pending_frame.clone(),
         }))
+    }
+    fn present_fresh_app_figure(
+        &self,
+        scene: RuntimeGraphicsScene,
+    ) -> BuiltinResult<Pin<Box<dyn RuntimeGraphicsFlushOperation>>> {
+        if scene.figure().kind() == FigureKind::Plot {
+            assert!(scene.figure().app_control_frames().iter().all(|frame| {
+                frame.kind.has_tab_header() || frame.kind == AppControlKind::Tab
+            }));
+        } else {
+            assert_eq!(scene.figure().kind(), FigureKind::Ui);
+        }
+        self.first_app_frames.set(self.first_app_frames.get() + 1);
+        self.present_scene_update(scene)
     }
     fn stage_scene(&self, _: GraphicsReceiverRef) -> BuiltinResult<GraphicsSceneStaging> {
         Ok(GraphicsSceneStaging::DeferredToFlush)
@@ -111,11 +199,17 @@ impl RuntimeGraphicsPresentationService for Host {
             .borrow()
             .as_ref()
             .is_some_and(|presented| presented.shares_lease(request.receiver())));
-        assert_ne!(request.receiver().kind(), GraphicsReceiverKind::Figure {
-            figure: current_figure_handle().as_u32(),
-        });
+        assert_ne!(
+            request.receiver().kind(),
+            GraphicsReceiverKind::Figure {
+                figure: current_figure_handle().as_u32(),
+            }
+        );
         if self.refuse_placement.get() {
-            return Err(failure("test", "host refused to move the provisional Figure"));
+            return Err(failure(
+                "test",
+                "host refused to move the provisional Figure",
+            ));
         }
         let receipt = crate::context::NativeFigurePlacementReceipt::Win32 {
             outer_rect: [0, 0, 640, 480],
@@ -174,12 +268,12 @@ impl RuntimeSourceEvaluationService for EvaluateCallback {
 
 struct Paint {
     published: bool,
-    pending: bool,
+    pending: Rc<Cell<bool>>,
 }
 impl Future for Paint {
     type Output = BuiltinResult<GraphicsFlushReceipt>;
     fn poll(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Self::Output> {
-        if self.pending {
+        if self.pending.get() {
             return Poll::Pending;
         }
         self.published = true;
@@ -209,10 +303,11 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
     runmat_gc::gc_test_context(|| {
         reset_plot_state();
         let host = Rc::new(Host::default());
-        let runtime = RuntimeContext::new(Rc::new(
-            crate::execution::RuntimeExecutionService::new(),
-        ))
-        .with_service_ports(RuntimeServicePorts::default().with_graphics_presentation(host.clone()));
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default().with_graphics_presentation(host.clone()),
+                );
         let _scope = runtime.enter();
         let _app_figure = crate::builtins::plotting::uifigure::uifigure_builtin(
             Some(runtime.clone()),
@@ -220,9 +315,8 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
         )
         .unwrap();
         let previous = current_figure_handle();
-        let place = |args: &[Value]| {
-            futures::executor::block_on(runtime.place_native_figure_call(args))
-        };
+        let place =
+            |args: &[Value]| futures::executor::block_on(runtime.place_native_figure_call(args));
         assert!(place(&[Value::from("invalid")]).is_err());
         assert_eq!(host.fresh_admissions.get(), 0);
 
@@ -230,7 +324,12 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
         assert!(place(&[Value::from("west")]).is_err());
         let abandoned = host.last_receiver.borrow().clone().unwrap();
         assert!(!graphics_receiver_valid(&abandoned));
-        assert!(host.retired.borrow().as_ref().unwrap().shares_lease(&abandoned));
+        assert!(host
+            .retired
+            .borrow()
+            .as_ref()
+            .unwrap()
+            .shares_lease(&abandoned));
         assert_eq!(previous, current_figure_handle());
 
         host.refuse_placement.set(false);
@@ -268,7 +367,11 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let limit = std::num::NonZeroUsize::new(8).unwrap();
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(&runtime, limit, limit);
         let executions = Rc::new(std::cell::Cell::new(0));
-        let host = Rc::new(Host::default());
+        let lazy_surface = Rc::new(LazySurface::default());
+        let host = Rc::new(Host {
+            lazy_surface: Some(lazy_surface.clone()),
+            ..Host::default()
+        });
         let runtime = runtime.with_service_ports(
             RuntimeServicePorts::default()
                 .with_graphics_presentation(host.clone())
@@ -517,9 +620,318 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         );
         assert!(request_activation(current.figure_receiver(), &scene, slot).is_err());
 
+        let fresh_count = host.fresh_admissions.get();
+        let presented = host.presented.get();
+        assert!(futures::executor::block_on(create_check_box(
+            &runtime,
+            FunctionArgumentView::from_slice(&[Value::from("Value"), Value::from("on")]),
+        ))
+        .is_err());
+        assert_eq!(host.fresh_admissions.get(), fresh_count);
+        assert_eq!(host.presented.get(), presented);
+        let default_check_box = futures::executor::block_on(create_check_box(
+            &runtime,
+            FunctionArgumentView::from_slice(&[]),
+        ))
+        .unwrap();
+        let default_check_box = selected(default_check_box.value());
+        assert_ne!(default_check_box.figure_handle(), current.figure_handle());
+        assert_eq!(current_figure_handle(), default_check_box.figure_handle());
+        for (property, expected) in [
+            (
+                "Type",
+                Value::CharArray(runmat_value::CharArray::new_row("uicheckbox")),
+            ),
+            ("Value", Value::Bool(false)),
+            ("ValueChangedFcn", Value::Tensor(Tensor::zeros(vec![0, 0]))),
+            (
+                "Position",
+                Value::Tensor(Tensor::new(vec![100.0, 100.0, 84.0, 22.0], vec![1, 4]).unwrap()),
+            ),
+        ] {
+            assert_eq!(
+                read(Some(&runtime), &default_check_box, Some(property), "test").unwrap(),
+                expected
+            );
+        }
+
+        let check_box = futures::executor::block_on(create_check_box(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                Value::from("Parent"),
+                parent.value().clone(),
+                Value::from("ValueChangedFcn"),
+                Value::from("42"),
+            ]),
+        ))
+        .unwrap();
+        let check_box_selection = selected(check_box.value());
+        assert_eq!(check_box_selection.figure_handle(), current.figure_handle());
+        let executions_before_check_box = executions.get();
+        futures::executor::block_on(
+            crate::builtins::plotting::properties::set_receiver_properties_with_runtime(
+                Some(&runtime),
+                check_box.value(),
+                FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Num(1.0)]),
+                "set",
+            ),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(executions.get(), executions_before_check_box);
+        let checked = selected(check_box.value());
+        assert_eq!(
+            read(Some(&runtime), &checked, Some("Value"), "test").unwrap(),
+            Value::Bool(true)
+        );
+        let mut uncheck_wait = wait(&[
+            check_box.value().clone(),
+            Value::from("Value"),
+            Value::Bool(false),
+        ]);
+        assert!(poll_wait(uncheck_wait.as_mut()).is_pending());
+        let GraphicsReceiverKind::AppControl { slot, .. } = checked.receiver().kind() else {
+            panic!("expected a live check box");
+        };
+        let checked_scene = {
+            let guard = registry();
+            checked.validate(&guard).unwrap().scene_lease.clone()
+        };
+        host.pending_frame.set(true);
+        let mut ticket = request_activation(checked.figure_receiver(), &checked_scene, slot)
+            .unwrap()
+            .unwrap();
+        let mut drain = std::pin::pin!(queue.process());
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        assert!(drain.as_mut().poll(&mut cx).is_pending());
+        assert!(Pin::new(&mut ticket).poll(&mut cx).is_pending());
+        host.pending_frame.set(false);
+        futures::executor::block_on(drain).unwrap();
+        assert_eq!(
+            futures::executor::block_on(ticket),
+            Ok(GraphicsCallbackResult::Completed)
+        );
+        assert_eq!(executions.get(), executions_before_check_box + 1);
+        let unchecked = selected(check_box.value());
+        assert_eq!(
+            read(Some(&runtime), &unchecked, Some("Value"), "test").unwrap(),
+            Value::Bool(false)
+        );
+        assert!(matches!(
+            poll_wait(uncheck_wait.as_mut()),
+            Poll::Ready(Ok(FigureWaitOutcome::PropertySatisfied))
+        ));
+        assert!(request_activation(unchecked.figure_receiver(), &checked_scene, slot).is_err());
+
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let ordinary_handle = current_figure_handle();
+        let ordinary_receiver = figure_graphics_receiver(ordinary_handle).unwrap().unwrap();
+        let foreign =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(runtime.service_ports().clone());
+        let foreign_error = futures::executor::block_on(create_check_box(
+            &foreign,
+            FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+        ))
+        .err()
+        .expect("an ordinary Figure alias never grants another Runtime authority");
+        assert!(foreign_error
+            .to_string()
+            .contains("admitted live app container"));
+        assert!(futures::executor::block_on(create_label(
+            &foreign,
+            FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+        ))
+        .is_err());
+        let tab_group = |runtime: &RuntimeContext, args: &[Value]| {
+            futures::executor::block_on(create_tab_group(
+                runtime,
+                FunctionArgumentView::from_slice(args),
+            ))
+        };
+        let make_tab = |args: &[Value]| {
+            futures::executor::block_on(create_tab(&runtime, FunctionArgumentView::from_slice(args)))
+        };
+        assert!(
+            tab_group(&foreign, &[]).is_err(),
+            "current Figure is not authority"
+        );
+        let tab_group_on_plot = tab_group(&runtime, &[]).unwrap();
+        let selection = selected(tab_group_on_plot.value());
+        assert!(selection.figure_receiver().shares_lease(&ordinary_receiver));
+        assert_eq!(
+            clone_figure(ordinary_handle).unwrap().kind(),
+            FigureKind::Plot
+        );
+        let first_tab = make_tab(&[Value::from("Title"), Value::from("Run")]).unwrap();
+        let tab_parent = |tab: &RootedValue| {
+            read(Some(&runtime), &selected(tab.value()), Some("Parent"), "test").unwrap()
+        };
+        assert!(selected(&tab_parent(&first_tab))
+            .receiver()
+            .shares_lease(selection.receiver()));
+        assert!(make_tab(&[Value::from("Parent"), ordinary.clone()]).is_err());
+        let competing = tab_group(&runtime, &[Value::from("Parent"), ordinary.clone()]).unwrap();
+        assert!(
+            make_tab(&[]).is_err(),
+            "ambiguous default does not choose by slot order"
+        );
+        let explicit_tab = make_tab(&[Value::from("Parent"), competing.value().clone()]).unwrap();
+        assert!(selected(&tab_parent(&explicit_tab))
+            .receiver()
+            .shares_lease(selected(competing.value()).receiver()));
+        for group in [tab_group_on_plot, competing] {
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+        }
+        let label = futures::executor::block_on(create_label(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                ordinary.clone(),
+                Value::from("Text"),
+                Value::from("Threshold"),
+            ]),
+        ))
+        .unwrap();
+        let label = selected(label.value());
+        assert_eq!(label.figure_handle(), ordinary_handle);
+        let label_parent = read(Some(&runtime), &label, Some("Parent"), "test").unwrap();
+        assert!(selected(&label_parent)
+            .receiver()
+            .shares_lease(&ordinary_receiver));
+        assert_eq!(
+            read(Some(&runtime), &label, Some("Text"), "test").unwrap(),
+            Value::from("Threshold")
+        );
+        let group = futures::executor::block_on(create_button_group(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                Value::from("Parent"),
+                ordinary.clone(),
+                Value::from("Title"),
+                Value::from("Filters"),
+            ]),
+        ))
+        .unwrap();
+        let group_selection = selected(group.value());
+        assert_eq!(
+            read(Some(&runtime), &group_selection, Some("Type"), "test").unwrap(),
+            Value::CharArray(runmat_value::CharArray::new_row("uibuttongroup"))
+        );
+        let attach = |parent: &Value| {
+            futures::executor::block_on(create_check_box(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(parent)),
+            ))
+            .unwrap()
+        };
+        let direct = attach(&ordinary);
+        let grouped = attach(group.value());
+        assert_eq!(
+            clone_figure(ordinary_handle).unwrap().kind(),
+            FigureKind::Plot
+        );
+        let direct_parent = read(
+            Some(&runtime),
+            &selected(direct.value()),
+            Some("Parent"),
+            "test",
+        )
+        .unwrap();
+        assert!(selected(&direct_parent)
+            .receiver()
+            .shares_lease(&ordinary_receiver));
+        let grouped_parent = read(
+            Some(&runtime),
+            &selected(grouped.value()),
+            Some("Parent"),
+            "test",
+        )
+        .unwrap();
+        assert!(selected(&grouped_parent)
+            .receiver()
+            .shares_lease(group_selection.receiver()));
+        let direct_identity = selected(direct.value());
+        for destination in [group.value(), &ordinary] {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(direct.value()),
+                FunctionArgumentView::from_slice(&[Value::from("Parent"), destination.clone()]),
+                "set",
+            ))
+            .unwrap();
+            assert!(selected(direct.value())
+                .receiver()
+                .shares_lease(direct_identity.receiver()));
+        }
+        let child = read(
+            Some(&runtime),
+            &selected(group.value()),
+            Some("Children"),
+            "test",
+        )
+        .unwrap();
+        let grouped_receiver = selected(grouped.value());
+        assert!(selected(&child)
+            .receiver()
+            .shares_lease(grouped_receiver.receiver()));
+        let start = |selection: &GraphicsPropertySelection| {
+            let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+                panic!("expected a check box");
+            };
+            let scene = {
+                let guard = registry();
+                selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            request_activation(selection.figure_receiver(), &scene, slot)
+                .unwrap()
+                .unwrap()
+        };
+        let pending = start(&grouped_receiver);
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(pending),
+            Err(GraphicsCallbackHostFailure::Retired)
+        );
+        assert!(!graphics_receiver_valid(grouped_receiver.receiver()));
+        let direct = selected(direct.value());
+        let pending = start(&direct);
+        clear_figure(Some(ordinary_handle)).unwrap();
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(pending),
+            Err(GraphicsCallbackHostFailure::Retired)
+        );
+        assert!(!graphics_receiver_valid(direct.receiver()));
+        assert!(!graphics_receiver_valid(label.receiver()));
+        assert!(graphics_receiver_valid(&ordinary_receiver));
+        close_figure(Some(ordinary_handle)).unwrap();
+
         let previous = current_figure_handle();
         let previous_count = registry().figures.len();
         let fresh_count = host.fresh_admissions.get();
+        let first_frames = host.first_app_frames.get();
+        let requests = lazy_surface.requests.get();
+        let abandoned = lazy_surface.abandoned.get();
+        let committed = lazy_surface.committed.get();
+        lazy_surface.dormant.set(true);
+        assert!(runtime.service_ports().graphics_presentation().is_none());
+        assert!(runtime
+            .service_ports()
+            .require_graphics_presentation("drawnow")
+            .is_err());
+        assert!(runtime
+            .service_ports()
+            .clone()
+            .without_graphics_presentation()
+            .require_fresh_app_figure_presentation("uilabel")
+            .is_err());
         reset_recent_figures();
         let label_args = [Value::from("Text"), Value::from("Implicit")];
         let make_implicit =
@@ -533,9 +945,37 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         host.refuse.set(true);
         assert!(futures::executor::block_on(make_implicit()).is_err());
         host.refuse.set(false);
+        assert_eq!(host.first_app_frames.get(), first_frames);
         assert_eq!(registry().figures.len(), previous_count);
         assert_eq!(current_figure_handle(), previous);
         assert!(take_recent_figures().is_empty());
+
+        // Mount can span polls of a normal invocation. There is no provisional
+        // Figure, graphics event or host paint until that exact request resolves.
+        lazy_surface.pending.set(true);
+        {
+            let cancel = runmat_execution::cancellation::CancellationSource::new();
+            let invocation = runtime.clone().with_cancellation_token(cancel.token());
+            let mut future = std::pin::pin!(create_label(
+                &invocation,
+                FunctionArgumentView::from_slice(&label_args),
+            ));
+            let mut context = Context::from_waker(futures::task::noop_waker_ref());
+            assert!(future.as_mut().poll(&mut context).is_pending());
+            assert_eq!(lazy_surface.requests.get(), requests + 1);
+            assert_eq!(registry().figures.len(), previous_count);
+            assert_eq!(current_figure_handle(), previous);
+            assert_eq!(host.first_app_frames.get(), first_frames);
+            assert!(take_recent_figures().is_empty());
+            assert!(cancel.cancel(runmat_execution::CancellationReason::User));
+            assert!(matches!(
+                future.as_mut().poll(&mut context),
+                Poll::Ready(Err(_))
+            ));
+        }
+        assert_eq!(lazy_surface.abandoned.get(), abandoned + 1);
+        assert_eq!(lazy_surface.committed.get(), committed);
+        lazy_surface.pending.set(false);
 
         // This is the actual selected presentation future. Its first request
         // carries the finished Label; dropping it abandons only its unreturned
@@ -545,6 +985,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             let mut future = std::pin::pin!(make_implicit());
             let mut context = Context::from_waker(futures::task::noop_waker_ref());
             assert!(future.as_mut().poll(&mut context).is_pending());
+            assert_eq!(host.first_app_frames.get(), first_frames + 1);
             let candidate = host.last_receiver.borrow().clone().unwrap();
             let GraphicsReceiverKind::Figure { figure } = candidate.kind() else {
                 panic!("fresh host request must select its Figure");
@@ -565,9 +1006,16 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(registry().figures.len(), previous_count);
         assert_eq!(current_figure_handle(), previous);
         assert!(take_recent_figures().is_empty());
+        assert_eq!(lazy_surface.abandoned.get(), abandoned + 2);
+        assert_eq!(lazy_surface.committed.get(), committed);
         host.pending_frame.set(false);
 
         let label = futures::executor::block_on(make_implicit()).unwrap();
+        assert_eq!(host.first_app_frames.get(), first_frames + 2);
+        assert_eq!(lazy_surface.requests.get(), requests + 3);
+        assert_eq!(lazy_surface.abandoned.get(), abandoned + 2);
+        assert_eq!(lazy_surface.committed.get(), committed + 1);
+        assert!(runtime.service_ports().graphics_presentation().is_some());
         let label = selected(label.value());
         assert_ne!(label.figure_handle(), current.figure_handle());
         assert_eq!(current_figure_handle(), label.figure_handle());
@@ -1312,12 +1760,17 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 "set",
             ))
         };
+        let before_tab_callback = executions.get();
         assert!(assign(parent.value()).is_err());
         assign(second.value()).unwrap();
         assert!(selected(&selected_tab())
             .receiver()
             .shares_lease(selected(second.value()).receiver()));
-        assert_eq!(executions.get(), 1, "assigning SelectedTab is silent");
+        assert_eq!(
+            executions.get(),
+            before_tab_callback,
+            "assigning SelectedTab is silent"
+        );
         assert!(
             click(second.value()).is_none(),
             "the active header fires no change"
@@ -1328,7 +1781,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             futures::executor::block_on(activation),
             Ok(GraphicsCallbackResult::Completed)
         );
-        assert_eq!(executions.get(), 2);
+        assert_eq!(executions.get(), before_tab_callback + 1);
         assert!(selected(&selected_tab())
             .receiver()
             .shares_lease(selected(first.value()).receiver()));
@@ -1338,7 +1791,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .shares_lease(selected(second.value()).receiver()));
         assert_eq!(
             executions.get(),
-            2,
+            before_tab_callback + 1,
             "deleting a selected tab does not simulate user input"
         );
 
@@ -1677,6 +2130,57 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(spec.row_spacing, 7.0);
         assert!(frames[0].parent_slot.is_none());
         close_figure_receiver("test", fresh.figure_receiver()).unwrap();
+
+        // With no available parent, present a complete ordinary Figure once.
+        reset_plot_state();
+        let origin = current_figure_handle();
+        let paints = host.first_app_frames.get();
+        host.refuse.set(true);
+        assert!(make_tab(&[]).is_err());
+        host.refuse.set(false);
+        assert!(registry().figures.is_empty());
+        assert!(take_recent_figures().is_empty());
+        host.pending_frame.set(true);
+        let abandoned = {
+            let mut pending =
+                std::pin::pin!(create_tab(&runtime, FunctionArgumentView::from_slice(&[])));
+            let mut context = Context::from_waker(futures::task::noop_waker_ref());
+            assert!(pending.as_mut().poll(&mut context).is_pending());
+            let receiver = host.last_receiver.borrow().clone().unwrap();
+            let GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+                panic!("fresh host request must select its Figure");
+            };
+            let figure = clone_figure(FigureHandle::from(figure)).unwrap();
+            assert_eq!(figure.kind(), FigureKind::Plot);
+            assert_eq!(figure.app_control_frames().len(), 2);
+            assert_eq!(current_figure_handle(), origin);
+            assert!(take_recent_figures().is_empty());
+            receiver
+        };
+        host.pending_frame.set(false);
+        assert!(!graphics_receiver_valid(&abandoned));
+        assert!(registry().figures.is_empty());
+        let initial_group = tab_group(&runtime, &[]).unwrap();
+        let initial_group = selected(initial_group.value());
+        assert_eq!(current_figure_handle(), initial_group.figure_handle());
+        assert_eq!(take_recent_figures(), vec![initial_group.figure_handle()]);
+        let plot = clone_figure(initial_group.figure_handle()).unwrap();
+        assert_eq!(plot.kind(), FigureKind::Plot);
+        assert_eq!(plot.app_control_frames().len(), 1);
+        close_figure_receiver("test", initial_group.figure_receiver()).unwrap();
+        let new_tab = make_tab(&[Value::from("Title"), Value::from("Results")]).unwrap();
+        let tab = selected(new_tab.value());
+        let plot = clone_figure(tab.figure_handle()).unwrap();
+        assert_eq!(plot.kind(), FigureKind::Plot);
+        let [group, child] = plot.app_control_frames() else {
+            panic!("first scene must include both the group and tab");
+        };
+        assert_eq!(group.kind.selected_tab(), Some(child.slot));
+        assert_eq!(child.parent_slot, Some(group.slot));
+        assert_eq!(child.text, "Results");
+        assert_eq!(take_recent_figures(), vec![tab.figure_handle()]);
+        assert_eq!(host.first_app_frames.get(), paints + 3);
+        close_figure_receiver("test", tab.figure_receiver()).unwrap();
     });
 }
 

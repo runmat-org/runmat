@@ -4,7 +4,7 @@
 //! blocking window loop or treats command delivery as a presented frame.
 
 use crate::plots::{
-    app_geometry::{AppControlGeometry, AppGeometrySurface},
+    app_geometry::{AppControlGeometry, AppControlGesture, AppGeometrySurface},
     Figure,
 };
 use futures::channel::oneshot;
@@ -93,6 +93,7 @@ pub(super) struct FrameCommand {
     target: FrameTarget,
     figure: Option<Box<Figure>>,
     scene: Option<SelectedFrameScene>,
+    on_app_gesture: Option<NativeAppGestureSink>,
     result: Option<oneshot::Sender<Result<(), FrameError>>>,
     state: Arc<FrameState>,
 }
@@ -109,6 +110,9 @@ pub(super) struct SelectedFrameScene {
     pub(super) figure: GraphicsReceiverRef,
     pub(super) scene: GraphicsSceneLease,
 }
+
+/// Admitted native windows can submit only a renderer-issued exact gesture.
+pub type NativeAppGestureSink = Arc<dyn Fn(AppControlGesture) + Send + Sync>;
 
 impl SelectedFrameScene {
     pub(super) fn shares_selection(&self, other: &Self) -> bool {
@@ -144,6 +148,7 @@ impl FrameCommand {
         Some(InFlightFrame {
             figure: self.figure.take(),
             scene: self.scene.take(),
+            on_app_gesture: self.on_app_gesture.take(),
             result: self.result.take().expect("queued command owns receipt"),
             state: Arc::clone(&self.state),
         })
@@ -184,11 +189,16 @@ impl Drop for FrameCommand {
 pub(super) struct InFlightFrame {
     figure: Option<Box<Figure>>,
     scene: Option<SelectedFrameScene>,
+    on_app_gesture: Option<NativeAppGestureSink>,
     result: oneshot::Sender<Result<(), FrameError>>,
     state: Arc<FrameState>,
 }
 
 impl InFlightFrame {
+    pub(super) fn take_app_gesture_sink(&mut self) -> Option<NativeAppGestureSink> {
+        self.on_app_gesture.take()
+    }
+
     pub(super) fn take_figure(&mut self) -> (Figure, Option<SelectedFrameScene>) {
         (
             *self.figure.take().expect("dispatched frame owns figure"),
@@ -261,7 +271,7 @@ impl FramePort {
     }
 
     pub fn present(&self, figure: Figure) -> FrameTicket {
-        self.prepare(figure, None)
+        self.prepare(figure, None, None)
     }
 
     pub fn present_selected(
@@ -274,7 +284,24 @@ impl FramePort {
             figure: receiver.clone(),
             scene: scene.clone(),
         });
-        self.prepare(figure, selection)
+        self.prepare(figure, selection, None)
+    }
+
+    pub fn present_interactive(
+        &self,
+        figure: Figure,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        on_app_gesture: NativeAppGestureSink,
+    ) -> FrameTicket {
+        self.prepare(
+            figure,
+            Some(SelectedFrameScene {
+                figure: receiver.clone(),
+                scene: scene.clone(),
+            }),
+            Some(on_app_gesture),
+        )
     }
 
     pub fn presented_app_geometry(
@@ -290,7 +317,12 @@ impl FramePort {
         (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
     }
 
-    fn prepare(&self, figure: Figure, scene: Option<SelectedFrameScene>) -> FrameTicket {
+    fn prepare(
+        &self,
+        figure: Figure,
+        scene: Option<SelectedFrameScene>,
+        on_app_gesture: Option<NativeAppGestureSink>,
+    ) -> FrameTicket {
         let (result, receiver) = oneshot::channel();
         let state = Arc::new(FrameState::default());
         FrameTicket {
@@ -302,6 +334,7 @@ impl FramePort {
                 },
                 figure: Some(Box::new(figure)),
                 scene,
+                on_app_gesture,
                 result: Some(result),
                 state: Arc::clone(&state),
             }),
@@ -401,6 +434,7 @@ mod tests {
             target: FrameTarget::Synthetic,
             figure: Some(Box::new(Figure::new())),
             scene: None,
+            on_app_gesture: None,
             result: Some(sender),
             state: Arc::clone(&state),
         };
@@ -423,6 +457,7 @@ mod tests {
                 figure: figure_receiver.clone(),
                 scene: scene.clone(),
             }),
+            on_app_gesture: None,
             result: Some(sender),
             state: Arc::clone(&state),
         };

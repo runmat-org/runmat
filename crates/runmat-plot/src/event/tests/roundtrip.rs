@@ -479,6 +479,63 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         restored.app_control_frames(),
         &[label, panel, button, group, tab, grid, placed]
     );
+
+    let check_box = AppControlFrame::defaults(0, AppControlKind::CheckBox { value: true });
+    figure
+        .replace_app_control_frames(vec![check_box.clone()])
+        .unwrap();
+    let mut scene = FigureScene::capture(&figure);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::APP_CHECK_BOX_SCHEMA_VERSION
+    );
+    let restored = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&scene).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(restored.app_control_frames(), &[check_box]);
+    scene.schema_version = FigureScene::APP_LABEL_FONT_NAME_SCHEMA_VERSION;
+    assert!(scene.into_figure().unwrap_err().contains("app check boxes"));
+
+    let mut ordinary = Figure::new();
+    let button_group = AppControlFrame::defaults(0, AppControlKind::ButtonGroup);
+    let mut check_box = AppControlFrame::defaults(1, AppControlKind::CheckBox { value: true });
+    check_box.parent_slot = Some(0);
+    let label = AppControlFrame::defaults(2, AppControlKind::Label);
+    let mut grouped_label = label.clone();
+    grouped_label.parent_slot = Some(0);
+    assert!(ordinary
+        .replace_app_control_frames(vec![button_group.clone(), grouped_label])
+        .is_err());
+    assert!(ordinary
+        .replace_app_control_frames(vec![
+            button_group.clone(),
+            AppControlFrame {
+                kind: AppControlKind::StateButton { value: true },
+                ..check_box.clone()
+            },
+        ])
+        .is_err());
+    ordinary
+        .replace_app_control_frames(vec![button_group.clone(), check_box.clone(), label.clone()])
+        .unwrap();
+    let mut scene = FigureScene::capture(&ordinary);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::APP_EXTENDED_PARENT_SCHEMA_VERSION
+    );
+    let restored = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&scene).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(restored.kind(), FigureKind::Plot);
+    assert!(restored.axes_is_live(0));
+    assert_eq!(
+        restored.app_control_frames(),
+        &[button_group, check_box, label]
+    );
+    scene.schema_version = FigureScene::APP_CHECK_BOX_SCHEMA_VERSION;
+    assert!(scene.into_figure().unwrap_err().contains("button group"));
 }
 
 #[test]

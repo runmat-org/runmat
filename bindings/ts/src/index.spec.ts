@@ -36,6 +36,7 @@ import {
   FEA_RUN_DATASET_KIND,
   FEA_RUN_DATASET_SCHEMA_VERSION,
   type RunMatSessionHandle,
+  type AppGraphicsPointerEvent,
   type InputDialogHandler,
   type ClipboardHandler,
   type ExternalWebHandler,
@@ -185,6 +186,12 @@ interface NativeSession {
   memoryUsage?: () => { bytes: number; pages: number };
   gpuStatus(): GpuStatus;
   cancelExecution?: () => void;
+  attachGraphicsSurface?: (surface: number) => void;
+  reserveAppGraphicsSurface?: (surface: number) => void;
+  setAppGraphicsSurfaceOpener?: (opener: import("./index.js").AppGraphicsSurfaceOpener) => void;
+  detachGraphicsSurface?: () => void;
+  captureAppGraphicsPointerEpoch?: (surface: number) => number;
+  handleAppGraphicsPointer?: (surface: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
   setInputHandler?: (handler: ((req: InputRequest) => unknown) | null) => void;
   setInputDialogHandler?: (handler: InputDialogHandler | null) => void;
   setClipboardHandler?: (handler: ClipboardHandler | null) => void;
@@ -247,20 +254,51 @@ describe("initRunMat wiring", () => {
 
   it("selects graphics only by explicit session attachment and propagates refusal", async () => {
     const attachGraphicsSurface = vi.fn();
+    const reserveAppGraphicsSurface = vi.fn();
+    const setAppGraphicsSurfaceOpener = vi.fn();
     const detachGraphicsSurface = vi.fn();
-    const native = createMockNativeSession({ attachGraphicsSurface, detachGraphicsSurface });
+    const captureAppGraphicsPointerEpoch = vi.fn().mockReturnValueOnce(31).mockReturnValueOnce(32);
+    const handleAppGraphicsPointer = vi.fn().mockResolvedValue(false);
+    const native = createMockNativeSession({
+      attachGraphicsSurface,
+      reserveAppGraphicsSurface,
+      setAppGraphicsSurfaceOpener,
+      detachGraphicsSurface,
+      captureAppGraphicsPointerEpoch,
+      handleAppGraphicsPointer,
+    });
     __internals.setNativeModuleOverride({
       stringElementWireSchemaVersion: () => 1, default: async () => {},
       initRunMat: async () => native,
     } as NativeModule);
     const session = await initRunMat({ enableGpu: false });
     expect(attachGraphicsSurface).not.toHaveBeenCalled();
+    expect(reserveAppGraphicsSurface).not.toHaveBeenCalled();
+    const mount = { surfaceId: 9, published: vi.fn() };
+    const opener = vi.fn().mockResolvedValue(mount);
+    await session.setAppGraphicsSurfaceOpener!(opener);
+    expect(opener).not.toHaveBeenCalled();
+    expect(setAppGraphicsSurfaceOpener).toHaveBeenCalledWith(opener);
+    const signal = new AbortController().signal;
+    await expect(setAppGraphicsSurfaceOpener.mock.calls[0]?.[0](signal)).resolves.toBe(mount);
+    expect(opener).toHaveBeenCalledWith(signal);
+    await session.reserveAppGraphicsSurface!(7);
+    expect(reserveAppGraphicsSurface).toHaveBeenCalledWith(7);
+    expect(attachGraphicsSurface).not.toHaveBeenCalled();
     await session.attachGraphicsSurface!(7);
     expect(attachGraphicsSurface).toHaveBeenCalledTimes(1);
     expect(attachGraphicsSurface).toHaveBeenCalledWith(7);
+    const firstPointer = await session.captureAppGraphicsPointer!(7);
     await session.detachGraphicsSurface!();
     expect(detachGraphicsSurface).toHaveBeenCalledTimes(1);
     const retired = new Error("selected surface retired");
+    await session.attachGraphicsSurface!(7);
+    const replacementPointer = await session.captureAppGraphicsPointer!(7);
+    const event = { kind: "mouseUp", x: 12, y: 25, button: 0 } as const;
+    handleAppGraphicsPointer.mockRejectedValueOnce(retired).mockResolvedValueOnce(true);
+    await expect(firstPointer(event)).rejects.toBe(retired);
+    await expect(replacementPointer(event)).resolves.toBe(true);
+    expect(handleAppGraphicsPointer.mock.calls).toEqual([[7, 31, event], [7, 32, event]]);
     attachGraphicsSurface.mockImplementation(() => { throw retired; });
     await expect(session.attachGraphicsSurface!(7)).rejects.toBe(retired);
     native.attachGraphicsSurface = undefined;
@@ -268,6 +306,7 @@ describe("initRunMat wiring", () => {
     native.detachGraphicsSurface = undefined;
     await expect(session.detachGraphicsSurface!()).rejects.toThrow("detachGraphicsSurface");
     session.dispose();
+    await expect(replacementPointer(event)).rejects.toThrow("disposed");
     await expect(session.attachGraphicsSurface!(7)).rejects.toThrow("disposed");
     await expect(session.detachGraphicsSurface!()).rejects.toThrow("disposed");
   });

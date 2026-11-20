@@ -1501,6 +1501,39 @@ impl RunMatWasm {
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 
+    /// Select an existing unbound canvas before starting an app command.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = reserveAppGraphicsSurface)]
+    pub fn reserve_app_graphics_surface(&self, surface: u32) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        let gui = self
+            .config
+            .borrow()
+            .runtime
+            .plotting
+            .gui
+            .clone()
+            .unwrap_or_default();
+        self.take_session()?
+            .reserve_web_graphics_surface(surface, &gui)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
+    /// Select the same-worker host callback before execution. The callback
+    /// is dormant until a real fresh app Figure request; its signal revokes
+    /// only that mount, even after the mount acknowledges.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = setAppGraphicsSurfaceOpener)]
+    pub fn set_app_graphics_surface_opener(&self, handler: JsValue) -> Result<(), JsValue> {
+        self.ensure_not_disposed()?;
+        let handler = handler.dyn_into::<js_sys::Function>()
+            .map_err(|_| js_error("setAppGraphicsSurfaceOpener expects a Function"))?;
+        let gui = self.config.borrow().runtime.plotting.gui.clone().unwrap_or_default();
+        self.take_session()?
+            .install_lazy_web_app_surface_opener(super::plot::app_surface_opener(handler), &gui)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen(js_name = detachGraphicsSurface)]
     pub fn detach_graphics_surface(&self) -> Result<(), JsValue> {
@@ -1513,6 +1546,34 @@ impl RunMatWasm {
         self.session
             .borrow_mut()
             .detach_web_graphics_surface()
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = captureAppGraphicsPointerEpoch)]
+    pub fn capture_app_graphics_pointer_epoch(&self, surface: u32) -> Result<u32, JsValue> {
+        self.ensure_not_disposed()?;
+        self.take_session()?
+            .web_app_input_epoch(surface)
+            .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
+    }
+
+    /// An exact, applied app-control activation returns true only after the
+    /// callback's successor has presented. Other accepted pointer events
+    /// return false; old replay surfaces never enter this session lane.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen(js_name = handleAppGraphicsPointer)]
+    pub async fn handle_app_graphics_pointer(
+        &self,
+        surface: u32,
+        epoch: u32,
+        payload: JsValue,
+    ) -> Result<bool, JsValue> {
+        self.ensure_not_disposed()?;
+        let event = super::plot::selected_app_pointer_event(payload)?;
+        self.take_session()?
+            .handle_web_app_input(surface, epoch, event)
+            .await
             .map_err(|error| crate::wire::errors::runtime_error_to_js(&error))
     }
 

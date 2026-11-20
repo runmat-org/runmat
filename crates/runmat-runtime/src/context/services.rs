@@ -2543,12 +2543,37 @@ impl RuntimeServicePorts {
         self
     }
 
-    pub fn graphics_presentation(&self) -> Option<&Rc<dyn RuntimeGraphicsPresentationService>> {
+    fn installed_graphics_presentation(
+        &self,
+    ) -> Option<&Rc<dyn RuntimeGraphicsPresentationService>> {
         if let Some(selected) = &self.shared.selected_ui {
             selected.graphics.as_ref()
         } else {
             self.shared.graphics_presentation.as_ref()
         }
+    }
+
+    pub fn graphics_presentation(&self) -> Option<&Rc<dyn RuntimeGraphicsPresentationService>> {
+        self.installed_graphics_presentation()
+            .filter(|service| service.is_selected_for_presentation())
+    }
+
+    /// Retire the same selected scope's host even if it is still dormant.
+    /// There is no getter granting an unselected or parent host to a caller.
+    pub fn retire_graphics_presentation(&self) {
+        if let Some(service) = self.installed_graphics_presentation() {
+            service.retire();
+        }
+    }
+
+    #[cfg(all(test, feature = "plot-core"))]
+    pub(crate) fn require_fresh_app_figure_presentation(
+        &self,
+        operation: &'static str,
+    ) -> Result<&Rc<dyn RuntimeGraphicsPresentationService>, RuntimeCapabilityError> {
+        self.installed_graphics_presentation().ok_or_else(|| {
+            RuntimeCapabilityError::new(RuntimeCapability::GraphicsPresentation, operation)
+        })
     }
 
     pub fn require_graphics_presentation(

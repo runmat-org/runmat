@@ -28,8 +28,10 @@ pub use graphics_presentation::{NativeFigureWaitCompletion, NativeOrdinaryHandle
 pub use crate::object::handle_validity::OrdinaryHandleWaitRequest;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 mod web_graphics;
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub use runmat_plot::core::PlotEvent as WebGraphicsPointerEvent;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
-pub use web_graphics::WebGraphicsAttachment;
+pub use web_graphics::{WebAppSurfaceOpener, WebGraphicsAttachment, WebMountedAppSurface};
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 mod native_graphics;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
@@ -191,6 +193,8 @@ pub use graphics_callbacks::{
 #[cfg(feature = "plot-core")]
 pub(crate) use graphics_presentation::complete_selected as complete_selected_graphics;
 #[cfg(all(test, feature = "plot-core"))]
+pub(crate) use graphics_presentation::complete_fresh_selected as complete_fresh_graphics;
+#[cfg(all(test, feature = "plot-core"))]
 pub(crate) use graphics_presentation::GraphicsFlushEffectSource;
 #[cfg(feature = "plot-core")]
 pub(crate) use graphics_presentation::{
@@ -205,7 +209,10 @@ pub use graphics_presentation::{
     RuntimeGraphicsFlushOperation, RuntimeGraphicsPresentationService,
 };
 #[cfg(feature = "plot-core")]
-pub use graphics_presentation::{RuntimeGraphicsScene, RuntimeGraphicsSceneProposal};
+pub use graphics_presentation::{
+    RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation, RuntimeGraphicsScene,
+    RuntimeGraphicsSceneProposal,
+};
 pub(crate) use host_clipboard::{
     request as request_clipboard, unavailable as clipboard_unavailable,
 };

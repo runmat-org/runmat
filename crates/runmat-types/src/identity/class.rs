@@ -333,6 +333,8 @@ pub mod standard {
     pub const UI_STYLE: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.style.Style");
     pub const UI_LABEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.control.Label");
     pub const UI_PANEL: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Panel");
+    pub const UI_BUTTON_GROUP: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.container.ButtonGroup");
     pub const UI_TAB_GROUP: StaticClassIdentity =
         StaticClassIdentity::new("matlab.ui.container.TabGroup");
     pub const UI_TAB: StaticClassIdentity = StaticClassIdentity::new("matlab.ui.container.Tab");
@@ -346,6 +348,8 @@ pub mod standard {
         StaticClassIdentity::new("matlab.ui.control.Button");
     pub const UI_STATE_BUTTON: StaticClassIdentity =
         StaticClassIdentity::new("matlab.ui.control.StateButton");
+    pub const UI_CHECK_BOX: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.ui.control.CheckBox");
     pub const ZOOM_CONTROL: StaticClassIdentity =
         StaticClassIdentity::new("matlab.graphics.interaction.internal.zoom");
     pub const PAN_CONTROL: StaticClassIdentity =

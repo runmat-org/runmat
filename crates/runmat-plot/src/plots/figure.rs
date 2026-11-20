@@ -855,7 +855,10 @@ impl Figure {
         frames: Vec<super::app_control::AppControlFrame>,
     ) -> Result<(), &'static str> {
         if self.geometry_source.is_some()
-            || (!frames.is_empty() && self.kind != FigureKind::Ui)
+            || (self.kind == FigureKind::Plot
+                && frames
+                    .iter()
+                    .any(|frame| !frame.kind.supports_ordinary_figure()))
             || !super::app_control::valid_tree(&frames)
         {
             return Err("invalid or oversized app control frame list");

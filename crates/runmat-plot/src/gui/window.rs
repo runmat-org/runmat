@@ -56,6 +56,7 @@ pub struct PlotWindow<'window> {
     pub(super) presentation_count: PresentationCount,
     pub(super) app_geometry: Option<crate::plots::app_geometry::AppGeometrySurface>,
     pub(super) app_geometry_scene: Option<super::frame_command::SelectedFrameScene>,
+    pub(super) on_app_gesture: Option<super::frame_command::NativeAppGestureSink>,
 }
 
 /// Read-only count of frames submitted to the surface for presentation.

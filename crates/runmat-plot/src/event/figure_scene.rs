@@ -1,6 +1,7 @@
 //! Figure snapshots and scenes: building them from a figure, and restoring a figure from them.
 
 use super::*;
+use crate::plots::figure::FigureKind;
 
 impl FigureSnapshot {
     /// Capture a snapshot from a [`Figure`] reference.
@@ -92,11 +93,27 @@ impl FigureScene {
     pub const APP_LABEL_FONT_WEIGHT_SCHEMA_VERSION: u32 = 11;
     pub const APP_LABEL_TOOLTIP_SCHEMA_VERSION: u32 = 12;
     pub const APP_LABEL_FONT_NAME_SCHEMA_VERSION: u32 = 20;
+    pub const APP_CHECK_BOX_SCHEMA_VERSION: u32 = 21;
+    pub const APP_EXTENDED_PARENT_SCHEMA_VERSION: u32 = 22;
 
-    fn schema_for_controls(controls: &[crate::plots::app_control::AppControlFrame]) -> u32 {
-        use crate::plots::app_control::AppFontWeight;
+    fn schema_for_controls(
+        figure_kind: FigureKind,
+        controls: &[crate::plots::app_control::AppControlFrame],
+    ) -> u32 {
+        use crate::plots::app_control::{AppControlKind, AppFontWeight};
         if controls.is_empty() {
             Self::SCHEMA_VERSION
+        } else if figure_kind == FigureKind::Plot
+            || controls
+                .iter()
+                .any(|control| control.kind == AppControlKind::ButtonGroup)
+        {
+            Self::APP_EXTENDED_PARENT_SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|control| matches!(control.kind, AppControlKind::CheckBox { .. }))
+        {
+            Self::APP_CHECK_BOX_SCHEMA_VERSION
         } else if controls
             .iter()
             .any(|control| control.label_text_style.font_name.is_some())
@@ -124,10 +141,12 @@ impl FigureScene {
     pub const MIXED_APP_COMPONENT_SCHEMA_VERSION: u32 = 19;
 
     fn scene_version(
+        figure_kind: FigureKind,
         tables: &[crate::plots::figure::UiTablePresentation],
         controls: &[crate::plots::app_control::AppControlFrame],
     ) -> u32 {
-        let features = Self::schema_for_tables(tables).max(Self::schema_for_controls(controls));
+        let features =
+            Self::schema_for_tables(tables).max(Self::schema_for_controls(figure_kind, controls));
         if !tables.is_empty() && !controls.is_empty() {
             features.max(Self::MIXED_APP_COMPONENT_SCHEMA_VERSION)
         } else {
@@ -150,7 +169,11 @@ impl FigureScene {
             .collect();
 
         Self {
-            schema_version: Self::scene_version(&snapshot.ui_tables, &snapshot.app_controls),
+            schema_version: Self::scene_version(
+                snapshot.metadata.kind,
+                &snapshot.ui_tables,
+                &snapshot.app_controls,
+            ),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -204,7 +227,11 @@ impl FigureScene {
         }
 
         Ok(Self {
-            schema_version: Self::scene_version(&snapshot.ui_tables, &snapshot.app_controls),
+            schema_version: Self::scene_version(
+                snapshot.metadata.kind,
+                &snapshot.ui_tables,
+                &snapshot.app_controls,
+            ),
             geometry_overlay: None,
             geometry_physical_context: None,
             geometry_lines: Vec::new(),
@@ -407,8 +434,8 @@ impl FigureScene {
 
     pub(super) fn validate_schema_version(&self) -> Result<(), String> {
         let required_by_tables = Self::schema_for_tables(&self.ui_tables);
-        let current = Self::schema_for_controls(&self.app_controls);
-        let required = Self::scene_version(&self.ui_tables, &self.app_controls);
+        let current = Self::schema_for_controls(self.metadata.kind, &self.app_controls);
+        let required = Self::scene_version(self.metadata.kind, &self.ui_tables, &self.app_controls);
         if self.schema_version == 0 || self.schema_version > required {
             return Err(format!(
                 "unsupported figure scene schema version {} (supported 1..={})",
@@ -481,6 +508,16 @@ impl FigureScene {
         if current == Self::APP_LABEL_FONT_NAME_SCHEMA_VERSION && self.schema_version < current {
             return Err(format!(
                 "app label font names require figure scene schema version {current}"
+            ));
+        }
+        if current == Self::APP_CHECK_BOX_SCHEMA_VERSION && self.schema_version < current {
+            return Err(format!(
+                "app check boxes require figure scene schema version {current}"
+            ));
+        }
+        if current == Self::APP_EXTENDED_PARENT_SCHEMA_VERSION && self.schema_version < current {
+            return Err(format!(
+                "ordinary Figure and button group app controls require figure scene schema version {current}"
             ));
         }
         if !self.ui_tables.is_empty()

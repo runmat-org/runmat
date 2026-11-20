@@ -62,6 +62,65 @@ use crate::runtime::state::{
 use crate::wire::errors::{js_error, runtime_error_payload, runtime_error_to_js};
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) fn app_surface_opener(
+    handler: js_sys::Function,
+) -> runmat_runtime::context::WebAppSurfaceOpener {
+    use runmat_runtime::context::{RuntimeServiceFuture, WebMountedAppSurface};
+    use std::rc::Rc;
+
+    Rc::new(move || -> RuntimeServiceFuture<Result<WebMountedAppSurface, RuntimeError>> {
+        let handler = handler.clone();
+        Box::pin(async move {
+            let retirement = AppSurfaceMount(
+                web_sys::AbortController::new()
+                    .map_err(|_| app_surface_error("the host cannot retire a pending app mount"))?,
+            );
+            let pending = handler
+                .call1(&JsValue::UNDEFINED, retirement.0.signal().as_ref())
+                .map_err(|_| app_surface_error("the selected host refused the app surface request"))?;
+            let response =
+                wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&pending))
+                    .await
+                    .map_err(|_| app_surface_error("the selected host did not mount an app surface"))?;
+            let surface = Reflect::get(&response, &JsValue::from_str("surfaceId"))
+                .map_err(|_| app_surface_error("the selected host returned no surface id"))?
+                .as_f64()
+                .filter(|id| *id >= 0.0 && *id <= f64::from(u32::MAX) && id.fract() == 0.0)
+                .ok_or_else(|| app_surface_error("the selected host returned an invalid surface id"))?
+                as u32;
+            let published = Reflect::get(&response, &JsValue::from_str("published"))
+                .ok()
+                .and_then(|callback| callback.dyn_into::<js_sys::Function>().ok())
+                .ok_or_else(|| app_surface_error("the selected host has no app publication receiver"))?;
+            // Keep the exact host abort signal across the first-frame
+            // transaction and for the lifetime of the selected surface.
+            Ok(WebMountedAppSurface::new(surface, move |figure| {
+                if published.call1(&JsValue::UNDEFINED, &JsValue::from(figure)).is_err() {
+                    log::warn!("selected app host could not receive its Figure publication");
+                }
+            }, move || drop(retirement)))
+        })
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn app_surface_error(message: &'static str) -> RuntimeError {
+    runmat_runtime::build_runtime_error(message)
+        .with_identifier("RunMat:graphics:AppSurfaceMount")
+        .build()
+}
+
+#[cfg(target_arch = "wasm32")]
+struct AppSurfaceMount(web_sys::AbortController);
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for AppSurfaceMount {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn ensure_figure_event_bridge() {
     FIGURE_EVENT_OBSERVER.get_or_init(|| {
         let observer: Arc<dyn for<'a> Fn(FigureEventView<'a>) + Send + Sync> =
@@ -199,46 +258,82 @@ struct PlotSurfaceEventPayload {
 }
 
 #[cfg(target_arch = "wasm32")]
+impl PlotSurfaceEventPayload {
+    fn modifiers(&self) -> runmat_plot::core::interaction::Modifiers {
+        runmat_plot::core::interaction::Modifiers {
+            shift: self.shift_key,
+            ctrl: self.ctrl_key,
+            alt: self.alt_key,
+            meta: self.meta_key,
+        }
+    }
+
+    fn pointer_event(&self) -> Option<runmat_plot::core::PlotEvent> {
+        use runmat_plot::core::{interaction::MouseButton, PlotEvent};
+        let position = Vec2::new(self.x, self.y);
+        let button = match self.button {
+            2 => MouseButton::Right,
+            1 => MouseButton::Middle,
+            _ => MouseButton::Left,
+        };
+        let modifiers = self.modifiers();
+        Some(match self.kind.as_str() {
+            "mouseDown" => PlotEvent::MousePress {
+                position,
+                button,
+                modifiers,
+            },
+            "mouseUp" => PlotEvent::MouseRelease {
+                position,
+                button,
+                modifiers,
+            },
+            "mouseMove" => PlotEvent::MouseMove {
+                position,
+                delta: Vec2::new(self.dx, self.dy),
+                buttons: self.buttons,
+                modifiers,
+            },
+            "mouseLeave" => PlotEvent::MouseLeave,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn selected_app_pointer_event(
+    value: JsValue,
+) -> Result<runmat_plot::core::PlotEvent, JsValue> {
+    let payload: PlotSurfaceEventPayload =
+        serde_wasm_bindgen::from_value(value).map_err(|error| js_error(&error.to_string()))?;
+    if [payload.x, payload.y, payload.dx, payload.dy]
+        .iter()
+        .any(|value| !value.is_finite())
+        || (matches!(payload.kind.as_str(), "mouseDown" | "mouseUp")
+            && !(0..=2).contains(&payload.button))
+    {
+        return Err(js_error("invalid selected app pointer input"));
+    }
+    payload
+        .pointer_event()
+        .ok_or_else(|| js_error("selected app input accepts pointer events only"))
+}
+
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(js_name = handlePlotSurfaceEvent)]
 pub fn handle_plot_surface_event(surface_id: u32, event: JsValue) -> Result<(), JsValue> {
-    use runmat_plot::core::interaction::Modifiers as PlotModifiers;
-    use runmat_plot::core::interaction::MouseButton as PlotMouseButton;
     use runmat_plot::core::PlotEvent;
 
     let payload: PlotSurfaceEventPayload =
         serde_wasm_bindgen::from_value(event).map_err(|err| js_error(&err.to_string()))?;
+    if let Some(event) = payload.pointer_event() {
+        return runtime_handle_plot_surface_event(surface_id, event)
+            .map_err(|error| runtime_error_to_js(&error));
+    }
     let position = Vec2::new(payload.x, payload.y);
-    let delta = Vec2::new(payload.dx, payload.dy);
-    let button = match payload.button {
-        2 => PlotMouseButton::Right,
-        1 => PlotMouseButton::Middle,
-        _ => PlotMouseButton::Left,
-    };
-    let modifiers = PlotModifiers {
-        shift: payload.shift_key,
-        ctrl: payload.ctrl_key,
-        alt: payload.alt_key,
-        meta: payload.meta_key,
-    };
+    let modifiers = payload.modifiers();
 
     let event = match payload.kind.as_str() {
-        "mouseDown" => PlotEvent::MousePress {
-            position,
-            button,
-            modifiers,
-        },
-        "mouseUp" => PlotEvent::MouseRelease {
-            position,
-            button,
-            modifiers,
-        },
-        "mouseMove" => PlotEvent::MouseMove {
-            position,
-            delta,
-            buttons: payload.buttons,
-            modifiers,
-        },
-        "mouseLeave" => PlotEvent::MouseLeave,
         "wheel" | "trackpadScroll" => {
             let mut wheel_delta_x = payload.wheel_delta_x;
             let mut wheel_delta_y = payload.wheel_delta_y;
@@ -772,6 +867,35 @@ fn figure_error_to_js(err: FigureError) -> JsValue {
 #[cfg(all(test, target_arch = "wasm32"))]
 mod error_tests {
     use super::*;
+
+    #[wasm_bindgen_test::wasm_bindgen_test]
+    async fn app_surface_opening_keeps_the_mount_signal_until_retirement() {
+        use std::{cell::RefCell, rc::Rc};
+
+        let received = Rc::new(RefCell::new(None::<web_sys::AbortSignal>));
+        let handler = {
+            let received = received.clone();
+            Closure::wrap(Box::new(move |signal: web_sys::AbortSignal| -> JsValue {
+                *received.borrow_mut() = Some(signal);
+                let mounted = js_sys::Object::new();
+                Reflect::set(&mounted, &JsValue::from_str("surfaceId"), &JsValue::from(19_u32)).unwrap();
+                Reflect::set(
+                    &mounted,
+                    &JsValue::from_str("published"),
+                    &js_sys::Function::new_no_args("").into(),
+                ).unwrap();
+                js_sys::Promise::resolve(&mounted).into()
+            }) as Box<dyn FnMut(web_sys::AbortSignal) -> JsValue>)
+        };
+        let opener = app_surface_opener(handler.as_ref().unchecked_ref::<js_sys::Function>().clone());
+        let pending = opener();
+        assert!(received.borrow().is_none(), "mount must wait until the first poll");
+        let mount = pending.await.unwrap();
+        let signal = received.borrow().as_ref().unwrap().clone();
+        assert!(!signal.aborted());
+        drop(mount);
+        assert!(signal.aborted());
+    }
 
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn scene_and_axes_position_errors_keep_their_public_codes() {

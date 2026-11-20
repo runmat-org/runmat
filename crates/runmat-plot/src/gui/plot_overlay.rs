@@ -32,6 +32,7 @@ pub struct PlotOverlay {
     axes_plot_rects: Vec<Rect>,
     /// Cached toolbar rectangle (egui points)
     toolbar_rect: Option<Rect>,
+    app_control_regions: Vec<[f32; 4]>,
 
     // Toolbar state
     want_save_png: bool,
@@ -123,7 +124,7 @@ impl Default for OverlayConfig {
 /// Information about the current frame's UI state
 #[derive(Debug)]
 pub struct FrameInfo {
-/// The plot area where WGPU should render
+    /// The plot area where WGPU should render
     pub plot_area: Option<Rect>,
 
     /// Whether the UI consumed any input events
@@ -134,6 +135,8 @@ pub struct FrameInfo {
 
     /// Observation from the exact layout pass; the host must acknowledge its presentation.
     pub app_geometry: crate::plots::app_geometry::AppFrameGeometry,
+    /// Pointer intent from this pass. Only the live presenter may admit it.
+    pub app_activation: Option<u32>,
 }
 
 #[derive(Debug, Default)]
@@ -290,6 +293,7 @@ impl PlotOverlay {
             plot_area: None,
             axes_plot_rects: Vec::new(),
             toolbar_rect: None,
+            app_control_regions: Vec::new(),
             want_save_png: false,
             want_save_svg: false,
             want_reset_view: false,
@@ -1183,11 +1187,26 @@ impl PlotOverlay {
         config: &OverlayConfig,
         metrics: OverlayMetrics,
     ) -> FrameInfo {
+        self.render_app_frame(ctx, plot_renderer, config, metrics, None)
+    }
+
+    pub(crate) fn render_app_frame(
+        &mut self,
+        ctx: &Context,
+        plot_renderer: &mut PlotRenderer,
+        config: &OverlayConfig,
+        metrics: OverlayMetrics,
+        app_input: Option<(&crate::plots::app_geometry::AppGeometryAttempt, bool)>,
+    ) -> FrameInfo {
         let mut consumed_input = false;
         let mut plot_area = None;
         self.table_icon_textures
             .prepare(ctx, plot_renderer.last_figure.as_ref());
         let mut app_geometry = crate::plots::app_geometry::AppFrameGeometry::default();
+        let mut app_activation = None;
+        let input_epoch = app_input
+            .filter(|&(_, interactive)| interactive)
+            .and_then(|(attempt, _)| attempt.input_epoch());
 
         // Render main plot area
         let central_response = egui::CentralPanel::default()
@@ -1207,15 +1226,19 @@ impl PlotOverlay {
                 plot_area = Some(self.render_plot_area(ui, plot_renderer, config));
                 if let Some(figure) = &plot_renderer.last_figure {
                     ui_table_overlay::paint(ui, viewport, figure, &self.table_icon_textures);
-                    let layer = ui.id().with("app-controls");
+                    // A press started on another scene/surface cannot finish
+                    // on this one, even if it reused the same control slot.
+                    let layer = ui.id().with(("app-controls", input_epoch));
                     // A replayed frame has no callback ingress binding.
                     app_geometry = crate::overlay::app_control::paint_tree(
                         ui,
                         viewport,
                         layer,
                         figure.app_control_frames(),
-                        false,
-                        |_| {},
+                        input_epoch.is_some(),
+                        |activation| {
+                            app_activation.get_or_insert(activation.slot);
+                        },
                     );
                 }
             });
@@ -1226,6 +1249,11 @@ impl PlotOverlay {
 
         // Store plot area for next frame
         self.plot_area = plot_area;
+        self.app_control_regions.clear();
+        if app_input.is_some() {
+            self.app_control_regions
+                .extend(app_geometry.input_regions());
+        }
         crate::collaboration::render_presence(
             ctx,
             &plot_renderer.presence().revision,
@@ -1238,6 +1266,7 @@ impl PlotOverlay {
             consumed_input,
             metrics,
             app_geometry,
+            app_activation,
         }
     }
 
@@ -3953,7 +3982,17 @@ impl PlotOverlay {
             .capture_regions()
             .iter()
             .map(|rect| [rect.min.x, rect.min.y, rect.max.x, rect.max.y])
+            .chain(self.app_control_regions.iter().copied())
             .collect()
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn app_control_contains(&self, p: Pos2) -> bool {
+        self.app_control_regions
+            .iter()
+            .any(|&[left, top, right, bottom]| {
+                p.x >= left && p.x <= right && p.y >= top && p.y <= bottom
+            })
     }
 }
 

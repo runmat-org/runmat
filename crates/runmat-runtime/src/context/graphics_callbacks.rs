@@ -65,6 +65,8 @@ struct Envelope {
     event: GraphicsCallbackHostEvent,
     payload: Option<GraphicsCallbackRolePayload>,
     reply: Option<Arc<HostReply>>,
+    #[cfg(feature = "plot-core")]
+    app_gesture: Option<runmat_plot::plots::app_geometry::AppControlGesture>,
 }
 
 /// This is the sole part that may cross the GUI/worker boundary.
@@ -150,6 +152,8 @@ impl GraphicsCallbackIngress {
                 event,
                 payload: None,
                 reply: None,
+                #[cfg(feature = "plot-core")]
+                app_gesture: None,
             })
             .map_err(|error| match error {
                 TrySendError::Full(envelope) => GraphicsCallbackIngressError {
@@ -202,6 +206,84 @@ impl GraphicsCallbackIngress {
         self.request_inner(event, Some(payload))
     }
 
+    /// Admit one real app-surface gesture to the existing bounded queue.
+    /// Admission is a transport result, never an application receipt.
+    #[cfg(feature = "plot-core")]
+    pub fn send_app_gesture(
+        &self,
+        event: GraphicsCallbackHostEvent,
+        payload: GraphicsCallbackRolePayload,
+        gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+        host_queue: &Arc<AtomicBool>,
+    ) -> Result<(), GraphicsCallbackIngressError> {
+        self.enqueue_app_gesture(event, payload, gesture, host_queue, None)
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    pub(crate) fn request_app_gesture(
+        &self,
+        event: GraphicsCallbackHostEvent,
+        payload: GraphicsCallbackRolePayload,
+        gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+        host_queue: &Arc<AtomicBool>,
+    ) -> Result<GraphicsCallbackHostTicket, GraphicsCallbackIngressError> {
+        let (reply, ticket) = HostReply::new();
+        self.enqueue_app_gesture(event, payload, gesture, host_queue, Some(reply))?;
+        Ok(ticket)
+    }
+
+    #[cfg(feature = "plot-core")]
+    fn enqueue_app_gesture(
+        &self,
+        event: GraphicsCallbackHostEvent,
+        payload: GraphicsCallbackRolePayload,
+        gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+        host_queue: &Arc<AtomicBool>,
+        reply: Option<Arc<HostReply>>,
+    ) -> Result<(), GraphicsCallbackIngressError> {
+        let fail = |failure| GraphicsCallbackIngressError { event, failure };
+        let (figure, scene) = payload.figure_and_scene();
+        if self.representation != IngressRepresentation::Bound
+            || !Arc::ptr_eq(&self.closed, host_queue)
+            || event.figure != self.figure
+            || event.kind != self.kind
+            || !payload.matches_role(event.kind)
+            || !gesture.figure().shares_lease(figure)
+            || !gesture.scene().shares_lease(scene)
+        {
+            return Err(fail(GraphicsCallbackIngressFailure::MismatchedScope));
+        }
+        if !self.is_live() || !gesture.is_live() {
+            return Err(fail(GraphicsCallbackIngressFailure::Retired));
+        }
+        self.sender
+            .try_send(Envelope {
+                registration: self.registration,
+                claim: Arc::clone(&self.live),
+                event,
+                payload: Some(payload),
+                reply: reply.clone(),
+                app_gesture: Some(gesture.clone()),
+            })
+            .map_err(|error| match error {
+                TrySendError::Full(_) => fail(GraphicsCallbackIngressFailure::Full),
+                TrySendError::Disconnected(_) => fail(GraphicsCallbackIngressFailure::Closed),
+            })?;
+        let retired = !self.is_live() || !gesture.is_live();
+        if retired {
+            if let Some(reply) = &reply {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+        }
+        self.admission_wake.notify_one();
+        signal_waiters(&self.wait_wake);
+        if retired && reply.is_none() {
+            Err(fail(GraphicsCallbackIngressFailure::Retired))
+        } else {
+            Ok(())
+        }
+    }
+
     fn request_inner(
         &self,
         event: GraphicsCallbackHostEvent,
@@ -233,6 +315,8 @@ impl GraphicsCallbackIngress {
                 event,
                 payload,
                 reply: Some(Arc::clone(&reply)),
+                #[cfg(feature = "plot-core")]
+                app_gesture: None,
             })
             .map_err(|error| match error {
                 TrySendError::Full(envelope) => GraphicsCallbackIngressError {
@@ -435,6 +519,14 @@ impl RuntimeGraphicsCallbackQueue {
 
     pub fn downgrade(&self) -> WeakRuntimeGraphicsCallbackQueue {
         WeakRuntimeGraphicsCallbackQueue(Rc::downgrade(&self.0))
+    }
+
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    pub(crate) fn host_admission_token(&self) -> Arc<AtomicBool> {
+        self.0.closed.clone()
     }
 
     pub fn new_for_selected(
@@ -1015,7 +1107,14 @@ impl RuntimeGraphicsCallbackQueue {
         let nested_scene_admitted = queue.nested_scene_admitted(parent, &envelope);
         #[cfg(not(all(feature = "gui", not(target_arch = "wasm32"))))]
         let nested_scene_admitted = parent.is_none();
-        if !payload_valid() || !nested_scene_admitted {
+        let gesture_live = || {
+            #[cfg(feature = "plot-core")]
+            if let Some(gesture) = &envelope.app_gesture {
+                return gesture.is_live();
+            }
+            true
+        };
+        if !payload_valid() || !nested_scene_admitted || !gesture_live() {
             if let Some(reply) = &envelope.reply {
                 reply.reject_queued(GraphicsCallbackHostFailure::Retired);
             }
@@ -1047,6 +1146,14 @@ impl RuntimeGraphicsCallbackQueue {
             *queue.0.in_flight.borrow_mut() = None;
             return Ok(DispatchStep::Settled);
         };
+        if !gesture_live() {
+            invocation.abort_before_invocation();
+            if let Some(reply) = &envelope.reply {
+                reply.reject_queued(GraphicsCallbackHostFailure::Retired);
+            }
+            *queue.0.in_flight.borrow_mut() = None;
+            return Ok(DispatchStep::Settled);
+        }
         if let Some(reply) = envelope.reply.as_ref() {
             if !reply.begin() {
                 invocation.abort_before_invocation();

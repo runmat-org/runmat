@@ -13,20 +13,76 @@ impl RunMatSession {
         surface: u32,
         gui: &runmat_config::runtime::GuiConfig,
     ) -> Result<(), runmat_runtime::RuntimeError> {
-        use runmat_runtime::context::{RuntimeGraphicsCallbackQueue, WebGraphicsAttachment};
         let port = runmat_runtime::builtins::plotting::web::capture_surface_presentation_port(
             &self.runtime_context,
             surface,
         )?;
+        self.install_web_graphics_port(port, gui)
+    }
+
+    /// Select an existing, owned unbound canvas for one new App Figure.
+    #[cfg(target_arch = "wasm32")]
+    pub fn reserve_web_graphics_surface(
+        &mut self,
+        surface: u32,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        let port =
+            runmat_runtime::builtins::plotting::web::reserve_fresh_surface_presentation_port(
+                &self.runtime_context,
+                surface,
+            )?;
+        self.install_web_graphics_port(port, gui)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn install_web_graphics_port(
+        &mut self,
+        port: runmat_runtime::builtins::plotting::web::WebSurfacePresentationPort,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        self.install_web_graphics_owner(gui, move |runtime, queue, limit| {
+            runmat_runtime::context::WebGraphicsAttachment::new(runtime, port, queue, limit)
+        })
+    }
+
+    /// Install an inert selected host for future app Figure requests on this
+    /// session's own worker. It does not select or mount a canvas.
+    #[cfg(target_arch = "wasm32")]
+    pub fn install_lazy_web_app_surface_opener(
+        &mut self,
+        opener: runmat_runtime::context::WebAppSurfaceOpener,
+        gui: &runmat_config::runtime::GuiConfig,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        if self.runtime_context.service_ports().graphics_presentation().is_some() {
+            return Err(runmat_runtime::build_runtime_error(
+                "cannot replace an active graphics presentation with a lazy app opener",
+            ).build());
+        }
+        self.install_web_graphics_owner(gui, move |runtime, queue, limit| {
+            runmat_runtime::context::WebGraphicsAttachment::new_lazy(runtime, opener, queue, limit)
+        })
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn install_web_graphics_owner(
+        &mut self,
+        gui: &runmat_config::runtime::GuiConfig,
+        attachment: impl FnOnce(
+            &runmat_runtime::context::RuntimeContext,
+            runmat_runtime::context::WeakRuntimeGraphicsCallbackQueue,
+            std::num::NonZeroUsize,
+        ) -> Result<runmat_runtime::context::WebGraphicsAttachment, runmat_runtime::RuntimeError>,
+    ) -> Result<(), runmat_runtime::RuntimeError> {
+        use runmat_runtime::context::RuntimeGraphicsCallbackQueue;
         let queue = RuntimeGraphicsCallbackQueue::new_for_selected(
             &self.runtime_context,
             gui.maximum_pending_callbacks,
             gui.maximum_callback_registrations,
         );
         let presentation: Rc<dyn RuntimeGraphicsPresentationService> =
-            Rc::new(WebGraphicsAttachment::new(
+            Rc::new(attachment(
                 &self.runtime_context,
-                port,
                 queue.downgrade(),
                 gui.maximum_snapshot_bytes,
             )?);
@@ -42,16 +98,10 @@ impl RunMatSession {
             queue.close();
             return Err(error);
         }
-        let previous = self
-            .runtime_context
-            .service_ports()
-            .graphics_presentation()
-            .cloned();
+        let previous = self.runtime_context.service_ports().clone();
         let previous_queue = self.graphics_callbacks.replace(queue);
         self.runtime_context = staged;
-        if let Some(previous) = previous {
-            previous.retire();
-        }
+        previous.retire_graphics_presentation();
         if let Some(previous) = previous_queue {
             previous.close();
         }
@@ -76,10 +126,56 @@ impl RunMatSession {
         Ok(())
     }
 
-    pub(super) fn retire_graphics_host(&self) {
-        if let Some(service) = self.runtime_context.service_ports().graphics_presentation() {
-            service.retire();
+    /// Used by the same-worker SDK while it owns this session's foreground
+    /// slot. Never run an independent drain concurrently with that caller.
+    #[cfg(target_arch = "wasm32")]
+    pub fn web_app_input_epoch(&self, surface: u32) -> Result<u32, runmat_runtime::RuntimeError> {
+        self.runtime_context
+            .service_ports()
+            .require_graphics_presentation("selected app input")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?
+            .web_app_input_epoch(&self.runtime_context, surface)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub async fn handle_web_app_input(
+        &mut self,
+        surface: u32,
+        epoch: u32,
+        event: runmat_runtime::context::WebGraphicsPointerEvent,
+    ) -> Result<bool, runmat_runtime::RuntimeError> {
+        use runmat_runtime::{build_runtime_error, context::GraphicsCallbackResult};
+        let queue = self.graphics_callbacks.as_ref().ok_or_else(|| {
+            build_runtime_error("selected app input has no callback queue").build()
+        })?;
+        let service = self
+            .runtime_context
+            .service_ports()
+            .require_graphics_presentation("selected app input")
+            .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
+        let Some(ticket) =
+            service.request_web_app_input(&self.runtime_context, surface, epoch, event)?
+        else {
+            return Ok(false);
+        };
+        queue.process().await?;
+        match ticket.await {
+            Ok(GraphicsCallbackResult::Completed) => Ok(true),
+            Ok(_) => Err(build_runtime_error(
+                "selected app gesture returned another callback kind",
+            )
+            .build()),
+            Err(cause) => Err(build_runtime_error(format!(
+                "selected app gesture did not complete: {cause:?}"
+            ))
+            .build()),
         }
+    }
+
+    pub(super) fn retire_graphics_host(&self) {
+        self.runtime_context
+            .service_ports()
+            .retire_graphics_presentation();
         if let Some(callbacks) = &self.graphics_callbacks {
             callbacks.close();
         }
@@ -220,9 +316,9 @@ impl RunMatSession {
         &mut self,
         service: Rc<dyn RuntimeGraphicsPresentationService>,
     ) {
-        if let Some(previous) = self.runtime_context.service_ports().graphics_presentation() {
-            previous.retire();
-        }
+        self.runtime_context
+            .service_ports()
+            .retire_graphics_presentation();
         let ports = self
             .runtime_context
             .service_ports()

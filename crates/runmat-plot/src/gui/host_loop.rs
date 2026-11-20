@@ -328,6 +328,7 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
             return;
         };
         let (figure, selected_scene) = frame.take_figure();
+        let on_app_gesture = frame.take_app_gesture_sink();
         hosted.presented_scene = None;
         let app_scene = if figure.app_control_frames().is_empty() {
             None
@@ -336,7 +337,7 @@ impl ApplicationHandler<NativeWindowRequest> for HostApplication {
         };
         let result = hosted
             .window
-            .set_frame_figure(figure, app_scene)
+            .set_frame_figure(figure, app_scene, on_app_gesture)
             .map_err(|error| FrameError::Prepare(error.to_string()))
             .and_then(|()| {
                 hosted

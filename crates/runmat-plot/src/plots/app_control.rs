@@ -31,6 +31,7 @@ pub(crate) fn bounded_app_control_frames<'de, D: serde::Deserializer<'de>>(
 )]
 pub enum AppControlKind {
     Panel,
+    ButtonGroup,
     TabGroup {
         location: TabLocation,
         selected_slot: Option<u32>,
@@ -40,6 +41,9 @@ pub enum AppControlKind {
     Label,
     PushButton,
     StateButton {
+        value: bool,
+    },
+    CheckBox {
         value: bool,
     },
 }
@@ -187,7 +191,9 @@ pub struct AppControlFrame {
 impl AppControlFrame {
     pub fn defaults(slot: u32, kind: AppControlKind) -> Self {
         let (position, text, alignment) = match kind {
-            AppControlKind::Panel => ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Left),
+            AppControlKind::Panel | AppControlKind::ButtonGroup => {
+                ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Left)
+            }
             AppControlKind::TabGroup { .. } => {
                 ([20.0, 20.0, 260.0, 221.0], "", AppTextAlignment::Center)
             }
@@ -203,6 +209,11 @@ impl AppControlFrame {
                 [100.0, 100.0, 100.0, 22.0],
                 "State Button",
                 AppTextAlignment::Center,
+            ),
+            AppControlKind::CheckBox { .. } => (
+                [100.0, 100.0, 84.0, 22.0],
+                "Check Box",
+                AppTextAlignment::Left,
             ),
         };
         Self {
@@ -233,7 +244,7 @@ impl AppControlFrame {
                 (None, _) => true,
             }
             && self.grid_cell.is_none_or(GridCell::is_valid)
-            && (self.kind == AppControlKind::Label || self.label_text_style.is_default())
+            && (self.kind.has_styled_text() || self.label_text_style.is_default())
             && self
                 .label_text_style
                 .font_name
@@ -250,7 +261,7 @@ impl AppControlFrame {
             && self.points <= 512.0
             && self.text.len() <= MAX_APP_CONTROL_TEXT_BYTES
             && self.tooltip.len() <= MAX_APP_CONTROL_TEXT_BYTES
-            && (self.kind == AppControlKind::Label || self.tooltip.is_empty())
+            && (self.kind.has_styled_text() || self.tooltip.is_empty())
             && [self.font_color, self.background_color]
                 .iter()
                 .flatten()
@@ -279,21 +290,64 @@ impl AppControlKind {
     pub fn accepts_children(self) -> bool {
         matches!(
             self,
-            Self::Panel | Self::TabGroup { .. } | Self::Tab | Self::GridLayout
+            Self::Panel | Self::ButtonGroup | Self::TabGroup { .. } | Self::Tab | Self::GridLayout
         )
     }
 
-    pub fn is_button(self) -> bool {
-        matches!(self, Self::PushButton | Self::StateButton { .. })
+    pub fn is_pressable(self) -> bool {
+        self == Self::PushButton || self.value().is_some()
+    }
+
+    pub fn value(self) -> Option<bool> {
+        match self {
+            Self::StateButton { value } | Self::CheckBox { value } => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Keep a toggle's exact kind when changing its value.
+    pub fn with_value(self, value: bool) -> Option<Self> {
+        match self {
+            Self::StateButton { .. } => Some(Self::StateButton { value }),
+            Self::CheckBox { .. } => Some(Self::CheckBox { value }),
+            _ => None,
+        }
+    }
+
+    pub fn has_styled_text(self) -> bool {
+        matches!(self, Self::Label | Self::CheckBox { .. })
+    }
+
+    /// Keeping an ordinary Figure in its original plotting mode does not
+    /// grant every app-only control or container permission to live on it.
+    pub fn supports_ordinary_figure(self) -> bool {
+        matches!(
+            self,
+            Self::Label
+                | Self::ButtonGroup
+                | Self::CheckBox { .. }
+                | Self::TabGroup { .. }
+                | Self::Tab
+        )
     }
 
     /// The same typed relation governs live attachment and replay. None
-    /// denotes an app Figure; a leaf can never be a parent.
+    /// denotes a Figure; a leaf can never be a parent.
     pub fn accepts_parent(self, parent: Option<Self>) -> bool {
         match self {
             Self::Tab => matches!(parent, Some(Self::TabGroup { .. })),
+            // Check boxes are ordinary children of a ButtonGroup. They do
+            // not participate in its radio/toggle selection semantics.
+            Self::CheckBox { .. } => matches!(
+                parent,
+                None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
+            ),
+            Self::TabGroup { .. } => matches!(
+                parent,
+                None | Some(Self::Panel | Self::ButtonGroup | Self::Tab | Self::GridLayout)
+            ),
             Self::Panel
-            | Self::TabGroup { .. }
+            | Self::ButtonGroup
             | Self::GridLayout
             | Self::Label
             | Self::PushButton
@@ -318,7 +372,11 @@ impl AppControlKind {
     }
 
     pub fn has_panel_title(self) -> bool {
-        matches!(self, Self::Panel | Self::Tab)
+        self.has_panel_body() || self == Self::Tab
+    }
+
+    pub fn has_panel_body(self) -> bool {
+        matches!(self, Self::Panel | Self::ButtonGroup)
     }
 }
 

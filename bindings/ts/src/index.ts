@@ -711,6 +711,13 @@ export type PlotSurfaceHostAction = {
   kind: "createFeaStudy";
 };
 
+/** Pointer input supported by a session's explicitly attached app surface. */
+export type AppGraphicsPointerEvent = Extract<
+  PlotSurfaceEvent,
+  { kind: "mouseDown" | "mouseUp" | "mouseMove" | "mouseLeave" }
+>;
+export type AppGraphicsPointerHandler = (event: AppGraphicsPointerEvent) => Promise<boolean>;
+
 export type StdoutStreamKind = "stdout" | "stderr" | "clear";
 
 export interface StdoutEntry {
@@ -850,6 +857,18 @@ export type ExternalWebHandler = (
   address: string,
   signal: AbortSignal
 ) => ExternalWebLaunch | Promise<ExternalWebLaunch>;
+
+/** Mount and return a new unbound canvas on this worker. Abort revokes the
+ * exact canvas, even after the mount acknowledges. */
+export type AppGraphicsSurfaceOpener = (
+  signal: AbortSignal
+) => MountedAppGraphicsSurface | Promise<MountedAppGraphicsSurface>;
+
+export interface MountedAppGraphicsSurface {
+  surfaceId: number;
+  /** Called once after the exact app Figure committed its first frame. */
+  published(figure: number): void;
+}
 
 export interface AxesInfo {
   handle: number;
@@ -1414,6 +1433,12 @@ export interface RunMatSessionHandle {
   currentFigureHandle?(): Promise<number>;
   /** Select an already bound, same-worker surface. Does not bind a Figure or create a canvas. */
   attachGraphicsSurface?(surfaceId: number): Promise<void>;
+  /** Reserve one installed, unbound app canvas for a subsequent fresh Figure. */
+  reserveAppGraphicsSurface?(surfaceId: number): Promise<void>;
+  /** Install a host that mounts a canvas only when an actual app Figure is requested. */
+  setAppGraphicsSurfaceOpener?(opener: AppGraphicsSurfaceOpener): Promise<void>;
+  /** Capture this attachment for one installed DOM handler. Reattach invalidates it. */
+  captureAppGraphicsPointer?(surfaceId: number): Promise<AppGraphicsPointerHandler>;
   /** Retire the selected presentation/callback owner without destroying the canvas. */
   detachGraphicsSurface?(): Promise<void>;
   dispose(): void;
@@ -1545,6 +1570,10 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
   importFigureSceneFromPath?: (path: string) => number | null | Promise<number | null>;
   currentFigureHandle?: () => number;
   attachGraphicsSurface?: (surfaceId: number) => void;
+  reserveAppGraphicsSurface?: (surfaceId: number) => void;
+  setAppGraphicsSurfaceOpener?: (opener: AppGraphicsSurfaceOpener) => void;
+  captureAppGraphicsPointerEpoch?: (surfaceId: number) => number;
+  handleAppGraphicsPointer?: (surfaceId: number, epoch: number, event: AppGraphicsPointerEvent) => Promise<boolean>;
   detachGraphicsSurface?: () => void;
   dispose?: () => void;
   telemetryConsent(): boolean;
@@ -3193,6 +3222,30 @@ class WebRunMatSession implements RunMatSessionHandle {
     this.ensureActive();
     requireNativeFunction(this.native, "attachGraphicsSurface");
     this.native.attachGraphicsSurface(surfaceId);
+  }
+
+  async reserveAppGraphicsSurface(surfaceId: number): Promise<void> {
+    this.ensureActive();
+    requireNativeFunction(this.native, "reserveAppGraphicsSurface");
+    this.native.reserveAppGraphicsSurface(surfaceId);
+  }
+
+  async setAppGraphicsSurfaceOpener(opener: AppGraphicsSurfaceOpener): Promise<void> {
+    this.ensureActive();
+    requireNativeFunction(this.native, "setAppGraphicsSurfaceOpener");
+    this.native.setAppGraphicsSurfaceOpener(opener);
+  }
+
+  async captureAppGraphicsPointer(surfaceId: number): Promise<AppGraphicsPointerHandler> {
+    this.ensureActive();
+    const native = this.native;
+    requireNativeFunction(native, "captureAppGraphicsPointerEpoch");
+    requireNativeFunction(native, "handleAppGraphicsPointer");
+    const epoch = native.captureAppGraphicsPointerEpoch(surfaceId);
+    return async (event) => {
+      this.ensureActive();
+      return native.handleAppGraphicsPointer(surfaceId, epoch, event);
+    };
   }
 
   async detachGraphicsSurface(): Promise<void> {

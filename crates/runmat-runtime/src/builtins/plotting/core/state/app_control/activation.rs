@@ -1,7 +1,7 @@
 //! Turn exact selected button input into the state change and callback.
 
 use super::*;
-#[cfg(test)]
+#[cfg(any(test, all(feature = "plot-web", target_arch = "wasm32")))]
 use crate::context::GraphicsCallbackHostTicket;
 use crate::context::{
     GraphicsCallbackHostEvent, GraphicsCallbackResult, GraphicsCallbackRolePayload,
@@ -11,12 +11,32 @@ use std::rc::Rc;
 
 pub(super) struct RegisteredAction {
     pub(super) token: Option<callbacks::PlotCallableToken>,
-    // The selected queue owns the responder in all builds. Only the
-    // input fixture needs an ingress until a presenter can submit gestures.
-    #[cfg(test)]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     role: GraphicsCallbackKind,
-    #[cfg(test)]
+    #[cfg(any(
+        test,
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
     ingress: GraphicsCallbackIngress,
+}
+
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+impl Drop for RegisteredAction {
+    fn drop(&mut self) {
+        // A numeric Figure clear/close can retire the subtree outside the
+        // installing Runtime. Revoke the exact claim without finding a queue
+        // through whatever happens to be the ambient Runtime at that point.
+        self.ingress.revoke();
+    }
 }
 
 pub(super) struct PreparedAction {
@@ -144,9 +164,17 @@ pub(super) fn install(
                 &selection,
                 Some(RegisteredAction {
                     token: action.token,
-                    #[cfg(test)]
+                    #[cfg(any(
+                        test,
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        all(feature = "plot-web", target_arch = "wasm32")
+                    ))]
                     role,
-                    #[cfg(test)]
+                    #[cfg(any(
+                        test,
+                        all(feature = "gui", not(target_arch = "wasm32")),
+                        all(feature = "plot-web", target_arch = "wasm32")
+                    ))]
                     ingress: _ingress,
                 }),
                 name,
@@ -216,6 +244,78 @@ pub(super) fn request_activation(
     scene: &GraphicsSceneLease,
     slot: u32,
 ) -> BuiltinResult<Option<GraphicsCallbackHostTicket>> {
+    let Some((ingress, event, payload)) = select_activation(figure, scene, slot)? else {
+        return Ok(None);
+    };
+    ingress
+        .request_bound(event, payload)
+        .map(Some)
+        .map_err(|_| failure("app control", "the selected queue could not accept input"))
+}
+
+#[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
+pub(crate) fn submit_presented_activation(
+    gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+    host_queue: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> BuiltinResult<()> {
+    let Some((ingress, event, payload)) =
+        select_activation(gesture.figure(), gesture.scene(), gesture.slot())?
+    else {
+        return Ok(());
+    };
+    ingress
+        .send_app_gesture(event, payload, gesture, host_queue)
+        .map_err(|error| {
+            failure(
+                "app control",
+                format!(
+                    "the selected queue could not accept the gesture: {:?}",
+                    error.failure
+                ),
+            )
+        })
+}
+
+#[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+pub(crate) fn request_presented_activation(
+    gesture: runmat_plot::plots::app_geometry::AppControlGesture,
+    host_queue: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> BuiltinResult<Option<GraphicsCallbackHostTicket>> {
+    let Some((ingress, event, payload)) =
+        select_activation(gesture.figure(), gesture.scene(), gesture.slot())?
+    else {
+        return Ok(None);
+    };
+    ingress
+        .request_app_gesture(event, payload, gesture, host_queue)
+        .map(Some)
+        .map_err(|error| {
+            failure(
+                "app control",
+                format!(
+                    "the selected queue could not accept the gesture: {:?}",
+                    error.failure
+                ),
+            )
+        })
+}
+
+#[cfg(any(
+    test,
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn select_activation(
+    figure: &GraphicsReceiverRef,
+    scene: &GraphicsSceneLease,
+    slot: u32,
+) -> BuiltinResult<
+    Option<(
+        GraphicsCallbackIngress,
+        GraphicsCallbackHostEvent,
+        GraphicsCallbackRolePayload,
+    )>,
+> {
     const NAME: &str = "app control";
     let GraphicsReceiverKind::Figure { figure: id } = figure.kind() else {
         return Err(failure(NAME, "input requires the presented Figure"));
@@ -284,17 +384,15 @@ pub(super) fn request_activation(
             )
         }
     };
-    ingress
-        .request_bound(
-            GraphicsCallbackHostEvent {
-                figure: id,
-                kind: role,
-                position: None,
-            },
-            payload,
-        )
-        .map(Some)
-        .map_err(|_| failure(NAME, "the selected queue could not accept input"))
+    Ok(Some((
+        ingress,
+        GraphicsCallbackHostEvent {
+            figure: id,
+            kind: role,
+            position: None,
+        },
+        payload,
+    )))
 }
 
 enum Change {
@@ -336,11 +434,12 @@ async fn invoke(
             &selection,
             NAME,
             |frame| {
-                let AppControlKind::StateButton { value } = frame.kind else {
-                    return Err(failure(NAME, "ValueChanged requires a state button"));
-                };
+                let value = frame
+                    .kind
+                    .value()
+                    .ok_or_else(|| failure(NAME, "ValueChanged requires a toggle control"))?;
                 let next = !value;
-                frame.kind = AppControlKind::StateButton { value: next };
+                frame.kind = frame.kind.with_value(next).expect("validated toggle");
                 Ok((value, next))
             },
             true,
@@ -353,13 +452,31 @@ async fn invoke(
         Change::Push
     };
     work.check()?;
+    let callback = run_callback(runtime, &work, control, changes, token, source).await;
+    let (figure, original) = payload.figure_and_scene();
+    let presentation = present_successor(runtime, &work, figure, original).await;
+    // A callback error remains the primary diagnostic. Its already-applied
+    // toggle still needs a paint attempt; a paint failure alone is not success.
+    callback?;
+    presentation?;
+    Ok(GraphicsCallbackResult::Completed)
+}
+
+async fn run_callback(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    control: &GraphicsReceiverRef,
+    changes: Change,
+    token: Option<callbacks::PlotCallableToken>,
+    source: Option<SessionSourceEvaluation>,
+) -> BuiltinResult<()> {
+    const NAME: &str = "app control";
     let Some(token) = token else {
-        return Ok(GraphicsCallbackResult::Completed);
+        return Ok(());
     };
     if let Some(source) = source {
         source.evaluate(runtime.clone()).await?;
-        work.check()?;
-        return Ok(GraphicsCallbackResult::Completed);
+        return work.check();
     }
     let source_object = graphics_receiver::graphics_receiver_object(control.clone())
         .map_err(|source| plotting_error_with_source(NAME, source.to_string(), source))?
@@ -381,8 +498,54 @@ async fn invoke(
     };
     work.check()?;
     crate::call_feval_async_with_outputs_in_context(runtime, function, &args, 0).await?;
+    work.check()
+}
+
+async fn present_successor(
+    runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
+    receiver: &GraphicsReceiverRef,
+    original: &GraphicsSceneLease,
+) -> BuiltinResult<()> {
+    const NAME: &str = "app control";
     work.check()?;
-    Ok(GraphicsCallbackResult::Completed)
+    let successor = runtime
+        .graphics_callback_mutation()
+        .and_then(|scope| scope.final_scene(receiver, original))
+        .ok_or_else(|| failure(NAME, "control input no longer owns its scene"))?;
+    if successor.shares_lease(original) {
+        return Ok(());
+    }
+    let handle = FigureHandle::from(successor.figure());
+    let scene = {
+        let guard = registry();
+        let state = guard
+            .figures
+            .get(&handle)
+            .filter(|state| {
+                state.scene_lease.shares_lease(&successor)
+                    && state
+                        .figure_receiver
+                        .as_ref()
+                        .is_some_and(|figure| figure.shares_lease(receiver))
+            })
+            .ok_or_else(|| failure(NAME, "control scene retired before presentation"))?;
+        RuntimeGraphicsScene {
+            receiver: receiver.clone(),
+            snapshot: FigureSnapshotEntry {
+                handle,
+                revision: state.revision,
+                scene_lease: successor,
+                figure: state.figure.snapshot(),
+            },
+        }
+    };
+    let service = runtime
+        .service_ports()
+        .require_graphics_presentation(NAME)
+        .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?;
+    present(runtime, service.as_ref(), &scene).await?;
+    work.check()
 }
 
 fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResult<RootedValue> {

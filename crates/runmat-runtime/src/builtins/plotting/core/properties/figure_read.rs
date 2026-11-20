@@ -13,7 +13,27 @@ pub(super) fn get_compatibility(
 ) -> BuiltinResult<Value> {
     let snapshot = super::super::state::figure_property_snapshot_alias(handle)
         .map_err(|error| map_figure_error(builtin, error))?;
+    if snapshot.figure.kind() == FigureKind::Plot
+        && !snapshot.figure.app_control_frames().is_empty()
+        && reads_children(property)
+    {
+        return get_selected(
+            snapshot
+                .selection
+                .as_ref()
+                .ok_or_else(|| super::receiver::property_unavailable(builtin))?,
+            property,
+            builtin,
+        );
+    }
     render(snapshot, property, None, builtin)
+}
+
+fn reads_children(property: Option<&str>) -> bool {
+    matches!(
+        property.map(canonical_property_name).as_deref(),
+        None | Some("children")
+    )
 }
 
 pub(super) fn get_selected(
@@ -24,11 +44,10 @@ pub(super) fn get_selected(
     let snapshot = selection
         .figure_snapshot()
         .map_err(|error| map_figure_error(builtin, error))?;
-    let app_children = if snapshot.figure.kind() == FigureKind::Ui
-        && matches!(
-            property.map(canonical_property_name).as_deref(),
-            None | Some("children")
-        ) {
+    let app_children = if reads_children(property)
+        && (snapshot.figure.kind() == FigureKind::Ui
+            || !snapshot.figure.app_control_frames().is_empty())
+    {
         let runtime = crate::context::legacy::active()
             .ok_or_else(|| super::receiver::property_unavailable(builtin))?;
         super::super::state::app_control::read_figure_children(&runtime, selection, builtin)?

@@ -79,11 +79,15 @@ impl SelectedAppFigure {
             _ => return Err(invalid()),
         };
         if state.figure.kind() != FigureKind::Ui {
-            return if child.is_none() {
-                Ok(None)
-            } else {
-                Err(invalid())
+            let Some((runtime, kind)) = child else {
+                return Ok(None);
             };
+            if !kind.supports_ordinary_figure()
+                || state.ordinary_control_owner != Some(runtime)
+                || state.figure.geometry_source().is_some()
+            {
+                return Err(invalid());
+            }
         }
         Ok(Some(Self {
             selection,

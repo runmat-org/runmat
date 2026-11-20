@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 #[path = "web/selected_surface.rs"]
 mod selected_surface;
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
-pub use selected_surface::{capture_surface_presentation_port, WebSurfacePresentationPort};
+pub use selected_surface::{
+    capture_surface_presentation_port, reserve_fresh_surface_presentation_port,
+    WebSurfacePresentationPort,
+};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +93,7 @@ pub(crate) mod wasm {
     struct SurfaceEntry {
         lifetime: std::rc::Rc<()>,
         binding: std::rc::Rc<()>,
+        fresh_reservation: std::rc::Weak<()>,
         renderer: WebRenderer,
         bound_target: Option<BoundSurfaceTarget>,
         last_revision: Option<u64>,
@@ -102,6 +106,7 @@ pub(crate) mod wasm {
             self.renderer.clear_selected_app_geometry();
             self.bound_target = target;
             self.binding = std::rc::Rc::new(());
+            self.fresh_reservation = std::rc::Weak::new();
         }
     }
 
@@ -129,6 +134,7 @@ pub(crate) mod wasm {
                 SurfaceEntry {
                     lifetime: std::rc::Rc::new(()),
                     binding: std::rc::Rc::new(()),
+                    fresh_reservation: std::rc::Weak::new(),
                     renderer,
                     bound_target: None,
                     last_revision: None,
@@ -162,7 +168,7 @@ pub(crate) mod wasm {
     ) -> BuiltinResult<(
         std::rc::Weak<()>,
         std::rc::Weak<()>,
-        runmat_value::GraphicsReceiverRef,
+        Option<runmat_value::GraphicsReceiverRef>,
     )> {
         SURFACES.with(|slot| {
             let surfaces = slot
@@ -171,24 +177,112 @@ pub(crate) mod wasm {
             let entry = surfaces
                 .get(&surface_id)
                 .ok_or_else(|| web_error("selected plot surface is absent"))?;
-            let Some(BoundSurfaceTarget::Figure(figure)) = entry.bound_target else {
-                return Err(web_error(
-                    "selected surface requires an already bound Figure",
-                ));
+            let receiver = match entry.bound_target {
+                Some(BoundSurfaceTarget::Figure(figure)) => Some(
+                    crate::builtins::plotting::state::figure_graphics_receiver(FigureHandle::from(
+                        figure,
+                    ))
+                    .map_err(|error| {
+                        web_error_with_source("selected Figure receiver is unavailable", error)
+                    })?
+                    .ok_or_else(|| web_error("selected Figure receiver is absent"))?,
+                ),
+                None => None,
+                Some(BoundSurfaceTarget::GeometryScene(_)) => {
+                    return Err(web_error("selected surface is bound to a geometry scene"));
+                }
             };
-            let receiver = crate::builtins::plotting::state::figure_graphics_receiver(
-                FigureHandle::from(figure),
-            )
-            .map_err(|error| {
-                web_error_with_source("selected Figure receiver is unavailable", error)
-            })?
-            .ok_or_else(|| web_error("selected Figure receiver is absent"))?;
             Ok((
                 std::rc::Rc::downgrade(&entry.lifetime),
                 std::rc::Rc::downgrade(&entry.binding),
                 receiver,
             ))
         })
+    }
+
+    pub(super) fn reserve_fresh_surface(
+        surface: u32,
+    ) -> BuiltinResult<(std::rc::Weak<()>, std::rc::Weak<()>, std::rc::Rc<()>)> {
+        SURFACES.with(|slot| {
+            let mut surfaces = slot
+                .try_borrow_mut()
+                .map_err(|_| web_error("plot surface owner is busy"))?;
+            let entry = surfaces
+                .get_mut(&surface)
+                .ok_or_else(|| web_error("selected app canvas is absent"))?;
+            if entry.bound_target.is_some() || entry.fresh_reservation.upgrade().is_some() {
+                return Err(web_error(
+                    "fresh app Figure requires an unbound, unreserved canvas",
+                ));
+            }
+            let reservation = std::rc::Rc::new(());
+            entry.fresh_reservation = std::rc::Rc::downgrade(&reservation);
+            Ok((
+                std::rc::Rc::downgrade(&entry.lifetime),
+                std::rc::Rc::downgrade(&entry.binding),
+                reservation,
+            ))
+        })
+    }
+
+    fn validate_reserved_fresh_surface(
+        entry: &SurfaceEntry,
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+    ) -> BuiltinResult<()> {
+        port.validate(runtime, &entry.lifetime, &entry.binding)?;
+        if entry.bound_target.is_some() || !port.reserve_matches(&entry.fresh_reservation) {
+            return Err(web_error("fresh app canvas reservation has retired"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_reserved_fresh_surface(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+    ) -> BuiltinResult<()> {
+        SURFACES.with(|slot| {
+            let surfaces = slot
+                .try_borrow()
+                .map_err(|_| web_error("plot surface owner is busy"))?;
+            let entry = surfaces
+                .get(&port.surface_id())
+                .ok_or_else(|| web_error("selected app canvas was destroyed"))?;
+            validate_reserved_fresh_surface(entry, port, runtime)
+        })
+    }
+
+    pub(super) fn retire_fresh_surface_figure(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        receiver: &runmat_value::GraphicsReceiverRef,
+    ) {
+        let runmat_value::GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+            return;
+        };
+        SURFACES.with(|slot| {
+            let Ok(mut surfaces) = slot.try_borrow_mut() else {
+                return;
+            };
+            let Some(entry) = surfaces.get_mut(&port.surface_id()) else {
+                return;
+            };
+            if entry.bound_target != Some(BoundSurfaceTarget::Figure(figure))
+                || !port.binding_matches(&entry.lifetime, &entry.binding)
+                || !port
+                    .receiver()
+                    .is_some_and(|owner| owner.shares_lease(receiver))
+            {
+                return;
+            }
+            entry.replace_binding(None);
+            entry.last_revision = None;
+            entry.geometry_pick_index = None;
+            if let Err(error) = entry.renderer.clear_surface() {
+                log::warn!(
+                    "retired provisional app canvas retained an indeterminate frame: {error}"
+                );
+            }
+        });
     }
 
     fn validate_selected_surface(
@@ -202,7 +296,9 @@ pub(crate) mod wasm {
         let runmat_value::GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
             return Err(web_error("selected surface requires a Figure receiver"));
         };
-        if !port.receiver().shares_lease(receiver)
+        if !port
+            .receiver()
+            .is_some_and(|selected| selected.shares_lease(receiver))
             || entry.bound_target != Some(BoundSurfaceTarget::Figure(figure))
             || !crate::builtins::plotting::state::figure_scene_is_current(receiver, scene)
         {
@@ -248,10 +344,45 @@ pub(crate) mod wasm {
         })
     }
 
+    pub(super) fn render_selected_app_input(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        event: PlotEvent,
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::AppControlGesture>> {
+        SURFACES.with(|slot| {
+            let mut surfaces = slot
+                .try_borrow_mut()
+                .map_err(|_| web_error("selected app surface is busy"))?;
+            let entry = surfaces
+                .get_mut(&port.surface_id())
+                .ok_or_else(|| web_error("selected app surface was destroyed"))?;
+            if !entry
+                .renderer
+                .owns_selected_app_geometry(|receiver, scene| {
+                    validate_selected_surface(entry, port, runtime, receiver, scene).is_ok()
+                })
+            {
+                return Err(web_error(
+                    "pointer input requires the current selected app scene",
+                ));
+            }
+            let device = entry.renderer.web_surface_device_identity();
+            let gesture = crate::context::with_selected_web_render(runtime, device, || {
+                entry.renderer.render_selected_app_input(event)
+            })?
+            .map_err(|cause| web_error(format!("selected app input rendering failed: {cause}")))?;
+            if let Some(gesture) = &gesture {
+                validate_selected_surface(entry, port, runtime, gesture.figure(), gesture.scene())?;
+            }
+            Ok(gesture)
+        })
+    }
+
     pub(super) fn present_selected_surface(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
         scene: &crate::context::RuntimeGraphicsScene,
+        fresh: bool,
         disposition: &mut crate::context::GraphicsFlushDisposition,
     ) -> BuiltinResult<crate::context::GraphicsFlushReceipt> {
         use crate::context::{
@@ -272,6 +403,26 @@ pub(crate) mod wasm {
                 .get_mut(&port.surface_id())
                 .ok_or_else(|| no_effect(web_error("selected plot surface was destroyed")))?;
             let receiver = scene.receiver();
+            if fresh {
+                validate_reserved_fresh_surface(entry, port, runtime).map_err(no_effect)?;
+                let runmat_value::GraphicsReceiverKind::Figure { figure } = receiver.kind() else {
+                    return Err(no_effect(web_error(
+                        "first app scene requires a Figure receiver",
+                    )));
+                };
+                if scene.figure().kind() != runmat_plot::plots::figure::FigureKind::Ui
+                    || !crate::builtins::plotting::state::figure_scene_is_current(
+                        receiver,
+                        scene.scene(),
+                    )
+                {
+                    return Err(no_effect(web_error(
+                        "first app scene or provisional Figure retired",
+                    )));
+                }
+                entry.replace_binding(Some(BoundSurfaceTarget::Figure(figure)));
+                port.bind_first_scene(&entry.binding, receiver.clone());
+            }
             validate_selected_surface(entry, port, runtime, receiver, scene.scene())
                 .map_err(no_effect)?;
             let visible = scene.figure().visible;
@@ -387,6 +538,11 @@ pub(crate) mod wasm {
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
                 ))
             })?;
+            if entry.fresh_reservation.upgrade().is_some() {
+                return Err(web_error(
+                    "surface is reserved for its original Runtime's fresh Figure",
+                ));
+            }
             entry.replace_binding(Some(BoundSurfaceTarget::Figure(handle)));
             // Force a re-prime on next present.
             entry.last_revision = None;
@@ -454,6 +610,11 @@ pub(crate) mod wasm {
                 ))
             })?;
             if entry.bound_target != Some(BoundSurfaceTarget::Figure(handle)) {
+                if entry.fresh_reservation.upgrade().is_some() {
+                    return Err(web_error(
+                        "surface is reserved for its original Runtime's fresh Figure",
+                    ));
+                }
                 entry.replace_binding(Some(BoundSurfaceTarget::Figure(handle)));
                 entry.last_revision = None;
                 entry.geometry_pick_index = None;
@@ -475,6 +636,11 @@ pub(crate) mod wasm {
                     "Plotting surface {surface_id} not registered. Call createPlotSurface() first."
                 ))
             })?;
+            if entry.fresh_reservation.upgrade().is_some() {
+                return Err(web_error(
+                    "surface is reserved for its original Runtime's fresh Figure",
+                ));
+            }
             if entry.bound_target != Some(BoundSurfaceTarget::GeometryScene(handle))
                 || entry.last_revision != Some(scene.revision)
             {

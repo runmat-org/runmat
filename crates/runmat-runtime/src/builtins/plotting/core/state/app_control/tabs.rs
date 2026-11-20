@@ -2,6 +2,68 @@
 
 use super::*;
 
+#[cfg(test)]
+pub(super) fn default_group_kind() -> AppControlKind {
+    AppControlKind::TabGroup {
+        location: runmat_plot::plots::app_control::TabLocation::Top,
+        selected_slot: None,
+    }
+}
+
+/// Capture a real parent from the current hierarchy. The reference does not
+/// specify the precedence of several candidate groups; never select one by
+/// HashMap order or use a hidden, foreign, or replay-only group as authority.
+#[cfg(test)]
+pub(super) fn implicit_parent(
+    runtime: &RuntimeContext,
+    kind: AppControlKind,
+    name: &'static str,
+) -> BuiltinResult<Option<SelectedAppFigure>> {
+    let selection = {
+        let guard = registry();
+        let receiver = if kind.has_tab_header() {
+            guard
+                .figures
+                .get(&guard.current)
+                .map(|state| {
+                    state.figure_receiver.clone().ok_or_else(|| {
+                        failure(name, "current Figure has no admitted receiver")
+                    })
+                })
+                .transpose()?
+        } else {
+            let mut groups = guard.figures.iter().flat_map(|(figure, state)| {
+                state
+                    .figure
+                    .app_control_frames()
+                    .iter()
+                    .filter(|frame| frame.kind.has_tab_header())
+                    .map(move |frame| (*figure, state, frame))
+            });
+            if let Some((figure, state, frame)) = groups.next() {
+                if groups.next().is_some() || figure != guard.current || frame.parent_slot.is_some() {
+                    return Err(failure(name, "provide an explicit live tab group"));
+                }
+                let group =
+                    HierarchyControl::from_frame(state, runtime.local_identity(), frame, name)?;
+                if !discovery::HandleDiscovery::selected(&guard, runtime).includes(group.entry) {
+                    return Err(failure(name, "provide an explicit live tab group"));
+                }
+                Some(group.entry.receiver.clone())
+            } else {
+                None
+            }
+        };
+        receiver
+            .map(|receiver| GraphicsPropertySelection::capture_in_registry(receiver, &guard))
+            .transpose()
+            .map_err(|error| map_figure_error(name, error))?
+    };
+    selection
+        .map(|selection| SelectedAppFigure::capture_child_parent(selection, runtime, kind, name))
+        .transpose()
+}
+
 pub(super) fn read(
     selection: &GraphicsPropertySelection,
     frame: &AppControlFrame,

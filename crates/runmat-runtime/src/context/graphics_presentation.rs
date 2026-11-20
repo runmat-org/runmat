@@ -17,6 +17,8 @@ pub(crate) use completion::{attach_disposition, await_completion};
 #[cfg(feature = "plot-core")]
 #[path = "graphics_presentation/selected.rs"]
 mod selected;
+#[cfg(all(test, feature = "plot-core"))]
+pub(crate) use selected::complete_fresh_selected;
 #[cfg(feature = "plot-core")]
 pub(crate) use selected::complete_selected;
 #[cfg(feature = "plot-core")]
@@ -32,6 +34,25 @@ pub type NativeFigureWaitCompletion<'a> =
 #[doc(hidden)]
 pub type NativeOrdinaryHandleWaitCompletion<'a> =
     Pin<Box<dyn Future<Output = Result<(), RuntimeError>> + 'a>>;
+
+/// A host-owned reservation for the first frame of one fresh app Figure.
+/// Dropping it before commit must retire only the reserved presentation.
+#[cfg(feature = "plot-core")]
+pub trait RuntimeFreshAppFigureReservation {
+    /// Verify that the first frame belongs to this same reservation and receiver.
+    fn check_presented(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &runmat_value::GraphicsReceiverRef,
+    ) -> Result<(), RuntimeError>;
+
+    /// Retain the already presented surface after the Figure is committed.
+    fn commit(self: Box<Self>);
+}
+
+#[cfg(feature = "plot-core")]
+pub type RuntimeFreshAppFigurePreparation =
+    super::RuntimeServiceFuture<Result<Box<dyn RuntimeFreshAppFigureReservation>, RuntimeError>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsFlushRate {
@@ -110,6 +131,12 @@ pub trait RuntimeGraphicsFlushOperation:
 /// Drop retires pending work where possible; callers first use `abandon` to
 /// atomically determine whether cancellation or host dispatch won.
 pub trait RuntimeGraphicsPresentationService {
+    /// A lazy host can be installed without claiming the ordinary graphics
+    /// capability until it owns a selected surface.
+    fn is_selected_for_presentation(&self) -> bool {
+        true
+    }
+
     fn flush(&self, request: GraphicsFlushRequest) -> Pin<Box<dyn RuntimeGraphicsFlushOperation>>;
 
     /// Admit invocation-local control storage before constructing a lazy host
@@ -143,6 +170,21 @@ pub trait RuntimeGraphicsPresentationService {
         Err(selected::unavailable())
     }
 
+    /// Admit a first surface without publishing a Figure. A host that needs
+    /// an asynchronously mounted surface can return a lazy reservation. It
+    /// must not request any host effect until polled and must revoke an
+    /// outstanding request when dropped. Already selected hosts keep the
+    /// synchronous admission path without allocating a future.
+    #[cfg(feature = "plot-core")]
+    fn prepare_fresh_app_figure(
+        &self,
+        runtime: &super::RuntimeContext,
+        retained_bytes: usize,
+    ) -> Result<Option<RuntimeFreshAppFigurePreparation>, RuntimeError> {
+        self.admit_fresh_app_figure(runtime, retained_bytes)?;
+        Ok(None)
+    }
+
     /// Validate the actual retained output/resource bound before host effects;
     /// the returned lazy operation owns real publication and cancellation.
     #[cfg(feature = "plot-core")]
@@ -151,6 +193,17 @@ pub trait RuntimeGraphicsPresentationService {
         _scene: RuntimeGraphicsScene,
     ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
         Err(selected::unavailable())
+    }
+
+    /// Present the first scene of a provisional Figure admitted by
+    /// admit_fresh_app_figure. Existing native hosts use the usual exact
+    /// scene operation; a web host may consume one explicitly reserved canvas.
+    #[cfg(feature = "plot-core")]
+    fn present_fresh_app_figure(
+        &self,
+        scene: RuntimeGraphicsScene,
+    ) -> Result<Pin<Box<dyn RuntimeGraphicsFlushOperation>>, RuntimeError> {
+        self.present_scene_update(scene)
     }
 
     /// Read a completed layout from the current selected viewport. Providers
@@ -242,6 +295,28 @@ pub trait RuntimeGraphicsPresentationService {
         .with_builtin("waitfor")
         .with_identifier("RunMat:waitfor:NativeNestedHandleWaitUnavailable")
         .build())
+    }
+
+    /// Shared browser SDK call routes a pointer event through the installed
+    /// selected surface. A replay-only or external host exports no callback.
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn web_app_input_epoch(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+    ) -> Result<u32, RuntimeError> {
+        Err(selected::unavailable())
+    }
+
+    #[cfg(all(feature = "plot-web", target_arch = "wasm32"))]
+    fn request_web_app_input(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _surface: u32,
+        _epoch: u32,
+        _event: super::WebGraphicsPointerEvent,
+    ) -> Result<Option<super::GraphicsCallbackHostTicket>, RuntimeError> {
+        Err(selected::unavailable())
     }
 
     /// Transfer a selected scene's presentation to this host without presenting
