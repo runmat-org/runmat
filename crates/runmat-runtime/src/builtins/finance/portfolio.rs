@@ -45,6 +45,33 @@ fn authored_fields(base: &ObjectInstance) -> BuiltinResult<Fields<'_>> {
     Ok(fields)
 }
 
+fn has_asset_contents(fields: &Fields<'_>) -> bool {
+    Property::VECTORS
+        .into_iter()
+        .chain([
+            Property::AssetCovar,
+            Property::AEquality,
+            Property::AInequality,
+            Property::AssetList,
+        ])
+        .any(|property| fields[property as usize].is_some_and(|value| !is_empty(value)))
+}
+
+fn publish_fields<'a>(
+    work: &Work<'_>,
+    fields: impl Iterator<Item = (Property, &'a Value)> + Clone,
+) -> BuiltinResult<RootedValue> {
+    work.check()?;
+    crate::execution::object::construct_object_with_metadata_in_captured_context(
+        work.runtime,
+        &work.captured,
+        standard::PORTFOLIO.display_name(),
+        fields.map(|(property, value)| (property.name(), value)),
+        None,
+        None,
+    )
+}
+
 async fn construct(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
@@ -86,15 +113,7 @@ async fn construct(
         .map(asset_count)
         .transpose()?
         .flatten();
-    let has_retained_extent = Property::VECTORS
-        .into_iter()
-        .chain([
-            Property::AssetCovar,
-            Property::AEquality,
-            Property::AInequality,
-            Property::AssetList,
-        ])
-        .any(|property| authored[property as usize].is_some_and(|v| !is_empty(v)));
+    let has_retained_extent = has_asset_contents(&authored);
     if let Some(update) = updates[Property::NumAssets as usize] {
         let requested =
             asset_count(update)?.ok_or_else(|| invalid("NumAssets must be positive"))?;
@@ -104,6 +123,7 @@ async fn construct(
             ));
         }
     }
+    let names_updated = updates[Property::AssetList as usize].is_some();
     for (field, update) in authored.iter_mut().zip(updates) {
         if update.is_some() {
             *field = update;
@@ -223,10 +243,22 @@ async fn construct(
             projected[rhs_key as usize] = pair.project_rhs(rhs_key, &mut work).await?;
         }
     }
+    let prefix = match authored[Property::DefaultForAssetList as usize] {
+        Some(value) => value.clone(),
+        None => asset_names::default_prefix(&mut work).await?,
+    };
+    let uppercase = authored[Property::UppercaseAssetList as usize]
+        .cloned()
+        .unwrap_or(Value::Bool(false));
+    let style = asset_names::Style::admit(&prefix, &uppercase, names_updated)?;
     let list = match names.as_ref() {
         Some(names) => Some(
             names
-                .project(extent.expect("asset names establish the extent"), &mut work)
+                .project(
+                    extent.expect("asset names establish the extent"),
+                    style,
+                    &mut work,
+                )
                 .await?,
         ),
         None => None,
@@ -234,20 +266,11 @@ async fn construct(
     if let Some(list) = &list {
         projected[Property::AssetList as usize] = list.value().clone();
     }
-    work.check()?;
-    let result = crate::execution::object::construct_object_with_metadata_in_captured_context(
-        runtime,
-        &work.captured,
-        standard::PORTFOLIO.display_name(),
-        Property::ALL
-            .iter()
-            .zip(&projected)
-            .map(|(property, value)| (property.name(), value)),
-        None,
-        None,
-    )?;
+    projected[Property::DefaultForAssetList as usize] = prefix;
+    projected[Property::UppercaseAssetList as usize] = uppercase;
+    let result = publish_fields(&work, Property::ALL.into_iter().zip(&projected))?;
     if let (Some(names), Some(count)) = (names, extent) {
-        names.warn_about_size(count, &work)?;
+        names.warn_about_size(count, &work, "Portfolio")?;
     }
     work.check()?;
     Ok(result)
@@ -438,12 +461,16 @@ impl<'a> Work<'a> {
     const CHUNK: usize = 1024;
 
     fn capture(runtime: &'a RuntimeContext) -> BuiltinResult<Self> {
+        Self::capture_for(runtime, "Portfolio")
+    }
+
+    fn capture_for(runtime: &'a RuntimeContext, name: &'static str) -> BuiltinResult<Self> {
         Ok(Self {
             runtime,
             captured: CapturedHostAllocation::capture(runtime)
                 .map_err(|source| allocation(runtime, source))?,
             cooperation: ScalarCooperation::for_builtin(
-                runmat_builtins::BuiltinCatalogIdentity { name: "Portfolio" },
+                runmat_builtins::BuiltinCatalogIdentity { name },
                 Some(runtime),
             ),
         })

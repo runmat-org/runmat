@@ -1,7 +1,12 @@
 //! Asset identifiers retain authored character bytes or project strings to
 //! canonical MATLAB character rows. Known asset dimensions govern the list.
 
-use super::{allocation, invalid, is_empty, BuiltinResult, RootedValue, Value, Work};
+use super::{
+    allocation, asset_count, authored_fields, has_asset_contents, invalid, is_empty, is_text,
+    publish_fields, BuiltinResult, FunctionArgumentView, Property, RootedValue, RootedValueLease,
+    RuntimeContext, Value, Work,
+};
+use crate::builtins::strings::common::{transform_character_case, TextCase};
 use crate::context::host_allocation::{
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
 };
@@ -14,6 +19,167 @@ use std::fmt::{self, Write};
 pub(super) enum Names<'a> {
     Cell(&'a CellArray),
     Strings(&'a [StringElement]),
+    Explicit(FunctionArgumentView<'a>),
+    Defaults,
+}
+
+#[derive(Clone, Copy)]
+enum Label<'a> {
+    Char(&'a CharArray),
+    Text(&'a str),
+}
+
+impl<'a> Label<'a> {
+    fn read(value: &'a Value) -> BuiltinResult<Self> {
+        if !is_text(value) {
+            return Err(invalid(
+                "asset names must be character rows or nonmissing scalar strings",
+            ));
+        }
+        match value {
+            Value::CharArray(chars) => Ok(Self::Char(chars)),
+            Value::String(name) => Ok(Self::Text(name.as_str().expect("admitted scalar string"))),
+            Value::StringArray(names) => Ok(Self::Text(
+                names.data()[0].as_str().expect("admitted scalar string"),
+            )),
+            _ => unreachable!("admitted text"),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Style<'a> {
+    prefix: Label<'a>,
+    uppercase: bool,
+}
+
+impl<'a> Style<'a> {
+    pub(super) fn admit(
+        prefix: &'a Value,
+        uppercase: &Value,
+        apply_case: bool,
+    ) -> BuiltinResult<Self> {
+        let prefix = Label::read(prefix)
+            .map_err(|_| invalid("defaultforAssetList must be a character row or scalar string"))?;
+        let uppercase = match uppercase {
+            Value::Bool(flag) => *flag,
+            Value::LogicalArray(array)
+                if array.shape.as_slice() == [1, 1] && array.data.len() == 1 =>
+            {
+                array.data[0] != 0
+            }
+            _ => return Err(invalid("uppercaseAssetList must be a logical scalar")),
+        };
+        Ok(Self {
+            prefix,
+            uppercase: uppercase && apply_case,
+        })
+    }
+
+    async fn numbered(self, index: usize, work: &mut Work<'_>) -> BuiltinResult<Value> {
+        let mut digits = ShortText::new();
+        write!(&mut digits, "{}", index + 1)
+            .map_err(|_| invalid("default asset identifier is too long"))?;
+        let suffix = || digits.as_str().encode_utf16().map(Utf16CodeUnit::from_raw);
+        match self.prefix {
+            Label::Char(prefix) => {
+                utf16_row(prefix.data().iter().copied().chain(suffix()), work).await
+            }
+            Label::Text(prefix) => {
+                utf16_row(
+                    prefix
+                        .encode_utf16()
+                        .map(Utf16CodeUnit::from_raw)
+                        .chain(suffix()),
+                    work,
+                )
+                .await
+            }
+        }
+    }
+}
+
+pub(super) async fn default_prefix(work: &mut Work<'_>) -> BuiltinResult<Value> {
+    char_row("Asset", work).await
+}
+
+const METHOD: &str = "setAssetList";
+
+/// Value-semantic method body shared by eventual function and dot dispatch.
+/// The method is a label edit: it neither permutes nor subsets assets.
+pub(super) async fn set_asset_list(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+) -> BuiltinResult<RootedValue> {
+    let mut work = Work::capture_for(runtime, METHOD)?;
+    let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
+    let Some((source @ Value::Object(object), supplied)) = args.split_first() else {
+        return Err(invalid(
+            "setAssetList requires an authored Portfolio receiver",
+        ));
+    };
+    let mut fields = authored_fields(object)?;
+    let count_source = fields[Property::NumAssets as usize].expect("authored asset count");
+    let count = asset_count(count_source)?;
+    if count.is_none() && has_asset_contents(&fields) {
+        return Err(invalid(
+            "setAssetList requires NumAssets for an existing asset universe",
+        ));
+    }
+    let source_list = fields[Property::AssetList as usize].expect("authored names");
+    let names = if supplied.is_empty() {
+        if !is_empty(source_list) {
+            // Omitting the list on an already named portfolio is a no-op,
+            // even if the hidden controls have since changed.
+            work.check()?;
+            return RootedValue::in_captured_context(source.clone(), runtime, &work.captured);
+        }
+        Some(Names::Defaults)
+    } else {
+        Names::from_method_args(supplied, &mut work).await?
+    };
+    let new_count = count.or_else(|| names.as_ref().map(|names| names.len().max(1)));
+    let list = match names.as_ref() {
+        Some(names) => {
+            let style = Style::admit(
+                fields[Property::DefaultForAssetList as usize].expect("authored prefix"),
+                fields[Property::UppercaseAssetList as usize].expect("authored case"),
+                true,
+            )?;
+            names
+                .project(
+                    new_count.expect("name update has a dimension"),
+                    style,
+                    &mut work,
+                )
+                .await?
+        }
+        None => {
+            let empty = work
+                .tensor([0, 0], |_| unreachable!("empty asset list"))
+                .await?;
+            RootedValue::in_captured_context(empty, runtime, &work.captured)?
+        }
+    };
+    let inferred = new_count
+        .filter(|_| count.is_none())
+        .map(|count| Value::Num(count as f64));
+    if let Some(inferred) = &inferred {
+        fields[Property::NumAssets as usize] = Some(inferred);
+    }
+    fields[Property::AssetList as usize] = Some(list.value());
+    let result = publish_fields(
+        &work,
+        Property::ALL
+            .into_iter()
+            .zip(fields)
+            .map(|(property, value)| (property, value.expect("authored field"))),
+    )?;
+    if let (Some(names), Some(count)) = (names, new_count) {
+        names.warn_about_size(count, &work, METHOD)?;
+    }
+    work.check()?;
+    Ok(result)
 }
 
 impl<'a> Names<'a> {
@@ -78,23 +244,53 @@ impl<'a> Names<'a> {
         Ok(Some(result))
     }
 
+    async fn from_method_args(
+        args: FunctionArgumentView<'a>,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<Option<Self>> {
+        if args.len() == 1 {
+            let first = args.first().expect("one method argument");
+            if let Value::Cell(cell) = first {
+                cell.validate_layout()
+                    .map_err(|_| invalid("invalid AssetList cell layout"))?;
+                if cell.data().len() == 1 && is_empty(&cell.data()[0]) {
+                    return Ok(None);
+                }
+            }
+            if !matches!(first, Value::CharArray(_)) {
+                return Self::admit(Some(first), work).await;
+            }
+        }
+        for (index, value) in args.iter().enumerate() {
+            Label::read(value)?;
+            if index % Work::CHUNK == Work::CHUNK - 1 {
+                work.completed(Work::CHUNK).await?;
+            }
+        }
+        work.completed(args.len() % Work::CHUNK).await?;
+        Ok(Some(Self::Explicit(args)))
+    }
+
     pub(super) fn len(&self) -> usize {
         match self {
             Self::Cell(cell) => cell.data().len(),
             Self::Strings(strings) => strings.len(),
+            Self::Explicit(values) => values.len(),
+            Self::Defaults => 0,
         }
     }
 
     pub(super) async fn project(
         &self,
         count: usize,
+        style: Style<'_>,
         work: &mut Work<'_>,
     ) -> BuiltinResult<RootedValue> {
         // The original input batch supplies source roots, and character
         // rows do not contain GC handles. An already canonical row can share
         // all of its original backing when copying an authored Portfolio.
         if let Self::Cell(cell) = self {
-            if cell.shape.as_slice() == [1, count] {
+            if !style.uppercase && cell.shape.as_slice() == [1, count] {
                 return RootedValue::in_captured_context(
                     Value::Cell((**cell).clone()),
                     work.runtime,
@@ -105,19 +301,37 @@ impl<'a> Names<'a> {
         let mut output = Output::begin([1, count], work)?;
         let supplied = self.len();
         for at in 0..count {
-            let value = if at < supplied {
+            let mut value = if at < supplied {
                 match self {
                     Self::Cell(cell) => cell.data()[at].clone(),
                     Self::Strings(strings) => {
                         char_row(strings[at].as_str().expect("admitted identifier"), work).await?
                     }
+                    Self::Explicit(values) => match Label::read(&values[at])? {
+                        Label::Char(chars) => Value::CharArray(chars.clone()),
+                        Label::Text(text) => char_row(text, work).await?,
+                    },
+                    Self::Defaults => unreachable!("default list retains no authored label"),
                 }
             } else {
-                let mut text = ShortText::new();
-                write!(&mut text, "Asset{}", at + 1)
-                    .map_err(|_| invalid("default asset identifier is too long"))?;
-                char_row(text.as_str(), work).await?
+                style.numbered(at, work).await?
             };
+            if style.uppercase {
+                let Value::CharArray(chars) = value else {
+                    unreachable!("projected character row")
+                };
+                work.check()?;
+                let units = chars.data().len();
+                let chars = transform_character_case(
+                    Some(work.runtime),
+                    chars,
+                    TextCase::Upper,
+                    allocation,
+                    |_| invalid("could not uppercase an asset identifier"),
+                )?;
+                work.completed(units).await?;
+                value = Value::CharArray(chars);
+            }
             output.push(value)?;
             if at % Work::CHUNK == Work::CHUNK - 1 {
                 work.completed(Work::CHUNK).await?;
@@ -134,9 +348,14 @@ impl<'a> Names<'a> {
         RootedValue::in_captured_context(Value::Cell(cell), work.runtime, &work.captured)
     }
 
-    pub(super) fn warn_about_size(&self, count: usize, work: &Work<'_>) -> BuiltinResult<()> {
+    pub(super) fn warn_about_size(
+        &self,
+        count: usize,
+        work: &Work<'_>,
+        builtin: &'static str,
+    ) -> BuiltinResult<()> {
         let supplied = self.len();
-        if count == supplied {
+        if count == supplied || matches!(self, Self::Defaults) {
             return Ok(());
         }
         let mut text = ShortText::new();
@@ -157,7 +376,7 @@ impl<'a> Names<'a> {
         work.check()?;
         let _scope = work.runtime.enter();
         crate::warnings::emit(crate::warnings::WarningRequest {
-            builtin: "Portfolio",
+            builtin,
             identifier: "RunMat:Portfolio:AssetListLength",
             message: text.as_str(),
             show_identifier: true,
@@ -174,17 +393,26 @@ fn vector(shape: &[usize]) -> BuiltinResult<()> {
 }
 
 async fn char_row(text: &str, work: &mut Work<'_>) -> BuiltinResult<Value> {
-    let mut len = 0;
-    for _ in text.encode_utf16() {
-        len += 1;
+    utf16_row(text.encode_utf16().map(Utf16CodeUnit::from_raw), work).await
+}
+
+async fn utf16_row(
+    units: impl Iterator<Item = Utf16CodeUnit> + Clone,
+    work: &mut Work<'_>,
+) -> BuiltinResult<Value> {
+    let mut len = 0usize;
+    for _ in units.clone() {
+        len = len
+            .checked_add(1)
+            .ok_or_else(|| allocation(work.runtime, HostAllocationError::Overflow))?;
         if len % Work::CHUNK == 0 {
             work.completed(Work::CHUNK).await?;
         }
     }
     work.completed(len % Work::CHUNK).await?;
     let mut output = Output::begin([1, len], work)?;
-    for (index, unit) in text.encode_utf16().enumerate() {
-        output.push(Utf16CodeUnit::from_raw(unit))?;
+    for (index, unit) in units.enumerate() {
+        output.push(unit)?;
         if index % Work::CHUNK == Work::CHUNK - 1 {
             work.completed(Work::CHUNK).await?;
         }

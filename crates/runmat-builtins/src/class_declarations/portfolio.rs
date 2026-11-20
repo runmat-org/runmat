@@ -21,10 +21,12 @@ pub enum PortfolioProperty {
     AInequality,
     BInequality,
     AssetList,
+    DefaultForAssetList,
+    UppercaseAssetList,
 }
 
 impl PortfolioProperty {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Name,
         Self::NumAssets,
         Self::AssetMean,
@@ -40,6 +42,8 @@ impl PortfolioProperty {
         Self::AInequality,
         Self::BInequality,
         Self::AssetList,
+        Self::DefaultForAssetList,
+        Self::UppercaseAssetList,
     ];
     pub const VECTORS: [Self; 4] = [
         Self::AssetMean,
@@ -70,6 +74,8 @@ impl PortfolioProperty {
             Self::AInequality => "AInequality",
             Self::BInequality => "bInequality",
             Self::AssetList => "AssetList",
+            Self::DefaultForAssetList => "defaultforAssetList",
+            Self::UppercaseAssetList => "uppercaseAssetList",
         }
     }
 
@@ -78,12 +84,24 @@ impl PortfolioProperty {
     pub fn declaration(self) -> ExternalPropertyDeclaration {
         ExternalPropertyDeclaration {
             name: self.name().into(),
-            attributes: PropertyAttributes::default(),
+            attributes: PropertyAttributes {
+                is_hidden: self.is_asset_list_control(),
+                ..PropertyAttributes::default()
+            },
         }
+    }
+
+    const fn is_asset_list_control(self) -> bool {
+        matches!(self, Self::DefaultForAssetList | Self::UppercaseAssetList)
     }
 
     pub fn targets(name: &str) -> ([Self; 2], usize) {
         for property in Self::ALL {
+            if property.is_asset_list_control() {
+                // These settings are documented as hidden property writes,
+                // not as constructor aliases.
+                continue;
+            }
             let shortcuts: &[&str] = match property {
                 Self::NumAssets => &["n", "num"],
                 Self::AssetMean => &["mean"],

@@ -11,6 +11,13 @@ fn run(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
     block_on(construct(runtime, FunctionArgumentView::from_slice(args)))
 }
 
+fn set_assets(runtime: &RuntimeContext, args: &[Value]) -> BuiltinResult<RootedValue> {
+    block_on(asset_names::set_asset_list(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+    ))
+}
+
 fn object(result: &RootedValue) -> &ObjectInstance {
     let Value::Object(object) = result.value() else {
         panic!("typed Portfolio object");
@@ -204,6 +211,124 @@ fn empty_authored_and_copy_portfolios_keep_their_own_dimensions_and_data() {
         ]
     )
     .is_err());
+
+    let first_default = set_assets(&runtime, &[empty.value().clone()]).unwrap();
+    assert_eq!(
+        object(&first_default).property("NumAssets"),
+        Some(&Value::Num(1.))
+    );
+    read_assets(&runtime, &first_default, &["Asset1"]);
+
+    // Exercise the method's documented property controls through normal
+    // value-object writes, without making the class callable in the catalog.
+    fn write_control(
+        runtime: &RuntimeContext,
+        model: &RootedValue,
+        property: Property,
+        value: Value,
+    ) -> RootedValue {
+        let declaration = property.declaration();
+        assert!(declaration.attributes.is_hidden);
+        let path = ObjectSubscriptPath::single_in_context(
+            Some(runtime),
+            ObjectSubscript::member(declaration.name),
+        )
+        .unwrap();
+        block_on(crate::object::protocol::assign_subscript_path_in_context(
+            runtime,
+            model.value().clone(),
+            path,
+            vec![value],
+            None,
+        ))
+        .unwrap()
+    }
+
+    let constrained = run(
+        &runtime,
+        &[
+            original.value().clone(),
+            Value::string("ae"),
+            tensor([1, 2], &[0., 1.]),
+            Value::string("be"),
+            Value::Num(0.2),
+            Value::string("ai"),
+            tensor([1, 2], &[0., -1.]),
+            Value::string("bi"),
+            Value::Num(0.),
+        ],
+    )
+    .unwrap();
+    let styled = write_control(
+        &runtime,
+        &constrained,
+        Property::DefaultForAssetList,
+        Value::CharArray(CharArray::new_row("Fund")),
+    );
+    let styled = write_control(
+        &runtime,
+        &styled,
+        Property::UppercaseAssetList,
+        Value::Bool(true),
+    );
+    let defaults = set_assets(&runtime, &[styled.value().clone()]).unwrap();
+    read_assets(&runtime, &defaults, &["FUND1", "FUND2"]);
+
+    // These labels replace the same slots in the supplied order; they do
+    // not permute the moments, tracked weights, bounds or constraint columns.
+    let renamed = set_assets(
+        &runtime,
+        &[
+            defaults.value().clone(),
+            Value::CharArray(CharArray::new_row("fUnD2")),
+            Value::string("Fund1"),
+        ],
+    )
+    .unwrap();
+    read_assets(&runtime, &renamed, &["FUND2", "FUND1"]);
+    read_assets(&runtime, &defaults, &["FUND1", "FUND2"]);
+    let unchanged = set_assets(&runtime, &[renamed.value().clone()]).unwrap();
+    assert_eq!(unchanged.value(), renamed.value());
+    let short = set_assets(&runtime, &[renamed.value().clone(), Value::string("eTf🧪")]).unwrap();
+    read_assets(&runtime, &short, &["ETF🧪", "FUND2"]);
+    let clear_cell =
+        Value::Cell(runmat_value::CellArray::new(vec![tensor([0, 0], &[])], 1, 1).unwrap());
+    for clear in [tensor([0, 0], &[]), clear_cell] {
+        let result = set_assets(&runtime, &[short.value().clone(), clear]).unwrap();
+        expect_tensor(object(&result), "AssetList", [0, 0], &[]);
+        let previous = object(&constrained);
+        let updated = object(&result);
+        assert_eq!(updated.property("NumAssets"), Some(&Value::Num(2.)));
+        for key in [
+            "AssetMean",
+            "AssetCovar",
+            "InitPort",
+            "LowerBound",
+            "AEquality",
+            "bEquality",
+            "AInequality",
+            "bInequality",
+        ] {
+            let (Some(Value::Tensor(before)), Some(Value::Tensor(after))) =
+                (previous.property(key), updated.property(key))
+            else {
+                panic!("retained tensor {key}");
+            };
+            assert_eq!(before.shape(), after.shape());
+            assert_eq!(
+                before.as_f64_slice().unwrap().as_ptr(),
+                after.as_f64_slice().unwrap().as_ptr()
+            );
+        }
+        assert_eq!(
+            updated.property("LowerBudget"),
+            previous.property("LowerBudget")
+        );
+    }
+    let _scope = runtime.enter();
+    let warnings = crate::warning_store::take_all();
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].message.contains("1 too few"));
 }
 
 struct Finite(ManagedHostEffectLedger);
@@ -271,6 +396,22 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     }
     assert!(ledger.snapshot().free_bytes() < before);
     let retained = ledger.snapshot().free_bytes();
+    let renamed = set_assets(
+        &runtime,
+        &[
+            result.value().clone(),
+            Value::string("X"),
+            Value::string("Y"),
+        ],
+    )
+    .unwrap();
+    assert!(ledger.snapshot().free_bytes() < retained);
+    let Some(Value::Cell(names)) = object(&renamed).property("AssetList") else {
+        panic!("AssetList cell");
+    };
+    assert!(names.data_owner().is_exact());
+    drop(renamed);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let denied = block_on(frontier::estimate(&runtime, result.value(), None, 1))
         .err()
         .expect("solver workspace cannot be assumed finite");
