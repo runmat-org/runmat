@@ -48,6 +48,18 @@ fn set_linear(
     ))
 }
 
+fn add_linear(
+    runtime: &RuntimeContext,
+    args: &[Value],
+    kind: linear::Kind,
+) -> BuiltinResult<RootedValue> {
+    block_on(linear::add(
+        runtime,
+        FunctionArgumentView::from_slice(args),
+        kind,
+    ))
+}
+
 fn object(result: &RootedValue) -> &ObjectInstance {
     let Value::Object(object) = result.value() else {
         panic!("typed Portfolio object");
@@ -617,6 +629,26 @@ fn portfolio_expansion_is_admitted_by_the_selected_host_and_releases_the_claim()
     assert!(ledger.snapshot().free_bytes() < retained);
     drop(updated);
     assert_eq!(ledger.snapshot().free_bytes(), retained);
+    let extra_sparse = Value::SparseTensor(
+        runmat_value::SparseTensor::new(1, 2, vec![0, 0, 1], vec![0], vec![1.]).unwrap(),
+    );
+    let stacked = add_linear(
+        &runtime,
+        &[result.value().clone(), extra_sparse, Value::Num(0.375)],
+        linear::Kind::Inequality,
+    )
+    .unwrap();
+    let Some(Value::SparseTensor(matrix)) = object(&stacked).property("AInequality") else {
+        panic!("a sparse appended block must keep the result sparse");
+    };
+    assert_eq!((matrix.rows, matrix.cols), (3, 2));
+    assert_eq!(matrix.as_f64_slice(), Some(&[1., 1., 1.][..]));
+    assert_eq!(&matrix.col_ptrs[..], &[0, 1, 3]);
+    assert_eq!(&matrix.row_indices[..], &[0, 1, 2]);
+    expect_tensor(object(&stacked), "bInequality", [3, 1], &[1., 1., 0.375]);
+    assert!(ledger.snapshot().free_bytes() < retained);
+    drop(stacked);
+    assert_eq!(ledger.snapshot().free_bytes(), retained);
     let renamed = set_assets(
         &runtime,
         &[
@@ -953,7 +985,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         runmat_value::SparseTensor::new(2, 3, vec![0, 1, 2, 2], vec![1, 0], vec![-1., 1.]).unwrap(),
     );
     let empty = run(&runtime, &[]).unwrap();
-    let eq = set_linear(
+    let eq = add_linear(
         &runtime,
         &[empty.value().clone(), a.clone(), Value::Num(0.25)],
         linear::Kind::Equality,
@@ -1049,6 +1081,93 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     ))
     .unwrap();
     check(weights, [3, 1], &[0.5625, 0.1875, 0.25]);
+    let equality_appended = add_linear(
+        &runtime,
+        &[
+            full.value().clone(),
+            tensor([1, 3], &[0., 1., 0.]),
+            Value::Num(0.125),
+        ],
+        linear::Kind::Equality,
+    )
+    .unwrap();
+    expect_tensor(
+        object(&equality_appended),
+        "AEquality",
+        [2, 3],
+        &[0., 0., 0., 1., 1., 0.],
+    );
+    expect_tensor(
+        object(&equality_appended),
+        "bEquality",
+        [2, 1],
+        &[0.25, 0.125],
+    );
+    let [weights, _, _] = block_on(frontier::estimate(
+        &runtime,
+        equality_appended.value(),
+        None,
+        1,
+    ))
+    .unwrap();
+    check(weights, [3, 2], &[0.625, 0.125, 0.25, 0.625, 0.125, 0.25]);
+
+    let limited = add_linear(
+        &runtime,
+        &[
+            full.value().clone(),
+            tensor([1, 3], &[1., 0., 0.]),
+            Value::Num(0.625),
+        ],
+        linear::Kind::Inequality,
+    )
+    .unwrap();
+    let last_row = Value::SparseTensor(
+        runmat_value::SparseTensor::new(1, 3, vec![0, 0, 1, 1], vec![0], vec![1.]).unwrap(),
+    );
+    let limited = add_linear(
+        &runtime,
+        &[limited.value().clone(), last_row, Value::Num(0.1875)],
+        linear::Kind::Inequality,
+    )
+    .unwrap();
+    let Some(Value::SparseTensor(matrix)) = object(&limited).property("AInequality") else {
+        panic!("mixed and sparse constraint appends must retain CSC storage");
+    };
+    assert_eq!((matrix.rows, matrix.cols), (4, 3));
+    assert_eq!(&matrix.col_ptrs[..], &[0, 2, 4, 4]);
+    assert_eq!(&matrix.row_indices[..], &[1, 2, 0, 3]);
+    assert_eq!(matrix.as_f64_slice(), Some(&[-1., 1., 1., 1.][..]));
+    expect_tensor(
+        object(&limited),
+        "bInequality",
+        [4, 1],
+        &[0.25, 0.25, 0.625, 0.1875],
+    );
+    let [weights, _, _] = block_on(frontier::estimate(&runtime, limited.value(), None, 1)).unwrap();
+    check(weights, [3, 2], &[0.625, 0.125, 0.25, 0.5625, 0.1875, 0.25]);
+    assert_eq!(object(&full).property("AInequality"), Some(&ai));
+    let no_change = add_linear(
+        &runtime,
+        &[
+            limited.value().clone(),
+            tensor([0, 0], &[]),
+            tensor([0, 0], &[]),
+        ],
+        linear::Kind::Inequality,
+    )
+    .unwrap();
+    assert_eq!(no_change.value(), limited.value());
+    assert!(add_linear(
+        &runtime,
+        &[
+            limited.value().clone(),
+            tensor([1, 2], &[1., 0.]),
+            Value::Num(0.5),
+        ],
+        linear::Kind::Inequality,
+    )
+    .is_err());
     let changed = set_linear(
         &runtime,
         &[full.value().clone(), a.clone(), Value::Num(0.125)],

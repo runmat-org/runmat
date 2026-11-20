@@ -16,7 +16,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 #[derive(Debug)]
-pub(in crate::builtins::math::linalg) enum SparsePublicationError {
+pub(in crate::builtins) enum SparsePublicationError {
     Admission(HostAllocationError),
     Execution(ExecutionServiceError),
     Invalid(String),
@@ -55,7 +55,7 @@ impl std::error::Error for SparsePublicationError {
     }
 }
 
-pub(in crate::builtins::math::linalg) enum Values {
+pub(in crate::builtins) enum Values {
     F32(Vec<f32>),
     F64(Vec<f64>),
     C32(Vec<ComplexElement<f32>>),
@@ -132,7 +132,7 @@ impl PublicationReceiptOwner for &HostAllocationReceipt {
         self
     }
 }
-pub(in crate::builtins::math::linalg) struct ManagedPublication<R> {
+pub(in crate::builtins) struct ManagedPublication<R> {
     output: Option<ExactHostSparseTensorAllocation>,
     receipt: R,
     class: ExactHostSparseClass,
@@ -143,7 +143,7 @@ pub(in crate::builtins::math::linalg) struct ManagedPublication<R> {
     _control_claim: Arc<dyn RetainedHostAllocationClaim>,
 }
 
-pub(in crate::builtins::math::linalg) enum SparsePublication<'a> {
+pub(in crate::builtins) enum SparsePublication<'a> {
     ManagedOwned(Box<ManagedPublication<HostAllocationReceipt>>),
     ManagedBorrowed(Box<ManagedPublication<&'a HostAllocationReceipt>>),
     Ordinary {
@@ -266,7 +266,7 @@ async fn finish_managed<R: PublicationReceiptOwner, E>(
         .map_err(SparsePublicationError::Invalid)
         .map_err(map_error)
 }
-pub(in crate::builtins::math::linalg) fn sparse_publication_bytes(
+pub(in crate::builtins) fn sparse_publication_bytes(
     class: ExactHostSparseClass,
     m: usize,
     n: usize,

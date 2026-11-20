@@ -9,6 +9,9 @@ use super::{
 use crate::BuiltinResult;
 use runmat_value::{SparseCscValidation, SparseTensor, Value};
 
+#[path = "linear/append.rs"]
+mod append;
+
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Equality,
@@ -23,10 +26,12 @@ impl Kind {
         }
     }
 
-    fn setter(self) -> &'static str {
-        match self {
-            Self::Equality => "setEquality",
-            Self::Inequality => "setInequality",
+    fn writer(self, operation: Update) -> &'static str {
+        match (self, operation) {
+            (Self::Equality, Update::Replace) => "setEquality",
+            (Self::Inequality, Update::Replace) => "setInequality",
+            (Self::Equality, Update::Append) => "addEquality",
+            (Self::Inequality, Update::Append) => "addInequality",
         }
     }
 
@@ -45,20 +50,68 @@ pub(super) async fn set(
     args: FunctionArgumentView<'_>,
     kind: Kind,
 ) -> BuiltinResult<RootedValue> {
-    let mut work = Work::capture_for(runtime, kind.setter())?;
+    update(runtime, args, kind, Update::Replace).await
+}
+
+/// Append to the selected pair in original row order, or set the initial pair.
+pub(super) async fn add(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    kind: Kind,
+) -> BuiltinResult<RootedValue> {
+    update(runtime, args, kind, Update::Append).await
+}
+
+#[derive(Clone, Copy)]
+enum Update {
+    Replace,
+    Append,
+}
+
+async fn update(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    kind: Kind,
+    operation: Update,
+) -> BuiltinResult<RootedValue> {
+    let mut work = Work::capture_for(runtime, kind.writer(operation))?;
     let _sources = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
     work.check()?;
-    let (Some(Value::Object(receiver)), Some(matrix), Some(rhs), None) =
+    let (Some(source @ Value::Object(receiver)), Some(matrix), Some(rhs), None) =
         (args.get(0), args.get(1), args.get(2), args.get(3))
     else {
         return Err(invalid(
-            "a linear constraint setter requires a Portfolio, matrix, and right-hand side",
+            "a linear constraint update requires a Portfolio, matrix, and right-hand side",
         ));
     };
     let mut fields = authored_fields(receiver)?;
     let (matrix_key, rhs_key) = kind.properties();
     let established = fixed_asset_count(&fields, None)?;
     let rows = Rows::admit(Some(matrix), Some(rhs), rhs_key, &mut work).await?;
+    if matches!(operation, Update::Append) {
+        let Some(rows) = rows.as_ref() else {
+            // Appending zero rows changes neither constraint property.
+            return RootedValue::in_captured_context(source.clone(), runtime, &work.captured);
+        };
+        if let Some(prior) = Rows::admit(
+            fields[matrix_key as usize],
+            fields[rhs_key as usize],
+            rhs_key,
+            &mut work,
+        )
+        .await?
+        {
+            if established != Some(rows.columns()) || established != Some(prior.columns()) {
+                return Err(invalid(
+                    "linear constraint column count differs from NumAssets",
+                ));
+            }
+            let (matrix, rhs) = append::stack(&prior, rows, &mut work).await?;
+            fields[matrix_key as usize] = Some(&matrix);
+            fields[rhs_key as usize] = Some(&rhs);
+            return publish_authored_fields(&work, fields);
+        }
+    }
     let count;
     let projected;
     if let Some(rows) = rows {
