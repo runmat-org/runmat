@@ -60,13 +60,13 @@ pub(super) fn limit(at: usize, detail: &'static str) -> Error {
 pub(super) struct Field<'a> {
     pub name: &'a str,
     pub at: usize,
-    pub value: Value<'a>,
+    pub value: FieldValue<'a>,
 }
 
 #[derive(Debug)]
-pub(super) enum Value<'a> {
+pub(super) enum FieldValue<'a> {
     Message(Message<'a>),
-    List(Vec<Value<'a>>),
+    List(Vec<FieldValue<'a>>),
     Atom(&'a str),
     Text(Cow<'a, str>),
 }
@@ -99,12 +99,12 @@ impl<'a> Message<'a> {
         Ok(())
     }
 
-    pub fn one(&self, name: &str) -> Result<Option<&Value<'a>>> {
+    pub fn one(&self, name: &str) -> Result<Option<&FieldValue<'a>>> {
         let mut fields = self.fields.iter().filter(|field| field.name == name);
         let Some(field) = fields.next() else {
             return Ok(None);
         };
-        if fields.next().is_some() || matches!(field.value, Value::List(_)) {
+        if fields.next().is_some() || matches!(field.value, FieldValue::List(_)) {
             return Err(error(
                 field.at,
                 "singular field is repeated or given as a list",
@@ -113,18 +113,18 @@ impl<'a> Message<'a> {
         Ok(Some(&field.value))
     }
 
-    pub fn repeated<'m>(&'m self, name: &'m str) -> impl Iterator<Item = &'m Value<'a>> + 'm {
+    pub fn repeated<'m>(&'m self, name: &'m str) -> impl Iterator<Item = &'m FieldValue<'a>> + 'm {
         self.fields
             .iter()
             .filter(move |field| field.name == name)
             .flat_map(|field| match &field.value {
-                Value::List(items) => items.as_slice(),
+                FieldValue::List(items) => items.as_slice(),
                 value => std::slice::from_ref(value),
             })
     }
 }
 
-impl<'a> Value<'a> {
+impl<'a> FieldValue<'a> {
     pub fn message(&self, at: usize) -> Result<&Message<'a>> {
         match self {
             Self::Message(message) => Ok(message),
@@ -322,7 +322,7 @@ impl<'a> Parser<'a> {
             }
             let value = self.value(depth)?;
             if !colon
-                && matches!(&value, Value::List(items) if items.iter().any(|value| !matches!(value, Value::Message(_))))
+                && matches!(&value, FieldValue::List(items) if items.iter().any(|value| !matches!(value, FieldValue::Message(_))))
             {
                 return Err(error(at, "scalar list requires a colon"));
             }
@@ -334,12 +334,12 @@ impl<'a> Parser<'a> {
         Ok(Message { at, fields })
     }
 
-    fn value(&mut self, depth: usize) -> Result<Value<'a>> {
+    fn value(&mut self, depth: usize) -> Result<FieldValue<'a>> {
         let (at, token) = self.take()?;
         match token {
             Token::Mark(open @ (b'{' | b'<')) => self
                 .message(at, Some(if open == b'{' { b'}' } else { b'>' }), depth + 1)
-                .map(Value::Message),
+                .map(FieldValue::Message),
             Token::Mark(b'[') => {
                 let mut list = Vec::new();
                 if !matches!(self.peek()?.1, Token::Mark(b']')) {
@@ -362,9 +362,9 @@ impl<'a> Parser<'a> {
                     }
                 }
                 self.take()?;
-                Ok(Value::List(list))
+                Ok(FieldValue::List(list))
             }
-            Token::Word(atom) | Token::Number(atom) => Ok(Value::Atom(atom)),
+            Token::Word(atom) | Token::Number(atom) => Ok(FieldValue::Atom(atom)),
             Token::Quoted(text) => {
                 let mut value = unescape(text, at)?;
                 while let (_, Token::Quoted(text)) = self.peek()? {
@@ -378,7 +378,7 @@ impl<'a> Parser<'a> {
                     }
                     value.to_mut().push_str(&suffix);
                 }
-                Ok(Value::Text(value))
+                Ok(FieldValue::Text(value))
             }
             _ => Err(error(at, "expected a field value")),
         }
