@@ -1220,7 +1220,7 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
             .expect_err("finite variable-length formatting is not admitted");
         assert_eq!(
             refusal.identifier(),
-            Some("RunMat:datetime:CalendarWorkspace")
+            Some("RunMat:datetime:ZoneDisplayAllocation")
         );
     }
     let outside_named_range = (jiff::Timestamp::MAX.as_second() + 1) as f64;

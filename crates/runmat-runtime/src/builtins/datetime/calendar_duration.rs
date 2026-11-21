@@ -3,6 +3,9 @@ use super::capabilities::{
     DATETIME_CLASS, DEFAULT_DATETIME_FORMAT, SECONDS_PER_DAY,
 };
 use super::*;
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+};
 
 pub fn is_datetime_object(value: &Value) -> bool {
     matches!(value, Value::Object(obj) if obj.is_class(DATETIME_CLASS))
@@ -319,9 +322,11 @@ pub(crate) fn datetime_string_array_in(
         let zone = values.time_zone();
         // The pinned rules are allocation-free. The existing variable-length
         // named-zone formatter still needs unrestricted scratch and output.
-        let workspace = zone
-            .iana()
-            .map(|_| super::allocation::UnboundedCalendarWork::admit(runtime, "datetime"))
+        let workspace = runtime
+            .filter(|_| zone.iana().is_some())
+            .map(|runtime| {
+                named_zone_format_workspace(runtime).map(|workspace| (runtime, workspace))
+            })
             .transpose()?;
         let calendar = crate::context::ZonedCivilCalendar::capture(zone, runtime)?;
         let format = zoned_display_format(&format_for_object(obj)?)?;
@@ -339,13 +344,13 @@ pub(crate) fn datetime_string_array_in(
                 .map_err(|_| datetime_error("datetime: unsupported zoned display format"))?;
             strings.push(text);
         }
-        let output = StringArray::new(strings, values.shape().to_vec())
-            .map(Some)
-            .map_err(datetime_error);
-        return match workspace {
-            Some(workspace) => workspace.finish(output),
-            None => output,
-        };
+        let output = StringArray::new(strings, values.shape().to_vec()).map_err(datetime_error)?;
+        if let Some((runtime, workspace)) = workspace {
+            workspace
+                .check(runtime)
+                .map_err(|cause| named_zone_format_authority_error(runtime, cause))?;
+        }
+        return Ok(Some(output));
     }
     let format = format_for_object(obj)?;
     let serials = serial_tensor_for_object(obj)?;
@@ -358,6 +363,34 @@ pub(crate) fn datetime_string_array_in(
     let array = StringArray::new(strings, shape)
         .map_err(|err| datetime_error(format!("datetime: {err}")))?;
     Ok(Some(array))
+}
+
+fn named_zone_format_workspace(
+    runtime: &crate::context::RuntimeContext,
+) -> BuiltinResult<CapturedHostAllocation> {
+    let authority = CapturedHostAllocation::capture(runtime)
+        .map_err(|cause| named_zone_format_authority_error(runtime, cause))?;
+    if authority.is_managed() {
+        return Err(crate::build_runtime_error(
+            "datetime: named time-zone formatting requires unbounded host allocation",
+        )
+        .with_identifier("RunMat:datetime:ZoneDisplayAllocation")
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build());
+    }
+    Ok(authority)
+}
+
+fn named_zone_format_authority_error(
+    runtime: &crate::context::RuntimeContext,
+    cause: HostAllocationError,
+) -> crate::RuntimeError {
+    host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:datetime:ZoneDisplayAllocation",
+        "datetime: named time-zone formatting lost its execution authority",
+        cause,
+    )
 }
 
 pub(crate) fn utc_instant_label(instant: runmat_value::zoned_datetime::PosixInstant) -> String {
