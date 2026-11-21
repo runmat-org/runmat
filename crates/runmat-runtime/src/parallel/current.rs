@@ -3,6 +3,10 @@ use runmat_value::{Tensor, UnboundedObjectBuilder, Value};
 
 use crate::context::RuntimeContext;
 
+mod attachments;
+pub use attachments::attached_files;
+pub(crate) use attachments::{project_attached_files, AttachmentSuffix};
+
 const TASK_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("parallel.Task");
 const WORKER_CLASS: runmat_types::StaticClassIdentity =
@@ -51,57 +55,6 @@ fn cluster_authority_unavailable() -> crate::RuntimeError {
         "RunMat:getCurrentCluster:ClusterAuthorityUnavailable",
         "this worker invocation does not carry an authenticated parent cluster selection; getCurrentCluster cannot infer it from a job, pool or backend name",
     )
-}
-
-pub fn attached_files(
-    context: &RuntimeContext,
-    filename: Option<&str>,
-) -> crate::BuiltinResult<Value> {
-    if context.execution_assignment().is_none() && context.execution_job().is_none() {
-        return Ok(Value::CharArray(
-            runmat_value::CharArray::from_code_units(Vec::new(), 0, 0)
-                .expect("empty character matrix shape"),
-        ));
-    }
-    let attachments = context.worker_attachments().ok_or_else(|| crate::runtime_error::semantic_error(
-        "RunMat:getAttachedFilesFolder:AttachmentRootUnavailable",
-        "this worker has no captured attachment-root receipt for its exact invocation; program source, foreign-artifact staging and ambient directories are not job attachments",
-    ))?;
-    crate::context::host_allocation::require_unbounded_workspace(
-        Some(context),
-        "getAttachedFilesFolder",
-        "attachment path projection does not yet have a finite metadata allocation plan",
-    )?;
-    let character_path = |path: &std::path::Path| {
-        path.to_str()
-            .map(|text| Value::CharArray(runmat_value::CharArray::new_row(text)))
-            .ok_or_else(|| {
-                crate::runtime_error::semantic_error(
-                    "RunMat:getAttachedFilesFolder:UnrepresentablePath",
-                    "the captured worker attachment path cannot be represented as MATLAB text",
-                )
-            })
-    };
-    let Some(filename) = filename else {
-        return character_path(attachments.root());
-    };
-    let suffix = filename.replace('\\', "/");
-    // Match only explicitly captured top-level selections, never walk an
-    // attached directory or reopen an ambient path to discover children.
-    let paths = attachments
-        .entries()
-        .iter()
-        .filter(|entry| entry.logical_name.ends_with(&suffix))
-        .map(|entry| character_path(&entry.destination))
-        .collect::<crate::BuiltinResult<Vec<_>>>()?;
-    if paths.len() == 1 {
-        return Ok(paths.into_iter().next().expect("one matching path"));
-    }
-    let count = paths.len();
-    Ok(Value::Cell(
-        runmat_value::CellArray::new(paths, if count == 0 { 0 } else { 1 }, count)
-            .map_err(|cause| crate::build_runtime_error(cause).build())?,
-    ))
 }
 
 fn task_object(assignment: ProgramExecutionAssignment) -> Value {
@@ -328,7 +281,8 @@ mod tests {
         .is_err());
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().to_path_buf();
-        std::fs::write(path.join("first.csv"), "captured fixture one").unwrap();
+        let first_path = path.join("first-🙂.csv");
+        std::fs::write(&first_path, "captured fixture one").unwrap();
         std::fs::write(path.join("second.csv"), "captured fixture two").unwrap();
         std::fs::create_dir(path.join("folder")).unwrap();
         std::fs::write(path.join("folder/hidden.csv"), "directory child").unwrap();
@@ -340,8 +294,8 @@ mod tests {
             directory,
             entries: vec![
                 WorkerAttachedFile {
-                    logical_name: "a/data.csv".into(),
-                    destination: path.join("first.csv"),
+                    logical_name: "a/🙂-data.csv".into(),
+                    destination: first_path.clone(),
                 },
                 WorkerAttachedFile {
                     logical_name: "b/data.csv".into(),
@@ -409,7 +363,7 @@ mod tests {
                 assert!(selected.source(&runtime).is_err());
             }
             let foreign = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()));
-            let _foreign_assignment = foreign.enter_execution_assignment(Some(assigned));
+            let _foreign_assignment = foreign.enter_execution_assignment(Some(assigned.clone()));
             let _foreign_job = foreign.enter_execution_job(Some(owning_job));
             let _foreign_root = foreign.enter_worker_attachments(Some(receipt.clone()));
             let _foreign_token = foreign.scoped_cancellation_token(runtime.cancellation());
@@ -423,9 +377,9 @@ mod tests {
                 Value::CharArray(runmat_value::CharArray::new_row(path.to_str().unwrap()))
             );
             assert_eq!(
-                attached_files(&runtime, Some("a/data.csv")).unwrap(),
+                attached_files(&runtime, Some("a\\🙂-data.csv")).unwrap(),
                 Value::CharArray(runmat_value::CharArray::new_row(
-                    path.join("first.csv").to_str().unwrap()
+                    first_path.to_str().unwrap()
                 ))
             );
             let Value::Cell(matches) = attached_files(&runtime, Some("data.csv")).unwrap() else {
@@ -435,7 +389,7 @@ mod tests {
             assert_eq!(
                 matches.data()[0],
                 Value::CharArray(runmat_value::CharArray::new_row(
-                    path.join("first.csv").to_str().unwrap()
+                    first_path.to_str().unwrap()
                 ))
             );
             assert_eq!(
@@ -448,6 +402,7 @@ mod tests {
                 panic!("directory children are not top-level selections");
             };
             assert!(none.data().is_empty());
+            assert_finite_attachment_lookup(&receipt, &assigned, owning_job, &path, &first_path);
             {
                 let _inner = runtime.enter_execution_assignment(Some(ProgramExecutionAssignment {
                     attempt_id: AttemptId::derive(&[b"other-attempt"]),
@@ -483,5 +438,152 @@ mod tests {
             "retiring the last receipt retires its private root"
         );
         assert!(attached_files(&runtime, None).is_err());
+    }
+
+    fn assert_finite_attachment_lookup(
+        receipt: &Rc<crate::context::CapturedWorkerAttachments>,
+        assignment: &ProgramExecutionAssignment,
+        job: JobId,
+        path: &std::path::Path,
+        first_path: &std::path::Path,
+    ) {
+        use crate::context::host_effect::ManagedHostEffectLedger;
+        use crate::context::{
+            ParallelCapability, RuntimeParallelResources, RuntimeParallelService,
+            RuntimeServicePorts,
+        };
+        use runmat_execution::{cancellation::CancellationSource, CancellationReason};
+        use runmat_value::{CharArray, Utf16CodeUnit};
+
+        struct Managed(ManagedHostEffectLedger);
+        impl RuntimeParallelService for Managed {
+            fn supports(&self, _: ParallelCapability) -> bool {
+                false
+            }
+            fn placement_resources(&self) -> RuntimeParallelResources {
+                let snapshot = self.0.snapshot();
+                RuntimeParallelResources {
+                    memory_available_bytes: Some(snapshot.free_bytes()),
+                    epoch: snapshot.epoch,
+                    ..RuntimeParallelResources::default()
+                }
+            }
+            fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                Some(self.0.clone())
+            }
+        }
+
+        let ledger = ManagedHostEffectLedger::new(65_536);
+        let runtime = runtime().with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Managed(ledger.clone()))),
+        );
+        let baseline = ledger.snapshot();
+        let call = |arguments: &[Value]| {
+            futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime,
+                "getAttachedFilesFolder",
+                arguments,
+                1,
+            ))
+        };
+        let expect_char = |value: &Value, expected: &str| {
+            let Value::CharArray(value) = value else {
+                panic!("expected character-vector path")
+            };
+            assert_eq!(value.row_string().as_deref(), Some(expected));
+            assert_eq!(value.shape(), &[1, expected.encode_utf16().count()]);
+            assert!(value.data_owner().is_exact() && value.shape.is_admitted());
+        };
+        let client = call(&[Value::string("data.csv")]).unwrap();
+        let Value::CharArray(client_empty) = client.value() else {
+            panic!("expected the empty client character array")
+        };
+        assert_eq!(client_empty.shape(), &[0, 0]);
+        assert!(client_empty.data_owner().is_exact() && client_empty.shape.is_admitted());
+        drop(client);
+        let _assignment = runtime.enter_execution_assignment(Some(assignment.clone()));
+        let _job = runtime.enter_execution_job(Some(job));
+        let _receipt = runtime.enter_worker_attachments(Some(receipt.clone()));
+        let bare = call(&[]).unwrap();
+        expect_char(bare.value(), path.to_str().unwrap());
+        drop(bare);
+        let char_query = Value::CharArray(CharArray::new_row("a\\🙂-data.csv"));
+        let single = call(&[char_query]).unwrap();
+        expect_char(single.value(), first_path.to_str().unwrap());
+        drop(single);
+        let multi = call(&[Value::string("data.csv")]).unwrap();
+        let Value::Cell(matches) = multi.value() else {
+            panic!("expected row cell of paths")
+        };
+        assert_eq!(matches.shape.as_slice(), &[1, 2]);
+        assert!(matches.data_owner().is_exact() && matches.shape.is_admitted());
+        expect_char(&matches.data()[0], first_path.to_str().unwrap());
+        expect_char(
+            &matches.data()[1],
+            path.join("second.csv").to_str().unwrap(),
+        );
+        let alias = multi.value().clone();
+        let retained = ledger.snapshot().live_reserved_bytes;
+        assert!(retained > baseline.live_reserved_bytes);
+        drop(multi);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+        drop(alias);
+        assert_eq!(
+            ledger.snapshot().live_reserved_bytes,
+            baseline.live_reserved_bytes
+        );
+
+        let none = call(&[Value::string("hidden.csv")]).unwrap();
+        let Value::Cell(empty) = none.value() else {
+            panic!("expected empty cell")
+        };
+        assert_eq!(empty.shape.as_slice(), &[0, 0]);
+        assert!(empty.data_owner().is_exact() && empty.shape.is_admitted());
+        drop(none);
+        let bad = Value::CharArray(
+            CharArray::from_code_units(vec![Utf16CodeUnit::from_raw(0xd800)], 1, 1).unwrap(),
+        );
+        assert_eq!(
+            call(&[bad]).unwrap_err().identifier(),
+            Some("RunMat:getAttachedFilesFolder:InvalidInput")
+        );
+        let over_bound = Value::CharArray(CharArray::new_row(&"é".repeat(2049)));
+        assert_eq!(
+            call(&[over_bound]).unwrap_err().identifier(),
+            Some("RunMat:getAttachedFilesFolder:InvalidInput")
+        );
+        assert_eq!(
+            ledger.snapshot().live_reserved_bytes,
+            baseline.live_reserved_bytes
+        );
+
+        let snapshot = ledger.snapshot();
+        let pressure = ledger
+            .reserve_retained_allocation(snapshot.free_bytes(), snapshot.epoch)
+            .unwrap();
+        assert_eq!(
+            attached_files(&runtime, None).unwrap_err().identifier(),
+            Some("RunMat:getAttachedFilesFolder:Output")
+        );
+        assert_eq!(
+            ledger.snapshot().live_reserved_bytes,
+            snapshot.capacity_bytes
+        );
+        drop(pressure);
+        let cancellation = CancellationSource::new();
+        let _cancelled = runtime.scoped_cancellation_token(cancellation.token());
+        cancellation.cancel(CancellationReason::User);
+        assert_eq!(
+            attached_files(&runtime, None).unwrap_err().identifier(),
+            Some("RunMat:Cancelled")
+        );
+        assert_eq!(
+            ledger.snapshot().live_reserved_bytes,
+            baseline.live_reserved_bytes
+        );
+        assert_eq!(
+            ledger.snapshot().live_claimed_bytes,
+            baseline.live_claimed_bytes
+        );
     }
 }
