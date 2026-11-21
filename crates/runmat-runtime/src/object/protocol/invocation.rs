@@ -426,7 +426,7 @@ async fn invoke_resolved_object_method_in_scope(
             if !matches!(receiver, Value::HandleObject(handle) if crate::is_handle_valid(handle)) {
                 return Err(semantic_error(
                     "SelectedObjectReceiverInvalid",
-                    "framework method requires a live TestCase",
+                    "framework method requires its original live handle",
                 ));
             }
             let selected = super::resolution::selected_receiver_facts(receiver)?;

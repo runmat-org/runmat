@@ -481,8 +481,7 @@ impl SelectedClassProjection {
                     is_sealed: method.is_sealed,
                     access: method.access,
                     standard_substruct,
-                    host_builtin: (!is_constructor
-                        && name.is(runmat_types::standard::UNIT_TEST_CASE))
+                    host_builtin: (!is_constructor && super::is_selected_framework_method_base(name))
                     .then(|| {
                         self.method_bindings
                             .get(&(name.clone(), method.name.clone()))

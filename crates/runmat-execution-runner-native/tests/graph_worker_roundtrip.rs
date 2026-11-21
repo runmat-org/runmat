@@ -485,11 +485,20 @@ classdef NativeSuitePlugin < matlab.unittest.plugins.TestRunnerPlugin & matlab.u
             assert(numel(data.TestSuite) == 2 && isempty(data.TestResult));
             assert(plugin.WorkerStage == 0 && plugin.ClientStage == 0);
             plugin.WorkerStage = 1;
+            plugin.storeIn(data.CommunicationBuffer,11);
             runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
             results = data.TestResult;
             assert(numel(results) == 2 && results(1).Passed && results(2).Passed);
             assert(plugin.WorkerStage == 1);
             plugin.WorkerStage = 2;
+            foreignDenied = false;
+            try
+                plugin.storeIn(data,99);
+            catch err
+                foreignDenied = strcmp(err.identifier,'RunMat:Testing:ProtectedRunTest');
+            end
+            assert(foreignDenied);
+            storeIn(plugin,data.CommunicationBuffer,plugin.WorkerStage + 40);
         end
         function reportFinalizedSuite(plugin,data)
             assert(data.Group == 1 && data.NumGroups == 1);
@@ -497,6 +506,9 @@ classdef NativeSuitePlugin < matlab.unittest.plugins.TestRunnerPlugin & matlab.u
             results = data.TestResult;
             assert(numel(results) == 2 && results(1).Passed && results(2).Passed);
             assert(plugin.WorkerStage == 0 && plugin.ClientStage == 0);
+            stored = plugin.retrieveFrom(data.CommunicationBuffer);
+            again = retrieveFrom(plugin,data.CommunicationBuffer,DefaultData=99);
+            assert(stored == 42 && again == 42);
             reportFinalizedSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
             plugin.ClientStage = 17;
         end
@@ -528,8 +540,7 @@ end
             let (receipt, buffer) = service.execute_staged_test_plugin_assignment(
                 pool, snapshot, plan, selected_assignment, evidence, receivers, &runtime,
             ).await?;
-            assert!(buffer.retrieve(0).expect("authored slot").is_none());
-            Ok(receipt)
+            Ok((receipt, buffer.retrieve(0).expect("authored slot").cloned()))
         },
     ).await.expect("authored worker callback and original client finalization");
     let attempts = receipt.settlement.attempts();

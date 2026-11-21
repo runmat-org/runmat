@@ -181,6 +181,7 @@ pub(crate) struct ProtectedRunTestHook {
     runner: Option<RootedValue>,
     plugin: RootedValue,
     data: RootedValue,
+    communication: Option<Rc<super::suite_plugin_data::SelectedCommunicationBuffer>>,
     class: Rc<SelectedObjectClassFacts>,
     owner: ClassMethodOwner,
     binding: BoundFunctionBinding,
@@ -338,6 +339,7 @@ pub fn prepare_selected_run_test_hook(
         Some(runner),
         plugin,
         data,
+        None,
     )
 }
 
@@ -357,6 +359,7 @@ pub fn prepare_selected_worker_suite_hook(
         None,
         plugin,
         data.receiver().clone(),
+        Some(data.communication()),
     )
     .map(SelectedWorkerSuiteHook)
 }
@@ -379,6 +382,7 @@ pub async fn report_selected_plugin_group(
         None,
         plugin,
         data.receiver().clone(),
+        Some(data.communication()),
     )?
     .drive_selection(&selection, || async { Ok(()) })
     .await
@@ -390,6 +394,7 @@ fn prepare_lifecycle_hook(
     runner: Option<RootedValue>,
     plugin: RootedValue,
     data: RootedValue,
+    communication: Option<Rc<super::suite_plugin_data::SelectedCommunicationBuffer>>,
 ) -> Result<SelectedRunTestHook, RuntimeError> {
     selection.verify_worker(runtime)?;
     require_framework_handle(data.value(), selection.data_class())?;
@@ -447,6 +452,7 @@ fn prepare_lifecycle_hook(
         runner,
         plugin,
         data,
+        communication,
         class: Rc::clone(&class),
         owner: owner.clone(),
         binding: binding.clone(),
@@ -475,6 +481,57 @@ fn prepare_lifecycle_hook(
         request,
         lifetime: RunTestHookLifetime(hook),
     })
+}
+
+fn use_group_communication(
+    runtime: &RuntimeContext,
+    plugin: &Value,
+    receiver: &Value,
+) -> Result<Rc<super::suite_plugin_data::SelectedCommunicationBuffer>, RuntimeError> {
+    let hook = runtime
+        .protected_run_test_hook()
+        .filter(|hook| hook.alive.get() && hook.session == runtime.local_identity())
+        .ok_or_else(|| {
+            hook_error("the plugin buffer requires its active selected group callback")
+        })?;
+    hook.selection.verify_worker(runtime)?;
+    if runtime.is_cancelled()
+        || runtime
+            .selected_method_frame_access(
+                &hook.owner,
+                runmat_types::FunctionId(hook.binding.function),
+            )?
+            .is_none()
+        || !same_live_handle(plugin, hook.plugin.value())
+    {
+        return Err(hook_error(
+            "the current plugin does not own this group buffer",
+        ));
+    }
+    let communication = hook
+        .communication
+        .as_ref()
+        .filter(|communication| same_live_handle(receiver, communication.receiver().value()))
+        .ok_or_else(|| hook_error("the supplied buffer is not from the active group"))?;
+    Ok(Rc::clone(communication))
+}
+
+pub(crate) fn store_group_value(
+    runtime: &RuntimeContext,
+    plugin: &Value,
+    receiver: &Value,
+    value: &Value,
+) -> Result<(), RuntimeError> {
+    use_group_communication(runtime, plugin, receiver)?.store(value)
+}
+
+pub(crate) fn retrieve_group_value(
+    runtime: &RuntimeContext,
+    plugin: &Value,
+    receiver: &Value,
+    default: Option<&Value>,
+) -> Result<Value, RuntimeError> {
+    use_group_communication(runtime, plugin, receiver)?.retrieve(default)
 }
 
 /// Intercept just the protected base method, after the language superclass

@@ -106,9 +106,14 @@ pub fn ensure_testing_classes() {
             register_plain_class(
                 class.display_name(),
                 Some("handle"),
-                &["TestSuite", "TestResult", "Group", "NumGroups"],
+                &["TestSuite", "TestResult", "Group", "NumGroups", "CommunicationBuffer"],
             );
         }
+        register_plain_class(
+            super::suite_plugin_data::COMMUNICATION_BUFFER.display_name(),
+            Some("handle"),
+            &[],
+        );
         register_test_records();
     });
 }

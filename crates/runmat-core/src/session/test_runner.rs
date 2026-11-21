@@ -71,7 +71,10 @@ impl RunMatSession {
     where
         F: std::future::Future<
             Output = Result<
-                runmat_test::result::ObservedTestAssignment,
+                (
+                    runmat_test::result::ObservedTestAssignment,
+                    Option<runmat_execution::value::ValuePayload>,
+                ),
                 runmat_runtime::execution::ExecutionServiceError,
             >,
         >,
@@ -109,14 +112,21 @@ impl RunMatSession {
                     ));
                 }
                 let receivers = self.capture_staged_authored_plugin(&runtime, &plugin)?;
-                let receipt = submit(runtime.clone(), receivers)
+                let (receipt, communication) = submit(runtime.clone(), receivers)
                     .await
                     .map_err(|error| error.into_runtime_error_in_context(Some(&runtime)))?;
                 receipt
                     .validate(snapshot, plan, assignment, evidence)
                     .map_err(|message| plugin_error(&message))?;
-                let data =
-                    SelectedSuitePluginData::finalized(&runtime, plan, assignment, 1, 1, &receipt)?;
+                let data = SelectedSuitePluginData::finalized(
+                    &runtime,
+                    plan,
+                    assignment,
+                    1,
+                    1,
+                    &receipt,
+                    communication,
+                )?;
                 report_selected_plugin_group(
                     &runtime,
                     plan.run_id.clone(),
