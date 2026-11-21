@@ -118,7 +118,8 @@ pub(super) fn lower(
         classes.push(NativeClassDeclaration {
             display: Some(class.display_declaration().attributes()),
             class: identity,
-            parent,
+            direct_superclasses: parent.into_iter().collect(),
+            handle_compatible: None,
             is_sealed: class.is_sealed,
             is_abstract: class.is_abstract,
             properties,
