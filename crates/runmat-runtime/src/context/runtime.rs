@@ -35,6 +35,12 @@ pub type SelectedStaticSiteResolver =
         GraphStaticReferenceSite,
     ) -> Result<Option<runmat_value::BoundFunctionBinding>, &'static str>;
 
+#[derive(Clone)]
+struct FormattedDisplayScope {
+    owner: runmat_value::DisplayFormatOwner,
+    depth: u8,
+}
+
 mod selected_function;
 pub use selected_function::{SelectedGraphFunction, SelectedGraphFunctionResolver};
 
@@ -178,6 +184,7 @@ pub struct RuntimeContext {
     >,
     call_projection: super::poll_projection::PollProjection<super::call_projection::CallProjection>,
     call_projection_lineage: Rc<()>,
+    formatted_display_scope: Option<FormattedDisplayScope>,
     console_capture_projection:
         super::poll_projection::PollProjection<crate::console::ConsoleCaptureProjection>,
     #[cfg(feature = "plot-core")]
@@ -379,6 +386,7 @@ impl RuntimeContext {
             output_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             call_projection: super::poll_projection::PollProjection::legacy(Default::default()),
             call_projection_lineage: Rc::new(()),
+            formatted_display_scope: None,
             console_capture_projection: super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
@@ -787,9 +795,59 @@ impl RuntimeContext {
         Ok(selected)
     }
 
-    /// Numeric presentation policy shared by this session's invocation frames.
+    /// Numeric presentation policy for this invocation. Ordinary frames use
+    /// the session owner; an authored display capture has its own format.
     pub fn display_format_owner(&self) -> &runmat_value::DisplayFormatOwner {
-        &self.state.display_format
+        self.formatted_display_scope
+            .as_ref()
+            .map_or(&self.state.display_format, |scope| &scope.owner)
+    }
+
+    /// A continuation-local display and console selection for an authored
+    /// method. Retain the exact call owners, but do not put this capture on
+    /// a parent or sibling invocation's console projection.
+    pub(crate) fn with_formatted_display_capture(
+        &self,
+        presentation: runmat_value::DisplayPresentation,
+    ) -> Result<(Self, crate::console::CaptureLease), crate::RuntimeError> {
+        const NAME: &str = "formattedDisplayText";
+        // This bounds chains of authored dispatch interleaved with capture;
+        // it does not change recursion for ordinary user function calls.
+        const MAX_CAPTURE_DEPTH: u8 = 32;
+        let depth = self
+            .formatted_display_scope
+            .as_ref()
+            .map_or(0, |scope| scope.depth);
+        if depth >= MAX_CAPTURE_DEPTH {
+            return Err(crate::build_runtime_error(
+                "formattedDisplayText: authored display capture nesting limit exceeded",
+            )
+                .with_builtin(NAME)
+                .with_identifier("RunMat:formattedDisplayText:RecursionLimit")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build());
+        }
+        super::host_allocation::require_unbounded_workspace(
+            Some(self),
+            NAME,
+            "authored display capture requires an unbounded workspace",
+        )?;
+        let mut child = self.clone();
+        child.capture_poll_call_projection();
+        child.capture_poll_output_projection();
+        child.call_projection_lineage = Rc::new(());
+        child.formatted_display_scope = Some(FormattedDisplayScope {
+            owner: runmat_value::DisplayFormatOwner::with_presentation(presentation),
+            depth: depth + 1,
+        });
+        child.console_capture_projection =
+            super::poll_projection::PollProjection::legacy(Default::default());
+        let capture = crate::console::ConsoleCaptureProjection::begin(
+            &child.console_capture_projection,
+            &child,
+        )
+        .map_err(|error| crate::console::console_admission(Some(self), error))?;
+        Ok((child, capture))
     }
 
     /// Start a command with its own figure-change receipt. Clones made by
@@ -2300,7 +2358,7 @@ impl RuntimeContext {
             }
             child
                 .display_format_owner()
-                .set(self.display_format_owner().get());
+                .set(self.state.display_format.get());
             *child.state.source.borrow_mut() = self.state.source.borrow().fork_snapshot();
             child.command_profiling = self.command_profiling.clone();
             child.invocation_arity = self.invocation_arity;

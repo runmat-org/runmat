@@ -177,6 +177,10 @@ pub(crate) struct CaptureLease {
 }
 
 impl CaptureLease {
+    pub(crate) fn finish_text(self) -> Result<String, crate::RuntimeError> {
+        super::captured_text(self.finish())
+    }
+
     pub(crate) fn finish(self) -> CapturedConsoleEntries {
         let entries = self.frame.take_entries();
         drop(self);

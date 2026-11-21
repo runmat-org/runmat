@@ -39,7 +39,8 @@ impl WorkerAttachmentInvocation {
         Ok(Self { assignment, job })
     }
     fn matches(&self, runtime: &RuntimeContext) -> bool {
-        self.assignment == runtime.execution_assignment() && self.job == runtime.execution_job()
+        self.assignment.as_ref() == runtime.state().execution_assignment.borrow().as_ref()
+            && self.job == runtime.execution_job()
     }
 }
 
@@ -178,5 +179,9 @@ impl RuntimeContext {
             .as_ref()
             .filter(|attachments| attachments.invocation.matches(self))
             .cloned()
+    }
+
+    pub(crate) fn is_worker_attachment_invocation(&self) -> bool {
+        self.state().execution_assignment.borrow().is_some() || self.execution_job().is_some()
     }
 }
