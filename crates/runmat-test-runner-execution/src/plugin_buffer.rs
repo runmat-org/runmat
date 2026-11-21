@@ -5,10 +5,10 @@
 //! receivers. Neither a payload nor its coordinates grant either authority.
 
 use runmat_execution::value::{ValueLimits, ValuePayload};
-use runmat_execution::{Digest, FunctionBindingOrigin, PoolBackend, ProgramExecutionAssignment};
-use runmat_execution_artifact::{
-    ProgramExecutionResponse, ProgramTaskRetirement, ProgramTaskTerminal,
+use runmat_execution::{
+    Digest, FunctionBindingOrigin, PoolBackend, PoolHandle, ProgramExecutionAssignment, TaskId,
 };
+use runmat_execution_runner::{AttemptSuccess, TaskExecutionEvidence};
 use runmat_test::identity::RunId;
 use runmat_test::protocol::ProtocolLimits;
 use runmat_test::result::{ObservedTestAssignment, ParallelTestAssignment, TestEvidenceOptions};
@@ -35,7 +35,8 @@ pub struct ParallelPluginBufferSelection {
     run: RunId,
     program: Digest,
     assignment: ParallelTestAssignment,
-    process: ProgramExecutionAssignment,
+    pool: PoolHandle,
+    task: TaskId,
     group: u32,
     num_groups: u32,
     plugin_constructors: Vec<FunctionBindingOrigin>,
@@ -49,7 +50,8 @@ impl ParallelPluginBufferSelection {
     pub fn new(
         submission: &RunSubmission,
         assignment: ParallelTestAssignment,
-        process: ProgramExecutionAssignment,
+        pool: PoolHandle,
+        task: TaskId,
         group: u32,
         num_groups: u32,
         plugin_constructors: Vec<FunctionBindingOrigin>,
@@ -62,7 +64,8 @@ impl ParallelPluginBufferSelection {
                 .identity_digest()
                 .map_err(|error| error.to_string())?,
             assignment,
-            process,
+            pool,
+            task,
             group,
             num_groups,
             plugin_constructors,
@@ -72,9 +75,7 @@ impl ParallelPluginBufferSelection {
     }
 
     fn check_submission(&self, submission: &RunSubmission) -> Result<(), String> {
-        self.process.validate().map_err(|error| error.to_string())?;
-        if self.process.backend != PoolBackend::LocalProcesses
-            || self.group == 0
+        if self.group == 0
             || self.group > self.num_groups
             || self.num_groups > ProtocolLimits::default().max_tests_per_plan
             || self.plugin_constructors.is_empty()
@@ -108,6 +109,7 @@ impl ParallelPluginBufferSelection {
 /// the owner hands the buffer to the group's terminal result.
 pub struct WorkerPluginBuffer {
     selection: ParallelPluginBufferSelection,
+    process: ProgramExecutionAssignment,
     data: PluginBufferData,
 }
 
@@ -117,12 +119,18 @@ impl WorkerPluginBuffer {
         process: &ProgramExecutionAssignment,
         submission: &RunSubmission,
     ) -> Result<Self, String> {
-        if &selection.process != process {
+        process.validate().map_err(|error| error.to_string())?;
+        if process.backend != PoolBackend::LocalProcesses
+            || process.scope_id != selection.pool.scope_id
+            || process.pool_id != selection.pool.id
+            || process.task_id != selection.task
+        {
             return Err("plugin data does not belong to this executing process assignment".into());
         }
         selection.check_submission(submission)?;
         Ok(Self {
             selection,
+            process: process.clone(),
             data: PluginBufferData::default(),
         })
     }
@@ -151,6 +159,7 @@ impl WorkerPluginBuffer {
         )?;
         Ok(SealedPluginBuffer {
             selection: self.selection,
+            process: self.process,
             result,
             data: self.data,
         })
@@ -163,6 +172,7 @@ impl WorkerPluginBuffer {
 #[serde(deny_unknown_fields)]
 pub struct SealedPluginBuffer {
     selection: ParallelPluginBufferSelection,
+    process: ProgramExecutionAssignment,
     result: ObservedTestAssignment,
     data: PluginBufferData,
 }
@@ -180,34 +190,69 @@ impl SealedPluginBuffer {
 pub struct PendingPluginBuffer(ParallelPluginBufferSelection);
 
 impl PendingPluginBuffer {
-    /// The process owner supplies its actual terminal response, after
-    /// verifying retirement. A deserialized terminal is not authority itself.
+    /// The native process owner supplies its original committed task history
+    /// after verifying retirement and durable delivery. Imported evidence
+    /// alone does not prove actual worker authority or durable delivery.
     pub fn finalize(
         self,
-        terminal: &ProgramTaskTerminal,
+        evidence: &TaskExecutionEvidence,
         submission: &RunSubmission,
         options: TestEvidenceOptions,
     ) -> Result<(ObservedTestAssignment, FinalizedPluginBuffer), String> {
         let expected = self.0;
-        terminal
-            .validate_assignment(&expected.process)
-            .map_err(|error| error.to_string())?;
-        if !matches!(&terminal.retirement, ProgramTaskRetirement::Retired) {
-            return Err("plugin buffer requires verified group retirement".into());
+        evidence.validate().map_err(|error| error.to_string())?;
+        if evidence.task.id() != expected.task
+            || evidence.task.submission.request.scope_id != expected.pool.scope_id
+            || evidence.task.submission.request.pool_id != expected.pool.id
+        {
+            return Err("plugin buffer receipt does not belong to the selected task".into());
         }
-        let Some(ProgramExecutionResponse::Success { outputs }) = terminal.response.as_ref() else {
-            return Err("plugin buffer requires a successful group response".into());
+        let [attempt] = evidence.attempts.as_slice() else {
+            return Err("the selected plugin task must execute once".into());
         };
+        let commit = evidence
+            .task
+            .committed
+            .as_ref()
+            .filter(|commit| {
+                commit.attempt_id == attempt.request.id
+                    && attempt.unverified_retirement.is_none()
+                    && evidence.task.cancellation.is_none()
+            })
+            .ok_or("plugin buffer requires a successfully retired original group attempt")?;
+        let AttemptSuccess::Values {
+            outputs,
+            result_objects,
+            ..
+        } = &commit.result
+        else {
+            return Err("the selected group did not return inline receipt data".into());
+        };
+        if !result_objects.is_empty() {
+            return Err("the selected group returned unsupported result objects".into());
+        }
         let [output] = outputs.as_slice() else {
             return Err("the selected group must return exactly one plugin buffer receipt".into());
         };
         validate_receipt_size(output)?;
         let SealedPluginBuffer {
             selection,
+            process,
             result,
             data,
         } = decode_receipt(output)?;
-        if selection != expected {
+        if selection != expected
+            || process
+                != (ProgramExecutionAssignment {
+                    scope_id: attempt.request.scope_id,
+                    pool_id: attempt.request.task.pool_id,
+                    task_id: attempt.request.task_id,
+                    attempt_id: attempt.request.id,
+                    worker_id: attempt.request.worker_id,
+                    backend: PoolBackend::LocalProcesses,
+                    resources: attempt.request.resource_assignment.clone(),
+                })
+        {
             return Err("plugin buffer has a foreign group, instance or process attempt".into());
         }
         expected.check_submission(submission)?;

@@ -210,16 +210,10 @@ fn remote_workload_preserves_revision_result_events_and_coverage_payload() {
 
 #[test]
 fn selected_plugin_buffer_preserves_the_last_durable_value_for_its_original_group() {
-    use runmat_execution::identity::{AttemptId, WorkerId};
     use runmat_execution::value::{InlineValue, ValuePayload};
-    use runmat_execution::{
-        ExecutionScopeId, FunctionBindingOrigin, PoolBackend, PoolId, ProgramExecutionAssignment,
-        TaskId,
-    };
-    use runmat_execution_artifact::{
-        ProgramExecutionResponse, ProgramTaskRetirement, ProgramTaskTerminal,
-        PROGRAM_TASK_TERMINAL_SCHEMA_VERSION,
-    };
+    use runmat_execution::{FunctionBindingOrigin, TaskId};
+    use runmat_execution_runner::port::BackendReport;
+    use runmat_execution_runner::{AttemptReport, AttemptSuccess, DriverCommand};
     use runmat_test::event::{TestEvent, TestEventPayload};
     use runmat_test::result::{
         ObservedTestAssignment, ParallelTestAssignment, SettledParallelAssignment,
@@ -230,22 +224,22 @@ fn selected_plugin_buffer_preserves_the_last_durable_value_for_its_original_grou
     let submission = submission();
     let test_id = submission.plan.tests().next().unwrap().id.clone();
     let assignment = ParallelTestAssignment::Case(test_id.clone());
-    let process = ProgramExecutionAssignment {
-        scope_id: ExecutionScopeId::derive(&[b"runner"]),
-        pool_id: PoolId::derive(&[b"test pool"]),
-        task_id: TaskId::derive(&[b"group task"]),
-        attempt_id: AttemptId::derive(&[b"one physical attempt"]),
-        worker_id: WorkerId::derive(&[b"worker"]),
-        backend: PoolBackend::LocalProcesses,
-        resources: Default::default(),
-    };
+    let (mut driver, launch, pool, process) = assign_plugin_group(&submission, b"stored");
     let constructor = FunctionBindingOrigin {
         program: Digest::sha256(b"authored plugin program"),
         function: runmat_types::ProgramFunctionId(1),
     };
-    let select = |process, origins| {
-        ParallelPluginBufferSelection::new(&submission, assignment.clone(), process, 1, 1, origins)
-            .unwrap()
+    let select = |task, origins| {
+        ParallelPluginBufferSelection::new(
+            &submission,
+            assignment.clone(),
+            pool.clone(),
+            task,
+            1,
+            1,
+            origins,
+        )
+        .unwrap()
     };
     let observed = || {
         let result = passed(test_id.clone(), 1).result;
@@ -265,16 +259,8 @@ fn selected_plugin_buffer_preserves_the_last_durable_value_for_its_original_grou
     };
     let options = TestEvidenceOptions::default();
     let enrolled = || vec![constructor, constructor];
-    let terminal = |output| ProgramTaskTerminal {
-        schema_version: PROGRAM_TASK_TERMINAL_SCHEMA_VERSION,
-        assignment: process.clone(),
-        response: Some(ProgramExecutionResponse::Success {
-            outputs: vec![output],
-        }),
-        retirement: ProgramTaskRetirement::Retired,
-    };
     let worker = |selection| WorkerPluginBuffer::new(selection, &process, &submission);
-    let mut writer = worker(select(process.clone(), enrolled())).unwrap();
+    let mut writer = worker(select(launch.task_id, enrolled())).unwrap();
     let second_plugin_value = ValuePayload::Inline(Box::new(InlineValue::Logical(true)));
     writer.store(1, second_plugin_value.clone()).unwrap();
     writer
@@ -294,28 +280,36 @@ fn selected_plugin_buffer_preserves_the_last_durable_value_for_its_original_grou
         .unwrap()
         .encode()
         .unwrap();
-    let retired = terminal(encoded.clone());
-    let mut new_attempt = process.clone();
-    new_attempt.attempt_id = AttemptId::derive(&[b"another physical attempt"]);
-    assert!(worker(select(new_attempt.clone(), enrolled())).is_err());
-    assert!(select(new_attempt, enrolled())
+    let foreign_task = TaskId::derive(&[b"another task"]);
+    assert!(worker(select(foreign_task, enrolled())).is_err());
+    let running = driver.task_execution_evidence(launch.task_id).unwrap();
+    assert!(select(launch.task_id, enrolled())
         .await_retirement()
-        .finalize(&retired, &submission, options)
+        .finalize(&running, &submission, options)
         .is_err());
-    let mut unverified = terminal(encoded);
-    unverified.retirement = ProgramTaskRetirement::Unverified {
-        diagnostic: "attempt retirement was not verified".into(),
-        cleanup_failure: None,
+    let settle = |driver: &mut runmat_execution_runner::Driver,
+                  launch: &runmat_execution_runner::AttemptRequest,
+                  output| {
+        let report = AttemptReport::Succeeded {
+            result: AttemptSuccess::new(launch, vec![output], Vec::new(), 1, 0, 0).unwrap(),
+        };
+        driver
+            .handle(DriverCommand::BackendReport(BackendReport::for_request(
+                launch, report,
+            )))
+            .unwrap();
+        driver.task_execution_evidence(launch.task_id).unwrap()
     };
-    assert!(select(process.clone(), enrolled())
-        .await_retirement()
-        .finalize(&unverified, &submission, options)
-        .is_err());
-    assert!(select(process.clone(), vec![constructor])
+    let retired = settle(&mut driver, &launch, encoded);
+    assert!(select(foreign_task, enrolled())
         .await_retirement()
         .finalize(&retired, &submission, options)
         .is_err());
-    let (receipt, reader) = select(process.clone(), enrolled())
+    assert!(select(launch.task_id, vec![constructor])
+        .await_retirement()
+        .finalize(&retired, &submission, options)
+        .is_err());
+    let (receipt, reader) = select(launch.task_id, enrolled())
         .await_retirement()
         .finalize(&retired, &submission, options)
         .unwrap();
@@ -324,17 +318,174 @@ fn selected_plugin_buffer_preserves_the_last_durable_value_for_its_original_grou
     assert_eq!(reader.retrieve(0).unwrap(), Some(&empty));
     assert_eq!(reader.retrieve(1).unwrap(), Some(&second_plugin_value));
     assert!(reader.retrieve(2).is_err());
-    let absent = worker(select(process.clone(), enrolled()))
+    let (mut driver, launch, pool, process) = assign_plugin_group(&submission, b"unstored");
+    let empty_selection = ParallelPluginBufferSelection::new(
+        &submission,
+        assignment,
+        pool,
+        launch.task_id,
+        1,
+        1,
+        enrolled(),
+    )
+    .unwrap();
+    let absent = WorkerPluginBuffer::new(empty_selection.clone(), &process, &submission)
         .unwrap()
         .seal(&submission, options, observed())
         .unwrap()
         .encode()
         .unwrap();
-    let (_, unstored) = select(process.clone(), enrolled())
+    let (_, unstored) = empty_selection
         .await_retirement()
-        .finalize(&terminal(absent), &submission, options)
+        .finalize(&settle(&mut driver, &launch, absent), &submission, options)
         .unwrap();
     assert_eq!(unstored.retrieve(0).unwrap(), None);
+}
+
+fn assign_plugin_group(
+    submission: &RunSubmission,
+    label: &[u8],
+) -> (
+    runmat_execution_runner::Driver,
+    runmat_execution_runner::AttemptRequest,
+    runmat_execution::PoolHandle,
+    runmat_execution::ProgramExecutionAssignment,
+) {
+    use runmat_execution::host::{
+        ExecutionHostInventory, ExecutionHostRequirement, ExecutionHostTarget, NativeAbi,
+        NativeArchitecture, NativeObjectFormat, NativeOperatingSystem, NativeTargetIdentity,
+        EXECUTION_HOST_SCHEMA_VERSION,
+    };
+    use runmat_execution::identity::{ArtifactId, WorkerId};
+    use runmat_execution::security::ExecutionTrustTier;
+    use runmat_execution::state::PoolState;
+    use runmat_execution::task::{Callable, RetryPolicy, TaskRequest, TASK_REQUEST_SCHEMA_VERSION};
+    use runmat_execution::{
+        ExecutionScopeId, OutputContract, PoolBackend, PoolHandle, PoolId,
+        ProgramExecutionAssignment, TaskId,
+    };
+    use runmat_execution_runner::{
+        Driver, DriverAction, DriverCommand, DriverConfig, PoolSpec, TaskSubmission, WorkerSpec,
+    };
+
+    let pool = PoolHandle {
+        id: PoolId::derive(&[b"plugin buffer pool", label]),
+        scope_id: ExecutionScopeId::derive(&[b"plugin buffer scope", label]),
+        generation: 1,
+    };
+    let config = ExecutionBackendConfig::local(1);
+    let environment = submission.plan.program_revision.environment();
+    let tier = ExecutionTrustTier::CustomerTrusted;
+    let owner = ExecutionHostRequirement::portable(
+        environment.clone(),
+        Default::default(),
+        runmat_types::InteropManifest::empty(),
+        [tier].into(),
+    )
+    .unwrap();
+    let mut driver = Driver::new(DriverConfig::default(), 1).unwrap();
+    driver
+        .handle(DriverCommand::RegisterScope {
+            scope_id: pool.scope_id,
+            parent: None,
+        })
+        .unwrap();
+    driver
+        .handle(DriverCommand::CreatePool(PoolSpec {
+            id: pool.id,
+            min_workers: 1,
+            max_workers: 1,
+            max_in_flight: 1,
+            resource_limit: config.worker_resources.clone(),
+        }))
+        .unwrap();
+    driver
+        .handle(DriverCommand::SetPoolState {
+            pool_id: pool.id,
+            state: PoolState::Ready,
+        })
+        .unwrap();
+    driver
+        .handle(DriverCommand::RegisterWorker(WorkerSpec {
+            id: WorkerId::derive(&[b"selected test worker"]),
+            pool_id: pool.id,
+            resources: config.worker_resources,
+            host: ExecutionHostInventory {
+                schema_version: EXECUTION_HOST_SCHEMA_VERSION,
+                semantic_schema: environment.semantic_schema,
+                compiler_schema: environment.compiler_schema,
+                runtime_fingerprint: environment.runtime_fingerprint,
+                catalog_fingerprint: environment.catalog_fingerprint,
+                compatibility_modes: [environment.compatibility_mode].into(),
+                target: ExecutionHostTarget::Native(
+                    NativeTargetIdentity::new(
+                        NativeArchitecture::X86_64,
+                        NativeOperatingSystem::Linux,
+                        64,
+                        NativeAbi::new("gnu").unwrap(),
+                        NativeObjectFormat::Elf,
+                    )
+                    .unwrap(),
+                ),
+                capabilities: Default::default(),
+                adapters: Vec::new(),
+                process_stack_available: true,
+                host_bridge_available: false,
+                trust_tier: tier,
+            },
+        }))
+        .unwrap();
+    let request = TaskRequest {
+        id: TaskId::derive(&[b"selected plugin test group", label]),
+        scope_id: pool.scope_id,
+        pool_id: pool.id,
+        schema_version: TASK_REQUEST_SCHEMA_VERSION,
+        executable: runmat_execution::TaskExecutableIdentity::ProgramArtifact(ArtifactId::derive(
+            &[b"test fixture"],
+        )),
+        host: owner,
+        invocation_context: runmat_execution::ProgramInvocationContext::Direct,
+        callable: Callable::for_program(
+            "test",
+            &runmat_execution::ProgramCallable::semantic(
+                runmat_execution::ProgramFunctionId(0),
+                None,
+            ),
+        ),
+        inputs: Vec::new(),
+        outputs: OutputContract {
+            requested_outputs: 1,
+            owned_work: None,
+        },
+        resources: config.attempt_resources,
+        retry: RetryPolicy::Never,
+        deadline_unix_millis: None,
+        console: None,
+        environment: Default::default(),
+    };
+    let launch = driver
+        .handle(DriverCommand::Submit(Box::new(TaskSubmission {
+            request,
+            dependencies: Default::default(),
+            priority: 0,
+        })))
+        .unwrap()
+        .into_iter()
+        .find_map(|action| match action {
+            DriverAction::Launch(request) => Some(request),
+            _ => None,
+        })
+        .unwrap();
+    let process = ProgramExecutionAssignment {
+        scope_id: launch.scope_id,
+        pool_id: launch.task.pool_id,
+        task_id: launch.task_id,
+        attempt_id: launch.id,
+        worker_id: launch.worker_id,
+        backend: PoolBackend::LocalProcesses,
+        resources: launch.resource_assignment.clone(),
+    };
+    (driver, launch, pool, process)
 }
 
 #[test]
