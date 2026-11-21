@@ -15,11 +15,11 @@ circuit reg {
     net_class power = { track_width = "0.50 mm" }
 
     sheet main {
-        component J1 = { part = "CONN-SH-4P" }
-        component U1 = { part = "LDO-3V3-SOT23" }
+        component J1 : "CONN-SH-4P"
+        component U1 : "LDO-3V3-SOT23"
         // Input and output capacitors, beside the regulator.
-        component C1 = { part = "C0603-1U-50V" }
-        component C2 = { part = "C0402-1U" }
+        component C1 : "C0603-1U-50V"
+        component C2 : "C0402-1U"
     }
 }
 "#;
@@ -444,7 +444,7 @@ fn repeated_channels_name_their_parts_from_the_template() {
         "schematic.sheet-symbol",
         json!({ "name": "led", "sheet": "indicator", "channels": 1 }),
     );
-    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 = { part = \"R0402-10K\" }\n        component RX = { part = \"R0402-10K\" }\n        connect = [port.PWR, \"R1.1\", \"RX.1\"]\n        no_erc = [\"R1.2\", \"RX.2\"]\n    }");
+    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 : \"R0402-10K\"\n        component RX : \"R0402-10K\"\n        connect = [port.PWR, \"R1.1\", \"RX.1\"]\n        no_erc = [\"R1.2\", \"RX.2\"]\n    }");
     let (t, summary) = run(
         &t,
         "schematic.repeat-channel",
@@ -548,7 +548,7 @@ fn a_sheet_entry_binds_to_a_pin_or_a_bus_from_the_canvas() {
         json!({ "name": "led", "sheet": "indicator", "channels": 1 }),
     );
     // The child sheet draws a resistor on its PWR port, so the entry shows on the symbol.
-    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 = { part = \"R0402-10K\" }\n        connect = [port.PWR, \"R1.1\"]\n    }");
+    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 : \"R0402-10K\"\n        connect = [port.PWR, \"R1.1\"]\n    }");
     let (t, summary) = run(
         &t,
         "schematic.sheet-entry",
@@ -731,9 +731,7 @@ fn outline_on_a_circuit_without_a_board_starts_its_layout() {
             .expect("writes the layout");
         assert!(layout.reprinted, "a new file");
         assert!(
-            layout
-                .text
-                .starts_with("use circuit reg\n\nlayout reg {"),
+            layout.text.starts_with("use circuit reg\n\nlayout reg {"),
             "{}",
             layout.text
         );

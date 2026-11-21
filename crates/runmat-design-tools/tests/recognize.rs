@@ -57,7 +57,7 @@ fn imported(source: &str, name: &str) -> (String, String) {
     std::fs::write(&file, step).unwrap();
     let path = format!("/p/{name}.part");
     let text = format!(
-        "runmat 0.7\nstd 1\n\npart {name} {{\n    feature step = import(source = \"{}\", digest = sha256_test)\n}}\n",
+        "part {name} {{\n    feature step = import(source = \"{}\", digest = sha256_test)\n}}\n",
         // A Windows temp path has backslashes, which a source string must escape.
         file.display().to_string().replace('\\', "\\\\")
     );
@@ -98,13 +98,16 @@ fn an_imported_plate_becomes_an_extrude_holes_a_pocket_rounds_and_a_chamfer() {
     assert!(new.contains("radius = 4 mm)"), "{new}");
     assert!(new.contains("chamfer(edges = ["), "{new}");
     assert!(new.contains("distance = 2 mm)"), "{new}");
-    assert!(new.contains("diameter = 6 mm, through_all)"), "{new}");
+    assert!(
+        new.contains("diameter = 6 mm, through_all = true)"),
+        "{new}"
+    );
     assert!(
         new.contains("diameter = 5 mm, depth = 6 mm, drill_point = 118 deg)"),
         "{new}"
     );
     assert!(
-        new.contains("distance = 3 mm, reverse, mode = cut)"),
+        new.contains("distance = 3 mm, reverse = true, mode = cut)"),
         "{new}"
     );
     assert!(summary.contains("2 rounded corners"), "{summary}");

@@ -1,5 +1,5 @@
 //! Circuit param values computed by `.m` functions (report 12 §2.3–2.6, PCB-38):
-//! `component R2 = { part = "R0402", value = feedbackResistor(vout = 3.3 V, r1 = 10 kohm) as ohm }`.
+//! `component R2 : "R0402" = { value = feedbackResistor(vout = 3.3 V, r1 = 10 kohm) as ohm }`.
 //!
 //! The rules are the part dialect's:
 //! - **Resolution:** a bare name is a `.m` file in the circuit's folder (or its `private/`);

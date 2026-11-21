@@ -772,7 +772,9 @@ mod tests {
     fn writing_replaces_only_the_section() {
         let before = "// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n}\n";
         let added = write_sync("ctl.circuit.layout", before, &sample()).unwrap();
-        assert!(added.starts_with("// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n    sync {\n"));
+        assert!(added.starts_with(
+            "// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n    sync {\n"
+        ));
         assert!(added.ends_with("    }\n}\n"));
         let parsed = parse_layout("ctl.circuit.layout", &added);
         assert_eq!(parsed.sync, Some(sample()));

@@ -89,3 +89,28 @@ test('converting twice changes nothing more', () => {
   const once = converted('    feature body = extrude(profile = sketch.s, distance = 2 mm, through_all)');
   assert.equal(convertDesignSource(once, 'part').text, once);
 });
+
+test('a component names its library entry as its type', () => {
+  const text = convertDesignSource([
+    'circuit c {',
+    '    sheet main {',
+    '        component J1 = { part = "CONN-SH-4P" }',
+    '        component R1 = { part = "R0402-10K", value = 10 kohm }',
+    '        component C1 = { part = C0402, variants = { lite = { part = "C0805", value = 1 uF } } }',
+    '        component U9 = { entity = buck, package = "SOT23" }',
+    '    }',
+    '}',
+    '',
+  ].join('\n'), 'circuit').text;
+  assert.match(text, /component J1 : "CONN-SH-4P"\n/);
+  assert.match(text, /component R1 : "R0402-10K" = \{ value = 10 kohm \}/);
+  assert.match(text, /component C1 : C0402 = \{ variants = \{ lite = \{ device = "C0805"/);
+  assert.match(text, /component U9 = \{ entity = buck/);
+});
+
+test('Rust format strings convert around their placeholders', () => {
+  assert.equal(
+    convertRust('format!("runmat 0.7\\nstd 1\\n\\npart {name} {{\\n    feature e = extrude(profile = sketch.s, through_all)\\n}}\\n")'),
+    'format!("part {name} {{\\n    feature e = extrude(profile = sketch.s, through_all = true)\\n}}\\n")',
+  );
+});

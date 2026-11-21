@@ -181,10 +181,7 @@ mod tests {
                 "/p/esc/power_stage.circuit",
                 "// circuit esc is the other file\ncircuit esc_power {\n}\n",
             ),
-            (
-                "/p/esc/main.circuit",
-                "circuit esc {\n}\n",
-            ),
+            ("/p/esc/main.circuit", "circuit esc {\n}\n"),
             ("/p/+parts/filter.circuit", "circuit rc_filter {\n}\n"),
         ]);
         assert_eq!(

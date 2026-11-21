@@ -757,7 +757,7 @@ mod tests {
 
     fn sheet(body: &str, scale: &str) -> String {
         format!(
-            "drawing bracket {{\n    format a3 = {{\n        size = {{ size = iso, name = A3 }},\n        title_block = [\n            {{ label = \"Title\", source = {{ source = literal, text = \"Bracket\" }} }},\n            {{ label = \"Part number\", source = {{ source = property, name = part_number }} }},\n            {{ label = \"Material\", source = {{ source = property, name = material }} }},\n        ]\n    }}\n    sheet \"1\" = {{ format = a3, scale = {scale}, projection = third_angle }}\n{body}}}\n"
+            "drawing bracket {{\n    format a3 = {{\n        size = {{ size = iso, name = A3 }}\n        title_block = [\n            {{ label = \"Title\", source = {{ source = literal, text = \"Bracket\" }} }},\n            {{ label = \"Part number\", source = {{ source = property, name = part_number }} }},\n            {{ label = \"Material\", source = {{ source = property, name = material }} }},\n        ]\n    }}\n    sheet \"1\" = {{ format = a3, scale = {scale}, projection = third_angle }}\n{body}}}\n"
         )
     }
 

@@ -10,8 +10,8 @@ const CIRCUIT: &str = r#"circuit lowpass {
     sheet main {
         port IN : in
         port OUT : out
-        component R1 = { part = "R0402-10K", value = 9.95 kohm }
-        component C1 = { part = "C0402-100N" }
+        component R1 : "R0402-10K" = { value = 9.95 kohm }
+        component C1 : "C0402-100N"
         net GND = { global = true, power_flag = true }
         connect = [port.IN, net.IN, "R1.1"]
         connect = [port.OUT, net.OUT, "R1.2", "C1.1"]

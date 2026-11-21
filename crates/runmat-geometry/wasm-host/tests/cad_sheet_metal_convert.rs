@@ -111,7 +111,7 @@ fn convert(text: &str) -> String {
 #[test]
 fn a_floor_with_holes_converts_and_unfolds_with_its_holes() {
     let (t, r, k, h) = (1.5, 1.0, 0.44, 25.0);
-    let holes = "    sketch h on origin.xy {\n        c = circle(center = [40 mm, 25 mm], radius = 5 mm)\n        q1 = line(start = [10 mm, 10 mm], end = [20 mm, 10 mm])\n        q2 = line(start = [20 mm, 10 mm], end = [20 mm, 18 mm])\n        q3 = line(start = [20 mm, 18 mm], end = [10 mm, 18 mm])\n        q4 = line(start = [10 mm, 18 mm], end = [10 mm, 10 mm])\n    }\n    feature holes = extrude(profile = sketch.h, distance = 10 mm, symmetric, mode = cut)\n";
+    let holes = "    sketch h on origin.xy {\n        c = circle(center = [40 mm, 25 mm], radius = 5 mm)\n        q1 = line(start = [10 mm, 10 mm], end = [20 mm, 10 mm])\n        q2 = line(start = [20 mm, 10 mm], end = [20 mm, 18 mm])\n        q3 = line(start = [20 mm, 18 mm], end = [10 mm, 18 mm])\n        q4 = line(start = [10 mm, 18 mm], end = [10 mm, 10 mm])\n    }\n    feature holes = extrude(profile = sketch.h, distance = 10 mm, symmetric = true, mode = cut)\n";
     let text = convert(&part(&format!("{BOX}{holes}")));
     let setback = r + t;
     let flat = h - setback;
@@ -152,7 +152,7 @@ fn a_floor_with_holes_converts_and_unfolds_with_its_holes() {
 /// A hole that reaches into a bend zone is refused by its place and the edge it meets.
 #[test]
 fn a_hole_in_a_bend_zone_is_refused_by_name() {
-    let holes = "    sketch h on origin.xy {\n        c = circle(center = [3 mm, 25 mm], radius = 1 mm)\n    }\n    feature holes = extrude(profile = sketch.h, distance = 10 mm, symmetric, mode = cut)\n";
+    let holes = "    sketch h on origin.xy {\n        c = circle(center = [3 mm, 25 mm], radius = 1 mm)\n    }\n    feature holes = extrude(profile = sketch.h, distance = 10 mm, symmetric = true, mode = cut)\n";
     let text = edit_unchecked(
         &part(&format!("{BOX}{holes}")),
         "sheet-metal.convert",

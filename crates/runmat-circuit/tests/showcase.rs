@@ -540,8 +540,8 @@ fn a_channel_designator_template_reaches_the_board_as_designator_changes() {
     let mut files = files();
     let circuit = "/p/daq.circuit";
     let text = files[circuit].replace(
-        "            repeat = 3,\n",
-        "            repeat = 3,\n            designators = \"{prefix}{n}0{i}\",\n",
+        "            repeat = 3\n",
+        "            repeat = 3\n            designators = \"{prefix}{n}0{i}\"\n",
     );
     assert_ne!(
         text, files[circuit],

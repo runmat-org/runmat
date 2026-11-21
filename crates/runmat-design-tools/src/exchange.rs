@@ -984,7 +984,7 @@ pub fn import(input: &ImportInput, files: &Files) -> Result<ImportChange, ToolEr
                 .map(|p| runmat_cad_wasm::exchange::pmi::part_statements(&p, "step"))
                 .unwrap_or_default();
             let part = format!(
-                "runmat 0.7\nstd 1\n\npart {part_name} {{\n    feature step = import(source = \"{step_name}\", digest = sha256_{digest})\n{pmi}}}\n"
+                "part {part_name} {{\n    feature step = import(source = \"{step_name}\", digest = sha256_{digest})\n{pmi}}}\n"
             );
             let summary = format!("Import {step_name} as {part_path}");
             let mut change = stage(

@@ -217,9 +217,7 @@ fn a_weldment_lists_its_members_by_length_and_end_angle() {
 }
 
 fn sketch_check(sketch: &str, values: Value) -> Value {
-    let text = format!(
-        "part p {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n}}\n"
-    );
+    let text = format!("part p {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n}}\n");
     let mut values = values;
     values["sketch"] = json!("s1");
     serde_json::from_str(&analyze_json(
@@ -306,7 +304,7 @@ fn check_sketch_for_revolve_wants_an_axis_beside_the_profile() {
     assert_eq!(findings(&out, "No axis"), 1, "{out}");
     assert_eq!(out["rows"][0]["severity"], "warning");
     let beside = format!(
-        "{SQUARE}        a1 = line(start = [-5 mm, 0 mm], end = [-5 mm, 20 mm], construction)\n"
+        "{SQUARE}        a1 = line(start = [-5 mm, 0 mm], end = [-5 mm, 20 mm], construction = true)\n"
     );
     let out = sketch_check(&beside, json!({ "for": "revolve" }));
     assert!(out["rows"].as_array().unwrap().is_empty(), "{out}");
@@ -319,7 +317,7 @@ fn check_sketch_for_revolve_wants_an_axis_beside_the_profile() {
         "{out}"
     );
     let through = format!(
-        "{SQUARE}        a1 = line(start = [10 mm, -5 mm], end = [10 mm, 25 mm], construction)\n"
+        "{SQUARE}        a1 = line(start = [10 mm, -5 mm], end = [10 mm, 25 mm], construction = true)\n"
     );
     let out = sketch_check(&through, json!({ "for": "revolve" }));
     assert_eq!(findings(&out, "Crosses the axis"), 1, "{out}");

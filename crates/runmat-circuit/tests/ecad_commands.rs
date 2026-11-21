@@ -225,7 +225,7 @@ fn footprint_takes_the_library_part_with_the_same_value() {
             json!({ "footprint": "R0603" }),
         );
         assert!(
-            has_line(&next[CIRCUIT], r#"component RF = { part = "R0603-10K" }"#),
+            has_line(&next[CIRCUIT], r#"component RF : "R0603-10K""#),
             "{summary}"
         );
     }
@@ -254,10 +254,7 @@ fn change_part_maps_pins_by_name() {
             &["component:C900"],
             json!({ "part": "C0402-100N" }),
         );
-        assert!(has_line(
-            &next[CIRCUIT],
-            r#"component C900 = { part = "C0402-100N" }"#
-        ));
+        assert!(has_line(&next[CIRCUIT], r#"component C900 : "C0402-100N""#));
     }
     let e = run(
         CIRCUIT,

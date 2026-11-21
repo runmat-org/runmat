@@ -156,9 +156,9 @@ use "../library/parts.circuit"
 
 circuit sensor {
     sheet main {
-        component U1 = { part = "GPS-M12" }
-        component U2 = { part = "ADC-12B-QFN24" }
-        component P1 = { part = "PAD-WIRE-20AWG" }
+        component U1 : "GPS-M12"
+        component U2 : "ADC-12B-QFN24"
+        component P1 : "PAD-WIRE-20AWG"
         net GND = { global = true, power_flag = true }
         net "+3V3" = { global = true, power_flag = true }
         connect = [net.GND, U1.GND, U2.GND]

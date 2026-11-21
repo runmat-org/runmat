@@ -171,7 +171,8 @@ mod tests {
         assert_eq!(projection["format"], SYNTAX_PROJECTION_FORMAT);
         assert_eq!(projection["version"], 1);
         assert_eq!(projection["dialect"], "part");
-        assert_eq!(projection["language"], "0.7");
+        // No version header: the project's runmat.toml states the RunMat version.
+        assert!(projection["language"].is_null());
         assert_eq!(projection["items"][0]["alias"], "lib");
         let part = &projection["items"][1];
         assert_eq!(part["name"], "p");

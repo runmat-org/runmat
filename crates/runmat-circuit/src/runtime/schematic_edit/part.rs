@@ -1,6 +1,6 @@
 //! Parts from the canvas: place one, and paste copies.
 //!
-//! - **Place part** (`schematic.place-part`): adds `component <designator> = { part = "<mpn>" }`
+//! - **Place part** (`schematic.place-part`): adds `component <designator> : "<mpn>"`
 //!   to the sheet, with the value when one is given, and records the symbol's place, quarter
 //!   turn and mirror in the lock. A part record (a library search hit) is embedded in the file
 //!   first, as `library.place` does. The designator is the next free one of the part's prefix
@@ -382,7 +382,7 @@ pub(super) fn place_part(
     } else {
         asked.to_owned()
     };
-    let mut fields = vec![format!("part = {}", quote(&mpn))];
+    let mut fields = Vec::new();
     if let Some(value) = v
         .get("value")
         .and_then(Value::as_str)
@@ -391,11 +391,12 @@ pub(super) fn place_part(
     {
         fields.push(format!("value = {value}"));
     }
-    let line = format!(
-        "{} {designator} = {{ {} }}",
-        words::COMPONENT,
-        fields.join(", ")
-    );
+    let typed = format!("{} {designator} : {}", words::COMPONENT, quote(&mpn));
+    let line = if fields.is_empty() {
+        typed
+    } else {
+        format!("{typed} = {{ {} }}", fields.join(", "))
+    };
     edits.push(component_edit(text, &sheet, &line));
     let placed = point(v.get("at")).map(|(x, y)| Placed {
         at: At::PageMm(x, y),

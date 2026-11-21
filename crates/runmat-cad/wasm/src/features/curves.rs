@@ -416,7 +416,7 @@ mod tests {
             t.contains("feature bore = mate_connector(")
                 && t.contains("on = center")
                 && t.contains("rotation = 30 deg")
-                && t.contains(", flip)"),
+                && t.contains(", flip = true)"),
             "{t}"
         );
         let (t, _) = added("part.mate-connector", json!({ "name": "", "on": [E1] }));

@@ -409,7 +409,7 @@ mod tests {
             edits[0]
                 .2
                 .source
-                .contains("publish mount = region(region = mount)"),
+                .contains("export mount = region(region = mount)"),
             "{}",
             edits[0].2.source
         );

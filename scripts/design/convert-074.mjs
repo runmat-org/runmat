@@ -31,6 +31,7 @@ export const RULES = [
   ['analysis', 'A circuit analysis, `analysis x = ac { … }`, becomes `analysis x : ac = { … }`.'],
   ['variants', 'A tagged record, `placement = { placement = offset, offset = { … } }`, becomes a call, `placement = offset(…)`.'],
   ['records', 'A record written over several lines has one entry per line and no commas.'],
+  ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
 // ---------------------------------------------------------------------------------------
@@ -192,6 +193,7 @@ export const FLAG_WORDS = new Set([
   'symmetric', 'merge', 'keep_tools', 'propagate', 'tangent_propagation', 'centered', 'closed',
   'periodic', 'hidden', 'construction', 'outer', 'inner', 'mirror', 'opposite', 'cap_ends',
   'thin', 'all', 'tangent', 'up_to_next', 'counterbore', 'countersink', 'blind_hole', 'outward',
+  'follow_path',
 ]);
 
 /** Calls whose positional words are operands, never option words. */
@@ -210,7 +212,7 @@ export const VARIANT_KEYS = new Set([
 ]);
 
 /** Variants whose fields sit in one record named after the variant (runmat-cad `WRAPPED_VARIANTS`). */
-const WRAPPED = new Set(['placement:offset', 'spacing:pitch']);
+const WRAPPED = new Set(['placement:offset']);
 
 class Converter {
   constructor(text, dialect) {
@@ -475,7 +477,10 @@ class Converter {
     const calleeIndex = prevSignificant(t, open - 1);
     const callee = calleeIndex >= 0 && t[calleeIndex].kind === 'ident' ? t[calleeIndex].text : null;
     const statementWord = this.statementWord(calleeIndex);
-    const flagsAllowed = callee !== null && !OPERAND_CALLS.has(callee) && statementWord !== 'constrain';
+    // `boolean.union(…)` is a feature; a bare `union(…)` is a selection operand.
+    const dot = calleeIndex >= 0 ? prevSignificant(t, calleeIndex - 1) : -1;
+    const qualified = dot >= 0 && t[dot].text === '.' && t[prevSignificant(t, dot - 1)]?.text === 'boolean';
+    const flagsAllowed = callee !== null && (qualified || !OPERAND_CALLS.has(callee)) && statementWord !== 'constrain';
     const items = flagsAllowed ? splitItems(t, open, close, false) : [];
     const flagItems = new Set(items
       .filter((item) => item.end === item.start + 1 && t[item.start].kind === 'ident'
@@ -546,8 +551,106 @@ export function convertDesignSource(text, dialect) {
   if (!DIALECTS.includes(dialect)) throw new Error(`unknown dialect ${dialect}`);
   const converter = new Converter(text, dialect);
   // Sketch scopes never hold option words: mark them by pre-scan.
-  const out = converter.run();
+  let out = converter.run();
+  if (dialect === 'circuit') {
+    const typed = componentTypes(out);
+    if (typed !== out) converter.note('component_type');
+    out = typed;
+  }
   return { text: out, rules: [...converter.applied] };
+}
+
+
+/**
+ * `component U1 : "X" = { … }` becomes `component U1 : "X" = { … }` (decision 38), with
+ * the record left out when nothing else is in it. A `part` inside the component's record
+ * (an alternate fitting) becomes `device`.
+ */
+export function componentTypes(text) {
+  const t = tokenize(text);
+  const sig = (i, step) => {
+    let j = i + step;
+    while (j >= 0 && j < t.length && (t[j].kind === 'ws' || t[j].kind === 'comment')) j += step;
+    return j;
+  };
+  const edits = [];
+  for (let i = 0; i < t.length; i++) {
+    if (t[i].kind !== 'ident' || t[i].text !== 'component') continue;
+    const before = sig(i, -1);
+    if (before >= 0 && !(t[before].kind === 'nl' || t[before].text === '{')) continue;
+    const name = sig(i, 1);
+    if (!t[name] || !(t[name].kind === 'ident' || t[name].kind === 'string')) continue;
+    const eq = sig(name, 1);
+    if (!t[eq] || t[eq].text !== '=') continue;
+    const open = sig(eq, 1);
+    if (!t[open] || t[open].text !== '{') continue;
+    const close = closing(t, open);
+    if (close < 0) continue;
+    // Entries at depth 1, and `part` keys deeper down.
+    let depth = 0;
+    let partKey = -1;
+    for (let j = open; j <= close; j++) {
+      const tok = t[j];
+      if (tok.kind === 'punct' && tok.text in OPEN) depth++;
+      else if (tok.kind === 'punct' && ['}', ']', ')'].includes(tok.text)) depth--;
+      else if (tok.kind === 'ident' && tok.text === 'part' && t[sig(j, 1)]?.text === '=') {
+        const prev = sig(j, -1);
+        const atEntry = t[prev].text === '{' || t[prev].text === ',' || t[prev].kind === 'nl';
+        if (!atEntry) continue;
+        if (depth === 1) partKey = j;
+        else edits.push({ start: tok.start, end: tok.end, text: 'device' });
+      }
+    }
+    if (partKey < 0) continue;
+    const valueStart = sig(sig(partKey, 1), 1);
+    // The value runs to the next `,`, newline or the closing brace at depth 1.
+    let valueEnd = valueStart;
+    let d = 0;
+    for (let j = valueStart; j < close; j++) {
+      const tok = t[j];
+      if (tok.kind === 'punct' && tok.text in OPEN) d++;
+      else if (tok.kind === 'punct' && ['}', ']', ')'].includes(tok.text)) d--;
+      if (d === 0 && (tok.text === ',' || tok.kind === 'nl')) break;
+      if (tok.kind !== 'ws' && tok.kind !== 'comment') valueEnd = j;
+    }
+    const value = text.slice(t[valueStart].start, t[valueEnd].end);
+    // Remove the entry with the separator after it (or before it, when it is last).
+    let removeStart = t[partKey].start;
+    let after = sig(valueEnd, 1);
+    let removeEnd;
+    if (t[after].text === ',') {
+      after = sig(after, 1);
+      removeEnd = t[after].kind === 'nl' ? t[after].start : t[after].start;
+    } else if (t[after].kind === 'nl') {
+      // One entry per line: drop the whole line.
+      let lineStart = partKey;
+      while (lineStart > 0 && t[lineStart - 1].kind === 'ws') lineStart--;
+      removeStart = t[lineStart].start;
+      removeEnd = t[after].end;
+    } else {
+      const prev = sig(partKey, -1);
+      removeStart = t[prev].text === ',' ? t[prev].start : t[partKey].start;
+      removeEnd = t[valueEnd].end;
+    }
+    const inner = (text.slice(t[open].end, removeStart) + text.slice(removeEnd, t[close].start)).trim();
+    const typed = `component ${t[name].text} : ${value}`;
+    if (inner === '') {
+      edits.push({ start: t[i].start, end: t[close].end, text: typed });
+    } else {
+      edits.push({ start: t[i].start, end: t[name].end, text: typed });
+      edits.push({ start: removeStart, end: removeEnd, text: '' });
+    }
+    // Nested edits inside an emptied record are dropped with it.
+    if (inner === '') {
+      for (let k = edits.length - 2; k >= 0; k--) {
+        if (edits[k].start >= t[open].start && edits[k].end <= t[close].end) edits.splice(k, 1);
+      }
+    }
+  }
+  edits.sort((a, b) => b.start - a.start);
+  let out = text;
+  for (const e of edits) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out;
 }
 
 export function dialectOf(file) {
@@ -601,6 +704,36 @@ function escapeRust(text) {
   return text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\t/g, '\\t');
 }
 
+const HEADER_ONLY = /^runmat 0\.7\n(?:std 1\n)?\n?/;
+
+/**
+ * One Rust literal's text, converted, or null when it holds no design source. A format
+ * string (`{{`, `{name}`) is converted with its placeholders standing in as identifiers and
+ * its braces escaped again after; a literal that is only a header loses the header.
+ */
+function convertRustLiteral(plain) {
+  const isFormat = /\{\{|\}\}/.test(plain);
+  let marks = plain;
+  const holes = [];
+  if (isFormat) {
+    marks = plain.replace(/\{\{|\}\}|\{[A-Za-z_][\w.]*(?::[^{}]*)?\}|\{\}/g, (m) => {
+      if (m === '{{') return '{';
+      if (m === '}}') return '}';
+      holes.push(m);
+      return `__FMT${holes.length - 1}__`;
+    });
+  }
+  const dialect = sniffDialect(marks);
+  let converted;
+  if (dialect) converted = convertDesignSource(marks, dialect).text;
+  else if (HEADER_ONLY.test(marks) && marks.replace(HEADER_ONLY, '').trim() !== '') converted = marks.replace(HEADER_ONLY, '');
+  else return null;
+  if (!isFormat) return converted;
+  return converted
+    .replace(/[{}]/g, (b) => b + b)
+    .replace(/__FMT(\d+)__/g, (m, n) => holes[Number(n)]);
+}
+
 /** Rust string literals holding a design source (by its header or declaration). */
 export function convertRust(text, report) {
   // Raw strings: r"…", r#"…"#, r##"…"##.
@@ -617,11 +750,8 @@ export function convertRust(text, report) {
       return all;
     }
     const plain = unescapeRust(body);
-    const dialect = sniffDialect(plain);
-    if (!dialect) return all;
-    if (/\{\{|\}\}/.test(plain) && report) report.push('format string');
-    const converted = convertDesignSource(plain, dialect).text;
-    if (converted === plain) return all;
+    const converted = convertRustLiteral(plain);
+    if (converted === null || converted === plain) return all;
     // Keep the literal's line style: `\n` escapes stay escapes.
     const escaped = escapeRust(converted);
     return `${lead}"${body.includes('\n') ? escaped : escaped.replace(/\n/g, '\\n')}"`;

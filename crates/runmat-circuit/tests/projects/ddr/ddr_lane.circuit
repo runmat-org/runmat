@@ -6,17 +6,17 @@ circuit ddr_lane {
     net_class supply = { track_width = "0.25 mm" }
 
     sheet main {
-        component U1 = { part = "MCU-M4-LQFP48" }
-        component J1 = { part = "HDR-2x05" }
-        component R1 = { part = "R0402-10R" }
-        component R2 = { part = "R0402-10R" }
-        component R3 = { part = "R0402-10R" }
-        component R4 = { part = "R0402-10R" }
-        component R5 = { part = "R0402-10R" }
-        component R6 = { part = "R0402-10R" }
-        component R7 = { part = "R0402-10R" }
-        component R8 = { part = "R0402-10R" }
-        component C1 = { part = "C0402-100N" }
+        component U1 : "MCU-M4-LQFP48"
+        component J1 : "HDR-2x05"
+        component R1 : "R0402-10R"
+        component R2 : "R0402-10R"
+        component R3 : "R0402-10R"
+        component R4 : "R0402-10R"
+        component R5 : "R0402-10R"
+        component R6 : "R0402-10R"
+        component R7 : "R0402-10R"
+        component R8 : "R0402-10R"
+        component C1 : "C0402-100N"
         net GND = { class = supply, global = true, power_flag = true }
         net "+3V3" = { class = supply, power_flag = true }
         connect = [net.GND, U1.VSS, U1.VSSA, "C1.2", "J1.9", "J1.10"]

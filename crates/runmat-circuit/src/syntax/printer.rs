@@ -183,7 +183,7 @@ pub(super) fn params_entries(
 
 pub(super) fn part_entries(part: &PartRef) -> Vec<(String, String)> {
     match part {
-        PartRef::Part(part) => vec![("part".into(), name(part))],
+        PartRef::Part(part) => vec![("device".into(), name(part))],
         PartRef::Entity { entity, package } => {
             let mut out = vec![("entity".into(), name(entity))];
             if let Some(package) = package {
@@ -196,6 +196,7 @@ pub(super) fn part_entries(part: &PartRef) -> Vec<(String, String)> {
 
 pub(super) const COMPONENT_FIELDS: &[&str] = &[
     "part",
+    "device",
     "entity",
     "package",
     "classes",
@@ -211,7 +212,10 @@ pub(super) fn fitting_text(fitting: &Fitting) -> Print {
         Fitting::NotFitted => "not_fitted".into(),
         Fitting::Alternate { part, params } => {
             let mut entries = part.as_ref().map(part_entries).unwrap_or_default();
-            entries.extend(params_entries(params, &["part", "entity", "package"])?);
+            entries.extend(params_entries(
+                params,
+                &["part", "device", "entity", "package"],
+            )?);
             if entries.is_empty() {
                 return Err(PrintError(
                     "an empty alternate fitting has no text form".into(),
@@ -256,7 +260,10 @@ fn print_library(design: &Design) -> Print {
         out.push('\n');
     }
     for statement in declarations(design)? {
-        out.push('\n');
+        // A blank line between statements, and after the `use` lines; none at the top.
+        if !out.is_empty() {
+            out.push('\n');
+        }
         out.push_str(&statement);
         out.push('\n');
     }
@@ -349,7 +356,16 @@ pub fn print_circuit(design: &Design) -> Print {
 
 /// One `component` statement, as the sheet prints it.
 pub(crate) fn component_statement(component: &ComponentDecl) -> Print {
-    let mut entries = part_entries(&component.part);
+    let (head, mut entries) = match &component.part {
+        PartRef::Part(part) => (
+            format!("component {} : {}", name(&component.name), name(part)),
+            Vec::new(),
+        ),
+        entity => (
+            format!("component {}", name(&component.name)),
+            part_entries(entity),
+        ),
+    };
     if !component.classes.is_empty() {
         entries.push(("classes".into(), names(&component.classes)));
     }
@@ -371,11 +387,11 @@ pub(crate) fn component_statement(component: &ComponentDecl) -> Print {
         entries.push(("properties".into(), record(&properties)));
     }
     entries.extend(params_entries(&component.params, COMPONENT_FIELDS)?);
-    Ok(format!(
-        "component {} = {}",
-        name(&component.name),
-        record(&entries)
-    ))
+    Ok(if entries.is_empty() {
+        head
+    } else {
+        format!("{head} = {}", record(&entries))
+    })
 }
 
 /// One `connect = [...]` statement.

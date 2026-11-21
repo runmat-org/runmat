@@ -62,7 +62,7 @@ In the Desktop, Revolve takes the sketch as its profile, and the axis can be a s
 A sweep keeps the profile parallel to itself by default: the profile is translated along the path, so every path segment must leave the profile's plane. With `follow_path`, the profile keeps its angle to the path instead. It turns through each arc of the path and is mitred where two straight segments meet, so the path can bend into the profile's own plane. Pipe, duct and cable runs use it:
 
 ```part fragment
-feature run = sweep(profile = sketch.pipe_s, path = sketch.run_s, follow_path)
+feature run = sweep(profile = sketch.pipe_s, path = sketch.run_s, follow_path = true)
 ```
 
 A `follow_path` sweep needs a closed profile and the exact geometry engine; the grid test kernel builds it only along a straight path.

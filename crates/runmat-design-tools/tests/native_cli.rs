@@ -17,7 +17,7 @@ const PLATE: &str = r#"part plate {
 }
 "#;
 
-const PAIR: &str = "runmat 0.7\nstd 1\nassembly pair {\n    use part plate as lower\n    use part plate as upper\n}\n";
+const PAIR: &str = "assembly pair {\n    use part plate as lower\n    use part plate as upper\n}\n";
 
 const SHEET: &str = r#"drawing sheet {
     format a3 = {

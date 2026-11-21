@@ -20,11 +20,11 @@ circuit adc_filter {
     root = main
 
     sheet main {
-        component R1 = { part = "R0402-10K" }
-        component C1 = { part = "C0402-10N" }
-        component P1 = { part = "PAD-WIRE-20AWG" }
-        component P2 = { part = "PAD-WIRE-20AWG" }
-        component P3 = { part = "PAD-WIRE-20AWG" }
+        component R1 : "R0402-10K"
+        component C1 : "C0402-10N"
+        component P1 : "PAD-WIRE-20AWG"
+        component P2 : "PAD-WIRE-20AWG"
+        component P3 : "PAD-WIRE-20AWG"
         net GND = { global = true, power_flag = true }
         connect = [net.IN, "P1.1", "R1.1"]
         connect = [net.OUT, "R1.2", "C1.1", "P3.1"]

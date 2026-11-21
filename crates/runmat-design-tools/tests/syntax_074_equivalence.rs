@@ -5,7 +5,8 @@
 //! digest of its model, recorded with the 0.7.2 parser before the conversion. The model is
 //! the front end's own: the CAD document JSON and its `use` lines for `.part`, `.assembly` and
 //! `.drawing`; the circuit design and the board for `.circuit` and `.circuit.layout`. Source
-//! offsets and the removed version header are left out, since the conversion moves text, and
+//! offsets, the checkout's location and the removed version header are left out, since the
+//! conversion moves text, and
 //! words the language renamed read as their new spelling (`at_least_one` is `one_or_more`).
 //!
 //! The corpus is this repository, plus the examples repository when `RUNMAT_EXAMPLES_DIR`
@@ -17,7 +18,13 @@ use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "tests/syntax_074/equivalence.tsv";
 
-const EXTENSIONS: &[&str] = &[".part", ".assembly", ".drawing", ".circuit", ".circuit.layout"];
+const EXTENSIONS: &[&str] = &[
+    ".part",
+    ".assembly",
+    ".drawing",
+    ".circuit",
+    ".circuit.layout",
+];
 
 fn design_files(root: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {
@@ -26,7 +33,10 @@ fn design_files(root: &Path, out: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
     entries.sort();
     for path in entries {
-        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         if path.is_dir() {
             if ["target", "node_modules", ".git"].contains(&name) {
                 continue;
@@ -40,13 +50,28 @@ fn design_files(root: &Path, out: &mut Vec<PathBuf>) {
 
 /// Pretty `Debug` text with source offsets blanked.
 fn scrub(debug: String) -> String {
+    let mut previous = String::new();
     debug
         .lines()
         .map(|line| {
             let trimmed = line.trim_start();
+            // A source order's offset (after its `file_rank`) is a source offset too.
+            let after_rank = previous.trim_start().starts_with("file_rank: ");
+            previous = line.to_string();
+            if after_rank {
+                if let Some(rest) = trimmed.strip_prefix("offset: ") {
+                    if rest.trim_end_matches(',').chars().all(|c| c.is_ascii_digit()) {
+                        return format!("{}offset: _,", &line[..line.len() - trimmed.len()]);
+                    }
+                }
+            }
             for key in ["start: ", "end: ", "head_end: "] {
                 if let Some(rest) = trimmed.strip_prefix(key) {
-                    if rest.trim_end_matches(',').chars().all(|c| c.is_ascii_digit()) {
+                    if rest
+                        .trim_end_matches(',')
+                        .chars()
+                        .all(|c| c.is_ascii_digit())
+                    {
                         return format!("{}{key}_,", &line[..line.len() - trimmed.len()]);
                     }
                 }
@@ -108,7 +133,9 @@ fn model_text(path: &str, source: &str) -> String {
     )
 }
 
-fn corpus() -> Vec<(String, PathBuf)> {
+/// Each design file: its manifest key, its path and its corpus root as text (models hold
+/// absolute paths, and the root is written `<root>` so the checkout's location never counts).
+fn corpus() -> Vec<(String, PathBuf, String)> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut roots = vec![("runmat".to_string(), repo)];
     if let Ok(examples) = std::env::var("RUNMAT_EXAMPLES_DIR") {
@@ -119,8 +146,16 @@ fn corpus() -> Vec<(String, PathBuf)> {
         let mut found = Vec::new();
         design_files(&root, &mut found);
         for path in found {
-            let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-            files.push((format!("{label}/{relative}"), path));
+            let relative = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            files.push((
+                format!("{label}/{relative}"),
+                path,
+                root.to_string_lossy().to_string(),
+            ));
         }
     }
     files
@@ -135,9 +170,9 @@ fn every_converted_design_parses_to_the_model_it_had_before() {
     let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(MANIFEST);
     let mut digests = BTreeMap::new();
     let dump = std::env::var("RUNMAT_074_DUMP").ok();
-    for (key, path) in corpus() {
+    for (key, path, root) in corpus() {
         let source = std::fs::read_to_string(&path).unwrap();
-        let text = model_text(&path.to_string_lossy(), &source);
+        let text = model_text(&path.to_string_lossy(), &source).replace(&root, "<root>");
         if let Some(dir) = &dump {
             let out = Path::new(dir).join(&key);
             std::fs::create_dir_all(out.parent().unwrap()).unwrap();

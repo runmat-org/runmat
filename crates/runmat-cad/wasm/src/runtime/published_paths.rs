@@ -85,7 +85,7 @@ mod tests {
         .unwrap();
         assert_eq!(out["ok"], true, "{out}");
         let text = out["files"][0]["text"].as_str().unwrap();
-        assert!(text.contains("publish rim = "), "{text}");
+        assert!(text.contains("export rim = "), "{text}");
         let part = crate::runtime::regenerate_part_with(
             "/p/pin.part",
             text,

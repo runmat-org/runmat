@@ -267,7 +267,10 @@ fn hand_written_features_read_their_readable_forms() {
             "feature body = extrude(profile = sketch.s1, distance = input.t)",
             "feature body = extrude(profile = { sketch = s1 }, extent = blind(distance = input.t))",
         )
-        .replace("mode = cut, reverse)", "mode = cut(), reverse = true)");
+        .replace(
+            "mode = cut, reverse = true)",
+            "mode = cut(), reverse = true)",
+        );
     let long = parse_part("p.part", &long);
     assert!(long.diagnostics.is_empty(), "{:#?}", long.diagnostics);
     assert_eq!(long.document.as_ref(), Some(&d));
@@ -277,7 +280,7 @@ fn hand_written_features_read_their_readable_forms() {
 fn conflicting_short_forms_are_diagnosed() {
     for (body, message) in [
         (
-            "extrude(profile = sketch.s, distance = 1 mm, through_all)",
+            "extrude(profile = sketch.s, distance = 1 mm, through_all = true)",
             "do not go together",
         ),
         (
@@ -425,7 +428,7 @@ fn record_forms_of_call_form_entries_are_refused() {
     for (path, text) in [
         (
             "p.part",
-            "part p {\n    feature body = extrude { profile = sketch.s1, extent = blind(distance = 10 mm) }\n}\n",
+            "part p {\n    feature body = extrude { profile = sketch.s1, extent = { extent = blind, distance = 10 mm } }\n}\n",
         ),
         (
             "p.part",
@@ -433,11 +436,11 @@ fn record_forms_of_call_form_entries_are_refused() {
         ),
         (
             "p.part",
-            "part p {\n    feature body = extrude(profile = sketch.s1, extent = blind(distance = 10 mm))\n}\n",
+            "part p {\n    feature body = extrude(profile = sketch.s1, extent = { extent = blind, distance = 10 mm })\n}\n",
         ),
         (
             "p.part",
-            "part p {\n    feature cut = extrude(profile = sketch.s1, through_all = true, mode = cut)\n}\n",
+            "part p {\n    feature cut = extrude(profile = sketch.s1, through_all = true, mode = { mode = cut })\n}\n",
         ),
         (
             "rig.assembly",
@@ -445,7 +448,7 @@ fn record_forms_of_call_form_entries_are_refused() {
         ),
         (
             "rig.assembly",
-            "assembly rig {\n    use part clip from \"c.part\" as clip\n    pattern clips = { seeds = [clip], layout = linear(direction = [1, 0, 0], spacing = 10 mm, count = 2) }\n}\n",
+            "assembly rig {\n    use part clip from \"c.part\" as clip\n    pattern clips = { seeds = [clip], layout = { layout = linear, direction = [1, 0, 0], spacing = 10 mm, count = 2 } }\n}\n",
         ),
         (
             "rig.assembly",
@@ -828,9 +831,9 @@ fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrenc
     )
     .expect("an edit");
     assert!(!change.reprinted, "{}", change.source);
-    assert!(change.source.starts_with(
-        "assembly rig {\n    use part plate as a\n    use part plate as b {\n"
-    ));
+    assert!(change
+        .source
+        .starts_with("assembly rig {\n    use part plate as a\n    use part plate as b {\n"));
     assert!(
         change.source.contains("suppressed = true"),
         "{}",

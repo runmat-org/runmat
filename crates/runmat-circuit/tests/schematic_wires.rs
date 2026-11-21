@@ -13,9 +13,9 @@ const BLANK: &str = r#"circuit reg {
     root = main
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0603-1U-50V" }
-        component C2 = { part = "C0402-1U" }
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0603-1U-50V"
+        component C2 : "C0402-1U"
         connect = [U1.VIN, "C1.1"]
     }
 }

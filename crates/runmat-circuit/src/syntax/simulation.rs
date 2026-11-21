@@ -184,7 +184,10 @@ pub(super) fn read(reader: &mut Reader<'_>, block: &ast::BlockStatement) -> Opti
                         "analysis" => {
                             // `analysis <name> : <kind> = { … }`; the kind alone for `op`.
                             let kind = value.type_text().ok_or_else(|| {
-                                diagnostic(span, "an analysis names its kind: `analysis response : ac = { … }`")
+                                diagnostic(
+                                    span,
+                                    "an analysis names its kind: `analysis response : ac = { … }`",
+                                )
                             })?;
                             let settings = value.value().map(|e| val(&e)).transpose()?;
                             let a = read_analysis((Some(kind), settings), span)?;

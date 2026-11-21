@@ -16,8 +16,8 @@ const C: f64 = 1e-9;
 
 const RC: &str = r#"circuit rc {
     sheet main {
-        component R1 = { part = "R0402-1K" }
-        component C1 = { part = "C0402-1N" }
+        component R1 : "R0402-1K"
+        component C1 : "C0402-1N"
         net GND = { global = true }
         connect = [net.IN, "R1.1"]
         connect = [net.OUT, "R1.2", "C1.1"]

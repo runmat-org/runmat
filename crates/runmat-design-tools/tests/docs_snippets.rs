@@ -8,8 +8,8 @@
 //!   every later block on the page sees it. An assembly can then place a part written above it.
 //!   Without `file=`, a block is `<its declared name>.<ext>` in a folder of its own, seen only by
 //!   itself.
-//! - `fragment`: a few statements, not a whole file. The block is wrapped in the version header
-//!   and a `<kind> fragment { … }` declaration (unless it has its own) and must parse into the
+//! - `fragment`: a few statements, not a whole file. The block is wrapped in a
+//!   `<kind> fragment { … }` declaration (unless it has its own) and must parse into the
 //!   model with no diagnostics; its references are not resolved. With `pending=<id>` it must not
 //!   parse yet.
 //! - `pending=<id>`: the example uses a feature not in the current release (an id in
@@ -175,10 +175,14 @@ fn fragment_source(block: &Block) -> String {
         "circuit.layout" => "layout",
         other => other,
     };
-    if code.starts_with("runmat ") {
+    // A whole file: one that starts with its `import` lines or a library's `use "<path>"`.
+    if ["runmat ", "use \"", "import "]
+        .iter()
+        .any(|start| code.starts_with(start))
+    {
         return block.code.clone();
     }
-    let body = if code.starts_with(&format!("{declaration} ")) {
+    if code.starts_with(&format!("{declaration} ")) {
         block.code.clone()
     } else {
         let indented: Vec<String> = block
@@ -193,8 +197,7 @@ fn fragment_source(block: &Block) -> String {
             })
             .collect();
         format!("{declaration} fragment {{\n{}\n}}\n", indented.join("\n"))
-    };
-    format!("runmat 0.7\nstd 1\n\n{body}")
+    }
 }
 
 fn parse_fragment(block: &Block, folder: &str, workspace: &Files) -> Vec<String> {

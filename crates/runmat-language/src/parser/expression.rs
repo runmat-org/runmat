@@ -414,9 +414,9 @@ impl ExpressionParser<'_> {
             return false;
         }
         let (from, to) = (self.indices[position - 1] + 1, self.indices[position]);
-        self.stream.tokens[from..to].iter().any(|token| {
-            token.kind == FeaTokenKind::Trivia(crate::lexical::FeaTriviaKind::Newline)
-        })
+        self.stream.tokens[from..to]
+            .iter()
+            .any(|token| token.kind == FeaTokenKind::Trivia(crate::lexical::FeaTriviaKind::Newline))
     }
 
     fn parse_call(&mut self, callee: FeaExpression) -> FeaExpression {

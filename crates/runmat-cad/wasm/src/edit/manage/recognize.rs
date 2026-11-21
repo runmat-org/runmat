@@ -226,7 +226,7 @@ fn write(plan: &Plan, names: &mut Names) -> Written {
         } else {
             p.level - plan.lo
         };
-        let reverse = if p.from_top { ", reverse" } else { "" };
+        let reverse = if p.from_top { ", reverse = true" } else { "" };
         let _ = writeln!(out, "    feature {cut} = extrude(profile = sketch.{id}, distance = {}{reverse}, mode = cut)", mm(depth));
         counts.push(format!("a pocket {} deep", mm(depth)));
     }
@@ -268,7 +268,7 @@ fn write(plan: &Plan, names: &mut Names) -> Written {
         let id = names.fresh("holes");
         let face = if h.from_top { "end" } else { "start" };
         let end = match h.depth {
-            None => "through_all".to_owned(),
+            None => "through_all = true".to_owned(),
             Some(d) => format!("depth = {}", mm(d)),
         };
         let point = h.point_angle.map_or(String::new(), |a| {

@@ -15,8 +15,8 @@ const CALL: &str = "rcResistor(fc = 160 Hz, c = 100 nF) as ohm";
 
 fn files(function: &str) -> Files {
     let circuit = include_str!("projects/io/io.circuit").replacen(
-        "component RS = { part = \"R0402-10K\" }",
-        &format!("component RS = {{ part = \"R0402-10K\", value = {CALL} }}"),
+        "component RS : \"R0402-10K\"",
+        &format!("component RS : \"R0402-10K\" = {{ value = {CALL} }}"),
         1,
     );
     assert!(circuit.contains(CALL), "the fixture has component RS");

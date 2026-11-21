@@ -6,13 +6,13 @@ circuit io {
     sheet channel {
         port IN : in
         port OUT : out
-        component U = { part = OPA4171 }
-        component RG = { part = "R0402-10K" }
-        component RF = { part = "R0402-10K" }
-        component RS = { part = "R0402-10K" }
-        component CF = { part = "C0402-100N" }
-        component CD1 = { part = "C0402-100N" }
-        component CD2 = { part = "C0402-100N" }
+        component U : OPA4171
+        component RG : "R0402-10K"
+        component RF : "R0402-10K"
+        component RS : "R0402-10K"
+        component CF : "C0402-100N"
+        component CD1 : "C0402-100N"
+        component CD2 : "C0402-100N"
         net GND = { class = power, global = true }
         net "+5V" = { class = power, global = true }
         net VNEG = { class = power, global = true, renamed_from = "-5V" }
@@ -34,9 +34,9 @@ circuit io {
     }
 
     sheet main {
-        component U9000 = { part = "FPGA-BGA256" }
-        component J1 = { part = "HDR-2x05", renamed_from = J100 }
-        component C900 = { part = "C0805-10U" }
+        component U9000 : "FPGA-BGA256"
+        component J1 : "HDR-2x05" = { renamed_from = J100 }
+        component C900 : "C0805-10U"
         net GND = { class = power, global = true }
         net "+5V" = { class = power, global = true }
         net VNEG = { class = power, global = true, renamed_from = "-5V" }

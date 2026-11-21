@@ -471,7 +471,7 @@ fn an_assembly_sketch_point_field_takes_the_origin_and_a_clicked_point() {
         json!({ "sketch": "sketch1", "type": "center", "center": ["origin:point"], "radius": 4 }),
     );
     assert!(
-        text.contains("p1 = point(at = [0 mm, 0 mm], construction)")
+        text.contains("p1 = point(at = [0 mm, 0 mm], construction = true)")
             && text.contains("circle(center = p1.at, radius = 4 mm)"),
         "{text}"
     );

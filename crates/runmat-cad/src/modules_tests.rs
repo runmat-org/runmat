@@ -4,7 +4,7 @@ use crate::syntax::{parse_assembly_in, parse_drawing_in, print_assembly};
 const SEAT: &str = "part seat_frame {\n}\n";
 
 fn part(name: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart {name} {{\n}}\n")
+    format!("part {name} {{\n}}\n")
 }
 
 fn files() -> Vec<(String, String)> {
@@ -112,8 +112,7 @@ fn unknown_and_duplicate_designs_are_errors_naming_the_files() {
     );
 
     let text = "assembly cabin {\n    use part galley as g\n}\n";
-    let other =
-        "part galley_b {\n    output galley = { body = feature.x.body }\n}\n";
+    let other = "part galley_b {\n    output galley = { body = feature.x.body }\n}\n";
     let scope = scope_with(&[
         ("/p/cabin/cabin.assembly", text),
         ("/p/cabin/galley_b.part", other),
@@ -154,7 +153,7 @@ fn interface_frames_and_drawing_models_name_designs() {
     }
 }
 "#;
-    let cabin = "runmat 0.7\nstd 1\n\nassembly cabin {\n}\n";
+    let cabin = "assembly cabin {\n}\n";
     let scope = scope_with(&[
         ("/p/top.assembly", text),
         ("/p/cabin/cabin.assembly", cabin),
@@ -255,7 +254,8 @@ fn a_nearer_package_shadows_an_outer_one() {
 #[test]
 fn a_replacement_names_its_design_by_symbol() {
     let text = "assembly cabin {\n    use assembly row as row {\n        override seat {\n            replace = part(galley)\n        }\n        override bolt {\n            replace = part(rivet, from = hardware, revision = \"B\")\n        }\n    }\n}\n";
-    let row = "assembly row {\n    use part seat_frame as seat\n    use part seat_frame as bolt\n}\n";
+    let row =
+        "assembly row {\n    use part seat_frame as seat\n    use part seat_frame as bolt\n}\n";
     let scope = scope_with(&[
         ("/p/cabin/cabin.assembly", text),
         ("/p/cabin/row.assembly", row),

@@ -5,9 +5,6 @@ use runmat_language::tree::NodeKind;
 use runmat_language::{parse_source, Dialect};
 
 const PART: &str = r#"// A bracket, written by hand.
-runmat 0.7
-std 1
-
 use material aluminum from "./materials" as al
 use "./fasteners" as lib
 use part skeleton from "//wing/skeleton" @ "R3"
@@ -41,7 +38,7 @@ part bracket {
         expect exactly_one
     }
 
-    publish hardpoint = feature.body.face.end
+    export hardpoint = feature.body.face.end
     check mass_budget = part.bracket.mass <= 2 kg
     link verifies feature.body to "checks/mass.fea#check.mass_budget"
     tolerance = 10 mm ± 0.1 mm
@@ -59,8 +56,9 @@ fn a_part_parses_every_generic_form_without_diagnostics_and_keeps_every_byte() {
     assert!(syntax.diagnostics.is_empty(), "{:#?}", syntax.diagnostics);
     assert_eq!(syntax.syntax().text(), PART);
     let file = syntax.file();
-    assert_eq!(file.version(false).as_deref(), Some("0.7"));
-    assert_eq!(file.version(true).as_deref(), Some("1"));
+    // Design files carry no version header since 0.7.4.
+    assert_eq!(file.version(false), None);
+    assert_eq!(file.version(true), None);
     let items = file.items();
     assert_eq!(items.len(), 4);
     let Item::Use(material) = &items[0] else {
@@ -185,9 +183,7 @@ fn design_dialects_report_misplaced_and_malformed_items() {
         "{messages:?}"
     );
     assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("before every other item")),
+        messages.iter().any(|m| m.contains("no version header")),
         "{messages:?}"
     );
     assert!(

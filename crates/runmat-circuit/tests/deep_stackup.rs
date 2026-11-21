@@ -18,8 +18,8 @@ circuit deep {
     root = main
 
     sheet main {
-        component J1 = { part = "HDR-2x05" }
-        component J2 = { part = "HDR-2x05" }
+        component J1 : "HDR-2x05"
+        component J2 : "HDR-2x05"
         connect = [net.A, "J1.1", "J2.1"]
         connect = [net.B, "J1.2", "J2.2"]
         no_erc = ["J1.3", "J1.4", "J1.5", "J1.6", "J1.7", "J1.8", "J1.9", "J1.10", "J2.3", "J2.4", "J2.5", "J2.6", "J2.7", "J2.8", "J2.9", "J2.10"]

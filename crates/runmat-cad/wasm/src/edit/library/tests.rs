@@ -35,7 +35,7 @@ const FIXTURES: &str = r#"part fixtures {
 }
 "#;
 
-const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [150 mm, 30 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
+const PIN: &str = "part pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [150 mm, 30 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
 
 fn run(text: &str, files: &Files, command: &str, values: Value) -> Value {
     let request = json!({ "command": command, "values": values });

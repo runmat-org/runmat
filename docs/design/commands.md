@@ -61,7 +61,7 @@ This file is generated from the command catalog.
   - Required: `components` (picks: component)
   - Optional: `references` (picks: mate connector or face or edge or vertex or plane or axis or point or component or sketch entity or sketch point)
 - `assembly.delete`: Delete components, mates, mate connectors, publishes, configurations, display states, envelopes, contact regions, options, sketches, assembly features, sketch curves, exploded views or explode steps.
-  - Runs on the `selection`: `occurrence`, `mate`, `mate_connector`, `export`, `configuration`, `display_state`, `envelope`, `contact`, `product_option`, `motion_study`, `mate_position`, `sketch`, `feature`, `sketch_entity`, `sketch_point`, `exploded_view`, `explode_step`
+  - Runs on the `selection`: `occurrence`, `mate`, `mate_connector`, `publish`, `configuration`, `display_state`, `envelope`, `contact`, `product_option`, `motion_study`, `mate_position`, `sketch`, `feature`, `sketch_entity`, `sketch_point`, `exploded_view`, `explode_step`
 - `assembly.document-settings`: Units, standard and default tolerances.
   - Required: `units` (one of `mmgs`, `mks`, `ips`, default `mmgs`)
 - `assembly.edit-mate`: Change the mate's type, distance, angle, limits or alignment.
@@ -127,7 +127,7 @@ This file is generated from the command catalog.
   - Runs on the `selection`: `occurrence`
 - `assembly.publish`: Publish an interface, frame or value for parent assemblies.
   - Required: `name` (text); `item` (pick: mate connector or component)
-  - Runs on the `selection`: `export`
+  - Runs on the `selection`: `publish`
 - `assembly.release`: Save the selected components' files, or this assembly, as their next released revision.
   - Optional: `components` (picks: component)
   - Runs on the `selection`: `occurrence`

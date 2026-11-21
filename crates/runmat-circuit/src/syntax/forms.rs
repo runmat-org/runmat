@@ -343,7 +343,7 @@ pub(super) fn part_field(
     span: Span,
 ) -> Read<bool> {
     match field {
-        "part" => *part = Some(PartRef::Part(word_of(Some(value.clone()), span)?)),
+        "device" => *part = Some(PartRef::Part(word_of(Some(value.clone()), span)?)),
         "entity" => {
             let package = match part.take() {
                 Some(PartRef::Entity { package, .. }) => package,
@@ -383,7 +383,7 @@ pub(super) fn fitting_of(expr: &Expr, span: Span, source: &SourceKey) -> Read<Fi
         }
         _ => Err(diagnostic(
             expr.span(),
-            "a fitting is `fitted`, `not_fitted` or `{ part = …, … }`",
+            "a fitting is `fitted`, `not_fitted` or `{ device = …, … }`",
         )),
     }
 }
@@ -470,15 +470,50 @@ pub(super) fn read_port(
     })
 }
 
+/// A type as written, without its quotes when it has them.
+fn unquoted(t: &str) -> String {
+    match t.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
+        Some(inner) => inner.replace("\\\"", "\"").replace("\\\\", "\\"),
+        None => t.to_owned(),
+    }
+}
+
+/// `component U1 : "LDO-3V3" = { … }`: the library entry is the component's type
+/// (decision 38); a component drawn from a symbol entity names `entity` and `package` instead.
 pub(super) fn read_component(
     name: String,
+    type_text: Option<String>,
     expr: Option<Expr>,
     span: Span,
     source: SourceKey,
 ) -> Read<ComponentDecl> {
-    let mut part = None;
+    let mut part = type_text.as_deref().map(|t| PartRef::Part(unquoted(t)));
+    let typed = part.is_some();
     let mut component = ComponentDecl::new(&name, PartRef::Part(String::new()));
-    for (field, value) in record_of(expr, span)? {
+    let record = match expr {
+        None => Vec::new(),
+        expr => record_of(expr, span)?,
+    };
+    for (field, value) in record {
+        match field.as_str() {
+            "part" | "device" => {
+                return Err(diagnostic(
+                    value.span(),
+                    format!(
+                        "a component's library entry is its type: `component {} : {}`",
+                        printer::name(&name),
+                        printer::name(&word_of(Some(value.clone()), span)?)
+                    ),
+                ))
+            }
+            "entity" | "package" if typed => {
+                return Err(diagnostic(
+                    value.span(),
+                    "a component typed by its library entry has no `entity` or `package`",
+                ))
+            }
+            _ => {}
+        }
         if part_field(&mut part, &field, &value, span)? {
             continue;
         }
@@ -500,7 +535,12 @@ pub(super) fn read_component(
         }
     }
     component.part =
-        part.ok_or_else(|| diagnostic(span, "a component names its `part` or `entity`"))?;
+        part.ok_or_else(|| {
+            diagnostic(
+                span,
+                "a component names its library entry as its type (`component U1 : \"LDO-3V3\"`) or its `entity`",
+            )
+        })?;
     component.source = source;
     Ok(component)
 }

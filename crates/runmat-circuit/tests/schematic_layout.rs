@@ -540,8 +540,8 @@ fn flight_controller_edited(edits: &[(&str, &str)]) -> (SchematicIndex, Schemati
 fn a_new_regulator_lands_with_its_caps_on_a_recorded_sheet() {
     let (before, after) = flight_controller_edited(&[
         (
-            "        component C19 = { part = \"C0402-1U\" }\n",
-            "        component C19 = { part = \"C0402-1U\" }\n        component U6 = { part = \"LDO-3V3-SOT23\" }\n        component C24 = { part = \"C0402-1U\" }\n        component C25 = { part = \"C0402-1U\" }\n",
+            "        component C19 : \"C0402-1U\"\n",
+            "        component C19 : \"C0402-1U\"\n        component U6 : \"LDO-3V3-SOT23\"\n        component C24 : \"C0402-1U\"\n        component C25 : \"C0402-1U\"\n",
         ),
         (
             "        net \"+3V3\" = { class = supply, global = true }\n        net SW",
@@ -686,8 +686,8 @@ fn a_new_regulator_lands_with_its_caps_on_a_recorded_sheet() {
 fn an_agent_added_regulator_on_an_existing_supply_keeps_its_caps_beside_its_pins() {
     let (before, after) = flight_controller_edited(&[
         (
-            "        component C19 = { part = \"C0402-1U\" }\n",
-            "        component C19 = { part = \"C0402-1U\" }\n        component U6 = { part = \"LDO-3V3-SOT23\" }\n        component C24 = { part = \"C0402-1U\" }\n        component C25 = { part = \"C0402-1U\" }\n",
+            "        component C19 : \"C0402-1U\"\n",
+            "        component C19 : \"C0402-1U\"\n        component U6 : \"LDO-3V3-SOT23\"\n        component C24 : \"C0402-1U\"\n        component C25 : \"C0402-1U\"\n",
         ),
         (", U3.VIN, U3.EN, \"C18.1\"]", ", U3.VIN, U3.EN, \"C18.1\", U6.VIN, U6.EN, \"C24.1\"]"),
         (
@@ -817,8 +817,8 @@ fn recorded_places_stick_through_an_edit() {
     // One edit: a pull-down on the amplifier's input and a new part on the top sheet.
     let text = files[circuit]
         .replace(
-            "        component CREF = { part = \"C0805-10U\" }",
-            "        component CREF = { part = \"C0805-10U\" }\n        component RP = { part = \"R0402-100K\" }",
+            "        component CREF : \"C0805-10U\"",
+            "        component CREF : \"C0805-10U\"\n        component RP : \"R0402-100K\"",
         )
         .replace(
             "        connect = [net.VREF, ADC.REF, \"CREF.1\"]",

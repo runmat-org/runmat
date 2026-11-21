@@ -18,7 +18,7 @@ part bracket {
         l4 = line(start = [70 mm, 20 mm], end = [70 mm, 10 mm])
     }
     feature tool = extrude(profile = sketch.s_t, distance = input.tz)
-    feature uni = boolean.union(target = feature.body.body, tools = [feature.tool.body], suppressed)
+    feature uni = boolean.union(target = feature.body.body, tools = [feature.tool.body], suppressed = true)
 
     output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 

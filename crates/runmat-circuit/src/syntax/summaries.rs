@@ -13,7 +13,7 @@ pub fn summary(word: &str) -> Option<&'static str> {
         "interface" => "A named group of ports a sheet exposes.",
         "variant" => "A build variant: components fitted or left out.",
         "port" => "A connection point a sheet exposes, with its direction.",
-        "component" => "A placed part: its catalog part, value and parameters.",
+        "component" => "A placed part: its library entry after `:`, then its value and parameters.",
         "net" => "A connection between pins.",
         "bus" => "A group of nets carried together.",
         "harness" => "A cable or wiring harness between connectors.",

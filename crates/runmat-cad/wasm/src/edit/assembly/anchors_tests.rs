@@ -287,7 +287,7 @@ fn datum_and_connector_picks_solve() {
         format!("occurrence:{}/datum:mc", uuid("block")),
     );
     assert!(
-        files["/p/block.part"].contains("publish mc = "),
+        files["/p/block.part"].contains("export mc = "),
         "{}",
         files["/p/block.part"]
     );

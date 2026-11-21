@@ -89,7 +89,7 @@ fn syntax_errors_come_back_as_diagnostics_at_their_line() {
     .into();
     let out = ok("design.check", json!({ "path": "/p/x.part" }), &files);
     assert_eq!(out["ok"], false);
-    assert_eq!(out["diagnostics"][0]["range"]["line"], 5, "{out:#}");
+    assert_eq!(out["diagnostics"][0]["range"]["line"], 2, "{out:#}");
 }
 
 #[test]
@@ -135,8 +135,8 @@ fn inspect_finds_faces_by_name_and_mass_properties() {
 #[test]
 fn inspect_reports_an_unknown_materials_mass_as_unknown() {
     let unknown = BRACKET.replace(
-        "material = \"material.aluminum\"",
-        "material = \"material.unobtainium\"",
+        "material = material.aluminum",
+        "material = material.unobtainium",
     );
     assert_ne!(unknown, BRACKET);
     let files: Files = [("/p/bracket.part".to_owned(), unknown.clone())].into();
@@ -173,7 +173,7 @@ fn inspect_reports_an_unknown_materials_mass_as_unknown() {
         "{out:#}"
     );
     // With no material at all, the reason says so.
-    let bare = BRACKET.replace(", material = \"material.aluminum\"", "");
+    let bare = BRACKET.replace(", material = material.aluminum", "");
     assert_ne!(bare, BRACKET);
     let files: Files = [("/p/bracket.part".to_owned(), bare)].into();
     let out = ok(

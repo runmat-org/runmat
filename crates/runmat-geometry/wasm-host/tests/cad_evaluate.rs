@@ -200,7 +200,7 @@ fn a_board_interferes_and_clears_as_its_outline_and_component_bodies() {
     }
     let files = serde_json::to_string(&all).unwrap();
     let run = |offset: &str, command: &str| {
-        let assembly = format!("assembly enclosure {{\n    use part block as wall\n    use circuit daq as board {{\n        placement = {{ placement = offset, offset = {{ translation = {offset} }} }}\n    }}\n}}\n");
+        let assembly = format!("assembly enclosure {{\n    use part block as wall\n    use circuit daq as board {{\n        placement = offset(translation = {offset})\n    }}\n}}\n");
         let request = json!({ "command": command, "values": { "minimum": 1.0 } }).to_string();
         let out = call(
             "analyze",
@@ -239,11 +239,11 @@ fn study_checks_stop_on_overlaps_and_missing_densities_and_warn_on_open_contacts
     // `near` stands 0.05 mm off `a`, inside the 0.1 mm contact gap; `into` overlaps `a`.
     let assembly = |into: bool| {
         let third = if into {
-            "    use part block as into {\n        placement = { placement = offset, offset = { translation = [0 mm, -10 mm, 0 mm] } }\n    }\n"
+            "    use part block as into {\n        placement = offset(translation = [0 mm, -10 mm, 0 mm])\n    }\n"
         } else {
             ""
         };
-        format!("assembly row {{\n    use part block as a\n    use part block as near {{\n        placement = {{ placement = offset, offset = {{ translation = [0 mm, 20.05 mm, 0 mm] }} }}\n    }}\n{third}}}\n")
+        format!("assembly row {{\n    use part block as a\n    use part block as near {{\n        placement = offset(translation = [0 mm, 20.05 mm, 0 mm])\n    }}\n{third}}}\n")
     };
     let run = |text: &str, block: &str| {
         let files = json!({ "/p/block.part": block }).to_string();
@@ -496,7 +496,7 @@ fn every_body_of_a_part_is_checked_and_fill_is_left_out() {
     let cable = "part cable {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 50 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 100 mm)\n}\n";
     let files = json!({ "/p/wall.part": wall, "/p/cable.part": cable }).to_string();
     let run = |x: &str| {
-        let assembly = format!("assembly w {{\n    use part wall as wall\n    use part cable as cable {{\n        placement = {{ placement = offset, offset = {{ translation = [{x}, 0 mm, 0 mm] }} }}\n    }}\n}}\n");
+        let assembly = format!("assembly w {{\n    use part wall as wall\n    use part cable as cable {{\n        placement = offset(translation = [{x}, 0 mm, 0 mm])\n    }}\n}}\n");
         let request = json!({ "command": "evaluate.interference", "values": {} }).to_string();
         let out = call("analyze", &["/p/w.assembly", &assembly, &files, &request]);
         assert_eq!(out["ok"], true, "{out}");

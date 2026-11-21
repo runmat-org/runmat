@@ -495,9 +495,9 @@ impl<'a, 'b> Run<'a, 'b> {
                     let mut entities = Vec::new();
                     let mut ok = true;
                     for r in references {
-                        let o =
-                            self.resolver(None)
-                                .resolve(r, Some(*kind), Cardinality::OneOrMore);
+                        let o = self
+                            .resolver(None)
+                            .resolve(r, Some(*kind), Cardinality::OneOrMore);
                         match self.take(site.clone(), r, o) {
                             Ok(res) => {
                                 for h in res.entities() {

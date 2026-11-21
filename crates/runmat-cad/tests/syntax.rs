@@ -377,7 +377,7 @@ fn parts_round_trip_through_text() {
     round_trip_part(&bracket(), &[]);
     let text = round_trip_part(&rich(), &uses());
     assert!(
-        text.starts_with("runmat 0.7\nstd 1\n\nuse material aluminum from \"./materials\"\n"),
+        text.starts_with("use material aluminum from \"./materials\"\n"),
         "{text}"
     );
     assert!(text.contains("\npart bracket {\n"), "{text}");
@@ -398,13 +398,13 @@ fn parts_round_trip_through_text() {
         "{text}"
     );
     assert!(
-        text.contains("    feature body = extrude(profile = sketch.s1, distance = input.thickness, suppressed)\n"),
+        text.contains("    feature body = extrude(profile = sketch.s1, distance = input.thickness, suppressed = true)\n"),
         "{text}"
     );
     assert!(text.contains("    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n"), "{text}");
     assert!(
         text.contains(
-            "    feature cut = extrude(profile = sketch.s_cut, through_all, mode = cut)\n"
+            "    feature cut = extrude(profile = sketch.s_cut, through_all = true, mode = cut)\n"
         ),
         "{text}"
     );
@@ -425,7 +425,7 @@ fn parts_round_trip_through_text() {
     );
     assert!(text.contains("    closed = true\n"), "{text}");
     assert!(
-        text.contains("    publish top = region(region = top)\n"),
+        text.contains("    export top = region(region = top)\n"),
         "{text}"
     );
 }
@@ -593,7 +593,7 @@ fn drawings_round_trip_through_text() {
         parsed.diagnostics
     );
     assert_eq!(parsed.document, Some(document), "{text}");
-    assert!(text.contains("\ndrawing rig {\n"), "{text}");
+    assert!(text.starts_with("drawing rig {\n"), "{text}");
     assert!(
         text.contains("    sheet 1") || text.contains("    sheet "),
         "{text}"
@@ -789,7 +789,7 @@ fn adding_removing_and_moving_features_keep_comments() {
 
     let change = edit::suppress_feature(&source, "plate.part", "round", true).unwrap();
     assert!(
-        change.source.contains("radius = 2 mm, suppressed)"),
+        change.source.contains("radius = 2 mm, suppressed = true)"),
         "{}",
         change.source
     );
@@ -839,7 +839,7 @@ fn adding_a_publish_and_removing_it_restores_the_source() {
     assert!(
         change
             .source
-            .contains("    publish face = region(region = top)\n"),
+            .contains("    export face = region(region = top)\n"),
         "{}",
         change.source
     );

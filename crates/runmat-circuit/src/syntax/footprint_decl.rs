@@ -298,7 +298,7 @@ pub(crate) fn graphics_text(gs: &[Graphic], default_width: f64) -> String {
     if inline.len() <= 84 {
         return inline;
     }
-    format!("[\n{INDENT}{}\n]", items.join(&format!(",\n{INDENT}")))
+    format!("[\n{INDENT}{},\n]", items.join(&format!(",\n{INDENT}")))
 }
 
 /// Pad layer words: the pad kind and its copper span.
@@ -891,7 +891,7 @@ pub(crate) fn entries(package: &Package) -> Vec<(String, String)> {
     if !pads.is_empty() {
         entries.push((
             "pads".into(),
-            format!("[\n{INDENT}{}\n]", pads.join(&format!(",\n{INDENT}"))),
+            format!("[\n{INDENT}{},\n]", pads.join(&format!(",\n{INDENT}"))),
         ));
     }
     if !package.courtyard.is_empty() {

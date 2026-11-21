@@ -10,8 +10,8 @@ const CIRCUIT: &str = r#"circuit reg {
 
     sheet supply {
         port VOUT : out
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0603-1U-50V" }
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0603-1U-50V"
         net GND = { global = true }
         connect = [port.VOUT, U1.VOUT, "C1.1"]
         connect = [net.GND, U1.GND, "C1.2"]
@@ -21,7 +21,7 @@ const CIRCUIT: &str = r#"circuit reg {
 
     sheet main {
         instance power = { sheet = supply }
-        component R1 = { part = "R0402-10K" }
+        component R1 : "R0402-10K"
         net GND = { global = true }
         connect = [instance.power.VOUT, "R1.1"]
         connect = [net.GND, "R1.2"]

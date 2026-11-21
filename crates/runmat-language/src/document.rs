@@ -524,14 +524,12 @@ impl Parse<'_> {
                     span,
                 );
             }
-            Statement::Publish(publish) => {
-                self.named_form(
-                    crate::GenericForm::Publish.word(),
-                    publish.name(),
-                    publish.value(),
-                    span,
-                )
-            }
+            Statement::Publish(publish) => self.named_form(
+                crate::GenericForm::Publish.word(),
+                publish.name(),
+                publish.value(),
+                span,
+            ),
             Statement::Check(check) => match check.block() {
                 Some(block) => self.check_block(check.name(), block, span),
                 None => self.named_form("check", check.name(), check.value(), span),
@@ -1150,14 +1148,11 @@ impl Parse<'_> {
     }
 
     fn field(&mut self, word: &str, target: Span, value: Option<Expr>, span: Span) {
-        let reserved = [
-            self.grammar.name_field,
-            self.grammar.path_field,
-        ]
-        .into_iter()
-        .flatten()
-        .chain(self.grammar.collections.iter().map(|c| c.field))
-        .chain(self.grammar.links.map(|l| l.field));
+        let reserved = [self.grammar.name_field, self.grammar.path_field]
+            .into_iter()
+            .flatten()
+            .chain(self.grammar.collections.iter().map(|c| c.field))
+            .chain(self.grammar.links.map(|l| l.field));
         if reserved.into_iter().any(|field| field == word) {
             self.diagnostics.push(diagnostic(
                 target,
@@ -1373,7 +1368,6 @@ pub fn print_document(
     out.push_str("}\n");
     Ok(out)
 }
-
 
 #[derive(Debug, Clone)]
 enum Step {

@@ -350,7 +350,16 @@ pub fn lower_record(
             ));
         };
         let child = join_path(path, &key);
-        let lowered = lower_field(&key, &value, hook, None, &child, spans)?;
+        // A first entry that is a tag field holding a bare word tags the record itself
+        // (`own = { anchor = origin }`), so its value stays the variant's name.
+        let self_tag = entries.is_empty() && hook.tag_field(None, &key).is_some();
+        let lowered = match bare_word(&value).filter(|_| self_tag) {
+            Some(variant) => {
+                spans.push((child.clone(), value.span()));
+                Json::String(variant)
+            }
+            None => lower_field(&key, &value, hook, None, &child, spans)?,
+        };
         entries.push((key, lowered));
     }
     Ok(entries)
@@ -375,15 +384,36 @@ pub fn lower_field(
             spans.push((path.to_string(), expr.span()));
             return Ok(Json::Object(vec![(tag.to_string(), Json::String(variant))]));
         }
+        if let Expr::Record(record) = expr {
+            let first = record.entries().into_iter().next();
+            if let Some(name) = first.as_ref().and_then(|entry| entry.name()) {
+                if name.text() == tag && tag == key {
+                    return Err(LowerError::new(
+                        expr.span(),
+                        format!("a variant is a call: write `{key} = <variant>(…)`, not a record tagged by `{tag}`"),
+                    ));
+                }
+            }
+        }
         if let Expr::Call(call) = expr {
             if let Some(variant) = call.callee().as_ref().and_then(bare_word) {
                 spans.push((path.to_string(), expr.span()));
                 if hook.wrapped_variant(key, &variant) {
                     let inner = join_path(path, &variant);
-                    let fields = lower_arguments(call, hook, None, &inner, spans)?;
+                    let mut fields = lower_arguments(call, hook, None, &inner, spans)?;
+                    // `pitch(pitch = 21.6 mm)`: the variant's one value written directly, as
+                    // [`print_field`] prints a variant whose value is not a record.
+                    let value = match fields.as_slice() {
+                        [(only, value)]
+                            if *only == variant && !matches!(value, Json::Object(_)) =>
+                        {
+                            fields.pop().map(|(_, value)| value).unwrap_or(Json::Null)
+                        }
+                        _ => Json::Object(fields),
+                    };
                     return Ok(Json::Object(vec![
                         (tag.to_string(), Json::String(variant.clone())),
-                        (variant, Json::Object(fields)),
+                        (variant, value),
                     ]));
                 }
                 let mut entries = vec![(tag.to_string(), Json::String(variant))];
@@ -624,8 +654,21 @@ pub fn print_record(entries: &[(String, Json)], hook: &dyn ValueSyntax, depth: u
     }
     let printed: Vec<String> = entries
         .iter()
-        .map(|(key, value)| {
-            let text = print_field(key, value, hook, None, depth + 1);
+        .enumerate()
+        .map(|(index, (key, value))| {
+            let text = match value {
+                // A record tagged by its own first entry (`own = { anchor = origin }`): the
+                // tag is a bare word ([`lower_record`] reads it back the same way).
+                Json::String(tag)
+                    if index == 0
+                        && hook.tag_field(None, key).is_some()
+                        && is_identifier(tag)
+                        && !NOT_BARE.contains(&tag.as_str()) =>
+                {
+                    tag.clone()
+                }
+                _ => print_field(key, value, hook, None, depth + 1),
+            };
             format!("{} = {text}", print_key(key))
         })
         .collect();

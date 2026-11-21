@@ -213,7 +213,8 @@ mod tests {
         );
         files.insert(
             "/p/mech/arm/arm.part".into(),
-            "part arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n".into(),
+            "part arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n"
+                .into(),
         );
         files.insert("/p/mech/arm/arm.step".into(), "ISO-10303-21;".into());
         files.insert("/p/mech/other/other.part".into(), "runmat 0.7\n".into());
@@ -230,10 +231,7 @@ mod tests {
         assert!(!closure.contains(&"/p/mech/other/other.part".to_owned()));
         let before = source_closure_digest("/p/sim/study.assembly", &files);
         // Unrelated files leave the identity alone; a dependency's edit changes it.
-        files.insert(
-            "/p/mech/other/other.part".into(),
-            "runmat 0.7\n// edited\n".into(),
-        );
+        files.insert("/p/mech/other/other.part".into(), "// edited\n".into());
         assert_eq!(
             before,
             source_closure_digest("/p/sim/study.assembly", &files)

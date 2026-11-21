@@ -224,7 +224,7 @@ fn a_parts_list_on_the_title_block_steps_left_of_the_right_centring_mark() {
     // right centring mark at mid-height.
     let pin = "part pin {\n    input radius : length = 2 mm\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = input.radius)\n    }\n    feature body = extrude(profile = sketch.s, distance = 4 mm)\n    output pin = { body = feature.body.body }\n}\n";
     let uses: String = (1..=10)
-        .map(|k| format!("    use part pin as p{k} {{\n        configuration = {{ select = inputs, values = {{ radius = {k} mm }} }}\n        placement = {{ placement = offset, offset = {{ translation = [{} mm, 0 mm, 0 mm] }} }}\n    }}\n", 30 * k))
+        .map(|k| format!("    use part pin as p{k} {{\n        configuration = {{ select = inputs, values = {{ radius = {k} mm }} }}\n        placement = offset(translation = [{} mm, 0 mm, 0 mm])\n    }}\n", 30 * k))
         .collect();
     let rig = format!("assembly rig {{\n{uses}}}\n");
     let drawing = "drawing rig {\n    format a4 = { size = { size = iso, name = A4 }, title_block = [] }\n    sheet \"1\" = { format = a4, scale = [1, 5], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = { assembly = rig }, at = [70, 120], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\")\n}\n";

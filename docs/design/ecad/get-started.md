@@ -18,16 +18,16 @@ circuit sensor {
     variant lite = { overrides = { D1 = not_fitted } }
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-10U" }
-        component C2 = { part = "C0402-1U" }
-        component D1 = { part = "LED0603-G" }
-        component R1 = { part = "R0402-1K" }
-        component R2 = { part = "R0402-10K" }
-        component C3 = { part = "C0402-100N" }
-        component P1 = { part = "PAD-WIRE-20AWG" }
-        component P2 = { part = "PAD-WIRE-20AWG" }
-        component P3 = { part = "PAD-WIRE-20AWG" }
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-10U"
+        component C2 : "C0402-1U"
+        component D1 : "LED0603-G"
+        component R1 : "R0402-1K"
+        component R2 : "R0402-10K"
+        component C3 : "C0402-100N"
+        component P1 : "PAD-WIRE-20AWG"
+        component P2 : "PAD-WIRE-20AWG"
+        component P3 : "PAD-WIRE-20AWG"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }

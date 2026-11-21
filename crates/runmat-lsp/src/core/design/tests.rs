@@ -218,7 +218,7 @@ fn circuit_hover_shows_parts_instances_and_pins() {
     assert!(errors.is_empty(), "{errors:#?}");
     let u = hover_text(
         &analysis,
-        at(CIRCUIT, "component U =", 0, "component ".len()),
+        at(CIRCUIT, "component U :", 0, "component ".len()),
     );
     assert!(u.contains("OPA4171"), "{u}");
     assert!(u.contains("Instances"), "{u}");
@@ -230,7 +230,7 @@ fn circuit_hover_shows_parts_instances_and_pins() {
         rs.range.start,
         at(CIRCUIT, "component RS", 0, "component ".len())
     );
-    let parts = analysis.completion_items(&at(CIRCUIT, "part = OPA4171", 0, "part = ".len()));
+    let parts = analysis.completion_items(&at(CIRCUIT, ": OPA4171", 0, ": ".len()));
     assert!(
         labels(&parts).contains(&"OPA4171"),
         "{:?}",
@@ -312,15 +312,21 @@ fn circuit_simulation_words_and_units_color_and_complete() {
 fn designs_named_by_symbol_go_to_their_declaration_across_folders() {
     let text = "assembly cabin {\n    use part seat_frame as seat\n    use part rivet from hardware as rivet\n}\n";
     let files = DesignFiles::from([
-        ("/p/cabin/seats.part".to_string(), "part seats {\n    output seat_frame = { body = feature.b.body }\n}\n".to_string()),
-        ("/p/+hardware/rivet.part".to_string(), "part rivet {\n}\n".to_string()),
+        (
+            "/p/cabin/seats.part".to_string(),
+            "part seats {\n    output seat_frame = { body = feature.b.body }\n}\n".to_string(),
+        ),
+        (
+            "/p/+hardware/rivet.part".to_string(),
+            "part rivet {\n}\n".to_string(),
+        ),
     ]);
     let analysis = analyze("/p/cabin/cabin.assembly", text, &files);
     let seat = analysis
         .definition(&at(text, "seat_frame", 0, 2))
         .expect("a definition");
     assert_eq!(seat.uri.path(), "/p/cabin/seats.part");
-    assert_eq!(seat.range.start, Position::new(4, 11), "the output's name");
+    assert_eq!(seat.range.start, Position::new(1, 11), "the output's name");
     let rivet = analysis
         .definition(&at(text, "rivet from", 0, 1))
         .expect("a definition");
@@ -386,7 +392,7 @@ fn renaming_a_design_follows_the_resolver_across_folders() {
         .1[0];
     assert_eq!(
         top_edit.range.start,
-        Position::new(4, 13),
+        Position::new(1, 13),
         "the first use, of ./cabin"
     );
 }
@@ -542,8 +548,8 @@ fn a_value_the_host_ran_shows_in_the_hover_with_its_function() {
 #[test]
 fn a_circuit_value_from_an_m_function_names_its_function_in_the_hover() {
     let circuit = CIRCUIT.replacen(
-        "component RS = { part = \"R0402-10K\" }",
-        "component RS = { part = \"R0402-10K\", value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }",
+        "component RS : \"R0402-10K\"",
+        "component RS : \"R0402-10K\" = { value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }",
         1,
     );
     assert!(

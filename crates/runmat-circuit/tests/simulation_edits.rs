@@ -10,8 +10,8 @@ const PATH: &str = "/p/rc.circuit";
 
 const BASE: &str = "circuit rc {
     sheet main {
-        component R1 = { part = \"R0402-1K\" }
-        component C1 = { part = \"C0402-1N\" }
+        component R1 : \"R0402-1K\"
+        component C1 : \"C0402-1N\"
         net GND = { global = true }
         connect = [net.IN, \"R1.1\"]
         connect = [net.OUT, \"R1.2\", \"C1.1\"]
@@ -30,7 +30,7 @@ const SECTION: &str = "
         sheet = main
         source VIN = { p = net.IN, ac = 1 V, pulse = { from = 0 V, to = 1 V, rise = 1 ns } }
         tolerance resistors = { match = \"R*\", value = 1 % }
-        analysis step = tran { stop = 8 us, step = 10 ns }
+        analysis step : tran = { stop = 8 us, step = 10 ns }
         probe = [net.IN]
         measure rise = { of = step, rise_time = net.OUT }
     }
@@ -163,12 +163,12 @@ fn add_analysis_writes_units_and_replaces_by_name() {
     let (added, removed) = line_diff(&text, &out);
     assert_eq!(
         added,
-        ["        analysis response = ac { from = 1 kHz, to = 100 MHz, points = 50 }"]
+        ["        analysis response : ac = { from = 1 kHz, to = 100 MHz, points = 50 }"]
     );
     assert!(removed.is_empty());
     // It sits under the transient, the last analysis.
     assert!(out.contains(
-        "analysis step = tran { stop = 8 us, step = 10 ns }\n        analysis response = ac"
+        "analysis step : tran = { stop = 8 us, step = 10 ns }\n        analysis response : ac"
     ));
     let again = edit(
         &out,
@@ -179,8 +179,8 @@ fn add_analysis_writes_units_and_replaces_by_name() {
     assert_eq!(
         line_diff(&out, &again),
         (
-            vec!["        analysis step = tran { stop = 20 us, step = 20 ns }".into()],
-            vec!["        analysis step = tran { stop = 8 us, step = 10 ns }".into()]
+            vec!["        analysis step : tran = { stop = 20 us, step = 20 ns }".into()],
+            vec!["        analysis step : tran = { stop = 8 us, step = 10 ns }".into()]
         )
     );
     let mc = edit(
@@ -191,7 +191,7 @@ fn add_analysis_writes_units_and_replaces_by_name() {
     .unwrap();
     assert_eq!(
         line_diff(&again, &mc).0,
-        ["        analysis spread = monte_carlo { of = response, runs = 500, seed = 3 }"]
+        ["        analysis spread : monte_carlo = { of = response, runs = 500, seed = 3 }"]
     );
     assert_eq!(
         edit(
@@ -246,7 +246,7 @@ fn a_design_without_a_section_gets_one() {
         json!({ "stop": 1e-5, "step": 1e-8 }),
     )
     .unwrap();
-    assert!(out.contains("\n    simulation main {\n        analysis step = tran { stop = 10 us, step = 10 ns }\n    }\n}\n"), "{out}");
+    assert!(out.contains("\n    simulation main {\n        analysis step : tran = { stop = 10 us, step = 10 ns }\n    }\n}\n"), "{out}");
     let design = parse_circuit(PATH, &out).design.unwrap();
     assert!(design.simulations["main"].analyses.contains_key("step"));
     // The rest of the file is as it was.
@@ -287,7 +287,7 @@ fn measure_specs_read_check_their_unit_and_print_back() {
 
 #[test]
 fn a_run_gathers_the_model_libraries_its_section_names() {
-    let model = "        model OPA171 = { library = \"../models/opa171.lib\", subckt = OPA171, pins = [\"IN+\", \"IN-\", OUT, \"V+\", \"V-\"] }\n";
+    let model = "        spice_model OPA171 = { library = \"../models/opa171.lib\", subckt = OPA171, pins = [\"IN+\", \"IN-\", OUT, \"V+\", \"V-\"] }\n";
     let text = with_section(&SECTION.replace(
         "        probe = [net.IN]\n",
         &format!("{model}        probe = [net.IN]\n"),
@@ -306,14 +306,14 @@ fn noise_and_temperature_sweeps_are_added_with_units() {
         json!({ "output": "net.OUT", "input": "VIN", "start": 10.0, "stop": 1e7, "points": 20 }),
     )
     .unwrap();
-    assert_eq!(line_diff(&text, &out).0, ["        analysis hiss = noise { output = net.OUT, input = VIN, from = 10 Hz, to = 10 MHz, points = 20 }"]);
+    assert_eq!(line_diff(&text, &out).0, ["        analysis hiss : noise = { output = net.OUT, input = VIN, from = 10 Hz, to = 10 MHz, points = 20 }"]);
     let out = edit(
         &out,
         "simulate.temperature",
         json!({ "of": "step", "values": "-40, 25, 85" }),
     )
     .unwrap();
-    assert!(out.contains("        analysis corners = temperature { of = step, values = [-40 degC, 25 degC, 85 degC] }"), "{out}");
+    assert!(out.contains("        analysis corners : temperature = { of = step, values = [-40 degC, 25 degC, 85 degC] }"), "{out}");
     assert_eq!(
         edit(
             &text,

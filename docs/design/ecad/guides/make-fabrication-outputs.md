@@ -39,16 +39,16 @@ circuit baro {
     net_class power = { track_width = "0.40 mm", clearance = "0.20 mm" }
 
     sheet main {
-        component J1 = { part = "CONN-SH-4P" }
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-1U" }
-        component C2 = { part = "C0402-1U" }
-        component R1 = { part = "R0402-4K7" }
-        component R2 = { part = "R0402-4K7" }
-        component R3 = { part = "R0402-1K" }
-        component D1 = { part = "LED0603-G" }
-        component U2 = { part = "BARO-LGA8" }
-        component C3 = { part = "C0402-1U" }
+        component J1 : "CONN-SH-4P"
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-1U"
+        component C2 : "C0402-1U"
+        component R1 : "R0402-4K7"
+        component R2 : "R0402-4K7"
+        component R3 : "R0402-1K"
+        component D1 : "LED0603-G"
+        component U2 : "BARO-LGA8"
+        component C3 : "C0402-1U"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }

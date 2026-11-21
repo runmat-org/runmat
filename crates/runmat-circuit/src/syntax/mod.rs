@@ -18,7 +18,7 @@
 //!     sheet main {
 //!         port VIN : power
 //!         port D : in = bus [D0, D1]
-//!         component R1 = { part = "R0402-10K", value = 10000 ohm ± 1 %, classes = [power] }
+//!         component R1 : "R0402-10K" = { value = 10000 ohm ± 1 %, classes = [power] }
 //!         net GND = { class = power, global = true }
 //!         net SW
 //!         bus DATA = [D0, D1]
@@ -567,11 +567,13 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
                             .insert(name, read_param(value.value(), span, key)?);
                     }
                     words::PORT => sheet.ports.push(read_port(name, value, span, key)?),
-                    words::COMPONENT => {
-                        sheet
-                            .components
-                            .push(read_component(name, value.value(), span, key)?)
-                    }
+                    words::COMPONENT => sheet.components.push(read_component(
+                        name,
+                        value.type_text(),
+                        value.value(),
+                        span,
+                        key,
+                    )?),
                     words::NET => sheet.nets.push(read_net(name, value.value(), span, key)?),
                     words::BUS => sheet.buses.push(BusDecl {
                         name,

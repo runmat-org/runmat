@@ -1,6 +1,6 @@
 use super::*;
 
-const HEAD: &str = "runmat 0.7\nstd 1\n\n";
+const HEAD: &str = "";
 
 fn lib(uses: &[&str], body: &str) -> String {
     let uses: String = uses.iter().map(|u| format!("use \"{u}\"\n")).collect();

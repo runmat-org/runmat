@@ -9,13 +9,13 @@ use serde_json::{json, Value};
 
 fn block(name: &str, x: u32, y: u32, z: u32) -> String {
     format!(
-        "runmat 0.7\nstd 1\n\npart {name} {{\n    sketch s on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [{x} mm, 0 mm])\n        l2 = line(start = l1.end, end = [{x} mm, {y} mm])\n        l3 = line(start = l2.end, end = [0 mm, {y} mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature body = extrude(profile = sketch.s, distance = {z} mm)\n    output {name} = {{ body = feature.body.body, material = \"material.aluminum_6061\" }}\n}}\n"
+        "part {name} {{\n    sketch s on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [{x} mm, 0 mm])\n        l2 = line(start = l1.end, end = [{x} mm, {y} mm])\n        l3 = line(start = l2.end, end = [0 mm, {y} mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }}\n    feature body = extrude(profile = sketch.s, distance = {z} mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum_6061 }}\n}}\n"
     )
 }
 
 fn placed(part: &str, name: &str, at: [f64; 3]) -> String {
     format!(
-        "    use part {part} as {name} {{\n        placement = {{ placement = offset, offset = {{ translation = [{} mm, {} mm, {} mm] }} }}\n    }}\n",
+        "    use part {part} as {name} {{\n        placement = offset(translation = [{} mm, {} mm, {} mm])\n    }}\n",
         at[0], at[1], at[2]
     )
 }

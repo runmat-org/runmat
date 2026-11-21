@@ -630,10 +630,7 @@ fn written_forms_and_diagnostics() {
     // A circuit named by its file is an error that gives the symbol form.
     let file_form = parse_board(
         PATH,
-        &format!(
-            "runmat 0.7\nuse circuit ctl from \"./ctl.circuit\"\n{}",
-            file("")
-        ),
+        &format!("use circuit ctl from \"./ctl.circuit\"\n{}", file("")),
     );
     assert_eq!(
         file_form.diagnostics[0].message,

@@ -253,7 +253,7 @@ pub fn own_explicit(name: &str, frame: &Frame, flip: bool) -> String {
 /// The component's connector on a frame its part publishes.
 pub fn own_published(name: &str, published: &str, flip: bool) -> String {
     format!(
-        "connector {} = {{ occurrence = {}, anchor = {{ anchor = published, name = {published} }}{} }}",
+        "connector {} = {{ occurrence = {}, anchor = published(name = {published}){} }}",
         own_connector(name),
         occurrence_path(name),
         if flip { ", flip = true" } else { "" }
@@ -310,7 +310,7 @@ pub fn set_placement(
     }
     let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
     let placement = format!(
-        "{indent}    placement = {{ placement = offset, offset = {{ translation = {}, rotation = {{ rotation = axis_angle, axis = {}, angle = {} deg }} }} }}\n",
+        "{indent}    placement = offset(translation = {}, rotation = axis_angle(axis = {}, angle = {} deg))\n",
         mm(translation),
         direction(axis),
         number(angle)
@@ -395,6 +395,6 @@ mod tests {
             90.0,
         )
         .unwrap();
-        assert!(placed.contains("        placement = { placement = offset, offset = { translation = [1 mm, 2 mm, 3 mm], rotation = { rotation = axis_angle, axis = [0, 0, 1], angle = 90 deg } } }\n    }"), "{placed}");
+        assert!(placed.contains("        placement = offset(translation = [1 mm, 2 mm, 3 mm], rotation = axis_angle(axis = [0, 0, 1], angle = 90 deg))\n    }"), "{placed}");
     }
 }

@@ -7,18 +7,18 @@ circuit daq {
         port CONVST : in
         port SCLK : in
         port SDO : out
-        component U = { part = OPA171 }
-        component ADC = { part = ADS8860 }
-        component RS = { part = "R0402-1K" }
-        component CF = { part = "C0402-1N" }
-        component RG = { part = "R0402-1K" }
-        component RF = { part = "R0402-1K" }
-        component RO = { part = "R0402-49R9" }
-        component CO = { part = "C0402-1N" }
-        component CDA = { part = "C0402-100N" }
-        component CDV = { part = "C0402-100N" }
-        component CDD = { part = "C0402-100N" }
-        component CREF = { part = "C0805-10U" }
+        component U : OPA171
+        component ADC : ADS8860
+        component RS : "R0402-1K"
+        component CF : "C0402-1N"
+        component RG : "R0402-1K"
+        component RF : "R0402-1K"
+        component RO : "R0402-49R9"
+        component CO : "C0402-1N"
+        component CDA : "C0402-100N"
+        component CDV : "C0402-100N"
+        component CDD : "C0402-100N"
+        component CREF : "C0805-10U"
         net GND = { class = power, global = true }
         net "+5V" = { class = power, global = true }
         net "+3V3" = { class = power, global = true }
@@ -42,46 +42,46 @@ circuit daq {
     }
 
     sheet main {
-        component U1 = { part = "FPGA-BGA256-C" }
-        component U2 = { part = TPS62130 }
-        component U3 = { part = TPS62130 }
-        component U4 = { part = REF5040 }
-        component J1 = { part = USB4105 }
-        component J2 = { part = "HDR-2x05" }
-        component D1 = { part = "LED0603-G" }
-        component L1 = { part = "L1210-4U7" }
-        component L2 = { part = "L1210-4U7" }
-        component R101 = { part = "R0402-1K" }
-        component R102 = { part = "R0402-5K1" }
-        component R103 = { part = "R0402-5K1" }
-        component R104 = { part = "R0402-100K" }
-        component R105 = { part = "R0402-32K4" }
-        component R106 = { part = "R0402-49K9" }
-        component R107 = { part = "R0402-100K" }
-        component C101 = { part = "C0805-10U" }
-        component C102 = { part = "C0805-10U" }
-        component C103 = { part = "C0805-10U" }
-        component C104 = { part = "C0402-3N3" }
-        component C105 = { part = "C0805-10U" }
-        component C106 = { part = "C0805-10U" }
-        component C107 = { part = "C0402-3N3" }
-        component C108 = { part = "C0805-1U" }
-        component C109 = { part = "C0805-10U" }
-        component C110 = { part = "C0805-1U" }
-        component C111 = { part = "C0402-100N" }
-        component C112 = { part = "C0402-100N" }
-        component C113 = { part = "C0402-100N" }
-        component C114 = { part = "C0402-100N" }
-        component C115 = { part = "C0805-10U" }
-        component C116 = { part = "C0402-100N" }
-        component C117 = { part = "C0402-100N" }
-        component C118 = { part = "C0402-100N" }
-        component C119 = { part = "C0402-100N" }
-        component C120 = { part = "C0805-10U" }
-        component H1 = { part = "MH-M3" }
-        component H2 = { part = "MH-M3" }
-        component H3 = { part = "MH-M3" }
-        component H4 = { part = "MH-M3" }
+        component U1 : "FPGA-BGA256-C"
+        component U2 : TPS62130
+        component U3 : TPS62130
+        component U4 : REF5040
+        component J1 : USB4105
+        component J2 : "HDR-2x05"
+        component D1 : "LED0603-G"
+        component L1 : "L1210-4U7"
+        component L2 : "L1210-4U7"
+        component R101 : "R0402-1K"
+        component R102 : "R0402-5K1"
+        component R103 : "R0402-5K1"
+        component R104 : "R0402-100K"
+        component R105 : "R0402-32K4"
+        component R106 : "R0402-49K9"
+        component R107 : "R0402-100K"
+        component C101 : "C0805-10U"
+        component C102 : "C0805-10U"
+        component C103 : "C0805-10U"
+        component C104 : "C0402-3N3"
+        component C105 : "C0805-10U"
+        component C106 : "C0805-10U"
+        component C107 : "C0402-3N3"
+        component C108 : "C0805-1U"
+        component C109 : "C0805-10U"
+        component C110 : "C0805-1U"
+        component C111 : "C0402-100N"
+        component C112 : "C0402-100N"
+        component C113 : "C0402-100N"
+        component C114 : "C0402-100N"
+        component C115 : "C0805-10U"
+        component C116 : "C0402-100N"
+        component C117 : "C0402-100N"
+        component C118 : "C0402-100N"
+        component C119 : "C0402-100N"
+        component C120 : "C0805-10U"
+        component H1 : "MH-M3"
+        component H2 : "MH-M3"
+        component H3 : "MH-M3"
+        component H4 : "MH-M3"
         net GND = { class = power, global = true, power_flag = true }
         net "+5V" = { class = power, global = true, power_flag = true }
         net "+3V3" = { class = power, global = true, power_flag = true }

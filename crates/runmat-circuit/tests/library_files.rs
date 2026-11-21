@@ -7,11 +7,8 @@ use runmat_circuit::runtime::{check, compile, dependencies, CompileOptions, File
 use runmat_circuit::syntax::{footprint_decl, parse_circuit, print_circuit};
 
 /// The spec's GPS module footprint, a symbol and two parts, as the printer writes them.
-const LIBRARY: &str = r#"runmat 0.7
-std 1
-
-footprint gps_lcc6 = {
-    description = "6-pad LCC GPS module, 10.1 x 9.7 mm",
+const LIBRARY: &str = r#"footprint gps_lcc6 = {
+    description = "6-pad LCC GPS module, 10.1 x 9.7 mm"
     pads = [
         { number = "1", shape = rect, size = [0.8, 1.5], at = [-4.05, -2.54], layers = smd },
         { number = "2", shape = rect, size = [0.8, 1.5], at = [-4.05, 0], layers = smd },
@@ -19,42 +16,42 @@ footprint gps_lcc6 = {
         { number = "4", shape = roundrect, size = [0.8, 1.5], ratio = 0.1, at = [4.05, 2.54], layers = smd, paste = false },
         { number = "5", shape = oval, size = [0.8, 1.5], at = [4.05, 0], rotation = 90, layers = smd, mask_expand = 0.05 },
         { number = "6", shape = circle, size = [1.6, 1.6], at = [0, 0], layers = through, drill = 1 },
-        { number = "", shape = circle, size = [1, 1], at = [0, 3], layers = hole, drill = 1 }
-    ],
-    courtyard = rect([-5.3, -5.1], [5.3, 5.1]),
-    silk = [line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, -4.6], 0.15, fill = true)],
-    fab = [rect([-5.05, -4.85], [5.05, 4.85]), text([0, 0], "${REFERENCE}")],
+        { number = "", shape = circle, size = [1, 1], at = [0, 3], layers = hole, drill = 1 },
+    ]
+    courtyard = rect([-5.3, -5.1], [5.3, 5.1])
+    silk = [line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, -4.6], 0.15, fill = true)]
+    fab = [rect([-5.05, -4.85], [5.05, 4.85]), text([0, 0], "${REFERENCE}")]
     body = { height = 2.4, model = "models/gps_module.step" }
 }
 
 symbol buffer = {
-    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]])],
+    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]])]
     pins = [
         { name = IN, at = [-5.08, 0], dir = right },
         { name = OUT, at = [5.08, 0], dir = left },
-        { name = VCC, at = [0, 5.08], dir = down, length = 3.81 }
+        { name = VCC, at = [0, 5.08], dir = down, length = 3.81 },
     ]
 }
 
 part "ADC-QFN24" = {
-    manufacturer = "Sample Catalog",
-    package = "QFN24_4mm_P0.5_EP2.6",
+    manufacturer = "Sample Catalog"
+    package = "QFN24_4mm_P0.5_EP2.6"
     pins = [
         { name = AIN, pads = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"], type = input },
-        { name = GND, pads = ["13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25"], type = power_in }
+        { name = GND, pads = ["13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25"], type = power_in },
     ]
 }
 
 part "GPS-M6" = {
-    manufacturer = "Sample Catalog",
-    package = gps_lcc6,
-    symbol = buffer,
-    body = "models/gps.part",
+    manufacturer = "Sample Catalog"
+    package = gps_lcc6
+    symbol = buffer
+    body = "models/gps.part"
     pins = [
         { name = IN, pad = "1", type = input },
         { name = OUT, pad = "2", type = output },
-        { name = VCC, pads = ["3", "6"], type = power_in }
-    ],
+        { name = VCC, pads = ["3", "6"], type = power_in },
+    ]
     nc = ["4", "5"]
 }
 "#;
@@ -123,7 +120,7 @@ fn a_generated_package_prints_as_a_footprint_declaration() {
     ] {
         let mut generated = from_string(s).unwrap();
         let text = format!(
-            "runmat 0.7\nstd 1\n\n{}\n",
+            "{}\n",
             footprint_decl::statement("detached", &generated).unwrap()
         );
         let parsed = parse_circuit("/p/f.circuit", &text);
@@ -140,7 +137,7 @@ fn a_generated_package_prints_as_a_footprint_declaration() {
 #[test]
 fn declaration_errors_name_the_footprint_and_pad() {
     let bad = |body: &str| {
-        let text = format!("runmat 0.7\nstd 1\n\nfootprint f = {{\n    pads = [{body}],\n    courtyard = [line([0, 0], [1, 0]), line([1, 0], [1, 1])]\n}}\n");
+        let text = format!("footprint f = {{\n    pads = [{body}],\n    courtyard = [line([0, 0], [1, 0]), line([1, 0], [1, 1])]\n}}\n");
         parse_circuit("/p/f.circuit", &text)
             .diagnostics
             .into_iter()
@@ -172,18 +169,15 @@ fn declaration_errors_name_the_footprint_and_pad() {
 fn project() -> Files {
     let footprint = LIBRARY.split("symbol buffer").next().unwrap().to_string();
     let parts = format!(
-        "runmat 0.7\nstd 1\n\nuse \"footprints/gps_lcc6.circuit\"\n\nsymbol buffer{}",
+        "use \"footprints/gps_lcc6.circuit\"\n\nsymbol buffer{}",
         LIBRARY.split("symbol buffer").nth(1).unwrap()
     );
-    let board = r#"runmat 0.7
-std 1
-
-use "../library/parts.circuit"
+    let board = r#"use "../library/parts.circuit"
 
 circuit sensor_board {
     sheet main {
-        component U1 = { part = "ADC-QFN24" }
-        component U2 = { part = "GPS-M6" }
+        component U1 : "ADC-QFN24"
+        component U2 : "GPS-M6"
         net GND = { global = true, power_flag = true }
         net VCC = { global = true, power_flag = true }
         connect = [net.GND, U1.GND]
@@ -274,7 +268,7 @@ fn a_library_that_isnt_loaded_or_is_wrong_says_so_on_the_use_line() {
     assert_eq!(d.message, "the library \"../library/parts.circuit\" can't be read: no file /p/electrical/library/parts.circuit");
     // A pad left without a pin is a finding on the part, in the library.
     let parts = "/p/electrical/library/parts.circuit";
-    let text = disk[parts].replace(",\n    nc = [\"4\", \"5\"]", "");
+    let text = disk[parts].replace("\n    nc = [\"4\", \"5\"]", "");
     let out = check(
         parts,
         &text,

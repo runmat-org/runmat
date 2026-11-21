@@ -29,7 +29,7 @@ Inside the sheet, `port.IN` is an endpoint of `connect`. A net marked `global = 
 sheet sensor {
     port SDA : inout
     port SCL : in
-    component U2 = { part = "BARO-LGA8" }
+    component U2 : "BARO-LGA8"
     connect = [port.SDA, U2.SDA]
     connect = [port.SCL, U2.SCL]
 }
@@ -49,8 +49,8 @@ sheet main {
 sheet channel {
     port IN : in
     port OUT : out
-    component U = { part = OPA4171 }
-    component RF = { part = "R0402-10K" }
+    component U : OPA4171
+    component RF : "R0402-10K"
     connect = [port.IN, net.IN, "U.A.IN+"]
     connect = [net.FBK, "U.A.IN-", "RF.1"]
     connect = [port.OUT, net.OUT, U.A.OUT, "RF.2"]

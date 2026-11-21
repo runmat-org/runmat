@@ -701,7 +701,7 @@ fn construction_toggles_the_selected_curve() {
         out["files"][0]["text"]
             .as_str()
             .unwrap()
-            .contains("end = [40 mm, 0 mm], construction)"),
+            .contains("end = [40 mm, 0 mm], construction = true)"),
         "{out}"
     );
 }

@@ -160,7 +160,7 @@ fn interface_check_passes_a_mate_on_a_published_connector_and_flags_it_when_it_g
 
     // The plate's connector renamed: the mate's interface is gone.
     let mut broken = f.clone();
-    let text = broken["/p/plate.part"].replace("publish top = ", "publish lid = ");
+    let text = broken["/p/plate.part"].replace("export top = ", "export lid = ");
     broken.insert("/p/plate.part".into(), text);
     let out = run(MATED, &broken, "assembly.interface-check", json!({}));
     let rows = out["rows"].as_array().unwrap();
@@ -183,7 +183,7 @@ fn interface_check_passes_a_mate_on_a_published_connector_and_flags_it_when_it_g
 fn interface_check_lists_what_the_assembly_publishes() {
     let text = MATED.replace(
         "    mate rest",
-        "    publish mount = { target = { publishes = connector, connector = deck } }\n    publish gone = { target = { publishes = connector, connector = nowhere } }\n\n    mate rest",
+        "    export mount = { target = { publishes = connector, connector = deck } }\n    export gone = { target = { publishes = connector, connector = nowhere } }\n\n    mate rest",
     );
     let out = run(&text, &files(30.0), "assembly.interface-check", json!({}));
     let rows = out["rows"].as_array().unwrap();

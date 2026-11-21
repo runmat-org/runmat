@@ -235,12 +235,12 @@ part plate {
     };
     assert_eq!(
         at("feature.round"),
-        "feature round = fillet(edges = [e1, e2], radius = 2, suppressed)"
+        "feature round = fillet(edges = [e1, e2], radius = 2, suppressed = true)"
     );
     // The record form and named flags read as the same model.
     let old = text
         .replace(
-            "fillet(edges = [e1, e2], radius = 2, suppressed)",
+            "fillet(edges = [e1, e2], radius = 2, suppressed = true)",
             "fillet { edges = [e1, e2], radius = 2, suppressed = true }",
         )
         .replace("depth = 8)", "depth = 8, reverse = false)");

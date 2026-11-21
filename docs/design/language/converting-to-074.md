@@ -24,6 +24,8 @@ With `--check`, it writes nothing, lists the files that would change, and exits 
 | `publish top = region(region = top)` | `export top = region(region = top)` |
 | `view hero = { from = [0.8, 0.6, 0.4], up = [0, 0, 1] }` in a part or assembly | `camera hero = { from = [0.8, 0.6, 0.4], up = [0, 0, 1] }`. A drawing view keeps the word `view`. |
 | `model "NMOS-40V" = { library = "esc.lib", subckt = NMOS40, pins = [D, G, S] }` in a circuit simulation | `spice_model "NMOS-40V" = { … }` |
+| `component U2 = { part = "LDO-3V3-SOT23" }` | `component U2 : "LDO-3V3-SOT23"`: the library entry is the component's type. Other fields follow in a record, as in `component R1 : "R0402-10K" = { value = 10 kohm }`. An MPN that is a plain identifier needs no quotes. |
+| `variants = { lite = { part = "C0805-10U" } }` in a component | `variants = { lite = { device = "C0805-10U" } }`: an alternate fitting names its library entry with `device`. |
 | `analysis response = ac { from = 1 Hz, to = 100 kHz, points = 100 }` | `analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 100 }`, and `analysis point : op` for an operating point |
 | `material = "material.aluminum"` | `material = material.aluminum`: a material is named by a reference, never by a string. |
 | `placement = { placement = offset, offset = { translation = [44 mm, 52 mm, 24 mm] } }` | `placement = offset(translation = [44 mm, 52 mm, 24 mm])` |
@@ -38,7 +40,7 @@ The formatter writes one printed form, and the converter writes the same one:
 
 - A record on one line separates its entries with `, `. Written over several lines, a record has one entry per line and no commas:
 
-  ```part
+  ```text
   part plate {
       output plate = {
           body = feature.body.body

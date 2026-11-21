@@ -12,9 +12,9 @@ const BLANK: &str = r#"circuit reg {
     root = main
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
+        component U1 : "LDO-3V3-SOT23"
         // The input capacitor.
-        component C1 = { part = "C0603-1U-50V" }
+        component C1 : "C0603-1U-50V"
         connect = [U1.VIN, "C1.1"]
     }
 }
@@ -121,7 +121,7 @@ fn a_part_lands_where_it_is_clicked_with_the_next_designator() {
         .unwrap();
     assert_eq!(summary, "placed R1 (R0402-10K) on sheet main");
     // One line added after the last component; the comment and the connect stay.
-    assert!(p2.circuit.contains("        component C1 = { part = \"C0603-1U-50V\" }\n        component R1 = { part = \"R0402-10K\", value = 10 kohm ± 1 % }\n"), "{}", p2.circuit);
+    assert!(p2.circuit.contains("        component C1 : \"C0603-1U-50V\"\n        component R1 : \"R0402-10K\" = { value = 10 kohm ± 1 % }\n"), "{}", p2.circuit);
     assert!(p2.circuit.contains("// The input capacitor."));
     // Places snap to the grid the lock counts (y down from the paper's top edge), so a clicked
     // point lands within half a grid step.
@@ -180,8 +180,7 @@ fn a_library_record_is_embedded_once_and_placed() {
         p2.circuit
     );
     assert!(
-        p2.circuit
-            .contains("component U2 = { part = \"TEST-BUCK-1\" }"),
+        p2.circuit.contains("component U2 : \"TEST-BUCK-1\""),
         "{}",
         p2.circuit
     );
@@ -196,9 +195,7 @@ fn a_library_record_is_embedded_once_and_placed() {
         json!({ "part": record, "at": "point:127,60.96" }),
     );
     assert_eq!(p3.circuit.matches("part \"TEST-BUCK-1\"").count(), 1);
-    assert!(p3
-        .circuit
-        .contains("component U3 = { part = \"TEST-BUCK-1\" }"));
+    assert!(p3.circuit.contains("component U3 : \"TEST-BUCK-1\""));
 }
 
 #[test]
@@ -213,17 +210,15 @@ fn paste_copies_parts_under_fresh_designators_with_their_properties() {
     assert_eq!(summary, "pasted R1 as R2, C1 as C2");
     assert!(
         p2.circuit
-            .contains("component R2 = { part = \"R0402-10K\", value = 4.7 kohm ± 1 % }"),
+            .contains("component R2 : \"R0402-10K\" = { value = 4.7 kohm ± 1 % }"),
         "{}",
         p2.circuit
     );
-    assert!(p2
-        .circuit
-        .contains("component C2 = { part = \"C0603-1U-50V\" }"));
+    assert!(p2.circuit.contains("component C2 : \"C0603-1U-50V\""));
     // The originals keep their designators and connections; the copies join no net.
     assert!(p2
         .circuit
-        .contains("component R1 = { part = \"R0402-10K\", value = 4.7 kohm ± 1 % }"));
+        .contains("component R1 : \"R0402-10K\" = { value = 4.7 kohm ± 1 % }"));
     assert!(p2.circuit.contains(r#"connect = [U1.VIN, "C1.1"]"#));
     let (x0, y0, _, _) = p2.symbol("R1");
     let (x, y, rot, _) = p2.symbol("R2");
@@ -269,7 +264,7 @@ fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
         .unwrap();
     assert_eq!(summary, "pasted U1 as U2, C1 as C2 with 2 connections");
     // The copies are wired to each other on a new net, and to the rail they were on.
-    assert!(p2.circuit.contains("component C2 = { part = \"C0603-1U-50V\" }\n        connect = [U1.GND, U2.GND, \"C2.2\"]\n        connect = [U2.VIN, \"C2.1\"]\n"), "{}", p2.circuit);
+    assert!(p2.circuit.contains("component C2 : \"C0603-1U-50V\"\n        connect = [U1.GND, U2.GND, \"C2.2\"]\n        connect = [U2.VIN, \"C2.1\"]\n"), "{}", p2.circuit);
     let index = p2.index();
     let pins: Vec<_> = index
         .schematic
@@ -401,11 +396,11 @@ const NESTED: &str = r#"circuit reg {
     root = main
 
     sheet sensors {
-        component R1 = { part = "R0402-10K" }
+        component R1 : "R0402-10K"
     }
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
+        component U1 : "LDO-3V3-SOT23"
         instance sens = { sheet = sensors }
     }
 }
@@ -439,7 +434,7 @@ fn a_part_placed_on_a_child_page_lands_on_the_sheet_that_instance_draws() {
         let sensors =
             &text[text.find("sheet sensors {").unwrap()..text.find("sheet main {").unwrap()];
         assert!(
-            sensors.contains("component C1 = { part = \"C0603-1U-50V\" }"),
+            sensors.contains("component C1 : \"C0603-1U-50V\""),
             "{page}: {text}"
         );
     }
