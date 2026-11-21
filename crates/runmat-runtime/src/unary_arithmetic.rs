@@ -44,12 +44,24 @@ pub async fn evaluate_in_context(
         .overload_name()
         .expect("unary arithmetic has an overload method");
     if matches!(&value, Value::Distributed(_)) {
-        return match context {
+        // Operators need one actual value, not the legacy output-list carrier.
+        // Keep the partitioned builtin's result roots when projecting it.
+        let result = match context {
             Some(context) => {
-                crate::call_builtin_async_in_context(context, method.display_name(), &[value]).await
+                crate::call_builtin_sequence_async_with_outputs_in_context(
+                    context,
+                    method.display_name(),
+                    &[value],
+                    1,
+                )
+                .await
             }
-            None => crate::call_builtin_async(method.display_name(), &[value]).await,
-        };
+            None => {
+                crate::call_builtin_sequence_async_with_outputs(method.display_name(), &[value], 1)
+                    .await
+            }
+        }?;
+        return result.try_into_single();
     }
     if let Some((runtime, route)) = context.and_then(|runtime| {
         runtime

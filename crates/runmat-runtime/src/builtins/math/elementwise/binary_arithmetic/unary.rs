@@ -35,7 +35,15 @@ async fn unary(
     operation: UnaryArithmeticOperation,
     value: Value,
 ) -> BuiltinResult<RootedValue> {
-    if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
+    validate_call_outputs(runtime, operation)?;
+    evaluate_in_context(runtime, operation, value).await
+}
+
+fn validate_call_outputs(
+    runtime: Option<&crate::context::RuntimeContext>,
+    operation: UnaryArithmeticOperation,
+) -> BuiltinResult<()> {
+    if crate::output_count::current_output_count_in(runtime).is_some_and(|count| count > 1) {
         let name = match operation {
             UnaryArithmeticOperation::Plus => "uplus",
             UnaryArithmeticOperation::Minus => "uminus",
@@ -48,7 +56,17 @@ async fn unary(
                 .build(),
         );
     }
-    evaluate_in_context(runtime, operation, value).await
+    Ok(())
+}
+
+async fn temporal_method(
+    runtime: Option<&crate::context::RuntimeContext>,
+    operation: UnaryArithmeticOperation,
+    value: Value,
+    calendar: bool,
+) -> BuiltinResult<RootedValue> {
+    validate_call_outputs(runtime, operation)?;
+    crate::unary_arithmetic::temporal::evaluate(runtime, operation, value, calendar).await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -61,7 +79,7 @@ async fn duration_uplus(
     runtime: Option<crate::context::RuntimeContext>,
     value: Value,
 ) -> BuiltinResult<RootedValue> {
-    crate::unary_arithmetic::temporal::evaluate(
+    temporal_method(
         runtime.as_ref(),
         UnaryArithmeticOperation::Plus,
         value,
@@ -80,7 +98,7 @@ async fn duration_uminus(
     runtime: Option<crate::context::RuntimeContext>,
     value: Value,
 ) -> BuiltinResult<RootedValue> {
-    crate::unary_arithmetic::temporal::evaluate(
+    temporal_method(
         runtime.as_ref(),
         UnaryArithmeticOperation::Minus,
         value,
@@ -99,7 +117,7 @@ async fn calendar_duration_uplus(
     runtime: Option<crate::context::RuntimeContext>,
     value: Value,
 ) -> BuiltinResult<RootedValue> {
-    crate::unary_arithmetic::temporal::evaluate(
+    temporal_method(
         runtime.as_ref(),
         UnaryArithmeticOperation::Plus,
         value,
@@ -118,7 +136,7 @@ async fn calendar_duration_uminus(
     runtime: Option<crate::context::RuntimeContext>,
     value: Value,
 ) -> BuiltinResult<RootedValue> {
-    crate::unary_arithmetic::temporal::evaluate(
+    temporal_method(
         runtime.as_ref(),
         UnaryArithmeticOperation::Minus,
         value,
@@ -128,11 +146,12 @@ async fn calendar_duration_uminus(
 }
 
 async fn tabular_method(
-    runtime: Option<crate::context::RuntimeContext>,
+    runtime: Option<&crate::context::RuntimeContext>,
     operation: UnaryArithmeticOperation,
     value: Value,
     expected: runmat_types::StaticClassIdentity,
 ) -> BuiltinResult<RootedValue> {
+    validate_call_outputs(runtime, operation)?;
     if !matches!(&value, Value::Object(object) if object.is_class(expected)) {
         return Err(crate::build_runtime_error(
             "tabular unary operation: incorrect receiver class",
@@ -141,7 +160,7 @@ async fn tabular_method(
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build());
     }
-    crate::unary_arithmetic::tabular::evaluate(runtime.as_ref(), operation, value).await
+    crate::unary_arithmetic::tabular::evaluate(runtime, operation, value).await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -155,7 +174,7 @@ async fn table_uplus(
     value: Value,
 ) -> BuiltinResult<RootedValue> {
     tabular_method(
-        runtime,
+        runtime.as_ref(),
         UnaryArithmeticOperation::Plus,
         value,
         runmat_types::standard::TABLE,
@@ -173,7 +192,7 @@ async fn table_uminus(
     value: Value,
 ) -> BuiltinResult<RootedValue> {
     tabular_method(
-        runtime,
+        runtime.as_ref(),
         UnaryArithmeticOperation::Minus,
         value,
         runmat_types::standard::TABLE,
@@ -191,7 +210,7 @@ async fn timetable_uplus(
     value: Value,
 ) -> BuiltinResult<RootedValue> {
     tabular_method(
-        runtime,
+        runtime.as_ref(),
         UnaryArithmeticOperation::Plus,
         value,
         runmat_types::standard::TIMETABLE,
@@ -209,7 +228,7 @@ async fn timetable_uminus(
     value: Value,
 ) -> BuiltinResult<RootedValue> {
     tabular_method(
-        runtime,
+        runtime.as_ref(),
         UnaryArithmeticOperation::Minus,
         value,
         runmat_types::standard::TIMETABLE,
@@ -261,6 +280,40 @@ mod tests {
                 .identifier(),
             Some("RunMat:uminus:TooManyOutputs")
         );
+
+        let context = || {
+            crate::context::RuntimeContext::new(std::rc::Rc::new(
+                crate::execution::RuntimeExecutionService::new(),
+            ))
+        };
+        let selected = context();
+        let foreign = context();
+        let _foreign = foreign.enter();
+        let _foreign_outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+        assert_eq!(
+            block_on(uplus_builtin(Some(selected.clone()), Value::Num(3.0))).unwrap(),
+            Value::Num(3.0)
+        );
+        let _selected_outputs = {
+            let _selected = selected.enter();
+            crate::output_count::push_output_count(Some(2)).unwrap()
+        };
+        let error = block_on(temporal_method(
+            Some(&selected),
+            UnaryArithmeticOperation::Plus,
+            Value::Num(3.0),
+            false,
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:uplus:TooManyOutputs"));
+        let error = block_on(tabular_method(
+            Some(&selected),
+            UnaryArithmeticOperation::Minus,
+            Value::Num(3.0),
+            runmat_types::standard::TABLE,
+        ))
+        .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:uminus:TooManyOutputs"));
     }
 
     #[test]

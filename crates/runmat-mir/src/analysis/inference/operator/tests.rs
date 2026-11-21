@@ -48,6 +48,33 @@ fn primitive_operators_use_their_canonical_call_contract() {
         inferred.diagnostics
     );
     assert_eq!(inferred.fact.kind, number().kind);
+
+    let owner = runmat_types::ProgramFunctionId(11);
+    let distributed = runmat_types::DistributedFact {
+        id: runmat_types::DistributedValueId {
+            function: owner,
+            ordinal: 0,
+        },
+        owner: runmat_types::DistributedOwner::Client(owner),
+        scheme: Some(runmat_types::DistributionScheme::Replicated),
+        value: Box::new(ValueFact::scalar(ValueKindFact::Logical)),
+        materializable: true,
+    };
+    let operand = ValueFact::scalar(ValueKindFact::Distributed(distributed.clone()));
+    for operator in [OperatorKind::UnaryPlus, OperatorKind::UnaryMinus] {
+        let inferred = infer_unary_operator(operator, operand.clone(), LiteralValue::Unknown);
+        assert!(
+            inferred.diagnostics.is_empty(),
+            "{:?}",
+            inferred.diagnostics
+        );
+        let ValueKindFact::Distributed(output) = inferred.fact.kind else {
+            panic!("unary arithmetic must retain distributed placement");
+        };
+        assert_eq!(output.owner, distributed.owner);
+        assert_eq!(output.scheme, distributed.scheme);
+        assert_eq!(output.value.kind, number().kind);
+    }
 }
 
 fn object(class: ClassIdentity, properties: BTreeMap<String, ValueFact>) -> ValueFact {

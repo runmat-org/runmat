@@ -36,14 +36,21 @@ pub(crate) fn infer_binary_operator(
     )
 }
 
-/// Infers a unary language operator through typed object-method metadata when
-/// the operand is an object, otherwise through the primitive value rules.
+/// Infers unary arithmetic through the same contracts as its callable forms.
+/// Typed object methods keep precedence; other primitives retain their rules.
 pub(crate) fn infer_unary_operator(
     operator: OperatorKind,
     operand: ValueFact,
     literal: LiteralValue,
 ) -> FactInference {
     let ValueKindFact::Object(receiver) = &operand.kind else {
+        if matches!(operator, OperatorKind::UnaryPlus | OperatorKind::UnaryMinus) {
+            if let Some(entry) = operator.overload_name().and_then(|method| {
+                runmat_builtins::builtin_catalog_entry_by_name(method.display_name())
+            }) {
+                return infer_entry_operator(entry, vec![operand], vec![literal]);
+            }
+        }
         return runmat_types::infer_unary(operator, &operand);
     };
     let receiver_class = receiver.runtime_class.clone();

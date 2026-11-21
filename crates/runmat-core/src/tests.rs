@@ -15881,11 +15881,31 @@ fn global_indices_preserve_empty_partition_endpoints() {
 #[test]
 fn distributed_builtin_policy_maps_admitted_operations_and_materializes_gather() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    execute_text_request(
+    let outcome = execute_text_request(
         &mut session,
-        "source = int16([-32768, 2]); distributedSource = distributed(source); mapped = abs(distributedSource); mappedAgain = abs(distributedSource); materialized = gather(mapped); root = groot(); setappdata(root, 'payload', distributedSource); stored = getappdata(root, \"payload\"); fields = getappdata(root); storedField = fields.payload;",
+        r#"
+        source = int16([-32768, 2]);
+        distributedSource = distributed(source);
+        mapped = abs(distributedSource);
+        mappedAgain = abs(distributedSource);
+        materialized = gather(mapped);
+        plusCall = uplus(distributedSource);
+        plusOperator = +distributedSource;
+        minusCall = uminus(distributedSource);
+        minusOperator = -distributedSource;
+        assert(isequal(gather(plusCall), source));
+        assert(isequal(gather(plusOperator), source));
+        assert(isequal(gather(minusCall), int16([32767, -2])));
+        assert(isequal(gather(minusOperator), int16([32767, -2])));
+        root = groot();
+        setappdata(root, 'payload', distributedSource);
+        stored = getappdata(root, "payload");
+        fields = getappdata(root);
+        storedField = fields.payload;
+        "#,
     )
     .expect("execute catalog-admitted distributed builtin operations");
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
     let variables = session.get_variables().unwrap();
     let Some(runmat_value::Value::Distributed(source)) = variables.get("distributedSource") else {
         panic!("distributedSource must retain a distributed handle");
@@ -15907,6 +15927,15 @@ fn distributed_builtin_policy_maps_admitted_operations_and_materializes_gather()
     assert_eq!(mapped.pool, source.pool);
     assert!(mapped.generation > source.generation);
     assert_eq!(mapped_again, mapped);
+    for name in ["plusCall", "plusOperator", "minusCall", "minusOperator"] {
+        let Some(runmat_value::Value::Distributed(result)) = variables.get(name) else {
+            panic!("{name} must retain a distributed handle");
+        };
+        assert_eq!(result.scheme, source.scheme);
+        assert_eq!(result.partition_count, source.partition_count);
+        assert_eq!(result.pool, source.pool);
+        assert_eq!(result.value.kind, source.value.kind);
+    }
     assert_eq!(
         mapped.value.kind,
         runmat_types::ValueKindFact::Numeric(runmat_types::NumericFact {
