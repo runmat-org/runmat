@@ -3,7 +3,9 @@
 use super::{
     materialize_call, FutureState, NativeExecutionService, RunningCompletion, State, TaskRecord,
 };
-use crate::driver::{LocalDriver, LocalGraphSubmission, LocalProgramSubmission};
+use crate::driver::{
+    LocalDriver, LocalGraphSubmission, LocalPoolSubmission, LocalProgramSubmission,
+};
 use runmat_execution::{CancellationReason, FutureHandle, TaskHandle, TaskId};
 use runmat_runtime::execution::{
     DeferredCall, DeferredProgram, ExecutionServiceError, GraphResultReceipt,
@@ -217,6 +219,7 @@ pub(super) fn spawn(
     pool: Option<&runmat_execution::PoolHandle>,
 ) -> Result<TaskHandle, ExecutionServiceError> {
     service.validate_scope(future.scope_id)?;
+    let pool_epoch = service.driver.pool_work_epoch();
     let (reservation_id, call) = reserve(&service.state, future)?;
     let mut guard = MaterializationGuard {
         state: &service.state,
@@ -260,7 +263,10 @@ pub(super) fn spawn(
     };
 
     guard.task_id = Some(task_id);
-    let attachments = service.pool_attachments_for(pool)?;
+    let pool = LocalPoolSubmission {
+        epoch: pool_epoch,
+        attachments: service.pool_attachments_for(pool)?,
+    };
     guard.submitting = true;
     let submitted = match prepared {
         PreparedSubmission::Direct(prepared) => {
@@ -287,7 +293,7 @@ pub(super) fn spawn(
                         console: call.console,
                     },
                     owner,
-                    attachments,
+                    pool,
                 )
                 .map(|completion| (completion, None))
         }
@@ -303,7 +309,7 @@ pub(super) fn spawn(
                         task: None,
                     },
                     owner,
-                    attachments,
+                    pool,
                 )
                 .map(|completion| (completion, Some(receipt)))
         }

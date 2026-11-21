@@ -533,7 +533,7 @@ async fn execute_host_selected_graph_request(
                 .and_then(|controls| controls.console);
             crate::attempt_scratch::remaining_bytes(scratch_bytes, total, console)
                 .map_err(|error| error.to_string())?;
-            captured.stage(scratch, selected.len(), assignment, job)
+            captured.stage(scratch, selected.len(), assignment, job, script_grant.is_some())
         })();
         match result {
             Ok(receipt) => Some(receipt),

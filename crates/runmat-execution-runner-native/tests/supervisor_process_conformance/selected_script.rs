@@ -240,22 +240,27 @@ async fn execute_pinned_attachments(session: &mut RunMatSession) {
 root = getAttachedFilesFolder();
 entry = getAttachedFilesFolder('payload.bin');
 assert(strcmp(entry,fullfile(root,'payload.bin')));
-fid = fopen(entry,'rb');
-assert(fid > 0);
+[fid, openMessage] = fopen(entry,'rb');
+assert(fid > 0, openMessage);
 bytes = fread(fid,3,'uint8');
 fclose(fid);
 assert(isequal(bytes,[0;255;128]));
 tree = getAttachedFilesFolder('assets');
 assert(isfolder(fullfile(tree,'empty')));
-fid = fopen(fullfile(tree,'inner','nested.bin'),'rb');
-assert(fid > 0);
+[fid, openMessage] = fopen(fullfile(tree,'inner','nested.bin'),'rb');
+assert(fid > 0, openMessage);
 nested = fread(fid,2,'uint8');
 fclose(fid);
 assert(isequal(nested,[17;0]));
 assert(isempty(getAttachedFilesFolder('nested.bin')));
+assert(~isfolder(fileparts(root)));
+assert(fopen(fullfile(root,'..','nonadmitted.bin'),'rb') == -1);
+assert(fopen(entry,'r+b') == -1);
+unexpectedOutput = fullfile(root,'not-created.bin');
+assert(fopen(unexpectedOutput,'wb') == -1 && ~isfile(unexpectedOutput));
 assert(~isempty(getCurrentJob()) && ~isempty(getCurrentTask()));
 attachmentTotal = input + sum(bytes) + sum(nested);
-clear root entry fid tree;
+clear root entry fid tree openMessage unexpectedOutput;
 "#,
         ),
         ("/payload.bin", &[0, 255, 128]),

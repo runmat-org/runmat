@@ -6,7 +6,7 @@ use runmat_runtime::context::host_allocation::{HostControlAllocationOwner, HostC
 use runmat_runtime::execution::{ExecutionServiceError, RuntimeExecutionServices};
 
 use super::{materialize_call, NativeExecutionService};
-use crate::driver::{LocalDriver, TaskCompletion};
+use crate::driver::{LocalDriver, LocalPoolSubmission, TaskCompletion};
 
 /// Own every admitted rank from the first submission through the returned
 /// future. Ranks are created only when the admitted future is polled. Partial
@@ -61,6 +61,7 @@ pub(super) async fn execute(
         .driver
         .bind_console_parent(runtime, console.is_some())?;
     service.validate_scope(call.gang.scope_id)?;
+    let pool_epoch = service.driver.pool_work_epoch();
     let pool = match service.current_pool() {
         Ok(Some(pool)) if pool.handle == call.gang.pool => pool,
         Ok(_) => {
@@ -161,9 +162,15 @@ pub(super) async fn execute(
                 console,
             },
             controls.clone(),
-            attachments.clone(),
+            LocalPoolSubmission {
+                epoch: pool_epoch,
+                attachments: attachments.clone(),
+            },
         ) {
             Ok(completion) => completion,
+            Err(crate::NativeExecutionError::Cancelled) => {
+                return Err(ExecutionServiceError::Cancelled);
+            }
             Err(error) => {
                 return Err(ExecutionServiceError::Failed(error.to_string()));
             }

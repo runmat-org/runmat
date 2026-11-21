@@ -108,6 +108,7 @@ impl LocalDriver {
     pub(crate) fn submit_selected_parquet(
         self: &Arc<Self>,
         tasks: Vec<(TaskSubmission, LocalParquetPlan)>,
+        pool_epoch: u64,
     ) -> NativeExecutionResult<Vec<SelectedParquetTask>> {
         if self.remote_graph_inventory.is_some() {
             return Err(protocol(
@@ -138,7 +139,7 @@ impl LocalDriver {
             });
             registrations.push((task, completion));
         }
-        self.publish_submissions(registrations)?;
+        self.publish_submissions(registrations, Some(pool_epoch))?;
         Ok(handles)
     }
 }

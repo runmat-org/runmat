@@ -104,6 +104,8 @@ pub struct RuntimeContextState {
     pub(crate) execution_assignment: RefCell<Option<runmat_execution::ProgramExecutionAssignment>>,
     pub(crate) execution_job: RefCell<Option<runmat_execution::JobId>>,
     pub(crate) worker_attachments: RefCell<Option<std::rc::Rc<super::CapturedWorkerAttachments>>>,
+    pub(super) script_attachment_filesystem:
+        RefCell<Option<super::worker_attachments::ScriptAttachmentFilesystem>>,
     pub(crate) callstack_limit: Cell<usize>,
     pub(crate) error_namespace: RefCell<String>,
     pub(crate) random: RefCell<crate::builtins::common::random::RuntimeRng>,
@@ -174,6 +176,7 @@ impl RuntimeContextState {
             execution_assignment: RefCell::new(None),
             execution_job: RefCell::new(None),
             worker_attachments: RefCell::new(None),
+            script_attachment_filesystem: RefCell::new(None),
             callstack_limit: Cell::new(super::DEFAULT_CALLSTACK_LIMIT),
             error_namespace: RefCell::new(super::DEFAULT_ERROR_NAMESPACE.to_string()),
             random: RefCell::new(crate::builtins::common::random::RuntimeRng::new()),

@@ -39,6 +39,8 @@ mod publication;
 pub(super) use publication::FunctionRegistryPublication;
 #[path = "source_evaluation/callable_artifacts.rs"]
 mod callable_artifacts;
+#[path = "source_evaluation/direct_receiver_definitions.rs"]
+mod direct_receiver_definitions;
 #[path = "source_evaluation/dynamic_identity.rs"]
 mod dynamic_identity;
 #[cfg(not(target_arch = "wasm32"))]
@@ -71,6 +73,7 @@ pub(super) struct SessionSourceEvaluator {
     base_workspace: runmat_runtime::workspace::BaseWorkspaceOwner,
     runtime_owner: runmat_runtime::context::RuntimeContextLocalId,
     generation: RefCell<Rc<FunctionRegistryGeneration>>,
+    direct_receiver_definitions: direct_receiver_definitions::DirectReceiverDefinitions,
     publication_head: RefCell<Option<Rc<publication::PublicationFrame>>>,
     project_sources: RefCell<Option<Rc<ProjectSourceIdentityIndex>>>,
     foreign_preparation: RefCell<Option<ForeignPreparation>>,
@@ -281,6 +284,7 @@ impl SessionSourceEvaluator {
             generation: RefCell::new(Rc::new(FunctionRegistryGeneration::committed(
                 runmat_vm::FunctionRegistry::default(),
             ))),
+            direct_receiver_definitions: Default::default(),
             publication_head: RefCell::new(None),
             project_sources: RefCell::new(None),
             foreign_preparation: RefCell::new(None),

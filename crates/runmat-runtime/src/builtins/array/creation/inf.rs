@@ -11,7 +11,7 @@ use runmat_builtins::{
     INF_ERROR_UNRECOGNIZED_OPTION, INF_RESIDENT_SIZE_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{ComplexTensor, NumericDType, SparseTensor, Tensor, Value};
+use runmat_value::{Binary16, ComplexTensor, NumericDType, SparseTensor, Tensor, Value};
 
 use crate::build_runtime_error;
 use crate::builtins::common::random_args::{
@@ -119,6 +119,7 @@ struct ParsedInf {
 enum OutputTemplate {
     Double,
     Single,
+    Half { complex: bool },
     GpuArray(NumericDType),
     Like(Value),
 }
@@ -180,6 +181,14 @@ impl ParsedInf {
                         idx += 1;
                         continue;
                     }
+                    "half" => {
+                        if like_proto.is_some() || class_override.is_some() {
+                            return Err(inf_error(&INF_ERROR_CLASS_CONFLICT));
+                        }
+                        class_override = Some(OutputTemplate::Half { complex: false });
+                        idx += 1;
+                        continue;
+                    }
                     "gpuArray" | "gpuarray" => {
                         if like_proto.is_some() {
                             return Err(inf_error_with_detail(
@@ -190,7 +199,7 @@ impl ParsedInf {
                         let dtype = match class_override.take() {
                             Some(OutputTemplate::Single) => NumericDType::F32,
                             Some(OutputTemplate::Double) | None => NumericDType::F64,
-                            Some(_) => unreachable!("inf class override is floating"),
+                            Some(_) => return Err(inf_error(&INF_ERROR_CLASS_CONFLICT)),
                         };
                         class_override = Some(OutputTemplate::GpuArray(dtype));
                         idx += 1;
@@ -254,7 +263,12 @@ impl ParsedInf {
         };
 
         let template = if let Some(proto) = like_proto {
-            OutputTemplate::Like(proto)
+            match crate::execution::half::prototype(&proto) {
+                Some(half) => OutputTemplate::Half {
+                    complex: !half.is_real(),
+                },
+                None => OutputTemplate::Like(proto),
+            }
         } else if let Some(spec) = class_override {
             spec
         } else {
@@ -269,6 +283,16 @@ async fn build_output(parsed: ParsedInf) -> crate::BuiltinResult<Value> {
     match parsed.template {
         OutputTemplate::Double => inf_double(&parsed.shape),
         OutputTemplate::Single => inf_single(&parsed.shape),
+        OutputTemplate::Half { complex } => {
+            let runtime = crate::context::legacy::active();
+            crate::execution::half::filled(
+                runtime.as_ref(),
+                &parsed.shape,
+                complex,
+                Binary16::INFINITY,
+            )
+            .await
+        }
         OutputTemplate::GpuArray(dtype) => inf_gpu(&parsed.shape, dtype).await,
         OutputTemplate::Like(proto) => inf_like(&proto, &parsed.shape).await,
     }
@@ -314,7 +338,7 @@ async fn inf_like(proto: &Value, shape: &[usize]) -> crate::BuiltinResult<Value>
         Value::Int(_) => Err(inf_error(&INF_ERROR_INTEGER_LIKE_PROTOTYPE)),
         Value::Num(_) => inf_double(shape),
         _ => Err(builtin_error(
-            "inf: 'like' prototype must be single or double",
+            "inf: 'like' prototype must be half, single, or double",
         )),
     }
 }

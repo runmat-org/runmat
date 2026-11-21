@@ -1,5 +1,10 @@
 //! Immutable files and directories captured with a retained native Graph job.
-use std::{collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
 
 use runmat_execution::{Digest, JobId, ProgramExecutionAssignment};
 use runmat_execution_artifact::{
@@ -93,6 +98,12 @@ enum GraphAttachment {
     File(GraphDataFile),
     Object(GraphObjectFile),
     Directory(GraphDirectory),
+}
+
+enum AttachmentStagingIntent {
+    Graph,
+    Script,
+    Pool,
 }
 
 impl GraphAttachment {
@@ -456,9 +467,16 @@ impl ExplicitGraphTaskHooks {
         attachment_index: usize,
         assignment: ProgramExecutionAssignment,
         job: JobId,
+        script: bool,
     ) -> Result<Rc<CapturedWorkerAttachments>, String> {
+        let intent = if script {
+            self.require_data_only()?;
+            AttachmentStagingIntent::Script
+        } else {
+            AttachmentStagingIntent::Graph
+        };
         let invocation = WorkerAttachmentInvocation::new(Some(assignment), Some(job))?;
-        self.stage_for_invocation(scratch, attachment_index, invocation, true, None, || Ok(()))
+        self.stage_for_invocation(scratch, attachment_index, invocation, intent, None, || Ok(()))
     }
 
     pub(crate) fn stage_for_pool_attempt(
@@ -483,7 +501,7 @@ impl ExplicitGraphTaskHooks {
             scratch,
             attachment_index,
             invocation,
-            false,
+            AttachmentStagingIntent::Pool,
             Some(objects),
             checkpoint,
         )
@@ -494,7 +512,7 @@ impl ExplicitGraphTaskHooks {
         scratch: &Path,
         attachment_index: usize,
         invocation: WorkerAttachmentInvocation,
-        job_hooks: bool,
+        intent: AttachmentStagingIntent,
         objects: Option<&FilesystemObjectStore>,
         mut checkpoint: impl FnMut() -> ArtifactResult<()>,
     ) -> Result<Rc<CapturedWorkerAttachments>, String> {
@@ -503,6 +521,8 @@ impl ExplicitGraphTaskHooks {
         // index uses the same parent-owned lifetime and exclusive writer.
         let mut root = PrivateArtifactRoot::in_parent_scratch(scratch, attachment_index)?;
         let mut entries = Vec::with_capacity(self.0.len());
+        let mut script_paths = matches!(intent, AttachmentStagingIntent::Script)
+            .then(|| Vec::with_capacity(self.0.len()));
         let mut sources = Vec::new();
         let mut buffer = None;
         for entry in self.0 {
@@ -529,6 +549,9 @@ impl ExplicitGraphTaskHooks {
             } else {
                 root.create_verified_directory(name)?
             };
+            if let Some(paths) = &mut script_paths {
+                paths.push(destination.clone());
+            }
             if entry.listed() {
                 entries.push(WorkerAttachedFile {
                     logical_name: name.to_owned(),
@@ -544,8 +567,12 @@ impl ExplicitGraphTaskHooks {
                 });
             }
         }
-        let root = Rc::new(AttachedGraphRoot { root, entries });
-        if job_hooks {
+        let root = Rc::new(AttachedGraphRoot {
+            root,
+            entries,
+            script_paths,
+        });
+        if matches!(intent, AttachmentStagingIntent::Graph) {
             CapturedWorkerAttachments::from_host_root_with_task_hooks(invocation, root, sources)
         } else {
             CapturedWorkerAttachments::from_host_root(invocation, root)
@@ -580,6 +607,7 @@ fn role(name: &str) -> Result<WorkerTaskHook, String> {
 struct AttachedGraphRoot {
     root: PrivateArtifactRoot,
     entries: Vec<WorkerAttachedFile>,
+    script_paths: Option<Vec<PathBuf>>,
 }
 
 impl std::fmt::Debug for AttachedGraphRoot {
@@ -597,5 +625,31 @@ impl RuntimeWorkerAttachmentRoot for AttachedGraphRoot {
 
     fn top_level_entries(&self) -> &[WorkerAttachedFile] {
         &self.entries
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), any(unix, windows)))]
+    fn script_read_filesystem(
+        &self,
+        lease: std::sync::Weak<()>,
+        cancellation: runmat_execution::cancellation::CancellationToken,
+    ) -> std::io::Result<runmat_filesystem::InvocationFilesystem> {
+        let paths = self.script_paths.as_ref().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "attachment root was not issued for this Script",
+            )
+        })?;
+        let root = self.root.path();
+        let provider = runmat_filesystem::sandbox::SelectedAttachmentReadTree::capture(
+            root,
+            paths,
+            move || lease.strong_count() != 0 && !cancellation.is_cancelled(),
+        )?;
+        runmat_filesystem::InvocationFilesystem::new(
+            Arc::new(provider),
+            root.to_owned(),
+            false,
+            false,
+        )
     }
 }

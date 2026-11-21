@@ -391,6 +391,10 @@ impl RuntimeServicePorts {
                     })
             })
     }
+
+    pub(crate) fn accepts_script_attachment_filesystem(&self) -> bool {
+        self.shared.deny_ambient_local && self.shared.selected_local.is_none()
+    }
 }
 
 fn mismatch(message: &str) -> crate::RuntimeError {

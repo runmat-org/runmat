@@ -2575,6 +2575,9 @@ impl RuntimeContext {
 
 fn selected_invocation_filesystem() -> Option<runmat_filesystem::InvocationFilesystemSelection> {
     let active = super::scope::active_runtime_context()?;
+    if let Some(filesystem) = active.selected_script_attachment_filesystem() {
+        return Some(runmat_filesystem::InvocationFilesystemSelection::Selected(filesystem));
+    }
     active
         .service_ports()
         .selected_filesystem_for_active_context()

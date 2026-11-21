@@ -49,6 +49,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                     "precision and device residency for supported ",
                     "prototype arrays.",
                 ),
+                "`nan(___, 'half')` fills a real, host-resident half array. With no size arguments, `nan('half')` returns a half scalar.",
+                "With a half prototype, `nan(___, 'like', prototype)` preserves its real or complex storage. Each element has NaN in its real component and zero in its imaginary component when complex.",
             ],
         },
         BuiltinDocumentationSection {

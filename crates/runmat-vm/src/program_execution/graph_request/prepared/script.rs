@@ -55,8 +55,9 @@ impl ScriptWorkerHost {
             attachments,
         } = ports;
         let runtime = parent.fork_selected_script_worker()?;
-        let attachments =
-            attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
+        let attachments = attachments
+            .map(|receipt| runtime.enter_selected_script_attachments(receipt))
+            .transpose()?;
         let owner = BaseWorkspaceOwner::new();
         let projection = Rc::new(BaseWorkspaceProjectionService::new_for_context(
             owner

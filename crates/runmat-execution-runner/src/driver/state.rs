@@ -413,7 +413,7 @@ pub(super) fn attempt_state_is_terminal(state: AttemptState) -> bool {
     )
 }
 
-fn task_state_is_terminal(state: TaskState) -> bool {
+pub(super) fn task_state_is_terminal(state: TaskState) -> bool {
     matches!(
         state,
         TaskState::Succeeded | TaskState::Failed | TaskState::Cancelled | TaskState::Indeterminate

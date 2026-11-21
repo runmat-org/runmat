@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use runmat_execution::identity::ArtifactId;
@@ -90,6 +90,17 @@ pub(crate) struct LocalGraphSubmission {
     pub(crate) task: Option<TaskSubmission>,
 }
 
+pub(crate) struct LocalPoolSubmission {
+    pub(crate) epoch: u64,
+    pub(crate) attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+}
+
+pub(crate) struct PreparedCancellation {
+    actions: Vec<DriverAction>,
+    terminal: Vec<(Arc<TaskCompletion>, completion::CompletedTask)>,
+    checkpoint: crate::NativeCheckpointEvidence,
+}
+
 pub(crate) struct LocalDriver {
     config: NativeExecutionConfig,
     clock: clock::DriverClock,
@@ -97,6 +108,9 @@ pub(crate) struct LocalDriver {
     scope_id: ExecutionScopeId,
     pool_id: PoolId,
     driver: Mutex<Driver>,
+    // The scheduler lock fences final admission and advances this epoch
+    // together with pool retirement, even for detached preparation.
+    pool_work_epoch: AtomicU64,
     artifacts: ArtifactStore,
     objects: FilesystemObjectStore,
     checkpoints: CheckpointStore,
@@ -174,6 +188,7 @@ impl LocalDriver {
             scope_id,
             pool_id,
             driver: Mutex::new(driver),
+            pool_work_epoch: AtomicU64::new(1),
             artifacts,
             objects,
             checkpoints,
@@ -212,6 +227,10 @@ impl LocalDriver {
 
     pub(crate) const fn pool_id(&self) -> PoolId {
         self.pool_id
+    }
+
+    pub(crate) fn pool_work_epoch(&self) -> u64 {
+        self.pool_work_epoch.load(Ordering::Acquire)
     }
 
     pub(crate) const fn max_workers(&self) -> u32 {
@@ -339,33 +358,40 @@ impl LocalDriver {
         submission: LocalProgramSubmission,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
-        self.submit_pool_direct(submission, owner, None)
+        self.submit_pool_direct(
+            submission,
+            owner,
+            LocalPoolSubmission {
+                epoch: self.pool_work_epoch(),
+                attachments: None,
+            },
+        )
     }
 
     pub(crate) fn submit_pool_direct(
         self: &Arc<Self>,
         submission: LocalProgramSubmission,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
-        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+        pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
         self.ensure_no_graph_quarantine()?;
         let (mut task, recipe, artifact) = self.local_program_submission(submission)?;
-        if let Some(data) = attachments.as_deref() {
+        if let Some(data) = pool.attachments.as_deref() {
             data.admit_local_task(&mut task)?;
             self.validate_attached_task_capacity(&task.request)?;
         }
         let registration = self.prepare_task(task, recipe, artifact)?;
-        self.publish_controlled_registration(registration, owner, attachments)
+        self.publish_controlled_registration(registration, owner, pool)
     }
 
     fn publish_controlled_registration(
         self: &Arc<Self>,
         registration: (TaskSubmission, Arc<TaskCompletion>),
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
-        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+        pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
-        let registration = Self::with_control_owner(registration, owner, attachments)?;
-        self.publish_submissions(vec![registration])?
+        let registration = Self::with_control_owner(registration, owner, pool.attachments)?;
+        self.publish_submissions(vec![registration], Some(pool.epoch))?
             .pop()
             .ok_or_else(|| {
                 NativeExecutionError::Protocol("controlled admission returned no completion".into())
@@ -483,7 +509,7 @@ impl LocalDriver {
         for (submission, recipe, artifact) in tasks {
             registrations.push(self.prepare_task(submission, recipe, artifact)?);
         }
-        self.publish_submissions(registrations)
+        self.publish_submissions(registrations, None)
     }
 
     fn prepare_task(
@@ -521,7 +547,7 @@ impl LocalDriver {
         self: &Arc<Self>,
         tasks: Vec<LocalWorkerSubmission>,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
-        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+        pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Vec<Arc<TaskCompletion>>> {
         self.ensure_no_graph_quarantine()?;
         let mut prepared = Vec::with_capacity(tasks.len());
@@ -529,23 +555,23 @@ impl LocalDriver {
             let registration = match task {
                 LocalWorkerSubmission::Direct(task) => {
                     let (mut task, recipe, artifact) = self.local_program_submission(*task)?;
-                    if let Some(data) = attachments.as_deref() {
+                    if let Some(data) = pool.attachments.as_deref() {
                         data.admit_local_task(&mut task)?;
                         self.validate_attached_task_capacity(&task.request)?;
                     }
                     self.prepare_task(task, recipe, artifact)?
                 }
                 LocalWorkerSubmission::Graph(graph) => {
-                    self.prepare_graph(*graph, attachments.as_deref())?
+                    self.prepare_graph(*graph, pool.attachments.as_deref())?
                 }
             };
             prepared.push(Self::with_control_owner(
                 registration,
                 owner.clone(),
-                attachments.clone(),
+                pool.attachments.clone(),
             )?);
         }
-        self.publish_submissions(prepared)
+        self.publish_submissions(prepared, Some(pool.epoch))
     }
 
     pub(crate) fn submit_workers(
@@ -574,7 +600,7 @@ impl LocalDriver {
                     )?,
             });
         }
-        self.publish_submissions(prepared)
+        self.publish_submissions(prepared, None)
     }
 
     pub(crate) fn submit_graph_with_control(
@@ -582,18 +608,25 @@ impl LocalDriver {
         graph: LocalGraphSubmission,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
-        self.submit_pool_graph(graph, owner, None)
+        self.submit_pool_graph(
+            graph,
+            owner,
+            LocalPoolSubmission {
+                epoch: self.pool_work_epoch(),
+                attachments: None,
+            },
+        )
     }
 
     pub(crate) fn submit_pool_graph(
         self: &Arc<Self>,
         graph: LocalGraphSubmission,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
-        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+        pool: LocalPoolSubmission,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
         self.ensure_no_graph_quarantine()?;
-        let registration = self.prepare_graph(graph, attachments.as_deref())?;
-        self.publish_controlled_registration(registration, owner, attachments)
+        let registration = self.prepare_graph(graph, pool.attachments.as_deref())?;
+        self.publish_controlled_registration(registration, owner, pool)
     }
 
     fn prepare_graph(
@@ -899,6 +932,7 @@ impl LocalDriver {
     fn publish_submissions(
         self: &Arc<Self>,
         registrations: Vec<(TaskSubmission, Arc<TaskCompletion>)>,
+        pool_epoch: Option<u64>,
     ) -> NativeExecutionResult<Vec<Arc<TaskCompletion>>> {
         if registrations.is_empty() {
             return Err(NativeExecutionError::Protocol(
@@ -921,11 +955,14 @@ impl LocalDriver {
                 "local task batch contains a duplicate or registered task".into(),
             ));
         }
-        for (submission, completion) in &registrations {
-            completions.insert(submission.request.id, Arc::clone(completion));
-        }
         let (actions, inherited_terminals, checkpoint) = {
             let mut driver = self.driver.lock().expect("local driver poisoned");
+            if pool_epoch.is_some_and(|epoch| epoch != self.pool_work_epoch()) {
+                return Err(NativeExecutionError::Cancelled);
+            }
+            for (submission, completion) in &registrations {
+                completions.insert(submission.request.id, Arc::clone(completion));
+            }
             let prior = driver.snapshot();
             let submissions = registrations
                 .iter()
@@ -1116,36 +1153,92 @@ impl LocalDriver {
     /// task whose complete terminal history it established.
     fn apply_cancellation(
         self: &Arc<Self>,
-        mut command: DriverCommand,
+        command: DriverCommand,
     ) -> NativeExecutionResult<()> {
+        let prepared = self.prepare_cancellation(command)?;
+        self.publish_cancellation(prepared);
+        Ok(())
+    }
+
+    /// Revoke the current pool's worker admissions under the scheduler lock.
+    /// The service first detaches the old handle and then delivers any wakes.
+    pub(crate) fn prepare_pool_retirement(
+        &self,
+        reason: CancellationReason,
+    ) -> NativeExecutionResult<PreparedCancellation> {
+        self.prepare_cancellation(DriverCommand::CancelPoolWork {
+            scope_id: self.scope_id,
+            pool_id: self.pool_id,
+            reason,
+            now_millis: self.clock.now_millis(),
+        })
+    }
+
+    fn prepare_cancellation(
+        &self,
+        mut command: DriverCommand,
+    ) -> NativeExecutionResult<PreparedCancellation> {
+        // Match admission lock order. The completion set must describe the
+        // same accepted tasks as the cancellation decision.
         let completions = self
             .completions
             .lock()
-            .expect("completion registry poisoned")
-            .iter()
-            .map(|(id, completion)| (*id, Arc::clone(completion)))
-            .collect::<Vec<_>>();
-        let (actions, terminal, checkpoint) = {
-            let mut driver = self.driver.lock().expect("local driver poisoned");
-            match &mut command {
-                DriverCommand::CancelTask { now_millis, .. }
-                | DriverCommand::CancelScope { now_millis, .. } => {
-                    *now_millis = (*now_millis).max(driver.now_millis())
-                }
-                _ => unreachable!("cancellation command constructed by this adapter"),
-            }
-            let actions = driver.handle(command)?;
-            let snapshot = driver.snapshot();
-            let checkpoint = self.persist_observed_snapshot(&snapshot);
-            let terminal = completions
-                .into_iter()
-                .filter_map(|(id, completion)| {
-                    completion::from_task_snapshot(&snapshot, id, Err(TransferFailure::Cancelled))
-                        .map(|original| (completion, original))
-                })
-                .collect::<Vec<_>>();
-            (actions, terminal, checkpoint)
+            .expect("completion registry poisoned");
+        let mut driver = self.driver.lock().expect("local driver poisoned");
+        let pool_retirement = matches!(command, DriverCommand::CancelPoolWork { .. });
+        let successor = if pool_retirement {
+            Some(self.pool_work_epoch().checked_add(1).ok_or_else(|| {
+                NativeExecutionError::Protocol("native pool work identity exhausted".into())
+            })?)
+        } else {
+            None
         };
+        match &mut command {
+            DriverCommand::CancelTask { now_millis, .. }
+            | DriverCommand::CancelScope { now_millis, .. }
+            | DriverCommand::CancelPoolWork { now_millis, .. } => {
+                *now_millis = (*now_millis).max(driver.now_millis());
+            }
+            _ => unreachable!("cancellation command constructed by this adapter"),
+        }
+        let actions = driver.handle(command)?;
+        if let Some(successor) = successor {
+            self.pool_work_epoch.store(successor, Ordering::Release);
+        }
+        let snapshot = driver.snapshot();
+        let checkpoint = self.persist_observed_snapshot(&snapshot);
+        let terminal = completions
+            .iter()
+            .filter_map(|(id, completion)| {
+                if pool_retirement
+                    && snapshot.tasks.get(id).is_none_or(|task| {
+                        task.submission.request.scope_id != self.scope_id
+                            || task.submission.request.pool_id != self.pool_id
+                            || task.state != runmat_execution::state::TaskState::Cancelled
+                    })
+                {
+                    // The worker owns original success/failure publication.
+                    return None;
+                }
+                completion::from_task_snapshot(&snapshot, *id, Err(TransferFailure::Cancelled))
+                    .map(|original| (Arc::clone(completion), original))
+            })
+            .collect();
+        Ok(PreparedCancellation {
+            actions,
+            terminal,
+            checkpoint,
+        })
+    }
+
+    pub(crate) fn publish_cancellation(
+        self: &Arc<Self>,
+        PreparedCancellation {
+            actions,
+            terminal,
+            checkpoint,
+        }: PreparedCancellation,
+    ) {
         for (completion, original) in terminal {
             let cancelled = matches!(original.result, Err(TransferFailure::Cancelled));
             completion.complete(original, checkpoint.clone());
@@ -1155,7 +1248,6 @@ impl LocalDriver {
             }
         }
         Self::dispatch(Arc::clone(self), actions);
-        Ok(())
     }
 
     pub(crate) fn fail_collective_gang(

@@ -1,38 +1,64 @@
 use super::{
     request, run_process, shell_driver, TaskCompletion, TransferFailure, WorkerLaunchRequest,
 };
-use crate::driver::{LocalDriver, LocalProgramSubmission};
+use crate::driver::{LocalDriver, LocalPoolSubmission, LocalProgramSubmission};
 use runmat_execution::state::TaskState;
 use runmat_execution::{OutputContract, RetryPolicy, TaskId};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn submit_local(driver: &Arc<LocalDriver>, label: &[u8]) -> (TaskId, Arc<TaskCompletion>) {
+fn local_submission(driver: &LocalDriver, label: &[u8]) -> LocalProgramSubmission {
     let crate::protocol::WorkerRequest::Direct(request) = request() else {
         panic!("local selection fixture must be a direct request");
     };
     let task_id = TaskId::derive(&[driver.scope_id().bytes(), label]);
+    LocalProgramSubmission {
+        console: None,
+        environment: runmat_execution::EnvironmentSnapshot::default(),
+        task_id,
+        callable: request.callable,
+        invocation_context: request.context,
+        recipe: request.recipe,
+        artifact: request.artifact,
+        inputs: request.arguments,
+        outputs: OutputContract {
+            requested_outputs: request.requested_outputs,
+            owned_work: None,
+        },
+        retry: RetryPolicy::Never,
+    }
+}
+
+fn submit_local(driver: &Arc<LocalDriver>, label: &[u8]) -> (TaskId, Arc<TaskCompletion>) {
+    let submission = local_submission(driver, label);
+    let task_id = submission.task_id;
     let completion = driver
-        .submit_with_control(
-            LocalProgramSubmission {
-                console: None,
-                environment: runmat_execution::EnvironmentSnapshot::default(),
-                task_id,
-                callable: request.callable,
-                invocation_context: request.context,
-                recipe: request.recipe,
-                artifact: request.artifact,
-                inputs: request.arguments,
-                outputs: OutputContract {
-                    requested_outputs: request.requested_outputs,
-                    owned_work: None,
-                },
-                retry: RetryPolicy::Never,
-            },
-            None,
-        )
+        .submit_with_control(submission, None)
         .expect("real local driver accepted test submission");
     (task_id, completion)
+}
+
+#[test]
+fn retired_pool_epoch_refuses_prepared_work_at_final_admission() {
+    let (_temporary, driver) = shell_driver("exit 99");
+    let admission = LocalPoolSubmission {
+        epoch: driver.pool_work_epoch(),
+        attachments: None,
+    };
+    let submission = local_submission(&driver, b"prepared-before-delete");
+    let task_id = submission.task_id;
+    let retirement = driver
+        .prepare_pool_retirement(runmat_execution::CancellationReason::User)
+        .unwrap();
+    driver.publish_cancellation(retirement);
+    assert_ne!(driver.pool_work_epoch(), admission.epoch);
+    assert!(matches!(
+        driver.submit_pool_direct(submission, None, admission),
+        Err(crate::NativeExecutionError::Cancelled)
+    ));
+    let snapshot = driver.scheduler_snapshot_for_test();
+    assert!(!snapshot.tasks.contains_key(&task_id));
+    assert!(snapshot.cancellation.state(driver.scope_id()).is_none());
 }
 
 #[test]

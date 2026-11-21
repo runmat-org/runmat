@@ -225,6 +225,17 @@ disp(12.5);"#,
             };
             assert!(object.selected_class().is_some());
 
+            let mut ordinary =
+                crate::ProcedureInvocation::function("selectDisplay", vec![sample.clone()]);
+            ordinary.requested_outputs = 2;
+            let output = block_on(session.invoke_executable(&unit, ordinary, &control))
+                .expect("ordinary capture must reopen the escaped receiver's exact definition");
+            let [_, Value::String(text)] = output.as_slice() else {
+                panic!("expected captured scalar text")
+            };
+            assert_eq!(text.as_str(), Some("authored prefix\n12.50\n"));
+            drop(output);
+
             let ledger = ManagedHostEffectLedger::new(64 * 1024 * 1024);
             session.install_parallel_service(std::rc::Rc::new(Allocation(ledger.clone())));
             let mut capture =

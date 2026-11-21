@@ -49,6 +49,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                     "precision and device residency for supported ",
                     "prototype arrays.",
                 ),
+                "`inf(___, 'half')` fills a real, host-resident half array. With no size arguments, `inf('half')` returns a half scalar.",
+                "With a half prototype, `inf(___, 'like', prototype)` preserves its real or complex storage. Each element has positive infinity in its real component and zero in its imaginary component when complex.",
             ],
         },
         BuiltinDocumentationSection {
