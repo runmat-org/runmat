@@ -15,6 +15,74 @@ pub(crate) fn replaces_files(object: &ObjectInstance, field: &str) -> bool {
         && object.parquet_datastore_cursor().is_some()
 }
 
+pub(in crate::builtins::table::builtins::tall) async fn read_property(
+    runtime: Option<&RuntimeContext>,
+    handle: &runmat_value::HandleRef,
+    field: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let runtime = runtime.ok_or_else(|| {
+        error(
+            CALLER,
+            "RunMat:parquetDatastore:InventoryContextRequired",
+            "Files and Folders require the original selected native workspace",
+        )
+    })?;
+    runtime
+        .service_ports()
+        .require_selected_local_effect(EffectKind::FilesystemRead)?;
+    let allocation = CapturedHostAllocation::capture(runtime)
+        .map_err(|cause| allocation_error(runtime, CALLER, cause))?;
+    let receiver = RootedValue::in_captured_context(
+        Value::HandleObject(handle.clone()),
+        runtime,
+        &allocation,
+    )?;
+    runtime
+        .scope(async {
+            let descriptor = cursor::snapshot(receiver.value(), CALLER)?;
+            SelectedPinnedInputView::capture().map_err(|cause| {
+                crate::build_runtime_error("Files and Folders require a pinned input inventory")
+                    .with_builtin(CALLER)
+                    .with_identifier("RunMat:parquetDatastore:InventoryUnavailable")
+                    .with_source(cause)
+                    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                    .build()
+            })?;
+            let (transaction, source) = cursor::begin(runtime, &allocation, &descriptor, CALLER)?;
+            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let mut cursor = locations::Cursor::new(
+                &source.paths,
+                locations::Options::parquet(&descriptor, CALLER)?,
+            );
+            let mut inventory = InventoryReadback::default();
+            while let Some(file) = authority
+                .guard(cursor.next_file(&authority.input, runtime, CALLER))
+                .await?
+            {
+                let (path, _) = file.metadata().map_err(|cause| filesystem(CALLER, cause))?;
+                inventory.push(path)?;
+            }
+            let property = if field == "Files" {
+                let cell = matches!(
+                    descriptor.property("Files"),
+                    Some(Value::CharArray(_) | Value::Cell(_))
+                );
+                inventory.files(cell)?
+            } else {
+                inventory.folders()?
+            };
+            let property = RootedValue::in_captured_context(property, runtime, &allocation)?;
+            cursor::before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
+            drop(cursor);
+            drop(authority);
+            transaction
+                .observe(source)
+                .map_err(|cause| cursor::owner_error(CALLER, cause))?;
+            Ok(property)
+        })
+        .await
+}
+
 pub(crate) struct FilesStoreFence<'a> {
     runtime: &'a RuntimeContext,
     allocation: CapturedHostAllocation,
@@ -96,9 +164,7 @@ async fn prepare(
     let check = || authority.check();
     let mut binding = None;
     let mut paths = Vec::with_capacity(names.len());
-    let mut files = Vec::with_capacity(names.len());
-    let mut seen_folders = HashSet::new();
-    let mut folders = Vec::new();
+    let mut inventory = InventoryReadback::default();
     for name in names {
         authority.check()?;
         let requested = Path::new(&name);
@@ -124,14 +190,7 @@ async fn prepare(
             })
             .await?;
         let (path, _) = file.metadata().map_err(|cause| filesystem(CALLER, cause))?;
-        let folder = path
-            .parent()
-            .and_then(Path::to_str)
-            .ok_or_else(invalid_files)?;
-        if seen_folders.insert(folder.to_owned()) {
-            folders.push(folder.to_owned());
-        }
-        files.push(path.to_str().ok_or_else(invalid_files)?.to_owned());
+        inventory.push(path)?;
         paths.push(path.to_owned());
         // Validate actual Parquet metadata and that every selected file can
         // fulfill the retained projection before publishing anything.
@@ -148,14 +207,8 @@ async fn prepare(
             ))
             .await?;
     }
-    let projected = if cell {
-        char_column(&files)?
-    } else {
-        Value::StringArray(
-            StringArray::new(files.clone(), vec![files.len(), 1]).map_err(|_| invalid_files())?,
-        )
-    };
-    let folders = char_column(&folders)?;
+    let projected = inventory.files(cell)?;
+    let folders = inventory.folders()?;
     let mut replacement = original.clone();
     let updates = [("Files", &projected), ("Folders", &folders)];
     crate::execution::object::replacement::replace_properties_captured(
@@ -183,11 +236,47 @@ async fn prepare(
         runtime.session_lease(),
         Arc::new(ParquetDatastoreSource {
             generation,
-            authored_locations: files,
+            authored_locations: inventory.files,
             paths,
         }),
     );
     Ok(replacement.with_parquet_datastore_cursor(cursor))
+}
+
+#[derive(Default)]
+struct InventoryReadback {
+    files: Vec<String>,
+    folders: Vec<String>,
+    seen_folders: HashSet<String>,
+}
+
+impl InventoryReadback {
+    fn push(&mut self, path: &Path) -> BuiltinResult<()> {
+        let folder = path
+            .parent()
+            .and_then(Path::to_str)
+            .ok_or_else(invalid_files)?;
+        if self.seen_folders.insert(folder.to_owned()) {
+            self.folders.push(folder.to_owned());
+        }
+        self.files
+            .push(path.to_str().ok_or_else(invalid_files)?.to_owned());
+        Ok(())
+    }
+
+    fn files(&self, cell: bool) -> BuiltinResult<Value> {
+        if cell {
+            char_column(&self.files)
+        } else {
+            StringArray::new(self.files.clone(), vec![self.files.len(), 1])
+                .map(Value::StringArray)
+                .map_err(|_| invalid_files())
+        }
+    }
+
+    fn folders(&self) -> BuiltinResult<Value> {
+        char_column(&self.folders)
+    }
 }
 
 fn char_column(names: &[String]) -> BuiltinResult<Value> {

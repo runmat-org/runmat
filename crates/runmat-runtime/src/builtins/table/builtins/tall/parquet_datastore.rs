@@ -19,6 +19,7 @@ use std::{path::PathBuf, sync::Weak};
 
 pub(super) mod cursor;
 mod files_store;
+pub(super) use files_store::read_property as read_inventory_property;
 pub(crate) use files_store::{prepare_files_store, replaces_files};
 
 pub(in crate::builtins::table::builtins) async fn variable_names(

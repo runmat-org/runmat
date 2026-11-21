@@ -23,7 +23,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Use `VariableNames` to name all physical columns in file order. `VariableNamingRule` defaults to `'modify'`; choose `'preserve'` to keep literal names. `SelectedVariableNames` selects a nonempty set of those resulting names in the requested order. The first pinned file supplies physical names and types. Later files must match its schema.",
                 "Use `OutputType='table'` for tables, or `OutputType='timetable'` for timetables. `RowTimes` selects a datetime or duration column by its resulting name or its one-based source-column index. A timetable without `RowTimes` uses the first datetime or duration column. The default `OutputType='auto'` produces a timetable only when you specify `RowTimes`. The selected time column becomes the row axis and is removed from the data variables.",
                 "Option names are case-insensitive. Repeated options keep the last validated value. Unknown options and invalid values raise an error. Native integer constructor arguments are rejected before resident reads.",
-                "In a selected native workspace, assign a nonempty string array or cell array of character vectors to `ds.Files`. Use full paths to files in the original pinned inventory. RunMat checks the replacement Parquet metadata and projection before it publishes the list, its read-only `Folders` column, and a reset cursor. A failed replacement leaves the current list and read position unchanged. A tall plan created before the assignment keeps its original input list.",
+                "In a selected native workspace, `ds.Files` and `ds.Folders` resolve the original immutable file inventory on demand. Reading either property leaves the cursor unchanged and does not open data files. Reading these properties without a pinned inventory returns an error.",
+                "Assign a nonempty string array or cell array of character vectors to `ds.Files`. Use full paths to files in the original pinned inventory. RunMat checks the replacement Parquet metadata and projection before it publishes the list, its read-only `Folders` column, and a reset cursor. A failed replacement leaves the current list and read position unchanged. A tall plan created before the assignment keeps its original input list.",
             ],
         },
         BuiltinDocumentationSection {
@@ -49,7 +50,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,
             verification: BuiltinExampleVerification::Assertions {
-                source: "assert(isa(ds, 'parquetDatastore'));\nassert(strcmp(ds.Files, 'data.parquet'));\nassert(strcmp(ds.ReadSize, 'rowgroup'));\nassert(ds.BlockSize == 128000000);",
+                source: "assert(isa(ds, 'parquetDatastore'));\nassert(strcmp(ds.ReadSize, 'rowgroup'));\nassert(ds.BlockSize == 128000000);",
             },
         },
     ],

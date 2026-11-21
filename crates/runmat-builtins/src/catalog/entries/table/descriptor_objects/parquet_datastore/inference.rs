@@ -128,7 +128,8 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         }
     }
     projection.extend([
-        ("Files", retained(request, 0)),
+        ("Files", ValueFact::unknown(DynamicReason::RuntimeValue)),
+        ("Folders", ValueFact::unknown(DynamicReason::RuntimeValue)),
         ("ReadSize", read_size),
         ("BlockSize", double()),
     ]);

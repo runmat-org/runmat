@@ -772,7 +772,7 @@ async fn verify_empty_file(runtime: &RuntimeContext) {
 async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
     use crate::object::{
         indexing::{ObjectSubscript, ObjectSubscriptPath},
-        protocol::{assign_subscript_path_in_context, read_subscript_path_in_context},
+        protocol::assign_subscript_path_in_context,
     };
     let call = crate::call_builtin_async_in_context;
     let ds = call(
@@ -782,6 +782,16 @@ async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
     )
     .await
     .unwrap();
+    let files = inventory_property(runtime, &ds, "Files").await.unwrap();
+    assert_eq!(
+        crate::builtins::table::parsing::string_list(files.value()).unwrap(),
+        ["/data/datasets/first.parquet"]
+    );
+    let folders = inventory_property(runtime, &ds, "Folders").await.unwrap();
+    assert_eq!(
+        crate::builtins::table::parsing::string_list(folders.value()).unwrap(),
+        ["/data/datasets"]
+    );
     let original_plan = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
     let alias = RootedValue::in_context(ds.value().clone(), runtime).unwrap();
     let store = |field: &'static str, value| {
@@ -838,20 +848,12 @@ async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
         [FIRST + 7, FIRST + 8, FIRST + 9].map(NumericScalar::U64)
     );
 
-    let property = |name: &'static str| {
-        read_subscript_path_in_context(
-            runtime,
-            ds.value().clone(),
-            ObjectSubscriptPath::single(ObjectSubscript::member(name)),
-            None,
-        )
-    };
-    let files = property("Files").await.unwrap();
+    let files = inventory_property(runtime, &ds, "Files").await.unwrap();
     assert_eq!(
         crate::builtins::table::parsing::string_list(files.value()).unwrap(),
         paths
     );
-    let folders = property("Folders").await.unwrap();
+    let folders = inventory_property(runtime, &ds, "Folders").await.unwrap();
     let Value::Cell(cell) = folders.value() else {
         panic!("Folders must be a column of character vectors");
     };
@@ -868,6 +870,24 @@ async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
         typed_ids(&output),
         [FIRST, FIRST + 1, FIRST + 2, FIRST + 3].map(NumericScalar::U64)
     );
+}
+
+async fn inventory_property(
+    runtime: &RuntimeContext,
+    datastore: &RootedValue,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    use crate::object::{
+        indexing::{ObjectSubscript, ObjectSubscriptPath},
+        protocol::read_subscript_path_in_context,
+    };
+    read_subscript_path_in_context(
+        runtime,
+        datastore.value().clone(),
+        ObjectSubscriptPath::single(ObjectSubscript::member(name)),
+        None,
+    )
+    .await
 }
 
 #[test]
@@ -1063,6 +1083,13 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 )
                 .await
                 .unwrap();
+                let files = inventory_property(&runtime, &wildcard, "Files")
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    crate::builtins::table::parsing::string_list(files.value()).unwrap(),
+                    ["/data/datasets/sub/archive.rmparq"]
+                );
                 let wildcard = call(&runtime, "readall", &[wildcard.value().clone()])
                     .await
                     .unwrap();
@@ -1113,6 +1140,12 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 assert!(call(&runtime, "readall", &[ds.value().clone()])
                     .await
                     .is_err());
+                // Inventory readback does not open the removed Parquet blob.
+                let files = inventory_property(&runtime, &ds, "Files").await.unwrap();
+                assert_eq!(
+                    crate::builtins::table::parsing::string_list(files.value()).unwrap(),
+                    ["/data/datasets/first.parquet", "/data/datasets/second.parq"]
+                );
                 // The first selected blob has been removed and its live path
                 // replaced. FileSet reads inventory metadata, never blob data.
                 let file_set = verify_file_set(&runtime, extents).await;
@@ -1120,6 +1153,13 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             })
             .await
             .unwrap();
+        let error = inventory_property(&runtime, &cursor, "Files")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parquetDatastore:InventoryUnavailable")
+        );
         let replacement = scope
             .pinned(Arc::new(
                 PinnedFsProvider::new(base.clone(), manifest).unwrap(),
@@ -1137,6 +1177,10 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                         None,
                         None,
                     )
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
+                let error = inventory_property(&runtime, &cursor, "Folders")
                     .await
                     .unwrap_err();
                 assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));

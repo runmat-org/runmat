@@ -117,6 +117,15 @@ pub(super) async fn get_object_field(
                 obj.class_name()
             )));
         }
+        if let Some(handle) = receiver {
+            if let Some(value) = crate::builtins::table::builtins::tall::try_read_parquet_inventory(
+                runtime, obj, handle, name,
+            )
+            .await
+            {
+                return value;
+            }
+        }
         if prop.is_dependent {
             let getter = object_property_getter_name(name);
             let receiver = [receiver()];

@@ -27,6 +27,29 @@ pub(crate) use parquet_datastore::{
 pub(crate) mod read_all;
 mod suffix;
 
+pub(crate) async fn try_read_parquet_inventory(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    handle: &runmat_value::HandleRef,
+    field: &str,
+) -> Option<BuiltinResult<crate::execution::RootedValue>> {
+    let field = match field {
+        "Files" => "Files",
+        "Folders" => "Folders",
+        _ => return None,
+    };
+    if !object.is_class(PARQUET_DATASTORE_CLASS) || object.parquet_datastore_cursor().is_none() {
+        return None;
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    return Some(parquet_datastore::read_inventory_property(runtime, handle, field).await);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (runtime, handle);
+        Some(Err(parquet_native_required(field)))
+    }
+}
+
 #[runtime_builtin(
     name = "parquetDatastore.read",
     context = true,
