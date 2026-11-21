@@ -159,7 +159,13 @@ pub(in crate::session) async fn load_dynamic_function(
                 .unwrap_or_else(|| runmat_execution::Digest::sha256("empty-source-inventory"));
             let primary_revision = runmat_execution::Digest::sha256(source_text.as_bytes());
             let cached_candidate = cache.get(&path).filter(|entry| {
-                entry.selection.matches_selection(
+                // An implicit root constructor is a direct-call product,
+                // never proof of an unresolved authored constructor body.
+                (!entry.has_implicit_constructor
+                    || !matches!(
+                        phase,
+                        runmat_runtime::user_functions::DynamicFunctionLoadPhase::RegisteredConstructorSource(_)
+                    )) && entry.selection.matches_selection(
                     &primary_revision,
                     &inventory_revision,
                     path_origin,
@@ -259,7 +265,7 @@ pub(in crate::session) async fn load_dynamic_function(
                 // revision, so primary text and path identity alone cannot
                 // prove that a cached executable still represents the program.
                 let compile::CompiledDynamicProduct {
-                    unit, unit_bytes, admitted, source_records, selection, dependencies,
+                    unit, unit_bytes, admitted, source_records, selection, dependencies, has_implicit_constructor,
                 } = compile::compile_dynamic_product(compile::DynamicCompileRequest {
                     name: &name,
                     path: &path,
@@ -344,6 +350,7 @@ pub(in crate::session) async fn load_dynamic_function(
                         super_constructors,
                         super_dependency_origins,
                         dependencies,
+                        has_implicit_constructor,
                     },
                 );
                 (

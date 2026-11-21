@@ -11023,9 +11023,12 @@ end
     std::fs::write(
         tmp.path().join("OrdinaryPluginMethod.m"),
         r#"classdef OrdinaryPluginMethod
+    properties
+        Bias = 5
+    end
     methods
         function value = addPlugin(obj, amount)
-            value = amount + 5;
+            value = amount + obj.Bias;
         end
     end
 end
@@ -11070,6 +11073,7 @@ end
         &mut session,
         r#"
         receiver = OrdinaryPluginMethod();
+        assert(isa(receiver, 'OrdinaryPluginMethod') && receiver.Bias == 5);
         receiver.addPlugin(41)
         assert(ans == 46);
         addPlugin(receiver, 44)

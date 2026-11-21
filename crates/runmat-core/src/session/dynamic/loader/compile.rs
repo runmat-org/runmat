@@ -25,6 +25,7 @@ pub(super) struct CompiledDynamicProduct {
     pub source_records: Arc<[runmat_runtime::source_context::ProgramSourceRecord]>,
     pub selection: super::super::super::DynamicDependencyIdentity,
     pub dependencies: Arc<[super::super::super::DynamicFunctionDependency]>,
+    pub has_implicit_constructor: bool,
 }
 
 pub(in crate::session) async fn compile_debugger_source(
@@ -118,6 +119,7 @@ pub(super) async fn compile_dynamic_product(
         unit,
         primary_source,
         dependencies,
+        implicit_constructor,
     } = compile_dynamic_source(DynamicSourceRequest {
         path,
         source: DynamicSourceInput::Lookup {
@@ -128,7 +130,7 @@ pub(super) async fn compile_dynamic_product(
         compat,
         top_level_await_enabled,
         project_handoff,
-        callable: Some((name, phase)),
+        callable: Some((name, phase, dependency_only)),
     })
     .await?;
     seal_dynamic_product(
@@ -138,6 +140,7 @@ pub(super) async fn compile_dynamic_product(
         name,
         phase,
         dependency_only,
+        implicit_constructor,
     )
 }
 
@@ -151,6 +154,7 @@ struct DynamicSourceRequest<'a> {
     callable: Option<(
         &'a str,
         &'a runmat_runtime::user_functions::DynamicFunctionLoadPhase,
+        bool,
     )>,
 }
 
@@ -167,6 +171,7 @@ struct CompiledSource {
     unit: crate::ExecutableUnit,
     primary_source: runmat_types::ProgramSourceId,
     dependencies: Arc<[super::super::super::DynamicFunctionDependency]>,
+    implicit_constructor: Option<runmat_types::ClassIdentity>,
 }
 
 // Both source inspection and callable admission need the authored compiler
@@ -198,7 +203,7 @@ async fn compile_dynamic_source(
         .with_identifier("RunMat:FunctionParseError")
         .build()
     })?;
-    if let Some((name, phase)) = callable {
+    if let Some((name, phase, _)) = callable {
         if matches!(
             phase,
             runmat_runtime::user_functions::DynamicFunctionLoadPhase::Handle { class: None, .. }
@@ -208,6 +213,13 @@ async fn compile_dynamic_source(
             super::super::constructor::qualify_requested_source_classdef(phase, &mut ast.body)?;
         }
     }
+    use runmat_runtime::user_functions::DynamicFunctionLoadPhase as Phase;
+    let implicit_constructor = match callable {
+        Some((name, Phase::AfterSemantic | Phase::Handle { .. }, false)) => {
+            super::super::constructor::lower_selected_root_default_constructor(name, &mut ast.body)?
+        }
+        _ => None,
+    };
     let mut companion = match (&source, project_context) {
         #[cfg(not(target_arch = "wasm32"))]
         (DynamicSourceInput::CapturedBuildFile(_), Some(context)) => {
@@ -277,11 +289,24 @@ async fn compile_dynamic_source(
         ast.body
             .extend(companion.statements.drain(..).map(|entry| entry.statement));
     }
-    let revision = super::super::dynamic_executable_revision(
+    let mut revision = super::super::dynamic_executable_revision(
         &executable_source,
         &source_table.source_map,
         compat,
     )?;
+    if let Some(class) = &implicit_constructor {
+        // The original source content stays identical to a declaration-only
+        // dependency's. Separate their executable origins at the producer.
+        let contribution = runmat_execution::DomainContribution::new(
+            "dynamic-root-default-constructor-v1",
+            runmat_execution::Digest::sha256(class.display_name()),
+        )
+        .map_err(|error| source_identity_error(error.to_string()))?;
+        revision.program_revision = revision
+            .program_revision
+            .with_domain_contribution(contribution)
+            .map_err(|error| source_identity_error(error.to_string()))?;
+    }
     debug!(
         cache = "miss",
         "compiling dynamically resolved function source"
@@ -425,6 +450,7 @@ async fn compile_dynamic_source(
         unit,
         primary_source,
         dependencies,
+        implicit_constructor,
     })
 }
 
@@ -441,19 +467,22 @@ fn seal_dynamic_product(
     name: &str,
     phase: &runmat_runtime::user_functions::DynamicFunctionLoadPhase,
     dependency_only: bool,
+    implicit_constructor: Option<runmat_types::ClassIdentity>,
 ) -> Result<CompiledDynamicProduct, RuntimeError> {
     let source_records = Arc::<[runmat_runtime::source_context::ProgramSourceRecord]>::from(
         unit.source_map().runtime_records(),
     );
     let leaf_name = name.rsplit('.').next().unwrap_or(name);
-    let envelope = match phase {
-        runmat_runtime::user_functions::DynamicFunctionLoadPhase::RegisteredConstructorSource(
-            class,
-        )
-        | runmat_runtime::user_functions::DynamicFunctionLoadPhase::Handle {
-            class: Some(class),
-            ..
-        } => {
+    use runmat_runtime::user_functions::DynamicFunctionLoadPhase as Phase;
+    let envelope = match (&implicit_constructor, phase) {
+        (Some(class), _) => unit.portable_envelope_for_constructor_source(class, primary_source),
+        (
+            None,
+            Phase::RegisteredConstructorSource(class)
+            | Phase::Handle {
+                class: Some(class), ..
+            },
+        ) => {
             let constructors = unit
                 .mir()
                 .functions
@@ -472,9 +501,7 @@ fn seal_dynamic_product(
                 unit.portable_envelope_for_constructor_source(class, primary_source)
             }
         }
-        runmat_runtime::user_functions::DynamicFunctionLoadPhase::Handle {
-            class: None, ..
-        } => {
+        (None, Phase::Handle { class: None, .. }) => {
             let constructors = unit
                 .mir()
                 .functions
@@ -500,7 +527,7 @@ fn seal_dynamic_product(
                 Err("selected source has multiple constructor classes".into())
             }
         }
-        _ => unit.portable_envelope_for(Some(leaf_name)),
+        (None, _) => unit.portable_envelope_for(Some(leaf_name)),
     };
     let unit_bytes = envelope
         .and_then(|envelope| {
@@ -554,6 +581,7 @@ fn seal_dynamic_product(
         source_records,
         selection,
         dependencies,
+        has_implicit_constructor: implicit_constructor.is_some(),
     })
 }
 

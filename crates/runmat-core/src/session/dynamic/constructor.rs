@@ -71,6 +71,79 @@ fn source_mismatch() -> RuntimeError {
         .build()
 }
 
+/// Materialize the language's zero-input default constructor for a directly
+/// selected root class file. The retained body is owned by the original class
+/// declaration, and the VM initializes its output using the normal selected
+/// constructor receiver. A class-only dependency never needs this body.
+pub(super) fn lower_selected_root_default_constructor(
+    name: &str,
+    body: &mut [runmat_parser::Stmt],
+) -> Result<Option<runmat_types::ClassIdentity>, RuntimeError> {
+    use runmat_parser::{ClassMember, Stmt};
+
+    // Mixed script/class source cannot select a callable class from an
+    // incidental declaration. Nor may one class pick a sibling declaration.
+    if !runmat_static_analysis::project::composition::is_class_source_body(body)
+        || body
+            .iter()
+            .filter(|stmt| matches!(stmt, Stmt::ClassDef { .. }))
+            .count()
+            != 1
+    {
+        return Ok(None);
+    }
+    let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
+    let Some(Stmt::ClassDef {
+        name: declared,
+        super_class: None,
+        members,
+        span,
+        ..
+    }) = body
+        .iter_mut()
+        .find(|stmt| matches!(stmt, Stmt::ClassDef { .. }))
+    else {
+        return Ok(None);
+    };
+    let leaf = requested
+        .display_name()
+        .rsplit('.')
+        .next()
+        .expect("validated class identity has a leaf");
+    if declared.as_str() != requested.display_name() && declared.as_str() != leaf {
+        return Ok(None);
+    }
+    if members.iter().any(|member| {
+        matches!(member, ClassMember::Methods { body, .. } if body.iter().any(|stmt| match stmt {
+            Stmt::Function { name, .. } => name == leaf,
+            // Don't replace unresolved method declarations with an invented
+            // constructor, including those using an external implementation.
+            Stmt::Assign(_, runmat_parser::Expr::FuncCall(name, ..), ..)
+            | Stmt::ExprStmt(runmat_parser::Expr::FuncCall(name, ..), ..) => name == leaf,
+            _ => false,
+        }))
+    }) {
+        return Ok(None);
+    }
+    *declared = requested.display_name().to_owned();
+    members.push(ClassMember::Methods {
+        attributes: Vec::new(),
+        body: vec![Stmt::Function {
+            name: leaf.to_owned(),
+            params: Vec::new(),
+            outputs: vec!["obj".to_owned()],
+            argument_validations: Vec::new(),
+            argument_block_kinds: Vec::new(),
+            body: Vec::new(),
+            isolated: false,
+            is_async: false,
+            span: *span,
+        }],
+        span: *span,
+    });
+    Ok(Some(requested))
+}
+
 /// A registered class may ask the source loader for its unresolved constructor,
 /// but a same-named ordinary function (or another class's method) cannot
 /// replace the class construction path. Check before publication or invocation.
