@@ -10926,12 +10926,15 @@ end
         assert(strcmp(ordered(3).Name, second.Name) && ordered(3).Passed);
         assert(isempty(run(runner, selected([]))), 'An empty suite must not run the current folder.');
         direct = otherSelectionTests();
+        ranDirect = false;
         for k = 1:numel(direct)
             if strcmp(direct(k).ProcedureName, 'testBeta')
                 one = run(testrunner('minimal'), direct(k));
                 assert(isscalar(one) && one.Passed);
+                ranDirect = true;
             end
         end
+        assert(ranDirect, 'The saved functiontests factory must supply its selected test.');
         "#,
     )
     .expect("exec succeeds");
