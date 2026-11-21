@@ -193,3 +193,27 @@ fn snaps_record_on_curve_midpoint_and_line_relations() {
     );
     assert_eq!(out["ok"], false, "{out}");
 }
+
+#[test]
+fn values_typed_while_drawing_become_dimensions() {
+    let lines = draw(
+        "sketch.line",
+        json!({ "start": { "x": 0, "y": 30 }, "end": { "x": 25, "y": 30 }, "dimensions": { "length": 25 } }),
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("length(l5)") && l.contains("25 mm")),
+        "{lines:?}"
+    );
+    let circle = draw(
+        "sketch.circle",
+        json!({ "type": "center", "center": { "x": 10, "y": 10 }, "radius": 4, "dimensions": { "radius": 4 } }),
+    );
+    assert!(
+        circle
+            .iter()
+            .any(|l| l.contains("radius(c1)") && l.contains("4 mm")),
+        "{circle:?}"
+    );
+}

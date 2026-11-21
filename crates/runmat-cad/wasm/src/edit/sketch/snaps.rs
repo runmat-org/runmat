@@ -190,6 +190,44 @@ fn ids(v: &Value) -> Vec<String> {
     }
 }
 
+/// The values the user typed into the canvas's value boxes while drawing, kept as driving
+/// dimensions (`dimensions: { length, radius, width, height }`, millimetres): a line's length, a
+/// circle's radius, a rectangle's width (its first side) and height (its second).
+fn typed_dimensions(
+    command: &str,
+    values: &Map<String, Value>,
+    drawn: &[SketchEntity],
+) -> Vec<SketchConstraint> {
+    let Some(dims) = values.get("dimensions").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let typed = |k: &str| dims.get(k).and_then(super::num).filter(|v| *v > 0.0);
+    let curve = |i: usize| drawn.get(i).map(|e| SketchTarget::entity(&e.id.0));
+    let mut out = Vec::new();
+    let mut length = |i: usize, v: Option<f64>| {
+        if let (Some(line), Some(v)) = (curve(i), v) {
+            out.push(constraint(K::Length { line, value: mm(v) }));
+        }
+    };
+    match command {
+        "sketch.line" => length(0, typed("length")),
+        "sketch.rectangle" => {
+            length(0, typed("width"));
+            length(1, typed("height"));
+        }
+        "sketch.circle" => {
+            if let (Some(c), Some(r)) = (curve(0), typed("radius")) {
+                out.push(constraint(K::Radius {
+                    curve: c,
+                    value: mm(r),
+                }));
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
 /// The relations a tool's snaps record on the entities it just drew (see the module notes).
 /// A snap naming a curve the sketch doesn't have is refused.
 pub(super) fn relations(
@@ -237,6 +275,7 @@ pub(super) fn relations(
             }));
         }
     }
+    out.extend(typed_dimensions(command, values, drawn));
     if command == "sketch.line" {
         if let Some(line) = drawn.first().map(|e| SketchTarget::entity(&e.id.0)) {
             let makers: [(&str, MakeRelation); 3] = [
