@@ -522,6 +522,13 @@ impl ExactObjectBuilder {
     pub fn try_set_foreign_host_control(&mut self, value: crate::ForeignRef) -> bool {
         self.try_set_native(NativeObjectPayload::ForeignHostControl(value))
     }
+    pub fn try_set_bootstrapped_value_class(
+        &mut self,
+        class: crate::BootstrappedValueClass,
+    ) -> bool {
+        self.class_name.as_identity().is(class.identity())
+            && self.try_set_native(NativeObjectPayload::BootstrappedValue(class))
+    }
     pub fn try_set_dataset_authority(&mut self, value: crate::ForeignRef) -> bool {
         self.try_set_native(NativeObjectPayload::DatasetAuthority(value))
     }

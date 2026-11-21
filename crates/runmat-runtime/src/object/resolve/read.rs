@@ -178,6 +178,30 @@ async fn load_scalar_member_with_context(
     }
     match base {
         Value::Object(obj) => {
+            if let Some(layout) = obj.bootstrapped_value_class() {
+                let value = crate::class_registry::with_bootstrapped_value_property(
+                    context,
+                    layout,
+                    &field,
+                    |property| {
+                        let property = property?;
+                        if property.get_access != runmat_types::MemberAccess::Public {
+                            return None;
+                        }
+                        obj.property(&field)
+                            .or(property.default_value.as_ref())
+                            .cloned()
+                    },
+                )?
+                .ok_or_else(|| {
+                    format!(
+                        "Undefined property '{}' for class {}",
+                        field,
+                        obj.class_name()
+                    )
+                })?;
+                return RootedValue::in_optional_context(value, context);
+            }
             if obj.deferred_tall().is_some() {
                 return Err(crate::object::protocol::deferred_tall_member_error());
             }

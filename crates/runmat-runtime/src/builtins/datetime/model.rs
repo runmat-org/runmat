@@ -267,6 +267,33 @@ pub(crate) fn datetime_object_from_serial_tensor(
     datetime_object_from_owned_parts(runtime, serials, Value::string(format.into()))
 }
 
+/// Construct a scalar using the datetime class already installed in the
+/// session baseline, without selecting a new allocation owner.
+pub(crate) fn datetime_object_from_captured_scalar(
+    runtime: &crate::context::RuntimeContext,
+    captured: &crate::context::host_allocation::CapturedHostAllocation,
+    serial: f64,
+    format: &str,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let format = crate::call::argument_text::copy_parts_captured(&[format], runtime, captured)?;
+    let fields = [
+        (SERIAL_FIELD, Value::Num(serial)),
+        (FORMAT_FIELD, Value::String(format.into())),
+    ];
+    crate::execution::object::construct_object_with_metadata_in_captured_context(
+        runtime,
+        captured,
+        DATETIME_CLASS.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+        None,
+        Some(
+            crate::execution::object::ObjectNativeInitialization::BootstrappedValueClass(
+                runmat_value::BootstrappedValueClass::Datetime,
+            ),
+        ),
+    )
+}
+
 /// An observed epoch is a UTC civil scalar. Lack of a selected clock
 /// produces NaT, not an epoch-zero date or a finish-time approximation.
 pub(crate) fn datetime_from_observed_epoch_millis(

@@ -5,6 +5,7 @@ use runmat_value::GraphicsReceiverRef;
 use runmat_value::{ExactObjectBuilder, ForeignRef, ObjectInstance};
 
 pub(crate) enum ObjectNativeInitialization<'a> {
+    BootstrappedValueClass(runmat_value::BootstrappedValueClass),
     ForeignHostControl(ForeignRef),
     DatasetAuthority(ForeignRef),
     MatfileAuthority(ForeignRef),
@@ -36,6 +37,7 @@ impl ObjectNativeInitialization<'_> {
         permit: &dyn runmat_value::ExactHostAllocationPermit,
     ) -> Result<bool, runmat_value::ExactHostNumericAllocationError> {
         Ok(match self {
+            Self::BootstrappedValueClass(class) => builder.try_set_bootstrapped_value_class(class),
             Self::ForeignHostControl(value) => builder.try_set_foreign_host_control(value),
             Self::DatasetAuthority(value) => builder.try_set_dataset_authority(value),
             Self::MatfileAuthority(value) => builder.try_set_matfile_authority(value),
@@ -52,6 +54,7 @@ impl ObjectNativeInitialization<'_> {
     }
     pub(super) fn install_ordinary(self, object: ObjectInstance) -> ObjectInstance {
         match self {
+            Self::BootstrappedValueClass(class) => object.with_bootstrapped_value_class(class),
             Self::ForeignHostControl(value) => object.with_foreign_host_control(value),
             Self::DatasetAuthority(value) => object.with_dataset_authority(value),
             Self::MatfileAuthority(value) => object.with_matfile_authority(value),

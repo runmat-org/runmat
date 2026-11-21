@@ -9,13 +9,19 @@ use runmat_macros::runtime_builtin;
 use runmat_value::{NumericScalar, Value};
 use std::cmp::Ordering;
 
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+};
+use crate::context::RuntimeContext;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 const RUNMAT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const RELEASE_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::MATLAB_RELEASE;
-static RELEASE_CLASS_REGISTERED: crate::class_registry::ClassRegistration =
-    crate::class_registry::ClassRegistration::new(RELEASE_CLASS);
+const RELEASE_LAYOUT: crate::execution::object::ObjectNativeInitialization<'static> =
+    crate::execution::object::ObjectNativeInitialization::BootstrappedValueClass(
+        runmat_value::BootstrappedValueClass::MatlabRelease,
+    );
 
 fn release_error(name: &str, message: &str) -> RuntimeError {
     build_runtime_error(format!("{name}: {message}"))
@@ -43,16 +49,20 @@ async fn matlab_release_builtin(
     if !args.is_empty() {
         return Err(release_error("matlabRelease", "expected no inputs"));
     }
-    crate::context::host_allocation::require_unbounded_workspace(
-        runtime.as_ref(), "matlabRelease",
-        "finite host-memory execution is unsupported; release property text, the datetime and class projection do not yet have a complete resource bound",
-    )?;
-    let _scope = runtime.as_ref().map(crate::context::RuntimeContext::enter);
-    ensure_matlab_release_class_registered();
     let (year, month, day) = crate::compatibility::MATLAB_COMPATIBILITY_BUILD_DATE;
-    let date = release_date(runtime.as_ref(), year, month, day)?;
+    if let Some(runtime) = runtime.as_ref() {
+        let _scope = runtime.enter();
+        return publish_current_release_in_context(runtime, release_date_serial(year, month, day)?);
+    }
+    crate::context::host_allocation::require_unbounded_workspace(
+        None,
+        "matlabRelease",
+        "a finite workspace requires the selected Runtime context",
+    )?;
+    ensure_matlab_release_class_registered();
+    let date = release_date(None, year, month, day)?;
     publish_release(
-        runtime.as_ref(),
+        None,
         Value::from(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE),
         Value::from(crate::compatibility::MATLAB_COMPATIBILITY_STAGE),
         f64::from(crate::compatibility::MATLAB_COMPATIBILITY_UPDATE),
@@ -66,50 +76,81 @@ fn release_date(
     month: u32,
     day: u32,
 ) -> BuiltinResult<Value> {
-    let invalid = || release_error("matlabRelease", "cannot construct build date");
-    let midnight = chrono::NaiveDate::from_ymd_opt(year, month, day)
-        .and_then(|date| date.and_hms_opt(0, 0, 0))
-        .ok_or_else(invalid)?;
-    let serial = crate::builtins::datetime::datenum_from_naive(midnight);
+    let serial = release_date_serial(year, month, day)?;
     crate::builtins::datetime::datetime_object_from_serial_tensor(
         runtime,
-        runmat_value::Tensor::new(vec![serial], vec![1, 1]).map_err(|_| invalid())?,
+        runmat_value::Tensor::new(vec![serial], vec![1, 1])
+            .map_err(|_| release_error("matlabRelease", "cannot construct build date"))?,
         "dd-MMM-yyyy",
     )
 }
 
+fn release_date_serial(year: i32, month: u32, day: u32) -> BuiltinResult<f64> {
+    let midnight = chrono::NaiveDate::from_ymd_opt(year, month, day)
+        .and_then(|date| date.and_hms_opt(0, 0, 0))
+        .ok_or_else(|| release_error("matlabRelease", "cannot construct build date"))?;
+    Ok(crate::builtins::datetime::datenum_from_naive(midnight))
+}
+
+fn publish_current_release_in_context(
+    runtime: &RuntimeContext,
+    date_serial: f64,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    use crate::call::argument_text::copy_parts_captured;
+
+    let allocation = |source| {
+        host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:matlabRelease:AllocationFailed",
+            "matlabRelease: could not allocate the compatibility result",
+            source,
+        )
+    };
+    let captured = CapturedHostAllocation::capture(runtime).map_err(allocation)?;
+    let revisions = crate::class_registry::standard_release_object_revisions(runtime)
+        .ok_or_else(|| allocation(HostAllocationError::StaleAuthority))?;
+    let release = copy_parts_captured(
+        &[crate::compatibility::MATLAB_COMPATIBILITY_RELEASE],
+        runtime,
+        &captured,
+    )?;
+    let stage = copy_parts_captured(
+        &[crate::compatibility::MATLAB_COMPATIBILITY_STAGE],
+        runtime,
+        &captured,
+    )?;
+    let date = crate::builtins::datetime::datetime_object_from_captured_scalar(
+        runtime,
+        &captured,
+        date_serial,
+        "dd-MMM-yyyy",
+    )?;
+    let fields = [
+        ("Release", Value::String(release.into())),
+        ("Stage", Value::String(stage.into())),
+        (
+            "Update",
+            Value::Num(f64::from(crate::compatibility::MATLAB_COMPATIBILITY_UPDATE)),
+        ),
+        ("Date", date.value().clone()),
+    ];
+    let output = crate::execution::object::construct_object_with_metadata_in_captured_context(
+        runtime,
+        &captured,
+        RELEASE_CLASS.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+        None,
+        Some(RELEASE_LAYOUT),
+    )?;
+    if crate::class_registry::standard_release_object_revisions(runtime) != Some(revisions) {
+        return Err(allocation(HostAllocationError::StaleAuthority));
+    }
+    captured.check(runtime).map_err(allocation)?;
+    Ok(output)
+}
+
 pub(crate) fn ensure_matlab_release_class_registered() {
-    RELEASE_CLASS_REGISTERED.ensure(|| {
-        let properties = runmat_types::standard::MATLAB_RELEASE_MEMBERS
-            .into_iter()
-            .map(|name| {
-                (
-                    name.into(),
-                    crate::class_registry::RuntimeProperty {
-                        display: None,
-                        name: name.into(),
-                        is_static: false,
-                        is_constant: false,
-                        is_dependent: false,
-                        get_access: runmat_types::MemberAccess::Public,
-                        set_access: runmat_types::MemberAccess::Private,
-                        default_value: None,
-                    },
-                )
-            })
-            .collect();
-        crate::class_registry::register_builtin_class(
-            RELEASE_CLASS,
-            crate::class_registry::RuntimeClass {
-                display: None,
-                name: RELEASE_CLASS.into(),
-                parent: None,
-                properties,
-                methods: Default::default(),
-                events: Default::default(),
-            },
-        );
-    });
+    crate::class_registry::ensure_matlab_release_registered();
 }
 
 fn publish_release(
@@ -125,10 +166,11 @@ fn publish_release(
         ("Update", Value::Num(update)),
         ("Date", date),
     ];
-    crate::execution::object::construct_object_from_borrowed_fields(
+    crate::execution::object::construct_object_from_fields_with_native(
         runtime,
         RELEASE_CLASS.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
+        Some(RELEASE_LAYOUT),
     )
 }
 
@@ -158,8 +200,11 @@ pub(crate) fn restore_matlab_release_mat(
         .and_then(|text| ReleaseStage::parse(&text))
         .ok_or_else(invalid)?;
     let update = match fields.fields.get("Update") {
-        Some(Value::Num(number)) if (0.0..=f64::from(u32::MAX)).contains(number)
-            && number.fract() == 0.0 => *number,
+        Some(Value::Num(number))
+            if (0.0..=f64::from(u32::MAX)).contains(number) && number.fract() == 0.0 =>
+        {
+            *number
+        }
         _ => return Err(invalid()),
     };
     let date = fields

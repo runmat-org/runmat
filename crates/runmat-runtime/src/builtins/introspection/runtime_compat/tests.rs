@@ -23,32 +23,107 @@ impl crate::context::RuntimeParallelService for Finite {
 }
 
 #[test]
-fn release_object_refuses_unowned_finite_properties_and_preserves_cancel_origin() {
+fn release_object_charges_its_finite_result_and_preserves_cancel_origin() {
     use crate::context::{
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeServicePorts,
     };
     use std::rc::Rc;
-    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
-    let runtime =
+    let managed = |ledger: &ManagedHostEffectLedger| {
         RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
             .with_service_ports(
                 RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
-            );
-    let error = block_on(matlab_release_builtin(
-        Some(runtime),
-        builtin_arguments(vec![]),
+            )
+    };
+    let construct = |runtime| {
+        block_on(matlab_release_builtin(
+            Some(runtime),
+            builtin_arguments(vec![]),
+        ))
+    };
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let runtime = managed(&ledger);
+    let output = construct(runtime.clone()).unwrap();
+    assert!(matches!(output.value(), Value::Object(_)));
+    let retained = ledger.snapshot().live_reserved_bytes;
+    assert!(retained > 0);
+    let read = |base, field: &str| {
+        block_on(
+            crate::object::resolve::read_member_sequence_text_with_context(
+                Some(&runtime),
+                base,
+                field.into(),
+                true,
+                None,
+            ),
+        )
+        .and_then(crate::execution::RootedValueSequence::try_into_single)
+    };
+    let date = read(output.value().clone(), "Date").unwrap();
+    assert_release_date(date.value(), (2026, 3, 21));
+    let release = read(output.value().clone(), "Release").unwrap();
+    assert_eq!(
+        release.value(),
+        &Value::from(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE)
+    );
+    drop(release);
+    let format = read(date.value().clone(), "Format").unwrap();
+    assert_eq!(format.value(), &Value::from("dd-MMM-yyyy"));
+    drop(format);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+
+    let alias = output.value().clone();
+    drop(output);
+    assert!(ledger.snapshot().live_reserved_bytes > 0);
+
+    let replace_class = |identity: runmat_types::StaticClassIdentity| {
+        let _scope = runtime.enter();
+        let nominal = crate::class_registry::get_class(&identity.owned()).unwrap();
+        crate::class_registry::register_class(nominal);
+    };
+    replace_class(RELEASE_CLASS);
+    let error = read(alias.clone(), "Release").unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    let error = block_on(crate::object::resolve::store_member_in_context(
+        &runtime,
+        alias.clone(),
+        "Update".to_owned(),
+        Value::Num(1.0),
+        None,
+        |_, _| panic!("a stale release object cannot publish a replacement"),
     ))
     .unwrap_err();
     assert_eq!(
         error.identifier(),
-        Some("RunMat:Placement:InsufficientResourceEvidence")
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    replace_class(runmat_types::standard::DATETIME);
+    let error = read(date.value().clone(), "Format").unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    drop(date);
+    drop(alias);
+    let original_peak = ledger.snapshot().peak_reserved_bytes;
+    let error = construct(runtime.clone()).unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
     );
     assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
-    assert_eq!(ledger.snapshot().peak_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().peak_reserved_bytes, original_peak);
+
+    let tiny = ManagedHostEffectLedger::new(64);
+    let error = construct(managed(&tiny)).unwrap_err();
+    assert_eq!(error.gpu_gather_retry, crate::GpuGatherRetry::Never);
+    assert_eq!(tiny.snapshot().live_reserved_bytes, 0);
+
     let cancellation = runmat_execution::cancellation::CancellationSource::new();
-    let runtime =
-        RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-            .with_cancellation_token(cancellation.token());
+    let runtime = managed(&ledger).with_cancellation_token(cancellation.token());
     runtime.set_error_namespace("ReleaseScope");
     cancellation.cancel(runmat_execution::CancellationReason::User);
     let error = block_on(matlab_release_builtin(
@@ -60,6 +135,7 @@ fn release_object_refuses_unowned_finite_properties_and_preserves_cancel_origin(
     assert!(crate::runtime_error::error_has_control_cancellation_origin(
         &error
     ));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]
@@ -73,6 +149,11 @@ fn release_object_has_read_only_typed_properties_and_pinned_build_date() {
     let runtime = new_context();
     let _ambient = ambient.enter();
     let class_name = RELEASE_CLASS.into();
+    let ambient_class =
+        crate::class_registry::issue_builtin_class_in_context(&ambient, &class_name).unwrap();
+    let selected_class =
+        crate::class_registry::issue_builtin_class_in_context(&runtime, &class_name).unwrap();
+    assert!(!ambient_class.is_current_in_context(&runtime));
     {
         let _selected = runtime.enter();
         let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
@@ -85,7 +166,7 @@ fn release_object_has_read_only_typed_properties_and_pinned_build_date() {
             error.identifier(),
             Some("RunMat:matlabRelease:TooManyOutputs")
         );
-        assert!(crate::class_registry::get_class(&class_name).is_none());
+        assert!(selected_class.is_current_in_context(&runtime));
     }
     let output = block_on(matlab_release_builtin(
         Some(runtime.clone()),
@@ -105,7 +186,8 @@ fn release_object_has_read_only_typed_properties_and_pinned_build_date() {
     assert_eq!(object.property("Stage"), Some(&Value::from("release")));
     assert_eq!(object.property("Update"), Some(&Value::Num(0.0)));
     assert_release_date(object.property("Date").unwrap(), (2026, 3, 21));
-    assert!(crate::class_registry::get_class(&class_name).is_none());
+    assert!(ambient_class.is_current_in_context(&ambient));
+    assert!(selected_class.is_current_in_context(&runtime));
     let _selected = runtime.enter();
     let class = crate::class_registry::get_class(&class_name).unwrap();
     for name in ["Release", "Stage", "Update", "Date"] {
@@ -146,7 +228,11 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
     let _provider = runmat_filesystem::provider_override_lock();
     let directory = tempfile::tempdir().unwrap();
     let path = Value::from(
-        directory.path().join("release.mat").to_string_lossy().into_owned(),
+        directory
+            .path()
+            .join("release.mat")
+            .to_string_lossy()
+            .into_owned(),
     );
     let member = || {
         standard_substruct_fixture_from_parts(crate::OBJECT_INDEX_MEMBER, Value::from("saved"))
@@ -191,7 +277,8 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
     let reader = context();
     block_on(reader.scope(async {
         let class = RELEASE_CLASS.owned();
-        assert!(crate::class_registry::get_class(&class).is_none());
+        let issuance =
+            crate::class_registry::issue_builtin_class_in_context(&reader, &class).unwrap();
         let handle = matfile_builtin(Some(reader.clone()), path, builtin_arguments(vec![]))
             .await
             .unwrap();
@@ -207,11 +294,18 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
         assert_eq!(value.property("Stage"), Some(&Value::from("release")));
         assert_eq!(value.property("Update"), Some(&Value::Num(3.0)));
         assert_release_date(value.property("Date").unwrap(), (2024, 9, 6));
+        assert!(issuance.is_current_in_context(&reader));
         let registered = crate::class_registry::get_class(&class).unwrap();
         let declared = runmat_builtins::standard_class_declaration(&class).unwrap();
         for property in declared.properties {
-            assert_eq!(registered.properties[&property.name].set_access, property.attributes.set_access);
-            assert_eq!(property.attributes.set_access, runmat_types::MemberAccess::Private);
+            assert_eq!(
+                registered.properties[&property.name].set_access,
+                property.attributes.set_access
+            );
+            assert_eq!(
+                property.attributes.set_access,
+                runmat_types::MemberAccess::Private
+            );
         }
     }));
 }
@@ -248,8 +342,7 @@ fn release_comparison_orders_release_stage_and_update() {
                 Value::from("R2026a"),
                 Value::from("release"),
                 Value::SparseTensor(
-                    runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![1.0])
-                        .unwrap(),
+                    runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![1.0]).unwrap(),
                 ),
             ],
             true,
@@ -287,11 +380,10 @@ fn managed_release_comparison_borrows_text_and_scalar_numeric_controls() {
     use runmat_value::{CharArray, IntegerStorage, Tensor};
     use std::rc::Rc;
     let ledger = ManagedHostEffectLedger::new(1024 * 1024);
-    let runtime =
-        RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-            .with_service_ports(
-                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
-            );
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
     for characters in [false, true] {
         for update in [
             Value::Tensor(Tensor::from_f32(vec![1.0], vec![1, 1]).unwrap()),
@@ -435,9 +527,9 @@ fn public_compatibility_forms_preserve_error_owner() {
     ))
     .unwrap_err();
     let comparison = ver_less_than_builtin(Value::Bool(true), Value::from("1.0")).unwrap_err();
-    let deployed = isdeployed_builtin(
-        crate::builtins::common::test_support::builtin_arguments(vec![Value::Bool(true)]),
-    )
+    let deployed = isdeployed_builtin(crate::builtins::common::test_support::builtin_arguments(
+        vec![Value::Bool(true)],
+    ))
     .unwrap_err();
     for error in [version, comparison, deployed] {
         assert_eq!(

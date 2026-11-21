@@ -153,7 +153,7 @@ impl RuntimeContextState {
             settings: RefCell::new(super::settings::SettingsSessionState::default()),
             console: RefCell::new(crate::console::ConsoleState::default()),
             display_format: runmat_value::DisplayFormatOwner::default(),
-            classes: RefCell::new(crate::class_registry::RuntimeClassState::default()),
+            classes: RefCell::new(crate::class_registry::RuntimeClassState::for_session()),
             interaction: RefCell::new(crate::interaction::InteractionState::default()),
             test_services: RefCell::new(Vec::new()),
             test_contexts: RefCell::new(Vec::new()),
