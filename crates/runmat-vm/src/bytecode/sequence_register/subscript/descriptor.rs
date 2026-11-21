@@ -103,7 +103,18 @@ pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(
                 format!("subscript path operand count overflows at instruction {pc}")
             })
         })?;
-        if to_register && selection != Some(runmat_types::SequenceUse::SelectDestinationCardinality)
+        let automatic_statement = matches!(
+            instruction,
+            Instr::ReadSubscriptPath {
+                context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                ..
+            }
+        );
+        // The automatic statement descriptor above selects zero or one
+        // output; transient flow requires its own immediate publisher.
+        if to_register
+            && !automatic_statement
+            && selection != Some(runmat_types::SequenceUse::SelectDestinationCardinality)
         {
             return Err(format!(
                 "subscript path at instruction {pc} writes the sequence register without destination-cardinality selection"

@@ -824,6 +824,19 @@ fn old_caller_view_retains_old_helper_without_name_fallback() {
     assert!(std::rc::Rc::ptr_eq(&old.data, &registry.data));
     assert!(old.get(FunctionId(1)).is_some());
     assert!(old.get(FunctionId(2)).is_some());
+    assert!(
+        old.exact_bound_binding(FunctionId(1)).is_none(),
+        "this retained view can execute without issuing a new source binding"
+    );
+    let frame = old
+        .static_binding(FunctionId(1))
+        .expect("already admitted frame");
+    assert_eq!(frame.authority, authority);
+    assert!(frame
+        .authority
+        .local_lease(1)
+        .unwrap()
+        .matches(&old.get(FunctionId(1)).unwrap().definition_owner));
     assert!(old.static_binding(FunctionId(2)).is_some());
     let helper_binding = old.static_binding(FunctionId(2)).unwrap();
     let nested = old
