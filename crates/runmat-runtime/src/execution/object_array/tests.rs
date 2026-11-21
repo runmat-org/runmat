@@ -300,11 +300,16 @@ fn intrinsic_half_indexed_writes_share_dense_growth_and_vector_deletion() {
 #[test]
 fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_turn() {
     use crate::{
-        call::FunctionArgumentView,
-        execution::{half::construct_with_budget, CpuCooperationBudget, CpuCooperationPolicy},
+        dispatcher::call_builtin_async_with_outputs_in_context,
+        execution::{
+            half::{construct_with_budget, filled_with_budget},
+            CpuCooperationBudget, CpuCooperationPolicy,
+        },
     };
     use futures::executor::block_on;
-    use runmat_value::{ComplexTensor, ObjectInstance};
+    use runmat_value::{
+        Binary16, ComplexTensor, ExactArrayStorage, HalfArray, IntValue, ObjectInstance,
+    };
     use std::{
         future::Future,
         num::NonZeroU64,
@@ -312,26 +317,255 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
     };
 
     let (runtime, ledger, cancellation) = runtime(1 << 20);
+    let call = |arguments: &[Value], requested_outputs| {
+        block_on(call_builtin_async_with_outputs_in_context(
+            &runtime,
+            "half",
+            arguments,
+            requested_outputs,
+        ))
+    };
     let input =
         Value::ComplexTensor(ComplexTensor::from_f32(vec![(1.0, -0.0); 6], vec![1, 2, 3]).unwrap());
-    let args = FunctionArgumentView::from_slice(std::slice::from_ref(&input));
-    assert!(block_on(runtime.construct_half_value(args, 2)).is_err());
+    let args = std::slice::from_ref(&input);
+    assert!(call(args, 2).is_err());
+    assert!(call(&[], 1).is_err());
     let unissued = [Value::Object(ObjectInstance::new(
         runmat_types::standard::HALF,
     ))];
-    assert!(
-        block_on(runtime.construct_half_value(FunctionArgumentView::from_slice(&unissued), 1))
-            .is_err()
+    assert_eq!(
+        call(&unissued, 1).unwrap_err().identifier(),
+        Some("RunMat:half:InvalidInput"),
     );
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    let value = block_on(runtime.construct_half_value(args, 1)).unwrap();
+    let value = call(args, 1).unwrap();
     let Value::Object(half) = value.value() else {
         panic!("intrinsic half");
     };
     let half = half.half_array().unwrap();
     assert_eq!(half.shape(), [1, 2, 3]);
     assert_eq!(half.as_complex_slice().unwrap()[5].1.to_bits(), 0x8000);
+    for (name, extra) in [
+        ("isobject", None),
+        ("isnumeric", None),
+        ("isa", Some(Value::from("half"))),
+        ("isa", Some(Value::from("float"))),
+    ] {
+        let mut args = vec![value.value().clone()];
+        args.extend(extra);
+        let result = block_on(call_builtin_async_with_outputs_in_context(
+            &runtime, name, &args, 1,
+        ))
+        .unwrap();
+        assert_eq!(result.value(), &Value::Bool(true), "{name}");
+    }
     assert!(ledger.snapshot().live_reserved_bytes > 0);
+    for (builtin, bits) in [("zeros", 0), ("ones", 0x3c00)] {
+        let prototype_bytes = ledger.snapshot().live_reserved_bytes;
+        let class = runmat_value::CharArray::new_row("half");
+        let size = runmat_value::Tensor::new(vec![2.0, 3.0, 4.0], vec![1, 3]).unwrap();
+        for (args, shape, complex) in [
+            (vec![Value::CharArray(class)], &[1, 1][..], false),
+            (
+                vec![Value::Num(2.0), Value::string("half")],
+                &[2, 2][..],
+                false,
+            ),
+            (
+                vec![Value::Tensor(size), Value::string("half")],
+                &[2, 3, 4][..],
+                false,
+            ),
+            (
+                vec![Value::string("like"), value.value().clone()],
+                &[1, 1][..],
+                true,
+            ),
+            (
+                vec![
+                    Value::Int(IntValue::I64(-2)),
+                    Value::Num(3.0),
+                    Value::string("like"),
+                    value.value().clone(),
+                ],
+                &[0, 3][..],
+                true,
+            ),
+            (
+                vec![
+                    Value::Num(2.0),
+                    Value::Num(1.0),
+                    Value::Num(4.0),
+                    Value::string("like"),
+                    value.value().clone(),
+                ],
+                &[2, 1, 4][..],
+                true,
+            ),
+        ] {
+            let fill = block_on(call_builtin_async_with_outputs_in_context(
+                &runtime, builtin, &args, 1,
+            ))
+            .unwrap();
+            let Value::Object(object) = fill.value() else {
+                panic!("{builtin} did not produce a half object")
+            };
+            let array = object.half_array().unwrap();
+            assert_eq!(array.shape(), shape);
+            assert_eq!(array.is_real(), !complex);
+            if complex {
+                assert!(array
+                    .as_complex_slice()
+                    .unwrap()
+                    .iter()
+                    .all(|entry| entry.0.to_bits() == bits && entry.1.to_bits() == 0));
+            } else {
+                assert!(array
+                    .as_real_slice()
+                    .unwrap()
+                    .iter()
+                    .all(|entry| entry.to_bits() == bits));
+            }
+            assert!(ledger.snapshot().live_reserved_bytes > prototype_bytes);
+            drop(fill);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, prototype_bytes);
+        }
+        let forged = [Value::string("like"), unissued[0].clone()];
+        assert!(block_on(call_builtin_async_with_outputs_in_context(
+            &runtime, builtin, &forged, 1
+        ))
+        .is_err());
+        let unsupported_gpu = [
+            Value::Num(2.0),
+            Value::string("half"),
+            Value::string("gpuArray"),
+        ];
+        assert!(block_on(call_builtin_async_with_outputs_in_context(
+            &runtime,
+            builtin,
+            &unsupported_gpu,
+            1
+        ))
+        .is_err());
+    }
+    let prototype_bytes = ledger.snapshot().live_reserved_bytes;
+    for (args, shape, complex, bits) in [
+        (
+            vec![Value::from("half")],
+            [1, 1],
+            false,
+            &[0x3c00][..],
+        ),
+        (
+            vec![
+                Value::Tensor(runmat_value::Tensor::new(vec![3.0, 2.0], vec![1, 2]).unwrap()),
+                Value::from("half"),
+            ],
+            [3, 2],
+            false,
+            &[0x3c00, 0, 0, 0, 0x3c00, 0][..],
+        ),
+        (
+            vec![
+                Value::Num(2.0),
+                Value::Num(3.0),
+                Value::from("like"),
+                value.value().clone(),
+            ],
+            [2, 3],
+            true,
+            &[0x3c00, 0, 0, 0x3c00, 0, 0][..],
+        ),
+        (
+            vec![
+                Value::Num(0.0),
+                Value::Num(2.0),
+                Value::from("like"),
+                value.value().clone(),
+            ],
+            [0, 2],
+            true,
+            &[][..],
+        ),
+    ] {
+        let result = block_on(call_builtin_async_with_outputs_in_context(&runtime, "eye", &args, 1))
+            .unwrap();
+        let identity = crate::execution::half::prototype(result.value()).unwrap();
+        assert_eq!(identity.shape(), shape);
+        assert_eq!(identity.is_real(), !complex);
+        if let Some(values) = identity.as_real_slice() {
+            assert_eq!(values.len(), bits.len());
+            assert!(values.iter().zip(bits).all(|(value, &bits)| value.to_bits() == bits));
+        } else {
+            let values = identity.as_complex_slice().unwrap();
+            assert_eq!(values.len(), bits.len());
+            assert!(values.iter().zip(bits).all(|(value, &bits)| {
+                value.0.to_bits() == bits && value.1.to_bits() == 0
+            }));
+        }
+        assert!(ledger.snapshot().live_reserved_bytes > prototype_bytes);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, prototype_bytes);
+    }
+    let forged = [Value::from("like"), unissued[0].clone()];
+    assert!(block_on(call_builtin_async_with_outputs_in_context(&runtime, "eye", &forged, 1)).is_err());
+    drop(value);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let bits = [0x8000, 0x0001, 0x7d42, 0x7bff];
+    let binary16 = HalfArray::from_shared_real(
+        SharedShape::new_unmanaged(vec![1, 2, 2]),
+        ExactArrayStorage::shared_unbounded(bits.into_iter().map(Binary16::from_bits).collect()),
+    )
+    .unwrap();
+    let existing = Value::Object(ObjectInstance::new_half_unbounded(binary16));
+    let reconverted = call(&[existing], 1).unwrap();
+    let Value::Object(result) = reconverted.value() else {
+        panic!("an issued half operand converts to half");
+    };
+    let result = result.half_array().unwrap();
+    assert_eq!(result.shape(), [1, 2, 2]);
+    for (component, expected) in result.as_real_slice().unwrap().iter().zip(bits) {
+        assert_eq!(component.to_bits(), expected);
+    }
+    drop(reconverted);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    for (source, expected) in [
+        (Value::Bool(true), 0x3c00),
+        (Value::Int(IntValue::U64(u64::MAX)), 0x7c00),
+        (Value::Num(-0.0), 0x8000),
+    ] {
+        let value = call(&[source], 1).unwrap();
+        let Value::Object(object) = value.value() else {
+            panic!("intrinsic binary16 scalar");
+        };
+        let half = object.half_array().unwrap();
+        assert_eq!(half.shape(), [1, 1]);
+        assert_eq!(half.as_real_slice().unwrap()[0].to_bits(), expected);
+    }
+
+    // This value rounds down if conversion first goes through single.
+    // The public constructor must round each original binary64 component.
+    let above_tie = 1.0 + 2.0_f64.powi(-11) + 2.0_f64.powi(-40);
+    let source = Value::ComplexTensor(
+        ComplexTensor::new(vec![(above_tie, -above_tie)], vec![1, 1]).unwrap(),
+    );
+    let value = call(&[source], 1).unwrap();
+    let widened = block_on(call_builtin_async_with_outputs_in_context(
+        &runtime,
+        "double",
+        std::slice::from_ref(value.value()),
+        1,
+    ))
+    .unwrap();
+    let Value::ComplexTensor(widened_tensor) = widened.value() else {
+        panic!("complex widening must keep both rounded components");
+    };
+    let pair = widened_tensor.as_f64_slice().unwrap()[0];
+    let rounded = 1.0 + 2.0_f64.powi(-10);
+    assert_eq!((pair.0, pair.1), (rounded, -rounded));
+    drop(widened);
     drop(value);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
@@ -354,6 +588,32 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
         .identifier()
         .is_some_and(|id| id.ends_with(":Cancelled")));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    // The own-shape fill uses the same selected cooperative builder, and
+    // managed reservations refund if it is canceled before publication.
+    let (fill_runtime, fill_ledger, fill_cancellation) = self::runtime(1 << 20);
+    let budget = CpuCooperationBudget::with_test_turn(
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(4).unwrap()),
+        fill_cancellation.token(),
+        || Box::pin(futures::future::pending()),
+    );
+    let mut pending = std::pin::pin!(filled_with_budget(
+        Some(&fill_runtime),
+        &[1, 2, 3],
+        true,
+        Binary16::ONE,
+        Some(budget),
+    ));
+    assert!(pending.as_mut().poll(&mut cx).is_pending());
+    assert!(fill_ledger.snapshot().live_reserved_bytes > 0);
+    fill_cancellation.cancel(CancellationReason::User);
+    let Poll::Ready(Err(error)) = pending.as_mut().poll(&mut cx) else {
+        panic!("cancellation must retire the pending filled array");
+    };
+    assert!(error
+        .identifier()
+        .is_some_and(|id| id.ends_with(":Cancelled")));
+    assert_eq!(fill_ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]
@@ -426,17 +686,75 @@ fn intrinsic_half_predicates_preserve_complex_storage_shape_and_managed_masks() 
     let call = |name| block_on(call_builtin_async_in_context(&runtime, name, args)).unwrap();
     assert_eq!(call("isreal").value(), &Value::Bool(false));
     assert_eq!(call("isfinite").value(), &Value::Bool(true));
+    let conversion_error = |input: &Value, reason: &str| {
+        let error = block_on(call_builtin_async_in_context(
+            &runtime,
+            "logical",
+            std::slice::from_ref(input),
+        ))
+        .unwrap_err();
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:logical:ConversionNotPossible")
+        );
+        assert!(error.message().contains(reason), "{error}");
+    };
+    conversion_error(scalar.value(), "complex");
+    let zero = make_half(Value::Num(-0.0));
+    assert_eq!(
+        block_on(call_builtin_async_in_context(
+            &runtime,
+            "logical",
+            std::slice::from_ref(zero.value()),
+        ))
+        .unwrap()
+        .value(),
+        &Value::Bool(false),
+    );
+    drop(zero);
+
+    let real = make_half(Value::Tensor(
+        Tensor::new(
+            vec![0.0, -0.0, 2.0_f64.powi(-24), f64::NEG_INFINITY],
+            vec![2, 1, 2],
+        )
+        .unwrap(),
+    ));
+    let before = ledger.snapshot().live_reserved_bytes;
+    let logical = block_on(call_builtin_async_in_context(
+        &runtime,
+        "logical",
+        std::slice::from_ref(real.value()),
+    ))
+    .unwrap();
+    let Value::LogicalArray(cast) = logical.value() else {
+        panic!("logical conversion must retain the half dimensions");
+    };
+    assert_eq!(cast.shape.as_slice(), [2, 1, 2]);
+    assert_eq!(cast.data.as_slice(), [0, 0, 1, 1]);
+    assert!(ledger.snapshot().live_reserved_bytes > before);
+    drop(logical);
+    let nan = make_half(Value::Tensor(
+        Tensor::new(vec![1.0, 0.0, f64::NAN, 2.0], vec![2, 2]).unwrap(),
+    ));
+    let before = ledger.snapshot().live_reserved_bytes;
+    conversion_error(nan.value(), "NaN");
+    assert_eq!(ledger.snapshot().live_reserved_bytes, before);
+    drop(nan);
+
     let empty = make_half(Value::Tensor(Tensor::new(vec![], vec![0, 2, 3]).unwrap()));
     let args = std::slice::from_ref(empty.value());
     let call = |name| block_on(call_builtin_async_in_context(&runtime, name, args)).unwrap();
     assert_eq!(call("isreal").value(), &Value::Bool(true));
     assert_eq!(call("allfinite").value(), &Value::Bool(true));
-    let result = call("isfinite");
-    let Value::LogicalArray(mask) = result.value() else {
-        panic!("empty half returns a shaped logical mask");
-    };
-    assert_eq!(mask.shape.as_slice(), [0, 2, 3]);
-    assert!(mask.data.as_slice().is_empty());
+    for name in ["isfinite", "logical"] {
+        let result = call(name);
+        let Value::LogicalArray(mask) = result.value() else {
+            panic!("{name}: empty half must return a shaped logical mask");
+        };
+        assert_eq!(mask.shape.as_slice(), [0, 2, 3]);
+        assert!(mask.data.as_slice().is_empty());
+    }
 
     let (denied, denied_ledger, _) = self::runtime(1);
     assert!(block_on(call_builtin_async_in_context(
@@ -445,8 +763,14 @@ fn intrinsic_half_predicates_preserve_complex_storage_shape_and_managed_masks() 
         std::slice::from_ref(half.value()),
     ))
     .is_err());
+    assert!(block_on(call_builtin_async_in_context(
+        &denied,
+        "logical",
+        std::slice::from_ref(real.value()),
+    ))
+    .is_err());
     assert_eq!(denied_ledger.snapshot().live_reserved_bytes, 0);
-    drop((result, empty, scalar, half));
+    drop((real, empty, scalar, half));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 
@@ -640,6 +964,234 @@ fn intrinsic_half_additive_broadcast_rounds_once_and_owns_selected_output() {
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     let (denied, ledger, _) = runtime(1);
     assert!(block_on(call_builtin_async_in_context(&denied, "plus", &args)).is_err());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+}
+
+#[test]
+fn intrinsic_half_complex_components_preserve_bits_shape_and_selected_claims() {
+    use crate::dispatcher::call_builtin_async_in_context;
+    use futures::executor::block_on;
+    use runmat_value::{
+        Binary16, ComplexElement, ExactArrayStorage, HalfArray, IntValue, NumericDType,
+        ObjectInstance,
+    };
+
+    let shape = SharedShape::new_unmanaged(vec![1, 2, 2]);
+    let bits = [
+        (0x8000, 0),
+        (0x7d13, 0xfe62),
+        (0x7c00, 0x8001),
+        (0x3c00, 0x8000),
+    ];
+    let source = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_shared_complex(
+            shape.clone(),
+            ExactArrayStorage::shared_unbounded(
+                bits.into_iter()
+                    .map(|(re, im)| {
+                        ComplexElement(Binary16::from_bits(re), Binary16::from_bits(im))
+                    })
+                    .collect(),
+            ),
+        )
+        .unwrap(),
+    ));
+    let (runtime, ledger, _) = runtime(1 << 20);
+    let call = |name: &str, input: &Value| {
+        block_on(call_builtin_async_in_context(
+            &runtime,
+            name,
+            std::slice::from_ref(input),
+        ))
+        .unwrap()
+    };
+    let real = call("real", &source);
+    let imag = call("imag", &source);
+    let conjugate = call("conj", &source);
+    for (output, index) in [(&real, 0), (&imag, 1)] {
+        let Value::Object(output) = output.value() else {
+            panic!("half projection must keep its numeric class");
+        };
+        let output = output.half_array().unwrap();
+        assert_eq!(output.shape(), [1, 2, 2]);
+        assert_eq!(
+            output.shared_shape().shared_storage_identity(),
+            shape.shared_storage_identity()
+        );
+        for (component, (re, im)) in output.as_real_slice().unwrap().iter().zip(bits) {
+            assert_eq!(component.to_bits(), if index == 0 { re } else { im });
+        }
+    }
+    let Value::Object(output) = conjugate.value() else {
+        panic!("half conjugate must keep its numeric class");
+    };
+    let output = output.half_array().unwrap();
+    assert_eq!(output.shape(), [1, 2, 2]);
+    for (component, (re, im)) in output.as_complex_slice().unwrap().iter().zip(bits) {
+        assert_eq!(
+            (component.0.to_bits(), component.1.to_bits()),
+            (re, im ^ 0x8000)
+        );
+    }
+
+    let Value::Object(real_input) = real.value() else {
+        unreachable!()
+    };
+    let live = ledger.snapshot().live_claimed_bytes;
+    for name in ["real", "conj"] {
+        let output = call(name, real.value());
+        let Value::Object(output) = output.value() else {
+            panic!("real half is an identity for {name}");
+        };
+        assert!(std::ptr::eq(
+            output.half_array().unwrap(),
+            real_input.half_array().unwrap()
+        ));
+        assert_eq!(ledger.snapshot().live_claimed_bytes, live);
+    }
+    let zeros = call("imag", real.value());
+    let Value::Object(output) = zeros.value() else {
+        panic!("imag(real half) must be typed half zeros");
+    };
+    let output = output.half_array().unwrap();
+    assert_eq!(output.shape(), [1, 2, 2]);
+    assert!(output
+        .as_real_slice()
+        .unwrap()
+        .iter()
+        .all(|value| value.to_bits() == 0));
+
+    // Exercise the registered constructor and sqrt, including array-wide
+    // complexity promotion and exact binary16 rounding after root evaluation.
+    let tensor = |values| Value::Tensor(runmat_value::Tensor::new(values, vec![1, 2, 2]).unwrap());
+    for (radicands, real_bits, complex_bits) in [
+        (
+            tensor(vec![-0.0, 2.0, 2.0_f64.powi(-24), f64::INFINITY]),
+            Some([0, 0x3da8, 0x0c00, 0x7c00]),
+            None,
+        ),
+        (
+            tensor(vec![4.0, -9.0, -0.0, f64::INFINITY]),
+            None,
+            Some([(0x4000, 0), (0, 0x4200), (0, 0), (0x7c00, 0)]),
+        ),
+        (
+            Value::ComplexTensor(
+                runmat_value::ComplexTensor::new(
+                    vec![(3.0, -4.0), (3.0, 4.0), (4.0, -0.0), (-4.0, 0.0)],
+                    vec![1, 2, 2],
+                )
+                .unwrap(),
+            ),
+            None,
+            Some([(0x4000, 0xbc00), (0x4000, 0x3c00), (0x4000, 0), (0, 0x4000)]),
+        ),
+    ] {
+        let input = call("half", &radicands);
+        let Value::Object(input_half) = input.value() else {
+            panic!("expected issued half radicands");
+        };
+        let retained = ledger.snapshot().live_claimed_bytes;
+        let result = call("sqrt", input.value());
+        let Value::Object(result_half) = result.value() else {
+            panic!("sqrt must retain half");
+        };
+        let result_half = result_half.half_array().unwrap();
+        assert_eq!(result_half.shape(), [1, 2, 2]);
+        assert_eq!(
+            result_half.shared_shape().shared_storage_identity(),
+            input_half
+                .half_array()
+                .unwrap()
+                .shared_shape()
+                .shared_storage_identity()
+        );
+        if let Some(bits) = real_bits {
+            for (value, expected) in result_half.as_real_slice().unwrap().iter().zip(bits) {
+                assert_eq!(value.to_bits(), expected);
+            }
+        } else {
+            for (value, expected) in result_half
+                .as_complex_slice()
+                .unwrap()
+                .iter()
+                .zip(complex_bits.unwrap())
+            {
+                assert_eq!((value.0.to_bits(), value.1.to_bits()), expected);
+            }
+        }
+        assert!(ledger.snapshot().live_claimed_bytes > retained);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
+    }
+
+    let scalar = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_value_unbounded(&Value::Num(2.5)).unwrap(),
+    ));
+    let empty = Value::Object(ObjectInstance::new_half_unbounded(
+        HalfArray::from_value_unbounded(&Value::Tensor(
+            runmat_value::Tensor::new(vec![], vec![0, 2, 3]).unwrap(),
+        ))
+        .unwrap(),
+    ));
+    for (name, dtype, max) in [
+        ("int8", NumericDType::I8, IntValue::I8(i8::MAX)),
+        ("int16", NumericDType::I16, IntValue::I16(i16::MAX)),
+        ("int32", NumericDType::I32, IntValue::I32(i32::MAX)),
+        ("int64", NumericDType::I64, IntValue::I64(i64::MAX)),
+        ("uint8", NumericDType::U8, IntValue::U8(u8::MAX)),
+        ("uint16", NumericDType::U16, IntValue::U16(u16::MAX)),
+        ("uint32", NumericDType::U32, IntValue::U32(u32::MAX)),
+        ("uint64", NumericDType::U64, IntValue::U64(u64::MAX)),
+    ] {
+        let before = ledger.snapshot().live_claimed_bytes;
+        let converted = call(name, &source);
+        let Value::ComplexTensor(result) = converted.value() else {
+            panic!("{name} must preserve complexity");
+        };
+        assert_eq!(result.shape(), [1, 2, 2]);
+        assert_eq!(result.numeric_dtype(), dtype);
+        let storage = result.integer_storage().unwrap();
+        assert_eq!(storage.real().value_at(2), Some(max));
+        assert!(storage
+            .imag()
+            .exact_values()
+            .iter()
+            .all(|value| value.to_i64() == 0));
+        assert!(ledger.snapshot().live_claimed_bytes > before);
+        let real = call(name, real.value());
+        let Value::Tensor(result) = real.value() else {
+            panic!("{name} must preserve a real array's shape");
+        };
+        assert_eq!(result.shape(), [1, 2, 2]);
+        assert_eq!(result.numeric_dtype(), dtype);
+        assert_eq!(
+            result
+                .integer_storage()
+                .unwrap()
+                .value_at(1)
+                .unwrap()
+                .to_i64(),
+            0
+        );
+        let typed_empty = call(name, &empty);
+        let Value::Tensor(result) = typed_empty.value() else {
+            panic!("{name} must preserve a typed empty");
+        };
+        assert_eq!(result.shape(), [0, 2, 3]);
+        assert_eq!(result.numeric_dtype(), dtype);
+        let scalar = call(name, &scalar);
+        let Value::Int(result) = scalar.value() else {
+            panic!("{name} must return a typed scalar");
+        };
+        assert_eq!(NumericDType::from(result.integer_class()), dtype);
+        assert_eq!(result.to_i64(), 3);
+        drop((converted, real, typed_empty, scalar));
+        assert_eq!(ledger.snapshot().live_claimed_bytes, before);
+    }
+
+    assert!(shape.is_admitted());
+    drop((conjugate, real, imag, zeros, source, shape));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 

@@ -1,6 +1,7 @@
 #[macro_use]
 mod contract;
 mod double;
+mod half;
 mod single;
 
 pub use double::{
@@ -10,6 +11,7 @@ pub use double::{
     ERROR_INVALID_INPUT as DOUBLE_ERROR_INVALID_INPUT, EXTENSIONS as DOUBLE_EXTENSIONS,
     INTEGER_CAPABILITIES as DOUBLE_INTEGER_CAPABILITIES, LIKE_EXTENSION as DOUBLE_LIKE_EXTENSION,
 };
+pub use half::HALF_CATALOG_ENTRY;
 pub use single::{
     CATALOG_ENTRY as SINGLE_CATALOG_ENTRY, DESCRIPTOR as SINGLE_DESCRIPTOR,
     ERROR_GPU_UNSUPPORTED as SINGLE_ERROR_GPU_UNSUPPORTED, ERROR_INTERNAL as SINGLE_ERROR_INTERNAL,
@@ -19,8 +21,11 @@ pub use single::{
     LIKE_EXTENSION as SINGLE_LIKE_OUTPUT_EXTENSION,
 };
 
-pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] =
-    &[&DOUBLE_CATALOG_ENTRY, &SINGLE_CATALOG_ENTRY];
+pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
+    &DOUBLE_CATALOG_ENTRY,
+    &HALF_CATALOG_ENTRY,
+    &SINGLE_CATALOG_ENTRY,
+];
 
 #[cfg(test)]
 mod tests;

@@ -14,7 +14,7 @@ use runmat_macros::runtime_builtin;
 use runmat_value::Value;
 
 use crate::context::RuntimeContext;
-use crate::execution::{RootedValue, RootedValueLease};
+use crate::execution::{half::HalfComponents, RootedValue, RootedValueLease};
 use crate::BuiltinResult;
 const BUILTIN_NAME: &str = "conj";
 
@@ -39,6 +39,7 @@ async fn conj_builtin(runtime: Option<RuntimeContext>, value: Value) -> BuiltinR
     super::preparation::execute(
         runtime.as_ref(),
         runmat_builtins::CONJ_CATALOG_ENTRY.identity,
+        HalfComponents::Conjugate,
         value,
         |value| async move {
             let conjugated = match value {

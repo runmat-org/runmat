@@ -30,6 +30,10 @@ impl Binary16 {
         self.0
     }
 
+    pub const fn is_zero(self) -> bool {
+        self.0 & 0x7fff == 0
+    }
+
     pub const fn is_nan(self) -> bool {
         self.0 & 0x7fff > 0x7c00
     }
@@ -40,6 +44,18 @@ impl Binary16 {
 
     pub const fn is_finite(self) -> bool {
         self.0 & 0x7c00 != 0x7c00
+    }
+
+    /// Positive IEEE spacing at the magnitude of this component. Both zero
+    /// signs and the subnormal binade have the least positive spacing.
+    pub const fn spacing(self) -> Self {
+        let exponent = (self.0 >> 10) & 0x1f;
+        match exponent {
+            0 => Self(1),
+            1..=10 => Self(1 << (exponent - 1)),
+            31 => Self(0x7e00),
+            _ => Self((exponent - 10) << 10),
+        }
     }
 
     /// Round all 53 significand bits directly to binary16, round-to-nearest
@@ -202,6 +218,11 @@ pub struct HalfArray {
 
 impl HalfArray {
     pub const CLASS: StaticClassIdentity = standard::HALF;
+
+    /// Validate and count the elements before preparing binary16 backing.
+    pub fn shape_element_count(shape: &[usize]) -> Result<usize, AllocationError> {
+        checked_len(shape)
+    }
 
     /// Publish exact components produced by an existing shaped array owner.
     /// Nonempty storage must share its backing so aliases cannot duplicate it.

@@ -1,6 +1,6 @@
 use runmat_types::{
-    AliasFact, ContiguityFact, DynamicReason, LayoutFact, MutationFact, StorageFact, ValueFact,
-    ViewFact,
+    standard, AliasFact, ContiguityFact, DynamicReason, LayoutFact, MutationFact, ObjectFact,
+    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact, ViewFact,
 };
 
 mod floating;
@@ -8,6 +8,28 @@ mod floating;
 mod tests;
 
 pub(in crate::catalog::inference) use floating::materialize_floating_result;
+
+pub(crate) fn intrinsic_half_fact(shape: ShapeFact) -> ValueFact {
+    // Half has a native value payload, but is not an ordinary Tensor dtype.
+    let mut output = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::HALF.owned()),
+            properties_complete: false,
+            properties: Default::default(),
+            handle_semantics: Some(false),
+        }),
+        shape,
+        StorageFact::Opaque,
+    );
+    output.residency = ResidencyFact::Host;
+    output
+}
+
+pub(crate) fn is_intrinsic_half(input: &ValueFact) -> bool {
+    matches!(&input.kind, ValueKindFact::Object(object)
+        if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::HALF)))
+}
 
 pub(crate) fn materialize(output: &mut ValueFact) {
     output.storage = if output.is_scalar() {

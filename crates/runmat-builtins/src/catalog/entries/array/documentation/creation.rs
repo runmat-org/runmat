@@ -95,7 +95,8 @@ const ZEROS_EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidenc
 const ZEROS_SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Behavior", paragraphs: &[
         "`zeros()` returns scalar double zero. `zeros(n)` creates an `n`-by-`n` matrix; separate dimensions or a row size vector create the requested dense N-D shape. Size controls accept double, single, and all eight fixed-width integer classes.",
-        "A trailing class name selects double, single, logical, or any fixed-width integer output. `zeros(..., \"like\", prototype)` preserves the prototype's class, sparsity, complexity, and supported residency. Integer output uses native fixed-width storage.",
+        "A trailing class name selects double, single, half, logical, or any fixed-width integer output. `zeros(..., \"like\", prototype)` preserves the prototype's class, sparsity, complexity, and supported residency.",
+        "`zeros(2, 3, \"half\")` creates a real 2-by-3 half array. A half prototype passed with `like` preserves real or complex storage, and `zeros(\"like\", H)` creates a scalar rather than copying H's dimensions. Both forms create dense host data and fill each component with positive zero.",
         "RunMat mode additionally accepts a column size vector, a resident numeric size control, or a prototype without the `like` keyword. Use the explicit compatible forms when source must run under a MATLAB compatibility pin.",
     ] },
     BuiltinDocumentationSection { heading: "GPU execution", paragraphs: &[
@@ -119,7 +120,7 @@ const ZEROS_FAQS: &[BuiltinDocumentationFaq] = &[
     BuiltinDocumentationFaq { question: "What does `zeros()` return?", answer: "It returns scalar double zero." },
     BuiltinDocumentationFaq { question: "What does `zeros(n)` return?", answer: "It returns an `n`-by-`n` dense double matrix." },
     BuiltinDocumentationFaq { question: "How do I create an N-D array?", answer: "Pass each dimension separately or provide one row size vector, such as `zeros([2 3 4])`." },
-    BuiltinDocumentationFaq { question: "Which output classes can I request?", answer: "Double, single, logical, and all eight fixed-width integer classes are supported." },
+    BuiltinDocumentationFaq { question: "Which output classes can I request?", answer: "Double, single, half, logical, and all eight fixed-width integer classes are supported. Half output uses host storage." },
     BuiltinDocumentationFaq { question: "How do I match another value?", answer: "Use `zeros(..., \"like\", prototype)` to preserve its class, sparsity, complexity, and supported residency." },
     BuiltinDocumentationFaq { question: "Can `zeros` allocate on a GPU?", answer: "Yes. A resident `like` prototype selects the owning provider; the planner can also place eligible results automatically." },
     BuiltinDocumentationFaq { question: "Does a provider need a native zero-allocation hook?", answer: "No. RunMat can upload a correctly typed host zero value when that hook is unavailable." },
@@ -158,7 +159,7 @@ const ZEROS_LINKS: &[BuiltinDocumentationLink] = &[
 pub(in super::super) const ZEROS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("zeros"), slug: Some("zeros"), summary: "Create zero-filled arrays with a selected shape, class, storage, and residency.",
-    description: "`zeros` creates scalar, matrix, or N-D zero values from dimensions or a size vector. Numeric class names and `like` prototypes select typed storage and supported placement. For an object prototype, `zeros(..., 'like', prototype)` invokes its `zerosLike(prototype, ...)` method, or its static `zeros(...)` method if `zerosLike` is absent. Dimension arguments retain their original order and form. Method errors are returned without trying another creation method.",
+    description: "`zeros` creates scalar, matrix, or N-D zero values from dimensions or a size vector. Numeric class names and `like` prototypes select typed storage and supported placement. For a user-defined object prototype, `zeros(..., 'like', prototype)` invokes its `zerosLike(prototype, ...)` method, or its static `zeros(...)` method if `zerosLike` is absent. Dimension arguments retain their original order and form. Method errors are returned without trying another creation method.",
     keywords: &["zeros", "array", "preallocation", "logical", "integer", "gpu", "like", "size"],
     related: &["eye", "false", "gather", "gpuArray", "ones", "sparse"],
     sections: ZEROS_SECTIONS, examples: ZEROS_EXAMPLES, example_exemption: None, faqs: ZEROS_FAQS,

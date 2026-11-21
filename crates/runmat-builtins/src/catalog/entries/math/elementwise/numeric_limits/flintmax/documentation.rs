@@ -61,7 +61,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("flintmax"),
     slug: Some("flintmax"),
     summary: "Return the largest consecutive integer in a floating-point class.",
-    description: "`flintmax` returns the largest consecutive integer representable in `double` or `single`: 2^53 for `double` and 2^24 for `single`. The `like` form derives its representation and applicable placement from a floating-point prototype.",
+    description: "`flintmax` returns the largest consecutive integer representable in the requested floating-point class: 2^53 for `double`, 2^24 for `single`, or 2048 for `half`. The `like` form derives its representation and applicable placement from a floating-point prototype.",
     keywords: &["flintmax", "floating point", "integer precision", "single", "double", "like", "gpu", "distributed"],
     related: &["realmax", "realmin", "intmax"],
     sections: SECTIONS,

@@ -1,10 +1,10 @@
 use crate::NumericLimitRule;
 use runmat_types::{
-    DynamicReason, InferenceDiagnostic, NumericClass, NumericDomain, NumericFact, StorageFact,
-    ValueFact, ValueKindFact,
+    standard, DynamicReason, InferenceDiagnostic, NumericClass, NumericDomain, NumericFact,
+    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 
-use super::super::super::argument_error;
+use super::super::super::{argument_error, intrinsic_half_fact};
 
 pub(super) fn default(rule: NumericLimitRule) -> ValueFact {
     let class = match rule {
@@ -33,12 +33,42 @@ pub(super) fn scalar(class: NumericClass, domain: NumericDomain) -> ValueFact {
     output
 }
 
+pub(super) fn is_half(value: &ValueFact) -> bool {
+    matches!(
+        &value.kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::HALF))
+    )
+}
+
+pub(super) fn supports_half(value: &ValueFact) -> bool {
+    value.storage != StorageFact::Sparse
+        && !matches!(
+            value.residency,
+            ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+        )
+}
+
+pub(super) fn half_scalar() -> ValueFact {
+    intrinsic_half_fact(ShapeFact::from(vec![Some(1), Some(1)]))
+}
+
 pub(super) fn like(
     rule: NumericLimitRule,
     prototype: &ValueFact,
     builtin: &str,
     diagnostics: &mut Vec<InferenceDiagnostic>,
 ) -> ValueFact {
+    if matches!(rule, NumericLimitRule::Floating(_)) && is_half(prototype) {
+        if supports_half(prototype) {
+            return half_scalar();
+        }
+        diagnostics.push(argument_error(
+            "RM-CATALOG-NUMERIC-LIMIT-PROTOTYPE",
+            format!("{builtin} requires a dense host half prototype"),
+            1,
+        ));
+        return ValueFact::unknown(DynamicReason::UnsupportedRepresentation);
+    }
     let ValueKindFact::Numeric(numeric) = prototype.kind else {
         if !matches!(prototype.kind, ValueKindFact::Unknown) {
             diagnostics.push(argument_error(

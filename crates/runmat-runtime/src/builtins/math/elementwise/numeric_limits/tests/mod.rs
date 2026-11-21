@@ -18,15 +18,15 @@ fn intmin(arguments: Vec<Value>) -> BuiltinResult<Value> {
 }
 
 fn realmax(arguments: Vec<Value>) -> BuiltinResult<Value> {
-    super::realmax::realmax_builtin(inputs(arguments)?)
+    super::realmax::realmax_builtin(None, inputs(arguments)?)
 }
 
 fn realmin(arguments: Vec<Value>) -> BuiltinResult<Value> {
-    super::realmin::realmin_builtin(inputs(arguments)?)
+    super::realmin::realmin_builtin(None, inputs(arguments)?)
 }
 
 fn flintmax(arguments: Vec<Value>) -> BuiltinResult<Value> {
-    super::flintmax::flintmax_builtin(inputs(arguments)?)
+    super::flintmax::flintmax_builtin(None, inputs(arguments)?)
 }
 
 fn eps(arguments: Vec<Value>) -> BuiltinResult<Value> {

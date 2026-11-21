@@ -16,6 +16,15 @@ pub(super) async fn execute(
 ) -> BuiltinResult<RootedValue> {
     let _input = RootedValueLease::for_values(std::iter::once(&value))
         .map_err(|cause| cause.into_runtime_error())?;
+    if let Value::Object(object) = &value {
+        if let Some(half) = object.half_array() {
+            let output = super::half::convert(runtime, half, target).await?;
+            return match runtime {
+                Some(runtime) => RootedValue::in_context(output, runtime),
+                None => RootedValue::new(output).map_err(|cause| cause.into_runtime_error()),
+            };
+        }
+    }
     if !admits_preparation(&value).map_err(error)? {
         let converted = cast_value(value, target).await.map_err(error)?;
         return RootedValue::new(converted).map_err(|cause| cause.into_runtime_error());

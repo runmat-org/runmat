@@ -14,5 +14,5 @@ pub(super) fn intmin_builtin(arguments: crate::call::BuiltinArguments) -> Builti
         &runmat_builtins::NUMERIC_LIMIT_ERROR_INVALID_SYNTAX,
         "intmin",
     )?;
-    super::execute::run(arguments, super::operation::LimitOperation::INTMIN)
+    super::execute::run(arguments, super::operation::LimitOperation::INTMIN, None)
 }

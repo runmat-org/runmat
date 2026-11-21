@@ -110,5 +110,25 @@ fn integer_conversion_unknown_domain_keeps_shape_and_placement_without_real_clai
         assert_eq!(result.outputs[0].kind, ValueKindFact::Unknown);
         assert_eq!(result.outputs[0].shape, input.shape);
         assert_eq!(result.outputs[0].residency, input.residency);
+
+        input.kind = ValueKindFact::Object(runmat_types::ObjectFact {
+            class: None,
+            runtime_class: Some(runmat_types::standard::HALF.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        });
+        input.storage = StorageFact::Opaque;
+        let result = infer_catalog_call(entry, &request(input.clone()));
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.outputs[0].kind, ValueKindFact::Unknown);
+        assert_eq!(result.outputs[0].shape, input.shape);
+        assert_eq!(result.outputs[0].storage, StorageFact::Dense);
+        assert_eq!(result.outputs[0].residency, ResidencyFact::Host);
+
+        input.shape = ShapeFact::from(vec![Some(1), Some(1)]);
+        let result = infer_catalog_call(entry, &request(input));
+        assert!(result.diagnostics.is_empty());
+        assert_eq!(result.outputs[0].storage, StorageFact::Unknown);
     }
 }
