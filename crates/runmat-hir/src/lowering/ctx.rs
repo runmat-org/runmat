@@ -87,6 +87,7 @@ struct LoweringCtx {
     runmat_extensions_enabled: bool,
     top_level_await_enabled: bool,
     function_names: HashMap<String, FunctionId>,
+    module_function_names: HashMap<ModuleId, HashMap<String, FunctionId>>,
     local_function_name_scopes: Vec<HashMap<String, FunctionId>>,
     function_import_scopes: Vec<Vec<HirImport>>,
     class_names: HashMap<String, ClassId>,
@@ -316,6 +317,7 @@ impl LoweringCtx {
             runmat_extensions_enabled: context.runmat_extensions_enabled,
             top_level_await_enabled: context.top_level_await_enabled,
             function_names: HashMap::new(),
+            module_function_names: HashMap::new(),
             local_function_name_scopes: Vec::new(),
             function_import_scopes: Vec::new(),
             class_names: HashMap::new(),
@@ -365,8 +367,14 @@ impl LoweringCtx {
 
         for (ordinal, stmt) in prog.body.iter().enumerate() {
             ctx.module = module_for(ordinal);
-            if let AstStmt::Function { name, outputs, .. } = stmt {
-                let id = ctx.reserve_function_name_with_outputs(name, outputs);
+            if let AstStmt::Function {
+                name,
+                outputs,
+                span,
+                ..
+            } = stmt
+            {
+                let id = ctx.reserve_module_function(name, outputs, *span)?;
                 ctx.assembly.modules[ctx.module.0]
                     .top_level_functions
                     .push(id);
@@ -421,7 +429,7 @@ impl LoweringCtx {
                     is_async,
                     span,
                 } => {
-                    let id = ctx.function_names[name];
+                    let id = ctx.module_function_names[&ctx.module][name];
                     let function = ctx.lower_function(LowerFunctionSpec {
                         id,
                         name,
@@ -514,20 +522,41 @@ impl LoweringCtx {
         Ok((ctx.assembly, ctx.hir_index))
     }
 
-    fn reserve_function_name(&mut self, name: &str) -> FunctionId {
-        if let Some(id) = self.function_names.get(name) {
-            return *id;
-        }
+    fn reserve_module_function(
+        &mut self,
+        name: &str,
+        outputs: &[String],
+        span: Span,
+    ) -> Result<FunctionId, HirError> {
+        let source = &self.assembly.modules[self.module.0];
+        let primary = matches!(source.source_unit, SourceUnitKind::FunctionFile)
+            && source.top_level_functions.is_empty();
         let id = self.take_function_id();
-        self.function_names.insert(name.to_string(), id);
-        id
-    }
-
-    fn reserve_function_name_with_outputs(&mut self, name: &str, outputs: &[String]) -> FunctionId {
-        let id = self.reserve_function_name(name);
+        let names = self.module_function_names.entry(self.module).or_default();
+        if names.insert(name.to_owned(), id).is_some() {
+            return Err(HirError::new(format!(
+                "function '{name}' is declared twice in one source"
+            ))
+            .with_identifier("RunMat:DuplicateFunctionInSource")
+            .with_span(span));
+        }
+        if primary {
+            if self.function_names.insert(name.to_owned(), id).is_some() {
+                return Err(HirError::new(format!(
+                    "multiple selected source files publish function '{name}'"
+                ))
+                .with_identifier("RunMat:AmbiguousFunctionSource")
+                .with_span(span));
+            }
+            // The composer qualifies only the primary declaration. Retain
+            // its authored leaf spelling for recursive calls in that file.
+            if let Some((_, leaf)) = name.rsplit_once('.') {
+                names.insert(leaf.to_owned(), id);
+            }
+        }
         self.local_function_output_arities
             .insert(id, FunctionOutputArity::from_declared_outputs(outputs));
-        id
+        Ok(id)
     }
 
     fn reserve_local_function_name_with_outputs(
@@ -609,6 +638,14 @@ impl LoweringCtx {
             .iter()
             .rev()
             .find_map(|scope| scope.get(name).copied())
+        {
+            return Some(function);
+        }
+        if let Some(function) = self
+            .module_function_names
+            .get(&self.module)
+            .and_then(|names| names.get(name))
+            .copied()
         {
             return Some(function);
         }

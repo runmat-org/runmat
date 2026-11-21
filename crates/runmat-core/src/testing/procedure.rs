@@ -16,12 +16,14 @@ pub(super) fn invocation_for(
     let function_name = function_name(procedure).map_err(projection_error)?;
     let mut arguments = Vec::new();
     let mut failure_receiver = None;
-    let input_count = unit.procedure_input_count(&function_name).ok_or_else(|| {
-        projection_error(format!(
-            "compiled procedure '{function_name}' is unavailable"
-        ))
-    })?;
-    if input_count > parameters.len() {
+    let function = unit
+        .selected_test_procedure(&function_name, procedure)
+        .ok_or_else(|| {
+            projection_error(format!(
+                "compiled procedure '{function_name}' is unavailable"
+            ))
+        })?;
+    if function.input_slots.len() > parameters.len() {
         runmat_runtime::testing::ensure_testing_classes();
         let class_name = match procedure.kind {
             ProcedureKind::Method | ProcedureKind::Fixture | ProcedureKind::Teardown => {
@@ -52,7 +54,11 @@ pub(super) fn invocation_for(
         arguments.push(super::value::from_json(&parameter.value).map_err(projection_error)?);
     }
     Ok((
-        ProcedureInvocation::function(function_name, arguments),
+        ProcedureInvocation {
+            target: crate::ProcedureTarget::SemanticFunction(function.portable_function),
+            arguments: arguments.into(),
+            requested_outputs: 0,
+        },
         failure_receiver,
     ))
 }

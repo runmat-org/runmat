@@ -483,14 +483,21 @@ async fn invoke_semantic_function_with_captures_inner(
         // Reissuing a binding can fail for a body retained only by that view.
         let binding = function_registry
             .static_binding(function_id)
-            .or_else(|| runtime.admitted_selected_method_binding(function_id))
-            .or_else(|| function_registry.exact_bound_binding(function_id))
-            .ok_or_else(|| {
-                mex(
-                    "StaticImportUnavailable",
-                    "selected frame has no exact definition graph",
-                )
-            })?;
+            .or_else(|| runtime.admitted_selected_method_binding(function_id));
+        let binding = match binding {
+            Some(binding) => binding,
+            None => function_registry
+                .try_exact_bound_binding(function_id)
+                .map_err(|reason| {
+                    mex(
+                        "StaticImportUnavailable",
+                        &format!(
+                            "selected frame '{}' has no exact definition graph: {reason}",
+                            func.display_name
+                        ),
+                    )
+                })?,
+        };
         let runtime = function_registry.bind_selected_body_sites(runtime, &binding, func)?;
         if let Some(owner) = func
             .class_method_owner

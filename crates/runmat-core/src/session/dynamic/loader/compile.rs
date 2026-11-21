@@ -228,10 +228,10 @@ async fn compile_dynamic_source(
         .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
         .build()
     })?;
-    let primary_function_names =
-        super::super::super::compile::source_context_function_names_in_statements(&ast.body)
-            .into_iter()
-            .collect::<HashSet<_>>();
+    let primary_function_names = session_compile::source_entry_function(&ast.body)
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<HashSet<_>>();
     companion.apply_function_precedence(&primary_function_names);
     let (executable_source, path_origin) = match source {
         DynamicSourceInput::Lookup { origin, text } => (
