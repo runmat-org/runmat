@@ -63,8 +63,8 @@ fn incomplete_process_output_cannot_certify_successful_test_results() {
 
 #[test]
 fn fixture_group_tests_share_one_session_and_shutdown_once() {
-    let plan = plan(&["first", "second"]);
-    let ids = plan
+    let submission = plan(&["first", "second"]);
+    let ids = submission
         .plan
         .tests()
         .map(|test| test.id.clone())
@@ -75,7 +75,7 @@ fn fixture_group_tests_share_one_session_and_shutdown_once() {
     ]);
     let mut reporters = ReporterFanout::default();
     let run = block_on(Coordinator::new(CoordinatorConfig::default()).unwrap().run(
-        plan,
+        submission.clone(),
         &backend,
         &PendingClock,
         &NeverCancelled,
@@ -91,6 +91,50 @@ fn fixture_group_tests_share_one_session_and_shutdown_once() {
         backend.executions.borrow()[0].0,
         backend.executions.borrow()[1].0
     );
+
+    use runmat_test::descriptor::{FixtureDescriptor, FixtureScope, ProcedureKind};
+    use runmat_test::identity::FixtureId;
+    use runmat_test::plan::shard_for;
+    let mut class = submission;
+    let group = &mut class.plan.suites[0].fixture_groups[0];
+    for test in &mut group.tests {
+        test.procedure.kind = ProcedureKind::Method;
+    }
+    let mut setup = group.tests[0].procedure.clone();
+    setup.kind = ProcedureKind::Fixture;
+    group.fixtures.push(FixtureDescriptor {
+        id: FixtureId::derive(group.id.as_str(), "class-setup"),
+        group_id: group.id.clone(),
+        display_name: "class-setup".into(),
+        scope: FixtureScope::Class,
+        setup: Some(setup),
+        teardown: None,
+        dependencies: Vec::new(),
+        shared_declaration: None,
+    });
+    let shard_count = (2..=32)
+        .find(|count| shard_for(&ids[0], *count) != shard_for(&ids[1], *count))
+        .expect("test IDs can be assigned distinct shards");
+    let backend = FakeBackend::new([]);
+    let coordinator = Coordinator::new(CoordinatorConfig {
+        jobs: 2,
+        shard_count: Some(shard_count),
+        shard_index: shard_for(&ids[0], shard_count),
+        ..CoordinatorConfig::default()
+    })
+    .unwrap();
+    let error = block_on(coordinator.run(
+        class,
+        &backend,
+        &PendingClock,
+        &NeverCancelled,
+        &NoopTelemetry,
+        &mut ReporterFanout::default(),
+    ))
+    .unwrap_err();
+    assert!(matches!(error, RunnerError::InvalidConfiguration(message)
+        if message.contains("entire class activation")));
+    assert!(backend.spawned.borrow().is_empty());
 }
 
 #[test]

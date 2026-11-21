@@ -176,8 +176,10 @@ fn selected_receiver_with_ancestry(
                 display,
                 owner: owner.clone(),
                 is_abstract: false,
+                is_sealed: false,
                 access: MemberAccess::Public,
                 standard_substruct: name == "subsref",
+                host_builtin: None,
             }),
         );
         bindings.insert(owner, Some(bind(index + 1)));
@@ -203,8 +205,10 @@ fn selected_receiver_with_ancestry(
                     display: Some(ORDINARY),
                     owner: owner.clone(),
                     is_abstract: false,
+                    is_sealed: false,
                     access,
                     standard_substruct: false,
+                    host_builtin: None,
                 }),
             );
             bindings.insert(owner, Some(bind(index + 6)));
@@ -222,6 +226,7 @@ fn selected_receiver_with_ancestry(
         class.clone(),
         SelectedReceiverClassDeclaration {
             display: Some(ORDINARY),
+            is_sealed: false,
             constructor: SelectedReceiverConstructorDisplay::Declared(
                 SelectedReceiverMethodDeclaration {
                     display: Some(DisplayAttributeFacts {
@@ -235,17 +240,21 @@ fn selected_receiver_with_ancestry(
                         role: ClassMethodRole::Constructor,
                     },
                     is_abstract: false,
+                    is_sealed: false,
                     access: if inherited {
                         MemberAccess::Public
                     } else {
                         MemberAccess::Protected
                     },
                     standard_substruct: false,
+                    host_builtin: None,
                 },
             ),
-            parent: inherited
+            direct_superclasses: inherited
                 .then(|| ancestor.clone())
-                .or_else(|| builtin_parent.clone()),
+                .or_else(|| builtin_parent.clone())
+                .into_iter()
+                .collect(),
             properties,
             events: if inherited && is_handle {
                 event_declarations([
@@ -271,12 +280,13 @@ fn selected_receiver_with_ancestry(
         classes.insert(
             ancestor,
             SelectedReceiverClassDeclaration {
+                is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: known_visibility.then_some(false),
                     is_abstract: Some(true),
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: Some(hidden_ancestor.clone()),
+                direct_superclasses: vec![hidden_ancestor.clone()],
                 properties,
                 events: if is_handle {
                     event_declarations([
@@ -293,12 +303,13 @@ fn selected_receiver_with_ancestry(
         classes.insert(
             hidden_ancestor,
             SelectedReceiverClassDeclaration {
+                is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: Some(true),
                     ..ORDINARY
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: builtin_parent,
+                direct_superclasses: builtin_parent.into_iter().collect(),
                 properties: HashMap::new(),
                 events: HashMap::new(),
             },

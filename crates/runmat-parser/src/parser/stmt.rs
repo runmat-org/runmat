@@ -114,7 +114,10 @@ impl Parser {
     }
 
     fn looks_like_super_constructor_stmt(&self) -> bool {
-        if !self.peek_token().is_some_and(Token::can_be_identifier)
+        if self.superclass_constructor_output.as_deref()
+            != self.tokens.get(self.pos).map(|token| token.lexeme.as_str())
+            || self.superclass_constructor_output.is_none()
+            || !self.peek_token().is_some_and(Token::can_be_identifier)
             || self.peek_token_at(1) != Some(&Token::At)
             || !self.peek_token_at(2).is_some_and(Token::can_be_identifier)
         {
@@ -484,7 +487,31 @@ impl Parser {
             {}
         }
 
-        let body = self.parse_block(|t| matches!(t, Token::End))?;
+        // A leading receiver@Superclass(...) is constructor assignment only
+        // inside the class's own instance constructor and for its output.
+        // Ordinary method statements use the same superclass expression as
+        // calls with assigned output; they must not acquire constructor edges.
+        let direct_instance_method = std::mem::replace(&mut self.direct_instance_method, false);
+        let constructor_output = if direct_instance_method
+            && self
+                .current_classdef_name
+                .as_deref()
+                .and_then(|class| class.rsplit('.').next())
+                == Some(name.as_str())
+        {
+            outputs
+                .first()
+                .filter(|output| output.as_str() != "~")
+                .cloned()
+        } else {
+            None
+        };
+        let previous_output =
+            std::mem::replace(&mut self.superclass_constructor_output, constructor_output);
+        let body = self.parse_block(|t| matches!(t, Token::End));
+        self.superclass_constructor_output = previous_output;
+        self.direct_instance_method = direct_instance_method;
+        let body = body?;
         if !self.consume(&Token::End) {
             return Err(self.error("expected 'end'"));
         }

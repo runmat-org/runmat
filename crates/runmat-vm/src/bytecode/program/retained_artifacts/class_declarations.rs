@@ -41,18 +41,16 @@ pub(super) fn constructorless_from_units(
                 .flat_map(|body| body.instructions.iter()),
         );
         for instruction in instructions {
-            let Instr::RegisterClass {
-                name,
-                super_class,
-                methods,
-                ..
-            } = instruction
-            else {
+            let Instr::RegisterClass { name, methods, .. } = instruction else {
                 continue;
             };
             let candidate = RetainedClassDeclaration {
                 class: name.clone(),
-                parent: super_class.clone(),
+                direct_superclasses: instruction
+                    .class_parents()
+                    .map_err(|_| RetainedCallableStageError::IncompleteDefinitionGraph)?
+                    .0
+                    .to_vec(),
                 constructor: None,
             };
             match declarations.entry(name.clone()) {
@@ -125,6 +123,7 @@ mod tests {
                             display: None,
                             name: class.clone(),
                             super_class: None,
+                            direct_superclasses: None,
                             is_sealed: false,
                             is_abstract: false,
                             properties: Vec::new(),

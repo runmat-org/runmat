@@ -194,6 +194,7 @@ impl ObjectArrayAdmission {
                 shape: self.shape.into(),
                 selected_provenance: ExactArrayStorage::empty(),
                 unselected_provenance: false,
+                admitted_builtin_family: None,
             },
         })
     }

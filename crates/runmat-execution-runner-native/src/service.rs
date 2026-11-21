@@ -27,6 +27,7 @@ mod output;
 mod job_output;
 mod job_receipt;
 mod spmd;
+mod test_class_groups;
 use future_table::FutureTable;
 use job_receipt::{DurableJobReceipt, JobResultAuthority};
 
@@ -130,6 +131,7 @@ pub struct NativeExecutionService {
     driver: Arc<LocalDriver>,
     durable: DurableJobBridge,
     selected_script_jobs: bool,
+    staged_test_plugin_waves: bool,
     selected_script_project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     local_job_resources: runmat_execution::resource::ResourceRequest,
     selected_parquet_worker: bool,
@@ -143,6 +145,72 @@ impl NativeExecutionService {
     pub fn with_selected_parquet_worker(mut self) -> Self {
         self.selected_parquet_worker = true;
         self
+    }
+
+    /// Opt in this fixture host only. Ordinary runtime and remote services do
+    /// not acquire authored-plugin admission by opening a pool.
+    #[doc(hidden)]
+    pub fn with_staged_test_plugin_waves(mut self) -> Self {
+        self.staged_test_plugin_waves = true;
+        self
+    }
+
+    #[doc(hidden)]
+    pub async fn execute_staged_test_plugin_assignment(
+        &self,
+        pool: PoolHandle,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        plan: &runmat_test::plan::TestPlan,
+        assignment: runmat_test::result::ParallelTestAssignment,
+        options: runmat_test::result::TestEvidenceOptions,
+        receivers: runmat_execution::value::PortableSelectedCode,
+        runtime: &runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        (
+            runmat_test::result::ObservedTestAssignment,
+            runmat_test_runner_execution::FinalizedPluginBuffer,
+        ),
+        ExecutionServiceError,
+    > {
+        if !self.staged_test_plugin_waves || runtime.execution_assignment().is_some() {
+            return Err(ExecutionServiceError::ForeignScope);
+        }
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "selected authored test plugin",
+            "the native worker needs exact receiver and settled plan storage",
+        )?;
+        let submission =
+            runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
+                .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+        let cancellation = runtime.cancellation();
+        let mut selected =
+            runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || {
+                test_class_groups::execute(
+                    self,
+                    pool,
+                    submission,
+                    vec![assignment],
+                    runtime,
+                    cancellation,
+                    Some(options),
+                    Some(test_class_groups::PluginWave {
+                        receivers,
+                        first_group: 1,
+                        num_groups: 1,
+                    }),
+                )
+            })?
+            .await?;
+        if selected.len() != 1 {
+            return Err(ExecutionServiceError::InvalidOutputContract);
+        }
+        match selected.pop() {
+            Some(test_class_groups::WaveResult::WithPlugin(receipt, buffer)) => {
+                Ok((receipt, buffer))
+            }
+            _ => Err(ExecutionServiceError::InvalidOutputContract),
+        }
     }
 
     fn submit_selected_graph_job(
@@ -236,6 +304,7 @@ impl NativeExecutionService {
             driver,
             durable,
             selected_script_jobs,
+            staged_test_plugin_waves: false,
             selected_script_project: None,
             local_job_resources,
             selected_parquet_worker: false,
@@ -567,6 +636,57 @@ impl RuntimeExecutionServices for NativeExecutionService {
 
     fn requires_program_capture(&self) -> bool {
         true
+    }
+
+    fn supports_test_parallel_waves(&self) -> bool {
+        true
+    }
+
+    fn execute_test_parallel_wave<'a>(
+        &'a self,
+        pool: PoolHandle,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        plan: &runmat_test::plan::TestPlan,
+        assignments: &[runmat_test::result::ParallelTestAssignment],
+        evidence: Option<runmat_test::result::TestEvidenceOptions>,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            Vec<runmat_test::result::ObservedTestAssignment>,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        let cancellation = runtime.cancellation();
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "parallel test wave",
+            "test processes need frozen sources and bounded complete worker receipts",
+        )?;
+        let submission =
+            runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
+                .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+        let assignments = assignments.to_vec();
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            test_class_groups::execute(
+                self,
+                pool,
+                submission,
+                assignments,
+                runtime,
+                cancellation,
+                evidence,
+                None,
+            )
+            .await?
+            .into_iter()
+            .map(|result| match result {
+                test_class_groups::WaveResult::Ordinary(receipt) => Ok(receipt),
+                _ => Err(ExecutionServiceError::InvalidOutputContract),
+            })
+            .collect()
+        })
     }
 
     fn supports_callback_batches(&self) -> bool {

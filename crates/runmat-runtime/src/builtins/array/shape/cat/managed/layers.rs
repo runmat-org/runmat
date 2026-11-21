@@ -1,8 +1,6 @@
 //! Class admission and exact typed slot publication for Layer concatenation.
 use super::*;
-use crate::execution::object_array::{
-    is_current_builtin_layer_class, Class, ObjectArrayConstruction,
-};
+use crate::execution::object_array::{is_current_builtin_layer_class, Class};
 use runmat_types::{standard, ClassIdentity};
 use runmat_value::ObjectArray;
 
@@ -68,49 +66,12 @@ pub(in crate::builtins::array::shape::cat) fn layers(
             .ok_or_else(class_error)?
     };
 
-    let allocation = |cause| match runtime {
-        Some(context) => admission_error(context, cause),
-        None => cat_err(format!("cat: host allocation: {cause}")),
-    };
-    let scratch = HostTypedWorkspace::<usize>::quoted_bytes(geometry.rank).map_err(allocation)?;
-    let receipt = HostAllocationReceipt::admit(
+    concatenate_objects(
         runtime,
-        HostAllocationPlan::new(scratch, 0).map_err(allocation)?,
+        dim_zero,
+        values,
+        &geometry,
+        Class::BuiltinFamily(runmat_value::BuiltinObjectArrayFamily::Layer, class),
+        object_element,
     )
-    .map_err(allocation)?;
-    let assemble = |shape: &mut [usize]| -> BuiltinResult<Value> {
-        for (axis, extent) in shape.iter_mut().enumerate() {
-            *extent = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
-        }
-        let mut output = ObjectArrayConstruction::new(
-            runtime,
-            Class::BuiltinFamily(runmat_value::BuiltinObjectArrayFamily::Layer, class),
-            geometry.len,
-            &shape[..geometry.output_rank],
-            std::iter::empty(),
-            false,
-        )?;
-        fill_elements(
-            || Ok(()), // Each destination push checks the exact owner.
-            dim_zero,
-            values,
-            shape,
-            &geometry,
-            |_, source, index| {
-                let layer = layer_values(source).get(index).ok_or_else(class_error)?;
-                output.push(layer.clone())
-            },
-        )?;
-        output.finish_value()
-    };
-    match receipt {
-        Some(receipt) => {
-            let context = runtime.expect("managed concatenation context");
-            let mut scratch = receipt
-                .temporary_typed::<usize>(context, geometry.rank)
-                .map_err(allocation)?;
-            assemble(scratch.as_mut_slice())
-        }
-        None => assemble(&mut vec![0; geometry.rank]),
-    }
 }

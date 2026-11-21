@@ -315,6 +315,59 @@ pub trait RuntimeExecutionServices {
             Err(ExecutionServiceError::ForeignScope)
         }
     }
+    /// Run one bounded wave on the original selected worker pool. Each class
+    /// fixture assignment must execute as a single activation.
+    fn supports_test_parallel_waves(&self) -> bool {
+        false
+    }
+
+    fn execute_test_parallel_wave<'a>(
+        &'a self,
+        _pool: PoolHandle,
+        _snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        _plan: &runmat_test::plan::TestPlan,
+        _assignments: &[runmat_test::result::ParallelTestAssignment],
+        _evidence: Option<runmat_test::result::TestEvidenceOptions>,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<
+            'a,
+            Vec<runmat_test::result::ObservedTestAssignment>,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Infrastructure(
+            "this execution backend does not admit parallel test waves".into(),
+        ))
+    }
+
+    /// Convenience for a caller admitting only whole class activations.
+    fn execute_test_class_groups<'a>(
+        &'a self,
+        pool: PoolHandle,
+        snapshot: runmat_test::discovery::FrozenTestRunSnapshot,
+        plan: runmat_test::plan::TestPlan,
+        groups: Vec<runmat_test::identity::FixtureGroupId>,
+        runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<
+            'a,
+            Vec<runmat_test::result::ClassGroupExecution>,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        let assignments = groups.into_iter().map(runmat_test::result::ParallelTestAssignment::Class)
+            .collect::<Vec<_>>();
+        let wave = self.execute_test_parallel_wave(pool, &snapshot, &plan, &assignments, None, runtime)?;
+        super::admit_execution_supervisor_with(runtime, move || async move {
+            wave.await?.into_iter().map(|result| match result.settlement {
+                runmat_test::result::SettledParallelAssignment::Class(class) => Ok(class),
+                _ => Err(ExecutionServiceError::InvalidOutputContract),
+            }).collect()
+        })
+    }
     /// Atomic worker publication and task-change wake, not a serial pool.
     fn supports_callback_batches(&self) -> bool {
         false

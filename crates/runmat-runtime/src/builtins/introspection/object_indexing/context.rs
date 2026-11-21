@@ -123,7 +123,11 @@ pub(super) fn indexing_context_value_in_context(
 
 fn indexing_context_member(context: IndexingContext) -> &'static str {
     match context {
-        IndexingContext::Statement => INDEXING_CONTEXT_STATEMENT,
+        // Automatic output handling is an internal statement policy. An
+        // indexing overload still observes the documented Statement member.
+        IndexingContext::Statement | IndexingContext::AutomaticStatement => {
+            INDEXING_CONTEXT_STATEMENT
+        }
         IndexingContext::Expression => INDEXING_CONTEXT_EXPRESSION,
         IndexingContext::Assignment => INDEXING_CONTEXT_ASSIGNMENT,
     }

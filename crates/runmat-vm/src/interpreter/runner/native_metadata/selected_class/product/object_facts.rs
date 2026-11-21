@@ -170,7 +170,11 @@ impl SelectedClassProduct {
                 function: body.function.0,
                 authority: binding.authority.clone(),
             });
-            if !method.is_abstract && !method.owner.is_static && binding.is_none() {
+            if !method.is_abstract
+                && !method.owner.is_static
+                && binding.is_none()
+                && method.host_builtin.is_none()
+            {
                 return Err(mex(
                     "ClassMethodBindingInvalid",
                     "selected ordinary method lacks its exact definition lease",

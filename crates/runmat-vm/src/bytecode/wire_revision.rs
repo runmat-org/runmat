@@ -5,15 +5,39 @@ use super::{Bytecode, FunctionRegistry, Instr};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InstructionWireRevision {
     Legacy,
-    #[default]
     DisplayFacts,
+    #[default]
+    AutomaticStatement,
+    DirectSuperclasses,
 }
 
 impl InstructionWireRevision {
+    /// Choose the paired wire for fresh compiler output. Imported artifacts
+    /// must instead preserve their separately admitted original revision.
+    pub fn for_compiled_instructions<'a>(
+        mut instructions: impl Iterator<Item = &'a Instr>,
+    ) -> Self {
+        if instructions.any(|instruction| {
+            matches!(
+                instruction,
+                Instr::RegisterClass {
+                    direct_superclasses: Some(_),
+                    ..
+                }
+            )
+        }) {
+            Self::DirectSuperclasses
+        } else {
+            Self::default()
+        }
+    }
+
     pub fn from_pair(bytecode: u16, registry: u16) -> Option<Self> {
         match (bytecode, registry) {
             (27, 19) => Some(Self::Legacy),
             (28, 20) => Some(Self::DisplayFacts),
+            (30, 22) => Some(Self::AutomaticStatement),
+            (31, 23) => Some(Self::DirectSuperclasses),
             _ => None,
         }
     }
@@ -22,6 +46,8 @@ impl InstructionWireRevision {
         match self {
             Self::Legacy => 27,
             Self::DisplayFacts => 28,
+            Self::AutomaticStatement => 30,
+            Self::DirectSuperclasses => 31,
         }
     }
 
@@ -29,6 +55,8 @@ impl InstructionWireRevision {
         match self {
             Self::Legacy => 19,
             Self::DisplayFacts => 20,
+            Self::AutomaticStatement => 22,
+            Self::DirectSuperclasses => 23,
         }
     }
 
@@ -55,7 +83,34 @@ impl InstructionWireRevision {
             ) {
                 return Err("interpreter transport cannot carry local script vault instructions");
             }
-            if self == Self::DisplayFacts {
+            if !matches!(self, Self::AutomaticStatement | Self::DirectSuperclasses)
+                && matches!(
+                    instruction,
+                    Instr::CallAutomaticStatement { .. }
+                        | Instr::PublishAutomaticStatement { .. }
+                        | Instr::ReadSubscriptPath {
+                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                            ..
+                        }
+                        | Instr::CaptureSubscriptPath {
+                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                            ..
+                        }
+                )
+            {
+                return Err("older interpreter transport cannot carry automatic statement results");
+            }
+            if let Instr::RegisterClass {
+                direct_superclasses: Some(_),
+                ..
+            } = instruction
+            {
+                if self != Self::DirectSuperclasses {
+                    return Err("older interpreter transport cannot carry direct superclass lists");
+                }
+                instruction.class_parents()?;
+            }
+            if self != Self::Legacy {
                 continue;
             }
             if let Instr::RegisterClass {

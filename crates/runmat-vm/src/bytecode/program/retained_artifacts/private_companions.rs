@@ -285,7 +285,7 @@ mod tests {
         let selected = [LinkedConstructorlessClass {
             declaration: runmat_runtime::context::RetainedClassDeclaration {
                 class: base,
-                parent: None,
+                direct_superclasses: Vec::new(),
                 constructor: None,
             },
             unit_index: 1,
@@ -326,6 +326,7 @@ mod tests {
                 display: None,
                 name: base.clone(),
                 super_class: None,
+                direct_superclasses: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: Vec::new(),
@@ -350,7 +351,7 @@ mod tests {
         let selected = [LinkedConstructorlessClass {
             declaration: runmat_runtime::context::RetainedClassDeclaration {
                 class: base.clone(),
-                parent: None,
+                direct_superclasses: Vec::new(),
                 constructor: None,
             },
             unit_index: 1,

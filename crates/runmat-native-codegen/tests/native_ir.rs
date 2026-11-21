@@ -1004,7 +1004,8 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         .push(runmat_native_codegen::NativeClassDeclaration {
             display: None,
             class: identity.clone(),
-            parent: Some(identity.clone()),
+            direct_superclasses: vec![identity.clone()],
+            handle_compatible: None,
             is_sealed: false,
             is_abstract: false,
             properties: Vec::new(),
@@ -1017,7 +1018,7 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         forged.verify().unwrap_err().code,
         "native.ir.super_constructor"
     );
-    forged.class_declarations[0].parent = None;
+    forged.class_declarations[0].direct_superclasses.clear();
     forged.class_declarations[0]
         .properties
         .push(runmat_native_codegen::NativeClassProperty {
@@ -1079,16 +1080,43 @@ fn native_class_declarations_reject_forged_parent_default_and_constructor_owner(
         "native.ir.mir_class_declarations"
     );
     let parent = runmat_types::ClassIdentity::new("AotParent").expect("parent");
-    forged.class_declarations[0].parent = Some(parent.clone());
+    let first = runmat_types::ClassIdentity::from("OtherParent");
+    forged.class_declarations[0].direct_superclasses = vec![first.clone(), parent.clone()];
+    forged.class_declarations[0].handle_compatible = Some(false);
     forged
         .verify()
         .expect("unused open companion is structurally valid in generic native");
+    let encoded = forged.canonical_bytes().unwrap();
+    let recovered = runmat_native_codegen::NativeAssembly::from_canonical_bytes(&encoded).unwrap();
+    assert_eq!(
+        recovered.class_declarations[0].direct_superclasses,
+        vec![first, parent.clone()]
+    );
+    assert_eq!(
+        recovered.class_declarations[0].handle_compatible,
+        Some(false)
+    );
+    let mut duplicate = recovered;
+    duplicate.class_declarations[0]
+        .direct_superclasses
+        .push(parent.clone());
+    assert_eq!(
+        duplicate.verify().unwrap_err().code,
+        "native.ir.super_constructor"
+    );
+    let mut old = forged.clone();
+    old.schema_version = 24;
+    assert!(
+        old.verify().is_err(),
+        "legacy single-parent schema must not carry a parent list"
+    );
     forged
         .class_declarations
         .push(runmat_native_codegen::NativeClassDeclaration {
             display: None,
             class: parent,
-            parent: Some(identity),
+            direct_superclasses: vec![identity],
+            handle_compatible: None,
             is_sealed: false,
             is_abstract: false,
             properties: Vec::new(),

@@ -1,13 +1,13 @@
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SaveFormat {
+pub(crate) enum SaveFormat {
     Fig,
     Png,
 }
 
 impl SaveFormat {
-    pub(super) fn standard_extension(self) -> &'static str {
+    pub(crate) fn standard_extension(self) -> &'static str {
         match self {
             SaveFormat::Fig => "fig",
             SaveFormat::Png => "png",

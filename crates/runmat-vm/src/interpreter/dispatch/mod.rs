@@ -94,6 +94,7 @@ pub struct SequenceRegister {
 
 pub struct SequenceState {
     pub assignment: Option<SequenceRegister>,
+    automatic_statement: Option<Option<runmat_runtime::execution::RootedValue>>,
     call_outputs: Option<SequenceRegister>,
     captures: crate::runtime::workspace::FrameMap<usize, SequenceRegister>,
     capture_gate: runmat_runtime::context::host_allocation::FrameCollectionGate,
@@ -140,6 +141,24 @@ pub(super) enum PreparedOutputTarget {
 }
 
 impl SequenceState {
+    pub(crate) fn automatic_statement_has_value(&self) -> bool {
+        matches!(self.automatic_statement, Some(Some(_)))
+    }
+
+    fn stage_automatic_statement(
+        &mut self,
+        result: Option<runmat_runtime::execution::RootedValue>,
+    ) -> Result<(), RuntimeError> {
+        if self.automatic_statement.is_some() {
+            return Err(crate::interpreter::errors::mex(
+                "InvalidStatementOutput",
+                "automatic statement completion was overwritten before publication",
+            ));
+        }
+        self.automatic_statement = Some(result);
+        Ok(())
+    }
+
     /// Non-stack roots retained while an indexing destination spans calls.
     pub(crate) fn visit_retained_values(&self, visit: &mut impl FnMut(&Value)) {
         for target in self.output_targets.iter().chain(self.fixed_target.iter()) {
@@ -608,6 +627,7 @@ impl SequenceState {
     }
 
     pub fn clear(&mut self, stack: &mut crate::interpreter::stack::InterpreterStack) {
+        self.automatic_statement = None;
         // Every capture/receiver reserved its cleanup slot before publication.
         // Cancellation and catch retirement must not request another grant.
         self.cleanup_windows.clear();
@@ -1459,28 +1479,11 @@ fn dispatch_immediate(
                 DispatchDecision::FallThrough,
             )))
         }
-        Instr::RegisterClass {
-            display,
-            name,
-            super_class,
-            is_sealed,
-            is_abstract,
-            properties,
-            methods,
-            events,
-            enumerations,
-        } => {
-            handle_register_class(crate::object::class_def::ClassRegistration {
-                display: *display,
-                name: name.clone(),
-                super_class: super_class.clone(),
-                is_sealed: *is_sealed,
-                is_abstract: *is_abstract,
-                properties: properties.clone(),
-                methods: methods.clone(),
-                events: events.clone(),
-                enumerations: enumerations.clone(),
-            })?;
+        Instr::RegisterClass { .. } => {
+            handle_register_class(
+                crate::object::class_def::ClassRegistration::from_instruction(instr)?
+                    .expect("matched class instruction"),
+            )?;
             Ok(Some(DispatchHandled::Generic(
                 DispatchDecision::FallThrough,
             )))

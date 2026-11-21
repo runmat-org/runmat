@@ -1,6 +1,6 @@
 use runmat_types::ClassIdentity;
 use runmat_value::{HandleRef, Listener, ObjectInstance, Value};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 pub(super) fn object(object: &ObjectInstance) -> Vec<String> {
     let mut names = class_properties(object.class_name());
@@ -42,14 +42,10 @@ fn extend_target_names(names: &mut BTreeSet<String>, target: &Value) -> crate::B
 
 fn class_properties(class_name: &ClassIdentity) -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    let mut current = Some(class_name.clone());
-    let mut visited = HashSet::new();
-    while let Some(name) = current {
-        if !visited.insert(name.clone()) {
-            break;
-        }
+    let supers = crate::class_registry::superclass_chain(class_name).unwrap_or_default();
+    for name in std::iter::once(class_name.clone()).chain(supers) {
         let Some(class) = crate::class_registry::get_class(&name) else {
-            break;
+            continue;
         };
         names.extend(
             class
@@ -58,7 +54,6 @@ fn class_properties(class_name: &ClassIdentity) -> BTreeSet<String> {
                 .filter(|(_, property)| !property.is_static)
                 .map(|(name, _)| name.to_string()),
         );
-        current = class.parent.clone();
     }
     names
 }

@@ -58,7 +58,7 @@ impl TestVerbosity {
             .filter(|level| *level != Self::None)
     }
 
-    pub(super) fn member(self) -> &'static str {
+    pub(crate) fn member(self) -> &'static str {
         UNIT_TEST_VERBOSITY_MEMBERS[self as usize]
     }
     pub fn from_level(level: u8) -> Option<Self> {
@@ -88,6 +88,22 @@ impl TestVerbosity {
             .iter()
             .position(|label| *label == member)?;
         Self::from_level(index.try_into().ok()?)
+    }
+
+    /// Parse the presentation control shared by the TestRunner and runtests APIs.
+    pub(crate) fn from_option_value(
+        runtime: Option<&crate::context::RuntimeContext>,
+        value: &runmat_value::Value,
+    ) -> crate::BuiltinResult<Option<Self>> {
+        use runmat_value::Value;
+        Ok(match value {
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
+                let text = crate::call::argument_text::convert(value, runtime)?;
+                Self::from_name(text.as_str())
+            }
+            Value::Object(object) => Self::from_enum(object),
+            _ => Self::from_numeric_scalar(value),
+        })
     }
 
     pub(crate) fn from_numeric_scalar(value: &runmat_value::Value) -> Option<Self> {
@@ -120,10 +136,61 @@ pub struct RunnerTextOutput {
     pub logging: TestVerbosity,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct TestRunnerOutput {
+    pub execution: TestRunnerExecution,
     pub text: Option<RunnerTextOutput>,
-    pub record_logging: Option<TestVerbosity>,
+    pub recording: Option<DiagnosticRecordingSettings>,
+    pub artifacts_root: Option<runmat_value::Utf8Text>,
+    pub prebuilt_fixtures: Option<crate::execution::RootedValue>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TestRunnerExecution {
+    #[default]
+    Serial,
+    SelectedLocalProcessPool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DiagnosticRecordingSettings {
+    pub include_passing: bool,
+    pub detail: TestVerbosity,
+    pub logging: TestVerbosity,
+}
+
+impl Default for DiagnosticRecordingSettings {
+    fn default() -> Self {
+        Self {
+            include_passing: false,
+            detail: TestVerbosity::Detailed,
+            logging: TestVerbosity::Terse,
+        }
+    }
+}
+
+impl TestRunnerOutput {
+    /// The default runner reports to the caller and retains diagnostic records,
+    /// even when its console output is disabled.
+    pub fn with_default_plugins(settings: RunnerTextOutput) -> Self {
+        Self {
+            execution: TestRunnerExecution::Serial,
+            text: Some(settings),
+            recording: Some(DiagnosticRecordingSettings {
+                logging: settings.logging,
+                ..DiagnosticRecordingSettings::default()
+            }),
+            artifacts_root: None,
+            prebuilt_fixtures: None,
+        }
+    }
+}
+
+impl RunnerTextOutput {
+    pub(crate) fn set_output_detail(&mut self, level: TestVerbosity) {
+        self.progress = level;
+        self.diagnostics = level;
+    }
 }
 
 impl Default for RunnerTextOutput {

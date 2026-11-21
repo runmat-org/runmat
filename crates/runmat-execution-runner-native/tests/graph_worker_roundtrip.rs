@@ -35,11 +35,26 @@ fn run() {
     let class_worker_only = std::env::args_os()
         .skip(1)
         .any(|argument| argument == OsStr::new("--class-worker-only"));
+    let test_class_group_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--test-class-group-only"));
+    let test_parallel_suite_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--test-parallel-suite-only"));
+    let test_parallel_runner_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--test-parallel-runner-only"));
+    let authored_test_plugin_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--authored-test-plugin-only"));
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("test runtime")
-        .block_on(roundtrip(class_worker_only));
+        .block_on(roundtrip(
+            class_worker_only, test_class_group_only, test_parallel_suite_only, test_parallel_runner_only,
+            authored_test_plugin_only,
+        ));
 }
 
 async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
@@ -70,7 +85,13 @@ async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
     );
 }
 
-async fn roundtrip(class_worker_only: bool) {
+async fn roundtrip(
+    class_worker_only: bool,
+    test_class_group_only: bool,
+    test_parallel_suite_only: bool,
+    test_parallel_runner_only: bool,
+    authored_test_plugin_only: bool,
+) {
     let temporary = tempfile::tempdir().expect("isolated worker state");
     let mut config = NativeExecutionConfig::for_current_executable().expect("host inventory");
     config.executable = std::env::current_exe().expect("test executable");
@@ -79,9 +100,25 @@ async fn roundtrip(class_worker_only: bool) {
         .into()];
     config.store_root = temporary.path().join("native-session");
     config.max_workers = 2;
-    let service = Rc::new(NativeExecutionService::new(config).expect("native worker service"));
+    let service = NativeExecutionService::new(config).expect("native worker service");
+    let service = Rc::new(if authored_test_plugin_only {
+        service.with_staged_test_plugin_waves()
+    } else {
+        service
+    });
     let mut session = RunMatSession::with_options(false, false).expect("session");
     session.install_execution_services(service.clone());
+    if test_parallel_runner_only {
+        selected_runner_produces_typed_parallel_results(&mut session, temporary.path()).await;
+        return;
+    }
+    if test_class_group_only || test_parallel_suite_only || authored_test_plugin_only {
+        selected_pool_keeps_test_class_lifecycle(
+            &mut session, &service, test_parallel_suite_only,
+            authored_test_plugin_only.then(|| temporary.path()),
+        ).await;
+        return;
+    }
     if class_worker_only {
         execute(&mut session, "class_worker_pool.m", "pool = parpool(1);").await;
         retained_constructorless_class_uses_selected_worker_products(
@@ -140,6 +177,377 @@ async fn roundtrip(class_worker_only: bool) {
 
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
+    selected_pool_keeps_test_class_lifecycle(&mut session, &service, false, None).await;
+}
+
+async fn selected_runner_produces_typed_parallel_results(
+    session: &mut RunMatSession,
+    selected_root: &std::path::Path,
+) {
+    let source = selected_root.join("nativeRunnerTest.m");
+    let report = selected_root.join("selected-native-runner.xml");
+    let quote = |path: &std::path::Path| {
+        path.to_str().expect("UTF-8 fixture path")
+            .replace('\\', "/").replace('\'', "''")
+    };
+    std::fs::write(&source, concat!(
+        "function tests = nativeRunnerTest()\ntests = functiontests(localfunctions);\nend\n",
+        "function testPass(testCase)\ntestCase.verifyTrue(true);\nend\n",
+        "function testFail(testCase)\ntestCase.verifyEqual(2,3,'selected native report');\nend\n",
+    )).expect("saved test source in the selected fixture root");
+    execute(session, "native_runner_inputs.m", &format!(
+        r#"
+suite = testsuite('{}');
+orderedSuite = [suite(2) suite(1) suite(2)];
+emptySuite = testsuite('{}','ProcedureName','absentCase');
+runner = testrunner(OutputDetail="None");
+plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('{}');
+runner.addPlugin(plugin);
+"#,
+        quote(&source), quote(&source), quote(&report),
+    )).await;
+    let variables = session.get_variables().expect("selected runner values");
+    let runner = variables.get("runner").unwrap().clone();
+    let ordered = variables.get("orderedSuite").unwrap().clone();
+    let empty = variables.get("emptySuite").unwrap().clone();
+    let results = session.run_suite_with_selected_native_pool(runner.clone(), ordered)
+        .await.expect("native ingress runs the selected TestRunner and plugins");
+    let Value::ObjectArray(results) = results.value() else {
+        panic!("expected a typed TestResult row: {:?}", results.value());
+    };
+    assert!(results.class_name().is(runmat_runtime::testing::TEST_RESULT_CLASS));
+    assert_eq!(results.shape(), [1, 3]);
+    let case = |index| match &results.data()[index] {
+        Value::Object(result) => result,
+        _ => panic!("a result member must be a TestResult object"),
+    };
+    let first = case(0);
+    let second = case(1);
+    let repeated = case(2);
+    assert_eq!(first.property("Name"), repeated.property("Name"));
+    assert_ne!(first.property("Name"), second.property("Name"));
+    for result in [first, second, repeated] {
+        assert!(matches!(result.property("Duration"), Some(Value::Num(elapsed)) if elapsed.is_finite() && *elapsed >= 0.0));
+    }
+    let failed = [first, second].into_iter().find(|result| {
+        matches!(result.property("Failed"), Some(Value::Bool(true)))
+    }).expect("portable failed qualification still has a result");
+    let Some(Value::Struct(details)) = failed.property("Details") else {
+        panic!("recording plugin must project actual diagnostic details");
+    };
+    assert!(matches!(details.fields.get("DiagnosticRecord"), Some(Value::Object(record))
+        if record.class_name().is(runmat_types::standard::UNIT_TEST_QUALIFICATION_RECORD)));
+    let xml = std::fs::read_to_string(&report).expect("caller-owned JUnit report");
+    assert!(xml.contains("selected native report"));
+    assert_eq!(xml.matches("<testcase ").count(), 3);
+    let empty = session.run_suite_with_selected_native_pool(runner, empty)
+        .await.expect("canonical empty suite does not discover the current directory");
+    assert!(matches!(empty.value(), Value::ObjectArray(results)
+        if results.class_name().is(runmat_runtime::testing::TEST_RESULT_CLASS) && results.data().is_empty()));
+}
+
+async fn selected_pool_keeps_test_class_lifecycle(
+    session: &mut RunMatSession,
+    service: &Rc<NativeExecutionService>,
+    exercise_suite: bool,
+    authored_plugin_root: Option<&std::path::Path>,
+) {
+    use runmat_execution::{Digest, PoolBackend, PoolRequest};
+    use runmat_execution_artifact::ProgramExecutionResponse;
+    use runmat_test::descriptor::TestSelector;
+    use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
+    use runmat_test::event::TestEventPayload;
+    use runmat_test::result::TestEvidenceOptions;
+
+    let source = |name| SavedRunSource {
+        owner_identity: "path:workspace".into(),
+        relative_path: format!("{name}.m"),
+        content: format!(r#"classdef {name} < matlab.unittest.TestCase
+properties
+  State = 0
+end
+methods(TestClassSetup)
+  function init(testCase)
+    testCase.State = 20;
+    disp('{name}-setup');
+  end
+end
+methods(Test)
+  function testFirst(testCase)
+    assert(testCase.State == 20);
+    testCase.State = 50;
+  end
+  function testSecond(testCase)
+    assert(testCase.State == 20);
+  end
+end
+methods(TestClassTeardown)
+  function done(testCase)
+    assert(testCase.State == 20);
+    disp('{name}-teardown');
+  end
+end
+end"#),
+    };
+    let snapshot = FrozenTestRunSnapshot::freeze(
+        Digest::sha256("local-pool-class-groups").to_string(),
+        "sha256:local-pool-class-sources",
+        runmat_core::program_environment(session.compat_mode()),
+        Digest::sha256("local-pool-class-settings").to_string(),
+        vec![source("PoolTestA"), source("PoolTestB"), SavedRunSource {
+            owner_identity: "path:workspace".into(),
+            relative_path: "poolFunctionTest.m".into(),
+            content: concat!(
+                "function tests = poolFunctionTest()\ntests = functiontests(localfunctions);\nend\n",
+                "function testFail(testCase)\ntestCase.log('Terse','observed worker log');\n",
+                "testCase.verifyEqual(1,2);\ntestCase.verifyTrue(true);\nend\n",
+                "function testException(testCase)\n",
+                "error('Fixture:ObservedError','original worker exception');\nend\n",
+            ).into(),
+        }],
+        Vec::new(),
+    )
+    .expect("freeze synthetic class sources");
+    let plan = session
+        .prepare_tests(&snapshot, &TestSelector::default())
+        .expect("discover test class activation")
+        .plan;
+    let groups: Vec<_> = plan
+        .suites
+        .iter()
+        .flat_map(|suite| &suite.fixture_groups)
+        .filter(|group| group.requires_class_owned_attempt())
+        .map(|group| group.id.clone())
+        .collect();
+    assert_eq!(groups.len(), 2);
+    let pool = service
+        .ensure_pool(PoolRequest {
+            backend: Some(PoolBackend::LocalProcesses),
+            workers: Some(2),
+        })
+        .expect("exact local worker pool")
+        .handle;
+    if let Some(root) = authored_plugin_root {
+        selected_authored_plugin_runs_on_native_worker_and_reports_to_client(
+            session, service, root, pool, &snapshot, &plan,
+            runmat_test::result::ParallelTestAssignment::Class(groups[0].clone()),
+        ).await;
+        return;
+    }
+    let runtime = runmat_runtime::context::RuntimeContext::new(service.clone());
+    let submission = runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
+        .expect("frozen test worker submission");
+    let unassigned = runmat_test_runner_execution::TestClassGroupWorkload::new(
+        submission,
+        groups[0].clone(),
+        1,
+        pool.clone(),
+    )
+    .expect("selected workload")
+    .program_request()
+    .expect("class producer");
+    assert!(matches!(
+        runmat_execution_runner_native::execute_host_program_request(unassigned).await,
+        ProgramExecutionResponse::Failure { message }
+            if message.contains("require a reserved local process worker")
+    ));
+    let mut stale = pool.clone();
+    stale.generation += 1;
+    assert!(matches!(
+        service
+            .execute_test_class_groups(stale, snapshot.clone(), plan.clone(), groups.clone(), &runtime)
+            .expect("admit stale-handle rejection")
+            .await,
+        Err(ExecutionServiceError::UnknownHandle)
+    ));
+    if exercise_suite {
+        let names = [
+            "PoolTestB/testSecond",
+            "poolFunctionTest/testFail",
+            "PoolTestA/testFirst",
+            "PoolTestB/testFirst",
+            "PoolTestA/testFirst",
+            "PoolTestA/testSecond",
+            "poolFunctionTest/testException",
+        ];
+        let ids = names.iter().map(|name| {
+            plan.tests().find(|test| test.display_name == *name)
+                .expect("case in saved fixture").id.clone()
+        }).collect::<Vec<_>>();
+        let mut reported = Vec::new();
+        let evidence = TestEvidenceOptions {
+            diagnostic_records: true,
+            passing_diagnostics: true,
+        };
+        let mut report = |result: &runmat_test::result::TestResult| {
+            reported.push(result.report_identity.as_ref().unwrap().display_name.clone());
+        };
+        let unsupported = RunMatSession::with_options(false, false).expect("nonpool host");
+        let refusal = unsupported
+            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, evidence, None)
+            .await
+            .expect_err("the nonpool host must not execute the suite serially");
+        assert_eq!(refusal.identifier(), Some("RunMat:Testing:ParallelSuite"));
+        let run = session
+            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, evidence, Some(&mut report))
+            .await
+            .expect("the selected native pool ran the exact suite");
+        assert_eq!(reported, names);
+        assert_eq!(run.results.len(), names.len());
+        assert!(run.results[1].state.failed, "{:?}", run.results[1]);
+        assert!(run.results.iter().enumerate().all(|(index, result)| {
+            index == 1 || index == 6 || result.state.is_success()
+        }), "{:?}", run.results);
+        assert!(!run.results[6].state.is_success());
+        assert!(run.results.iter().all(|case| run.observed_duration(&case.test_id).is_some()));
+        assert_ne!(run.results[2].test_id, run.results[4].test_id);
+        let all_output = run.results.iter().flat_map(|result| &result.attempts)
+            .map(|attempt| attempt.output.as_str()).collect::<String>();
+        for marker in ["PoolTestA-setup", "PoolTestB-setup", "PoolTestA-teardown", "PoolTestB-teardown"] {
+            assert_eq!(all_output.matches(marker).count(), 1, "{all_output}");
+        }
+        assert!(run.events.iter().enumerate().all(|(sequence, event)| {
+            event.sequence == sequence as u64 && event.run_id == run.plan.run_id
+        }));
+        assert!(run.events.iter().any(|event| matches!(&event.payload,
+            TestEventPayload::Diagnostic { test_id, diagnostic, .. }
+                if test_id == &run.results[1].test_id && diagnostic.message.contains("observed worker log"))));
+        assert!(run.events.iter().any(|event| matches!(&event.payload,
+            TestEventPayload::Diagnostic { test_id, diagnostic, .. }
+                if test_id == &run.results[1].test_id
+                    && runmat_test::lifecycle::QualificationKind::passing_kind(&diagnostic.identifier).is_some())));
+        let exact_event = run.events.iter().find(|event| matches!(&event.payload,
+            TestEventPayload::Diagnostic { test_id, diagnostic, .. }
+                if test_id == &run.results[6].test_id && diagnostic.identifier == "runmat:test:UncaughtError"))
+            .expect("uncaught error has the original selected result event");
+        let error = run.observed_exception(exact_event.sequence).expect("owned portable diagnostic");
+        assert_eq!(error.identifier(), Some("Fixture:ObservedError"));
+        assert_eq!(error.message(), "original worker exception");
+        assert!(error.source.is_none());
+        assert!(error.context.call_frames.iter().any(|frame| {
+            frame.source_id.is_none() && frame.source_owner.is_none()
+                && frame.diagnostic_source.as_ref().is_some_and(|source| {
+                    source.is_detached() && source.display_name() == "poolFunctionTest.m"
+                        && source.line_column(frame.span).is_some_and(|(line, _)| line == 10)
+                })
+        }), "{:?}", error.context);
+        assert!(matches!(&run.events.first().unwrap().payload, runmat_test::event::TestEventPayload::RunStarted));
+        assert!(matches!(&run.events.last().unwrap().payload,
+            runmat_test::event::TestEventPayload::RunFinished { result } if result.tests == run.results));
+        return;
+    }
+    let results = service
+        .execute_test_class_groups(pool, snapshot, plan.clone(), groups.clone(), &runtime)
+        .expect("admit selected process owner")
+        .await
+        .expect("both physical workers settled and retired");
+    assert_eq!(results.len(), groups.len());
+    for (result, group) in results.iter().zip(&groups) {
+        result.check_selection(&plan, group, 1).unwrap();
+        assert_eq!(result.results.len(), 2);
+        let output = result.results.iter().map(|case| {
+            assert!(case.state.is_success(), "{:?}", case.diagnostics);
+            case.output.as_str()
+        }).collect::<String>();
+        assert_eq!(output.matches("-setup").count(), 1, "{output}");
+        assert_eq!(output.matches("-teardown").count(), 1, "{output}");
+    }
+}
+
+async fn selected_authored_plugin_runs_on_native_worker_and_reports_to_client(
+    session: &mut RunMatSession,
+    service: &NativeExecutionService,
+    root: &std::path::Path,
+    pool: runmat_execution::PoolHandle,
+    snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+    plan: &runmat_test::plan::TestPlan,
+    assignment: runmat_test::result::ParallelTestAssignment,
+) {
+    let path = root.join("NativeSuitePlugin.m");
+    let source = r#"
+classdef NativeSuitePlugin < matlab.unittest.plugins.TestRunnerPlugin & matlab.unittest.plugins.Parallelizable
+    properties
+        Allow = true
+        WorkerStage = 0
+        ClientStage = 0
+    end
+    methods
+        function plugin = NativeSuitePlugin(allow)
+            plugin.Allow = allow;
+        end
+        function tf = supportsParallel(plugin)
+            tf = plugin.Allow;
+        end
+    end
+    methods (Access=protected)
+        function runTestSuite(plugin,data)
+            assert(data.Group == 1 && data.NumGroups == 1);
+            assert(numel(data.TestSuite) == 2 && isempty(data.TestResult));
+            assert(plugin.WorkerStage == 0 && plugin.ClientStage == 0);
+            plugin.WorkerStage = 1;
+            runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
+            results = data.TestResult;
+            assert(numel(results) == 2 && results(1).Passed && results(2).Passed);
+            assert(plugin.WorkerStage == 1);
+            plugin.WorkerStage = 2;
+        end
+        function reportFinalizedSuite(plugin,data)
+            assert(data.Group == 1 && data.NumGroups == 1);
+            assert(numel(data.TestSuite) == 2);
+            results = data.TestResult;
+            assert(numel(results) == 2 && results(1).Passed && results(2).Passed);
+            assert(plugin.WorkerStage == 0 && plugin.ClientStage == 0);
+            reportFinalizedSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
+            plugin.ClientStage = 17;
+        end
+    end
+end
+"#;
+    std::fs::write(&path, source).expect("authored .m plugin");
+    session.select_staged_parallel_test_plugin_source(
+        path, runmat_types::ClassIdentity::new("NativeSuitePlugin").expect("class"),
+        runmat_execution::Digest::sha256(source.as_bytes()),
+    ).expect("stage exactly this original plugin source");
+    let root = root.to_str().expect("UTF-8 source root").replace('\\', "/").replace('\'', "''");
+    execute(session, "native_plugin_selection.m", &format!(
+        "addpath('{root}'); plugin = NativeSuitePlugin(true); denied = NativeSuitePlugin(false);"
+    )).await;
+    let variables = session.get_variables().expect("original client plugin instances");
+    let evidence = runmat_test::result::TestEvidenceOptions::default();
+    let denied = session.run_staged_authored_test_group(
+        variables.get("denied").expect("denied plugin"),
+        snapshot, plan, &assignment, evidence,
+        |_, _| async { panic!("supportsParallel denial must precede any worker submission") },
+    ).await.expect_err("the actual selected client declined worker execution");
+    assert!(denied.message().contains("declined parallel execution"), "{denied}");
+    let selected_assignment = assignment.clone();
+    let receipt = session.run_staged_authored_test_group(
+        variables.get("plugin").expect("original live client"),
+        snapshot, plan, &assignment, evidence,
+        move |runtime, receivers| async move {
+            let wrong_route = runmat_execution_artifact::CapturedGraphCode::new(receivers.clone())
+                .into_validated()
+                .expect_err("plugin receivers must not be admitted as saved callables");
+            assert!(
+                wrong_route.to_string().contains("actual callable nodes"),
+                "{wrong_route}"
+            );
+            let (receipt, buffer) = service.execute_staged_test_plugin_assignment(
+                pool, snapshot, plan, selected_assignment, evidence, receivers, &runtime,
+            ).await?;
+            assert!(buffer.retrieve(0).expect("authored slot").is_none());
+            Ok(receipt)
+        },
+    ).await.expect("authored worker callback and original client finalization");
+    let attempts = receipt.settlement.attempts();
+    assert_eq!(attempts.len(), 2);
+    assert!(attempts.iter().all(|attempt| attempt.state.is_success()));
+    let output = attempts.iter().map(|attempt| attempt.output.as_str()).collect::<String>();
+    assert_eq!(output.matches("-setup").count(), 1, "{output}");
+    assert_eq!(output.matches("-teardown").count(), 1, "{output}");
+    execute(session, "native_plugin_report.m",
+        "assert(plugin.ClientStage == 17); assert(plugin.WorkerStage == 0); assert(denied.ClientStage == 0);"
+    ).await;
 }
 
 async fn retained_constructorless_class_uses_selected_worker_products(

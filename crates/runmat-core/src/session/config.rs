@@ -29,6 +29,33 @@ impl RunMatSession {
         self.runtime_context.retire_graphics_app_data();
     }
 
+    /// Select one already-reviewed local source for the staged authored
+    /// parallel-plugin frontend. This grants no filesystem or runner rights.
+    #[doc(hidden)]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn select_staged_parallel_test_plugin_source(
+        &mut self,
+        path: PathBuf,
+        class: runmat_types::ClassIdentity,
+        revision: runmat_execution::Digest,
+    ) -> Result<(), RuntimeError> {
+        if self.is_executing
+            || self.runtime_context.execution_assignment().is_some()
+            || self.project_handoff.is_some()
+        {
+            return Err(build_runtime_error(
+                "the staged authored plugin source belongs to an idle local test client",
+            )
+            .with_identifier("RunMat:Testing:SelectedPluginSource")
+            .build());
+        }
+        self.selected_parallel_plugin_source = Some(Arc::new(
+            dynamic::SelectedParallelPluginSource::new(path, class, revision)?,
+        ));
+        self.dynamic_function_cache.clear();
+        Ok(())
+    }
+
     pub(crate) fn configure_runtime_context(&self) {
         self.runtime_context
             .set_language_mode(runtime_language_mode(self.compat_mode));
@@ -742,7 +769,10 @@ mod tests {
             info.snapshot().clock_domain.nominal_resolution().is_none()
         );
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-        assert!(info.snapshot().clock_precision().is_some_and(|step| !step.is_zero()));
+        assert!(info
+            .snapshot()
+            .clock_precision()
+            .is_some_and(|step| !step.is_zero()));
         let known_report = info.project_known_report_fields(&runtime).await.unwrap();
         let Value::Struct(report) = known_report.fields().value() else {
             panic!("known report structure")
@@ -865,7 +895,11 @@ mod tests {
         let ordinary = RunMatSession::with_options(false, false).unwrap();
         assert_eq!(ordinary.runtime_context().profiler_control_budget(), None);
         let native_runtime = ordinary.runtime_context();
-        let start = [Value::from("on"), Value::from("-historysize"), Value::Num(8.)];
+        let start = [
+            Value::from("on"),
+            Value::from("-historysize"),
+            Value::Num(8.),
+        ];
         let outputs = runmat_runtime::call_builtin_sequence_async_with_outputs_in_context(
             native_runtime,
             "profile",
@@ -876,8 +910,17 @@ mod tests {
         .unwrap();
         assert!(outputs.as_slice().is_empty());
         assert!(native_runtime.profiler_collector_status().unwrap().running);
-        assert_eq!(native_runtime.profiler_configuration().unwrap().0.history, 8);
-        assert_eq!(native_runtime.profiler_control_budget().unwrap().maximum_history, 5_000_000);
+        assert_eq!(
+            native_runtime.profiler_configuration().unwrap().0.history,
+            8
+        );
+        assert_eq!(
+            native_runtime
+                .profiler_control_budget()
+                .unwrap()
+                .maximum_history,
+            5_000_000
+        );
         control(native_runtime, &["clear"], 0).await;
         assert_eq!(
             ProfilerLanguageProjection::Info(info)
@@ -915,14 +958,23 @@ mod tests {
                 let Err(crate::RunError::Runtime(error)) = result else {
                     panic!("the real target error must survive collector saturation");
                 };
-                assert_eq!(error.identifier(), Some("RunMat:ProfilerFixture:TargetFailure"));
+                assert_eq!(
+                    error.identifier(),
+                    Some("RunMat:ProfilerFixture:TargetFailure")
+                );
             } else {
                 assert_eq!(result.unwrap().as_slice(), &[Value::Num(8.)]);
             }
             let stopped = runtime.snapshot_stopped_profiler().await.unwrap();
-            assert_eq!(stopped.status.truncated_by, Some(runmat_runtime::context::ProfilerTruncatedBy::Invocations));
+            assert_eq!(
+                stopped.status.truncated_by,
+                Some(runmat_runtime::context::ProfilerTruncatedBy::Invocations)
+            );
             assert_eq!(stopped.status.invocations, 4);
-            assert_eq!(stopped.status.completed, 3, "unfinished parent remains incomplete");
+            assert_eq!(
+                stopped.status.completed, 3,
+                "unfinished parent remains incomplete"
+            );
             assert_eq!(stopped.status.active, 0);
             assert!(stopped.status.fault.is_none());
             control(&runtime, &["clear"], 0).await;

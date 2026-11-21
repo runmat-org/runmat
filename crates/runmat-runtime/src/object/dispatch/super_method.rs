@@ -10,7 +10,8 @@ pub(crate) async fn call_selected_super_method(
     name: &runmat_types::MethodName,
     args: Vec<Value>,
     facts: Rc<runmat_value::SelectedObjectClassFacts>,
-) -> Result<RootedValue, RuntimeError> {
+    requested_outputs: usize,
+) -> Result<RootedValueSequence, RuntimeError> {
     let runtime = runtime.ok_or_else(|| {
         semantic_error(
             "SelectedObjectMethodContextMissing",
@@ -22,6 +23,18 @@ pub(crate) async fn call_selected_super_method(
             "MethodOwnerInvalid",
             "superclass call differs from its active receiver method",
         ));
+    }
+    if let Some(result) = crate::testing::resume_selected_run_test_hook(
+        runtime,
+        superclass,
+        name,
+        &args,
+        &facts,
+        requested_outputs,
+    )
+    .await
+    {
+        return result;
     }
     let method = facts
         .super_method(caller, superclass, name)
@@ -56,8 +69,7 @@ pub(crate) async fn call_selected_super_method(
         method.owner.clone(),
         binding.clone(),
     );
-    let descriptor = CallableDescriptor::bound(binding, args, 1, CallableCallKind::Direct);
-    crate::call::descriptor::execute_callable_descriptor_in_context(&selected, descriptor)
-        .await?
-        .try_into_single()
+    let descriptor =
+        CallableDescriptor::bound(binding, args, requested_outputs, CallableCallKind::Direct);
+    crate::call::descriptor::execute_callable_descriptor_in_context(&selected, descriptor).await
 }

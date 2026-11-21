@@ -12,6 +12,18 @@ use crate::FunctionRegistry;
 #[path = "product/object_facts.rs"]
 mod object_facts;
 
+fn retain_checked_class_instructions(
+    instructions: &[Instr],
+) -> Result<Vec<Instr>, runmat_runtime::RuntimeError> {
+    let mut declarations = Vec::new();
+    for instruction in instructions {
+        if checked_class_instruction(instruction)?.is_some() {
+            declarations.push(instruction.clone());
+        }
+    }
+    Ok(declarations)
+}
+
 /// One admitted constructor's complete class ancestry and the exact issued
 /// source tables that produced it. It owns neither a RuntimeContext nor an
 /// execution service, and is retained with the entrypoint definition product.
@@ -85,15 +97,9 @@ impl SelectedDeclarationProduct {
             interop_receipt,
             static_imports: Rc::new(admitted.static_imports().to_vec()),
             static_targets: Rc::new(Vec::new()),
-            declarations: Arc::new(
-                admitted
-                    .bytecode()
-                    .instructions
-                    .iter()
-                    .filter(|instruction| checked_class_instruction(instruction).is_some())
-                    .cloned()
-                    .collect(),
-            ),
+            declarations: Arc::new(retain_checked_class_instructions(
+                &admitted.bytecode().instructions,
+            )?),
         }))
     }
 
@@ -358,14 +364,9 @@ impl SelectedClassProduct {
                     interop_receipt: receipt.clone(),
                     static_imports: Rc::new(unit.static_imports().to_vec()),
                     static_targets: Rc::new(Vec::new()),
-                    declarations: Arc::new(
-                        unit.bytecode()
-                            .instructions
-                            .iter()
-                            .filter(|instruction| checked_class_instruction(instruction).is_some())
-                            .cloned()
-                            .collect(),
-                    ),
+                    declarations: Arc::new(retain_checked_class_instructions(
+                        &unit.bytecode().instructions,
+                    )?),
                 });
             }
         }
@@ -476,11 +477,12 @@ impl SelectedClassProduct {
         if let Some(projection) = self.projection.borrow().as_ref() {
             return Ok(Rc::clone(projection));
         }
-        let classes = self
-            .declarations
-            .iter()
-            .filter_map(checked_class_instruction)
-            .collect();
+        let mut classes = Vec::new();
+        for instruction in self.declarations.iter() {
+            if let Some(class) = checked_class_instruction(instruction)? {
+                classes.push(class);
+            }
+        }
         let projection =
             runmat_runtime::class_registry::prepare_selected_class_projection(classes)?;
         *self.projection.borrow_mut() = Some(Rc::clone(&projection));

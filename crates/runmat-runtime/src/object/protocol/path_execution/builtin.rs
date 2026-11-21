@@ -10,15 +10,17 @@ pub(crate) fn read_builtin_subscript_path<'a>(
 ) -> crate::execution::RuntimeContinuationFuture<'a, RootedValueSequence> {
     super::super::context::admit_future_with(runtime, move || async move {
         let steps = path.into_steps_in_context(runtime)?.into_iter();
-        read_default_steps(
+        let output = read_default_steps(
             runtime,
             base,
             steps,
             request,
             None,
             ProtocolDispatch::Default,
+            PathOutputUse::Sequence,
         )
-        .await
+        .await?;
+        require_path_sequence(output)
     })
 }
 

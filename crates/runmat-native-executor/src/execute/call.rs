@@ -30,6 +30,106 @@ pub(super) fn evaluate(
     state.settle_embedded_result(embedded.as_ref(), result, OutputListStorage::as_slice)
 }
 
+pub(super) fn evaluate_automatic_statement(
+    state: &mut HostState,
+    call: &MirCall,
+) -> NativeExecutorResult<Vec<Value>> {
+    let embedded = state.enter_embedded_call()?;
+    let result = evaluate_automatic_statement_inner(state, call, embedded.as_ref());
+    state.settle_embedded_result(embedded.as_ref(), result, Vec::as_slice)
+}
+
+fn evaluate_automatic_statement_inner(
+    state: &mut HostState,
+    call: &MirCall,
+    embedded: Option<&super::state::EmbeddedOperationIdentity>,
+) -> NativeExecutorResult<Vec<Value>> {
+    use runmat_runtime::call::descriptor::{
+        execute_retained_callable_for_statement_in_context, rooted_automatic_output_sequence,
+        CallableCallKind, CallableDescriptor,
+    };
+    use runmat_runtime::object::indexing::{
+        prepare_components_in_context, ObjectIndexSelector, ObjectSubscript, ObjectSubscriptPath,
+    };
+    use runmat_runtime::object::protocol::{
+        read_subscript_path_sequence_with_access_in_context, SubscriptReadRequest,
+    };
+    if let Some(result) = super::call_suspension::take_completed_subscript_path(state, embedded)? {
+        return Ok(result);
+    }
+    let runmat_mir::MirCallee::Static(identity) = &call.callee else {
+        return Err(NativeExecutorError::Host(
+            "automatic statement has no selected callable name".into(),
+        ));
+    };
+    let arguments = materialize_arguments(state, &call.args)?;
+    let access = super::subscript_path::frame_access(state)?;
+    let runtime = state.runtime.clone();
+    let arguments = runmat_runtime::execution::RootedValues::in_context(arguments, &runtime)?;
+    let identity = identity.clone();
+    let fallback_policy = call.fallback_policy;
+    let workspace_name = call.workspace_first_name.clone();
+    let class_context =
+        runmat_runtime::class_registry::class_context_for_function(&state.function.name);
+    let source_id = runtime
+        .program_source_id(state.function.source)
+        .ok_or_else(|| {
+            NativeExecutorError::Host("native source is absent from invocation binding".into())
+        })?;
+    let callsite =
+        CallsiteInfo::from_borrowed_in_context(Some(source_id), &call.arg_spans, &runtime)?;
+    super::call_suspension::begin_selected_sequence(state, embedded.cloned(), move || {
+        with_class_access_context(class_context, async move {
+            if let (Some(name), Some(workspace)) =
+                (workspace_name, runtime.service_ports().workspace())
+            {
+                if let Some(base) = workspace.try_lookup_with_context(&runtime, &name.0)? {
+                    let mut components =
+                        prepare_components_in_context(&runtime, arguments.values().len())?;
+                    for value in arguments.values() {
+                        components.try_push(value.clone().into()).map_err(|_| {
+                            runmat_runtime::runtime_error::semantic_error(
+                                "InvalidStatementOutput",
+                                "workspace call arguments exceed their selected shape",
+                            )
+                        })?;
+                    }
+                    let path = ObjectSubscriptPath::single_in_context(
+                        Some(&runtime),
+                        ObjectSubscript::parentheses(ObjectIndexSelector::IndexValues {
+                            components: components.finish_initialized(),
+                        })
+                        .with_input_callsite(Some(callsite)),
+                    )?;
+                    let values = read_subscript_path_sequence_with_access_in_context(
+                        &runtime,
+                        base,
+                        path,
+                        SubscriptReadRequest::select_outputs(1, access),
+                    )
+                    .await?;
+                    return rooted_automatic_output_sequence(
+                        &runtime,
+                        Some(values.try_into_single()?),
+                    );
+                }
+            }
+            let descriptor = CallableDescriptor::resolved(
+                identity,
+                Vec::new(),
+                1,
+                fallback_policy,
+                CallableCallKind::Direct,
+            )
+            .with_function_input_callsite(callsite)
+            .with_retained_arguments(arguments.into())?;
+            let result =
+                execute_retained_callable_for_statement_in_context(&runtime, descriptor).await?;
+            rooted_automatic_output_sequence(&runtime, result)
+        })
+    })
+}
+
 fn evaluate_inner(
     state: &mut HostState,
     call: &MirCall,

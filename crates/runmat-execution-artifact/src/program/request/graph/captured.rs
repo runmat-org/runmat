@@ -23,6 +23,7 @@ pub struct ValidatedCapturedGraphCode {
     code: CapturedGraphCode,
     bundles: Vec<Option<ExecutionBundle>>,
     admission: Arc<()>,
+    roots: CaptureRoots,
 }
 
 /// Code whose ordered archives have been admitted and transferred to the host.
@@ -31,6 +32,13 @@ pub struct ValidatedCapturedGraphCode {
 pub struct ArchiveAdmittedCapturedGraphCode {
     code: CapturedGraphCode,
     admission: Arc<()>,
+    roots: CaptureRoots,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum CaptureRoots {
+    Callables,
+    SelectedWorkerPluginReceivers,
 }
 
 impl CapturedGraphCode {
@@ -57,6 +65,19 @@ impl CapturedGraphCode {
     }
 
     pub fn into_validated(self) -> ArtifactResult<ValidatedCapturedGraphCode> {
+        self.validate_capture(CaptureRoots::Callables)
+    }
+
+    /// Authenticated native test-worker ingress selects object roots instead
+    /// of callback handles. Class/lease admission is still performed by the
+    /// VM; a valid archive does not authorize a lifecycle invocation.
+    pub fn into_validated_worker_plugin_receivers(
+        self,
+    ) -> ArtifactResult<ValidatedCapturedGraphCode> {
+        self.validate_capture(CaptureRoots::SelectedWorkerPluginReceivers)
+    }
+
+    fn validate_capture(self, roots: CaptureRoots) -> ArtifactResult<ValidatedCapturedGraphCode> {
         if self.schema_version == runmat_execution::value::GRAPH_REQUEST_SCHEMA_V15 {
             return Err(ArtifactError::Invalid(
                 "Graph V15 is a script workspace invocation, not a captured callable graph".into(),
@@ -72,15 +93,26 @@ impl CapturedGraphCode {
         if self.graph.roots.is_empty()
             || self.graph.roots.len() > runmat_execution::value::PortableSelectedCode::MAX_CALLABLE_ROOTS
             || self.graph.roots.iter().any(|root| {
-                !matches!(
-                    self.graph.nodes.get(root.0 as usize),
-                    Some(GraphNode::Callable(callable)) if matches!(callable.owner, GraphCallableOwner::Bound(_))
-                )
+                let node = self.graph.nodes.get(root.0 as usize);
+                match roots {
+                    CaptureRoots::Callables => !matches!(
+                        node,
+                        Some(GraphNode::Callable(callable))
+                            if matches!(callable.owner, GraphCallableOwner::Bound(_))
+                    ),
+                    CaptureRoots::SelectedWorkerPluginReceivers => !matches!(
+                        node,
+                        Some(GraphNode::SelectedObject(object))
+                            if object.kind == runmat_execution::value::GraphSelectedObjectKind::Handle
+                    ),
+                }
             })
         {
-            return Err(ArtifactError::Invalid(
-                "captured graph roots must select actual callable nodes".into(),
-            ));
+            return Err(ArtifactError::Invalid(match roots {
+                CaptureRoots::Callables => "captured graph roots must select actual callable nodes",
+                CaptureRoots::SelectedWorkerPluginReceivers =>
+                    "captured test plugin roots must select actual authored handle objects",
+            }.into()));
         }
         let selected = self.selected_code();
         let _sources = selected.selected_source_map()?;
@@ -100,6 +132,7 @@ impl CapturedGraphCode {
             code: self,
             bundles,
             admission: Arc::new(()),
+            roots,
         })
     }
 }
@@ -124,6 +157,7 @@ impl ValidatedCapturedGraphCode {
             ArchiveAdmittedCapturedGraphCode {
                 code: self.code,
                 admission: self.admission,
+                roots: self.roots,
             },
             bundles,
         )
@@ -133,6 +167,10 @@ impl ValidatedCapturedGraphCode {
 impl ArchiveAdmittedCapturedGraphCode {
     pub fn code(&self) -> &CapturedGraphCode {
         &self.code
+    }
+
+    pub fn is_worker_plugin_receiver_capture(&self) -> bool {
+        matches!(self.roots, CaptureRoots::SelectedWorkerPluginReceivers)
     }
 
     pub fn consume_bundle_for(

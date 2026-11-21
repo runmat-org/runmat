@@ -323,18 +323,15 @@ fn dispatch_super_method(
         state,
         embedded.cloned(),
         with_output_count(requested_outputs, async move {
-            runmat_runtime::call_super_method_in_context(
+            runmat_runtime::call_super_method_sequence_in_context(
                 &runtime,
                 current_class,
                 super_class,
                 method,
                 arguments,
+                requested_outputs,
             )
-            .await?
-            .try_map_owned(
-                runmat_runtime::call::arguments::adapt_legacy_builtin_result,
-                |error| error.into_runtime_error(),
-            )
+            .await
         }),
         requested_outputs,
     )

@@ -218,6 +218,7 @@ fn function_fixtures(
             setup,
             teardown,
             dependencies: Vec::new(),
+            shared_declaration: None,
         })
     })
     .collect()

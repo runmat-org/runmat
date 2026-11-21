@@ -34,7 +34,7 @@ fn constructors_infer_concrete_host_handle_fixtures() {
         &TEMPORARY_FOLDER_FIXTURE_CATALOG_ENTRY,
     );
     for (inferred, class, property) in [
-        (path, "matlab.unittest.fixtures.PathFixture", "Path"),
+        (path, "matlab.unittest.fixtures.PathFixture", "Folders"),
         (
             temp,
             "matlab.unittest.fixtures.TemporaryFolderFixture",

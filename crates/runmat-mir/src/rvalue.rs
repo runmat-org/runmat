@@ -81,6 +81,36 @@ pub enum MirRvalue {
 }
 
 impl MirRvalue {
+    /// Select only statement syntax that may reach a late-bound void
+    /// TestRunner method. The receiver and actual method are resolved at run
+    /// time. A user implementation with the same spelling still owes a value.
+    pub fn may_have_automatic_statement_result(&self) -> bool {
+        use runmat_types::{CallSyntax, CallableIdentity, ObjectIndexingContext, SequenceUse};
+        const METHOD: &str = "addPlugin";
+        match self {
+            Self::Call(call) => {
+                call.syntax == CallSyntax::Plain
+                    && !call.bare_identifier
+                    && call.requested_outputs.known_count() == Some(1)
+                    && matches!(&call.callee,
+                        crate::MirCallee::Static(CallableIdentity::DynamicName(name))
+                            if name.0 == METHOD)
+            }
+            Self::SubscriptChain(chain) => {
+                chain.context == ObjectIndexingContext::Statement
+                    && chain.sequence_use == SequenceUse::RequireSingle
+                    && matches!(chain.steps.last(),
+                    Some(crate::MirSubscriptStep::DottedInvoke { member, arguments, .. })
+                        if member.0 == METHOD && !arguments.iter().any(|argument| match argument {
+                            crate::MirDottedInvokeArgument::Contextual(_) => true,
+                            crate::MirDottedInvokeArgument::Call(region) => region.contains_unscoped_end(),
+                            crate::MirDottedInvokeArgument::Colon => false,
+                        }))
+            }
+            _ => false,
+        }
+    }
+
     /// Whether an expression statement carries a statement-output result.
     /// This is a source role, not a retained sequence's runtime cardinality.
     pub fn has_statement_result(&self) -> bool {

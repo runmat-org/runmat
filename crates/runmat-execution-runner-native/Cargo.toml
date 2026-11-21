@@ -48,6 +48,7 @@ runmat-python = { workspace = true }
 runmat-process-host = { workspace = true }
 runmat-package = { workspace = true }
 runmat-runtime = { workspace = true }
+runmat-test = { workspace = true }
 runmat-test-runner = { workspace = true }
 runmat-test-runner-execution = { workspace = true }
 runmat-types = { workspace = true }
@@ -83,7 +84,6 @@ runmat-geometry-fixtures = { workspace = true }
 runmat-meshing-curve = { workspace = true }
 runmat-mir = { workspace = true }
 runmat-native-codegen = { workspace = true, features = ["compiler"] }
-runmat-test = { workspace = true }
 runmat-types = { workspace = true }
 target-lexicon = "0.12"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }

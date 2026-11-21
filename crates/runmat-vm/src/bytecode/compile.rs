@@ -90,10 +90,19 @@ fn compile_with_bound_analysis(
         c.layout.as_ref().unwrap(),
         Some(entrypoint),
         analysis,
+        &[],
         #[cfg(feature = "native-accel")]
         stage_analysis,
     )?;
-    let function_registry = FunctionRegistry::new(bound_functions.clone());
+    let mut function_registry = FunctionRegistry::new(bound_functions.clone());
+    let artifact_revision = super::InstructionWireRevision::for_compiled_instructions(
+        c.instructions.iter().chain(
+            bound_functions
+                .values()
+                .flat_map(|function| &function.instructions),
+        ),
+    );
+    function_registry.artifact_revision = artifact_revision;
     #[cfg(feature = "native-accel")]
     function_registry.finalize_selected_image_views();
     let (mut var_names, initially_unassigned_slots) = c
@@ -229,7 +238,7 @@ fn compile_with_bound_analysis(
     let stack_geometry =
         crate::bytecode::derive_stack_geometry(&c.instructions).map_err(CompileError::new)?;
     let bytecode = Bytecode {
-        artifact_revision: super::InstructionWireRevision::default(),
+        artifact_revision,
         active_function: entrypoint_target,
         active_class_method_owner: None,
         instructions: c.instructions,
@@ -780,6 +789,7 @@ pub fn compile_semantic_function_registry(
         &layout,
         None,
         &analysis,
+        &[],
         #[cfg(feature = "native-accel")]
         crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(&analysis),
     )
@@ -790,6 +800,23 @@ pub fn compile_semantic_function_registry_with_analysis(
     mir: &MirAssembly,
     analysis: &runmat_mir::analysis::AnalysisStore,
 ) -> Result<HashMap<FunctionId, FunctionBytecode>, CompileError> {
+    compile_frozen_test_semantic_function_registry_with_analysis(hir, mir, analysis, &[])
+}
+
+/// Selected compiler input from a frozen class activation. Neither ordinary
+/// compilation nor the executable wire selects this projection.
+pub struct FrozenTestSuperclassInitialization {
+    pub source: runmat_types::ProgramSourceId,
+    pub class: runmat_types::ClassIdentity,
+    pub parent: runmat_types::ClassIdentity,
+}
+
+pub fn compile_frozen_test_semantic_function_registry_with_analysis(
+    hir: &HirAssembly,
+    mir: &MirAssembly,
+    analysis: &runmat_mir::analysis::AnalysisStore,
+    initializers: &[FrozenTestSuperclassInitialization],
+) -> Result<HashMap<FunctionId, FunctionBytecode>, CompileError> {
     let layout = derive_layout(hir, mir)
         .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
     compile_semantic_functions(
@@ -798,6 +825,7 @@ pub fn compile_semantic_function_registry_with_analysis(
         &layout,
         None,
         analysis,
+        initializers,
         #[cfg(feature = "native-accel")]
         crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(analysis),
     )
@@ -809,6 +837,7 @@ fn compile_semantic_functions(
     layout: &crate::layout::VmAssemblyLayout,
     entrypoint: Option<EntrypointId>,
     analysis: &runmat_mir::analysis::AnalysisStore,
+    initializers: &[FrozenTestSuperclassInitialization],
     #[cfg(feature = "native-accel")] stage_analysis: Option<
         crate::bytecode::fusion_stage::OrderedFusionStageAnalysis<'_>,
     >,
@@ -816,12 +845,65 @@ fn compile_semantic_functions(
     let entry_target = entrypoint
         .and_then(|entrypoint| layout.entrypoints.get(&entrypoint))
         .map(|entry| entry.target);
+    let mut selected = HashMap::new();
+    for initializer in initializers {
+        use runmat_types::ClassMethodRole;
+        let mut classes = mir.classes.iter().filter(|declaration| {
+            declaration.source == initializer.source
+                && initializer.class.matches_qualified_name(&declaration.name)
+        });
+        let Some(class) = classes.next() else {
+            return Err(CompileError::new(
+                "frozen initializer has no exact class source",
+            ));
+        };
+        let parents = &class.inheritance;
+        let direct = if let Some(parents) = &parents.direct_superclasses {
+            parents.names.as_slice() == std::slice::from_ref(&initializer.parent)
+        } else {
+            parents.declared_super_class.as_deref() == Some(initializer.parent.display_name())
+        };
+        let mut constructors = class
+            .methods
+            .iter()
+            .filter(|method| !method.is_static && method.role == ClassMethodRole::Constructor);
+        let Some(constructor) = constructors.next() else {
+            return Err(CompileError::new(
+                "frozen initializer has no constructor declaration",
+            ));
+        };
+        if classes.next().is_some()
+            || !direct
+            || constructors.next().is_some()
+            || Some(constructor.function) == entry_target
+            || mir.functions.get(&constructor.function).is_none_or(|body| {
+                body.source != initializer.source
+                    || body.class_method_owner.as_ref().is_none_or(|owner| {
+                        owner.declaring_class != initializer.class
+                            || owner.role != ClassMethodRole::Constructor
+                            || owner.is_static
+                    })
+            })
+            || !hir
+                .functions
+                .iter()
+                .any(|body| body.id == constructor.function)
+            || selected.insert(constructor.function, initializer).is_some()
+        {
+            return Err(CompileError::new(
+                "frozen initializer differs from its exact emitted owner",
+            ));
+        }
+    }
     let mut functions = HashMap::new();
     for function in &hir.functions {
         if Some(function.id) == entry_target {
             continue;
         }
         let mut compiler = Compiler::new_for_function(hir, mir, layout.clone(), function.id)?;
+        if let Some(initializer) = selected.get(&function.id) {
+            compiler.select_frozen_initializer(&initializer.class, &initializer.parent)?;
+        }
         compiler.compile()?;
         crate::bytecode::validate_sequence_register_flow(&compiler.instructions)
             .map_err(CompileError::new)?;

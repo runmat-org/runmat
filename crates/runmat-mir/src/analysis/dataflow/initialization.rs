@@ -277,9 +277,14 @@ fn transfer_block(
                 }
             }
             MirStmtKind::Expr(_) => {}
-            MirStmtKind::StatementOutput(_)
-            | MirStmtKind::PlaceMutation(_)
-            | MirStmtKind::EnvironmentEffect(_) => {}
+            MirStmtKind::StatementOutput(output) => {
+                if let crate::MirStatementOutputSource::AutomaticCall { ans } = output.source {
+                    if state[ans.0] == InitFact::Unassigned {
+                        state[ans.0] = InitFact::MaybeAssigned;
+                    }
+                }
+            }
+            MirStmtKind::PlaceMutation(_) | MirStmtKind::EnvironmentEffect(_) => {}
         }
     }
 

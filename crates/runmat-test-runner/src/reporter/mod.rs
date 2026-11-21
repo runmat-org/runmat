@@ -10,7 +10,7 @@ mod tap;
 pub use fanout::ReporterFanout;
 pub use human::HumanReporter;
 pub use json::JsonReporter;
-pub use junit::JunitReporter;
+pub use junit::{JunitFailureDetail, JunitReporter};
 pub use summary::ReportSummary;
 pub use tap::TapReporter;
 

@@ -10,17 +10,17 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
         label: "Fixture lifecycle and teardown context tests",
         location: "crates/runmat-runtime/src/builtins/testing/fixtures/teardown.rs tests; crates/runmat-runtime/src/testing/context.rs tests",
     }],
-    notes: &["No editable legacy JSON sidecar exists for these four identities. These APIs are partial until fixture options, path restoration, and complete test lifecycle parity are implemented and verified."],
+    notes: &["No editable legacy JSON sidecar exists for these four identities. Class-declared shared fixture execution still needs coverage."],
 };
 
 const PATH_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "construct-path-fixture", title: "Create a path fixture without applying it",
-    program: "fixture = matlab.unittest.fixtures.PathFixture('src');",
+    program: "fixture = matlab.unittest.fixtures.PathFixture(pwd(), Position='end');",
     display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
     harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
     requirements: BuiltinExampleRequirements::NONE,
     verification: BuiltinExampleVerification::Assertions {
-        source: "assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));\nassert(strcmp(fixture.Path, 'src'));",
+        source: "assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));\nassert(numel(fixture.Folders) == 1 && strcmp(fixture.Position, 'end'));",
     },
 }];
 const TEMP_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
@@ -58,16 +58,16 @@ const TEARDOWN_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
 pub(super) const PATH_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.fixtures.PathFixture"), slug: Some("matlab.unittest.fixtures.PathFixture"),
-    summary: "Create a fixture for a search-path folder.",
-    description: "`PathFixture(folder)` creates a handle fixture with its `Path` property. Construction does not change the session path; applying the fixture does.",
+    summary: "Create a fixture for search-path folders.",
+    description: "`PathFixture(folders)` records the full paths of existing folders in `Folders`. Constructing the fixture leaves the search path unchanged.",
     keywords: &["test", "fixture", "path", "search path"],
     related: &["addpath", "rmpath", "matlab.unittest.TestCase.applyFixture"],
-    sections: &[BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
-        "RunMat accepts one host string scalar or character row. MATLAB also supports multiple folders and `IncludingSubfolders`/`Position` options; these are not implemented here.",
-        "The fixture is a handle object. In an active test, `applyFixture` currently adds the folder and registers `rmpath` for teardown. Exact restoration of a pre-existing path entry and its ordering is not yet provided.",
+    sections: &[BuiltinDocumentationSection { heading: "Choose folders and placement", paragraphs: &[
+        "Supply a character vector, string array, or cell array of character vectors. Resolve relative folders from the current folder. Use `IncludingSubfolders=true` to add descendants; private, resources, class, and package directories are skipped. Set `Position='end'` to append the folder block. The default is `'begin'`.",
+        "Apply the fixture to a test case in an active test. The fixture adds the folder to that test session's search path. Teardown restores the previous path and ordering, including a copy of the same folder that was already on the path. A newer durable user-path setting takes precedence.",
     ] }],
     examples: PATH_EXAMPLES, example_exemption: None, faqs: &[],
-    links: &[BuiltinDocumentationLink { label: "MATLAB PathFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.pathfixture-class.html") }],
+    links: &[BuiltinDocumentationLink { label: "MATLAB R2026a PathFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.unittest.fixtures.pathfixture-class.html") }],
     media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
@@ -84,6 +84,25 @@ pub(super) const TEMPORARY_FOLDER_FIXTURE: BuiltinDocumentation = BuiltinDocumen
     ] }],
     examples: TEMP_EXAMPLES, example_exemption: None, faqs: &[],
     links: &[BuiltinDocumentationLink { label: "MATLAB TemporaryFolderFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.temporaryfolderfixture-class.html") }],
+    media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const SHARED_FIXTURES: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.TestCase.getSharedTestFixtures"),
+    slug: Some("matlab.unittest.TestCase.getSharedTestFixtures"),
+    summary: "Read the shared fixture handles selected for a test.",
+    description: "Inside a class-based test, call `testCase.getSharedTestFixtures()` to read its active shared fixtures. Pass a fully qualified class name to select fixtures of that class.",
+    keywords: &["test", "shared fixtures", "prebuilt fixtures"],
+    related: &["matlab.unittest.fixtures.PathFixture", "testrunner"],
+    sections: &[BuiltinDocumentationSection { heading: "Selected fixtures", paragraphs: &[
+        "The result retains the active handles, including a compatible prebuilt instance when the runner uses one. No match returns an empty fixture array. A fixture added by `applyFixture` does not appear in this result.",
+        "RunMat currently supports shared and prebuilt PathFixture instances in the local selected runner.",
+    ] }],
+    examples: &[],
+    example_exemption: Some("The Core shared PathFixture integration fixture exercises both accessor forms."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB getSharedTestFixtures", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testcase.getsharedtestfixtures.html") }],
     media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 

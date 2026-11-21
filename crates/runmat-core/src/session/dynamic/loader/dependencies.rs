@@ -89,10 +89,11 @@ pub(super) async fn selected_constructor_dependencies(
             .map(|context| context.dynamic_inventory_revision())
             .unwrap_or_else(|| runmat_execution::Digest::sha256("empty-source-inventory"));
         let cached = cache.get(&path).filter(|entry| {
-            entry.selection.matches_selection(
+            !entry.has_implicit_constructor && entry.selection.matches_selection(
                 &primary_revision,
                 &inventory_revision,
                 selected.origin(),
+                runmat_parser::ParserOptions::new(compat),
             ) && super::super::super::dynamic_cache::DynamicFunctionCache::declares_super_class(
                 entry, &parent,
             )
@@ -121,6 +122,7 @@ pub(super) async fn selected_constructor_dependencies(
                     source_text: &source_text,
                     project_context: project_context.as_ref(),
                     compat,
+                    staged_plugin: false,
                     top_level_await_enabled,
                     project_handoff,
                     phase: &phase,

@@ -28,7 +28,7 @@ pub const FATAL_ASSERT_TRUE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     documentation::FATAL_ASSERT_TRUE,
     &FATAL_ASSERT_TRUE_DESCRIPTOR,
     inference::fatal_assert_true,
-    BuiltinAsyncBehavior::NeverSuspends,
+    BuiltinAsyncBehavior::MaySuspend,
 );
 
 #[cfg(test)]
@@ -61,7 +61,7 @@ mod tests {
         );
         assert_eq!(
             FATAL_ASSERT_TRUE_CATALOG_ENTRY.contract.async_behavior,
-            BuiltinAsyncBehavior::NeverSuspends
+            BuiltinAsyncBehavior::MaySuspend
         );
         assert!(FATAL_ASSERT_TRUE_CATALOG_ENTRY
             .descriptor

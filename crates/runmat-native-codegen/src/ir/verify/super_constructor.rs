@@ -1,6 +1,6 @@
 //! Check the immutable class projection against Native IR owners and calls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use runmat_types::{ClassIdentity, ClassMethodRole, FunctionId, MemberAccess};
 
@@ -21,29 +21,54 @@ pub(super) fn verify(
         .iter()
         .map(|declaration| (&declaration.class, declaration))
         .collect::<BTreeMap<_, _>>();
-    for class in classes.keys() {
-        let mut visited = std::collections::BTreeSet::new();
-        let mut cursor = Some(*class);
-        while let Some(identity) = cursor {
-            if !visited.insert(identity) {
+    let mut completed = BTreeSet::new();
+    for &class in classes.keys() {
+        let mut active = BTreeSet::new();
+        let mut pending = vec![(class, false)];
+        while let Some((identity, returning)) = pending.pop() {
+            if returning {
+                active.remove(identity);
+                completed.insert(identity);
+                continue;
+            }
+            if completed.contains(identity) {
+                continue;
+            }
+            if !active.insert(identity) {
                 return Err(error("linked class inheritance contains a cycle"));
             }
-            cursor = classes
-                .get(identity)
-                .and_then(|declaration| declaration.parent.as_ref());
+            pending.push((identity, true));
+            if let Some(declaration) = classes.get(identity) {
+                pending.extend(
+                    declaration
+                        .direct_superclasses
+                        .iter()
+                        .rev()
+                        .map(|parent| (parent, false)),
+                );
+            }
         }
     }
     for declaration in declarations {
+        let mut unique_parents = BTreeSet::new();
         if ClassIdentity::new(declaration.class.display_name())
             .ok()
             .as_ref()
             != Some(&declaration.class)
-            || declaration.parent.as_ref() == Some(&declaration.class)
-            || declaration.parent.as_ref().is_some_and(|parent| {
-                ClassIdentity::new(parent.display_name()).ok().as_ref() != Some(parent)
+            || declaration.direct_superclasses.iter().any(|parent| {
+                parent == &declaration.class
+                    || !unique_parents.insert(parent)
+                    || ClassIdentity::new(parent.display_name()).ok().as_ref() != Some(parent)
             })
         {
             return Err(error("class or parent identity is invalid"));
+        }
+        if declaration
+            .direct_superclasses
+            .iter()
+            .any(|parent| classes.get(parent).is_some_and(|parent| parent.is_sealed))
+        {
+            return Err(error("linked class has a sealed superclass"));
         }
         // An unused companion declaration may have an external parent that
         // generic native never executes. The selected constructor call is
@@ -156,7 +181,7 @@ fn verify_call(
             || &owner.declaring_class != caller
     }) || classes
         .get(caller)
-        .is_none_or(|declaration| declaration.parent.as_ref() != Some(parent))
+        .is_none_or(|declaration| !declaration.direct_superclasses.contains(parent))
     {
         return Err(error(
             "super call disagrees with its compiled constructor and parent",

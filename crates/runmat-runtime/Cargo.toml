@@ -18,7 +18,7 @@ exclude = [
 ]
 
 [dependencies]
-uuid = { version = "1", default-features = false, features = ["serde"] }
+uuid = { version = "1", default-features = false, features = ["serde", "v4"] }
 clarabel = { workspace = true }
 runmat-fea-source = { workspace = true }
 allocator-api2 = "=0.2.21"
