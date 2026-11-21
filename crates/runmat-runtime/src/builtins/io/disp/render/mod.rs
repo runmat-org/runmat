@@ -58,6 +58,8 @@ pub(crate) enum FinitePreview<'a> {
     Cell(CellPreview<'a>),
     Table(crate::builtins::table::ManagedTablePreview<'a>),
     Datetime(crate::builtins::datetime::DatetimeTextView<'a>),
+    Duration(crate::builtins::duration::DurationTextView<'a>),
+    ObjectSummary(&'a Value),
 }
 
 impl<'a> FinitePreview<'a> {
@@ -89,17 +91,27 @@ impl<'a> FinitePreview<'a> {
         {
             return Ok(Some(Self::Datetime(dates)));
         }
+        if let Some(duration) = crate::builtins::duration::DurationTextView::new(value)? {
+            return Ok(Some(Self::Duration(duration)));
+        }
+        if let Value::Object(object) = value {
+            use runmat_types::standard::{CALENDAR_DURATION, CATEGORICAL};
+            if object.is_class(CALENDAR_DURATION) || object.is_class(CATEGORICAL) {
+                return Ok(Some(Self::ObjectSummary(value)));
+            }
+        }
         Ok(TextPreview::from_value(value).map(Self::Text))
     }
 
     pub(crate) fn scratch_columns(&self) -> usize {
         match self {
-            Self::Atom(_) | Self::Sparse(_) => 0,
+            Self::Atom(_) | Self::Sparse(_) | Self::ObjectSummary(_) => 0,
             Self::Dense(grid) => grid.scratch_columns(),
             Self::Text(text) => text.scratch_columns(),
             Self::Cell(cell) => cell.scratch_columns(),
             Self::Table(table) => table.width(),
             Self::Datetime(dates) => dates.display_scratch_columns(),
+            Self::Duration(duration) => duration.display_scratch_columns(),
         }
     }
 
@@ -126,6 +138,12 @@ impl<'a> FinitePreview<'a> {
                     .write_display(out, widths)
                     .map_err(|_| std::fmt::Error)
             }),
+            Self::Duration(duration) => with_console_text(out, |out| {
+                duration
+                    .write_display(out, widths)
+                    .map_err(|_| std::fmt::Error)
+            }),
+            Self::ObjectSummary(value) => write!(out, "{value}\n"),
         }
     }
 }

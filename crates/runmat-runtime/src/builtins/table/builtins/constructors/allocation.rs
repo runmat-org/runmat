@@ -478,6 +478,22 @@ mod tests {
             "yyyy-MM-dd",
         )
         .unwrap();
+        let preview_duration = crate::builtins::duration::duration_object_from_days_tensor(
+            None,
+            runmat_value::Tensor::new(
+                vec![2.0 / 86_400.0, -1.25 / 86_400.0, f64::INFINITY],
+                vec![3, 1],
+            )
+            .unwrap(),
+            "hh:mm:ss",
+        )
+        .unwrap();
+        let preview_period = crate::builtins::datetime::calendar_duration_object_from_tensors(
+            None,
+            runmat_value::Tensor::new(vec![1., 2.], vec![2, 1]).unwrap(),
+            runmat_value::Tensor::new(vec![4., 5.], vec![2, 1]).unwrap(),
+        )
+        .unwrap();
         let entries = {
             let _scope = runtime.enter();
             let request = crate::output_count::push_output_count(Some(0)).unwrap();
@@ -582,9 +598,11 @@ mod tests {
             run_tail(preview_table, 1.0);
             run_tail(preview_datetime, 1.0);
             run_tail(preview_civil, 2.0);
+            run_tail(preview_duration, 2.0);
+            run_tail(preview_period, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 11);
+            assert_eq!(entries.len(), 13);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -615,6 +633,11 @@ mod tests {
                 entries[10].text,
                 "1970-01-02  NaT       \nNaT         1970-01-03\n"
             );
+            assert_eq!(
+                entries[11].text,
+                "-00:00:01.25\nInf         \n"
+            );
+            assert_eq!(entries[12].text, "calendarDuration(props=2)\n");
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };

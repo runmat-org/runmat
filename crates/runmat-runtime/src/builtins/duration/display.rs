@@ -1,31 +1,118 @@
 use super::*;
+use crate::builtins::common::format::text_grid::TextGrid;
+use std::fmt::{self, Write};
 
-pub(super) fn format_seconds_field(seconds: f64) -> String {
+fn write_seconds_field(out: &mut dyn Write, seconds: f64) -> fmt::Result {
     let whole = seconds.floor();
     let fractional = seconds - whole;
     if fractional.abs() <= 1e-9 {
-        format!("{:02}", whole as i64)
+        write!(out, "{:02}", whole as i64)
     } else {
-        let mut text = format!("{:06.3}", seconds);
-        while text.contains('.') && text.ends_with('0') {
-            text.pop();
-        }
-        if text.ends_with('.') {
-            text.pop();
-        }
-        text
+        write_decimal_seconds(out, format_args!("{seconds:06.3}"))
     }
 }
 
-pub(super) fn format_duration_value(days: f64, format: &str) -> BuiltinResult<String> {
+fn write_decimal_seconds(out: &mut dyn Write, arguments: fmt::Arguments<'_>) -> fmt::Result {
+    // Fixed-point f64 text has at most 309 integer digits, plus sign,
+    // decimal point and three fractional digits.
+    const CAPACITY: usize = f64::MAX_10_EXP as usize + 6;
+    struct SecondsText {
+        bytes: [u8; CAPACITY],
+        len: usize,
+    }
+    impl Write for SecondsText {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            let end = self.len.checked_add(text.len()).ok_or(fmt::Error)?;
+            self.bytes
+                .get_mut(self.len..end)
+                .ok_or(fmt::Error)?
+                .copy_from_slice(text.as_bytes());
+            self.len = end;
+            Ok(())
+        }
+    }
+    let mut buffer = SecondsText {
+        bytes: [0; CAPACITY],
+        len: 0,
+    };
+    buffer.write_fmt(arguments)?;
+    let text = std::str::from_utf8(&buffer.bytes[..buffer.len]).map_err(|_| fmt::Error)?;
+    if text.contains('.') {
+        out.write_str(text.trim_end_matches('0').trim_end_matches('.'))
+    } else {
+        out.write_str(text)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ClockFormat {
+    HoursMinutesSeconds,
+    HoursMinutes,
+    MinutesSeconds,
+    Seconds,
+}
+
+impl ClockFormat {
+    const KEYS: [(&'static str, Self); 5] = [
+        ("hh:mm:ss", Self::HoursMinutesSeconds),
+        ("hh:mm", Self::HoursMinutes),
+        ("mm:ss", Self::MinutesSeconds),
+        ("s", Self::Seconds),
+        ("ss", Self::Seconds),
+    ];
+
+    fn from_object(object: &ObjectInstance) -> BuiltinResult<Self> {
+        let format = match object.property(FORMAT_FIELD) {
+            Some(Value::String(text)) => {
+                duration_nonmissing_text(text, "Format", DurationErrorKind::InvalidFormat)?
+            }
+            Some(Value::StringArray(array)) if array.data().len() == 1 => duration_nonmissing_text(
+                &array.data()[0],
+                "Format",
+                DurationErrorKind::InvalidFormat,
+            )?,
+            Some(Value::CharArray(array)) if array.rows == 1 => {
+                return Self::KEYS
+                    .iter()
+                    .find_map(|(key, format)| {
+                        array
+                            .data()
+                            .iter()
+                            .map(|unit| unit.raw())
+                            .eq(key.bytes().map(u16::from))
+                            .then_some(*format)
+                    })
+                    .ok_or_else(|| {
+                        duration_error(
+                            DurationErrorKind::InvalidFormat,
+                            "duration: unsupported character Format value",
+                        )
+                    });
+            }
+            _ => DEFAULT_DURATION_FORMAT,
+        };
+        Self::KEYS
+            .iter()
+            .find(|(key, _)| format == *key)
+            .map(|(_, format)| *format)
+            .ok_or_else(|| {
+                duration_error(
+                    DurationErrorKind::InvalidFormat,
+                    format!("duration: unsupported Format value '{format}'"),
+                )
+            })
+    }
+}
+
+fn write_duration_value(out: &mut dyn Write, days: f64, format: ClockFormat) -> fmt::Result {
     if days.is_nan() {
-        return Ok("NaN".to_string());
+        return out.write_str("NaN");
     }
     if days == f64::INFINITY {
-        return Ok("Inf".to_string());
+        return out.write_str("Inf");
     }
     if days == f64::NEG_INFINITY {
-        return Ok("-Inf".to_string());
+        return out.write_str("-Inf");
     }
 
     let total_seconds = days * SECONDS_PER_DAY;
@@ -38,94 +125,134 @@ pub(super) fn format_duration_value(days: f64, format: &str) -> BuiltinResult<St
     let seconds_component =
         total_seconds - (hours as f64 * 3600.0) - (minutes_component as f64 * 60.0);
 
-    let rendered = match format {
-        "hh:mm:ss" => format!(
-            "{sign}{hours:02}:{minutes_component:02}:{}",
-            format_seconds_field(seconds_component)
-        ),
-        "hh:mm" => format!("{sign}{hours:02}:{minutes_component:02}"),
-        "mm:ss" => format!(
-            "{sign}{:02}:{}",
-            total_minutes as i64,
-            format_seconds_field(total_seconds - total_minutes * 60.0)
-        ),
-        "s" | "ss" => {
-            let mut text = format!("{:.3}", total_seconds);
-            while text.contains('.') && text.ends_with('0') {
-                text.pop();
-            }
-            if text.ends_with('.') {
-                text.pop();
-            }
-            format!("{sign}{text}")
+    match format {
+        ClockFormat::HoursMinutesSeconds => {
+            write!(out, "{sign}{hours:02}:{minutes_component:02}:")?;
+            write_seconds_field(out, seconds_component)
         }
-        other => {
-            return Err(duration_error(
-                DurationErrorKind::InvalidFormat,
-                format!("duration: unsupported Format value '{other}'"),
-            ))
+        ClockFormat::HoursMinutes => write!(out, "{sign}{hours:02}:{minutes_component:02}"),
+        ClockFormat::MinutesSeconds => {
+            write!(out, "{sign}{:02}:", total_minutes as i64)?;
+            write_seconds_field(out, total_seconds - total_minutes * 60.0)
         }
-    };
+        ClockFormat::Seconds => {
+            out.write_str(sign)?;
+            write_decimal_seconds(out, format_args!("{total_seconds:.3}"))
+        }
+    }
+}
 
-    Ok(rendered)
+pub(crate) struct DurationTextView<'a> {
+    days: &'a Value,
+    format: ClockFormat,
+}
+
+impl<'a> DurationTextView<'a> {
+    pub(crate) fn new(value: &'a Value) -> BuiltinResult<Option<Self>> {
+        let Value::Object(object) = value else {
+            return Ok(None);
+        };
+        if !object.is_class(DURATION_CLASS) {
+            return Ok(None);
+        }
+        let days = match object.property(DAYS_FIELD) {
+            Some(days @ (Value::Num(_) | Value::Tensor(_))) => days,
+            _ => {
+                return Err(duration_error(
+                    DurationErrorKind::InvalidObject,
+                    "duration: display requires host day storage",
+                ))
+            }
+        };
+        Ok(Some(Self {
+            days,
+            format: ClockFormat::from_object(object)?,
+        }))
+    }
+
+    fn shape(&self) -> &[usize] {
+        match self.days {
+            Value::Tensor(values) => values.shape(),
+            _ => &[1, 1],
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self.days {
+            Value::Tensor(values) => values.len(),
+            _ => 1,
+        }
+    }
+
+    fn write_at(&self, out: &mut dyn Write, index: usize) -> BuiltinResult<()> {
+        let days = match self.days {
+            Value::Num(days) if index == 0 => Some(*days),
+            Value::Tensor(days) => days
+                .numeric_value_at(index)
+                .map(|scalar| scalar.materialize_f64()),
+            _ => None,
+        }
+        .ok_or_else(|| {
+            duration_error(
+                DurationErrorKind::InvalidObject,
+                "duration: display index is outside the stored values",
+            )
+        })?;
+        write_duration_value(out, days, self.format).map_err(|_| display_error())
+    }
+
+    fn grid(&self) -> TextGrid {
+        TextGrid::column_major(self.shape(), self.len())
+    }
+
+    pub(crate) fn display_scratch_columns(&self) -> usize {
+        self.grid().scratch_columns()
+    }
+
+    pub(crate) fn write_display(
+        &self,
+        out: &mut dyn Write,
+        widths: &mut [usize],
+    ) -> BuiltinResult<()> {
+        self.grid().write(
+            out,
+            widths,
+            |out, index| self.write_at(out, index),
+            display_error,
+        )
+    }
+}
+
+fn display_error() -> crate::RuntimeError {
+    duration_error(
+        DurationErrorKind::Internal,
+        "duration: unable to write display text",
+    )
 }
 
 pub fn duration_string_array(value: &Value) -> BuiltinResult<Option<StringArray>> {
-    let Value::Object(obj) = value else {
+    let Some(view) = DurationTextView::new(value)? else {
         return Ok(None);
     };
-    if !obj.is_class(DURATION_CLASS) {
-        return Ok(None);
+    let mut strings = Vec::with_capacity(view.len());
+    for index in 0..view.len() {
+        let mut text = String::new();
+        view.write_at(&mut text, index)?;
+        strings.push(text);
     }
-    let days = duration_tensor_from_duration_value(value)?;
-    let format = format_for_object(obj)?;
-    let day_values = tensor::tensor_values_f64_cow(&days);
-    let mut strings = Vec::with_capacity(day_values.len());
-    for value in day_values.iter() {
-        strings.push(format_duration_value(*value, &format)?);
-    }
-    let array = StringArray::new(strings, days.shape().to_vec())
+    let array = StringArray::new(strings, view.shape().to_vec())
         .map_err(|err| duration_error(DurationErrorKind::Internal, format!("duration: {err}")))?;
     Ok(Some(array))
 }
 
 pub fn duration_display_text(value: &Value) -> BuiltinResult<Option<String>> {
-    let Some(array) = duration_string_array(value)? else {
+    let Some(view) = DurationTextView::new(value)? else {
         return Ok(None);
     };
-    if array.data().len() == 1 {
-        return Ok(Some(array.data()[0].display().to_string()));
-    }
-
-    let rows = array.rows;
-    let cols = array.cols;
-    let mut widths = vec![0usize; cols];
-    for col in 0..cols {
-        for row in 0..rows {
-            let idx = row + col * rows;
-            widths[col] = widths[col].max(array.data()[idx].display().to_string().len());
-        }
-    }
-
-    let mut lines = Vec::with_capacity(rows);
-    for row in 0..rows {
-        let mut line = String::new();
-        for col in 0..cols {
-            if col > 0 {
-                line.push_str("  ");
-            }
-            let idx = row + col * rows;
-            let text = array.data()[idx].display().to_string();
-            line.push_str(&text);
-            let padding = widths[col].saturating_sub(text.len());
-            if padding > 0 {
-                line.push_str(&" ".repeat(padding));
-            }
-        }
-        lines.push(line);
-    }
-
-    Ok(Some(lines.join("\n")))
+    let mut widths = vec![0; view.display_scratch_columns()];
+    let mut text = String::new();
+    view.write_display(&mut text, &mut widths)?;
+    Ok(Some(text))
 }
 
 pub fn duration_summary(value: &Value) -> BuiltinResult<Option<String>> {
