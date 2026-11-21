@@ -89,7 +89,7 @@ pub(super) fn discover(
                 input,
                 ancestor_source,
                 ancestor,
-                &record.name,
+                &ancestor_record.name,
                 suite_id.as_str(),
                 &group_id,
                 materialized,

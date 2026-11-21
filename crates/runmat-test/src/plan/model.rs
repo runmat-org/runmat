@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::descriptor::{FixtureDescriptor, TestDescriptor};
 use crate::identity::{FixtureGroupId, RunId, SuiteId};
 use crate::version::TEST_PLAN_SCHEMA_VERSION;
+use crate::TestDomainError;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TestPlan {
@@ -43,4 +44,22 @@ pub struct FixtureGroupPlan {
     pub id: FixtureGroupId,
     pub fixtures: Vec<FixtureDescriptor>,
     pub tests: Vec<TestDescriptor>,
+}
+
+impl FixtureGroupPlan {
+    /// Portable case execution only understands executable test procedures.
+    /// Discovery metadata cannot replace a retained local fixture instance.
+    pub fn require_executable_fixtures(&self) -> Result<(), TestDomainError> {
+        if self
+            .fixtures
+            .iter()
+            .any(|fixture| fixture.shared_declaration.is_some())
+        {
+            return Err(TestDomainError::InvalidField {
+                field: "fixtures.shared_declaration",
+                reason: "class-declared shared fixtures require retained runtime instances".into(),
+            });
+        }
+        Ok(())
+    }
 }

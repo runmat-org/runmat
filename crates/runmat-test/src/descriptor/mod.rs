@@ -5,7 +5,7 @@ mod requirement;
 mod selector;
 mod source;
 
-pub use fixture::{FixtureDescriptor, FixtureScope};
+pub use fixture::{FixtureDescriptor, FixtureScope, SharedFixtureDeclaration};
 pub use parameter::ParameterDescriptor;
 pub use procedure::{ProcedureDescriptor, ProcedureKind};
 pub use requirement::{ResourceRequirement, TestCapability, TestRequirements};

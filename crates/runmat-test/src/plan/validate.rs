@@ -23,6 +23,7 @@ pub fn validate_plan(plan: &TestPlan) -> Result<(), TestDomainError> {
         insert(&mut suites, suite.id.as_str(), "suite")?;
         for group in &suite.fixture_groups {
             insert(&mut groups, group.id.as_str(), "fixture group")?;
+            group.require_executable_fixtures()?;
             for fixture in &group.fixtures {
                 insert(&mut fixtures, fixture.id.as_str(), "fixture")?;
                 if fixture.group_id != group.id {

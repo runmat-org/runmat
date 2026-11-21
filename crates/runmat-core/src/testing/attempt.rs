@@ -70,6 +70,7 @@ impl RunMatSession {
                 field: "test_id",
                 reason: format!("test '{}' is not present in the plan", test_id.as_str()),
             })?;
+        group.require_executable_fixtures()?;
         self.configure_test_snapshot(snapshot)?;
         let _admission = self.admit_execution(Some(&cancellation));
         let parameters = plan
