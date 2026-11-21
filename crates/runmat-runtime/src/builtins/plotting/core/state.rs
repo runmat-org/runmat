@@ -3245,14 +3245,6 @@ pub(crate) fn publish_axes_handle_for_property(
     graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, index)
 }
 
-pub fn encode_plot_object_handle(
-    handle: FigureHandle,
-    axes_index: usize,
-    kind: PlotObjectKind,
-) -> f64 {
-    decoration_handle(handle, axes_index, kind).ok().flatten().unwrap_or(f64::NAN)
-}
-
 pub fn register_histogram_handle(
     figure: FigureHandle,
     axes_index: usize,
