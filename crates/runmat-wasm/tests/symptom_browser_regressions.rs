@@ -46,6 +46,113 @@ fn init_options(enable_gpu: bool) -> JsValue {
 }
 
 #[wasm_bindgen_test(async)]
+async fn test_worker_executes_class_fixture_group_in_one_browser_session() {
+    use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
+    use runmat_test::result::AttemptResult;
+
+    let content = r#"classdef BrowserGroupedTest < matlab.unittest.TestCase
+    properties
+        State = 0
+    end
+    methods (TestClassSetup)
+        function prepare(testCase)
+            assert(testCase.State == 0);
+            testCase.State = 8;
+            disp('browser-class-setup');
+        end
+    end
+    methods (Test)
+        function testFirst(testCase)
+            assert(testCase.State == 8);
+            testCase.State = 99;
+        end
+        function testSecond(testCase)
+            assert(testCase.State == 8);
+        end
+    end
+    methods (TestClassTeardown)
+        function finish(testCase)
+            assert(testCase.State == 8);
+            disp('browser-class-teardown');
+        end
+    end
+end"#;
+    let digest = |input: &str| runmat_execution::Digest::sha256(input).to_string();
+    let snapshot = FrozenTestRunSnapshot::freeze(
+        digest("browser-class-graph"),
+        digest("browser-class-sources"),
+        runmat_core::program_environment(runmat_core::CompatMode::Matlab),
+        digest("browser-class-config"),
+        vec![SavedRunSource {
+            owner_identity: "path:workspace".into(),
+            relative_path: "BrowserGroupedTest.m".into(),
+            content: content.into(),
+        }],
+        Vec::new(),
+    )
+    .expect("freeze class source");
+    let plan = runmat_core::RunMatSession::with_options(false, false)
+        .expect("class planner")
+        .prepare_tests(&snapshot, &Default::default())
+        .expect("discover class fixture group")
+        .plan;
+    let group = &plan.suites[0].fixture_groups[0];
+    assert_eq!(group.tests.len(), 2);
+    assert!(group.requires_class_owned_attempt());
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let single = serde_json::json!({
+        "snapshot": &snapshot,
+        "plan": &plan,
+        "testId": &group.tests[0].id,
+        "attempt": 1
+    });
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+    use serde::Serialize;
+    assert!(runtime
+        .execute_test_attempt_js(single.serialize(&serializer).unwrap())
+        .await
+        .is_err());
+    let selected = serde_json::json!({
+        "snapshot": &snapshot,
+        "plan": &plan,
+        "groupId": &group.id,
+        "attempt": 2
+    });
+    let value = runtime
+        .execute_test_class_group_js(selected.serialize(&serializer).unwrap())
+        .await
+        .expect("settle one class fixture group");
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct GroupReceipt {
+        run_id: runmat_test::identity::RunId,
+        group_id: runmat_test::identity::FixtureGroupId,
+        attempt: u32,
+        results: Vec<AttemptResult>,
+    }
+    let receipt: GroupReceipt = serde_wasm_bindgen::from_value(value).expect("class group receipt");
+    assert_eq!(receipt.run_id, plan.run_id);
+    assert_eq!(receipt.group_id, group.id);
+    assert_eq!(receipt.attempt, 2);
+    assert_eq!(receipt.results.len(), group.tests.len());
+    for (result, test) in receipt.results.iter().zip(&group.tests) {
+        assert_eq!(result.test_id, test.id);
+        assert_eq!(result.attempt, 2);
+        assert!(result.state.is_success(), "{:?}", result.diagnostics);
+    }
+    for marker in ["browser-class-setup", "browser-class-teardown"] {
+        assert_eq!(
+            receipt
+                .results
+                .iter()
+                .map(|result| result.output.matches(marker).count())
+                .sum::<usize>(),
+            1
+        );
+    }
+}
+
+#[wasm_bindgen_test(async)]
 async fn testrunner_presets_execute_saved_suite_in_browser_session() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
     let provider = shared::test_fs_provider();
