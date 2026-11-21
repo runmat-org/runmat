@@ -277,7 +277,7 @@ fn a_drawing_is_built_by_hand_from_an_empty_sheet() {
         "datum A = { on = feature.body.face.side(s1.l1) }",
         "tolerance position1",
         "modifier = mmc",
-        "datum = A,",
+        "datum = A",
         "ra = 0.0008 mm",
         "size size1",
         "location distance1",
