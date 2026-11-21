@@ -53,6 +53,7 @@ pub(crate) fn display_atom(
 pub(crate) enum FinitePreview<'a> {
     Atom(DisplayAtom<'a>),
     Dense(DenseDisplayGrid<'a>),
+    Sparse(&'a runmat_value::SparseTensor),
     Text(TextPreview<'a>),
 }
 
@@ -67,12 +68,15 @@ impl<'a> FinitePreview<'a> {
         if let Some(grid) = DenseDisplayGrid::from_value(value) {
             return Some(Self::Dense(grid));
         }
+        if let Value::SparseTensor(value) = value {
+            return Some(Self::Sparse(value));
+        }
         TextPreview::from_value(value).map(Self::Text)
     }
 
     pub(crate) fn scratch_columns(&self) -> usize {
         match self {
-            Self::Atom(_) => 0,
+            Self::Atom(_) | Self::Sparse(_) => 0,
             Self::Dense(grid) => grid.scratch_columns(),
             Self::Text(text) => text.scratch_columns(),
         }
@@ -90,6 +94,7 @@ impl<'a> FinitePreview<'a> {
                 out.write_char('\n')
             }
             Self::Dense(grid) => grid.write_console(out, widths, presentation),
+            Self::Sparse(value) => value.write_display(out, presentation.numeric),
             Self::Text(text) => text.write_console(out, widths),
         }
     }

@@ -495,9 +495,22 @@ mod tests {
                 ),
                 2.0,
             );
+            run_tail(
+                runmat_value::Value::SparseTensor(
+                    runmat_value::SparseTensor::new_integer(
+                        3,
+                        1,
+                        vec![0, 2],
+                        vec![0, 2],
+                        runmat_value::IntegerStorage::U64(vec![7, u64::MAX]),
+                    )
+                    .unwrap(),
+                ),
+                2.0,
+            );
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 6);
+            assert_eq!(entries.len(), 7);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -507,6 +520,10 @@ mod tests {
             assert_eq!(entries[3].text, "🙂\\uD800\n");
             assert_eq!(entries[4].text, "hello\n\nthere\n");
             assert_eq!(entries[5].text, "\"a\"  <missing>\n\"🙂\"  \"q\"\"r\"\n");
+            assert_eq!(
+                entries[6].text,
+                "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n"
+            );
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };
