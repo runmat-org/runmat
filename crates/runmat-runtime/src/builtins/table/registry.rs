@@ -33,6 +33,7 @@ pub fn ensure_table_class_registered() {
         register_plain_object_class(TIMERANGE_CLASS, &["Start", "End", "Inclusivity"]);
         register_plain_object_class(VARTYPE_CLASS, &["Type"]);
         register_plain_object_class(ROWFILTER_CLASS, &["Variables", "Predicate"]);
+        register_plain_object_class(runmat_builtins::ROWFILTER_STANDARD_CLASS, &[]);
         register_plain_object_class(
             ARRAY_DATASTORE_CLASS,
             &["Data", "ReadSize", "IterationDimension", "OutputType"],
@@ -142,7 +143,9 @@ fn register_descriptor_class(
             name: name.into(),
             parent: parent.map(runmat_types::StaticClassIdentity::owned),
             properties,
-            methods: if name == PARQUET_DATASTORE_CLASS {
+            methods: if name == PARQUET_DATASTORE_CLASS
+                || name == runmat_builtins::ROWFILTER_STANDARD_CLASS
+            {
                 crate::class_registry::standard_runtime_methods(name)
             } else {
                 HashMap::new()

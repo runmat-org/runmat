@@ -94,7 +94,6 @@ fn file_schema_is_a_host_table_not_a_guessed_scalar_struct() {
             text("RowTimes"),
             text("Time"),
         ],
-        vec![text("f"), text("RowFilter"), LiteralValue::Unknown],
     ] {
         assert!(
             !inference::infer(&request(literals), &PARQUETREAD_CATALOG_ENTRY)

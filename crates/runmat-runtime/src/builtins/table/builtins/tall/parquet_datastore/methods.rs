@@ -15,6 +15,13 @@ pub(in crate::builtins::table::builtins::tall) async fn has_data(
     runtime
         .scope(async {
             let descriptor = snapshot(receiver.value(), CALLER)?;
+            if descriptor.property("RowFilter").is_some() {
+                return Err(error(
+                    CALLER,
+                    "RunMat:parquetDatastore:FilteredCursorUnavailable",
+                    "filtered availability requires the selected read batching contract",
+                ));
+            }
             let (transaction, source) = begin(runtime, &allocation, &descriptor, CALLER)?;
             let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
             let available = first_group(&authority, &source.paths, transaction.position())

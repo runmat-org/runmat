@@ -9,10 +9,11 @@ pub enum ParquetDatastoreControl {
     VariableNamingRule,
     OutputType,
     RowTimes,
+    RowFilter,
 }
 
 impl ParquetDatastoreControl {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::ReadSize,
         Self::BlockSize,
         Self::VariableNames,
@@ -20,6 +21,7 @@ impl ParquetDatastoreControl {
         Self::VariableNamingRule,
         Self::OutputType,
         Self::RowTimes,
+        Self::RowFilter,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -31,6 +33,7 @@ impl ParquetDatastoreControl {
             Self::VariableNamingRule => "VariableNamingRule",
             Self::OutputType => "OutputType",
             Self::RowTimes => "RowTimes",
+            Self::RowFilter => "RowFilter",
         }
     }
 
@@ -67,7 +70,7 @@ pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "ds = parquetDatastore(files, Name, Value...)",
             inputs: &[
                 BuiltinParamDescriptor { name: "files", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "File specification retained without reading, expanding, or validating its location." },
-                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, and RowTimes." },
+                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, and RowFilter." },
             ],
             outputs: &[BuiltinParamDescriptor { name: "ds", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar Parquet datastore handle; aliases share one session-local cursor." }],
         },

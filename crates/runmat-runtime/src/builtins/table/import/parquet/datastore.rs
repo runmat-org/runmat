@@ -10,6 +10,7 @@ pub(in crate::builtins::table) struct DatastoreProjectionOptions {
     pub(super) naming: Option<ParquetVariableNamingRule>,
     pub(super) output: Option<ParquetOutputType>,
     pub(super) row_times: Option<DatastoreRowTimes>,
+    pub(super) row_filter: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -72,6 +73,10 @@ impl DatastoreProjectionOptions {
                     }
                 });
             }
+            RowFilter => {
+                crate::builtins::table::builtins::row_filter::predicate(value)?;
+                self.row_filter = Some(value.clone());
+            }
             ReadSize | BlockSize => {
                 return Err(invalid_argument(
                     "parquetDatastore: expected a projection option",
@@ -127,6 +132,9 @@ impl DatastoreProjectionOptions {
                     DatastoreRowTimes::Index(index) => Value::Num((index + 1) as f64),
                 },
             ));
+        }
+        if let Some(filter) = self.row_filter {
+            properties.push(("RowFilter", filter));
         }
         Ok(properties)
     }

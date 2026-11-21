@@ -3,6 +3,8 @@ use runmat_value::{IntValue, IntegerStorage, NumericScalar};
 
 mod controls;
 mod datastore;
+#[cfg(not(target_arch = "wasm32"))]
+mod filter;
 pub(in crate::builtins::table) use datastore::DatastoreProjectionOptions;
 #[cfg(not(target_arch = "wasm32"))]
 mod datastore_binding;
@@ -92,13 +94,16 @@ async fn read_parquet_table_impl(
         Ok(selected)
     };
     let timetable_requested = options.timetable_requested();
-    let timetable_workspace = if timetable_requested {
-        capture_workspace("timetable decoding requires an unrestricted Arrow workspace")?
+    let filtered = options.row_filter.is_some();
+    let early_workspace = if timetable_requested || filtered {
+        capture_workspace(
+            "timetable or filtered decoding requires an unrestricted Arrow workspace",
+        )?
     } else {
         None
     };
     let bytes = bytes::Bytes::from(read_file_bytes(path).await?);
-    if let Some((runtime, selected)) = runtime.zip(timetable_workspace.as_ref()) {
+    if let Some((runtime, selected)) = runtime.zip(early_workspace.as_ref()) {
         selected.check(runtime).map_err(authority_error)?;
     }
     let builder = ParquetRecordBatchReaderBuilder::try_new(bytes).map_err(|err| {
@@ -124,8 +129,8 @@ async fn read_parquet_table_impl(
     }
     let mut columns = projection.columns()?;
     let zoned = projection.supports_zoned(&columns);
-    let selected = if timetable_requested {
-        timetable_workspace
+    let selected = if timetable_requested || filtered {
+        early_workspace
     } else if zoned || categorical {
         capture_workspace("typed Parquet decoding requires an unrestricted Arrow workspace")?
     } else {
@@ -168,6 +173,9 @@ async fn read_parquet_table_impl(
                 err,
             )
         })?;
+        let batch = projection
+            .retain_matching(runtime, &batch, &check_authority)
+            .await?;
         height = height
             .checked_add(batch.num_rows())
             .ok_or_else(|| invalid_variable("parquetread: row count exceeds platform limits"))?;

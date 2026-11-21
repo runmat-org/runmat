@@ -16,6 +16,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, TimeUnit};
 use arrow_schema::{FieldRef, SchemaRef};
+use std::borrow::Cow;
 
 #[derive(Clone)]
 pub(super) struct TableProjection {
@@ -24,6 +25,7 @@ pub(super) struct TableProjection {
     axis: Option<String>,
     fields: Vec<(FieldRef, Option<bool>)>,
     mask: ProjectionMask,
+    filter: Option<filter::BoundFilter>,
 }
 
 impl TableProjection {
@@ -54,7 +56,19 @@ impl TableProjection {
                 .expect("projected timetable field")]
             .clone()
         });
-        Self::bound(schema, parquet_schema, indices, names, axis)
+        Self::bound(
+            schema,
+            parquet_schema,
+            indices,
+            names,
+            axis,
+            options.row_filter.as_ref(),
+            |name| {
+                schema
+                    .index_of(name)
+                    .map_err(|_| invalid_argument(format!("RowFilter: unknown variable '{name}'")))
+            },
+        )
     }
 
     pub(super) fn bound(
@@ -63,6 +77,8 @@ impl TableProjection {
         indices: Vec<usize>,
         names: Vec<String>,
         axis: Option<String>,
+        row_filter: Option<&Value>,
+        resolve_filter: impl Fn(&str) -> BuiltinResult<usize>,
     ) -> BuiltinResult<Self> {
         let source_names = indices
             .iter()
@@ -88,12 +104,21 @@ impl TableProjection {
                 (field, adjusted_to_utc)
             })
             .collect();
+        let mut decode_indices = indices;
+        let filter = row_filter
+            .map(crate::builtins::table::builtins::row_filter::predicate)
+            .transpose()?
+            .map(|predicate| {
+                filter::BoundFilter::bind(schema, predicate, resolve_filter, &mut decode_indices)
+            })
+            .transpose()?;
         Ok(Self {
             source_names,
             names,
             axis,
             fields,
-            mask: ProjectionMask::roots(parquet_schema, indices),
+            mask: ProjectionMask::roots(parquet_schema, decode_indices),
+            filter,
         })
     }
 
@@ -126,6 +151,37 @@ impl TableProjection {
         columns: &mut [ParquetColumnBuilder],
     ) -> BuiltinResult<()> {
         append_record_batch(batch, &self.source_names, columns)
+    }
+
+    pub(super) async fn retain_matching<'a>(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        batch: &'a RecordBatch,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Cow<'a, RecordBatch>> {
+        let Some(filter) = &self.filter else {
+            return Ok(Cow::Borrowed(batch));
+        };
+        let mask = filter.mask(runtime, batch, check).await?;
+        let schema = batch.schema();
+        let outputs = self
+            .source_names
+            .iter()
+            .map(|name| {
+                schema
+                    .index_of(name)
+                    .map_err(|err| invalid_variable(err.to_string()))
+            })
+            .collect::<BuiltinResult<Vec<_>>>()?;
+        // Predicate-only columns are never copied into a filtered output.
+        let output = batch
+            .project(&outputs)
+            .map_err(|err| invalid_variable(err.to_string()))?;
+        check()?;
+        let filtered = arrow_select::filter::filter_record_batch(&output, &mask)
+            .map_err(|err| invalid_variable(err.to_string()))?;
+        check()?;
+        Ok(Cow::Owned(filtered))
     }
 
     pub(super) async fn finish(

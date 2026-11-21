@@ -29,7 +29,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Data handling and outputs",
             paragraphs: &[
                 "Pass the datastore to `tall` in a native, unrestricted session with selected immutable inputs and a range-capable filesystem provider. A folder location visits its immediate pinned `.parquet` and `.parq` files. `gather` applies the column projection and reads one Parquet row group at a time without a whole-file fallback. `gather(tail(T,k))` retains only the trailing observations.",
-                "Use `readall(ds)` for the same complete native serial scan. Datastore handle aliases share the original selected cursor: `ds.hasdata()` checks for unread rows and `ds.reset()` restarts that selection. Ordinary `read` and `preview`, FileSet inputs, and `RowFilter` execution are not available yet.",
+                "Use `readall(ds)` for the same complete native serial scan. Set `RowFilter` to a typed `rowfilter` condition to return matching rows. Predicates may reference variables that are not returned. Filtering checks the original Arrow values before converting nulls or projecting the output.",
+                "Datastore aliases share the original selected cursor. `ds.reset()` restarts that selection. `ds.hasdata()` checks for unread rows on unfiltered datastores. Ordinary `read` and `preview` and FileSet inputs are not available yet.",
             ],
         },
     ],

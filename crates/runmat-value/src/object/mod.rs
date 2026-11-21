@@ -18,6 +18,7 @@ pub mod optimization_model;
 pub mod optimization_variable;
 mod parquet_datastore;
 mod payload;
+mod row_filter;
 mod selected_class;
 mod tall;
 pub mod warm_start;
@@ -64,6 +65,7 @@ pub use parquet_datastore::{
     ParquetDatastoreSource, ParquetDatastoreTransaction,
 };
 use payload::{ObjectPayload, SharedObjectPayload};
+pub use row_filter::{RowFilter, RowFilterComparison, RowFilterInstruction, RowFilterScalar};
 pub use selected_class::{
     SelectedObjectClassFacts, SelectedObjectMethod, SelectedReceiverClassDeclaration,
     SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,

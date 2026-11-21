@@ -114,6 +114,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 };
                 projection.insert(RowTimes.label(), fact);
             }
+            Some(RowFilter) => {
+                projection.insert(RowFilter.label(), retained(request, index + 1));
+            }
             None => diagnostics.push(argument_error(
                 "RM-PARQUET-DATASTORE-OPTION",
                 "unsupported parquetDatastore option",

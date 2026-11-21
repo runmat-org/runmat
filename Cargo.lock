@@ -9287,6 +9287,7 @@ dependencies = [
  "anyhow",
  "arrow-array",
  "arrow-schema",
+ "arrow-select",
  "async-io 2.6.0",
  "async-recursion",
  "async-trait",

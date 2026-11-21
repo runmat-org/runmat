@@ -242,6 +242,9 @@ pub(crate) async fn rowfilter_builtin(
         ));
     }
     let args = gather_retained_values(&args, runtime.as_ref()).await?;
+    if args.len() == 1 {
+        return super::row_filter::variables(runtime.as_ref(), &args[0]).await;
+    }
     let fields = [
         (
             "Variables",

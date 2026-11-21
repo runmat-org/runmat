@@ -2,6 +2,28 @@
 use super::*;
 
 pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(crate::ROWFILTER_STANDARD_CLASS) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: [
+                "subsref", "eq", "ne", "lt", "le", "gt", "ge", "and", "or", "not",
+            ]
+            .into_iter()
+            .map(|method| {
+                public_instance_method(
+                    crate::ROWFILTER_STANDARD_CLASS,
+                    StaticMethodName::new(method),
+                )
+            })
+            .collect(),
+            array_shape: None,
+        });
+    }
     if identity.is(crate::PARQUET_DATASTORE_CLASS) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

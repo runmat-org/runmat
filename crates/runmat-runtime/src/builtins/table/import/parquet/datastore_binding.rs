@@ -17,11 +17,10 @@ pub(in crate::builtins::table) struct ParquetDatastoreBinding {
 }
 
 impl ParquetDatastoreBinding {
-    pub(super) fn prepare(
+    pub(super) fn variable_names(
         schema: &SchemaRef,
-        physical: &SchemaDescriptor,
         controls: &DatastoreProjectionOptions,
-    ) -> BuiltinResult<Self> {
+    ) -> BuiltinResult<Vec<String>> {
         let physical_names: Vec<_> = schema
             .fields()
             .iter()
@@ -37,7 +36,7 @@ impl ParquetDatastoreBinding {
                 controls.naming.unwrap_or_default()
             },
         )?;
-        let names = if let Some(authored) = &controls.variable_names {
+        if let Some(authored) = &controls.variable_names {
             if authored.len() != physical_names.len() {
                 return Err(invalid_argument(
                     "parquetDatastore: VariableNames must name every source variable",
@@ -47,10 +46,18 @@ impl ParquetDatastoreBinding {
                 authored.iter().map(String::as_str),
                 authored,
                 controls.naming.unwrap_or_default(),
-            )?
+            )
         } else {
-            default_names
-        };
+            Ok(default_names)
+        }
+    }
+
+    pub(super) fn prepare(
+        schema: &SchemaRef,
+        physical: &SchemaDescriptor,
+        controls: &DatastoreProjectionOptions,
+    ) -> BuiltinResult<Self> {
+        let names = Self::variable_names(schema, controls)?;
         let ordinal = |name: &str| {
             names
                 .iter()
@@ -98,7 +105,15 @@ impl ParquetDatastoreBinding {
             None
         };
         let selected_names = indices.iter().map(|&index| names[index].clone()).collect();
-        let projection = TableProjection::bound(schema, physical, indices, selected_names, axis)?;
+        let projection = TableProjection::bound(
+            schema,
+            physical,
+            indices,
+            selected_names,
+            axis,
+            controls.row_filter.as_ref(),
+            ordinal,
+        )?;
         let options = ParquetReadOptions {
             output_type: if controls.output_class() == TIMETABLE_CLASS {
                 ParquetOutputType::Timetable

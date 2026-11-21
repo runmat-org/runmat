@@ -29,6 +29,21 @@ pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
 }
 
 impl<'a> PinnedParquetBatches<'a> {
+    pub(in crate::builtins::table) async fn variable_names(
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        file: &SelectedPinnedFile<'_>,
+        controls: &DatastoreProjectionOptions,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Vec<String>> {
+        require_ordinary(runtime, allocation)?;
+        let metadata = footer(file, check).await?;
+        let decoder =
+            ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
+        check()?;
+        ParquetDatastoreBinding::variable_names(decoder.schema(), controls)
+    }
+
     pub(in crate::builtins::table) async fn first_available_group(
         file: &SelectedPinnedFile<'_>,
         first_group: usize,
@@ -161,7 +176,11 @@ impl<'a> PinnedParquetBatches<'a> {
         check()?;
         let mut columns = self.projection.columns()?;
         let height = if let Some(batch) = batch {
-            self.projection.append(batch, &mut columns)?;
+            let batch = self
+                .projection
+                .retain_matching(Some(runtime), batch, check)
+                .await?;
+            self.projection.append(&batch, &mut columns)?;
             batch.num_rows()
         } else {
             0

@@ -15,7 +15,7 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 mod file_datastore;
 mod input;
 #[cfg(not(target_arch = "wasm32"))]
-mod parquet_datastore;
+pub(super) mod parquet_datastore;
 pub(crate) mod read_all;
 mod suffix;
 

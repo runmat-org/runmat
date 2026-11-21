@@ -5,7 +5,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("rowfilter"),
     slug: Some("rowfilter"),
     summary: "Create a row-filter selector for tabular and Parquet workflows.",
-    description: "`rowfilter(source)` creates a host-side row-filter selector from supported table, timetable, Parquet metadata, datastore, or variable-selection inputs. The descriptor records the source in `Variables` and its optional second argument in `Predicate`.",
+    description: "Use `rowfilter(source)` to name the variables in a row predicate. Compare a variable with a scalar, then combine those comparisons with `&`, `|`, or `~`.",
     keywords: &[
         "rowfilter",
         "table",
@@ -19,20 +19,16 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Behavior",
             paragraphs: &[
-                "The selector is a host metadata object intended for table, timetable, datastore, and Parquet row-filtering workflows.",
-                "Direct native integer arrays and gpuArray values are not constructor roles and reject before gathering; integer-valued columns nested inside an admitted table or timetable remain exact opaque payloads.",
-                "The optional second argument is retained as Predicate for table indexing; construction does not evaluate it.",
-                "rowfilter() stores an empty 0-by-0 cell Variables and an empty string Predicate. A source-only form stores an empty Predicate; a second payload is retained without invocation. More than two inputs reject with RunMat:table:InvalidArgument before gathering.",
-                "The constructor records metadata only: it neither evaluates predicates nor opens files. Table indexing supports the existing named predicate and logical-mask subset; Parquet row-filter pushdown and arbitrary predicate callbacks are not provided by this constructor.",
-                "The table indexing example uses the supported @gt0 named predicate. Using this descriptor does not enable Parquet predicate pushdown or datastore iteration.",
+                "Pass variable names, Parquet metadata, a table, a timetable, or a selected native Parquet datastore. A datastore supplies names from its first pinned file without decoding data rows.",
+                "Write `rf = rowfilter([\"Score\", \"Flag\"])`, then build a condition such as `rf.Score >= 10 & rf.Flag == true`. The result is a scalar `matlab.io.RowFilter` predicate. Numeric comparisons preserve wide integers. The Parquet evaluator currently supports real numeric, logical, and text scalars.",
+                "Pass the condition to `parquetread` or set it as the `RowFilter` property of a Parquet datastore. A predicate may reference columns excluded from the output. Missing source values remain missing during evaluation; only a true result keeps a row.",
+                "RunMat also supports the legacy table-indexing form `rowfilter(source, predicate)` with its existing named predicates and logical masks. That form does not create a Parquet predicate.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Data handling and outputs",
             paragraphs: &[
-                "Filter descriptors are host metadata.",
-                "The result is a scalar host descriptor. Accepted resident payloads are gathered without changing their numeric class, shape, complexity, or exact integer values. Numeric controls follow the restrictions listed above.",
-                "Each call returns one descriptor. Calls with no retained output still validate their inputs; requesting more than one output is an error.",
+                "Predicate construction and filtered Parquet decoding require an unrestricted host workspace. Predicates do not invoke callbacks or execute text. Typed predicates are not yet supported as resident table row subscripts.",
             ],
         },
     ],
@@ -42,7 +38,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             title: "Filter rows",
             program: "T = table([-1; 2; 3], 'VariableNames', {'A'});\nF = rowfilter({'A'}, '@gt0');\nR = T(F, :)",
             display_output: None,
-            compatibility: BuiltinExampleCompatibility::Matlab,
+            compatibility: BuiltinExampleCompatibility::RunMat,
             harness: BuiltinExampleHarness::Portable,
             fixture: BuiltinExampleFixture::None,
             requirements: BuiltinExampleRequirements::NONE,

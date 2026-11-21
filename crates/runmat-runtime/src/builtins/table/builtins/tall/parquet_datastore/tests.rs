@@ -34,7 +34,16 @@ fn group(ids: &[u64], notes: Vec<String>) -> RecordBatch {
         .map(|i| EPOCH * 1_000_000_000 + i)
         .collect::<Vec<_>>();
     let durations = offsets.map(|i| i * 1_000_000).collect::<Vec<_>>();
-    RecordBatch::try_from_iter([
+    let hidden = UInt64Array::from(
+        ids.iter()
+            .map(|id| match *id - FIRST {
+                1 | 5 => None,
+                2 => Some(1),
+                _ => Some(0),
+            })
+            .collect::<Vec<_>>(),
+    );
+    let columns = [
         ("id", Arc::new(UInt64Array::from(ids.to_vec())) as ArrayRef),
         ("note", Arc::new(ArrowStringArray::from(notes)) as ArrayRef),
         (
@@ -45,7 +54,20 @@ fn group(ids: &[u64], notes: Vec<String>) -> RecordBatch {
             "clock",
             Arc::new(Time64MicrosecondArray::from(durations)) as ArrayRef,
         ),
-    ])
+        ("flag", Arc::new(hidden) as ArrayRef),
+    ];
+    let schema = arrow_schema::Schema::new(
+        columns
+            .iter()
+            .map(|(name, array)| {
+                arrow_schema::Field::new(*name, array.data_type().clone(), *name == "flag")
+            })
+            .collect::<Vec<_>>(),
+    );
+    RecordBatch::try_new(
+        Arc::new(schema),
+        columns.into_iter().map(|(_, array)| array).collect(),
+    )
     .unwrap()
 }
 
@@ -93,7 +115,7 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
         (
             vec![
                 Value::from("VariableNames"),
-                names(&["Id", "Note", "Event", "Elapsed"]),
+                names(&["Id", "Note", "Event", "Elapsed", "Flag"]),
                 Value::from("SelectedVariableNames"),
                 names(&["Note", "Id"]),
                 Value::from("RowTimes"),
@@ -171,6 +193,98 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
                     [3., 4., 5., 6.].map(|seconds| seconds / 86_400.0)
                 );
             }
+        }
+    }
+}
+
+async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
+    use crate::object::{
+        dispatch::call_object_operator_method_in_context as operate,
+        indexing::{ObjectSubscript, ObjectSubscriptPath},
+        protocol::read_subscript_path_in_context,
+    };
+    let call = crate::call_builtin_async_in_context;
+    let ds = call(runtime, "parquetDatastore", std::slice::from_ref(paths))
+        .await
+        .unwrap();
+    let filter = call(runtime, "rowfilter", &[ds.value().clone()])
+        .await
+        .unwrap();
+    let mut selectors = Vec::new();
+    for name in ["flag", "id"] {
+        let path = ObjectSubscriptPath::single(ObjectSubscript::member(name));
+        selectors.push(
+            read_subscript_path_in_context(runtime, filter.value().clone(), path, None)
+                .await
+                .unwrap(),
+        );
+    }
+    let nonzero = operate(runtime, selectors[0].value().clone(), "ne", Value::Num(0.0))
+        .await
+        .unwrap();
+    let zero = call(
+        runtime,
+        "matlab.io.RowFilter.not",
+        &[nonzero.value().clone()],
+    )
+    .await
+    .unwrap();
+    let above = operate(
+        runtime,
+        selectors[1].value().clone(),
+        "gt",
+        Value::Int(IntValue::U64(FIRST)),
+    )
+    .await
+    .unwrap();
+    let predicate = operate(runtime, zero.value().clone(), "and", above.value().clone())
+        .await
+        .unwrap();
+    let filtered = call(
+        runtime,
+        "parquetDatastore",
+        &[
+            paths.clone(),
+            Value::from("SelectedVariableNames"),
+            names(&["note", "id"]),
+            Value::from("RowFilter"),
+            predicate.value().clone(),
+        ],
+    )
+    .await
+    .unwrap();
+    let all = call(runtime, "readall", &[filtered.value().clone()])
+        .await
+        .unwrap();
+    let tall = call(runtime, "tall", &[filtered.value().clone()])
+        .await
+        .unwrap();
+    let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(2.0)])
+        .await
+        .unwrap();
+    let suffix = call(runtime, "gather", &[suffix.value().clone()])
+        .await
+        .unwrap();
+    for (result, expected) in [(&all, &[3, 4, 6][..]), (&suffix, &[4, 6][..])] {
+        let Value::Object(table) = result.value() else {
+            panic!("filtered table")
+        };
+        assert_eq!(
+            crate::builtins::table::table_variable_names_from_object(table).unwrap(),
+            ["note", "id"]
+        );
+        let data = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        let Some(Value::Tensor(ids)) = data.fields.get("id") else {
+            panic!("exact integer rows")
+        };
+        assert_eq!(ids.shape(), [expected.len(), 1]);
+        for (i, expected) in expected.iter().enumerate() {
+            assert_eq!(
+                ids.numeric_value_at(i),
+                Some(NumericScalar::U64(FIRST + *expected))
+            );
         }
     }
 }
@@ -374,6 +488,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     }
                 }
                 verify_projection(&runtime, &paths).await;
+                verify_filter(&runtime, &paths).await;
                 let cursor = verify_cursor(&runtime, &paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
                     .await

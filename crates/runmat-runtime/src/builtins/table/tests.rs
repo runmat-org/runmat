@@ -931,7 +931,7 @@ fn canonical_parquet_example_bytes_have_authentic_schema_and_selected_values() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn parquetread_rejects_rowfilter_until_predicates_are_available() {
+fn parquetread_rejects_untyped_rowfilter() {
     let path = unique_path("parquetread_rowfilter").with_extension("parquet");
     write_sample_parquet(&path);
 
@@ -940,7 +940,7 @@ fn parquetread_rejects_rowfilter_until_predicates_are_available() {
         vec![Value::from("RowFilter"), Value::Bool(true)],
     )
     .expect_err("expected rowfilter failure");
-    assert!(err.to_string().contains("RowFilter is not supported"));
+    assert_eq!(err.identifier(), Some("RunMat:RowFilter:InvalidPredicate"));
 
     let _ = fs::remove_file(&path);
 }
@@ -4234,9 +4234,9 @@ fn rowfilter_rejects_surplus_payload_before_gather_and_keeps_default_forms() {
     let Value::Object(source) = block_on(rowfilter_builtin(vec![Value::from("A")])).unwrap() else {
         panic!("expected source descriptor");
     };
-    assert_eq!(
-        source.properties().get("Variables"),
-        Some(&Value::from("A"))
+    assert!(source.is_class(runmat_builtins::ROWFILTER_STANDARD_CLASS));
+    assert!(
+        matches!(source.row_filter(), Some(runmat_value::RowFilter::Variables(names)) if names[0].as_ref() == "A")
     );
     let allocation = unregistered_table_allocation(vec![1, 1]);
     let error = block_on(rowfilter_builtin(vec![

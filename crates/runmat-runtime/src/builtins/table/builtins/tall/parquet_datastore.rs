@@ -19,6 +19,58 @@ use std::{path::PathBuf, sync::Weak};
 
 pub(super) mod cursor;
 
+pub(in crate::builtins::table::builtins) async fn variable_names(
+    runtime: &RuntimeContext,
+    receiver: &Value,
+) -> BuiltinResult<Vec<String>> {
+    const CALLER: &str = "rowfilter";
+    runtime
+        .service_ports()
+        .require_selected_local_effect(EffectKind::FilesystemRead)?;
+    let allocation = CapturedHostAllocation::capture(runtime)
+        .map_err(|cause| allocation_error(runtime, CALLER, cause))?;
+    let receiver = RootedValue::in_captured_context(receiver.clone(), runtime, &allocation)?;
+    runtime
+        .scope(async {
+            let descriptor = cursor::snapshot(receiver.value(), CALLER)?;
+            let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
+            let (transaction, source) = cursor::begin(runtime, &allocation, &descriptor, CALLER)?;
+            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let mut paths = locations::Cursor::new(&source.paths, locations::Options::parquet());
+            let path = authority
+                .guard(paths.next(&authority.input, runtime))
+                .await?
+                .ok_or_else(|| invalid(CALLER))?;
+            let file = authority
+                .guard(async {
+                    authority
+                        .input
+                        .file(&path)
+                        .await
+                        .map_err(|cause| filesystem(CALLER, cause))
+                })
+                .await?;
+            let names = authority
+                .guard(PinnedParquetBatches::variable_names(
+                    runtime,
+                    &allocation,
+                    &file,
+                    &controls,
+                    &|| authority.check(),
+                ))
+                .await?;
+            cursor::before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
+            drop(file);
+            drop(paths);
+            drop(authority);
+            transaction
+                .observe(source)
+                .map_err(|cause| cursor::owner_error(CALLER, cause))?;
+            Ok(names)
+        })
+        .await
+}
+
 pub(super) fn capture(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,

@@ -116,6 +116,7 @@ pub use object::{
     ParquetDatastoreCursor, ParquetDatastoreCursorError, ParquetDatastorePosition,
     ParquetDatastoreSource, ParquetDatastoreTransaction,
 };
+pub use object::{RowFilter, RowFilterComparison, RowFilterInstruction, RowFilterScalar};
 pub use runmat_types::{ForeignAffinity, ForeignLifetime, ForeignOwnership, ForeignTypeIdentity};
 pub use sequence::{
     validate_output_count, ValueSequence, ValueSequenceError, ValueSequenceKind,
