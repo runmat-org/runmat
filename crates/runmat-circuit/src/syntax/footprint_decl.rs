@@ -913,7 +913,14 @@ pub(crate) fn entries(package: &Package) -> Vec<(String, String)> {
         }
         body.push(("height".into(), mm_text(b.height)));
         if let Some(m) = &b.material {
-            body.push(("material".into(), quote(m)));
+            // A library material is a reference (`material.pa66_gf30`), never a string.
+            let reference = m.strip_prefix("material.").is_some_and(|rest| {
+                !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+            body.push((
+                "material".into(),
+                if reference { m.clone() } else { quote(m) },
+            ));
         }
     }
     if let Some(m) = &package.model {
