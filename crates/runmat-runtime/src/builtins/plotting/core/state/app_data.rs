@@ -450,13 +450,12 @@ fn named_token(
 ) -> BuiltinResult<Option<GraphicsValueToken>> {
     const BUILTIN: &str = "getappdata";
     check_session(runtime, BUILTIN)?;
-    Ok({
-        let reg = registry();
-        app_data_of(&reg, receiver, BUILTIN)?
-            .entries()
-            .find(|(key, token)| key.as_ref() == name && token.is_visible_to(runtime))
-            .map(|(_, token)| token.clone())
-    })
+    let reg = registry();
+    let token = app_data_of(&reg, receiver, BUILTIN)?
+        .entries()
+        .find(|(key, token)| key.as_ref() == name && token.is_visible_to(runtime))
+        .map(|(_, token)| token.clone());
+    Ok(token)
 }
 
 pub(crate) fn load_named_managed(
@@ -492,10 +491,11 @@ pub(crate) fn load_all(
     let mut retirement = super::callbacks::retire_revoked_values_on_exit(runtime);
     let entries: Vec<_> = {
         let reg = registry();
-        app_data_of(&reg, receiver, BUILTIN)?
+        let entries = app_data_of(&reg, receiver, BUILTIN)?
             .entries()
             .cloned()
-            .collect()
+            .collect();
+        entries
     };
     retirement.arm();
     GraphicsValueToken::resolve_named_snapshot(entries.as_slice(), runtime).ok_or_else(|| {
@@ -520,12 +520,11 @@ pub(crate) fn load_all_managed(
     let (revision, capacity) = {
         let reg = registry();
         let data = app_data_of(&reg, receiver, BUILTIN)?;
-        (
-            data.revision,
-            data.entries()
-                .filter(|(_, token)| token.is_visible_to(Some(runtime)))
-                .count(),
-        )
+        let capacity = data
+            .entries()
+            .filter(|(_, token)| token.is_visible_to(Some(runtime)))
+            .count();
+        (data.revision, capacity)
     };
     retirement.arm();
     type SnapshotField = (Utf8Text, Value, GraphicsValueToken);
