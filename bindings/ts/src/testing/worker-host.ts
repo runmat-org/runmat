@@ -1,4 +1,5 @@
 import type {
+  ClassGroupExecution,
   FrozenTestSubmission,
   RunMatTestSession,
   WorkerSpawnInput,
@@ -7,7 +8,7 @@ import type {
 
 interface HostRequest {
   id: number;
-  type: "install" | "execute" | "cancel" | "shutdown";
+  type: "install" | "execute" | "cancel" | "executeClassGroup" | "cancelClassGroup" | "shutdown";
   payload?: unknown;
 }
 
@@ -32,6 +33,10 @@ export interface TestWorkerScope {
   postMessage(message: HostResponse): void;
 }
 
+type ActiveExecution =
+  | { kind: "attempt"; receipt: Promise<WorkerExecution> }
+  | { kind: "classGroup"; groupId: string; attempt: number; receipt: Promise<ClassGroupExecution> };
+
 /**
  * Installs the deliberately small child-worker protocol. This code owns
  * transport and session lifetime only; Rust owns scheduling and semantics.
@@ -42,19 +47,24 @@ export function installRunMatTestWorkerHost(
 ): void {
   let session: RunMatTestSession | undefined;
   let submission: FrozenTestSubmission | undefined;
-  let active: Promise<WorkerExecution> | undefined;
+  let active: ActiveExecution | undefined;
+  let installing = false;
 
   scope.addEventListener("message", (event: MessageEvent<HostRequest>) => {
     const request = event.data;
     void respond(request.id, async () => {
       switch (request.type) {
         case "install": {
-          session?.dispose?.();
+          if (installing || active) throw new Error("test worker is busy");
+          installing = true;
+          const previous = session;
           session = undefined;
           submission = undefined;
           const frozen = request.payload as WorkerSpawnInput;
-          const replacement = await options.createSession(frozen);
+          let replacement: RunMatTestSession | undefined;
           try {
+            previous?.dispose?.();
+            replacement = await options.createSession(frozen);
             if (frozen.projectHandoff !== undefined) {
               await replacement.installProjectHandoff?.(frozen.projectHandoff);
             }
@@ -62,38 +72,76 @@ export function installRunMatTestWorkerHost(
               plan: frozen.plan,
               snapshot: frozen.snapshot
             }));
+            session = replacement;
+            return null;
           } catch (error) {
-            replacement.dispose?.();
+            replacement?.dispose?.();
             throw error;
+          } finally {
+            installing = false;
           }
-          session = replacement;
-          return null;
         }
         case "execute": {
           if (!session || !submission) {
             throw new Error("test worker has no installed frozen submission");
           }
+          if (active) throw new Error("test worker is already executing");
           const input = request.payload as {
             testId: string;
             attempt: number;
           };
-          active = session.executeTestAttempt({
+          const receipt = session.executeTestAttempt({
             plan: submission.plan,
             snapshot: submission.snapshot,
             testId: input.testId,
             attempt: input.attempt
           });
+          active = { kind: "attempt", receipt };
           try {
-            return await active;
+            return await receipt;
+          } finally {
+            active = undefined;
+          }
+        }
+        case "executeClassGroup": {
+          if (!session || !submission) {
+            throw new Error("test worker has no installed frozen submission");
+          }
+          if (active) throw new Error("test worker is already executing");
+          if (!session.executeTestClassGroup) {
+            throw new Error("the installed test worker cannot execute a class fixture group");
+          }
+          const input = classGroupInput(request.payload);
+          const receipt = session.executeTestClassGroup({ ...submission, ...input });
+          active = { kind: "classGroup", ...input, receipt };
+          try {
+            return await receipt;
           } finally {
             active = undefined;
           }
         }
         case "cancel": {
+          if (active?.kind === "classGroup") {
+            throw new Error("a per-test cancellation cannot cancel a class fixture group");
+          }
           session?.cancelExecution();
-          return active ? await active : null;
+          return active ? await active.receipt : null;
+        }
+        case "cancelClassGroup": {
+          if (active?.kind !== "classGroup") return null;
+          const input = request.payload;
+          const { groupId, attempt } = classGroupInput(input);
+          if (typeof input !== "object" || input === null ||
+              !("runId" in input) || typeof input.runId !== "string" ||
+              input.runId !== submission?.plan.run_id || groupId !== active.groupId ||
+              attempt !== active.attempt) {
+            throw new Error("class fixture cancellation targeted a different execution");
+          }
+          session?.cancelExecution();
+          return await active.receipt;
         }
         case "shutdown": {
+          if (installing || active) throw new Error("test worker is busy");
           session?.dispose?.();
           session = undefined;
           submission = undefined;
@@ -115,6 +163,16 @@ export function installRunMatTestWorkerHost(
       } satisfies HostResponse);
     }
   }
+}
+
+function classGroupInput(input: unknown): { groupId: string; attempt: number } {
+  if (typeof input !== "object" || input === null ||
+      !("groupId" in input) || typeof input.groupId !== "string" || input.groupId.length === 0 ||
+      !("attempt" in input) || typeof input.attempt !== "number" ||
+      !Number.isSafeInteger(input.attempt) || input.attempt < 1 || input.attempt > 0xffffffff) {
+    throw new Error("class fixture execution requires an exact group and positive attempt");
+  }
+  return { groupId: input.groupId, attempt: input.attempt };
 }
 
 function deepFreeze<T>(value: T): T {
