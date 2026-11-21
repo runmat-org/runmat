@@ -18,6 +18,10 @@ pub enum TestCommand {
     RecordDiagnostic {
         diagnostic: Diagnostic,
     },
+    RegisterFailureText {
+        messages: Vec<String>,
+        include_assumptions: bool,
+    },
     AttachArtifact {
         artifact: Artifact,
     },

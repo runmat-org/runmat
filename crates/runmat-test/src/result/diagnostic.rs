@@ -30,8 +30,23 @@ pub struct DiagnosticDetail {
 
 const FRAMEWORK_DIAGNOSTIC_DETAIL: &str = "FrameworkDiagnostic";
 const LOG_EPOCH_MILLIS_DETAIL: &str = "ObservedEpochMillis";
+pub const ADDITIONAL_FAILURE_DIAGNOSTIC: &str = "AdditionalFailureDiagnostic";
 
 impl Diagnostic {
+    pub fn append_failure_diagnostic(&mut self, text: String) {
+        self.details.push(DiagnosticDetail {
+            label: ADDITIONAL_FAILURE_DIAGNOSTIC.into(),
+            value: text,
+        });
+    }
+
+    pub fn failure_diagnostics(&self) -> impl Iterator<Item = &str> {
+        self.details
+            .iter()
+            .filter(|detail| detail.label == ADDITIONAL_FAILURE_DIAGNOSTIC)
+            .map(|detail| detail.value.as_str())
+    }
+
     /// Preserve the original failure message for existing consumers while
     /// retaining the underlying framework explanation for language records.
     pub fn set_qualification_messages(&mut self, framework: String, user: Option<String>) {

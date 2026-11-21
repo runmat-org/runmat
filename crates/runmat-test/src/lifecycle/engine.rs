@@ -67,6 +67,7 @@ impl LifecycleEngine {
                 self.record_fault(
                     case,
                     setup_phase(step.scope.scope),
+                    None,
                     ExecutionFault::Cancelled("cancelled before setup invocation".into()),
                     &mut state,
                     &mut diagnostics,
@@ -103,6 +104,7 @@ impl LifecycleEngine {
                 self.record_fault(
                     case,
                     ExecutionPhase::TestBody,
+                    None,
                     ExecutionFault::Cancelled("cancelled before test body".into()),
                     &mut state,
                     &mut diagnostics,
@@ -234,6 +236,7 @@ impl LifecycleEngine {
                 self.apply_response(
                     case,
                     phase,
+                    scope,
                     response,
                     events,
                     state,
@@ -249,6 +252,7 @@ impl LifecycleEngine {
                 self.apply_response(
                     case,
                     phase,
+                    scope,
                     failure.partial,
                     events,
                     state,
@@ -259,8 +263,15 @@ impl LifecycleEngine {
                     next_teardown_order,
                 );
                 let sequence = events.next_sequence();
-                let allow_original =
-                    self.record_fault(case, phase, failure.fault, state, diagnostics, events);
+                let allow_original = self.record_fault(
+                    case,
+                    phase,
+                    Some(scope),
+                    failure.fault,
+                    state,
+                    diagnostics,
+                    events,
+                );
                 executor.observe_fault_event(sequence, allow_original);
                 false
             }
@@ -279,6 +290,7 @@ impl LifecycleEngine {
         &self,
         case: &LifecycleCase,
         phase: ExecutionPhase,
+        scope: &FixtureScopeKey,
         response: ExecutionResponse,
         events: &mut SequencedEventSink<'_, S>,
         state: &mut LifecycleState,
@@ -303,11 +315,15 @@ impl LifecycleEngine {
         }
         for command in response.commands {
             match command {
-                TestCommand::AddTeardown { scope, procedure } => {
+                TestCommand::AddTeardown {
+                    scope: teardown_scope,
+                    procedure,
+                } => {
                     if phase.is_teardown() {
                         self.record_fault(
                             case,
                             phase,
+                            Some(scope),
                             ExecutionFault::Uncaught(
                                 "addTeardown cannot be registered from a teardown phase".into(),
                             ),
@@ -317,7 +333,7 @@ impl LifecycleEngine {
                         );
                     } else {
                         dynamic_teardowns.push(RegisteredTeardown {
-                            scope,
+                            scope: teardown_scope,
                             procedure,
                             registration_order: *next_teardown_order,
                         });
@@ -330,6 +346,12 @@ impl LifecycleEngine {
                 } => {
                     diagnostic.phase = phase;
                     state.apply_qualification(qualification);
+                    state.failure_text.append(
+                        scope,
+                        qualification == super::QualificationKind::AssumptionFailed,
+                        &mut diagnostic,
+                        &self.redaction,
+                    );
                     diagnostics.push(diagnostic.clone());
                     events.emit(TestEventPayload::Qualification {
                         test_id: case.context.test_id.clone(),
@@ -347,6 +369,27 @@ impl LifecycleEngine {
                         diagnostic,
                     });
                 }
+                TestCommand::RegisterFailureText {
+                    messages,
+                    include_assumptions,
+                } => {
+                    if let Err(error) = state.failure_text.register(
+                        scope.clone(),
+                        messages,
+                        include_assumptions,
+                        &self.redaction,
+                    ) {
+                        self.record_fault(
+                            case,
+                            phase,
+                            Some(scope),
+                            ExecutionFault::Uncaught(error.into()),
+                            state,
+                            diagnostics,
+                            events,
+                        );
+                    }
+                }
                 TestCommand::AttachArtifact { artifact } => {
                     artifacts.push(artifact.clone());
                     events.emit(TestEventPayload::Artifact {
@@ -363,6 +406,7 @@ impl LifecycleEngine {
         &self,
         case: &LifecycleCase,
         phase: ExecutionPhase,
+        scope: Option<&FixtureScopeKey>,
         fault: ExecutionFault,
         state: &mut LifecycleState,
         diagnostics: &mut Vec<Diagnostic>,
@@ -377,7 +421,7 @@ impl LifecycleEngine {
         state.apply_fault(&fault);
         let redacted = self.redaction.redact(message);
         let allow_original = !redacted.truncated && self.redaction.allows_local_original();
-        let diagnostic = Diagnostic {
+        let mut diagnostic = Diagnostic {
             identifier: identifier.into(),
             message: redacted.text,
             severity: if matches!(fault, ExecutionFault::Cancelled(_)) {
@@ -389,6 +433,11 @@ impl LifecycleEngine {
             source: None,
             details: Vec::new(),
         };
+        if let Some(scope) = scope.filter(|_| matches!(fault, ExecutionFault::Uncaught(_))) {
+            state
+                .failure_text
+                .append(scope, false, &mut diagnostic, &self.redaction);
+        }
         diagnostics.push(diagnostic.clone());
         events.emit(TestEventPayload::Diagnostic {
             test_id: case.context.test_id.clone(),

@@ -27,6 +27,7 @@ pub(crate) struct ContextState {
     limits: ProtocolLimits,
     commands: Vec<TestCommand>,
     runtime_teardowns: Vec<RuntimeTeardownInvocation>,
+    selected_failure_receiver: Option<runmat_value::ObjectInstance>,
     diagnostic_instruction: Option<(SourceId, Span)>,
 }
 
@@ -38,6 +39,12 @@ pub struct TestContextHandle {
 impl TestContextHandle {
     pub fn active(&self) -> ActiveTestContext {
         self.state.borrow().active.clone()
+    }
+
+    /// Bind the actual case object supplied to a selected compiled procedure.
+    /// Later language calls cannot select equivalent or foreign case objects.
+    pub fn bind_failure_diagnostic_receiver(&self, receiver: runmat_value::ObjectInstance) {
+        self.state.borrow_mut().selected_failure_receiver = Some(receiver);
     }
 
     pub fn commands(&self) -> Vec<TestCommand> {
@@ -122,6 +129,7 @@ fn install_test_context_for_state(
         limits,
         commands: Vec::new(),
         runtime_teardowns: Vec::new(),
+        selected_failure_receiver: None,
         diagnostic_instruction: None,
     }));
     if let Some(context) = &context {
@@ -360,6 +368,47 @@ pub fn record_test_command(command: TestCommand) -> Result<(), &'static str> {
         state.commands.push(command);
         Ok(())
     }
+}
+
+pub(crate) fn register_failure_text(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    messages: Vec<String>,
+    include_assumptions: bool,
+) -> Result<(), &'static str> {
+    let runtime = runtime.ok_or("onFailure requires a selected test invocation")?;
+    let state = runtime
+        .state()
+        .test_contexts
+        .borrow()
+        .last()
+        .cloned()
+        .ok_or("onFailure requires a selected test invocation")?;
+    let runmat_value::Value::Object(receiver) = receiver else {
+        return Err("onFailure requires the selected TestCase");
+    };
+    let mut state = state.borrow_mut();
+    if !state
+        .selected_failure_receiver
+        .as_ref()
+        .is_some_and(|selected| selected.shares_generation_with(receiver))
+    {
+        return Err("onFailure requires the selected TestCase");
+    }
+    let bytes = messages
+        .iter()
+        .fold(0usize, |bytes, message| bytes.saturating_add(message.len()));
+    if state.commands.len() >= state.limits.max_commands_per_invocation as usize
+        || messages.len() > state.limits.max_diagnostics_per_attempt as usize
+        || bytes > state.limits.max_output_bytes_per_attempt as usize
+    {
+        return Err("onFailure exceeded the selected test's diagnostic budget");
+    }
+    state.commands.push(TestCommand::RegisterFailureText {
+        messages,
+        include_assumptions,
+    });
+    Ok(())
 }
 
 #[cfg(test)]

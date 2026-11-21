@@ -130,6 +130,54 @@ pub const TEST_CASE_LOG_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: LOG_ERRORS,
 };
 
+const ON_FAILURE_INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "testCase",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "The TestCase selected for this test invocation.",
+    },
+    BuiltinParamDescriptor {
+        name: "diagnostic",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Text, a string array, or a RunMat StringDiagnostic.",
+    },
+    BuiltinParamDescriptor {
+        name: "options",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Optional IncludingAssumptionFailures logical control.",
+    },
+];
+pub const TEST_CASE_ON_FAILURE_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.ON_FAILURE_OUTPUTS",
+    identifier: Some("RunMat:Testing:TooManyFailureDiagnosticOutputs"),
+    when: "The caller requests an explicit result.",
+    message: "onFailure does not return a value",
+};
+pub const TEST_CASE_ON_FAILURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "onFailure(testCase, diagnostic, ...)",
+        inputs: ON_FAILURE_INPUTS,
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[
+        BuiltinErrorDescriptor {
+            code: "RM.TESTING.ON_FAILURE_INPUT",
+            identifier: Some("RunMat:Testing:InvalidFailureDiagnostic"),
+            when: "The receiver, arguments, or diagnostic budget cannot be admitted.",
+            message: "onFailure requires a selected TestCase and supported failure diagnostics",
+        },
+        TEST_CASE_ON_FAILURE_OUTPUT_ERROR,
+    ],
+};
+
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,
     portability: BuiltinPortability::NativeAndWasm,
@@ -230,9 +278,25 @@ pub const TEST_CASE_LOG_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefiniti
     ],
     purity: BuiltinPurity::Impure,
 });
+pub const TEST_CASE_ON_FAILURE_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut on_failure = entry(EntryDefinition {
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        name: "matlab.unittest.TestCase.onFailure",
+        category: "testing/diagnostics",
+        docs: documentation::ON_FAILURE,
+        descriptor: &TEST_CASE_ON_FAILURE_DESCRIPTOR,
+        infer: inference::on_failure,
+        effects: &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
+        purity: BuiltinPurity::Impure,
+    });
+    on_failure.contract.maturity = BuiltinContractMaturity::Incomplete;
+    on_failure.suppress_auto_output = true;
+    on_failure
+};
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_CASE_CATALOG_ENTRY,
     &STRING_DIAGNOSTIC_CATALOG_ENTRY,
     &TEST_CASE_LOG_CATALOG_ENTRY,
+    &TEST_CASE_ON_FAILURE_CATALOG_ENTRY,
 ];

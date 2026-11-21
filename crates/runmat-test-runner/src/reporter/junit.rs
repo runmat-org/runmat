@@ -153,6 +153,10 @@ fn append_failure_detail(xml: &mut String, diagnostic: &Diagnostic, detail: Juni
         xml.push('\n');
     }
     if detail >= JunitFailureDetail::Detailed {
+        for additional in diagnostic.failure_diagnostics() {
+            xml.push_str(&escape_xml(additional));
+            xml.push('\n');
+        }
         if let Some(label) = super::location::source_label(diagnostic) {
             xml.push_str(&escape_xml(&label));
             xml.push('\n');

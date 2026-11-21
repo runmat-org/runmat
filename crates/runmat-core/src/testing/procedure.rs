@@ -8,12 +8,14 @@ pub(super) fn invocation_for(
     unit: &ExecutableUnit,
     procedure: &ProcedureDescriptor,
     parameters: &[runmat_test::descriptor::ParameterDescriptor],
-) -> Result<ProcedureInvocation, runmat_runtime::RuntimeError> {
+) -> Result<(ProcedureInvocation, Option<runmat_value::ObjectInstance>), runmat_runtime::RuntimeError>
+{
     if procedure.kind == ProcedureKind::ScriptSection {
-        return Ok(ProcedureInvocation::entrypoint());
+        return Ok((ProcedureInvocation::entrypoint(), None));
     }
     let function_name = function_name(procedure).map_err(projection_error)?;
     let mut arguments = Vec::new();
+    let mut failure_receiver = None;
     let input_count = unit.procedure_input_count(&function_name).ok_or_else(|| {
         projection_error(format!(
             "compiled procedure '{function_name}' is unavailable"
@@ -39,6 +41,9 @@ pub(super) fn invocation_for(
                 .unwrap_or("matlab.unittest.FunctionTestCase"),
             fields.iter().map(|(key, value)| (*key, value)),
         )?;
+        if let Value::Object(receiver) = test_case.value() {
+            failure_receiver = Some(receiver.clone());
+        }
         // The projected TestCase contains only the admitted scalar text above,
         // not newly allocated GC identities.
         arguments.push(test_case.with_owned(|value| value));
@@ -46,7 +51,10 @@ pub(super) fn invocation_for(
     for parameter in parameters {
         arguments.push(super::value::from_json(&parameter.value).map_err(projection_error)?);
     }
-    Ok(ProcedureInvocation::function(function_name, arguments))
+    Ok((
+        ProcedureInvocation::function(function_name, arguments),
+        failure_receiver,
+    ))
 }
 
 pub(crate) fn function_name(procedure: &ProcedureDescriptor) -> Result<String, String> {

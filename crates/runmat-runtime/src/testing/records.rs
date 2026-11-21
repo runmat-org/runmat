@@ -155,12 +155,9 @@ fn record_value(
     let report = match kind {
         RecordedEvent::Qualification(_) => {
             let (framework, user) = diagnostic.qualification_messages();
-            match user {
-                Some(user) => char_parts(runtime, &[framework, "\n", user])?,
-                None => char_value(runtime, framework)?,
-            }
+            full_report(runtime, framework, user, diagnostic)?
         }
-        _ => char_value(runtime, &diagnostic.message)?,
+        _ => full_report(runtime, &diagnostic.message, None, diagnostic)?,
     };
     let stack = match kind {
         RecordedEvent::Exception => stack::from_exception(runtime, captured_exception)?,
@@ -178,6 +175,7 @@ fn record_value(
             let (framework, user) = diagnostic.qualification_messages();
             let diagnosed = diagnostic_result(runtime, char_value(runtime, framework)?)?;
             let empty = empty_diagnostic_results(runtime)?;
+            let additional = additional_diagnostic_results(runtime, diagnostic)?;
             let user_result = user
                 .map(|user| diagnostic_result(runtime, char_value(runtime, user)?))
                 .transpose()?;
@@ -187,7 +185,7 @@ fn record_value(
                     user_result.as_ref().unwrap_or(&empty).value(),
                 ),
                 ("FrameworkDiagnosticResults", diagnosed.value()),
-                ("AdditionalDiagnosticResults", empty.value()),
+                ("AdditionalDiagnosticResults", additional.value()),
             ];
             super::object_from_fields_in_context(
                 runtime,
@@ -221,7 +219,7 @@ fn record_value(
                 exception::value(runtime, captured_exception, diagnostic)?,
                 runtime,
             )?;
-            let additional = empty_diagnostic_results(runtime)?;
+            let additional = additional_diagnostic_results(runtime, diagnostic)?;
             super::object_from_fields_in_context(
                 runtime,
                 class.display_name(),
@@ -232,6 +230,42 @@ fn record_value(
             )
         }
     }
+}
+
+fn full_report(
+    runtime: &RuntimeContext,
+    framework: &str,
+    user: Option<&str>,
+    diagnostic: &Diagnostic,
+) -> BuiltinResult<Value> {
+    if diagnostic.failure_diagnostics().next().is_none() {
+        return match user {
+            Some(user) => char_parts(runtime, &[framework, "\n", user]),
+            None => char_value(runtime, framework),
+        };
+    }
+    let mut parts = vec![framework];
+    if let Some(user) = user {
+        parts.extend(["\n", user]);
+    }
+    for additional in diagnostic.failure_diagnostics() {
+        parts.extend(["\n", additional]);
+    }
+    char_parts(runtime, &parts)
+}
+
+fn additional_diagnostic_results(
+    runtime: &RuntimeContext,
+    diagnostic: &Diagnostic,
+) -> BuiltinResult<RootedValue> {
+    let mut messages = diagnostic.failure_diagnostics();
+    let count = diagnostic.failure_diagnostics().count();
+    let results = RootedValues::try_initialize_in_context(count, runtime, |_| {
+        let text = messages.next().expect("count from the same diagnostic");
+        diagnostic_result(runtime, char_value(runtime, text)?)
+            .map(|value| value.with_owned(|value| value))
+    })?;
+    super::object_array_or_scalar_in_context(runtime, UNIT_TEST_DIAGNOSTIC_RESULT, results)
 }
 
 fn diagnostic_result(

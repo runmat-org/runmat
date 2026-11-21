@@ -138,7 +138,7 @@ fn register_test_records() {
 
 fn register_test_case() {
     let methods = qualification_methods()
-        .chain(["addTeardown", "applyFixture", "log"])
+        .chain(["addTeardown", "applyFixture", "log", "onFailure"])
         .map(|name| {
             (
                 name.into(),

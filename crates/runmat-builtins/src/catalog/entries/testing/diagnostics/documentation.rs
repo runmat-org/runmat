@@ -1,5 +1,31 @@
 use crate::*;
 
+pub(super) const ON_FAILURE: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.TestCase.onFailure"),
+    slug: Some("matlab.unittest.TestCase.onFailure"),
+    summary: "Add a diagnostic to later failures in the selected test.",
+    description: "Call `testCase.onFailure(diagnostic)` with a character vector, string array, or RunMat StringDiagnostic before the test fails.",
+    keywords: &["test", "failure", "diagnostics", "onFailure"],
+    related: &["testrunner", "matlab.unittest.TestCase.log"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Select which failures receive the diagnostic", paragraphs: &["The registration applies to later verification, assertion, and fatal assertion failures and to uncaught exceptions in that test. Add `IncludingAssumptionFailures=true` to include failed assumptions. It has no effect on failures that already occurred or on a different test."] },
+        BuiltinDocumentationSection { heading: "Read the diagnostic", paragraphs: &["The default runner keeps the extra messages in the failure record's `AdditionalDiagnosticResults` array. A reporting runner prints them with the failure. Registrations retain the original text and are bounded by the test diagnostic budgets. RunMat does not yet execute function-handle or custom diagnostic callbacks through this method."] },
+    ],
+    examples: &[],
+    example_exemption: Some("The TestRunner native and browser fixtures exercise selected test registration and additional diagnostic projection."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB onFailure", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testcase.onfailure.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink { label: "Selected test diagnostic registration", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/testing/qualifications/diagnostics.rs") }],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Selected failure and assumption diagnostics", location: "crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection" }],
+        notes: &[],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
     implementation: &[BuiltinDocumentationLink {
         label: "Testing diagnostic builtins",

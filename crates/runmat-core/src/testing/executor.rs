@@ -122,14 +122,15 @@ impl<'a> CoreTestExecutor<'a> {
             .get(&request.context.test_id)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let invocation = super::procedure::invocation_for(
+        let (invocation, failure_receiver) = super::procedure::invocation_for(
             self.session.runtime_context(),
             &unit,
             &request.procedure,
             parameters,
         )
         .map_err(|error| run_error_failure(RunError::Runtime(error)))?;
-        self.execute_invocation(request, unit, invocation).await
+        self.execute_invocation(request, unit, invocation, failure_receiver)
+            .await
     }
 
     async fn unit_for(
@@ -177,6 +178,7 @@ impl<'a> CoreTestExecutor<'a> {
         request: &ExecutionRequest,
         unit: ExecutableUnit,
         invocation: ProcedureInvocation,
+        failure_receiver: Option<runmat_value::ObjectInstance>,
     ) -> Result<ExecutionResponse, ExecutionFailure> {
         let runtime = self.session.runtime_context().clone();
         let guard = install_test_context_in(
@@ -189,6 +191,9 @@ impl<'a> CoreTestExecutor<'a> {
             self.limits,
         );
         let handle = guard.handle();
+        if let Some(receiver) = failure_receiver {
+            handle.bind_failure_diagnostic_receiver(receiver);
+        }
         reset_console_output(&runtime);
         let result = self
             .session
@@ -255,6 +260,7 @@ impl<'a> CoreTestExecutor<'a> {
                         teardown.invocation.callback,
                         teardown.invocation.arguments,
                     ),
+                    None,
                 )
                 .await;
         }

@@ -10771,7 +10771,9 @@ end
 function testAlpha(testCase)
   testCase.log('Terse', 'record-this');
   testCase.log('Detailed', 'record-only-when-requested');
+  testCase.onFailure(["alpha-failure-context", "alpha-second-context"]);
   testCase.verifyEqual(1, 2, 'alpha-failed');
+  testCase.onFailure("registered after failure");
 end
 
 function testBeta(testCase)
@@ -10780,7 +10782,14 @@ function testBeta(testCase)
 end
 
 function testZeta(testCase)
+  testCase.onFailure('uncaught-failure-context');
   error('RunMat:Fixture:OriginalError', 'original test exception');
+end
+
+function testSkip(testCase)
+  testCase.onFailure('assumption ignored by default');
+  testCase.onFailure('assumption requested', IncludingAssumptionFailures=true);
+  testCase.assumeTrue(false);
 end
 "#,
     )
@@ -10907,7 +10916,11 @@ end
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
         assert(numel(records(2).Stack) == 1, 'failed qualification should carry its exact source frame');
-        assert(records(2).Stack.line == 9);
+        assert(records(2).Stack.line == 10);
+        extra = records(2).AdditionalDiagnosticResults;
+        assert(numel(extra) == 2);
+        assert(strcmp(extra(1).DiagnosticText, 'alpha-failure-context'));
+        assert(strcmp(extra(2).DiagnosticText, 'alpha-second-context'));
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
 
         direct = runtests('selectionTests.m', Name='testAlpha', OutputDetail=0, ...
@@ -10925,9 +10938,17 @@ end
         assert(strcmp(fault.Exception.identifier, 'RunMat:Fixture:OriginalError'));
         assert(strcmp(fault.Exception.message, 'original test exception'));
         assert(isa(fault.AdditionalDiagnosticResults, 'matlab.automation.diagnostics.DiagnosticResult'));
-        assert(isequal(size(fault.AdditionalDiagnosticResults), [1 0]));
+        assert(strcmp(fault.AdditionalDiagnosticResults.DiagnosticText, 'uncaught-failure-context'));
         assert(~isempty(fault.Stack));
         assert(any([fault.Stack.line] > 0));
+
+        suite = testsuite('selectionTests.m', 'Name', 'testSkip');
+        filtered = runner.run(suite);
+        skipped = filtered.Details.DiagnosticRecord;
+        assert(~filtered.Failed && filtered.Incomplete);
+        assert(strcmp(skipped.Event, 'AssumptionFailed'));
+        assert(isscalar(skipped.AdditionalDiagnosticResults));
+        assert(strcmp(skipped.AdditionalDiagnosticResults.DiagnosticText, 'assumption requested'));
         "#,
     )
     .expect("exec succeeds");

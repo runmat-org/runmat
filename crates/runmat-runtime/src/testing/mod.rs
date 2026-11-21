@@ -9,6 +9,7 @@ mod runner_text;
 pub use class_registry::ensure_testing_classes;
 pub(crate) use constraint_equality::constraint_values_equal;
 pub(crate) use context::current_diagnostic_source;
+pub(crate) use context::register_failure_text;
 pub(crate) use context::ContextState;
 pub use context::TestDiagnosticInstructionScope;
 pub use context::{

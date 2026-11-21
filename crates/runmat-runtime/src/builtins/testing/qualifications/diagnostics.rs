@@ -129,6 +129,114 @@ fn log(
     empty_value()
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.onFailure",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+)]
+fn on_failure(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<Value> {
+    let runtime = runtime.as_ref();
+    let error = |message| {
+        crate::build_runtime_error(message)
+            .with_identifier("RunMat:Testing:InvalidFailureDiagnostic")
+            .with_builtin("matlab.unittest.TestCase.onFailure")
+            .build()
+    };
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::TEST_CASE_ON_FAILURE_DESCRIPTOR,
+        &runmat_builtins::TEST_CASE_ON_FAILURE_OUTPUT_ERROR,
+        "matlab.unittest.TestCase.onFailure",
+        runtime,
+    )?;
+    if !matches!(args.len(), 2 | 4) {
+        return Err(error(
+            "expected TestCase, diagnostic, and optional IncludingAssumptionFailures",
+        ));
+    }
+    let include_assumptions = if args.len() == 4 {
+        if !matches!(
+            &args[2],
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+        ) || !crate::call::argument_text::convert(&args[2], runtime)?
+            .as_str()
+            .eq_ignore_ascii_case("IncludingAssumptionFailures")
+        {
+            return Err(error("expected IncludingAssumptionFailures"));
+        }
+        match &args[3] {
+            Value::Bool(value) => *value,
+            _ => {
+                return Err(error(
+                    "IncludingAssumptionFailures requires a scalar logical value",
+                ))
+            }
+        }
+    } else {
+        false
+    };
+    let supported = |value: &Value| -> BuiltinResult<runmat_value::Utf8Text> {
+        match value {
+            Value::String(runmat_value::StringElement::Text(text)) => Ok(text.clone()),
+            Value::CharArray(chars) if chars.rows <= 1 => {
+                if chars.data().is_empty() {
+                    Ok("".into())
+                } else {
+                    crate::call::argument_text::convert(value, runtime)
+                }
+            }
+            Value::Object(object)
+                if object.is_class(runmat_types::standard::UNIT_TEST_STRING_DIAGNOSTIC)
+                    && object.selected_class().is_none() =>
+            {
+                match object.property("DiagnosticText") {
+                    Some(Value::String(runmat_value::StringElement::Text(text))) => {
+                        Ok(text.clone())
+                    }
+                    _ => Err(error("StringDiagnostic has no text result")),
+                }
+            }
+            _ => Err(error(
+                "onFailure currently supports character, string, and StringDiagnostic inputs",
+            )),
+        }
+    };
+    let limits = runmat_test::protocol::ProtocolLimits::default();
+    let messages = match &args[1] {
+        Value::StringArray(strings) => {
+            if strings.data().len() > limits.max_diagnostics_per_attempt as usize {
+                return Err(error("onFailure exceeded the diagnostic item budget"));
+            }
+            let mut messages = Vec::with_capacity(strings.data().len());
+            let mut bytes = 0usize;
+            for string in strings.data() {
+                let text = string
+                    .as_str()
+                    .ok_or_else(|| error("missing failure diagnostic string"))?;
+                bytes = bytes.saturating_add(text.len());
+                if bytes > limits.max_output_bytes_per_attempt as usize {
+                    return Err(error("onFailure exceeded the diagnostic text budget"));
+                }
+                messages.push(text.to_owned());
+            }
+            messages
+        }
+        value => {
+            let text = supported(value)?;
+            if text.as_str().len() > limits.max_output_bytes_per_attempt as usize {
+                return Err(error("onFailure exceeded the diagnostic text budget"));
+            }
+            vec![text.as_str().to_owned()]
+        }
+    };
+    crate::testing::register_failure_text(runtime, &args[0], messages, include_assumptions)
+        .map_err(error)?;
+    Ok(Value::output_list(Vec::new()))
+}
+
 fn validate_test_case(receiver: &Value) -> BuiltinResult<()> {
     crate::testing::ensure_testing_classes();
     let class_name = match receiver {

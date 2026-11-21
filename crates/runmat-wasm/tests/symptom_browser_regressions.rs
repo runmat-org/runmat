@@ -59,6 +59,7 @@ end
 
 function testFailure(testCase)
     testCase.log('Terse', 'browser diagnostic');
+    testCase.onFailure("browser failure context");
     testCase.verifyEqual(1, 2, 'browser comparison failed');
 end
 "#;
@@ -92,7 +93,8 @@ assert(records(1).Stack.line == 6, 'Log comes from the saved source line');
 assert(isdatetime(records(1).Timestamp) && isnan(year(records(1).Timestamp)));
 assert(strcmp(records(2).Event, 'VerificationFailed'));
 assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'browser comparison failed'));
-assert(records(2).Stack.line == 7, 'Qualification comes from the saved source line');
+assert(records(2).Stack.line == 8, 'Qualification comes from the saved source line');
+assert(strcmp(records(2).AdditionalDiagnosticResults.DiagnosticText, 'browser failure context'));
 direct = runtests('/browserRunnerTest.m', OutputDetail=0, LoggingLevel="None");
 kept = direct.Details.DiagnosticRecord;
 assert(direct.Failed && numel(kept) == 1);
@@ -125,7 +127,8 @@ results = runner.run(suite);
 assert(results.Failed && isempty(fieldnames(results.Details)));
 xml = fileread('/browser-results.xml');
 assert(contains(xml, 'name="testFailure"') && contains(xml, '<failure '));
-assert(contains(xml, 'browser comparison failed') && ~contains(xml, 'browser diagnostic'));
+assert(contains(xml, 'browser comparison failed') && contains(xml, 'browser failure context'));
+assert(~contains(xml, 'browser diagnostic'));
 "#,
     )
     .await;

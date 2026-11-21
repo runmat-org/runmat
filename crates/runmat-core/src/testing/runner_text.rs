@@ -4,7 +4,7 @@ use runmat_runtime::console::ConsoleStream;
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::testing::{RunnerTextOutput, TestVerbosity};
 use runmat_runtime::BuiltinResult;
-use runmat_test::result::{DiagnosticSeverity, TestResult};
+use runmat_test::result::{DiagnosticSeverity, TestResult, ADDITIONAL_FAILURE_DIAGNOSTIC};
 
 use super::CoreTestRun;
 
@@ -59,8 +59,16 @@ pub(super) fn report_case(
         }
         write(&diagnostic.message)?;
         write("\n")?;
+        for message in diagnostic.failure_diagnostics() {
+            write(message)?;
+            write("\n")?;
+        }
         if settings.diagnostics == TestVerbosity::Verbose {
-            for detail in &diagnostic.details {
+            for detail in diagnostic
+                .details
+                .iter()
+                .filter(|detail| detail.label != ADDITIONAL_FAILURE_DIAGNOSTIC)
+            {
                 write("  ")?;
                 write(&detail.label)?;
                 write(": ")?;

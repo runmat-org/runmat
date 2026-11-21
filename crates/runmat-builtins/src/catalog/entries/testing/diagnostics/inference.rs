@@ -204,3 +204,18 @@ pub(super) fn log(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
     );
     finish_fixed(entry, request, empty, diagnostics)
 }
+
+pub(super) fn on_failure(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 2 | 4)
+        && request.arguments.first().is_some_and(is_test_case)
+    {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-ON-FAILURE-ARITY",
+            "onFailure requires a TestCase, diagnostic, and optional IncludingAssumptionFailures",
+            0,
+        )]
+    };
+    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
+}

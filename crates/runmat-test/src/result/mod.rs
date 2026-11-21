@@ -7,7 +7,9 @@ mod status;
 
 pub use artifact::{Artifact, ArtifactLocation};
 pub use attempt::AttemptResult;
-pub use diagnostic::{Diagnostic, DiagnosticDetail, DiagnosticSeverity};
+pub use diagnostic::{
+    Diagnostic, DiagnosticDetail, DiagnosticSeverity, ADDITIONAL_FAILURE_DIAGNOSTIC,
+};
 pub use merge::{aggregate_run_state, merge_attempts};
 pub use model::{RunResult, TestReportIdentity, TestResult};
 pub use status::{ResultState, TerminalDisposition};
