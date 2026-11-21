@@ -1,6 +1,5 @@
-//! Explicit top-level hook files captured with a retained native Graph job.
-//! A local job attaches immutable text, never a worker search path.
-use std::{path::Path, rc::Rc, sync::Arc};
+//! Immutable files and directories captured with a retained native Graph job.
+use std::{collections::BTreeMap, path::Path, rc::Rc, sync::Arc};
 
 use runmat_execution::{Digest, JobId, ProgramExecutionAssignment};
 use runmat_execution_artifact::PrivateArtifactRoot;
@@ -10,7 +9,11 @@ use runmat_runtime::context::{
 };
 use serde::{Deserialize, Serialize};
 
-use runmat_runtime::execution::MAX_EXPLICIT_TASK_HOOK_BYTES;
+use runmat_runtime::execution::{
+    graph_attachment_hook_role, validate_graph_attachment_name, CapturedGraphAttachment,
+    MAX_EXPLICIT_TASK_HOOK_BYTES, MAX_GRAPH_ATTACHMENT_BYTES, MAX_GRAPH_ATTACHMENT_ENTRIES,
+    MAX_GRAPH_ATTACHMENT_PATHS,
+};
 
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,54 +32,266 @@ impl std::fmt::Debug for ExplicitTaskHookFile {
     }
 }
 
-/// An exact, bounded source-only subset of AttachedFiles. The capturing host
-/// must already have resolved the applicable attached tier before submission.
-/// This value authorizes staging the specified files, not executing them.
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphDataFile {
+    name: String,
+    listed: bool,
+    digest: Digest,
+    #[serde(with = "encoded_bytes")]
+    bytes: Vec<u8>,
+}
+
+mod encoded_bytes {
+    use super::MAX_GRAPH_ATTACHMENT_BYTES;
+    use base64::{display::Base64Display, engine::general_purpose::STANDARD, Engine as _};
+    use serde::{de::Error as _, Deserialize, Deserializer, Serializer};
+
+    // Retained Graph objects are JSON. One base64 atom avoids expanding
+    // every byte into a Serde value during untagged manifest decoding.
+    pub(super) fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&Base64Display::new(bytes, &STANDARD))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<Vec<u8>, D::Error> {
+        let text = std::borrow::Cow::<str>::deserialize(decoder)?;
+        if text.len() > (MAX_GRAPH_ATTACHMENT_BYTES as usize).div_ceil(3) * 4 {
+            return Err(D::Error::custom(
+                "explicit Graph file exceeds its encoded byte bound",
+            ));
+        }
+        STANDARD.decode(text.as_bytes()).map_err(D::Error::custom)
+    }
+}
+
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GraphDirectory {
+    directory: String,
+    listed: bool,
+}
+
+#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+enum GraphAttachment {
+    Hook(ExplicitTaskHookFile),
+    File(GraphDataFile),
+    Directory(GraphDirectory),
+}
+
+impl GraphAttachment {
+    fn name(&self) -> &str {
+        match self {
+            Self::Hook(file) => &file.name,
+            Self::File(file) => &file.name,
+            Self::Directory(entry) => &entry.directory,
+        }
+    }
+
+    fn listed(&self) -> bool {
+        match self {
+            Self::Hook(_) => true,
+            Self::File(file) => file.listed,
+            Self::Directory(entry) => entry.listed,
+        }
+    }
+
+    fn content(&self) -> Option<(Digest, &[u8])> {
+        match self {
+            Self::Hook(file) => Some((file.digest, file.source.as_bytes())),
+            Self::File(file) => Some((file.digest, &file.bytes)),
+            Self::Directory(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Debug for GraphAttachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GraphAttachment")
+            .field("name", &self.name())
+            .field("listed", &self.listed())
+            .finish_non_exhaustive()
+    }
+}
+
+/// An exact, bounded attachment manifest. The historical name and hook wire
+/// shape remain stable for existing retained hook-only jobs.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct ExplicitGraphTaskHooks(Vec<ExplicitTaskHookFile>);
+pub struct ExplicitGraphTaskHooks(Vec<GraphAttachment>);
 
 impl ExplicitGraphTaskHooks {
-    pub fn new(mut files: Vec<ExplicitTaskHookFile>) -> Result<Self, String> {
-        files.sort_unstable_by(|left, right| left.name.cmp(&right.name));
-        let captured = Self(files);
+    pub fn new(files: Vec<ExplicitTaskHookFile>) -> Result<Self, String> {
+        Self::from_entries(files.into_iter().map(GraphAttachment::Hook).collect())
+    }
+
+    pub(crate) fn from_capture(
+        files: impl Iterator<Item = CapturedGraphAttachment>,
+    ) -> Result<Self, String> {
+        Self::from_entries(
+            files
+                .map(|file| match file {
+                    CapturedGraphAttachment::Hook(kind, digest, source) => {
+                        GraphAttachment::Hook(ExplicitTaskHookFile {
+                            name: kind.file_name().into(),
+                            digest,
+                            source,
+                        })
+                    }
+                    CapturedGraphAttachment::File {
+                        name,
+                        listed,
+                        digest,
+                        bytes,
+                    } => GraphAttachment::File(GraphDataFile {
+                        name,
+                        listed,
+                        digest,
+                        bytes,
+                    }),
+                    CapturedGraphAttachment::Directory { name, listed } => {
+                        GraphAttachment::Directory(GraphDirectory {
+                            directory: name,
+                            listed,
+                        })
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    fn from_entries(mut entries: Vec<GraphAttachment>) -> Result<Self, String> {
+        entries.sort_unstable_by(|left, right| left.name().cmp(right.name()));
+        let captured = Self(entries);
         captured.validate()?;
         Ok(captured)
     }
 
     pub(crate) fn contains(&self, kind: WorkerTaskHook) -> bool {
-        self.0.iter().any(|file| file.name == kind.file_name())
+        self.0.iter().any(
+            |file| matches!(file, GraphAttachment::Hook(file) if file.name == kind.file_name()),
+        )
     }
 
     pub(crate) fn validate(&self) -> Result<u64, String> {
         if self.0.is_empty()
-            || self.0.len() > 2
-            || self.0.windows(2).any(|pair| pair[0].name >= pair[1].name)
+            || self.0.len() > MAX_GRAPH_ATTACHMENT_ENTRIES
+            || self
+                .0
+                .windows(2)
+                .any(|pair| pair[0].name() >= pair[1].name())
         {
-            return Err(
-                "explicit Graph hook files must be a nonempty canonical attachment set".into(),
-            );
+            return Err("explicit Graph attachments must be a nonempty canonical set".into());
         }
-        self.0.iter().try_fold(0u64, |total, file| {
-            role(&file.name)?;
-            let total = total
-                .checked_add(u64::try_from(file.source.len()).map_err(|error| error.to_string())?)
-                .filter(|bytes| *bytes <= MAX_EXPLICIT_TASK_HOOK_BYTES)
-                .ok_or("explicit Graph hook files exceed the captured-source limit")?;
-            if Digest::sha256(file.source.as_bytes()) != file.digest {
-                return Err("explicit Graph hook file differs from its captured digest".into());
+        let mut files = BTreeMap::new();
+        let mut spellings = BTreeMap::new();
+        let mut listed = 0;
+        let mut total = 0;
+        let mut hook_bytes = 0;
+        for entry in &self.0 {
+            let name = entry.name();
+            validate_graph_attachment_name(name)?;
+            if matches!(entry, GraphAttachment::Hook(_)) {
+                role(name)?;
+            } else if name
+                .rsplit('/')
+                .next()
+                .and_then(graph_attachment_hook_role)
+                .is_some()
+            {
+                return Err(
+                    "attach task hook source explicitly, outside an attached folder".into(),
+                );
             }
-            Ok(total)
-        })
+            if files.insert(name, entry).is_some() {
+                return Err("explicit Graph attachment destinations overlap".into());
+            }
+            for end in name
+                .match_indices('/')
+                .map(|(at, _)| at)
+                .chain([name.len()])
+            {
+                let prefix = &name[..end];
+                if spellings
+                    .insert(prefix.to_ascii_lowercase(), prefix)
+                    .is_some_and(|previous| previous != prefix)
+                {
+                    return Err("explicit Graph attachment paths differ only in case".into());
+                }
+            }
+            if entry.listed() {
+                listed += 1;
+            }
+            if let Some((digest, bytes)) = entry.content() {
+                let length = bytes.len() as u64;
+                total += length;
+                if matches!(entry, GraphAttachment::Hook(_)) {
+                    hook_bytes += length;
+                }
+                if total > MAX_GRAPH_ATTACHMENT_BYTES || hook_bytes > MAX_EXPLICIT_TASK_HOOK_BYTES {
+                    return Err("explicit Graph attachments exceed the retained byte bound".into());
+                }
+                if Digest::sha256(bytes) != digest {
+                    return Err("explicit Graph attachment differs from its captured digest".into());
+                }
+            }
+        }
+        if !(1..=MAX_GRAPH_ATTACHMENT_PATHS).contains(&listed) {
+            return Err("explicit Graph attachments exceed the selected path bound".into());
+        }
+        for entry in &self.0 {
+            let name = entry.name();
+            let mut in_attached_folder = false;
+            for (end, _) in name.match_indices('/') {
+                if let Some(parent) = files.get(&name[..end]) {
+                    if !matches!(parent, GraphAttachment::Directory(_)) {
+                        return Err("explicit Graph attachment has a file as its parent".into());
+                    }
+                    in_attached_folder |= parent.listed();
+                }
+            }
+            if entry.listed() == in_attached_folder {
+                return Err(
+                    "explicit Graph attachment is either duplicated or outside its selected folder"
+                        .into(),
+                );
+            }
+            if !entry.listed()
+                && !name
+                    .rsplit_once('/')
+                    .is_some_and(|(parent, _)| files.contains_key(parent))
+            {
+                return Err("explicit Graph attachment manifest skipped a directory".into());
+            }
+        }
+        Ok(total)
     }
 
     pub(super) fn capture_identity(&self) -> Result<Digest, String> {
         self.validate()?;
-        let mut identity = b"runmat-explicit-graph-hook-capture-v1\0".to_vec();
-        for file in &self.0 {
-            identity.extend(file.name.as_bytes());
+        let legacy = self
+            .0
+            .iter()
+            .all(|entry| matches!(entry, GraphAttachment::Hook(_)));
+        let mut identity = if legacy {
+            b"runmat-explicit-graph-hook-capture-v1\0".to_vec()
+        } else {
+            b"runmat-explicit-graph-attachment-capture-v1\0".to_vec()
+        };
+        for entry in &self.0 {
+            if !legacy {
+                identity.push(match entry {
+                    GraphAttachment::Hook(_) => 1,
+                    GraphAttachment::File(_) => 2,
+                    GraphAttachment::Directory(_) => 3,
+                });
+                identity.push(u8::from(entry.listed()));
+            }
+            identity.extend(entry.name().as_bytes());
             identity.push(0);
-            identity.extend(file.digest.bytes());
+            if let Some((digest, _)) = entry.content() {
+                identity.extend(digest.bytes());
+            }
         }
         Ok(Digest::sha256(identity))
     }
@@ -94,22 +309,32 @@ impl ExplicitGraphTaskHooks {
         // index uses the same parent-owned lifetime and exclusive writer.
         let mut root = PrivateArtifactRoot::in_parent_scratch(scratch, attachment_index)?;
         let mut entries = Vec::with_capacity(self.0.len());
-        let mut sources = Vec::with_capacity(self.0.len());
-        for file in self.0 {
-            let path = root.write_verified(&file.name, file.source.as_bytes())?;
-            if path.content_digest().bytes() != file.digest.bytes() {
-                return Err("staged task hook differs from its admitted capture".into());
+        let mut sources = Vec::new();
+        for entry in self.0 {
+            let name = entry.name();
+            let destination = if let Some((digest, bytes)) = entry.content() {
+                let path = root.write_verified(name, bytes)?;
+                if path.content_digest().bytes() != digest.bytes() {
+                    return Err("staged Graph attachment differs from its admitted capture".into());
+                }
+                path.as_path().to_path_buf()
+            } else {
+                root.create_verified_directory(name)?
+            };
+            if entry.listed() {
+                entries.push(WorkerAttachedFile {
+                    logical_name: name.to_owned(),
+                    destination,
+                });
             }
-            entries.push(WorkerAttachedFile {
-                logical_name: file.name.clone(),
-                destination: path.as_path().to_path_buf(),
-            });
-            sources.push(CapturedTaskHookSource {
-                kind: role(&file.name)?,
-                logical_name: file.name,
-                content_digest: file.digest,
-                text: Arc::from(file.source),
-            });
+            if let GraphAttachment::Hook(file) = entry {
+                sources.push(CapturedTaskHookSource {
+                    kind: role(&file.name)?,
+                    logical_name: file.name,
+                    content_digest: file.digest,
+                    text: Arc::from(file.source),
+                });
+            }
         }
         CapturedWorkerAttachments::from_host_root_with_task_hooks(
             invocation,
@@ -121,12 +346,8 @@ impl ExplicitGraphTaskHooks {
 }
 
 fn role(name: &str) -> Result<WorkerTaskHook, String> {
-    [WorkerTaskHook::Startup, WorkerTaskHook::Finish]
-        .into_iter()
-        .find(|role| role.file_name() == name)
-        .ok_or_else(|| {
-            "Graph task attachment must be an explicit top-level task hook .m file".into()
-        })
+    graph_attachment_hook_role(name)
+        .ok_or_else(|| "Graph task hook must be an explicit top-level .m file".into())
 }
 
 struct AttachedGraphRoot {

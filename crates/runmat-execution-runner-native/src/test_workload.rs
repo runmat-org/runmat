@@ -488,12 +488,12 @@ async fn execute_host_selected_graph_request(
             admitted.request().job_id,
         ) else {
             return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
-                message: "explicit Graph hook files require the original durable attempt scratch"
+                message: "explicit Graph attachments require the original durable attempt scratch"
                     .into(),
             });
         };
         let result = (|| {
-            let hook_bytes = captured.validate()?;
+            let attached_bytes = captured.validate()?;
             hook_roles = [
                 captured.contains(WorkerTaskHook::Startup),
                 captured.contains(WorkerTaskHook::Finish),
@@ -501,7 +501,7 @@ async fn execute_host_selected_graph_request(
             let foreign_bytes =
                 crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())
                     .map_err(|error| error.to_string())?;
-            let total = hook_bytes
+            let total = attached_bytes
                 .checked_add(foreign_bytes)
                 .ok_or("Graph attachment and foreign scratch size overflows")?;
             let console = admitted
@@ -517,7 +517,7 @@ async fn execute_host_selected_graph_request(
             Ok(receipt) => Some(receipt),
             Err(message) => {
                 return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
-                    message: format!("worker rejected explicit Graph hook attachments: {message}"),
+                    message: format!("worker rejected explicit Graph attachments: {message}"),
                 })
             }
         }
@@ -758,7 +758,7 @@ async fn execute_host_selected_graph_request(
         drop(cleanup);
         return GraphHostExecution::Completed(response);
     }
-    let executed = if attachments_scope.is_some() {
+    let executed = if hook_roles.into_iter().any(|role| role) {
         let mut task_hooks = NativeGraphTaskHooks {
             session: &mut session,
             hook_roles,

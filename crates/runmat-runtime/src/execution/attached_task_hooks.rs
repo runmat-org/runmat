@@ -1,8 +1,9 @@
-//! Capture explicit task hook files from the submitting command's pinned
-//! project. The retained Graph stager receives text and a digest, not paths.
+//! Capture explicit Graph attachments from the submitting command's pinned project.
 
 use std::{
+    collections::BTreeSet,
     future::{poll_fn, Future},
+    io,
     path::{Path, PathBuf},
     task::Poll,
 };
@@ -11,23 +12,40 @@ use crate::context::{
     host_allocation::require_unbounded_workspace, RuntimeContext, WorkerTaskHook,
 };
 use runmat_execution::{cancellation::CancellationToken, Digest, JobHandle};
+use runmat_filesystem::{pinned::PinnedContent, SelectedPinnedInputView};
 
 use super::{
     admit_execution_supervisor_with, AdmittedExecutionSupervisor, DeferredCall, DurableJobOptions,
     ExecutionServiceError, RootedValueLease,
 };
 
-pub struct CapturedExplicitTaskHooks {
-    files: Vec<(WorkerTaskHook, Digest, String)>,
+pub struct CapturedExplicitGraphAttachments {
+    files: Vec<CapturedGraphAttachment>,
     original: CancellationToken,
 }
 
-pub const MAX_EXPLICIT_TASK_HOOK_BYTES: u64 = 1024 * 1024;
-pub const MAX_EXPLICIT_TASK_HOOK_PATH_BYTES: usize = 4096;
+pub enum CapturedGraphAttachment {
+    Hook(WorkerTaskHook, Digest, String),
+    File {
+        name: String,
+        listed: bool,
+        digest: Digest,
+        bytes: Vec<u8>,
+    },
+    Directory {
+        name: String,
+        listed: bool,
+    },
+}
 
-/// Capture under the submitting command, then admit only those immutable
-/// attachments into the same local retained job as the callable.
-pub fn submit_job_with_task_hook_inputs_in_context(
+pub const MAX_EXPLICIT_TASK_HOOK_BYTES: u64 = 1024 * 1024;
+pub const MAX_GRAPH_ATTACHMENT_BYTES: u64 = 4 * 1024 * 1024;
+pub const MAX_GRAPH_ATTACHMENT_PATH_BYTES: usize = 4096;
+pub const MAX_GRAPH_ATTACHMENT_PATHS: usize = 64;
+pub const MAX_GRAPH_ATTACHMENT_ENTRIES: usize = 256;
+
+/// Capture immutable attachments before submitting the same retained job as the callable.
+pub fn submit_job_with_attachment_inputs_in_context(
     call: DeferredCall,
     options: DurableJobOptions,
     paths: Vec<PathBuf>,
@@ -38,21 +56,19 @@ pub fn submit_job_with_task_hook_inputs_in_context(
     let roots = RootedValueLease::for_deferred_invocation_in_context(&call.invocation, runtime)?;
     admit_execution_supervisor_with(runtime, move || async move {
         let _roots = roots;
-        let hooks = CapturedExplicitTaskHooks::capture(runtime, original, paths).await?;
+        let files = CapturedExplicitGraphAttachments::capture(runtime, original, paths).await?;
         runtime
             .execution()
-            .submit_job_with_captured_task_hooks(call, options, hooks)
+            .submit_job_with_captured_attachments(call, options, files)
     })
 }
 
-impl CapturedExplicitTaskHooks {
-    /// Move only the checked immutable metadata and bytes into the native
-    /// submission. Worker-side decoding independently checks the staged object.
+impl CapturedExplicitGraphAttachments {
     pub fn into_sources(
         self,
     ) -> (
         CancellationToken,
-        impl Iterator<Item = (WorkerTaskHook, Digest, String)>,
+        impl Iterator<Item = CapturedGraphAttachment>,
     ) {
         (self.original, self.files.into_iter())
     }
@@ -63,7 +79,7 @@ impl CapturedExplicitTaskHooks {
         paths: Vec<PathBuf>,
     ) -> Result<Self, ExecutionServiceError> {
         const LIMITATION: &str =
-            "attached task hooks require unbounded capture of pinned project inputs";
+            "attaching files requires unbounded capture of pinned project inputs";
         let session = runtime.session_lease();
         let check = || {
             if original.is_cancelled() {
@@ -84,75 +100,170 @@ impl CapturedExplicitTaskHooks {
             require_unbounded_workspace(Some(runtime), "batch", LIMITATION).map_err(Into::into)
         };
         check()?;
-        if !(1..=2).contains(&paths.len()) {
-            return Err(refused(
-                "supply one or two explicitly pinned task hook files",
-            ));
+        if !(1..=MAX_GRAPH_ATTACHMENT_PATHS).contains(&paths.len()) {
+            return Err(refused("too many explicit attachment paths"));
         }
-        let paths = paths
+        let argument_names = paths
             .iter()
-            .map(|path| checked_role(path).map(|kind| (kind, path)))
+            .map(|path| attachment_name(path))
             .collect::<Result<Vec<_>, _>>()?;
-        if paths.len() == 2 && paths[0].0 == paths[1].0 {
-            return Err(refused("each task hook can be attached only once"));
+        let input =
+            SelectedPinnedInputView::capture().map_err(|cause| refused(&cause.to_string()))?;
+        let mut pending = Vec::with_capacity(paths.len());
+        for (path, name) in paths.iter().zip(argument_names) {
+            let entry = checked(&original, &check, input.entry(path)).await?;
+            pending.push((entry, name.to_owned(), true));
         }
-        let input = runmat_filesystem::SelectedPinnedInputView::capture()
-            .map_err(|cause| refused(&cause.to_string()))?;
         let mut files = Vec::with_capacity(paths.len());
-        let mut remaining = MAX_EXPLICIT_TASK_HOOK_BYTES;
-        for (kind, path) in paths {
-            let mut pending = std::pin::pin!(input.read(path, remaining));
-            let mut cancelled = std::pin::pin!(original.cancelled());
-            let bytes = poll_fn(|cx| {
-                check()?;
-                if cancelled.as_mut().poll(cx).is_ready() {
-                    return Poll::Ready(Err(ExecutionServiceError::Cancelled));
+        let mut names = BTreeSet::new();
+        let mut remaining = MAX_GRAPH_ATTACHMENT_BYTES;
+        let mut hook_remaining = MAX_EXPLICIT_TASK_HOOK_BYTES;
+        while let Some((entry, name, listed)) = pending.pop() {
+            check()?;
+            let role = graph_attachment_hook_role(
+                name.rsplit('/').next().expect("validated attachment name"),
+            );
+            if role.is_some() && !(listed && matches!(&entry.content, PinnedContent::File { .. })) {
+                return Err(refused(
+                    "attach task hook source explicitly, outside an attached folder",
+                ));
+            }
+            let name = match role {
+                Some(role) => role.file_name().to_owned(),
+                None => name,
+            };
+            if !names.insert(name.to_ascii_lowercase()) {
+                return Err(refused("attachment destinations overlap"));
+            }
+            let path = Path::new(&entry.path);
+            match entry.content {
+                PinnedContent::Directory {} => {
+                    let page = checked(&original, &check, input.children(path, None)).await?;
+                    if page.next.is_some()
+                        || page.entries.len() + files.len() + pending.len() + 1
+                            > MAX_GRAPH_ATTACHMENT_ENTRIES
+                    {
+                        return Err(refused("pinned attachment tree exceeds the entry bound"));
+                    }
+                    for child in page.entries {
+                        let base = child
+                            .path
+                            .rsplit('/')
+                            .next()
+                            .ok_or_else(|| refused("invalid pinned child name"))?;
+                        let logical = format!("{name}/{base}");
+                        validate_graph_attachment_name(&logical).map_err(refused)?;
+                        pending.push((child, logical, false));
+                    }
+                    files.push(CapturedGraphAttachment::Directory { name, listed });
                 }
-                match pending.as_mut().poll(cx) {
-                    Poll::Pending => Poll::Pending,
-                    Poll::Ready(result) => {
-                        check()?;
-                        Poll::Ready(result.map_err(|cause| refused(&cause.to_string())))
+                PinnedContent::File { size, .. } => {
+                    let limit = if role.is_some() {
+                        remaining.min(hook_remaining)
+                    } else {
+                        remaining
+                    };
+                    if size > limit {
+                        return Err(refused("pinned attachments exceed the retained byte bound"));
+                    }
+                    let bytes = checked(&original, &check, input.read(path, limit)).await?;
+                    if bytes.len() as u64 != size {
+                        return Err(refused("pinned attachment size changed during capture"));
+                    }
+                    remaining -= size;
+                    let digest = Digest::sha256(&bytes);
+                    if let Some(role) = role {
+                        hook_remaining -= size;
+                        let text = String::from_utf8(bytes)
+                            .map_err(|_| refused("task hook source is not UTF-8"))?;
+                        files.push(CapturedGraphAttachment::Hook(role, digest, text));
+                    } else {
+                        files.push(CapturedGraphAttachment::File {
+                            name,
+                            listed,
+                            digest,
+                            bytes,
+                        });
                     }
                 }
-            })
-            .await?;
-            remaining = remaining
-                .checked_sub(bytes.len() as u64)
-                .ok_or_else(|| refused("attached task hooks exceed the capture bound"))?;
-            let digest = Digest::sha256(&bytes);
-            let text =
-                String::from_utf8(bytes).map_err(|_| refused("task hook source is not UTF-8"))?;
-            files.push((kind, digest, text));
+            }
         }
         check()?;
+        let _ = input
+            .input_generation()
+            .map_err(|cause| refused(&cause.to_string()))?;
         Ok(Self { files, original })
     }
 }
 
-fn checked_role(path: &Path) -> Result<WorkerTaskHook, ExecutionServiceError> {
-    // Use the selected provider's project namespace. Do not interpret native
-    // drive syntax or use it to select another project or an ambient directory.
-    let path_text = path
+async fn checked<T>(
+    original: &CancellationToken,
+    check: impl Fn() -> Result<(), ExecutionServiceError>,
+    work: impl Future<Output = io::Result<T>>,
+) -> Result<T, ExecutionServiceError> {
+    let mut work = std::pin::pin!(work);
+    let mut cancelled = std::pin::pin!(original.cancelled());
+    poll_fn(|cx| {
+        check()?;
+        if cancelled.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Err(ExecutionServiceError::Cancelled));
+        }
+        let outcome = work.as_mut().poll(cx);
+        check()?;
+        outcome.map(|result| result.map_err(|cause| refused(&cause.to_string())))
+    })
+    .await
+}
+
+fn attachment_name(path: &Path) -> Result<&str, ExecutionServiceError> {
+    let raw = path
         .to_str()
-        .ok_or_else(|| refused("task hook path is not UTF-8"))?;
-    if path_text.len() > MAX_EXPLICIT_TASK_HOOK_PATH_BYTES
-        || path_text.contains(['\\', ':', '\0'])
-        || path_text.split('/').any(|part| part == "..")
+        .ok_or_else(|| refused("attachment path is not UTF-8"))?;
+    let name = raw.strip_prefix('/').unwrap_or(raw);
+    let name = name.strip_prefix("./").unwrap_or(name);
+    let name = name.strip_suffix('/').unwrap_or(name);
+    validate_graph_attachment_name(name).map_err(refused)?;
+    Ok(name)
+}
+
+/// Portable names for the authenticated Graph materializer. Avoid aliases on
+/// case-insensitive filesystems and Windows devices/streams, independent of OS.
+pub fn validate_graph_attachment_name(name: &str) -> Result<(), &'static str> {
+    if name.is_empty()
+        || name.len() > MAX_GRAPH_ATTACHMENT_PATH_BYTES
+        || !name.is_ascii()
+        || name.split('/').count() > 32
+        || name
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || b"\\:\"<>|?*".contains(&byte))
+        || name.split('/').any(|part| {
+            let base = part
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(' ')
+                .to_ascii_uppercase();
+            part.is_empty()
+                || part.ends_with(['.', ' '])
+                || part.len() > 255
+                || matches!(
+                    base.as_str(),
+                    "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+                )
+                || (base.len() == 4
+                    && (base.starts_with("COM") || base.starts_with("LPT"))
+                    && matches!(base.as_bytes()[3], b'0'..=b'9'))
+        })
     {
-        return Err(refused("task hook path must be in the selected project"));
+        return Err("attachment path must be a normalized portable project path");
     }
+    Ok(())
+}
+
+pub fn graph_attachment_hook_role(name: &str) -> Option<WorkerTaskHook> {
     [WorkerTaskHook::Startup, WorkerTaskHook::Finish]
         .into_iter()
-        .find(|kind| {
-            path.file_name()
-                .is_some_and(|entry| entry == kind.file_name())
-        })
-        .ok_or_else(|| {
-            refused(
-                "only explicit taskStartup.m and taskFinish.m files are supported by this capture",
-            )
-        })
+        .find(|kind| kind.file_name() == name)
 }
 
 fn refused(reason: &str) -> ExecutionServiceError {
