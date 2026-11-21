@@ -108,13 +108,14 @@ pub use object::{
     SelectedReceiverPropertyDeclaration, UnboundedObjectBuilder, ValidatedObjectArrayParts,
 };
 pub use object::{
+    DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
+    ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
+    ParquetDatastoreTransaction, ScalarFileInfo,
+};
+pub use object::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,
     NumericFactorValidation, OrthogonalFactorData,
-};
-pub use object::{
-    ParquetDatastoreCursor, ParquetDatastoreCursorError, ParquetDatastorePosition,
-    ParquetDatastoreSource, ParquetDatastoreTransaction,
 };
 pub use object::{
     RowFilter, RowFilterComparison, RowFilterEvaluation, RowFilterInstruction, RowFilterProgram,

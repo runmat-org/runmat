@@ -61,8 +61,9 @@ pub use numeric_factor::{
     NumericFactorValidation, OrthogonalFactorData,
 };
 pub use parquet_datastore::{
-    ParquetDatastoreCursor, ParquetDatastoreCursorError, ParquetDatastorePosition,
-    ParquetDatastoreSource, ParquetDatastoreTransaction,
+    DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
+    ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
+    ParquetDatastoreTransaction, ScalarFileInfo,
 };
 use payload::{ObjectPayload, SharedObjectPayload};
 pub use row_filter::{

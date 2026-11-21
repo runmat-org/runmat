@@ -13,6 +13,8 @@ use crate::context::{
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod file_datastore;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod file_set;
 pub(in crate::builtins::table) mod input;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) mod parquet_datastore;

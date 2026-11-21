@@ -578,6 +578,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             vec!["six".to_owned(), "seven".to_owned()],
         ),
     ]);
+    let extents = [first.len() as u64, second.len() as u64];
     let mismatched = encoded(&[group(&[FIRST + 7], vec!["eight".to_owned()])
         .project(&[0])
         .unwrap()]);
@@ -613,7 +614,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
         };
         let provider = Arc::new(PinnedFsProvider::new(base.clone(), manifest.clone()).unwrap());
         let selected = scope.pinned(provider).unwrap();
-        let cursor = selected
+        let (cursor, file_set) = selected
             .run(async {
                 let paths = Value::StringArray(
                     StringArray::new(
@@ -761,7 +762,10 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 assert!(call(&runtime, "readall", &[ds.value().clone()])
                     .await
                     .is_err());
-                cursor
+                // The first selected blob has been removed and its live path
+                // replaced. FileSet reads inventory metadata, never blob data.
+                let file_set = verify_file_set(&runtime, extents).await;
+                (cursor, file_set)
             })
             .await
             .unwrap();
@@ -785,8 +789,50 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     .await
                     .unwrap_err();
                 assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
+                let error = super::super::file_set::reset(&runtime, file_set.value()).unwrap_err();
+                assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
             })
             .await
             .unwrap();
     });
+}
+
+async fn verify_file_set(runtime: &RuntimeContext, extents: [u64; 2]) -> RootedValue {
+    use super::super::file_set;
+    let authored = ["datasets/first.parquet", "datasets/second.parq"].map(str::to_owned);
+    let set = file_set::open(runtime, &authored).await.unwrap();
+    let alias = set.value().clone();
+    let progress = file_set::progress(runtime, set.value()).unwrap();
+    assert_eq!(
+        (progress.total, progress.read, progress.fraction()),
+        (2, 0, 0.0)
+    );
+    assert!(progress.has_next());
+
+    let first = file_set::next_file(runtime, &alias).unwrap();
+    assert_eq!(first.filename, Path::new("/data/datasets/first.parquet"));
+    assert_eq!(first.file_size, extents[0]);
+    assert_eq!(
+        file_set::progress(runtime, set.value()).unwrap().fraction(),
+        0.5
+    );
+
+    let foreign = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let err = file_set::next_file(&foreign, &alias).unwrap_err();
+    assert_eq!(err.identifier(), Some("RunMat:FileSet:ForeignSession"));
+
+    let second = file_set::next_file(runtime, set.value()).unwrap();
+    assert_eq!(second.filename, Path::new("/data/datasets/second.parq"));
+    assert_eq!(second.file_size, extents[1]);
+    let finished = file_set::progress(runtime, &alias).unwrap();
+    assert_eq!(
+        (finished.total, finished.read, finished.fraction()),
+        (2, 2, 1.0)
+    );
+    assert!(!finished.has_next());
+    let err = file_set::next_file(runtime, set.value()).unwrap_err();
+    assert_eq!(err.identifier(), Some("RunMat:FileSet:EndOfInput"));
+    file_set::reset(runtime, &alias).unwrap();
+    assert_eq!(file_set::next_file(runtime, set.value()).unwrap(), first);
+    set
 }

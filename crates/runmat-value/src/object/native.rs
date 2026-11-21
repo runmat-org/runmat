@@ -10,8 +10,9 @@ use super::optimization_model::{
 use super::warm_start::ActiveSetWarmStartData;
 use super::{
     optimization_variable::OptimizationVariablePayload, AnalyzerReportEvidence,
-    ContainersMapStorage, DeferredTallPlan, GraphicsReceiverRef, MemmapReceiverAuthority,
-    MemmapReceiverState, NumericFactorData, ObjectInstance, ParquetDatastoreCursor,
+    ContainersMapStorage, DeferredTallPlan, FileSetCursor, GraphicsReceiverRef,
+    MemmapReceiverAuthority, MemmapReceiverState, NumericFactorData, ObjectInstance,
+    ParquetDatastoreCursor,
 };
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
@@ -120,6 +121,7 @@ pub(super) enum NativeObjectPayload {
     ForeignHostControl(ForeignRef),
     DatasetAuthority(ForeignRef),
     DeferredTall(SharedNativeState<DeferredTallPlan>),
+    FileSet(SharedNativeState<FileSetCursor>),
     ParquetDatastore(SharedNativeState<ParquetDatastoreCursor>),
     RowFilter(SharedNativeState<RowFilter>),
     Half(SharedNativeState<HalfArray>),
@@ -259,6 +261,7 @@ impl NativeObjectPayload {
             Self::ForeignHostControl(value) => Self::ForeignHostControl(value.clone()),
             Self::DatasetAuthority(value) => Self::DatasetAuthority(value.clone()),
             Self::DeferredTall(value) => Self::DeferredTall(value.clone()),
+            Self::FileSet(value) => Self::FileSet(value.clone()),
             Self::ParquetDatastore(value) => Self::ParquetDatastore(value.clone()),
             Self::RowFilter(value) => Self::RowFilter(value.clone()),
             Self::Half(value) => Self::Half(value.clone()),
@@ -287,6 +290,7 @@ pub enum ObjectPersistencePayloadKind {
     ForeignHostControl,
     DatasetAuthority,
     DeferredTall,
+    FileSet,
     ParquetDatastore,
     RowFilter,
     Half,
@@ -313,6 +317,7 @@ impl Trace for NativeObjectPayload {
             }
             Self::ForeignHostControl(_)
             | Self::DatasetAuthority(_)
+            | Self::FileSet(_)
             | Self::ParquetDatastore(_)
             | Self::RowFilter(_)
             | Self::MatFileAuthority(_)
@@ -351,6 +356,17 @@ impl ObjectInstance {
         ))
     }
 
+    pub fn with_file_set_cursor(self, cursor: FileSetCursor) -> Self {
+        self.with_native(NativeObjectPayload::FileSet(SharedNativeState::new(cursor)))
+    }
+
+    pub fn file_set_cursor(&self) -> Option<&FileSetCursor> {
+        match self.generation().native_payload.as_ref()? {
+            NativeObjectPayload::FileSet(cursor) => Some(cursor.get()),
+            _ => None,
+        }
+    }
+
     pub fn parquet_datastore_cursor(&self) -> Option<&ParquetDatastoreCursor> {
         match self.generation().native_payload.as_ref()? {
             NativeObjectPayload::ParquetDatastore(cursor) => Some(cursor.get()),
@@ -383,7 +399,11 @@ impl ObjectInstance {
             Some(NativeObjectPayload::OptimizationProblem(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::ActiveSetWarmStart(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::EquationProblem(storage)) => storage.has_retained_claim(),
-            Some(NativeObjectPayload::DeferredTall(_) | NativeObjectPayload::RowFilter(_)) => false,
+            Some(
+                NativeObjectPayload::DeferredTall(_)
+                | NativeObjectPayload::RowFilter(_)
+                | NativeObjectPayload::FileSet(_),
+            ) => false,
             Some(NativeObjectPayload::ParquetDatastore(storage)) => storage.has_retained_claim(),
             Some(NativeObjectPayload::Half(storage)) => storage.has_retained_claim(),
             _ => true,
@@ -397,7 +417,9 @@ impl ObjectInstance {
             return Ok((0, 0));
         };
         match native {
-            NativeObjectPayload::DeferredTall(_) | NativeObjectPayload::RowFilter(_) => {
+            NativeObjectPayload::DeferredTall(_)
+            | NativeObjectPayload::RowFilter(_)
+            | NativeObjectPayload::FileSet(_) => {
                 Err(ExactHostNumericAllocationError::UnsupportedClass)
             }
             NativeObjectPayload::ParquetDatastore(storage) if !storage.has_retained_claim() => {
@@ -457,6 +479,7 @@ impl ObjectInstance {
                 | NativeObjectPayload::ActiveSetWarmStart(_)
                 | NativeObjectPayload::EquationProblem(_)
                 | NativeObjectPayload::RowFilter(_)
+                | NativeObjectPayload::FileSet(_)
                 | NativeObjectPayload::DeferredTall(_),
             ) => Err(ExactHostNumericAllocationError::UnsupportedClass),
             Some(NativeObjectPayload::NumericFactor(storage)) => storage.try_admit_exact(0, permit),
@@ -503,6 +526,7 @@ impl ObjectInstance {
             Some(NativeObjectPayload::DeferredTall(_)) => {
                 ObjectPersistencePayloadKind::DeferredTall
             }
+            Some(NativeObjectPayload::FileSet(_)) => ObjectPersistencePayloadKind::FileSet,
             Some(NativeObjectPayload::ParquetDatastore(_)) => {
                 ObjectPersistencePayloadKind::ParquetDatastore
             }
