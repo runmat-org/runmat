@@ -671,7 +671,7 @@ mod tests {
             tall_builtin(Some(owner.clone()), file_datastore)
                 .unwrap_err()
                 .identifier(),
-            Some("RunMat:tall:UnsupportedSource")
+            Some("RunMat:tall:FileDatastoreInput")
         );
         let exact_source = Value::Tensor(
             runmat_value::Tensor::new_integer(

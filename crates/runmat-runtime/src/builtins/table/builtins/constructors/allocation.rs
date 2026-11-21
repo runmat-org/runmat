@@ -563,19 +563,33 @@ mod tests {
                 ),
                 2.0,
             );
-            run_tail(
-                runmat_value::Value::SparseTensor(
-                    runmat_value::SparseTensor::new_integer(
-                        3,
-                        1,
-                        vec![0, 2],
-                        vec![0, 2],
-                        runmat_value::IntegerStorage::U64(vec![7, u64::MAX]),
-                    )
-                    .unwrap(),
-                ),
-                2.0,
+            let sparse_integer = runmat_value::Value::SparseTensor(
+                runmat_value::SparseTensor::new_integer(
+                    3,
+                    1,
+                    vec![0, 2],
+                    vec![0, 2],
+                    runmat_value::IntegerStorage::U64(vec![7, u64::MAX]),
+                )
+                .unwrap(),
             );
+            let control = [runmat_value::Value::Num(2.0)];
+            let arguments =
+                crate::call::BuiltinArguments::from_borrowed(&control, Some(&runtime)).unwrap();
+            let error =
+                futures::executor::block_on(crate::builtins::table::builtins::tail_builtin(
+                    Some(runtime.clone()),
+                    sparse_integer.clone(),
+                    arguments,
+                ))
+                .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:compatibility:SparseIntegerExtension")
+            );
+            runtime.set_language_mode(crate::context::RuntimeLanguageMode::RunMat);
+            run_tail(sparse_integer, 2.0);
+            runtime.set_language_mode(crate::context::RuntimeLanguageMode::Matlab);
             run_tail(
                 runmat_value::Value::Cell(
                     runmat_value::CellArray::new(
