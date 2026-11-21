@@ -1,3 +1,4 @@
+use crate::context::RuntimeContext;
 use crate::sequence::ResolveValueSequence;
 use crate::{build_runtime_error, make_cell_with_shape, RuntimeError};
 use runmat_accelerate_api::GpuTensorHandle;

@@ -15,6 +15,7 @@ use crate::user_functions::{
     BoundFunctionInvoker, ExecutionSourceResolver, FunctionInvoker, FunctionResolver,
     ScopedNameTargetResolver, SemanticNameCandidates, SourceFunctionInfo,
 };
+use runmat_types::ClassIdentity;
 use std::rc::Rc;
 use std::sync::Arc;
 
