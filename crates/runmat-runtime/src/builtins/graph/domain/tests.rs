@@ -683,6 +683,10 @@ fn nearest_selects_method_direction_node_kind_and_output_prefix() {
     );
     assert!(positive.unwrap_err().to_string().contains("nonnegative"));
 
+    // Exercise the same solver under a selected finite grant. Construct the
+    // graph outside the grant so this checks the solver's scratch lifetime.
+    check_nearest_path_scratch(&graph);
+
     let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
     let result = nearest(
         Value::CharArray(runmat_value::CharArray::new_row("C")),
@@ -716,6 +720,72 @@ fn nearest_selects_method_direction_node_kind_and_output_prefix() {
         panic!("expected path and distance");
     };
     assert_eq!(outputs[1], Value::Num(1.0));
+}
+
+fn check_nearest_path_scratch(graph: &Value) {
+    use super::paths::{PathDirection, PathMethod, PathWorkspace, ShortestPaths};
+    use crate::context::host_effect::ManagedHostEffectLedger;
+    use crate::context::{
+        ParallelCapability, RuntimeContext, RuntimeParallelResources, RuntimeParallelService,
+        RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+
+    struct FiniteGraphHost(ManagedHostEffectLedger);
+    impl RuntimeParallelService for FiniteGraphHost {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    let input = super::construction::graph_data(graph, "nearest").unwrap();
+    for capacity in [1, 16_384] {
+        let ledger = ManagedHostEffectLedger::new_with_epoch(capacity, 1);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default()
+                        .with_parallel(Rc::new(FiniteGraphHost(ledger.clone()))),
+                );
+        let before = ledger.snapshot().free_bytes();
+        let _selected = runtime.enter();
+        let workspace = PathWorkspace::capture(Some(&runtime), "nearest").unwrap();
+        let result = ShortestPaths::prepare(
+            (&input).into(),
+            PathDirection::Outgoing,
+            PathMethod::Unweighted,
+            workspace,
+        );
+        if capacity == 1 {
+            assert!(
+                result.is_err(),
+                "a finite graph must not bypass the scratch grant"
+            );
+        } else {
+            let paths = result.unwrap();
+            let prepared = ledger.snapshot().free_bytes();
+            assert!(prepared < before, "adjacency must retain its grant");
+            let labels = paths.from(0).unwrap();
+            assert_eq!(&labels.distances[..3], &[0.0, 1.0, 1.0]);
+            assert!(ledger.snapshot().free_bytes() < prepared);
+            drop(labels);
+            assert_eq!(ledger.snapshot().free_bytes(), prepared);
+        }
+        assert_eq!(ledger.snapshot().free_bytes(), before);
+    }
 }
 
 #[test]

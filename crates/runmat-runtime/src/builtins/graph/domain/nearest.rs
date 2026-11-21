@@ -4,7 +4,7 @@ use super::admission::{admit_scalar_selectors, graph_data_async, resolve_scalar_
 use super::algorithms::node_metric_value;
 use super::entrypoints::{checked_two_output_request, TwoOutputRequest};
 use super::parsing::{numeric_f64_vector, scalar_text};
-use super::paths::{PathDirection, PathMethod, ShortestPaths};
+use super::paths::{PathDirection, PathMethod, PathWorkspace, ShortestPaths};
 use super::*;
 
 #[runtime_builtin(
@@ -56,12 +56,14 @@ pub(super) async fn nearest_builtin(
     }
     let graph = graph_data_async(&graph, NAME).await?;
     let start = resolve_scalar_selectors(&graph, selectors, NAME).await?[0];
-    let paths = ShortestPaths::new(&graph, direction, method, NAME)?;
-    let (distances, _) = paths.from(start)?;
+    let workspace = PathWorkspace::capture(runtime.as_ref(), NAME)?;
+    let paths = ShortestPaths::prepare((&graph).into(), direction, method, workspace)?;
+    let labels = paths.from(start)?;
     if matches!(outputs, TwoOutputRequest::Discarded) {
         return Ok(Value::output_list(Vec::new()));
     }
-    let mut nodes: Vec<_> = distances
+    let mut nodes: Vec<_> = labels
+        .distances
         .iter()
         .copied()
         .enumerate()
