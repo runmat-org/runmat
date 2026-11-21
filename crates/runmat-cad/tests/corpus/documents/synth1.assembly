@@ -1,5 +1,8 @@
+import { frame_std } from "../library/frame-std.part"
+import { clip } from "../library/clip.part"
+
 assembly frame {
-    use part frame_std from "../library/frame-std.part" as web {
+    instance web : frame_std = {
         configuration = {
             select = switch
             cases = [
@@ -11,7 +14,7 @@ assembly frame {
             otherwise = { select = named, name = std }
         }
     }
-    use part clip from "../library/clip.part" as clip {
+    instance clip : clip = {
         placement = offset(translation = [20 mm, -1500 mm, 1900 mm])
     }
 

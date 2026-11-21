@@ -1,13 +1,19 @@
+import { section } from "./fuselage/section.assembly"
+import { wing } from "./wing/wing.part"
+import { engine_a } from "./propulsion/engine-a.part"
+import { engine_b } from "./propulsion/engine-b.part"
+import { cargo_door } from "./fuselage/cargo-door.part"
+
 assembly aircraft {
-    use assembly section from "./fuselage/section.assembly" as section1 {
+    instance section1 : section = {
         placement = offset()
         required = true
     }
-    use assembly section from "./fuselage/section.assembly" as section2 {
+    instance section2 : section = {
         placement = offset(translation = [3000 mm, 0 mm, 0 mm])
         required = true
     }
-    use part wing from "./wing/wing.part" as wing_left {
+    instance wing_left : wing = {
         placement = attach(
             own = { anchor = published, name = root },
             to = {
@@ -19,17 +25,17 @@ assembly aircraft {
             },
         )
     }
-    use part engine_a from "./propulsion/engine-a.part" as engine_left {
+    instance engine_left : engine_a = {
         when = is(axis = engine, value = a)
         placement = offset(translation = [1050 mm, 6000 mm, -1500 mm])
         required = true
     }
-    use part engine_b from "./propulsion/engine-b.part" as engine_left {
+    instance engine_left : engine_b = {
         when = is(axis = engine, value = b)
         placement = offset(translation = [1050 mm, 6000 mm, -1500 mm])
         required = true
     }
-    use part cargo_door from "./fuselage/cargo-door.part" as cargo_door {
+    instance cargo_door : cargo_door = {
         when = is(axis = freighter, value = true)
         placement = offset(translation = [600 mm, 0 mm, 0 mm])
     }

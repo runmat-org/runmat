@@ -1,3 +1,5 @@
+import { rig } from "./rig.assembly"
+
 drawing rig {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -11,18 +13,12 @@ drawing rig {
 
     sheet "1" = { format = a3, scale = [1, 2], projection = third_angle }
 
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = { assembly = rig },
-        at = [100, 100],
-        display = hidden_lines,
-    )
+    view front = standard(orientation = front, sheet = "1", model = rig, at = [100, 100], display = hidden_lines)
     view top = projected(
         from = front,
         direction = up,
         sheet = "1",
-        model = { assembly = rig },
+        model = rig,
         at = [100, 100],
         display = hidden_lines,
     )
@@ -31,7 +27,7 @@ drawing rig {
         plane = feature.body.face.start,
         label = A,
         sheet = "1",
-        model = { assembly = rig },
+        model = rig,
         at = [100, 100],
         display = hidden_lines,
     )
@@ -41,7 +37,7 @@ drawing rig {
         radius = 20 mm,
         label = B,
         sheet = "1",
-        model = { assembly = rig },
+        model = rig,
         at = [100, 100],
         scale = [2, 1],
         display = hidden_lines,

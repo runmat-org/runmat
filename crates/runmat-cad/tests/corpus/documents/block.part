@@ -1,6 +1,6 @@
-use material aluminum from "./materials"
-use part skeleton from "//wing/skeleton" @ "R3" as sk
-use "./fasteners" as lib
+import { aluminum } from "./materials"
+import { skeleton as sk } from "//wing/skeleton" @ "R3"
+import * as lib from "./fasteners"
 
 part bracket {
     input width : length = 80 mm

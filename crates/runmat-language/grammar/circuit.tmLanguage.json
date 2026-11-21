@@ -45,7 +45,7 @@
     },
     {
       "name": "keyword.control.circuit",
-      "match": "(?<![\\w])(?:constrain|property|circuit|export|runmat|solved|sheet|check|input|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|property|circuit|assign|export|runmat|solved|sheet|check|input|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.circuit",
@@ -110,6 +110,7 @@
       {
         "scope": "keyword.control.circuit",
         "words": [
+          "assign",
           "check",
           "circuit",
           "constrain",
