@@ -56,8 +56,8 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
                 "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order without changing its class.",
                 "In an unrestricted session with an existing pinned input selection, a file-mode `fileDatastore` over explicit files can use its selected reader. With default nonuniform output, each file contributes one cell. `tall(ds)` does not read the files or invoke the reader; `gather(tail(T,k))` reads every file and keeps only the trailing `k` cells.",
-                "For file-mode UniformRead=true, native host array batches must have compatible trailing dimensions, class and complexity. Gather concatenates retained rows using the native array concatenation engine. The result class is unknown before executing the reader.",
-                "Gather the value before saving it, querying its size, or applying a table predicate. Uniform tabular or custom-object batches, partial-file readers, other datastore sources, and finite-managed tall execution remain unsupported.",
+                "For UniformRead=true, native host array batches must have compatible trailing dimensions, class and complexity. Gather concatenates retained rows using the native array concatenation engine. The result class is unknown before executing the reader. With ReadMode='partialfile', the selected reader receives file name and userdata and returns a batch, next userdata and a scalar logical done flag. The initial userdata is an empty double matrix for each file.",
+                "Gather the value before saving it, querying its size, or applying a table predicate. Uniform tabular or custom-object batches, nonuniform partial-file output, other datastore sources, and finite-managed tall execution remain unsupported.",
             ],
         }],
         examples: &[BuiltinExample {

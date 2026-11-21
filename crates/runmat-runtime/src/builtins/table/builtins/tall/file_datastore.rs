@@ -3,12 +3,12 @@
 use super::{allocation_error, error};
 use crate::call::descriptor::{CallableTarget, RepeatableCallable};
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
-use crate::execution::{RootedValue, RootedValues};
+use crate::execution::{RootedValue, RootedValueSequence, RootedValues};
 use crate::{BuiltinResult, RuntimeError};
-use runmat_builtins::FILE_DATASTORE_CLASS;
+use runmat_builtins::{FileDatastoreReadMode, FILE_DATASTORE_CLASS};
 use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::{BuiltinId, EffectKind};
-use runmat_value::{CellArray, CharArray, DeferredTallPlan, ObjectInstance, Value};
+use runmat_value::{CellArray, CharArray, DeferredTallPlan, ObjectInstance, Tensor, Value};
 use std::collections::VecDeque;
 use std::future::{poll_fn, Future};
 use std::path::{Path, PathBuf};
@@ -26,8 +26,9 @@ pub(super) fn capture(
     let generation = input
         .input_generation()
         .map_err(|source| filesystem("tall", source))?;
-    let (reader, uniform) = descriptor_reader(runtime, &descriptor, "tall")?;
-    let selected = select_reader(runtime, allocation, reader)?;
+    let descriptor_read = descriptor_reader(runtime, &descriptor, "tall")?;
+    let uniform = descriptor_read.uniform;
+    let selected = select_reader(runtime, allocation, descriptor_read.reader)?;
     let builtin_reader = selected
         .selected_target()
         .selected_builtin_name()
@@ -79,7 +80,7 @@ fn descriptor_reader<'a>(
     runtime: &RuntimeContext,
     descriptor: &'a ObjectInstance,
     caller: &'static str,
-) -> BuiltinResult<(&'a Value, bool)> {
+) -> BuiltinResult<DescriptorRead<'a>> {
     let issuance = crate::class_registry::issue_builtin_class_in_context(
         runtime,
         &FILE_DATASTORE_CLASS.owned(),
@@ -90,7 +91,6 @@ fn descriptor_reader<'a>(
         || descriptor.has_native_payload()
         || descriptor.dynamic_property_count() != 0
         || !matches!(descriptor.property_count(), 5 | 6)
-        || !matches!(descriptor.property("ReadMode"), Some(Value::String(mode)) if mode.as_str().is_some_and(|mode| mode.eq_ignore_ascii_case("file")))
         || !matches!(
             descriptor.property("IncludeSubfolders"),
             Some(Value::Bool(false))
@@ -105,11 +105,33 @@ fn descriptor_reader<'a>(
         None if descriptor.property_count() == 5 => false,
         _ => return Err(unsupported(caller)),
     };
+    let mode = match descriptor.property("ReadMode") {
+        Some(Value::String(mode)) => mode.as_str().and_then(FileDatastoreReadMode::parse),
+        _ => None,
+    }
+    .ok_or_else(|| unsupported(caller))?;
+    if mode == FileDatastoreReadMode::PartialFile && !uniform {
+        return Err(error(
+            caller,
+            "RunMat:tall:UnsupportedFileDatastore",
+            "nonuniform partial-file datastore output is unavailable",
+        ));
+    }
     let reader = descriptor
         .property("ReadFcn")
         .filter(|reader| reader.is_function_handle())
         .ok_or_else(|| unsupported(caller))?;
-    Ok((reader, uniform))
+    Ok(DescriptorRead {
+        reader,
+        mode,
+        uniform,
+    })
+}
+
+struct DescriptorRead<'a> {
+    reader: &'a Value,
+    mode: FileDatastoreReadMode,
+    uniform: bool,
 }
 
 fn select_reader(
@@ -149,11 +171,18 @@ struct SelectedFileBatches<'a> {
     original_generation: &'a Weak<()>,
     workspace: Option<std::rc::Rc<dyn crate::context::RuntimeWorkspaceService>>,
     reader: RepeatableCallable,
+    mode: FileDatastoreReadMode,
     paths: std::slice::Iter<'a, PathBuf>,
+    partial: Option<PartialFile<'a>>,
     interrupted: bool,
 }
 
-impl SelectedFileBatches<'_> {
+struct PartialFile<'a> {
+    path: &'a Path,
+    userdata: RootedValue,
+}
+
+impl<'a> SelectedFileBatches<'a> {
     fn check(&self) -> BuiltinResult<()> {
         self.allocation
             .check(self.runtime)
@@ -195,33 +224,97 @@ impl SelectedFileBatches<'_> {
                 "the previous datastore read did not complete",
             ));
         }
-        let Some(path) = self.paths.next() else {
-            return Ok(None);
-        };
         self.interrupted = true;
-        self.guard(async {
-            self.input
-                .require_explicit_file(path)
-                .await
-                .map_err(|source| filesystem("gather", source))
-        })
-        .await?;
+        let result = self.read_batch().await?;
+        self.interrupted = false;
+        Ok(result)
+    }
+
+    async fn read_batch(&mut self) -> BuiltinResult<Option<RootedValue>> {
+        let (path, userdata) = if let Some(partial) = self.partial.take() {
+            (partial.path, Some(partial.userdata))
+        } else {
+            let Some(path) = self.paths.next().map(PathBuf::as_path) else {
+                return Ok(None);
+            };
+            self.guard(async {
+                self.input
+                    .require_explicit_file(path)
+                    .await
+                    .map_err(|source| filesystem("gather", source))
+            })
+            .await?;
+            let userdata = if self.mode == FileDatastoreReadMode::PartialFile {
+                let empty = Tensor::new(Vec::new(), vec![0, 0])
+                    .map_err(|source| crate::build_runtime_error(source).build())?;
+                Some(RootedValue::in_captured_context(
+                    Value::Tensor(empty),
+                    self.runtime,
+                    self.allocation,
+                )?)
+            } else {
+                None
+            };
+            (path, userdata)
+        };
         let filename = path.to_str().ok_or_else(|| unsupported("gather"))?;
-        let arguments = RootedValues::in_context(
-            vec![Value::CharArray(CharArray::new_row(filename))],
-            self.runtime,
-        )?;
+        let mut arguments = vec![Value::CharArray(CharArray::new_row(filename))];
+        if let Some(userdata) = userdata.as_ref() {
+            arguments.push(userdata.value().clone());
+        }
+        let requested_outputs = if userdata.is_some() { 3 } else { 1 };
+        let arguments = RootedValues::in_context(arguments, self.runtime)?;
         let result = self
             .guard(async {
                 self.input
-                    .run_readonly(self.reader.invoke_rooted(self.runtime, arguments, 1))
+                    .run_readonly(self.reader.invoke_rooted(
+                        self.runtime,
+                        arguments,
+                        requested_outputs,
+                    ))
                     .await
                     .map_err(|source| filesystem("gather", source))?
             })
             .await?;
-        let result = result.try_into_single()?;
-        self.interrupted = false;
-        Ok(Some(result))
+        if self.mode == FileDatastoreReadMode::File {
+            return result.try_into_single().map(Some);
+        }
+        let (data, next) = self.partial_result(path, result)?;
+        self.partial = next;
+        Ok(Some(data))
+    }
+
+    fn partial_result(
+        &self,
+        path: &'a Path,
+        result: RootedValueSequence,
+    ) -> BuiltinResult<(RootedValue, Option<PartialFile<'a>>)> {
+        let invalid = || {
+            error(
+                "gather",
+                "RunMat:tall:PartialFileReader",
+                "partialfile ReadFcn must return data, userdata, and a scalar logical done flag",
+            )
+        };
+        let [data, userdata, done] = result.value().as_slice() else {
+            return Err(invalid());
+        };
+        let done = match done {
+            Value::Bool(done) => *done,
+            Value::LogicalArray(done) if done.len() == 1 => done.data[0] != 0,
+            _ => return Err(invalid()),
+        };
+        let data = RootedValue::in_captured_context(data.clone(), self.runtime, self.allocation)?;
+        let next = if done {
+            None
+        } else {
+            // Root the continuation on its own graph. Retaining the output
+            // sequence lease would also pin discarded observations.
+            let userdata =
+                RootedValue::in_captured_context(userdata.clone(), self.runtime, self.allocation)?;
+            Some(PartialFile { path, userdata })
+        };
+        Ok((data, next))
     }
 }
 
@@ -240,7 +333,7 @@ pub(super) async fn evaluate(
     let Value::Object(descriptor) = descriptor else {
         return Err(unsupported("gather"));
     };
-    let (reader, uniform) = descriptor_reader(runtime, descriptor, "gather")?;
+    let selected_read = descriptor_reader(runtime, descriptor, "gather")?;
     let input =
         SelectedPinnedInputView::capture().map_err(|source| filesystem("gather", source))?;
     let current = input
@@ -256,7 +349,7 @@ pub(super) async fn evaluate(
     let reader = match builtin_reader {
         Some(builtin) => RepeatableCallable::from_compiled_builtin(runtime, builtin.clone())?,
         None => {
-            let selected = select_reader(runtime, allocation, reader)?;
+            let selected = select_reader(runtime, allocation, selected_read.reader)?;
             if selected.selected_target().selected_builtin_name().is_some() {
                 return Err(unsupported("gather"));
             }
@@ -270,11 +363,13 @@ pub(super) async fn evaluate(
         original_generation: generation,
         workspace: runtime.service_ports().workspace().cloned(),
         reader,
+        mode: selected_read.mode,
         paths: paths.iter(),
+        partial: None,
         interrupted: false,
     };
     let mut budget = runtime.cpu_cooperation();
-    let mut rows = if uniform {
+    let mut rows = if selected_read.uniform {
         CollectedRows::Uniform(uniform::Suffix::new(suffix_rows))
     } else {
         CollectedRows::Cells(VecDeque::new())
@@ -327,7 +422,11 @@ enum CollectedRows {
 }
 
 fn unsupported(caller: &'static str) -> RuntimeError {
-    error(caller, "RunMat:tall:UnsupportedFileDatastore", "expected a file-mode datastore with an explicit immutable file list and an exact selected ReadFcn")
+    error(
+        caller,
+        "RunMat:tall:UnsupportedFileDatastore",
+        "expected an explicit immutable file list and an exact selected ReadFcn",
+    )
 }
 
 fn filesystem(caller: &'static str, source: std::io::Error) -> RuntimeError {
@@ -350,7 +449,7 @@ mod tests {
         CapturedReadScope, FsProvider, MemoryFsProvider,
     };
     use runmat_value::StringArray;
-    use std::{rc::Rc, sync::Arc};
+    use std::{cell::Cell, ops::ControlFlow, rc::Rc, sync::Arc};
 
     async fn call(
         runtime: &RuntimeContext,
@@ -358,6 +457,97 @@ mod tests {
         args: &[Value],
     ) -> BuiltinResult<RootedValue> {
         crate::call_builtin_async_in_context(runtime, name, args).await
+    }
+
+    async fn verify_partial_reader(runtime: &RuntimeContext) {
+        let original = runtime.cancellation();
+        let mut reader =
+            crate::execution::scoped_callable::Scope::new(Some(runtime), Some(&original)).unwrap();
+        let visits = Cell::new(0usize);
+        let observed = &visits;
+        let result = reader
+            .run(
+                |handle, child| {
+                    Ok(async move {
+                        let runtime = child.as_ref().unwrap();
+                        let paths = Value::StringArray(
+                            StringArray::new(
+                                vec!["rows-a.txt".into(), "rows-b.txt".into()],
+                                vec![2, 1],
+                            )
+                            .unwrap(),
+                        );
+                        let store = call(
+                            runtime,
+                            "fileDatastore",
+                            &[
+                                paths,
+                                Value::from("ReadFcn"),
+                                Value::ScopedFunctionHandle(handle),
+                                Value::from("UniformRead"),
+                                Value::Bool(true),
+                                Value::from("ReadMode"),
+                                Value::from("partialfile"),
+                            ],
+                        )
+                        .await?;
+                        let source = call(runtime, "tall", &[store.value().clone()]).await?;
+                        let computed =
+                            call(runtime, "tail", &[source.value().clone(), Value::Num(4.0)])
+                                .await?;
+                        assert_eq!(observed.get(), 0);
+                        call(runtime, "gather", &[computed.value().clone()]).await
+                    })
+                },
+                async |request| {
+                    assert_eq!(request.requested_outputs, 3);
+                    let args = request.arguments.view();
+                    let Some(Value::CharArray(path)) = args.get(0) else {
+                        panic!("selected path argument")
+                    };
+                    let path = runmat_value::decode_utf16_code_units(path.data()).unwrap();
+                    let index = match args.get(1) {
+                        Some(Value::Tensor(empty)) if empty.shape() == [0, 0] => 0,
+                        Some(Value::Int(runmat_value::IntValue::U32(index))) => *index as usize,
+                        _ => panic!("exact partial reader state"),
+                    };
+                    let content =
+                        std::str::from_utf8(&runmat_filesystem::read_async(&path).await.unwrap())
+                            .unwrap()
+                            .to_owned();
+                    let line = content.lines().nth(index).expect("partial record");
+                    let numbers = line
+                        .split_whitespace()
+                        .map(|number| number.parse::<f64>().unwrap())
+                        .collect();
+                    let data = Value::Tensor(Tensor::new(numbers, vec![1, 2]).unwrap());
+                    let done = index + 1 == content.lines().count();
+                    observed.set(observed.get() + 1);
+                    let outputs = runmat_value::ValueSequence::comma_separated(vec![
+                        data,
+                        Value::Int(runmat_value::IntValue::U32((index + 1) as u32)),
+                        Value::Bool(done),
+                    ])
+                    .unwrap();
+                    Ok(ControlFlow::<(), _>::Continue(
+                        RootedValueSequence::in_context(outputs, runtime)?,
+                    ))
+                },
+            )
+            .await
+            .unwrap();
+        let ControlFlow::Continue(result) = result else {
+            panic!("partial reader completes normally")
+        };
+        assert_eq!(visits.get(), 5);
+        let Value::Tensor(result) = result.value() else {
+            panic!("partial rows are concatenated")
+        };
+        assert_eq!(result.shape(), [4, 2]);
+        assert_eq!(
+            result.materialize_f64(),
+            [2., 3., 4., 5., 12., 13., 14., 15.]
+        );
     }
 
     #[test]
@@ -496,6 +686,7 @@ mod tests {
                         grouped.materialize_f64(),
                         [2., 3., 4., 5., 12., 13., 14., 15.]
                     );
+                    verify_partial_reader(&runtime).await;
                     tail
                 })
                 .await

@@ -30,7 +30,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Current limits",
             paragraphs: &[
-                "The constructor only retains metadata. Generic read, readall, preview, hasdata, reset, and partition are unavailable. Under a selected pinned input scope, `tall` can execute a file-mode reader over explicit files; see `tail` for its output and resource contract. The partial-file callback protocol is unavailable.",
+                "The constructor only retains metadata. Generic read, readall, preview, hasdata, reset, and partition are unavailable. Under a selected pinned input scope, `tall` can execute selected readers over explicit files. Partial-file execution requires UniformRead=true and native array batches. See `tail` for its output and resource contract.",
                 "ReadMode 'bytes', BlockSize, PreviewFcn, AlternateFileSystemRoots, CreateLocalCopy, and other unlisted options report an error. No filesystem service or callback execution capability is required to construct a descriptor. The host constructor is available on native and WebAssembly targets; it has no distributed execution protocol.",
             ],
         },
