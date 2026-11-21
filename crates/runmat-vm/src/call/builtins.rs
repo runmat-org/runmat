@@ -448,6 +448,24 @@ async fn execute_dynamic_workspace_builtin(
                 .map_err(|error| error.into_runtime_error())
         }
         DynamicWorkspaceBuiltin::Run => {
+            // The script intrinsic and TestRunner's unqualified method
+            // share the spelling `run`. Select the sealed receiver before
+            // script arity or source admission, then use the same qualified
+            // implementation as runner.run(suite).
+            if matches!(args.first(), Some(Value::HandleObject(handle))
+                if handle.class_name.is(runmat_types::standard::UNIT_TEST_RUNNER))
+            {
+                const METHOD: &str = "matlab.unittest.TestRunner.run";
+                validate_intrinsic_arg_count(METHOD, args.len(), 2)?;
+                let inputs = [args[0].clone(), args[1].clone()];
+                return runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
+                    runtime,
+                    METHOD,
+                    &inputs,
+                    requested_outputs,
+                )
+                .await;
+            }
             validate_intrinsic_arg_count(builtin.name(), args.len(), 1)?;
             if requested_outputs > 0 {
                 return Err(runmat_runtime::builtins::io::repl_fs::run::too_many_outputs_error());

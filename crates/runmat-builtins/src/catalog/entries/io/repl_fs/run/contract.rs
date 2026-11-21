@@ -8,11 +8,14 @@ const RUN_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description: "Script name or path to execute in the caller workspace.",
 }];
 
-const RUN_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
-    label: "run(script)",
-    inputs: &RUN_INPUTS,
-    outputs: &[],
-}];
+const RUN_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+    BuiltinSignatureDescriptor {
+        label: "run(script)",
+        inputs: &RUN_INPUTS,
+        outputs: &[],
+    },
+    crate::TEST_RUNNER_RUN_UNQUALIFIED_SIGNATURE,
+];
 
 pub const RUN_ERROR_REQUIRES_VM: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.RUN.REQUIRES_VM",
@@ -59,11 +62,11 @@ pub const RUN_ERROR_FILE_READ: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
 pub const RUN_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.RUN.TOO_MANY_OUTPUTS",
     identifier: Some("RunMat:run:TooManyOutputs"),
-    when: "`run` is called with one or more requested output arguments.",
+    when: "`run(script)` is called with one or more requested output arguments.",
     message: "run: too many output arguments",
 };
 
-pub const RUN_ERRORS: [BuiltinErrorDescriptor; 7] = [
+pub const RUN_ERRORS: [BuiltinErrorDescriptor; 8] = [
     RUN_ERROR_REQUIRES_VM,
     RUN_ERROR_ARG_TYPE,
     RUN_ERROR_EMPTY_SCRIPT,
@@ -71,6 +74,7 @@ pub const RUN_ERRORS: [BuiltinErrorDescriptor; 7] = [
     RUN_ERROR_FILE_NOT_FOUND,
     RUN_ERROR_FILE_READ,
     RUN_ERROR_TOO_MANY_OUTPUTS,
+    crate::TEST_RUNNER_RUN_OUTPUT_ERROR,
 ];
 
 pub const RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

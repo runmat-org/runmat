@@ -171,6 +171,12 @@ pub const TEST_RUNNER_RUN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDes
     when: "More than one output is requested from TestRunner.run.",
     message: "TestRunner.run returns at most one result array",
 };
+pub const TEST_RUNNER_RUN_UNQUALIFIED_SIGNATURE: BuiltinSignatureDescriptor =
+    BuiltinSignatureDescriptor {
+        label: "results = run(runner, suite)",
+        inputs: RUNNER_AND_SUITE,
+        outputs: RESULT_OUTPUT,
+    };
 pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "results = runner.run(suite)",
