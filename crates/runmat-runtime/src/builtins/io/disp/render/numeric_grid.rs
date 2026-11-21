@@ -89,18 +89,7 @@ impl<'a> DenseDisplayGrid<'a> {
         widths: &mut [usize],
         presentation: DisplayPresentation,
     ) -> fmt::Result {
-        let mut console = ConsoleLines {
-            out,
-            pending_newline: false,
-            ends_with_newline: false,
-        };
-        self.write(&mut console, widths, presentation)?;
-        // The ordinary path joins logical lines, then ensures one final
-        // newline. A final empty line after another line needs no extra byte.
-        if console.pending_newline && !console.ends_with_newline {
-            console.out.write_char('\n')?;
-        }
-        Ok(())
+        with_console_lines(out, |out| self.write(out, widths, presentation))
     }
 
     fn write(
@@ -195,40 +184,6 @@ impl<'a> DenseDisplayGrid<'a> {
             Elements::Logical(value) => out.write_str(presentation.logical(value.data[index] != 0)),
         }
     }
-}
-
-struct ConsoleLines<'a> {
-    out: &'a mut dyn fmt::Write,
-    pending_newline: bool,
-    ends_with_newline: bool,
-}
-
-impl Write for ConsoleLines<'_> {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
-        if text.is_empty() {
-            return Ok(());
-        }
-        if self.pending_newline {
-            self.out.write_char('\n')?;
-            self.ends_with_newline = true;
-        }
-        self.pending_newline = text.ends_with('\n');
-        let body = text.strip_suffix('\n').unwrap_or(text);
-        if !body.is_empty() {
-            self.out.write_str(body)?;
-            self.ends_with_newline = body.ends_with('\n');
-        }
-        Ok(())
-    }
-}
-
-fn write_spaces(out: &mut dyn fmt::Write, mut count: usize) -> fmt::Result {
-    const BLOCK: &str = "                                                                ";
-    while count >= BLOCK.len() {
-        out.write_str(BLOCK)?;
-        count -= BLOCK.len();
-    }
-    out.write_str(&BLOCK[..count])
 }
 
 fn write_page_header(out: &mut dyn fmt::Write, mut page: usize, axes: &[usize]) -> fmt::Result {

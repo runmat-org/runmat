@@ -96,7 +96,7 @@ mod render;
 pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;
-use render::{display_atom, DenseDisplayGrid};
+use render::FinitePreview;
 pub(crate) use render::{format_for_disp, format_for_display};
 
 /// Publish a supported preview without allocating ordinary formatting storage
@@ -110,28 +110,22 @@ pub(crate) fn record_managed_preview(
     authority.check(runtime).map_err(admission)?;
     let _scope = runtime.enter();
     let presentation = get_display_presentation();
-    if let Some(atom) = display_atom(value, presentation) {
-        crate::console::record_measured_output(runtime, authority, ConsoleStream::Stdout, |out| {
-            atom.write(out, presentation.numeric)?;
-            out.write_char('\n')
-        })?;
-    } else if let Some(grid) = DenseDisplayGrid::from_value(value) {
-        let owner = authority
-            .control_owner()
-            .ok_or_else(|| admission(HostAllocationError::MissingManagedOwner))?;
-        let columns = grid.scratch_columns();
-        let mut widths = HostControlVec::with_capacity(columns, Some(&owner)).map_err(admission)?;
-        for _ in 0..columns {
-            widths
-                .try_push(0)
-                .map_err(|_| admission(HostAllocationError::Overflow))?;
-        }
-        crate::console::record_measured_output(runtime, authority, ConsoleStream::Stdout, |out| {
-            grid.write_console(out, &mut widths, presentation)
-        })?;
-    } else {
+    let Some(preview) = FinitePreview::from_value(value, presentation) else {
         return Ok(false);
+    };
+    let owner = authority
+        .control_owner()
+        .ok_or_else(|| admission(HostAllocationError::MissingManagedOwner))?;
+    let columns = preview.scratch_columns();
+    let mut widths = HostControlVec::with_capacity(columns, Some(&owner)).map_err(admission)?;
+    for _ in 0..columns {
+        widths
+            .try_push(0)
+            .map_err(|_| admission(HostAllocationError::Overflow))?;
     }
+    crate::console::record_measured_output(runtime, authority, ConsoleStream::Stdout, |out| {
+        preview.write_console(out, &mut widths, presentation)
+    })?;
     Ok(true)
 }
 

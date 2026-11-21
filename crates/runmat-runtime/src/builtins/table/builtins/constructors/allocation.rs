@@ -465,15 +465,48 @@ mod tests {
                 ),
                 2.0,
             );
+            run_tail(
+                runmat_value::Value::CharArray(
+                    runmat_value::CharArray::from_code_units(
+                        [0xD83D, 0xDE42, 0xD800, 0x000A]
+                            .into_iter()
+                            .map(runmat_value::Utf16CodeUnit::from_raw)
+                            .collect(),
+                        1,
+                        4,
+                    )
+                    .unwrap(),
+                ),
+                1.0,
+            );
+            run_tail(runmat_value::Value::string("hello\r\n\nthere\n"), 1.0);
+            run_tail(
+                runmat_value::Value::StringArray(
+                    runmat_value::StringArray::new(
+                        vec![
+                            "a".into(),
+                            "🙂".into(),
+                            runmat_value::StringElement::Missing,
+                            "q\"r".into(),
+                        ],
+                        vec![2, 2],
+                    )
+                    .unwrap(),
+                ),
+                2.0,
+            );
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 3);
+            assert_eq!(entries.len(), 6);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
                 "(:,:,1) =\n    20\n    30\n\n(:,:,2) =\n   102\n   103\n"
             );
             assert_eq!(entries[2].text, "     +\n");
+            assert_eq!(entries[3].text, "🙂\\uD800\n");
+            assert_eq!(entries[4].text, "hello\n\nthere\n");
+            assert_eq!(entries[5].text, "\"a\"  <missing>\n\"🙂\"  \"q\"\"r\"\n");
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };

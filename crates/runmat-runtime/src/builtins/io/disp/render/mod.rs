@@ -50,6 +50,51 @@ pub(crate) fn display_atom(
     })
 }
 
+pub(crate) enum FinitePreview<'a> {
+    Atom(DisplayAtom<'a>),
+    Dense(DenseDisplayGrid<'a>),
+    Text(TextPreview<'a>),
+}
+
+impl<'a> FinitePreview<'a> {
+    pub(crate) fn from_value(
+        value: &'a Value,
+        presentation: runmat_value::DisplayPresentation,
+    ) -> Option<Self> {
+        if let Some(atom) = display_atom(value, presentation) {
+            return Some(Self::Atom(atom));
+        }
+        if let Some(grid) = DenseDisplayGrid::from_value(value) {
+            return Some(Self::Dense(grid));
+        }
+        TextPreview::from_value(value).map(Self::Text)
+    }
+
+    pub(crate) fn scratch_columns(&self) -> usize {
+        match self {
+            Self::Atom(_) => 0,
+            Self::Dense(grid) => grid.scratch_columns(),
+            Self::Text(text) => text.scratch_columns(),
+        }
+    }
+
+    pub(crate) fn write_console(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        widths: &mut [usize],
+        presentation: runmat_value::DisplayPresentation,
+    ) -> std::fmt::Result {
+        match self {
+            Self::Atom(atom) => {
+                atom.write(out, presentation.numeric)?;
+                out.write_char('\n')
+            }
+            Self::Dense(grid) => grid.write_console(out, widths, presentation),
+            Self::Text(text) => text.write_console(out, widths),
+        }
+    }
+}
+
 /// Borrow one complete top-level display line without allocating a line list.
 /// Containers and multiline values remain with the full renderer.
 pub(super) fn borrowed_capture_line(
@@ -250,7 +295,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
 mod numeric;
 use numeric::*;
 mod numeric_grid;
-pub(crate) use numeric_grid::DenseDisplayGrid;
+use numeric_grid::DenseDisplayGrid;
 
 mod containers;
 use containers::*;

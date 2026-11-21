@@ -1,9 +1,16 @@
 use super::*;
+use std::fmt::{self, Write};
 
 fn char_row_to_string(array: &CharArray, row: usize) -> String {
-    let start = row * array.cols;
-    let units = &array.data()[start..start + array.cols];
-    let mut rendered = String::new();
+    let mut text = String::new();
+    write_char_row(&mut text, array, row).expect("writing a valid char array to a String");
+    text
+}
+
+fn write_char_row(out: &mut dyn Write, array: &CharArray, row: usize) -> fmt::Result {
+    let start = row.checked_mul(array.cols).ok_or(fmt::Error)?;
+    let end = start.checked_add(array.cols).ok_or(fmt::Error)?;
+    let units = array.data().get(start..end).ok_or(fmt::Error)?;
     let mut index = 0;
     while index < units.len() {
         let raw = units[index].raw();
@@ -11,19 +18,19 @@ fn char_row_to_string(array: &CharArray, row: usize) -> String {
             let low = units[index + 1].raw();
             if (0xDC00..=0xDFFF).contains(&low) {
                 let scalar = 0x1_0000 + (((raw as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
-                rendered.push(char::from_u32(scalar).expect("validated UTF-16 surrogate pair"));
+                out.write_char(char::from_u32(scalar).expect("validated UTF-16 surrogate pair"))?;
                 index += 2;
                 continue;
             }
         }
         if let Some(character) = char::from_u32(raw as u32) {
-            rendered.push(character);
+            out.write_char(character)?;
         } else {
-            rendered.push_str(&format!("\\u{raw:04X}"));
+            write!(out, "\\u{raw:04X}")?;
         }
         index += 1;
     }
-    rendered
+    Ok(())
 }
 
 pub(super) fn format_char_array(array: &CharArray, mode: RenderMode) -> Vec<String> {
@@ -46,9 +53,80 @@ pub(super) fn format_char_array(array: &CharArray, mode: RenderMode) -> Vec<Stri
 }
 
 fn render_string_element(value: &runmat_value::StringElement) -> String {
+    let mut text = String::new();
+    write_string_element(&mut text, value).expect("writing to a String");
+    text
+}
+
+fn write_string_element(out: &mut dyn Write, value: &runmat_value::StringElement) -> fmt::Result {
     match value.as_str() {
-        Some(text) => quote_double(text),
-        None => "<missing>".to_owned(),
+        Some(text) => write_double_quoted(out, text),
+        None => out.write_str(MISSING_STRING_TEXT),
+    }
+}
+
+struct StringRows<'a> {
+    values: &'a [runmat_value::StringElement],
+    rows: usize,
+    columns: usize,
+}
+
+impl<'a> StringRows<'a> {
+    fn from_array(array: &'a StringArray) -> Self {
+        let (rows, columns) = match &array.shape[..] {
+            [] => (1, 1),
+            [columns] => (1, *columns),
+            [rows, columns, ..] => (*rows, *columns),
+        };
+        Self {
+            values: array.data(),
+            rows,
+            columns,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.rows == 0 || self.columns == 0
+    }
+
+    fn width(value: &runmat_value::StringElement) -> Result<usize, fmt::Error> {
+        match value.as_str() {
+            Some(text) => text.chars().try_fold(2usize, |width, character| {
+                width
+                    .checked_add(1 + usize::from(character == '"'))
+                    .ok_or(fmt::Error)
+            }),
+            None => Ok(MISSING_STRING_TEXT.len()),
+        }
+    }
+
+    fn prepare(&self, widths: &mut [usize]) -> fmt::Result {
+        if widths.len() != self.columns
+            || self.rows.checked_mul(self.columns) != Some(self.values.len())
+        {
+            return Err(fmt::Error);
+        }
+        for (column, width) in widths.iter_mut().enumerate() {
+            *width = 1;
+            let start = column * self.rows;
+            for value in &self.values[start..start + self.rows] {
+                *width = (*width).max(Self::width(value)?);
+            }
+        }
+        Ok(())
+    }
+
+    fn write_row(&self, out: &mut dyn Write, row: usize, widths: &[usize]) -> fmt::Result {
+        for (column, width) in widths.iter().copied().enumerate() {
+            let value = &self.values[column * self.rows + row];
+            write_string_element(out, value)?;
+            if column + 1 < widths.len() {
+                let spaces = width.checked_sub(Self::width(value)?).ok_or(fmt::Error)?;
+                write_spaces(out, spaces)?;
+                out.write_str("  ")?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -65,18 +143,92 @@ pub(super) fn format_string_array(array: &StringArray, mode: RenderMode) -> Vec<
         return vec![format!("[{} string]", dims_to_string(&shape))];
     }
 
-    let rows = shape[0];
-    let cols = shape.get(1).copied().unwrap_or(1);
-    if rows == 0 || cols == 0 {
+    let rows = StringRows::from_array(array);
+    if rows.is_empty() {
         return Vec::new();
     }
     if shape.len() > 2 {
         return vec![format!("{} string array", dims_to_string(&shape))];
     }
-    format_table(rows, cols, 0, 1, |r, c| {
-        let idx = r + c * rows;
-        render_string_element(&array.data()[idx])
-    })
+    let mut widths = vec![0; rows.columns];
+    rows.prepare(&mut widths)
+        .expect("valid string array storage");
+    (0..rows.rows)
+        .map(|row| {
+            let mut text = String::new();
+            rows.write_row(&mut text, row, &widths)
+                .expect("writing to a String");
+            text
+        })
+        .collect()
+}
+
+pub(crate) enum TextPreview<'a> {
+    Scalar(&'a str),
+    Char(&'a CharArray),
+    String(&'a StringArray),
+}
+
+impl<'a> TextPreview<'a> {
+    pub(crate) fn from_value(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::String(runmat_value::StringElement::Text(text)) => Some(Self::Scalar(text)),
+            Value::CharArray(value) => Some(Self::Char(value)),
+            Value::StringArray(value) => Some(Self::String(value)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn scratch_columns(&self) -> usize {
+        match self {
+            Self::String(array) if array.shape.len() <= 2 => {
+                let rows = StringRows::from_array(array);
+                if rows.is_empty() {
+                    0
+                } else {
+                    rows.columns
+                }
+            }
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn write_console(&self, out: &mut dyn Write, widths: &mut [usize]) -> fmt::Result {
+        with_console_lines(out, |out| match self {
+            Self::Scalar(text) => {
+                for line in display_lines(text) {
+                    out.write_str(line)?;
+                    out.write_char('\n')?;
+                }
+                Ok(())
+            }
+            Self::Char(array) => {
+                if array.cols != 0 {
+                    for row in 0..array.rows {
+                        write_char_row(out, array, row)?;
+                        out.write_char('\n')?;
+                    }
+                }
+                Ok(())
+            }
+            Self::String(array) => {
+                let rows = StringRows::from_array(array);
+                if rows.is_empty() {
+                    return Ok(());
+                }
+                if array.shape.len() > 2 {
+                    write_dimensions(out, &array.shape)?;
+                    return out.write_str(" string array\n");
+                }
+                rows.prepare(widths)?;
+                for row in 0..rows.rows {
+                    rows.write_row(out, row, widths)?;
+                    out.write_char('\n')?;
+                }
+                Ok(())
+            }
+        })
+    }
 }
 
 pub(super) fn format_struct(struct_value: &StructValue) -> Vec<String> {
