@@ -6,12 +6,14 @@ mod labels;
 mod clip;
 mod dictionary;
 mod mat;
+mod row_append;
 pub(crate) use self::labels::categorical_label_view;
 pub(crate) use clip::clip_categorical;
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
 };
 pub(crate) use mat::restore_categorical_mat;
+pub(in crate::builtins::table) use row_append::CategoricalRowAppend;
 
 pub(crate) fn categorical_from_args(
     args: crate::call::FunctionArgumentView<'_>,
@@ -491,12 +493,25 @@ fn categorical_object_from_codes_with_shape(
     ordinal: bool,
     protected: bool,
 ) -> BuiltinResult<Value> {
+    categorical_object_from_code_tensor(
+        Tensor::new(codes, shape).map_err(invalid_variable)?,
+        categories,
+        class,
+        ordinal,
+        protected,
+    )
+}
+
+fn categorical_object_from_code_tensor(
+    codes: Tensor,
+    categories: Vec<String>,
+    class: runmat_types::StaticClassIdentity,
+    ordinal: bool,
+    protected: bool,
+) -> BuiltinResult<Value> {
     let category_count = categories.len();
     let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(class, 4);
-    object.insert(
-        "Codes".to_string(),
-        Value::Tensor(Tensor::new(codes, shape).map_err(invalid_variable)?),
-    );
+    object.insert("Codes".to_string(), Value::Tensor(codes));
     object.insert(
         "Categories".to_string(),
         Value::StringArray(

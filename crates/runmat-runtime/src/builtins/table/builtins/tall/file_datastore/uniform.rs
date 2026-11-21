@@ -2,7 +2,7 @@
 
 use super::error;
 use crate::builtins::table::object::{
-    row_append::{NativeRows, TabularRowAppend},
+    row_append::{ArrayRowAppend, TabularRowAppend},
     table_object,
 };
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
@@ -12,7 +12,7 @@ use runmat_value::Value;
 use std::collections::VecDeque;
 
 enum Schema {
-    Native(NativeRows),
+    Array(ArrayRowAppend),
     Tabular(TabularRowAppend),
 }
 
@@ -41,7 +41,7 @@ impl Suffix {
         }
     }
 
-    pub(super) fn append(
+    pub(super) async fn append(
         &mut self,
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
@@ -60,26 +60,22 @@ impl Suffix {
         let table = table_object(value.value());
         let physical = match (self.schema.as_mut(), table) {
             (Some(Schema::Tabular(schema)), Some(table)) => {
-                schema.observe(runtime, allocation, table)?
+                schema.observe(runtime, allocation, table).await?
             }
-            (Some(Schema::Native(schema)), None) => {
-                let (actual, physical) = NativeRows::read(value.value())?;
-                if actual != *schema {
-                    return Err(incompatible(
-                        "UniformRead batches changed class, complexity or trailing dimensions",
-                    ));
-                }
-                physical
+            (Some(Schema::Array(schema)), None) => {
+                schema.observe(runtime, allocation, value.value()).await?
             }
             (None, Some(table)) => {
-                let (schema, physical) = TabularRowAppend::start(runtime, allocation, table)?;
+                let (schema, physical) =
+                    TabularRowAppend::start(runtime, allocation, table).await?;
                 self.schema = Some(Schema::Tabular(schema));
                 self.empty = None;
                 physical
             }
             (None, None) => {
-                let (schema, physical) = NativeRows::read(value.value())?;
-                self.schema = Some(Schema::Native(schema));
+                let mut schema = ArrayRowAppend::new(value.value())?;
+                let physical = schema.observe(runtime, allocation, value.value()).await?;
+                self.schema = Some(Schema::Array(schema));
                 self.empty = None;
                 physical
             }
@@ -127,7 +123,7 @@ impl Suffix {
         Ok(())
     }
 
-    pub(super) fn finish(
+    pub(super) async fn finish(
         mut self,
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
@@ -137,24 +133,37 @@ impl Suffix {
                 front.value = select(runtime, allocation, &front.value, front.retained_rows)?;
             }
         }
-        if let Some(Schema::Tabular(schema)) = self.schema {
-            let batches = self
-                .empty
-                .iter()
-                .chain(self.segments.iter().map(|segment| &segment.value))
-                .collect();
-            return schema.finish(runtime, allocation, batches, self.rows);
+        let batches = self
+            .empty
+            .iter()
+            .chain(self.segments.iter().map(|segment| &segment.value));
+        match self.schema {
+            Some(Schema::Tabular(schema)) => {
+                schema
+                    .finish(runtime, allocation, batches.collect(), self.rows)
+                    .await
+            }
+            Some(Schema::Array(schema)) => {
+                let output = schema
+                    .finish(
+                        runtime,
+                        allocation,
+                        batches.map(|batch| batch.value().clone()).collect(),
+                    )
+                    .await?;
+                RootedValue::in_captured_context(output, runtime, allocation)
+            }
+            None => {
+                if let Some(empty) = self.empty {
+                    Ok(empty)
+                } else {
+                    let output = crate::builtins::array::shape::vertcat::concatenate_host_values(
+                        Vec::new(),
+                    )?;
+                    RootedValue::in_captured_context(output, runtime, allocation)
+                }
+            }
         }
-        if let Some(empty) = self.empty {
-            return Ok(empty);
-        }
-        let output = crate::builtins::array::shape::vertcat::concatenate_host_values(
-            self.segments
-                .iter()
-                .map(|segment| segment.value.value().clone())
-                .collect(),
-        )?;
-        RootedValue::in_captured_context(output, runtime, allocation)
     }
 }
 

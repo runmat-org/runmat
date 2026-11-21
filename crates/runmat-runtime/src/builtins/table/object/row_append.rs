@@ -16,14 +16,14 @@ const APPEND_METADATA: &[&str] = &[
 ];
 
 #[derive(PartialEq, Eq)]
-pub(in crate::builtins::table) struct NativeRows {
+struct NativeRows {
     class: String,
     complex: bool,
     trailing: Vec<usize>,
 }
 
 impl NativeRows {
-    pub(in crate::builtins::table) fn read(value: &Value) -> BuiltinResult<(Self, usize)> {
+    fn read(value: &Value) -> BuiltinResult<(Self, usize)> {
         if !matches!(
             value,
             Value::Num(_)
@@ -75,9 +75,9 @@ enum ColumnRows {
 }
 
 impl ColumnRows {
-    fn read(value: &Value) -> BuiltinResult<Self> {
+    fn read(value: &Value) -> BuiltinResult<(Self, usize)> {
         let (Value::Object(object), Some(fields)) = (value, temporal_row_fields(value)) else {
-            return NativeRows::read(value).map(|(rows, _)| Self::Native(rows));
+            return NativeRows::read(value).map(|(schema, rows)| (Self::Native(schema), rows));
         };
         if object.selected_class().is_some()
             || object.has_native_payload()
@@ -113,11 +113,15 @@ impl ColumnRows {
         {
             return Err(invalid_variable("temporal row components disagree"));
         }
-        Ok(Self::Temporal {
-            class: object.class_name().clone(),
-            format: format.clone(),
-            components: values.into_iter().map(|(shape, _)| shape).collect(),
-        })
+        let rows = values[0].1;
+        Ok((
+            Self::Temporal {
+                class: object.class_name().clone(),
+                format: format.clone(),
+                components: values.into_iter().map(|(shape, _)| shape).collect(),
+            },
+            rows,
+        ))
     }
 
     fn finish(&self, runtime: &RuntimeContext, values: Vec<Value>) -> BuiltinResult<Value> {
@@ -156,16 +160,78 @@ impl ColumnRows {
     }
 }
 
+pub(in crate::builtins::table) struct ArrayRowAppend(ArrayAppendLayout);
+
+enum ArrayAppendLayout {
+    Array(ColumnRows),
+    Categorical(CategoricalRowAppend),
+}
+
+impl ArrayRowAppend {
+    pub(in crate::builtins::table) fn new(value: &Value) -> BuiltinResult<Self> {
+        let layout = match value {
+            Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
+                ArrayAppendLayout::Categorical(CategoricalRowAppend::new(object)?)
+            }
+            value => ArrayAppendLayout::Array(ColumnRows::read(value)?.0),
+        };
+        Ok(Self(layout))
+    }
+
+    pub(in crate::builtins::table) async fn observe(
+        &mut self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        value: &Value,
+    ) -> BuiltinResult<usize> {
+        check(runtime, allocation)?;
+        let rows = match (&mut self.0, value) {
+            (ArrayAppendLayout::Array(schema), value) => {
+                let (actual, rows) = ColumnRows::read(value)?;
+                if actual != *schema {
+                    return Err(invalid_variable(
+                        "row batches changed class, complexity, format or shape",
+                    ));
+                }
+                rows
+            }
+            (ArrayAppendLayout::Categorical(schema), Value::Object(object)) => {
+                schema.observe(runtime, object).await?
+            }
+            (ArrayAppendLayout::Categorical(_), _) => {
+                return Err(invalid_variable("row batches changed categorical class"));
+            }
+        };
+        check(runtime, allocation)?;
+        Ok(rows)
+    }
+
+    pub(in crate::builtins::table) async fn finish(
+        &self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        values: Vec<Value>,
+    ) -> BuiltinResult<Value> {
+        check(runtime, allocation)?;
+        let value = match &self.0 {
+            ArrayAppendLayout::Array(schema) => schema.finish(runtime, values)?,
+            ArrayAppendLayout::Categorical(schema) => schema.finish(runtime, values).await?,
+        };
+        check(runtime, allocation)?;
+        Ok(value)
+    }
+}
+
 pub(in crate::builtins::table) struct TabularRowAppend {
     class: runmat_types::StaticClassIdentity,
     names: Vec<String>,
-    columns: Vec<ColumnRows>,
+    columns: Vec<ArrayRowAppend>,
     row_times: Option<ColumnRows>,
     metadata: Vec<(&'static str, RootedValue)>,
 }
 
 impl TabularRowAppend {
-    pub(in crate::builtins::table) fn start(
+    pub(in crate::builtins::table) async fn start(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
         source: &ObjectInstance,
@@ -182,10 +248,10 @@ impl TabularRowAppend {
         let variables = variables(source)?;
         let columns = names
             .iter()
-            .map(|name| variable(variables, name).and_then(ColumnRows::read))
+            .map(|name| variable(variables, name).and_then(ArrayRowAppend::new))
             .collect::<BuiltinResult<_>>()?;
         let row_times = timetable_row_times_ref(source)?
-            .map(ColumnRows::read)
+            .map(|times| ColumnRows::read(times).map(|(schema, _)| schema))
             .transpose()?;
         let mut plan = Self {
             class,
@@ -194,11 +260,11 @@ impl TabularRowAppend {
             row_times,
             metadata: Vec::new(),
         };
-        let height = plan.observe(runtime, allocation, source)?;
+        let height = plan.observe(runtime, allocation, source).await?;
         Ok((plan, height))
     }
 
-    pub(in crate::builtins::table) fn observe(
+    pub(in crate::builtins::table) async fn observe(
         &mut self,
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
@@ -232,19 +298,17 @@ impl TabularRowAppend {
             ));
         }
         let variables = variables(source)?;
-        for (name, schema) in self.names.iter().zip(&self.columns) {
-            if &ColumnRows::read(variable(variables, name)?)? != schema {
-                return Err(invalid_variable(format!(
-                    "row append batches changed class, complexity, format or shape for variable '{name}'"
-                )));
-            }
+        for (name, schema) in self.names.iter().zip(&mut self.columns) {
+            schema
+                .observe(runtime, allocation, variable(variables, name)?)
+                .await?;
         }
         if self.class == TIMETABLE_CLASS {
             let times = timetable_row_times_ref(source)?.ok_or_else(|| {
                 invalid_variable("row append requires explicit timetable RowTimes")
             })?;
             validate_explicit_row_times(times, height)?;
-            if Some(ColumnRows::read(times)?) != self.row_times {
+            if Some(ColumnRows::read(times)?.0) != self.row_times {
                 return Err(invalid_variable(
                     "row append batches changed RowTimes class or format",
                 ));
@@ -342,7 +406,7 @@ impl TabularRowAppend {
 
     /// Publish from only the still-rooted batches. Class, order and property
     /// decisions were made while visiting all input, before rows were dropped.
-    pub(in crate::builtins::table) fn finish(
+    pub(in crate::builtins::table) async fn finish(
         self,
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
@@ -367,7 +431,7 @@ impl TabularRowAppend {
                 .iter()
                 .map(|record| variable(record, name).cloned())
                 .collect::<BuiltinResult<_>>()?;
-            let output = schema.finish(runtime, collected)?;
+            let output = schema.finish(runtime, allocation, collected).await?;
             columns.push(RootedValue::in_captured_context(
                 output, runtime, allocation,
             )?);

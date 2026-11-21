@@ -388,7 +388,11 @@ pub(super) async fn evaluate(
     };
     while let Some(observation) = batches.next().await? {
         match &mut rows {
-            CollectedRows::Uniform(rows) => rows.append(runtime, allocation, observation)?,
+            CollectedRows::Uniform(rows) => {
+                batches
+                    .guard(rows.append(runtime, allocation, observation))
+                    .await?
+            }
             CollectedRows::Cells(rows) => {
                 if suffix_rows.is_some_and(|count| rows.len() == count) {
                     rows.pop_front();
@@ -407,7 +411,7 @@ pub(super) async fn evaluate(
     }
     batches.check()?;
     let rooted = match rows {
-        CollectedRows::Uniform(rows) => rows.finish(runtime, allocation)?,
+        CollectedRows::Uniform(rows) => batches.guard(rows.finish(runtime, allocation)).await?,
         CollectedRows::Cells(rows) => {
             let result = Value::Cell(
                 CellArray::new(
@@ -476,6 +480,7 @@ mod tests {
         Numeric,
         Table,
         Timetable,
+        Categorical,
     }
 
     async fn verify_partial_readers(runtime: &RuntimeContext) {
@@ -483,6 +488,7 @@ mod tests {
             ReaderRows::Numeric,
             ReaderRows::Table,
             ReaderRows::Timetable,
+            ReaderRows::Categorical,
         ] {
             verify_partial_reader(runtime, rows).await;
         }
@@ -490,8 +496,11 @@ mod tests {
 
     async fn verify_partial_reader(runtime: &RuntimeContext, rows: ReaderRows) {
         use crate::builtins::table::{
+            categorical_categories, categorical_observation_labels,
             object::{replace_struct_fields, sync_table_properties, table_public_properties},
-            prelude::{DESCRIPTION, TABLE_CLASS, TIMETABLE_CLASS, VARIABLE_UNITS},
+            prelude::{
+                CATEGORICAL_CLASS, DESCRIPTION, TABLE_CLASS, TIMETABLE_CLASS, VARIABLE_UNITS,
+            },
             table_variable_names_from_object, table_variables_ref, timetable_row_times,
         };
         let original = runtime.cancellation();
@@ -558,6 +567,25 @@ mod tests {
                         let data = match rows {
                             ReaderRows::Numeric => {
                                 Value::Tensor(Tensor::new(numbers, vec![1, 2]).unwrap())
+                            }
+                            ReaderRows::Categorical => {
+                                let (label, categories) = match numbers[0] {
+                                    1.0 => (Value::string("first"), ["first", "shared"]),
+                                    2.0 => (
+                                        Value::String(runmat_value::StringElement::Missing),
+                                        ["shared", "first"],
+                                    ),
+                                    3.0 => (Value::string("shared"), ["shared", "first"]),
+                                    _ => (Value::string("last"), ["last", "shared"]),
+                                };
+                                let categories = Value::StringArray(
+                                    StringArray::new(
+                                        categories.into_iter().map(str::to_owned).collect(),
+                                        vec![1, 2],
+                                    )
+                                    .unwrap(),
+                                );
+                                call(runtime, "categorical", &[label, categories]).await?.value().clone()
                             }
                             ReaderRows::Table | ReaderRows::Timetable => {
                                 let observation = numbers[0];
@@ -655,6 +683,25 @@ mod tests {
                 assert_eq!(
                     result.materialize_f64(),
                     [2., 3., 4., 5., 12., 13., 14., 15.]
+                );
+            }
+            ReaderRows::Categorical => {
+                let Value::Object(result) = result.value() else {
+                    panic!("categorical callback classes are retained");
+                };
+                assert!(result.is_class(CATEGORICAL_CLASS));
+                assert_eq!(
+                    categorical_categories(result).unwrap(),
+                    ["first", "shared", "last"]
+                );
+                assert_eq!(
+                    categorical_observation_labels(result).unwrap(),
+                    [
+                        None,
+                        Some("shared".to_owned()),
+                        Some("last".to_owned()),
+                        Some("last".to_owned())
+                    ],
                 );
             }
             ReaderRows::Table | ReaderRows::Timetable => {
