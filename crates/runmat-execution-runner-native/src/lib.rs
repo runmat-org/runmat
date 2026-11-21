@@ -96,6 +96,7 @@ mod process_output;
 pub use process_output::{RawOutputError, RawOutputState};
 mod program_object_source;
 mod program_session;
+pub mod parquet_range;
 mod protocol;
 mod remote;
 mod remote_exact_meshing_executor;

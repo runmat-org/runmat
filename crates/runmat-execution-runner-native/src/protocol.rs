@@ -185,6 +185,9 @@ impl ProgramProgress {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "message", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkerProcessMessage {
+    ParquetRange {
+        request: crate::parquet_range::ParquetRangeRequest,
+    },
     FeaAdmissionCall {
         call: crate::fea_proxy::Call,
     },
@@ -233,6 +236,9 @@ pub enum CollectiveProcessResult {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "message", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkerDriverMessage {
+    ParquetRange {
+        reply: crate::parquet_range::ParquetRangeReply,
+    },
     FeaAdmissionReply {
         sequence: u64,
         reply: crate::fea_proxy::Reply,
