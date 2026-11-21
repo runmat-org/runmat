@@ -2,6 +2,8 @@
 //! mounted dependencies, or a live filesystem as a fallback.
 use super::*;
 use crate::pinned::{PinnedContent, PinnedEntry, PinnedInputPage};
+use futures::channel::oneshot;
+use std::{ops::Range, pin::Pin, task::Poll};
 
 impl SelectedPinnedInputView {
     fn pinned_provider(&self) -> io::Result<&Arc<PinnedFsProvider>> {
@@ -77,6 +79,28 @@ impl SelectedPinnedFile<'_> {
         Ok((&self.path, self.size))
     }
 
+    /// Lend only this byte extent to a range consumer. The grant must still
+    /// be polled under the original selected scope. Retire it by dropping the
+    /// returned revoker, including while a provider read is pending.
+    pub fn range_grant(
+        &self,
+        extent: Range<u64>,
+    ) -> io::Result<(SelectedPinnedRangeGrant<'_, '_>, PinnedRangeRevoker)> {
+        self.input.revalidate()?;
+        if extent.start > extent.end || extent.end > self.size {
+            return Err(invalid_range());
+        }
+        let (revoke, revocation) = oneshot::channel();
+        Ok((
+            SelectedPinnedRangeGrant {
+                file: self,
+                extent,
+                revocation,
+            },
+            PinnedRangeRevoker { _lifetime: revoke },
+        ))
+    }
+
     /// Read exactly one bounded range through the original selected provider.
     /// The provider must explicitly implement immutable range reads.
     pub async fn read_range(&self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
@@ -90,4 +114,60 @@ impl SelectedPinnedFile<'_> {
             ))
             .await
     }
+}
+
+/// One active request at a time on one admitted extent. No caller-supplied
+/// path, snapshot, provider or file version can enter this interface.
+pub struct SelectedPinnedRangeGrant<'file, 'input> {
+    file: &'file SelectedPinnedFile<'input>,
+    extent: Range<u64>,
+    revocation: oneshot::Receiver<()>,
+}
+
+/// Dropping this owner permanently revokes its grant and wakes a pending read.
+#[must_use = "retain the revoker while ranges may be read"]
+pub struct PinnedRangeRevoker {
+    _lifetime: oneshot::Sender<()>,
+}
+
+impl SelectedPinnedRangeGrant<'_, '_> {
+    /// Read one provider-bounded part of the granted extent.
+    pub async fn read_range(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        let end = u64::try_from(length)
+            .ok()
+            .and_then(|length| offset.checked_add(length));
+        if offset < self.extent.start || end.is_none_or(|end| end > self.extent.end) {
+            return Err(invalid_range());
+        }
+        let mut read = std::pin::pin!(self.file.read_range(offset, length));
+        let revocation = &mut self.revocation;
+        poll_fn(|cx| {
+            if revocation.try_recv().is_err() {
+                return Poll::Ready(Err(revoked_range()));
+            }
+            match read.as_mut().poll(cx) {
+                Poll::Ready(result) if revocation.try_recv().is_ok() => Poll::Ready(result),
+                Poll::Ready(_) => Poll::Ready(Err(revoked_range())),
+                Poll::Pending if Pin::new(&mut *revocation).poll(cx).is_ready() => {
+                    Poll::Ready(Err(revoked_range()))
+                }
+                Poll::Pending => Poll::Pending,
+            }
+        })
+        .await
+    }
+}
+
+fn invalid_range() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "immutable input range exceeds its grant",
+    )
+}
+
+fn revoked_range() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "immutable input range grant was revoked",
+    )
 }

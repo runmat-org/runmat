@@ -339,9 +339,10 @@ async fn read_range(
         .filter(|extent| *extent != 0 && range.end <= file.size())
         .and_then(|extent| usize::try_from(extent).ok())
         .ok_or_else(|| decode("Parquet range is outside the immutable file"))?;
+    let (mut grant, _revoker) = file.range_grant(range.clone()).map_err(decode)?;
     let mut cursor = range.start;
     if extent <= MAX_WORKSPACE_HOST_PART_BYTES {
-        let bytes = file.read_range(cursor, extent).await.map_err(decode)?;
+        let bytes = grant.read_range(cursor, extent).await.map_err(decode)?;
         check()?;
         return Ok(Bytes::from(bytes));
     }
@@ -350,7 +351,7 @@ async fn read_range(
     while cursor != range.end {
         check()?;
         let count = (range.end - cursor).min(MAX_WORKSPACE_HOST_PART_BYTES as u64) as usize;
-        let part = file.read_range(cursor, count).await.map_err(decode)?;
+        let part = grant.read_range(cursor, count).await.map_err(decode)?;
         check()?;
         result.extend(part);
         cursor += count as u64;

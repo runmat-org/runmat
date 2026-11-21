@@ -3,6 +3,7 @@ use crate::{
     AtomicCreateResult, DirEntry, FileHandle, FsMetadata, FsProvider, MemoryFsProvider, OpenFlags,
 };
 use async_trait::async_trait;
+use futures::channel::oneshot;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -15,14 +16,22 @@ mod native_mounts;
 struct Versions {
     live: MemoryFsProvider,
     outputs: Mutex<OutputVersions>,
+    range_gate: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
+}
+
+impl Versions {
+    fn new() -> Self {
+        Self {
+            live: MemoryFsProvider::new(),
+            outputs: Mutex::default(),
+            range_gate: Mutex::default(),
+        }
+    }
 }
 
 #[tokio::test]
 async fn output_versions_survive_peer_edits_and_reject_stale_writes_and_deletes() {
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     let pinned = PinnedFsProvider::new(base.clone(), manifest("v1")).unwrap();
     let path = Path::new("/result.txt");
     pinned.write(path, b"first").await.unwrap();
@@ -38,10 +47,7 @@ async fn output_versions_survive_peer_edits_and_reject_stale_writes_and_deletes(
 #[tokio::test]
 async fn buffered_output_handles_use_exact_versions_for_every_flush() {
     use std::io::{Read, Seek, SeekFrom, Write};
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     let pinned = PinnedFsProvider::new(base.clone(), manifest("v1")).unwrap();
     let path = Path::new("/result.txt");
     let flags = OpenFlags {
@@ -72,10 +78,7 @@ async fn buffered_output_handles_use_exact_versions_for_every_flush() {
 
 #[tokio::test]
 async fn owned_outputs_can_be_removed_and_recreated_but_cannot_steal_new_paths() {
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     let pinned = PinnedFsProvider::new(base.clone(), manifest("v1")).unwrap();
     let path = Path::new("/result.txt");
     pinned.write(path, b"first").await.unwrap();
@@ -146,6 +149,11 @@ impl FsProvider for Versions {
             (path, version, size, snapshot),
             (Path::new("/source.m"), "v1", 8, PAGED_SNAPSHOT)
         );
+        let gate = self.range_gate.lock().unwrap().take();
+        if let Some((entered, release)) = gate {
+            entered.send(()).unwrap();
+            release.await.unwrap();
+        }
         let offset = offset as usize;
         Ok(b"original"[offset..offset + length].to_vec())
     }
@@ -280,10 +288,7 @@ impl PinnedInputInventory for Versions {
 
 #[tokio::test]
 async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     base.write(Path::new("/source.m"), b"new live bytes")
         .await
         .unwrap();
@@ -338,6 +343,28 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
             assert_eq!(file.size(), 8);
             assert_eq!(file.metadata().unwrap(), (Path::new("/source.m"), 8));
             assert_eq!(file.read_range(2, 3).await.unwrap(), b"igi");
+            let (mut grant, revoke) = file.range_grant(2..6).unwrap();
+            assert_eq!(grant.read_range(2, 3).await.unwrap(), b"igi");
+            assert_eq!(
+                grant.read_range(5, 2).await.unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            let (entered, provider_entered) = oneshot::channel();
+            let (release, provider_release) = oneshot::channel();
+            *base.range_gate.lock().unwrap() = Some((entered, provider_release));
+            let (pending, ()) = futures::join!(grant.read_range(5, 1), async {
+                provider_entered.await.unwrap();
+                drop(revoke);
+            });
+            assert_eq!(pending.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+            assert!(
+                release.is_canceled(),
+                "revocation dropped the pending provider"
+            );
+            assert_eq!(
+                grant.read_range(2, 1).await.unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
             assert_eq!(
                 file.read_range(7, 2).await.unwrap_err().kind(),
                 io::ErrorKind::InvalidInput
@@ -348,6 +375,12 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
         .await
         .unwrap();
     let file = pinned.run(view.file(&path)).await.unwrap().unwrap();
+    let (mut grant, _revoker) = pinned
+        .run(async { file.range_grant(2..6) })
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(grant.read_range(2, 1).await.is_err());
     assert!(
         file.metadata().is_err(),
         "a retained receipt does not grant metadata access outside its selection"
@@ -426,10 +459,7 @@ fn descriptor() -> crate::DataManifestDescriptor {
 
 #[tokio::test]
 async fn dataset_metadata_uses_the_captured_version_and_never_the_live_descriptor() {
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     base.write(Path::new("/data/manifest.json"), b"new live metadata")
         .await
         .unwrap();
@@ -485,10 +515,7 @@ fn manifest(version: &str) -> InputManifest {
 
 #[tokio::test]
 async fn pins_names_and_bytes_while_other_users_edit_and_create_files() {
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     base.write(Path::new("/source.m"), b"new live bytes")
         .await
         .unwrap();
@@ -523,10 +550,7 @@ async fn pins_names_and_bytes_while_other_users_edit_and_create_files() {
 }
 #[tokio::test]
 async fn unavailable_version_never_falls_back_to_live_content() {
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     base.write(Path::new("/source.m"), b"new live bytes")
         .await
         .unwrap();
@@ -542,10 +566,7 @@ async fn unavailable_version_never_falls_back_to_live_content() {
 }
 #[test]
 fn rejects_ambiguous_paths_and_missing_versions() {
-    let base = Arc::new(Versions {
-        live: MemoryFsProvider::new(),
-        outputs: Mutex::default(),
-    });
+    let base = Arc::new(Versions::new());
     let mut bad = manifest("v1");
     bad.entries.push(PinnedEntry {
         path: "source.m".into(),
