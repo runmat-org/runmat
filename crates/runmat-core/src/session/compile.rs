@@ -1448,7 +1448,7 @@ impl RunMatSession {
             // A selected class execution and its unchanged declaration-only
             // artifact can coexist without a shared callable origin.
             revision.program_revision = runmat_execution::DomainContribution::new(
-                "frozen-test-default-constructor-v1",
+                "frozen-test-default-constructor-v2",
                 runmat_execution::Digest::sha256(revision.source_digest.as_bytes()),
             )
             .and_then(|contribution| {
@@ -1784,6 +1784,17 @@ impl RunMatSession {
                 .take()
                 .unwrap_or_default();
             companion.apply_function_precedence(&primary_function_names);
+            if let Some(authority) = test_authority {
+                authority
+                    .lower_class_default(&mut ast.body, &mut companion)
+                    .map_err(|error| {
+                        RunError::Runtime(
+                            build_runtime_error(error)
+                                .with_identifier("RunMat:Testing:SelectedTestCase")
+                                .build(),
+                        )
+                    })?;
+            }
             let mut retained_sources = Vec::new();
             {
                 let retained_ids = self

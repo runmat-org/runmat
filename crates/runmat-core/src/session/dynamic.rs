@@ -30,7 +30,10 @@ use completion::finish_dynamic_invocation;
 
 #[path = "dynamic/constructor.rs"]
 mod constructor;
-pub(super) use constructor::lower_frozen_test_default_constructor;
+pub(super) use constructor::{
+    class_constructor_declaration, lower_default_constructor, selected_frozen_test_declaration,
+    ClassConstructorDeclaration,
+};
 
 #[path = "dynamic/current_class_product.rs"]
 mod current_class_product;

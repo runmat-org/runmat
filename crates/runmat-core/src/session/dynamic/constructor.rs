@@ -79,10 +79,10 @@ pub(super) fn lower_selected_root_default_constructor(
     name: &str,
     body: &mut [runmat_parser::Stmt],
 ) -> Result<Option<runmat_types::ClassIdentity>, RuntimeError> {
-    let Some(declaration @ runmat_parser::Stmt::ClassDef { .. }) = primary_class_declaration(body)
-    else {
+    let Some(index) = primary_class_declaration(body) else {
         return Ok(None);
     };
+    let declaration = &mut body[index];
     let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
     if !matches!(
         declaration,
@@ -94,28 +94,28 @@ pub(super) fn lower_selected_root_default_constructor(
     ) {
         return Ok(None);
     }
-    Ok(lower_default_constructor(&requested, declaration).then_some(requested))
+    Ok(lower_default_constructor(&requested, declaration, None).then_some(requested))
 }
 
-/// The test scheduler selects the exact class declaration and supplies no
-/// arguments. It checks the composed ancestry before invoking this body.
-pub(in crate::session) fn lower_frozen_test_default_constructor(
+/// Resolve the root from the exact test discovery coordinate before
+/// either an authored or generated constructor can be selected.
+pub(in crate::session) fn selected_frozen_test_declaration(
     requested: &runmat_types::ClassIdentity,
     expected_span: runmat_types::Span,
-    body: &mut [runmat_parser::Stmt],
-) -> Result<bool, RuntimeError> {
-    let declaration = primary_class_declaration(body).ok_or_else(source_mismatch)?;
+    body: &[runmat_parser::Stmt],
+) -> Result<usize, RuntimeError> {
+    let index = primary_class_declaration(body).ok_or_else(source_mismatch)?;
     if !matches!(
-        declaration,
+        &body[index],
         runmat_parser::Stmt::ClassDef { name, span, .. }
             if *span == expected_span && name.as_str() == requested.display_name()
     ) {
         return Err(source_mismatch());
     }
-    Ok(lower_default_constructor(requested, declaration))
+    Ok(index)
 }
 
-fn primary_class_declaration(body: &mut [runmat_parser::Stmt]) -> Option<&mut runmat_parser::Stmt> {
+fn primary_class_declaration(body: &[runmat_parser::Stmt]) -> Option<usize> {
     use runmat_parser::Stmt;
     // Mixed script/class source cannot select a callable class from an
     // incidental declaration. Nor may one class pick a sibling declaration.
@@ -123,17 +123,56 @@ fn primary_class_declaration(body: &mut [runmat_parser::Stmt]) -> Option<&mut ru
         return None;
     }
     let mut classes = body
-        .iter_mut()
-        .filter(|stmt| matches!(stmt, Stmt::ClassDef { .. }));
+        .iter()
+        .enumerate()
+        .filter_map(|(index, stmt)| matches!(stmt, Stmt::ClassDef { .. }).then_some(index));
     let declaration = classes.next()?;
     classes.next().is_none().then_some(declaration)
 }
 
-fn lower_default_constructor(
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::session) enum ClassConstructorDeclaration {
+    Absent,
+    Body,
+    Unresolved,
+}
+
+pub(in crate::session) fn class_constructor_declaration(
+    class: &runmat_types::ClassIdentity,
+    members: &[runmat_parser::ClassMember],
+) -> ClassConstructorDeclaration {
+    use runmat_parser::{ClassMember, Expr, Stmt};
+    let leaf = class.display_name().rsplit('.').next().expect("class leaf");
+    let mut result = ClassConstructorDeclaration::Absent;
+    for stmt in members.iter().flat_map(|member| match member {
+        ClassMember::Methods { body, .. } => body.as_slice(),
+        _ => &[],
+    }) {
+        let candidate = match stmt {
+            Stmt::Function { name, .. } if name == leaf => ClassConstructorDeclaration::Body,
+            // Unresolved or external declarations also prevent synthesis.
+            Stmt::Assign(_, Expr::FuncCall(name, ..), ..)
+            | Stmt::ExprStmt(Expr::FuncCall(name, ..), ..)
+                if name == leaf =>
+            {
+                ClassConstructorDeclaration::Unresolved
+            }
+            _ => continue,
+        };
+        if result != ClassConstructorDeclaration::Absent {
+            return ClassConstructorDeclaration::Unresolved;
+        }
+        result = candidate;
+    }
+    result
+}
+
+pub(in crate::session) fn lower_default_constructor(
     requested: &runmat_types::ClassIdentity,
     declaration: &mut runmat_parser::Stmt,
+    parent: Option<&runmat_types::ClassIdentity>,
 ) -> bool {
-    use runmat_parser::{ClassMember, Stmt};
+    use runmat_parser::{ClassMember, Expr, Stmt};
     let Stmt::ClassDef {
         name: declared,
         members,
@@ -151,18 +190,24 @@ fn lower_default_constructor(
     if declared.as_str() != requested.display_name() && declared.as_str() != leaf {
         return false;
     }
-    if members.iter().any(|member| {
-        matches!(member, ClassMember::Methods { body, .. } if body.iter().any(|stmt| match stmt {
-            Stmt::Function { name, .. } => name == leaf,
-            // Don't replace unresolved method declarations with an invented
-            // constructor, including those using an external implementation.
-            Stmt::Assign(_, runmat_parser::Expr::FuncCall(name, ..), ..)
-            | Stmt::ExprStmt(runmat_parser::Expr::FuncCall(name, ..), ..) => name == leaf,
-            _ => false,
-        }))
-    }) {
+    if class_constructor_declaration(requested, members) != ClassConstructorDeclaration::Absent {
         return false;
     }
+    // A selected TestRunner activation supplies exactly zero inputs. Lower
+    // its parent delegation through the same typed owner as authored calls.
+    let body = parent.map_or_else(Vec::new, |parent| {
+        vec![Stmt::Assign(
+            "obj".to_owned(),
+            Expr::SuperConstructorCall {
+                current_class: requested.display_name().to_owned(),
+                super_class: parent.display_name().to_owned(),
+                args: Vec::new(),
+                span: *span,
+            },
+            false,
+            *span,
+        )]
+    });
     *declared = requested.display_name().to_owned();
     members.push(ClassMember::Methods {
         attributes: Vec::new(),
@@ -172,7 +217,7 @@ fn lower_default_constructor(
             outputs: vec!["obj".to_owned()],
             argument_validations: Vec::new(),
             argument_block_kinds: Vec::new(),
-            body: Vec::new(),
+            body,
             isolated: false,
             is_async: false,
             span: *span,

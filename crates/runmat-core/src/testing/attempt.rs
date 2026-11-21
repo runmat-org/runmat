@@ -589,9 +589,16 @@ mod tests {
   properties
     State = 0
   end
+  methods
+    function obj = PortableBase(optional)
+      assert(nargin == 0);
+      assert(obj.State == 0);
+      obj.State = 7;
+    end
+  end
   methods(TestClassSetup)
     function prepare(testCase)
-      assert(testCase.State == 0);
+      assert(testCase.State == 7);
       testCase.State = 10;
     end
   end
@@ -604,8 +611,12 @@ mod tests {
 end"#,
             ),
             (
+                "PortableMiddle.m",
+                "classdef PortableMiddle < PortableBase\nend",
+            ),
+            (
                 "PortableDerived.m",
-                r#"classdef PortableDerived < PortableBase
+                r#"classdef PortableDerived < PortableMiddle
   methods(TestClassSetup)
     function prepare(testCase)
       assert(testCase.State == 10);
