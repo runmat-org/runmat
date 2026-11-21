@@ -93,7 +93,7 @@ pub fn remap_decorated_session_definitions(
             .get_current(destination)
             .ok_or_else(|| format!("reused decorated function {destination:?} is absent"))?;
         validate_collision(&replacement, prior)?;
-        replacement.definition_owner = Arc::clone(&prior.definition_owner);
+        replacement.replace_definition_owner(Arc::clone(&prior.definition_owner))?;
         if let Some(existing) = bytecode.function_registry.get_current(destination) {
             validate_collision(&replacement, existing)?;
         }

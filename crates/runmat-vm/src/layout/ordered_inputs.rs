@@ -4,13 +4,13 @@ use crate::FunctionBytecode;
 use runmat_mir::{MirFunctionInputLayout, MirLocalId};
 use runmat_types::{FunctionInputLayout, FunctionInputTarget};
 use runmat_value::FunctionDefinitionOwner;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 /// Prepared in-memory VM projection of one checked MIR input declaration.
 /// Legacy bytecode and frame codecs never encode or hydrate this metadata.
 #[derive(Debug)]
 pub struct VmOrderedFunctionInputs {
-    definition: Arc<FunctionDefinitionOwner>,
+    definition: Weak<FunctionDefinitionOwner>,
     origin: Option<runmat_execution::FunctionBindingOrigin>,
     portable_function: runmat_types::ProgramFunctionId,
     bytecode_frame_count: usize,
@@ -33,7 +33,9 @@ impl VmOrderedFunctionInputs {
 
     pub(crate) fn verify_entry(&self, function: &FunctionBytecode) -> Result<(), &'static str> {
         if function.function != self.targets.function()
-            || !Arc::ptr_eq(&function.definition_owner, &self.definition)
+            || !self
+                .definition
+                .ptr_eq(&Arc::downgrade(&function.definition_owner))
             || function.binding_origin != self.origin
             || function.portable_function != self.portable_function
             || function.var_count != self.bytecode_frame_count
@@ -60,12 +62,38 @@ impl VmOrderedFunctionInputs {
         }
         Ok(())
     }
+
+    /// Reissue only from the still-valid original definition. A remap changes
+    /// the local function coordinate or owner, not its frame slots or origin.
+    pub(crate) fn reissue(
+        &self,
+        original: &FunctionBytecode,
+        function: runmat_hir::FunctionId,
+        definition: &Arc<FunctionDefinitionOwner>,
+    ) -> Result<Self, &'static str> {
+        self.verify_entry(original)?;
+        let targets = FunctionInputLayout::checked(
+            function,
+            self.targets.fixed().to_vec(),
+            self.targets.minimum_fixed(),
+            self.targets.varargin(),
+        )
+        .map_err(|_| "invalid ordered inputs after definition remap")?;
+        Ok(Self {
+            definition: Arc::downgrade(definition),
+            origin: self.origin,
+            portable_function: self.portable_function,
+            bytecode_frame_count: self.bytecode_frame_count,
+            targets,
+            validations: self.validations.clone(),
+        })
+    }
 }
 
 impl VmFunctionLayout {
     /// Check the compiler's binding and local maps before producing VM
     /// positions. This does not enroll the definition for ordered execution.
-    pub fn project_ordered_function_inputs(
+    pub(crate) fn project_ordered_function_inputs(
         &self,
         mir: &MirFunctionInputLayout<'_>,
         function: &FunctionBytecode,
@@ -154,7 +182,7 @@ impl VmFunctionLayout {
             }
         }
         let prepared = VmOrderedFunctionInputs {
-            definition: Arc::clone(&function.definition_owner),
+            definition: Arc::downgrade(&function.definition_owner),
             origin: function.binding_origin,
             portable_function: function.portable_function,
             bytecode_frame_count: function.var_count,

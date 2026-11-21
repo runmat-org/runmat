@@ -32,6 +32,8 @@ mod request_future;
 mod semantic_identity;
 #[path = "program_execution/unit_admission.rs"]
 mod unit_admission;
+#[cfg(test)]
+pub(crate) use unit_admission::ordered_input_fixture;
 #[path = "program_execution/unit_sources.rs"]
 mod unit_sources;
 pub use crate::bytecode::program::retained_artifacts::{
@@ -979,8 +981,9 @@ async fn execute_parallel_region_values(
         .await
 }
 
-fn executable_wire_revision(
+fn executable_wire_revision_with_ordered_inputs(
     revisions: &runmat_execution::ExecutableComponentRevisions,
+    stage_ordered_inputs: bool,
 ) -> Result<crate::InstructionWireRevision, String> {
     let supported = revisions.analysis_schema
         == runmat_mir::analysis::ANALYSIS_STORE_SCHEMA_VERSION
@@ -992,6 +995,13 @@ fn executable_wire_revision(
             crate::InstructionWireRevision::from_executable_revisions(revisions)
         {
             return Ok(instruction);
+        }
+        if stage_ordered_inputs {
+            if let Some(instruction) =
+                crate::InstructionWireRevision::staged_ordered_executable(revisions)
+            {
+                return Ok(instruction);
+            }
         }
     }
     Err(format!(

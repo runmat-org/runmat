@@ -12,6 +12,12 @@ const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 pub fn encode_interpreter_script_v2(
     bytecode: &Bytecode,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
+    if bytecode.artifact_revision == InstructionWireRevision::OrderedInputs {
+        return Err(invalid(
+            InterpreterPayloadForm::ScriptV2,
+            "ordered inputs require the enclosing compiler product",
+        ));
+    }
     bytecode
         .artifact_revision
         .validate_bytecode(bytecode)
@@ -105,6 +111,12 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
 pub fn encode_interpreter_program_v2(
     registry: &FunctionRegistry,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
+    if registry.artifact_revision == InstructionWireRevision::OrderedInputs {
+        return Err(invalid(
+            InterpreterPayloadForm::ProgramV2,
+            "ordered inputs require the enclosing compiler product",
+        ));
+    }
     registry
         .artifact_revision
         .validate_registry(registry)

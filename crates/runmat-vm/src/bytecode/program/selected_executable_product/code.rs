@@ -30,6 +30,19 @@ impl SelectedExecutableCode {
     pub fn admit(canonical_v3: Arc<[u8]>) -> Result<Rc<Self>, String> {
         let admitted =
             crate::admit_executable_unit(&canonical_v3).map_err(|error| error.to_string())?;
+        Self::project_admitted(&admitted, canonical_v3)
+    }
+
+    pub(crate) fn from_admitted(
+        admitted: &crate::AdmittedExecutableUnit,
+    ) -> Result<Rc<Self>, String> {
+        Self::project_admitted(admitted, Arc::clone(admitted.canonical_v3()))
+    }
+
+    fn project_admitted(
+        admitted: &crate::AdmittedExecutableUnit,
+        canonical_v3: Arc<[u8]>,
+    ) -> Result<Rc<Self>, String> {
         let interop = &admitted.envelope().manifest.interop;
         let has_interop = !interop.foreign_types.is_empty()
             || !interop.adapters.is_empty()

@@ -120,7 +120,7 @@ pub fn semantic_definition_fingerprint(
 }
 
 pub(super) fn semantic_definition_fingerprint_with_source(
-    function: &super::FunctionBytecode,
+    function_body: &super::FunctionBytecode,
     source: Option<super::BytecodeSourceRef>,
 ) -> Result<String, serde_json::Error> {
     // Spell out every semantic field so a new FunctionBytecode field cannot
@@ -130,6 +130,7 @@ pub(super) fn semantic_definition_fingerprint_with_source(
         // Admission renews this nonwire evidence from the same canonical MIR.
         // Its local presence is not part of a portable semantic identity.
         spawn_contract: _,
+        ordered_inputs,
         definition_owner: _,
         display_name,
         class_method_owner,
@@ -181,7 +182,7 @@ pub(super) fn semantic_definition_fingerprint_with_source(
         spmd_regions,
         distributed_values,
         collective_contracts,
-    } = function;
+    } = function_body;
     let var_names = var_names.iter().collect::<BTreeMap<_, _>>();
     let initially_unassigned_slots = initially_unassigned_slots.iter().collect::<BTreeSet<_>>();
     let resume_points = resume_points.iter().collect::<Vec<_>>();
@@ -194,6 +195,23 @@ pub(super) fn semantic_definition_fingerprint_with_source(
         }};
     }
     append!(function);
+    if let Some(inputs) = ordered_inputs {
+        inputs
+            .verify_entry(function_body)
+            .map_err(<serde_json::Error as serde::ser::Error>::custom)?;
+        let targets = inputs.targets();
+        let ignored = targets
+            .fixed()
+            .iter()
+            .enumerate()
+            .filter_map(|(ordinal, target)| {
+                matches!(target, runmat_types::FunctionInputTarget::Ignore).then_some(ordinal)
+            })
+            .collect::<Vec<_>>();
+        append!("ordered-function-inputs-v1");
+        append!(&ignored);
+        append!(&targets.minimum_fixed());
+    }
     append!(display_name);
     append!(class_method_owner);
     append!(private_owner_scope);

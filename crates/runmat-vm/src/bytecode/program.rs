@@ -277,6 +277,10 @@ pub struct FunctionBytecode {
     /// Portable admission renews it from accepted MIR, never serialized facts.
     #[serde(skip)]
     pub spawn_contract: Option<CompilerSpawnContract>,
+    /// Projection issued from this definition's checked retained MIR.
+    /// Portable function bytecode never carries an independent declaration.
+    #[serde(skip)]
+    pub ordered_inputs: Option<std::sync::Arc<crate::VmOrderedFunctionInputs>>,
     pub function: FunctionId,
     /// Process-local identity of this immutable definition. Serialized
     /// artifacts hydrate a fresh owner; they never import a local lease.
@@ -393,6 +397,7 @@ impl Default for FunctionBytecode {
     fn default() -> Self {
         Self {
             spawn_contract: None,
+            ordered_inputs: None,
             function: FunctionId(0),
             definition_owner: fresh_definition_owner(),
             display_name: String::new(),
@@ -453,6 +458,43 @@ impl FunctionBytecode {
         )
     }
 
+    pub(crate) fn verify_ordered_inputs(&self) -> Result<(), &'static str> {
+        self.ordered_inputs
+            .as_ref()
+            .map_or(Ok(()), |inputs| inputs.verify_entry(self))
+    }
+
+    pub(crate) fn replace_definition_owner(
+        &mut self,
+        owner: std::sync::Arc<runmat_value::FunctionDefinitionOwner>,
+    ) -> Result<(), &'static str> {
+        let ordered_inputs = self
+            .ordered_inputs
+            .as_ref()
+            .map(|inputs| {
+                inputs
+                    .reissue(self, self.function, &owner)
+                    .map(std::sync::Arc::new)
+            })
+            .transpose()?;
+        self.definition_owner = owner;
+        self.ordered_inputs = ordered_inputs;
+        Ok(())
+    }
+
+    fn ordered_inputs_match(&self, other: &Self) -> bool {
+        match (&self.ordered_inputs, &other.ordered_inputs) {
+            (None, None) => true,
+            (Some(left), Some(right)) => {
+                left.targets() == right.targets()
+                    && matches!(
+                        (semantic_definition_fingerprint(self), semantic_definition_fingerprint(other)),
+                        (Ok(left), Ok(right)) if left == right
+                    )
+            }
+            _ => false,
+        }
+    }
     /// Copied captures may be omitted only when every slot has a compiled
     /// alternative owner. An activation cannot substitute for a by-value
     /// snapshot (including anonymous transit captures).
@@ -567,6 +609,17 @@ impl FunctionBytecode {
 
     fn rebind_identity_inner(&mut self, function: FunctionId, reseal_stage: bool) {
         let program_function = self.portable_function;
+        if self.function != function {
+            // Preserve a stale marker if the original was invalid so callers
+            // cannot fall back to compact legacy positions after a rebind.
+            if let Some(renewed) = self
+                .ordered_inputs
+                .as_ref()
+                .and_then(|inputs| inputs.reissue(self, function, &self.definition_owner).ok())
+            {
+                self.ordered_inputs = Some(std::sync::Arc::new(renewed));
+            }
+        }
         #[cfg(not(feature = "native-accel"))]
         let _ = reseal_stage;
         #[cfg(feature = "native-accel")]
@@ -1365,7 +1418,12 @@ impl FunctionRegistry {
         if std::sync::Arc::strong_count(&function.definition_owner) > 1
             && self.owner_index_conflicts(&function)
         {
-            function.definition_owner = fresh_definition_owner();
+            let owner = fresh_definition_owner();
+            if function.replace_definition_owner(owner.clone()).is_err() {
+                // An invalid marker remains non-runnable and must never
+                // acquire another definition's extant aliases.
+                function.definition_owner = owner;
+            }
         }
         if function.publishes_global_name() {
             if let Some(previous) = self.resolve_name(&function.display_name) {
@@ -1378,13 +1436,16 @@ impl FunctionRegistry {
         if let Some(previous) = self.functions.get(&function_id) {
             if previous.binding_origin.is_some()
                 && previous.binding_origin == function.binding_origin
+                && function.ordered_inputs_match(previous)
                 && (std::sync::Arc::strong_count(&previous.definition_owner) == 1
                     || !self.owner_index_conflicts(previous))
             {
                 // A binding origin includes the complete program revision and
                 // function ordinal. Re-publishing that immutable definition
                 // keeps existing value leases valid across its decoration.
-                function.definition_owner = std::sync::Arc::clone(&previous.definition_owner);
+                function
+                    .replace_definition_owner(std::sync::Arc::clone(&previous.definition_owner))
+                    .expect("matching ordered inputs are already verified");
             }
         }
         // Refreshing an existing identity does not retire its live aliases,
@@ -2576,6 +2637,7 @@ mod function_registry_tests {
     fn test_function(id: usize, display_name: &str, private_owner_scope: &str) -> FunctionBytecode {
         FunctionBytecode {
             spawn_contract: None,
+            ordered_inputs: None,
             function: FunctionId(id),
             definition_owner: fresh_definition_owner(),
             display_name: display_name.into(),

@@ -380,9 +380,6 @@ async fn invoke_semantic_function_with_captures(
 pub(crate) struct FunctionExecutionOptions {
     pub(crate) lexical_environment: Option<runmat_value::LexicalEnvironment>,
     pub(crate) statement_stop: Option<Box<super::statement_stop::StatementStop>>,
-    // Reserved for the versioned function-definition product. Legacy
-    // dispatch and artifact hydration cannot select this in-memory layout.
-    pub(crate) ordered_inputs: Option<crate::VmOrderedFunctionInputs>,
 }
 
 impl FunctionExecutionOptions {
@@ -390,7 +387,6 @@ impl FunctionExecutionOptions {
         Self {
             lexical_environment,
             statement_stop: None,
-            ordered_inputs: None,
         }
     }
 }
@@ -413,7 +409,6 @@ async fn invoke_semantic_function_with_rooted_captures(
     let FunctionExecutionOptions {
         lexical_environment,
         statement_stop,
-        ordered_inputs,
     } = execution;
     let runtime = runtime.inherit_same_session_environment();
     let runtime = runtime.with_constructor_receiver_for_method(
@@ -469,7 +464,6 @@ async fn invoke_semantic_function_with_rooted_captures(
                         FunctionExecutionOptions {
                             lexical_environment,
                             statement_stop,
-                            ordered_inputs,
                         },
                     )
                     .await
@@ -517,7 +511,6 @@ async fn invoke_semantic_function_with_captures_inner(
     let FunctionExecutionOptions {
         lexical_environment,
         statement_stop,
-        ordered_inputs,
     } = execution;
     let _inherited_environment_roots = lexical_environment
         .as_ref()
@@ -528,11 +521,8 @@ async fn invoke_semantic_function_with_captures_inner(
         let message = format!("Undefined semantic function: {function}");
         mex("UndefinedSemanticFunction", &message)
     })?;
-    if let Some(inputs) = &ordered_inputs {
-        inputs
-            .verify_entry(func)
-            .map_err(|error| mex("InvalidInputSlot", error))?;
-    }
+    func.verify_ordered_inputs()
+        .map_err(|error| mex("InvalidInputSlot", error))?;
     // The entered body, not a numeric caller ID or ambient name, selects the
     // instruction-site namespace for this invocation's static imports.
     let runtime = if func.selected_executable_product.is_some() {
@@ -641,7 +631,6 @@ async fn invoke_semantic_function_with_captures_inner(
             driver,
             lexical_environment,
             statement_stop,
-            ordered_inputs,
         },
         supplied,
         vars,
@@ -658,7 +647,6 @@ struct OwnedFunctionEntry<'a> {
     driver: ProcessDriverHandle,
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
     statement_stop: Option<Box<super::statement_stop::StatementStop>>,
-    ordered_inputs: Option<crate::VmOrderedFunctionInputs>,
 }
 
 fn input_spec(
@@ -694,8 +682,8 @@ async fn invoke_semantic_function_with_owned_inputs(
         driver,
         lexical_environment,
         statement_stop,
-        ordered_inputs,
     } = entry;
+    let ordered_inputs = func.ordered_inputs.as_deref();
     let mut constructor_instance_slot = None;
     if let Some(receiver) = runtime.captured_constructor_receiver().filter(|_| {
         func.class_method_owner
@@ -717,7 +705,7 @@ async fn invoke_semantic_function_with_owned_inputs(
         drop(retired);
         constructor_instance_slot = Some(slot);
     }
-    let prepared = if let Some(inputs) = &ordered_inputs {
+    let prepared = if let Some(inputs) = ordered_inputs {
         let specs = inputs
             .argument_validations()
             .map(|(ordinal, validation)| input_spec(ordinal, validation))
@@ -760,7 +748,7 @@ async fn invoke_semantic_function_with_owned_inputs(
     };
     let mut missing_input_slots = HashSet::new();
     for (ordinal, value) in prepared.fixed.iter().enumerate() {
-        let slot = if let Some(inputs) = &ordered_inputs {
+        let slot = if let Some(inputs) = ordered_inputs {
             match inputs.targets().fixed().get(ordinal) {
                 Some(runmat_types::FunctionInputTarget::Bind(slot)) => slot.0,
                 Some(runmat_types::FunctionInputTarget::Ignore) => continue,

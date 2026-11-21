@@ -30,6 +30,7 @@ fn remap_function_with_policy(
     remap: &HashMap<FunctionId, FunctionId>,
     policy: RemapPolicy,
 ) -> Result<(), String> {
+    function.verify_ordered_inputs()?;
     let lexical_parent = project_lexical_parent(function, remap)?;
     let inherited_storage = project_inherited_storage(function, remap)?;
     if let Some(destination) = remap.get(&function.function).copied() {
@@ -49,7 +50,7 @@ fn remap_function_with_policy(
     } else {
         function.fusion_stage_projection = None;
     }
-    Ok(())
+    function.verify_ordered_inputs().map_err(str::to_owned)
 }
 
 fn project_lexical_parent(
@@ -152,6 +153,7 @@ fn remap_session_function_with_policy(
     remap: &HashMap<FunctionId, FunctionId>,
     policy: RemapPolicy,
 ) -> Result<(), String> {
+    function.verify_ordered_inputs()?;
     #[cfg(feature = "native-accel")]
     function.validate_fusion_stage_projection()?;
     let mut next = function.clone();
@@ -171,6 +173,7 @@ fn remap_session_function_with_policy(
             return Err("selected function MIR projection cannot be resealed".into());
         }
     }
+    next.verify_ordered_inputs()?;
     *function = next;
     Ok(())
 }
@@ -179,6 +182,7 @@ pub fn rebind_session_source(
     function: &mut FunctionBytecode,
     source: Option<BytecodeSourceRef>,
 ) -> Result<(), String> {
+    function.verify_ordered_inputs()?;
     #[cfg(feature = "native-accel")]
     function.validate_fusion_stage_projection()?;
     let mut next = function.clone();
