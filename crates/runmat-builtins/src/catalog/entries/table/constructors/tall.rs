@@ -22,7 +22,7 @@ pub const TALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', or a fileDatastore over selected immutable files or folders.",
+            description: "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', a fileDatastore over selected immutable locations, or a parquetDatastore over selected immutable files.",
         }],
         outputs: &[BuiltinParamDescriptor {
             name: "T",
@@ -49,7 +49,7 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Defer work on a host array or selected datastore until you gather it.",
         description: "`T = tall(A)` retains a host value in the current session. Use `gather(T)` to recover its class, shape, and values.",
         keywords: &["tall", "deferred", "gather", "table"],
-        related: &["gather", "arrayDatastore", "fileDatastore", "table", "timetable", "tail", "uplus", "uminus"],
+        related: &["gather", "arrayDatastore", "fileDatastore", "parquetDatastore", "table", "timetable", "tail", "uplus", "uminus"],
         sections: &[BuiltinDocumentationSection {
             heading: "Supported inputs and operations",
             paragraphs: &[
@@ -62,6 +62,7 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "With `UniformRead=true`, each reader result must have compatible class, complexity and trailing dimensions. A table or timetable matches columns by variable name; the first batch sets the variable order. Tables need unnamed rows. Timetables need compatible civil datetime or duration row times. RunMat learns the batch class when it runs the reader.",
                 "Uniform results and table variables can use native host arrays, built-in temporal arrays with matching formats, or categorical arrays with matching ordering and protection. Unprotected categorical batches contribute categories in source order, even if the final suffix omits their rows.",
                 "With `ReadMode='partialfile'` and `UniformRead=true`, the reader receives a file name and userdata. It returns the batch, the next userdata, and a scalar logical done flag. RunMat starts each file with an empty double matrix as userdata. Keep returning `false` to read another batch from the same file.",
+                "A native, unrestricted session with an immutable range-capable provider can gather tables or timetables from a `parquetDatastore` over selected files or folders. The first file binds variable names, selected columns and row times. Gather decodes one row group at a time and `gather(tail(T,k))` retains the last `k` rows. File, row-group, and positive integer `ReadSize` settings preserve the same gathered row order.",
                 "Gather the value before saving it, querying its size, or applying a table predicate. Finite-managed tall execution, file-backed unary arithmetic, nonuniform partial-file output, other datastore sources, and custom-object batches are unavailable.",
             ],
         }],

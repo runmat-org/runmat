@@ -200,3 +200,89 @@ fn owned_builtin_result_uses_its_selected_inline_limit_without_widening_direct()
     });
     result.validate_for_portable_transport(&task).unwrap();
 }
+
+#[test]
+fn selected_local_parquet_reserves_the_existing_pool_but_refuses_portable_results() {
+    use runmat_execution::{
+        resource::Capability, task::Callable, Digest, ProgramCallable, TaskExecutableIdentity,
+    };
+    let mut fixture = common::fixture(1, 1);
+    fixture
+        .driver
+        .handle(DriverCommand::AdmitWorkerSoftwareCapabilities {
+            worker_id: fixture.workers[0],
+            capabilities: std::collections::BTreeSet::from([Capability::ProcessIsolation]),
+        })
+        .unwrap();
+    fixture
+        .driver
+        .handle(DriverCommand::RefreshPoolCapabilities {
+            pool_id: fixture.pool,
+        })
+        .unwrap();
+    let mut submission = common::task("parquet", fixture.scope, fixture.pool, RetryPolicy::Never);
+    submission.request.executable =
+        TaskExecutableIdentity::SelectedLocalParquet(Digest::sha256(b"selected-plan"));
+    submission.request.callable = Callable::for_program(
+        "selected-local-parquet",
+        &ProgramCallable::builtin("readall").unwrap(),
+    );
+    submission.request.outputs.requested_outputs = 0;
+    submission
+        .request
+        .resources
+        .required_capabilities
+        .insert(Capability::ProcessIsolation);
+    let task_id = submission.request.id;
+    assert!(fixture
+        .driver
+        .handle(DriverCommand::Submit(Box::new(submission.clone())))
+        .is_err());
+    assert!(fixture
+        .driver
+        .handle(DriverCommand::SubmitBatch(vec![submission.clone()]))
+        .is_err());
+    let mut with_retry = submission.clone();
+    with_retry.request.retry = RetryPolicy::IdempotentInfrastructure;
+    assert!(fixture
+        .driver
+        .handle(DriverCommand::SubmitSelectedLocalParquetBatch(vec![
+            with_retry
+        ]))
+        .is_err());
+    let actions = fixture
+        .driver
+        .handle(DriverCommand::SubmitSelectedLocalParquetBatch(vec![
+            submission,
+        ]))
+        .unwrap();
+    let request = actions
+        .iter()
+        .find_map(|action| match action {
+            DriverAction::Launch(request) => Some(request),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(request.task_id, task_id);
+    assert_eq!(request.worker_id, fixture.workers[0]);
+    assert!(request.task.program_artifact_id().is_none());
+    let mut result = runmat_execution_runner::AttemptSuccess::new(
+        request,
+        vec![ValuePayload::Inline(Box::new(InlineValue::Logical(true)))],
+        Vec::new(),
+        1,
+        0,
+        0,
+    )
+    .unwrap();
+    assert!(result
+        .validate_for_portable_transport(&request.task)
+        .is_err());
+    let runmat_execution_runner::AttemptSuccess::Values { outputs, .. } = &mut result else {
+        unreachable!();
+    };
+    outputs.clear();
+    result
+        .validate_for_portable_transport(&request.task)
+        .unwrap();
+}

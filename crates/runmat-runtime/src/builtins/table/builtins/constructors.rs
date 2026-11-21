@@ -242,6 +242,9 @@ pub(crate) async fn rowfilter_builtin(
         ));
     }
     let args = gather_retained_values(&args, runtime.as_ref()).await?;
+    if args.len() == 1 {
+        return super::row_filter::variables(runtime.as_ref(), &args[0]).await;
+    }
     let fields = [
         (
             "Variables",
@@ -384,6 +387,16 @@ pub(crate) async fn parquet_datastore_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    use runmat_builtins::{
+        ParquetDatastoreControl, PARQUET_DATASTORE_DESCRIPTOR, PARQUET_DATASTORE_TOO_MANY_OUTPUTS,
+    };
+
+    crate::output_count::validate_bounded_outputs_in(
+        &PARQUET_DATASTORE_DESCRIPTOR,
+        &PARQUET_DATASTORE_TOO_MANY_OUTPUTS,
+        "parquetDatastore",
+        runtime.as_ref(),
+    )?;
     ensure_table_class_registered();
     if args
         .iter()
@@ -393,6 +406,10 @@ pub(crate) async fn parquet_datastore_builtin(
             "parquetDatastore: typed-integer constructor arguments are not supported",
         ));
     }
+    let location = args
+        .first()
+        .ok_or_else(|| invalid_argument("parquetDatastore: files location is required"))?;
+    super::tall::input::validate_parquet_constructor_location(location)?;
     let args = gather_retained_values(&args, runtime.as_ref()).await?;
     let Some(files) = args.first().cloned() else {
         return Err(invalid_argument(
@@ -406,11 +423,15 @@ pub(crate) async fn parquet_datastore_builtin(
     }
     let mut read_size = Value::from("rowgroup");
     let mut block_size = Value::Num(128_000_000.0);
+    let mut projection = super::super::import::DatastoreProjectionOptions::default();
     let mut idx = 1usize;
     while idx < args.len() {
         let name = scalar_text(&args[idx], "parquetDatastore option")?;
         let value = args[idx + 1].clone();
-        if name.eq_ignore_ascii_case("ReadSize") {
+        let control = ParquetDatastoreControl::parse(&name).ok_or_else(|| {
+            invalid_argument(format!("parquetDatastore: unsupported option '{name}'"))
+        })?;
+        if control == ParquetDatastoreControl::ReadSize {
             read_size = match &value {
                 Value::String(runmat_value::StringElement::Text(text))
                     if text.eq_ignore_ascii_case("file")
@@ -430,22 +451,86 @@ pub(crate) async fn parquet_datastore_builtin(
                     Value::Num(array_datastore_positive_double_integer(&value, "ReadSize")? as f64)
                 }
             };
-        } else if name.eq_ignore_ascii_case("BlockSize") {
+        } else if control == ParquetDatastoreControl::BlockSize {
             block_size =
                 Value::Num(array_datastore_positive_double_integer(&value, "BlockSize")? as f64);
         } else {
-            return Err(invalid_argument(format!(
-                "parquetDatastore: unsupported option '{name}'"
-            )));
+            projection.set(control, &value)?;
         }
         idx += 2;
     }
-    let fields = [
+    use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
+    use crate::execution::{
+        object::{construct_object_from_fields_with_native, ObjectNativeInitialization},
+        RootedValue,
+    };
+    let session = runtime
+        .as_ref()
+        .map(|runtime| {
+            let allocation = CapturedHostAllocation::capture(runtime).map_err(|source| {
+                host_allocation_runtime_error(
+                    Some(runtime),
+                    "RunMat:parquetDatastore:HostAllocation",
+                    "parquetDatastore: cursor allocation authority is unavailable",
+                    source,
+                )
+            })?;
+            // Metadata remains constructible in a finite session. Its cursor
+            // cannot later adopt the unrestricted Arrow decoder by rebinding.
+            Ok::<_, crate::RuntimeError>(
+                (!allocation.is_managed()).then(|| runtime.session_lease()),
+            )
+        })
+        .transpose()?
+        .flatten();
+    let projection = projection.properties()?;
+    let cursor = runmat_value::ParquetDatastoreCursor::new(session);
+    #[cfg(not(target_arch = "wasm32"))]
+    let (files, cursor) = match super::tall::prepare_parquet_input(runtime.as_ref(), &files)? {
+        Some(prepared) => {
+            if projection
+                .iter()
+                .any(|(name, _)| matches!(*name, "FileExtensions" | "IncludeSubfolders"))
+            {
+                return Err(crate::build_runtime_error(
+                    "parquetDatastore: a fresh FileSet already supplies the exact file list",
+                )
+                .with_builtin("parquetDatastore")
+                .with_identifier("RunMat:parquetDatastore:FileSetLocationOptionsUnavailable")
+                .build());
+            }
+            prepared
+        }
+        None => (files, cursor),
+    };
+    let mut fields = vec![
         ("Files", files),
         ("ReadSize", read_size),
         ("BlockSize", block_size),
     ];
-    construct_descriptor_object(runtime.as_ref(), PARQUET_DATASTORE_CLASS, &fields)
+    fields.extend(projection);
+    let descriptor = construct_object_from_fields_with_native(
+        runtime.as_ref(),
+        PARQUET_DATASTORE_CLASS.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+        Some(ObjectNativeInitialization::ParquetDatastoreCursor(cursor)),
+    )?;
+    let target = runmat_gc::gc_allocate_rooted(descriptor.value().clone()).map_err(|source| {
+        crate::runtime_error::semantic_error_with_source(
+            "RunMat:parquetDatastore:Allocation",
+            "parquetDatastore: could not allocate the datastore receiver",
+            source,
+        )
+    })?;
+    let handle = RootedValue::in_optional_context(
+        Value::HandleObject(runmat_value::HandleRef {
+            class_name: PARQUET_DATASTORE_CLASS.owned().into(),
+            target: target.handle(),
+            valid: true,
+        }),
+        runtime.as_ref(),
+    )?;
+    Ok(handle.into_value_and_lease().0)
 }
 
 fn construct_descriptor_object(

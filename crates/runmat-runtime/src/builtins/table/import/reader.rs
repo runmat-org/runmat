@@ -208,15 +208,39 @@ pub(in crate::builtins::table) async fn read_spreadsheet_cells(
 }
 
 pub(in crate::builtins::table) async fn read_file_bytes(path: &Path) -> BuiltinResult<Vec<u8>> {
-    let mut file = File::open_async(path).await.map_err(|err| {
-        table_error_with_source(
-            &TABLE_ERROR_IO,
-            format!("readtable: unable to open '{}': {err}", path.display()),
-            err,
-        )
-    })?;
+    read_file_bytes_checked(path, &|| Ok(())).await
+}
+
+pub(in crate::builtins::table) async fn read_file_bytes_checked(
+    path: &Path,
+    check: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<Vec<u8>> {
+    use std::{
+        future::{poll_fn, Future},
+        task::Poll,
+    };
+
+    let mut opening = std::pin::pin!(File::open_async(path));
+    let mut file = poll_fn(|cx| {
+        if let Err(error) = check() {
+            return Poll::Ready(Err(error));
+        }
+        opening.as_mut().poll(cx).map(|result| {
+            check()?;
+            result.map_err(|err| {
+                table_error_with_source(
+                    &TABLE_ERROR_IO,
+                    format!("readtable: unable to open '{}': {err}", path.display()),
+                    err,
+                )
+            })
+        })
+    })
+    .await?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(|err| {
+    let read = file.read_to_end(&mut bytes);
+    check()?;
+    read.map_err(|err| {
         table_error_with_source(
             &TABLE_ERROR_IO,
             format!("readtable: unable to read '{}': {err}", path.display()),

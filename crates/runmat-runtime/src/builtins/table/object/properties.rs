@@ -1,5 +1,28 @@
 use super::*;
 
+mod defaults;
+pub(super) use defaults::admitted_default_properties;
+
+pub(in crate::builtins::table) fn timetable_row_dimension_name(
+    object: &ObjectInstance,
+) -> BuiltinResult<String> {
+    let properties = table_public_properties(object)?;
+    match properties.fields.get(DIMENSION_NAMES) {
+        Some(Value::StringArray(array)) => match array.data().first() {
+            Some(text) => text
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| invalid_variable("table: dimension name must not be missing")),
+            None => Ok("Time".to_owned()),
+        },
+        Some(Value::Cell(cell)) => match cell.data().first() {
+            Some(value) => scalar_text(value, "dimension name"),
+            None => Ok("Time".to_owned()),
+        },
+        _ => Ok("Time".to_owned()),
+    }
+}
+
 pub(in crate::builtins::table) fn default_properties(
     variable_names: Vec<String>,
     row_names: Option<Vec<String>>,
@@ -39,11 +62,7 @@ pub(in crate::builtins::table) fn default_properties_for_class(
         Value::StringArray(
             StringArray::new(
                 vec![
-                    if class_name.is(TIMETABLE_CLASS) {
-                        "Time".to_string()
-                    } else {
-                        DEFAULT_ROW_DIM_NAME.to_string()
-                    },
+                    default_row_dimension(class_name.is(TIMETABLE_CLASS)).to_string(),
                     DEFAULT_VARIABLE_DIM_NAME.to_string(),
                 ],
                 vec![1, 2],
@@ -74,6 +93,14 @@ pub(in crate::builtins::table) fn default_properties_for_class(
     props.insert(DESCRIPTION, Value::string(String::new()));
     props.insert(USER_DATA, Value::Tensor(Tensor::zeros(vec![0, 0])));
     props.finish()
+}
+
+fn default_row_dimension(timetable: bool) -> &'static str {
+    if timetable {
+        "Time"
+    } else {
+        DEFAULT_ROW_DIM_NAME
+    }
 }
 
 pub(in crate::builtins::table) fn table_public_properties(

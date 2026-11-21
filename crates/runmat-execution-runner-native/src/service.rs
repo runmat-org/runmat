@@ -17,6 +17,7 @@ use runmat_value::{Value, ValueSequence};
 
 use crate::config::fresh_scope_id;
 use crate::driver::{LocalDriver, TaskCompletion};
+mod parquet;
 use crate::durable::DurableJobBridge;
 use crate::{NativeExecutionConfig, NativeExecutionResult};
 
@@ -131,11 +132,19 @@ pub struct NativeExecutionService {
     selected_script_jobs: bool,
     selected_script_project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     local_job_resources: runmat_execution::resource::ResourceRequest,
+    selected_parquet_worker: bool,
     remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
     state: Mutex<State>,
 }
 
 impl NativeExecutionService {
+    /// Enable only for the current native application binary when it
+    /// handles the dedicated Parquet marker before ordinary session setup.
+    pub fn with_selected_parquet_worker(mut self) -> Self {
+        self.selected_parquet_worker = true;
+        self
+    }
+
     fn submit_selected_graph_job(
         &self,
         call: &DeferredCall,
@@ -229,6 +238,7 @@ impl NativeExecutionService {
             selected_script_jobs,
             selected_script_project: None,
             local_job_resources,
+            selected_parquet_worker: false,
             remote_jobs: None,
             state: Mutex::new(State {
                 next_future: 0,
@@ -293,6 +303,37 @@ impl NativeExecutionService {
 }
 
 impl RuntimeExecutionServices for NativeExecutionService {
+    fn selected_parquet_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
+        parquet::pool(self)
+    }
+
+    fn check_selected_parquet_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError> {
+        parquet::check_handle(self, pool)
+    }
+
+    fn execute_selected_parquet_wave<'a>(
+        &'a self,
+        selected: &PoolHandle,
+        inputs: Vec<runmat_runtime::execution::native_parquet::ParquetWorkInput<'a>>,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            Vec<Vec<runmat_runtime::execution::RootedValue>>,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        self.check_selected_parquet_pool(selected)?;
+        let pool = parquet::pool(self)?;
+        if pool.handle != *selected {
+            return Err(ExecutionServiceError::UnknownHandle);
+        }
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, || {
+            parquet::run(self, pool, inputs, runtime)
+        })
+    }
+
     fn supports_script_jobs(&self) -> bool {
         self.selected_script_jobs
     }
@@ -449,7 +490,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             }
         };
         self.driver
-            .resize_pool(workers)
+            .resize_pool(request.workers)
             .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         let mut state = self.state.lock().expect("native service poisoned");
         if previous_workers.is_some_and(|previous| previous != workers) {
@@ -1094,11 +1135,11 @@ impl RuntimeExecutionServices for NativeExecutionService {
             .map(|record| record.handle.clone())
     }
 
-    fn submit_job_with_captured_task_hooks(
+    fn submit_job_with_captured_attachments(
         &self,
         call: DeferredCall,
         options: DurableJobOptions,
-        files: runmat_runtime::execution::CapturedExplicitTaskHooks,
+        files: runmat_runtime::execution::CapturedExplicitGraphAttachments,
     ) -> Result<JobHandle, ExecutionServiceError> {
         if let runmat_types::SpawnSafetyFact::NotSpawnSafe { reason } = call.spawn_safety {
             return Err(ExecutionServiceError::SpawnUnsafe(reason));
@@ -1108,25 +1149,15 @@ impl RuntimeExecutionServices for NativeExecutionService {
             runmat_runtime::execution::DeferredProgram::SelectedGraph(_)
         ) {
             return Err(ExecutionServiceError::Failed(
-                "explicit task hook attachments require native retained Graph execution".into(),
+                "explicit attachments require native retained Graph execution".into(),
             ));
         }
         let (original, files) = files.into_sources();
         if original.is_cancelled() {
             return Err(ExecutionServiceError::Cancelled);
         }
-        let files = crate::supervisor::ExplicitGraphTaskHooks::new(
-            files
-                .map(
-                    |(kind, digest, source)| crate::supervisor::ExplicitTaskHookFile {
-                        name: kind.file_name().into(),
-                        digest,
-                        source,
-                    },
-                )
-                .collect(),
-        )
-        .map_err(ExecutionServiceError::Failed)?;
+        let files = crate::supervisor::ExplicitGraphTaskHooks::from_capture(files)
+            .map_err(ExecutionServiceError::Failed)?;
         let _ = self.prune_expired_job_receipts();
         let requested_outputs = u16::try_from(call.invocation.requested_outputs())
             .map_err(|_| ExecutionServiceError::InvalidOutputContract)?;

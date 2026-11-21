@@ -213,6 +213,33 @@ pub enum TaskRetention {
 }
 
 pub trait RuntimeExecutionServices {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn selected_parquet_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
+        Err(ExecutionServiceError::Infrastructure(
+            "the selected execution adapter has no bounded local Parquet workers".into(),
+        ))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn check_selected_parquet_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError> {
+        self.inspect_pool(pool).map(|_| ())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn execute_selected_parquet_wave<'a>(
+        &'a self,
+        _pool: &PoolHandle,
+        _inputs: Vec<super::native_parquet::ParquetWorkInput<'a>>,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, Vec<Vec<super::RootedValue>>, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Infrastructure(
+            "the selected execution adapter has no bounded local Parquet workers".into(),
+        ))
+    }
+
     fn cpu_cooperation_policy(&self) -> CpuCooperationPolicy {
         CpuCooperationPolicy::NeverYield
     }
@@ -538,14 +565,14 @@ pub trait RuntimeExecutionServices {
             self.submit_job(call, options)
         })
     }
-    fn submit_job_with_captured_task_hooks(
+    fn submit_job_with_captured_attachments(
         &self,
         _call: DeferredCall,
         _options: DurableJobOptions,
-        _files: super::CapturedExplicitTaskHooks,
+        _files: super::CapturedExplicitGraphAttachments,
     ) -> Result<JobHandle, ExecutionServiceError> {
         Err(ExecutionServiceError::Failed(
-            "explicit task hook attachments are unavailable in this execution backend".into(),
+            "explicit Graph attachments are unavailable in this execution backend".into(),
         ))
     }
     fn await_job(

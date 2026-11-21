@@ -67,7 +67,10 @@ fn six_identities_have_host_scalar_classes_without_invented_services() {
             Some(StaticClassIdentity::new(entry.identity.name).owned())
         );
         assert!(object.properties_complete);
-        assert_eq!(object.handle_semantics, Some(false));
+        assert_eq!(
+            object.handle_semantics,
+            Some(entry.identity.name == PARQUET_DATASTORE_ENTRY.identity.name)
+        );
         assert!(entry.contract.capabilities.is_empty());
         assert_eq!(
             entry.placement.residency,
@@ -328,6 +331,13 @@ fn parquet_read_size_is_option_dependent_and_sparse_integer_payloads_reject() {
         property(&default.outputs[0], "ReadSize").kind,
         ValueKindFact::String
     );
+    assert!(!check(
+        &PARQUET_DATASTORE_ENTRY,
+        vec![numeric(NumericClass::Double, ShapeFact::Scalar)],
+        Vec::new()
+    )
+    .diagnostics
+    .is_empty());
     let numeric_size = check(
         &PARQUET_DATASTORE_ENTRY,
         vec![

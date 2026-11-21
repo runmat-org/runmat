@@ -52,11 +52,23 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 "unsupported Parquet option",
                 index,
             )),
-            Some(ParquetReadControl::RowFilter) => diagnostics.push(argument_error(
-                "RM-PARQUETREAD-UNSUPPORTED",
-                "RowFilter is not implemented",
-                index,
-            )),
+            Some(ParquetReadControl::RowFilter) => {
+                if let Some(value) = request.arguments.get(index + 1) {
+                    match &value.kind {
+                        ValueKindFact::Unknown => {}
+                        ValueKindFact::Object(object)
+                            if object
+                                .runtime_class
+                                .as_ref()
+                                .is_none_or(|class| class.is(crate::ROWFILTER_STANDARD_CLASS)) => {}
+                        _ => diagnostics.push(argument_error(
+                            "RM-PARQUETREAD-ROWFILTER",
+                            "RowFilter requires a typed row predicate",
+                            index + 1,
+                        )),
+                    }
+                }
+            }
             Some(ParquetReadControl::OutputType) => {
                 if let Some(label) = request.literals.literal_string_at(index + 1) {
                     output_type = ParquetOutputType::parse_label(&label);

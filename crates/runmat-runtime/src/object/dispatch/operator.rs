@@ -302,3 +302,35 @@ async fn operator_method_dispatch(
         None => Ok(None),
     }
 }
+
+/// Logical builtins are the common VM/native ingress for `&`, `|` and `~`.
+/// Try the ordinary method authority on object operands before treating them
+/// as primitive truth values. Preserve operand order in a right-side method.
+pub(crate) async fn try_logical_overload(
+    runtime: Option<&crate::context::RuntimeContext>,
+    lhs: &Value,
+    rhs: Option<&Value>,
+    name: &str,
+) -> Result<OperatorMethodDispatch, RuntimeError> {
+    let is_object = |value: &Value| matches!(value, Value::Object(_) | Value::HandleObject(_));
+    let left = is_object(lhs);
+    let right = rhs.filter(|value| is_object(value));
+    if !left && right.is_none() {
+        return Ok(None);
+    }
+    let args = match rhs {
+        Some(rhs) => {
+            crate::call::BuiltinArguments::from_borrowed(&[lhs.clone(), rhs.clone()], runtime)?
+        }
+        None => crate::call::BuiltinArguments::from_borrowed(std::slice::from_ref(lhs), runtime)?,
+    };
+    if left {
+        if let Some(value) = operator_method_dispatch(runtime, lhs, args.fork(), name).await? {
+            return Ok(Some(value));
+        }
+    }
+    match right {
+        Some(right) => operator_method_dispatch(runtime, right, args, name).await,
+        None => Ok(None),
+    }
+}

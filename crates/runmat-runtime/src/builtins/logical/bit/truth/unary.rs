@@ -7,12 +7,18 @@ use crate::BuiltinResult;
 use super::{contract, operand, provider};
 
 pub(crate) async fn execute(
+    runtime: Option<&crate::context::RuntimeContext>,
     value: Value,
     operation: LogicalUnaryOperator,
 ) -> BuiltinResult<RootedValue> {
+    let (name, invalid) = contract::unary(operation);
+    if let Some(result) =
+        crate::object::dispatch::try_logical_overload(runtime, &value, None, name).await?
+    {
+        return Ok(result);
+    }
     let _input =
         RootedValueLease::for_traced(&value).map_err(|error| error.into_runtime_error())?;
-    let (name, invalid) = contract::unary(operation);
     if let Value::Object(object) = value {
         if crate::builtins::table::is_tabular_object(&object) {
             let variables = crate::builtins::table::table_variables(&object)
