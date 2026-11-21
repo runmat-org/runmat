@@ -426,6 +426,26 @@ mod tests {
         });
         let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
             .with_service_ports(RuntimeServicePorts::default().with_parallel(policy));
+        let preview_table = crate::builtins::table::table_from_columns(
+            vec!["Exact".into(), "Text".into()],
+            vec![
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new_integer(
+                        runmat_value::IntegerStorage::U64(vec![1, u64::MAX]),
+                        vec![2, 1],
+                    )
+                    .unwrap(),
+                ),
+                runmat_value::Value::StringArray(
+                    runmat_value::StringArray::new(
+                        vec!["excluded".into(), "界\r\nx".into()],
+                        vec![2, 1],
+                    )
+                    .unwrap(),
+                ),
+            ],
+        )
+        .unwrap();
         let entries = {
             let _scope = runtime.enter();
             let request = crate::output_count::push_output_count(Some(0)).unwrap();
@@ -526,9 +546,11 @@ mod tests {
                 ),
                 1.0,
             );
+            runmat_value::set_display_spacing(runmat_value::DisplaySpacing::Compact);
+            run_tail(preview_table, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 8);
+            assert_eq!(entries.len(), 9);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -543,6 +565,13 @@ mod tests {
                 "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n"
             );
             assert_eq!(entries[7].text, "    [7]  'O''Brien'\n");
+            assert_eq!(
+                entries[8].text,
+                format!(
+                    "1x2 table\n{:<20}  Text  \n18446744073709551615  界\nx  \n",
+                    "Exact"
+                )
+            );
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };

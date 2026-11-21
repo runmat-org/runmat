@@ -28,6 +28,63 @@ pub(super) fn with_console_lines(
     Ok(())
 }
 
+/// Stream the equivalent of joining `str::lines()` and recording a console
+/// line. A CRLF pair can span writes from an individual cell or row renderer.
+pub(super) fn with_console_text(
+    out: &mut dyn Write,
+    render: impl FnOnce(&mut dyn Write) -> fmt::Result,
+) -> fmt::Result {
+    with_console_lines(out, |out| {
+        let mut text = DisplayText {
+            out,
+            pending_cr: false,
+            ends_with_newline: false,
+            wrote_text: false,
+        };
+        render(&mut text)?;
+        if text.pending_cr {
+            text.out.write_char('\r')?;
+            text.ends_with_newline = false;
+        }
+        if text.wrote_text && !text.ends_with_newline {
+            text.out.write_char('\n')?;
+        }
+        Ok(())
+    })
+}
+
+struct DisplayText<'a> {
+    out: &'a mut dyn Write,
+    pending_cr: bool,
+    ends_with_newline: bool,
+    wrote_text: bool,
+}
+
+impl Write for DisplayText<'_> {
+    fn write_str(&mut self, mut text: &str) -> fmt::Result {
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.wrote_text = true;
+        if std::mem::take(&mut self.pending_cr) && !text.starts_with('\n') {
+            self.out.write_char('\r')?;
+        }
+        self.ends_with_newline = text.ends_with('\n');
+        while let Some(at) = text.find('\r') {
+            self.out.write_str(&text[..at])?;
+            text = &text[(at + 1)..];
+            if text.is_empty() {
+                self.pending_cr = true;
+                return Ok(());
+            }
+            if !text.starts_with('\n') {
+                self.out.write_char('\r')?;
+            }
+        }
+        self.out.write_str(text)
+    }
+}
+
 struct ConsoleLines<'a> {
     out: &'a mut dyn Write,
     pending_newline: bool,
@@ -76,16 +133,7 @@ pub(super) fn write_int(
             IntValue::U64(value) => write!(out, "{value:016x}"),
         };
     }
-    match value {
-        IntValue::I8(v) => write!(out, "{v}"),
-        IntValue::I16(v) => write!(out, "{v}"),
-        IntValue::I32(v) => write!(out, "{v}"),
-        IntValue::I64(v) => write!(out, "{v}"),
-        IntValue::U8(v) => write!(out, "{v}"),
-        IntValue::U16(v) => write!(out, "{v}"),
-        IntValue::U32(v) => write!(out, "{v}"),
-        IntValue::U64(v) => write!(out, "{v}"),
-    }
+    value.write_decimal(out)
 }
 
 pub(super) fn format_scalar_number(value: f64) -> String {

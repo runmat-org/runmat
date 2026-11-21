@@ -165,15 +165,21 @@ impl IntValue {
     /// Returns the exact base-10 representation without narrowing through a
     /// signed integer or floating-point compatibility path.
     pub fn decimal_string(&self) -> String {
+        let mut text = String::new();
+        self.write_decimal(&mut text).expect("writing to a String");
+        text
+    }
+
+    pub fn write_decimal(&self, out: &mut dyn std::fmt::Write) -> std::fmt::Result {
         match self {
-            IntValue::I8(value) => value.to_string(),
-            IntValue::I16(value) => value.to_string(),
-            IntValue::I32(value) => value.to_string(),
-            IntValue::I64(value) => value.to_string(),
-            IntValue::U8(value) => value.to_string(),
-            IntValue::U16(value) => value.to_string(),
-            IntValue::U32(value) => value.to_string(),
-            IntValue::U64(value) => value.to_string(),
+            IntValue::I8(value) => write!(out, "{value}"),
+            IntValue::I16(value) => write!(out, "{value}"),
+            IntValue::I32(value) => write!(out, "{value}"),
+            IntValue::I64(value) => write!(out, "{value}"),
+            IntValue::U8(value) => write!(out, "{value}"),
+            IntValue::U16(value) => write!(out, "{value}"),
+            IntValue::U32(value) => write!(out, "{value}"),
+            IntValue::U64(value) => write!(out, "{value}"),
         }
     }
 

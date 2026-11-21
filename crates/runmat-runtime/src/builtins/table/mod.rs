@@ -26,7 +26,7 @@ pub(crate) use self::containers::{
     categorical_min_evaluate, categorical_observation_labels, timetable_row_times,
     CategoricalComparison,
 };
-pub(crate) use self::display::categorical_label_at;
+pub(crate) use self::display::{categorical_label_at, ManagedTablePreview};
 pub use self::display::{table_display_text, table_summary_text};
 use self::facade::*;
 pub use self::metadata::*;

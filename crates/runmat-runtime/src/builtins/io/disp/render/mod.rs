@@ -56,6 +56,7 @@ pub(crate) enum FinitePreview<'a> {
     Sparse(&'a runmat_value::SparseTensor),
     Text(TextPreview<'a>),
     Cell(CellPreview<'a>),
+    Table(crate::builtins::table::ManagedTablePreview<'a>),
 }
 
 impl<'a> FinitePreview<'a> {
@@ -75,6 +76,9 @@ impl<'a> FinitePreview<'a> {
         if let Value::Cell(value) = value {
             return CellPreview::new(value).map(Self::Cell);
         }
+        if let Some(table) = crate::builtins::table::ManagedTablePreview::new(value) {
+            return Some(Self::Table(table));
+        }
         TextPreview::from_value(value).map(Self::Text)
     }
 
@@ -84,6 +88,7 @@ impl<'a> FinitePreview<'a> {
             Self::Dense(grid) => grid.scratch_columns(),
             Self::Text(text) => text.scratch_columns(),
             Self::Cell(cell) => cell.scratch_columns(),
+            Self::Table(table) => table.width(),
         }
     }
 
@@ -102,6 +107,9 @@ impl<'a> FinitePreview<'a> {
             Self::Sparse(value) => value.write_display(out, presentation.numeric),
             Self::Text(text) => text.write_console(out, widths),
             Self::Cell(cell) => cell.write_console(out, widths, presentation),
+            Self::Table(table) => {
+                with_console_text(out, |out| table.write(out, widths, presentation))
+            }
         }
     }
 }

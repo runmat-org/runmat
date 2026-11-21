@@ -1,88 +1,247 @@
 use super::*;
 use crate::builtins::datetime::DatetimeTextView;
-use runmat_value::{format_number, get_display_presentation, DisplaySpacing};
+use runmat_value::{get_display_presentation, DisplayPresentation, DisplaySpacing, StringElement};
+use std::fmt::{self, Write};
 
 pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
-    let object = match value {
-        Value::Object(object) if is_tabular_class(object) => object,
-        _ => return Err(invalid_argument("table display expects tabular object")),
-    };
-    let class_label = if object.is_class(TIMETABLE_CLASS) {
-        TIMETABLE_CLASS
-    } else {
-        TABLE_CLASS
-    };
-    let names = table_variable_names_from_object(object)?;
-    let variables = table_variables_ref(object)?;
-    let rows = table_height(object)?;
-    let preview = rows.min(12);
+    let object = table_object(value)
+        .ok_or_else(|| invalid_argument("table display expects tabular object"))?;
+    let layout = TableLayout::new(
+        object,
+        ColumnNames::Owned(table_variable_names_from_object(object)?),
+    )?;
     let runtime = crate::context::legacy::active();
-    let mut widths = names.iter().map(|name| name.len()).collect::<Vec<_>>();
-    let rendered_cols = names
-        .iter()
-        .enumerate()
-        .map(|(col, name)| {
-            let value = variables.and_then(|variables| variables.fields.get(name));
-            let datetime = value.and_then(|value| {
+    let temporal = (0..layout.width())
+        .map(|column| {
+            layout.value(column).and_then(|value| {
                 DatetimeTextView::new(value, runtime.as_ref())
                     .ok()
                     .flatten()
-            });
-            let cells = (0..preview)
-                .map(|row| {
-                    value.map_or_else(String::new, |value| {
-                        render_table_cell(value, datetime.as_ref(), row)
-                    })
-                })
-                .collect::<Vec<_>>();
-            for cell in &cells {
-                widths[col] = widths[col].max(cell.len());
-            }
-            cells
+            })
         })
         .collect::<Vec<_>>();
+    let mut widths = vec![0; layout.width()];
+    let mut text = String::new();
+    layout
+        .write(
+            &mut text,
+            &mut widths,
+            &temporal,
+            get_display_presentation(),
+        )
+        .map_err(|_| invalid_argument("table display could not render the column layout"))?;
+    Ok(text)
+}
 
-    let mut lines = Vec::new();
-    lines.push(format!("{rows}x{} {class_label}", names.len()));
-    if names.is_empty() {
-        return Ok(lines.join("\n"));
-    }
-    let presentation = get_display_presentation();
-    let header = names
-        .iter()
-        .enumerate()
-        .map(|(idx, name)| {
-            let padded = format!("{name:<width$}", width = widths[idx]);
-            if presentation.markup {
-                let text = padded
-                    .replace('&', "&amp;")
-                    .replace('<', "&lt;")
-                    .replace('>', "&gt;");
-                format!("<b>{text}</b>")
-            } else {
-                padded
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("  ");
-    lines.push(header);
-    if presentation.spacing == DisplaySpacing::Loose && preview != 0 {
-        lines.push(String::new());
-    }
-    for row in 0..preview {
-        lines.push(
-            rendered_cols
+enum ColumnNames<'a> {
+    Declared(&'a [StringElement]),
+    Owned(Vec<String>),
+}
+
+struct TableLayout<'a> {
+    rows: usize,
+    class: runmat_types::StaticClassIdentity,
+    names: ColumnNames<'a>,
+    variables: Option<&'a StructValue>,
+}
+
+/// Borrow canonical metadata and columns. The caller admits the width scratch
+/// and output bytes using the same captured workspace as row selection.
+pub(crate) struct ManagedTablePreview<'a>(TableLayout<'a>);
+
+impl<'a> ManagedTablePreview<'a> {
+    pub(crate) fn new(value: &'a Value) -> Option<Self> {
+        let object = table_object(value)?;
+        let Value::Struct(props) = object
+            .property(TABLE_PROPERTIES_FIELD)
+            .or_else(|| object.property(PROPERTIES_MEMBER))?
+        else {
+            return None;
+        };
+        let Value::StringArray(names) = props.fields.get(VARIABLE_NAMES)? else {
+            return None;
+        };
+        names.validate_layout().ok()?;
+        let layout = TableLayout::new(object, ColumnNames::Declared(names.data())).ok()?;
+        let variables = layout.variables?;
+        if names.data().len() != variables.fields.len()
+            || !names
+                .data()
                 .iter()
-                .enumerate()
-                .map(|(col, cells)| format!("{:<width$}", cells[row], width = widths[col]))
-                .collect::<Vec<_>>()
-                .join("  "),
-        );
+                .zip(variables.fields.keys())
+                .all(|(declared, key)| declared.as_str() == Some(key))
+            || (layout.rows != 0 && !variables.fields.values().all(cell_is_managed))
+        {
+            return None;
+        }
+        Some(Self(layout))
     }
-    if preview < rows {
-        lines.push(format!("... {} more rows", rows - preview));
+
+    pub(crate) fn width(&self) -> usize {
+        self.0.width()
     }
-    Ok(lines.join("\n"))
+
+    pub(crate) fn write(
+        &self,
+        out: &mut dyn Write,
+        widths: &mut [usize],
+        presentation: DisplayPresentation,
+    ) -> fmt::Result {
+        self.0.write(out, widths, &[], presentation)
+    }
+}
+
+impl<'a> TableLayout<'a> {
+    fn new(object: &'a ObjectInstance, names: ColumnNames<'a>) -> BuiltinResult<Self> {
+        Ok(Self {
+            rows: table_height(object)?,
+            class: if object.is_class(TIMETABLE_CLASS) {
+                TIMETABLE_CLASS
+            } else {
+                TABLE_CLASS
+            },
+            names,
+            variables: table_variables_ref(object)?,
+        })
+    }
+
+    fn width(&self) -> usize {
+        match &self.names {
+            ColumnNames::Declared(names) => names.len(),
+            ColumnNames::Owned(names) => names.len(),
+        }
+    }
+
+    fn name(&self, column: usize) -> Option<&str> {
+        match &self.names {
+            ColumnNames::Declared(names) => names.get(column)?.as_str(),
+            ColumnNames::Owned(names) => names.get(column).map(String::as_str),
+        }
+    }
+
+    fn value(&self, column: usize) -> Option<&'a Value> {
+        self.variables?.fields.get(self.name(column)?)
+    }
+
+    fn cell(
+        &self,
+        out: &mut dyn Write,
+        temporal: &[Option<DatetimeTextView<'_>>],
+        row: usize,
+        column: usize,
+        presentation: DisplayPresentation,
+    ) -> fmt::Result {
+        if let Some(value) = self.value(column) {
+            let datetime = temporal.get(column).and_then(Option::as_ref);
+            write_table_cell(out, value, datetime, row, presentation)?;
+        }
+        Ok(())
+    }
+
+    fn write(
+        &self,
+        out: &mut dyn Write,
+        widths: &mut [usize],
+        temporal: &[Option<DatetimeTextView<'_>>],
+        presentation: DisplayPresentation,
+    ) -> fmt::Result {
+        if widths.len() != self.width() {
+            return Err(fmt::Error);
+        }
+        write!(out, "{}x{} {}", self.rows, widths.len(), self.class)?;
+        if widths.is_empty() {
+            return Ok(());
+        }
+        let preview = self.rows.min(12);
+        out.write_char('\n')?;
+        for (column, width) in widths.iter_mut().enumerate() {
+            let name = self.name(column).ok_or(fmt::Error)?;
+            *width = name.len();
+            for row in 0..preview {
+                let mut length = CellWidth::default();
+                self.cell(&mut length, temporal, row, column, presentation)?;
+                *width = (*width).max(length.bytes);
+            }
+            write_separator(out, column)?;
+            let padding = width.checked_sub(name.chars().count()).ok_or(fmt::Error)?;
+            if presentation.markup {
+                out.write_str("<b>")?;
+                write_header_text(out, name)?;
+                write_padding(out, padding)?;
+                out.write_str("</b>")?;
+            } else {
+                out.write_str(name)?;
+                write_padding(out, padding)?;
+            }
+        }
+        if presentation.spacing == DisplaySpacing::Loose && preview != 0 {
+            out.write_char('\n')?;
+        }
+        for row in 0..preview {
+            out.write_char('\n')?;
+            for (column, width) in widths.iter().copied().enumerate() {
+                write_separator(out, column)?;
+                let mut cell = PaddedCell { out, characters: 0 };
+                self.cell(&mut cell, temporal, row, column, presentation)?;
+                let padding = width.checked_sub(cell.characters).ok_or(fmt::Error)?;
+                write_padding(cell.out, padding)?;
+            }
+        }
+        if preview < self.rows {
+            write!(out, "\n... {} more rows", self.rows - preview)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct CellWidth {
+    bytes: usize,
+}
+
+impl Write for CellWidth {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.bytes = self.bytes.checked_add(text.len()).ok_or(fmt::Error)?;
+        Ok(())
+    }
+}
+
+struct PaddedCell<'a> {
+    out: &'a mut dyn Write,
+    characters: usize,
+}
+
+impl Write for PaddedCell<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.characters = self
+            .characters
+            .checked_add(text.chars().count())
+            .ok_or(fmt::Error)?;
+        self.out.write_str(text)
+    }
+}
+
+fn write_padding(out: &mut dyn Write, width: usize) -> fmt::Result {
+    write!(out, "{:width$}", "")
+}
+
+fn write_separator(out: &mut dyn Write, column: usize) -> fmt::Result {
+    if column != 0 {
+        out.write_str("  ")?;
+    }
+    Ok(())
+}
+
+fn write_header_text(out: &mut dyn Write, text: &str) -> fmt::Result {
+    for character in text.chars() {
+        match character {
+            '&' => out.write_str("&amp;")?,
+            '<' => out.write_str("&lt;")?,
+            '>' => out.write_str("&gt;")?,
+            value => out.write_char(value)?,
+        }
+    }
+    Ok(())
 }
 
 pub fn table_summary_text(value: &Value) -> BuiltinResult<String> {
@@ -103,47 +262,87 @@ pub fn table_summary_text(value: &Value) -> BuiltinResult<String> {
     ))
 }
 
-fn render_table_cell(value: &Value, datetime: Option<&DatetimeTextView<'_>>, row: usize) -> String {
+fn cell_is_managed(value: &Value) -> bool {
     match value {
-        Value::Tensor(tensor) => tensor
-            .numeric_value_at(row)
-            .map(|value| match value.into_int_value() {
-                Some(integer) => integer.decimal_string(),
-                None => format_number(value.materialize_f64()),
-            })
-            .unwrap_or_default(),
-        Value::StringArray(array) => array
-            .data()
-            .get(row)
-            .map(|text| text.display().to_string())
-            .unwrap_or_default(),
-        Value::LogicalArray(array) => array
-            .data
-            .get(row)
-            .map(|value| get_display_presentation().logical(*value != 0).to_owned())
-            .unwrap_or_default(),
-        Value::Bool(value) => get_display_presentation().logical(*value).to_owned(),
-        Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => datetime
-            .and_then(|view| view.text(row).ok().flatten())
-            .unwrap_or_else(|| value.to_string()),
-        Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => {
-            categorical_label_at(obj, row).unwrap_or_else(|| value.to_string())
+        Value::Object(object) => !object.is_class(runmat_types::standard::DATETIME),
+        Value::Tensor(_)
+        | Value::SparseTensor(_)
+        | Value::StringArray(_)
+        | Value::String(_)
+        | Value::LogicalArray(_)
+        | Value::Bool(_)
+        | Value::Num(_)
+        | Value::Int(_)
+        | Value::Complex(_)
+        | Value::ObjectArray(_) => true,
+        _ => false,
+    }
+}
+
+fn write_table_cell(
+    out: &mut dyn Write,
+    value: &Value,
+    datetime: Option<&DatetimeTextView<'_>>,
+    row: usize,
+    presentation: DisplayPresentation,
+) -> fmt::Result {
+    match value {
+        Value::Tensor(tensor) => match tensor.numeric_value_at(row) {
+            Some(scalar) => match scalar.into_int_value() {
+                Some(integer) => integer.write_decimal(out),
+                None => {
+                    runmat_value::write_number(out, scalar.materialize_f64(), presentation.numeric)
+                }
+            },
+            None => Ok(()),
+        },
+        Value::SparseTensor(tensor) => tensor.write_display(out, presentation.numeric),
+        Value::Int(integer) => integer.write_decimal(out),
+        Value::Num(number) => runmat_value::write_number(out, *number, presentation.numeric),
+        Value::Complex(real, imaginary) => {
+            runmat_value::write_complex_number(out, *real, *imaginary, presentation.numeric)
         }
-        other => other.to_string(),
+        Value::StringArray(array) => match array.data().get(row) {
+            Some(text) => write!(out, "{}", text.display()),
+            None => Ok(()),
+        },
+        Value::LogicalArray(array) => match array.data.get(row) {
+            Some(value) => out.write_str(presentation.logical(*value != 0)),
+            None => Ok(()),
+        },
+        Value::Bool(value) => out.write_str(presentation.logical(*value)),
+        Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
+            match datetime.and_then(|view| view.text(row).ok().flatten()) {
+                Some(text) => out.write_str(&text),
+                None => write!(out, "{value}"),
+            }
+        }
+        Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => match categorical_text(obj, row) {
+            Some(text) => out.write_str(text),
+            None => write!(out, "{value}"),
+        },
+        other => write!(out, "{other}"),
     }
 }
 
 pub(crate) fn categorical_label_at(object: &ObjectInstance, row: usize) -> Option<String> {
+    categorical_text(object, row).map(ToOwned::to_owned)
+}
+
+fn categorical_text(object: &ObjectInstance, row: usize) -> Option<&str> {
     let code = match object.properties().get("Codes")? {
         Value::Tensor(tensor) => tensor.get2(row, 0).ok()?,
         _ => return None,
     };
     if !code.is_finite() || code < 1.0 {
-        return Some("<undefined>".to_string());
+        return Some("<undefined>");
     }
     let idx = code.round() as usize - 1;
     match object.properties().get("Categories")? {
-        Value::StringArray(array) => array.data().get(idx).map(|text| text.display().to_string()),
+        Value::StringArray(array) => array
+            .data()
+            .get(idx)
+            .map(|text| text.as_str().unwrap_or("<missing>")),
         _ => None,
     }
 }
