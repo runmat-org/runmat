@@ -6,7 +6,8 @@ use runmat_value::{
     DisplaySpacing, Value,
 };
 
-use crate::builtins::strings::common::text_match::as_scalar_text;
+use crate::builtins::common::shape::effective_rank;
+use crate::builtins::strings::common::{scalar_text_input, TextInput};
 use crate::call::BuiltinArguments;
 use crate::context::host_allocation::{require_unbounded_workspace, CapturedHostAllocation};
 use crate::context::RuntimeContext;
@@ -134,7 +135,7 @@ fn presentation(
     };
     let mut seen = [false; 4];
     for index in (0..rest.len()).step_by(2) {
-        let name = as_scalar_text(NAME, &rest[index], runtime)?
+        let name = option_text(&rest[index], runtime)?
             .ok_or_else(|| invalid("option names must be nonmissing text"))?;
         let name = name.as_str();
         let value = &rest[index + 1];
@@ -152,7 +153,7 @@ fn presentation(
         }
         match slot {
             0 => {
-                let text = as_scalar_text(NAME, value, runtime)?
+                let text = option_text(value, runtime)?
                     .ok_or_else(|| invalid("NumericFormat must be nonmissing text"))?;
                 match FormatCommand::decode(text.as_str()) {
                     Some(FormatCommand::Numeric(mode)) => style.numeric = mode,
@@ -160,7 +161,7 @@ fn presentation(
                 }
             }
             1 => {
-                let text = as_scalar_text(NAME, value, runtime)?
+                let text = option_text(value, runtime)?
                     .ok_or_else(|| invalid("LineSpacing must be nonmissing text"))?;
                 style.spacing = match FormatCommand::decode(text.as_str()) {
                     Some(FormatCommand::Compact) => DisplaySpacing::Compact,
@@ -174,6 +175,26 @@ fn presentation(
         }
     }
     Ok(style)
+}
+
+fn option_text<'a>(
+    value: &'a Value,
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<Option<TextInput<'a>>> {
+    match value {
+        Value::String(_) => {}
+        Value::StringArray(array) if array.data().len() == 1 => {}
+        Value::CharArray(array) if array.rows <= 1 && effective_rank(array.shape()) <= 2 => {}
+        _ => return Err(invalid("expected a string scalar or character vector")),
+    }
+    scalar_text_input(value, runtime, |active, source| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            Some(active),
+            "RunMat:formattedDisplayText:AllocationFailed",
+            "formattedDisplayText: could not allocate option text",
+            source,
+        )
+    })
 }
 
 fn logical_flag(value: &Value, name: &str) -> BuiltinResult<bool> {
