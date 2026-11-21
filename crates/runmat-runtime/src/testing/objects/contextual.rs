@@ -68,6 +68,10 @@ pub fn test_suite_object_in_context(
         ),
         ("Tags", string_row(runtime, &test.tags)?),
         ("__runmat_test_id", text(runtime, test.id.as_str())?),
+        (
+            "__runmat_test_selection",
+            text(runtime, test.local_suite_selection().as_str())?,
+        ),
     ];
     object_from_fields_in_context(
         runtime,

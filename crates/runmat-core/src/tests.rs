@@ -10897,6 +10897,41 @@ end
         result.properties().get("Details"),
         Some(runmat_value::Value::Struct(details)) if details.fields.is_empty()
     ));
+    std::fs::write(
+        tmp.path().join("otherSelectionTests.m"),
+        r#"function tests = otherSelectionTests()
+    tests = functiontests(localfunctions);
+end
+function testAlpha(testCase)
+    error('RunMat:Fixture:UnexpectedSelection', 'do not run the other testAlpha');
+end
+function testBeta(testCase)
+    testCase.log('Terse', 'exact-ordered-repeat');
+    testCase.verifyTrue(true);
+end
+"#,
+    )
+    .expect("write second test file with overlapping procedure names");
+    let exact = execute_text_request(
+        &mut session,
+        r#"
+        first = testsuite('selectionTests.m', 'Name', 'testAlpha');
+        second = testsuite('otherSelectionTests.m', 'Name', 'testBeta');
+        selected = [second first second];
+        runner = testrunner('textoutput', LoggingLevel="Terse");
+        ordered = run(runner, selected);
+        assert(numel(ordered) == 3);
+        assert(strcmp(ordered(1).Name, second.Name) && ordered(1).Passed);
+        assert(strcmp(ordered(2).Name, first.Name) && ordered(2).Failed);
+        assert(strcmp(ordered(3).Name, second.Name) && ordered(3).Passed);
+        assert(isempty(run(runner, selected([]))), 'An empty suite must not run the current folder.');
+        "#,
+    )
+    .expect("exec succeeds");
+    assert!(exact.diagnostics.is_empty(), "{:?}", exact.diagnostics);
+    let text: String = exact.streams.iter().map(|entry| entry.text.as_str()).collect();
+    assert_eq!(text.matches("exact-ordered-repeat").count(), 2, "{text:?}");
+    assert!(!text.contains("UnexpectedSelection"), "{text:?}");
     let report_path = tmp.path().join("selection-results.xml");
     std::fs::write(&report_path, "replace this report").expect("old report");
     let junit = execute_text_request(

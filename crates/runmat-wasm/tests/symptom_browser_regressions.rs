@@ -110,13 +110,17 @@ assert(strcmp(kept.Event, 'VerificationFailed'));
         &runtime,
         r#"
 runner = testrunner("textoutput", LoggingLevel="Terse");
-results = runner.run(suite);
-assert(results.Failed && isempty(fieldnames(results.Details)));
+results = run(runner, [suite suite]);
+assert(numel(results) == 2 && results(1).Failed && results(2).Failed);
+assert(isempty(fieldnames(results(1).Details)) && isempty(fieldnames(results(2).Details)));
 "#,
     )
     .await;
     assert!(printed.error.is_none(), "{:?}", printed.error);
-    assert!(shared::stdout_text(&printed).contains("browser diagnostic"));
+    assert_eq!(
+        shared::stdout_text(&printed).matches("browser diagnostic").count(),
+        2
+    );
 
     let minimal = shared::execute_script_with_runtime(
         &runtime,

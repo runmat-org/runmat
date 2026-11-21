@@ -16,6 +16,7 @@ struct MatlabRunOptions {
     // An explicit suite runner may be silent or record no diagnostics.
     // Only an implicit runtests runner takes the default plugin settings.
     runner: Option<TestRunnerOutput>,
+    exact_suite: Option<Vec<runmat_value::Utf8Text>>,
 }
 
 pub(crate) fn services(
@@ -60,7 +61,10 @@ pub(crate) fn services(
     let discover_parent_mex_lane = parent_mex_lane;
     runmat_runtime::testing::RuntimeTestServices::new(
         move |caller, suite, plugins, output| {
-            let args = suite_targets(suite);
+            let (args, exact_suite) = match suite_targets(&suite, caller.as_ref()) {
+                Ok(selection) => selection,
+                Err(error) => return Box::pin(async move { Err(error) }),
+            };
             let coverage = plugins.iter().find_map(coverage_plugin_selection);
             let junit = match plugins.iter().try_fold(Vec::new(), |mut reports, plugin| {
                 if let Some(report) =
@@ -86,6 +90,7 @@ pub(crate) fn services(
                     coverage,
                     junit,
                     runner: Some(output),
+                    exact_suite: Some(exact_suite),
                 },
             )
         },
@@ -178,8 +183,14 @@ async fn run_arguments(
         runmat_runtime::foreign::MexNativeLaneChildFactory,
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
-    let (snapshot, selected_names, requested_coverage, runner_text) =
-        snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref()).await?;
+    let (snapshot, selected_names, requested_coverage, runner_text) = snapshot_from_arguments(
+        compat,
+        project.as_ref(),
+        args,
+        caller.as_ref(),
+        options.exact_suite.as_ref().is_some_and(Vec::is_empty),
+    )
+    .await?;
     let report_targets = junit::capture(caller.as_ref(), options.junit)?;
     let runner = options
         .runner
@@ -221,7 +232,10 @@ async fn run_arguments(
         .with_cancellation_token(session.runtime_context().cancellation());
     let test_session = &mut session;
     let test_snapshot = &snapshot;
-    let test_selector = &selector;
+    let test_selector = match options.exact_suite.as_deref() {
+        Some(selection) => super::run::TestSelection::ExactSuite(selection),
+        None => super::run::TestSelection::Filter(&selector),
+    };
     let selected_artifacts = local_artifacts.clone();
     let mut completed_run = None;
     let completed_report = &mut completed_run;
@@ -297,7 +311,7 @@ async fn discover_arguments(
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
     let (snapshot, selected_names, _, _) =
-        snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref())
+        snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref(), false)
             .await
             .map_err(|source| {
                 let identifier = source
@@ -371,10 +385,23 @@ async fn snapshot_from_arguments(
     project: Option<&runmat_package::FrozenProjectHandoff>,
     args: runmat_runtime::call::BuiltinArguments,
     runtime: Option<&runmat_runtime::context::RuntimeContext>,
+    empty_suite: bool,
 ) -> runmat_runtime::BuiltinResult<(FrozenTestRunSnapshot, Vec<String>, bool, RunnerTextOutput)> {
-    let resolved =
-        runmat_runtime::builtins::diagnostics::runtests::resolve_runtests_targets(args, runtime)
-            .await?;
+    use runmat_runtime::builtins::diagnostics::runtests::{
+        resolve_runtests_targets, ResolvedTestTargets,
+    };
+    let resolved = if empty_suite {
+        // An explicit empty TestSuite never triggers runtests' default
+        // current-directory discovery; reporters still receive a terminal run.
+        ResolvedTestTargets {
+            targets: Vec::new(),
+            coverage: false,
+            filters: Vec::new(),
+            runner_text: RunnerTextOutput::default(),
+        }
+    } else {
+        resolve_runtests_targets(args, runtime).await?
+    };
     let mut sources = BTreeMap::new();
     let selected_names = resolved.filters;
     let coverage = resolved.coverage;
@@ -724,31 +751,55 @@ fn display_source_path(source: &runmat_test::descriptor::SourceDescriptor) -> St
     source.relative_path.clone()
 }
 
-fn suite_targets(suite: Value) -> Vec<Value> {
-    let objects = match suite {
-        Value::Object(object) => vec![Value::Object(object)],
-        Value::ObjectArray(array) => array.data().to_vec(),
-        value => return vec![value],
+fn suite_targets(
+    suite: &Value,
+    caller: Option<&runmat_runtime::context::RuntimeContext>,
+) -> runmat_runtime::BuiltinResult<(Vec<Value>, Vec<runmat_value::Utf8Text>)> {
+    use runmat_runtime::testing::TEST_SUITE_CLASS;
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        caller,
+        "matlab.unittest.TestRunner.run",
+        "test suite discovery has no finite workspace bound",
+    )?;
+    let invalid_suite = || {
+        runtime_error(
+            "RunMat:Testing:InvalidSuite",
+            "provide a TestSuite array returned by the test discovery service",
+        )
     };
-    let mut files = Vec::new();
-    let mut procedures = Vec::new();
+    let objects = match suite {
+        Value::Object(object) if object.is_class(TEST_SUITE_CLASS) => std::slice::from_ref(suite),
+        Value::ObjectArray(array) if array.class_name().is(TEST_SUITE_CLASS) => array.data(),
+        _ => return Err(invalid_suite()),
+    };
+    let mut files = Vec::with_capacity(objects.len());
+    let mut seen = std::collections::HashSet::new();
+    let mut identities = Vec::with_capacity(objects.len());
     for value in objects {
         let Value::Object(object) = value else {
-            continue;
+            return Err(invalid_suite());
         };
-        if let Some(file) = object.properties().get("TestFile") {
+        if !object.is_class(TEST_SUITE_CLASS) {
+            return Err(invalid_suite());
+        }
+        let Some(file @ Value::String(path)) = object.property("TestFile") else {
+            return Err(invalid_suite());
+        };
+        let path = path
+            .as_str()
+            .filter(|path| !path.is_empty())
+            .ok_or_else(invalid_suite)?;
+        if seen.insert(path) {
             files.push(file.clone());
         }
-        if let Some(procedure) = object.properties().get("ProcedureName") {
-            procedures.push(procedure.clone());
-        }
+        let Some(Value::String(runmat_value::StringElement::Text(id))) =
+            object.property("__runmat_test_selection")
+        else {
+            return Err(invalid_suite());
+        };
+        identities.push(id.clone());
     }
-    let mut args = vec![cell_value(files)];
-    if !procedures.is_empty() {
-        args.push(Value::String("Name".into()));
-        args.push(cell_value(procedures));
-    }
-    args
+    Ok((vec![cell_value(files)], identities))
 }
 
 fn cell_value(values: Vec<Value>) -> Value {

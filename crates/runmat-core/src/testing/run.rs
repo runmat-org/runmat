@@ -4,9 +4,9 @@ use std::time::Duration;
 use runmat_runtime::context::RuntimeObservationClockMode;
 use runmat_test::context::TestExecutionContext;
 use runmat_test::descriptor::TestSelector;
-use runmat_test::discovery::FrozenTestRunSnapshot;
+use runmat_test::discovery::{FrozenTestRunSnapshot, TestDiscovery};
 use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEvent, TestEventPayload};
-use runmat_test::identity::TestId;
+use runmat_test::identity::{TestId, TestIdentityInput};
 use runmat_test::lifecycle::{
     FixtureScopeKey, LifecycleCase, LifecycleEngine, LifecycleStep, NeverCancelled,
 };
@@ -17,6 +17,69 @@ use crate::{InvocationControl, RunMatSession};
 
 use super::executor::CoreTestExecutor;
 use super::source_catalog::TestSourceCatalog;
+
+#[derive(Clone, Copy)]
+pub(super) enum TestSelection<'a> {
+    Filter(&'a TestSelector),
+    ExactSuite(&'a [runmat_value::Utf8Text]),
+}
+
+impl TestSelection<'_> {
+    fn prepare(
+        self,
+        mut discovery: TestDiscovery,
+    ) -> Result<(runmat_test::plan::TestPlan, Option<Vec<TestId>>), TestDomainError> {
+        let identities = match self {
+            Self::Filter(filter) => {
+                return Ok((discovery.select(filter).into_plan("runmat-core")?, None));
+            }
+            Self::ExactSuite(identities) => identities,
+        };
+        // Carry the source, semantic procedure and parameter key issued at
+        // discovery; composing suites does not carry their old plan IDs.
+        let mut slots = BTreeMap::<&str, Vec<usize>>::new();
+        for (slot, id) in identities.iter().enumerate() {
+            slots.entry(id.as_str()).or_default().push(slot);
+        }
+        let mut order = vec![None; identities.len()];
+        for suite in &mut discovery.suites {
+            let mut selected = Vec::new();
+            for test in std::mem::take(&mut suite.tests) {
+                let Some(indices) = slots.remove(test.local_suite_selection().as_str()) else {
+                    continue;
+                };
+                // The plan, receipts and result projection require distinct
+                // IDs per scheduled case. The first occurrence keeps the
+                // original discovered identity; only repeated slots get a
+                // derived local occurrence identity.
+                for &slot in &indices[1..] {
+                    let mut repeat = test.clone();
+                    repeat.id = TestId::derive(&TestIdentityInput {
+                        owner_identity: &test.procedure.source.owner_identity,
+                        relative_source_identity: &test.procedure.source.relative_path,
+                        semantic_scheme: "runmat-local-suite-occurrence-v1",
+                        semantic_item_path: test.id.as_str(),
+                        parameter_identity: &slot.to_string(),
+                        fixture_identity: test.fixture_group_id.as_str(),
+                    });
+                    order[slot] = Some(repeat.id.clone());
+                    selected.push(repeat);
+                }
+                order[indices[0]] = Some(test.id.clone());
+                selected.push(test);
+            }
+            suite.tests = selected;
+        }
+        let order = order.into_iter().collect::<Option<Vec<_>>>().ok_or_else(|| {
+            TestDomainError::InvalidField {
+                field: "TestSuite",
+                reason: "a selected test no longer matches discovery in the saved source; recreate the suite".into(),
+            }
+        })?;
+        discovery.suites.retain(|suite| !suite.tests.is_empty());
+        Ok((discovery.into_plan("runmat-core")?, Some(order)))
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct CoreTestRun {
@@ -44,23 +107,27 @@ impl RunMatSession {
         snapshot: &FrozenTestRunSnapshot,
         selector: &TestSelector,
     ) -> Result<CoreTestRun, TestDomainError> {
-        self.run_test_snapshot_with_case_reporter(snapshot, selector, None, false, false, None)
-            .await
+        self.run_test_snapshot_with_case_reporter(
+            snapshot,
+            TestSelection::Filter(selector),
+            None,
+            false,
+            false,
+            None,
+        )
+        .await
     }
 
     pub(super) async fn run_test_snapshot_with_case_reporter(
         &mut self,
         snapshot: &FrozenTestRunSnapshot,
-        selector: &TestSelector,
+        selection: TestSelection<'_>,
         mut report_case: Option<&mut dyn FnMut(&TestResult)>,
         retain_exceptions: bool,
         record_passing: bool,
         local_artifacts: Option<runmat_runtime::testing::LocalTestArtifacts>,
     ) -> Result<CoreTestRun, TestDomainError> {
-        let plan = self
-            .discover_tests(snapshot)?
-            .select(selector)
-            .into_plan("runmat-core")?;
+        let (plan, order) = selection.prepare(self.discover_tests(snapshot)?)?;
         self.configure_test_snapshot(snapshot)?;
         let _admission = self.admit_execution(None);
         let parameters = plan
@@ -98,71 +165,95 @@ impl RunMatSession {
         let mut durations = BTreeMap::new();
         let mut abort_run = false;
         sink.emit(TestEventPayload::RunStarted);
-        'suites: for suite in &plan.suites {
-            for group in &suite.fixture_groups {
-                for test in &group.tests {
-                    let case = LifecycleCase {
-                        context: TestExecutionContext {
-                            run_id: plan.run_id.clone(),
-                            test_id: test.id.clone(),
-                            attempt: 1,
-                            random_seed: 0,
-                        },
-                        setups: group
-                            .fixtures
-                            .iter()
-                            .filter_map(|fixture| {
-                                fixture.setup.clone().map(|procedure| LifecycleStep {
-                                    scope: FixtureScopeKey {
-                                        scope: fixture.scope,
-                                        identity: fixture.id.as_str().to_owned(),
-                                    },
-                                    procedure,
-                                })
-                            })
-                            .collect(),
-                        body: test.procedure.clone(),
-                        declared_teardowns: group
-                            .fixtures
-                            .iter()
-                            .filter_map(|fixture| {
-                                fixture.teardown.clone().map(|procedure| LifecycleStep {
-                                    scope: FixtureScopeKey {
-                                        scope: fixture.scope,
-                                        identity: fixture.id.as_str().to_owned(),
-                                    },
-                                    procedure,
-                                })
-                            })
-                            .collect(),
-                    };
-                    let started = clock.as_ref().and_then(|clock| clock.observe());
-                    let outcome = lifecycle
-                        .execute(&case, &mut executor, &cancellation, &mut sink)
-                        .await;
-                    let duration = clock.as_ref().zip(started).and_then(|(clock, start)| {
-                        clock.observe()?.checked_elapsed_since(&start).ok()
-                    });
-                    abort_run |= outcome.attempt.abort_run;
-                    if let Some(mut result) = merge_attempts(test.id.clone(), vec![outcome.attempt])
-                    {
-                        if let Some(duration) = duration {
-                            durations.insert(result.test_id.clone(), duration);
-                        }
-                        result.report_identity =
-                            Some(runmat_test::result::TestReportIdentity::from_plan(
-                                &suite.display_name,
-                                test,
-                            ));
-                        if let Some(report_case) = report_case.as_deref_mut() {
-                            report_case(&result);
-                        }
-                        results.push(result);
-                    }
-                    if abort_run {
-                        break 'suites;
-                    }
+        let canonical = plan.suites.iter().flat_map(|suite| {
+            suite
+                .fixture_groups
+                .iter()
+                .flat_map(move |group| group.tests.iter().map(move |test| (suite, group, test)))
+        });
+        // Keep the portable plan's canonical order while executing the
+        // language call's exact order through the same lifecycle and sink.
+        let use_canonical_order = order.is_none();
+        let ordered = order.map(|order| {
+            let mut indexed = canonical
+                .clone()
+                .map(|case| (&case.2.id, case))
+                .collect::<BTreeMap<_, _>>();
+            order
+                .iter()
+                .map(|id| {
+                    indexed
+                        .remove(id)
+                        .expect("the checked plan contains every requested test")
+                })
+                .collect::<Vec<_>>()
+        });
+        let scheduled = ordered.into_iter().flatten().chain(
+            use_canonical_order
+                .then_some(canonical)
+                .into_iter()
+                .flatten(),
+        );
+        for (suite, group, test) in scheduled {
+            let case = LifecycleCase {
+                context: TestExecutionContext {
+                    run_id: plan.run_id.clone(),
+                    test_id: test.id.clone(),
+                    attempt: 1,
+                    random_seed: 0,
+                },
+                setups: group
+                    .fixtures
+                    .iter()
+                    .filter_map(|fixture| {
+                        fixture.setup.clone().map(|procedure| LifecycleStep {
+                            scope: FixtureScopeKey {
+                                scope: fixture.scope,
+                                identity: fixture.id.as_str().to_owned(),
+                            },
+                            procedure,
+                        })
+                    })
+                    .collect(),
+                body: test.procedure.clone(),
+                declared_teardowns: group
+                    .fixtures
+                    .iter()
+                    .filter_map(|fixture| {
+                        fixture.teardown.clone().map(|procedure| LifecycleStep {
+                            scope: FixtureScopeKey {
+                                scope: fixture.scope,
+                                identity: fixture.id.as_str().to_owned(),
+                            },
+                            procedure,
+                        })
+                    })
+                    .collect(),
+            };
+            let started = clock.as_ref().and_then(|clock| clock.observe());
+            let outcome = lifecycle
+                .execute(&case, &mut executor, &cancellation, &mut sink)
+                .await;
+            let duration = clock
+                .as_ref()
+                .zip(started)
+                .and_then(|(clock, start)| clock.observe()?.checked_elapsed_since(&start).ok());
+            abort_run |= outcome.attempt.abort_run;
+            if let Some(mut result) = merge_attempts(test.id.clone(), vec![outcome.attempt]) {
+                if let Some(duration) = duration {
+                    durations.insert(result.test_id.clone(), duration);
                 }
+                result.report_identity = Some(runmat_test::result::TestReportIdentity::from_plan(
+                    &suite.display_name,
+                    test,
+                ));
+                if let Some(report_case) = report_case.as_deref_mut() {
+                    report_case(&result);
+                }
+                results.push(result);
+            }
+            if abort_run {
+                break;
             }
         }
         let run_result = RunResult {
@@ -193,6 +284,7 @@ mod tests {
     use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
     use runmat_test::result::TerminalDisposition;
 
+    use super::TestSelection;
     use crate::RunMatSession;
 
     fn digest(value: &str) -> String {
@@ -225,7 +317,7 @@ mod tests {
                 "tests/arithmeticTest.m",
                 "function tests = arithmeticTest()\n tests = functiontests(localfunctions);\nend\nfunction testAddition(testCase)\n testCase.verifyEqual(1 + 1, 2);\nend\n",
             ),
-            &TestSelector::default(),
+            TestSelection::Filter(&TestSelector::default()),
             Some(&mut |result| reported.push((result.test_id.clone(), result.state))),
             false,
             false,

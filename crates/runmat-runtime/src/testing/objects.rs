@@ -78,6 +78,10 @@ pub fn test_suite_object(test: &TestDescriptor) -> Value {
         "__runmat_test_id".into(),
         Value::String(test.id.as_str().into()),
     );
+    object.insert(
+        "__runmat_test_selection".into(),
+        Value::String(test.local_suite_selection().as_str().into()),
+    );
     Value::Object(object.finish())
 }
 
