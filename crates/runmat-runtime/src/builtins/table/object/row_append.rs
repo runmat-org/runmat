@@ -115,13 +115,20 @@ impl ColumnRows {
                 NativeRows::read(component)
             })
             .collect::<BuiltinResult<_>>()?;
+        let (first, rows) = values
+            .first()
+            .ok_or_else(|| invalid_variable("temporal row layout has no components"))?;
+        // Within one temporal value only geometry is shared: zoned instants
+        // have Int64 seconds and UInt32 nanos. ZonedArray validates both
+        // canonical classes above; keep each component's schema when
+        // comparing separate batches below.
         if values
             .iter()
-            .any(|(shape, rows)| shape != &values[0].0 || rows != &values[0].1)
+            .any(|(component, count)| component.trailing != first.trailing || count != rows)
         {
             return Err(invalid_variable("temporal row components disagree"));
         }
-        let rows = values[0].1;
+        let rows = *rows;
         Ok((
             Self::Temporal {
                 class: object.class_name().clone(),
