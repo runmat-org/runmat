@@ -363,13 +363,15 @@ impl<'a> DatetimeTextView<'a> {
                 })
                 .transpose()?;
             let calendar = crate::context::ZonedCivilCalendar::capture(zone, runtime)?;
+            let format = format_for_object(object)?;
+            validate_zoned_display_format(&format)?;
             (
                 Zoned {
                     values,
                     calendar,
                     workspace,
                 },
-                zoned_display_format(&format_for_object(object)?)?,
+                format,
             )
         } else {
             let format = format_token_to_strftime(&format_for_object(object)?);
@@ -408,19 +410,27 @@ impl<'a> DatetimeTextView<'a> {
     }
 
     pub(crate) fn text(&self, index: usize) -> BuiltinResult<Option<String>> {
-        use std::fmt::Write as _;
+        let mut text = String::new();
+        Ok(self.write_text(&mut text, index)?.then_some(text))
+    }
+
+    pub(crate) fn write_text(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        index: usize,
+    ) -> BuiltinResult<bool> {
         use DatetimeDisplayValues::*;
         if index >= self.len() {
-            return Ok(None);
+            return Ok(false);
         }
         self.check()?;
-        let text = match &self.values {
-            Civil(Value::Num(serial)) => format_serial(*serial, &self.format)?,
+        match &self.values {
+            Civil(Value::Num(serial)) => write_serial_display(out, *serial, &self.format)?,
             Civil(Value::Tensor(values)) => {
                 let serial = values
                     .numeric_value_at(index)
                     .ok_or_else(|| datetime_error("datetime: invalid numeric serial storage"))?;
-                format_serial(serial.materialize_f64(), &self.format)?
+                write_serial_display(out, serial.materialize_f64(), &self.format)?
             }
             Civil(_) => unreachable!("validated civil serial storage"),
             Zoned {
@@ -432,18 +442,15 @@ impl<'a> DatetimeTextView<'a> {
                             "datetime: zoned date is outside the supported display range",
                         )
                     })?;
-                    let mut text = String::new();
-                    write!(&mut text, "{}", date.format(&self.format)).map_err(|_| {
-                        datetime_error("datetime: unsupported zoned display format")
-                    })?;
-                    text
+                    write_zoned_display(out, date, &self.format)?;
                 } else {
-                    "NaT".to_owned()
+                    out.write_str("NaT")
+                        .map_err(|_| datetime_error("datetime: unable to write display text"))?;
                 }
             }
         };
         self.check()?;
-        Ok(Some(text))
+        Ok(true)
     }
 
     fn check(&self) -> BuiltinResult<()> {
