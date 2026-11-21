@@ -18,6 +18,10 @@ pub(crate) struct DecimalRun<'a> {
 }
 
 impl DecimalRun<'_> {
+    pub(crate) fn parts(&self) -> (&str, &str, u64, Option<u64>) {
+        (self.prefix, self.suffix, self.minimum, self.maximum)
+    }
+
     pub(super) fn matches_whole<E>(
         self,
         text: &str,

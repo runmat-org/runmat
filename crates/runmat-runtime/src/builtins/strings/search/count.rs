@@ -1,13 +1,10 @@
 use crate::builtins::strings::common::{
-    text_match::{self, as_scalar_text, checkpoint, Matcher, TextArray},
+    text_match::{self, Matcher, TextArray, Work},
     TextInput,
 };
 use crate::call::BuiltinArguments;
-use crate::context::host_allocation::{
-    require_unbounded_workspace, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
-};
+use crate::context::host_allocation::{HostAllocationError, HostAllocationPlan};
 use crate::context::RuntimeContext;
-use crate::execution::CpuCooperationBudget;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{NumericDType, Tensor, Value};
 
@@ -29,20 +26,14 @@ async fn count_builtin(
     if crate::output_count::current_output_count_in(runtime).is_some_and(|n| n > 1) {
         return Err(invalid("expected at most one output"));
     }
-    let owner = HostAllocationReceipt::capture_owner(runtime)
-        .map_err(|source| allocation(runtime, source))?;
-    let ignore_case = ignore_case(&rest, runtime)?;
+    let mut work = Work::new(NAME, runtime)?;
+    let ignore_case = ignore_case(&rest, &work)?;
     let text = TextArray::new(NAME, &text)?;
-    let pattern = Matcher::new(NAME, &pattern, ignore_case, runtime).await?;
-    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
+    let mut pattern = Matcher::new(&pattern, ignore_case, &mut work).await?;
     if text.len == 1 {
-        let subject = text.at(0, runtime)?;
-        let number = count_matches(&pattern, subject.as_ref(), &mut budget, runtime).await?;
-        if let (Some(owner), Some(runtime)) = (&owner, runtime) {
-            owner
-                .check(runtime)
-                .map_err(|source| allocation(Some(runtime), source))?;
-        }
+        let subject = text.at_selected(0, &work)?;
+        let number = count_matches(&mut pattern, subject.as_ref(), &mut work).await?;
+        work.check()?;
         return Ok(Value::Num(number));
     }
 
@@ -50,8 +41,7 @@ async fn count_builtin(
         .map_err(|source| allocation(runtime, source))?;
     let plan =
         HostAllocationPlan::new(0, retained).map_err(|source| allocation(runtime, source))?;
-    let receipt = HostAllocationReceipt::admit(runtime, plan)
-        .map_err(|source| allocation(runtime, source))?;
+    let receipt = work.admit(plan)?;
     let tensor = if let Some(receipt) = receipt {
         let active =
             runtime.ok_or_else(|| allocation(runtime, HostAllocationError::StaleAuthority))?;
@@ -61,9 +51,8 @@ async fn count_builtin(
         fill(
             output.as_f64_slice_mut().expect("count output is double"),
             &text,
-            &pattern,
-            &mut budget,
-            runtime,
+            &mut pattern,
+            &mut work,
         )
         .await?;
         receipt
@@ -76,25 +65,22 @@ async fn count_builtin(
         let mut values = runmat_value::exact_capacity_vec(text.len)
             .map_err(|source| allocation(runtime, source.into()))?;
         values.resize(text.len, 0.0);
-        fill(&mut values, &text, &pattern, &mut budget, runtime).await?;
-        require_unbounded_workspace(
-            runtime,
-            NAME,
-            "host allocation policy changed during counting",
-        )?;
+        fill(&mut values, &text, &mut pattern, &mut work).await?;
+        work.check()?;
         Tensor::new(values, text.shape.to_vec()).map_err(|source| invalid(&source))?
     };
+    work.check()?;
     Ok(Value::Tensor(tensor))
 }
 
-fn ignore_case(rest: &BuiltinArguments, runtime: Option<&RuntimeContext>) -> BuiltinResult<bool> {
+fn ignore_case(rest: &BuiltinArguments, work: &Work<'_>) -> BuiltinResult<bool> {
     if rest.is_empty() {
         return Ok(false);
     }
     if rest.len() != 2 {
         return Err(invalid("expected at most one IgnoreCase name-value pair"));
     }
-    let name = as_scalar_text(NAME, &rest[0], runtime)?;
+    let name = work.scalar_text(&rest[0])?;
     if !name.is_some_and(|name| name.as_str().eq_ignore_ascii_case("IgnoreCase")) {
         return Err(invalid("the only supported option is IgnoreCase"));
     }
@@ -108,30 +94,28 @@ fn ignore_case(rest: &BuiltinArguments, runtime: Option<&RuntimeContext>) -> Bui
 async fn fill(
     output: &mut [f64],
     text: &TextArray<'_>,
-    pattern: &Matcher<'_>,
-    budget: &mut Option<CpuCooperationBudget>,
-    runtime: Option<&RuntimeContext>,
+    pattern: &mut Matcher<'_>,
+    work: &mut Work<'_>,
 ) -> BuiltinResult<()> {
     for (index, slot) in output.iter_mut().enumerate() {
-        let subject = text.at(index, runtime)?;
-        *slot = count_matches(pattern, subject.as_ref(), budget, runtime).await?;
-        checkpoint(budget, runtime, 1).await?;
+        let subject = text.at_selected(index, work)?;
+        *slot = count_matches(pattern, subject.as_ref(), work).await?;
+        work.checkpoint(1).await?;
     }
     Ok(())
 }
 
 async fn count_matches(
-    pattern: &Matcher<'_>,
+    pattern: &mut Matcher<'_>,
     subject: Option<&TextInput<'_>>,
-    budget: &mut Option<CpuCooperationBudget>,
-    runtime: Option<&RuntimeContext>,
+    work: &mut Work<'_>,
 ) -> BuiltinResult<f64> {
     let Some(subject) = subject else {
         return Ok(f64::NAN);
     };
     let mut count = 0usize;
     pattern
-        .visit(NAME, subject.as_str(), budget, runtime, |_| {
+        .visit(subject.as_str(), work, |_| {
             count += 1;
             Ok(())
         })
@@ -182,7 +166,12 @@ mod tests {
             ))
             .unwrap();
             assert!(matches!(
-                block_on(Matcher::new(NAME, &literal, false, None)).unwrap(),
+                block_on(Matcher::new(
+                    &literal,
+                    false,
+                    &mut Work::new(NAME, None).unwrap()
+                ))
+                .unwrap(),
                 Matcher::Literal(Some(_))
             ));
             assert_eq!(

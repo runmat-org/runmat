@@ -120,17 +120,22 @@ fn real_factor(
             beta: Col::zeros(0),
         }));
     }
-    let mut alphar = Col::<f64>::zeros(n);
-    let mut alphai = Col::<f64>::zeros(n);
-    let mut beta = Col::<f64>::zeros(n);
+    let spectrum = if schur { n } else { 0 };
+    let mut alphar = Col::<f64>::zeros(spectrum);
+    let mut alphai = Col::<f64>::zeros(spectrum);
+    let mut beta = Col::<f64>::zeros(spectrum);
     let params: GevdParams = faer::auto!(f64);
-    let scratch = gevd::gevd_scratch::<f64>(
-        n,
-        ComputeEigenvectors::Yes,
-        ComputeEigenvectors::Yes,
-        Par::Seq,
-        Spec::new(params),
-    );
+    let scratch = if schur {
+        gevd::gevd_scratch::<f64>(
+            n,
+            ComputeEigenvectors::Yes,
+            ComputeEigenvectors::Yes,
+            Par::Seq,
+            Spec::new(params),
+        )
+    } else {
+        super::hessenberg::pencil_scratch::<f64>(n, params.hessenberg)
+    };
     let mut memory =
         MemBuffer::try_new(scratch).map_err(|_| "generalized Schur workspace allocation failed")?;
     let stack = MemStack::new(&mut memory);
@@ -254,8 +259,9 @@ fn complex_factor(
         }
     });
     let mut right = left.clone();
-    let mut alpha = Col::<c64>::zeros(n);
-    let mut beta = Col::<c64>::zeros(n);
+    let spectrum = if schur { n } else { 0 };
+    let mut alpha = Col::<c64>::zeros(spectrum);
+    let mut beta = Col::<c64>::zeros(spectrum);
     if n == 0 {
         if !schur {
             return Ok(FactorStage::Hessenberg(PencilReduction {
@@ -275,7 +281,12 @@ fn complex_factor(
         }));
     }
 
-    let scratch = complex_qz_scratch(n);
+    let scratch = if schur {
+        complex_qz_scratch(n)
+    } else {
+        let params: GevdParams = faer::auto!(c64);
+        super::hessenberg::pencil_scratch::<c64>(n, params.hessenberg)
+    };
     let mut memory =
         MemBuffer::try_new(scratch).map_err(|_| "generalized Schur workspace allocation failed")?;
     let mut view = ComplexQzView {
@@ -357,6 +368,7 @@ fn complex_factor_optional_in_place(
     schur: bool,
 ) -> Result<(), &'static str> {
     let n = form.aa.nrows();
+    let spectrum = if schur { n } else { 0 };
     if form.aa.ncols() != n
         || form.bb.nrows() != n
         || form.bb.ncols() != n
@@ -366,8 +378,8 @@ fn complex_factor_optional_in_place(
             .is_some_and(|left| left.nrows() != n || left.ncols() != n)
         || form.right.nrows() != n
         || form.right.ncols() != n
-        || form.alpha.nrows() != n
-        || form.beta.nrows() != n
+        || form.alpha.nrows() != spectrum
+        || form.beta.nrows() != spectrum
     {
         return Err("generalized Schur factor dimensions are invalid");
     }
