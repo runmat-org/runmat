@@ -1,0 +1,461 @@
+//! One isolated loopback origin for one already-admitted passive document.
+//! This module never opens a filesystem path or accepts a resource resolver.
+use bytes::Bytes;
+use http_body_util::Full;
+use hyper::{
+    body::Incoming,
+    header::{self, HeaderName, HeaderValue},
+    server::conn::http1,
+    service::service_fn,
+    Method, Request, Response, StatusCode,
+};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use rand::{rngs::OsRng, RngCore};
+use std::{
+    collections::BTreeMap, convert::Infallible, fmt::Write, io, net::Ipv4Addr, sync::Arc,
+    time::Duration,
+};
+use tokio::{
+    net::TcpListener,
+    task::{JoinHandle, JoinSet},
+    time::{self, Instant},
+};
+use url::Url;
+
+const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_RESOURCES: usize = 257;
+const MAX_NAME_BYTES: usize = 1024;
+const MAX_REQUEST_BYTES: usize = 8192;
+const MAX_CONNECTIONS: usize = 8;
+const MAX_LIFETIME: Duration = Duration::from_secs(15 * 60);
+const CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
+const RECHECK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Relative UTF-8 name on the isolated origin, never an OS path.
+pub fn is_resource_name(name: &str) -> bool {
+    name.len() <= MAX_NAME_BYTES
+        && !name.contains('\\')
+        && !name.chars().any(char::is_control)
+        && name.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+struct Resource {
+    mime: &'static str,
+    body: Bytes,
+}
+
+/// Exactly one primary HTML document and a finite map of passive resources.
+/// The host constructs this only from a selected document lease.
+pub struct LocalDocumentSnapshot {
+    primary: String,
+    resources: BTreeMap<String, Resource>,
+}
+
+impl LocalDocumentSnapshot {
+    pub fn new(
+        primary: &str,
+        resources: impl IntoIterator<Item = (String, Bytes)>,
+    ) -> io::Result<Self> {
+        if !is_resource_name(primary)
+            || primary.contains('/')
+            || !primary.rsplit_once('.').is_some_and(|(_, extension)| {
+                extension.eq_ignore_ascii_case("html") || extension.eq_ignore_ascii_case("htm")
+            })
+        {
+            return Err(invalid("invalid local HTML document name"));
+        }
+        let mut files = BTreeMap::new();
+        let mut remaining = MAX_DOCUMENT_BYTES;
+        for (name, body) in resources {
+            if !is_resource_name(&name) || files.len() >= MAX_RESOURCES || body.len() > remaining {
+                return Err(invalid("invalid or oversized local HTML resource set"));
+            }
+            let mime = if name == primary {
+                "text/html"
+            } else {
+                passive_type(&name).ok_or_else(|| invalid("unsupported passive HTML resource"))?
+            };
+            remaining -= body.len();
+            if files.insert(name, Resource { mime, body }).is_some() {
+                return Err(invalid("duplicate local HTML resource"));
+            }
+        }
+        if !files.contains_key(primary) {
+            return Err(invalid("local HTML resource set has no primary document"));
+        }
+        Ok(Self {
+            primary: primary.to_owned(),
+            resources: files,
+        })
+    }
+}
+
+fn passive_type(name: &str) -> Option<&'static str> {
+    let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    Some(match extension.as_str() {
+        "css" => "text/css",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        _ => return None,
+    })
+}
+
+/// A host-owned socket and server task. Dropping this object also aborts its
+/// connections. No process-wide registration or listener survives the lease.
+pub struct LocalDocumentOrigin {
+    address: Url,
+    task: JoinHandle<()>,
+}
+
+impl LocalDocumentOrigin {
+    pub async fn bind(
+        snapshot: LocalDocumentSnapshot,
+        query: Option<&str>,
+        fragment: Option<&str>,
+        is_current: impl Fn() -> bool + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        if !is_current() {
+            return Err(unavailable());
+        }
+        if [query, fragment]
+            .into_iter()
+            .flatten()
+            .any(|part| part.len() > MAX_NAME_BYTES)
+        {
+            return Err(invalid("local HTML address suffix is too large"));
+        }
+        let mut nonce = [0u8; 32];
+        OsRng.try_fill_bytes(&mut nonce).map_err(io::Error::other)?;
+        let token = nonce
+            .iter()
+            .fold(String::with_capacity(64), |mut token, byte| {
+                write!(token, "{byte:02x}").expect("writing to String is infallible");
+                token
+            });
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let host = listener.local_addr()?.to_string();
+        let root = format!("http://{host}/{token}/");
+        let mut address = Url::parse(&root).map_err(io::Error::other)?;
+        address
+            .path_segments_mut()
+            .map_err(|_| invalid("cannot represent the selected HTML address"))?
+            .pop_if_empty()
+            .push(&snapshot.primary);
+        address.set_query(query);
+        address.set_fragment(fragment);
+        if !is_current() {
+            return Err(unavailable());
+        }
+        // Sandbox the primary (no scripts, forms or storage), and allow
+        // passive subresources only from this document's opaque URL prefix.
+        let csp = HeaderValue::from_str(&format!(
+            "sandbox; default-src 'none'; base-uri 'none'; frame-ancestors 'none'; \
+             form-action 'none'; style-src {root} 'unsafe-inline'; img-src {root}"
+        ))
+        .map_err(io::Error::other)?;
+        let state = Arc::new(OriginState {
+            host,
+            prefix: format!("/{token}/"),
+            csp,
+            snapshot,
+            expiry: Instant::now() + MAX_LIFETIME,
+            is_current,
+        });
+        let task = tokio::spawn(serve(listener, state));
+        Ok(Self { address, task })
+    }
+
+    /// Pass this exact address to the selected browser launcher. It includes
+    /// an unguessable capability and must not be logged.
+    pub fn address(&self) -> &Url {
+        &self.address
+    }
+
+    /// The selected host can prune completed origins before reserving a slot.
+    pub fn is_running(&self) -> bool {
+        !self.task.is_finished()
+    }
+}
+
+impl Drop for LocalDocumentOrigin {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct OriginState<F> {
+    host: String,
+    prefix: String,
+    csp: HeaderValue,
+    snapshot: LocalDocumentSnapshot,
+    expiry: Instant,
+    is_current: F,
+}
+
+impl<F: Fn() -> bool> OriginState<F> {
+    fn current(&self) -> bool {
+        Instant::now() < self.expiry && (self.is_current)()
+    }
+
+    fn respond(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
+        let body = || {
+            // Do not parse an absolute request-target or use a forwarded
+            // host. Reject DNS aliases and duplicate Host fields.
+            let mut hosts = request.headers().get_all(header::HOST).iter();
+            if request.uri().scheme().is_some()
+                || request.uri().authority().is_some()
+                || hosts.next()?.as_bytes() != self.host.as_bytes()
+                || hosts.next().is_some()
+                || (request.method() != Method::GET && request.method() != Method::HEAD)
+                || !self.current()
+            {
+                return None;
+            }
+            let name = request.uri().path().strip_prefix(&self.prefix)?;
+            let name = decode_name(name)?;
+            let resource = self.snapshot.resources.get(&name)?;
+            self.current().then_some(resource)
+        }();
+        let Some(resource) = body else {
+            // The primary policy contains the capability URL. A refusal
+            // must not disclose it to an unauthenticated local request.
+            return response(
+                StatusCode::NOT_FOUND,
+                self.csp_for_inert_resource(),
+                None,
+                false,
+            );
+        };
+        let csp = if resource.mime == "text/html" {
+            self.csp.clone()
+        } else {
+            self.csp_for_inert_resource()
+        };
+        response(
+            StatusCode::OK,
+            csp,
+            Some(resource),
+            request.method() == Method::HEAD,
+        )
+    }
+
+    fn csp_for_inert_resource(&self) -> HeaderValue {
+        HeaderValue::from_static("sandbox; default-src 'none'; frame-ancestors 'none'")
+    }
+}
+
+fn decode_name(name: &str) -> Option<String> {
+    // Decode one URL hierarchy component at a time. Reject encoded
+    // separators instead of treating them as equivalent path hierarchy.
+    if name.len() > 3 * MAX_NAME_BYTES {
+        return None;
+    }
+    let mut derived = String::new();
+    for encoded in name.split('/') {
+        let raw = encoded.as_bytes();
+        let mut cursor = 0;
+        while cursor < raw.len() {
+            if raw[cursor] == b'%' {
+                if !raw
+                    .get(cursor + 1..cursor + 3)
+                    .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+                {
+                    return None;
+                }
+                cursor += 3;
+            } else {
+                cursor += 1;
+            }
+        }
+        let decoded = percent_encoding::percent_decode_str(encoded)
+            .decode_utf8()
+            .ok()?;
+        if decoded.contains('/') || !is_resource_name(&decoded) {
+            return None;
+        }
+        if !derived.is_empty() {
+            derived.push('/');
+        }
+        derived.push_str(&decoded);
+    }
+    is_resource_name(&derived).then_some(derived)
+}
+
+fn response(
+    status: StatusCode,
+    csp: HeaderValue,
+    resource: Option<&Resource>,
+    head: bool,
+) -> Response<Full<Bytes>> {
+    let mut response = Response::builder()
+        .status(status)
+        .header(header::CACHE_CONTROL, "no-store")
+        .header(header::CONTENT_SECURITY_POLICY, csp)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::REFERRER_POLICY, "no-referrer")
+        .header(
+            HeaderName::from_static("cross-origin-opener-policy"),
+            "same-origin",
+        );
+    let body = match resource {
+        Some(resource) => {
+            response = response
+                .header(header::CONTENT_TYPE, resource.mime)
+                .header(header::CONTENT_LENGTH, resource.body.len());
+            if head {
+                Bytes::new()
+            } else {
+                resource.body.clone()
+            }
+        }
+        None => Bytes::new(),
+    };
+    response
+        .body(Full::new(body))
+        .expect("static HTTP headers are valid")
+}
+
+async fn serve<F>(listener: TcpListener, state: Arc<OriginState<F>>)
+where
+    F: Fn() -> bool + Send + Sync + 'static,
+{
+    let mut connections = JoinSet::new();
+    let mut timer = time::interval(RECHECK_INTERVAL);
+    while state.current() {
+        tokio::select! {
+            _ = timer.tick() => {}
+            _ = connections.join_next(), if !connections.is_empty() => {}
+            result = listener.accept(), if connections.len() < MAX_CONNECTIONS => {
+                let Ok((stream, peer)) = result else { break };
+                if !peer.ip().is_loopback() {
+                    continue;
+                }
+                let state = state.clone();
+                connections.spawn(async move {
+                    let service = service_fn(move |request| {
+                        let state = state.clone();
+                        async move { Ok::<_, Infallible>(state.respond(request)) }
+                    });
+                    let mut server = http1::Builder::new();
+                    server.keep_alive(false)
+                        .max_buf_size(MAX_REQUEST_BYTES)
+                        .timer(TokioTimer::new())
+                        .header_read_timeout(CONNECTION_TIMEOUT);
+                    let _ = time::timeout(
+                        CONNECTION_TIMEOUT,
+                        server.serve_connection(TokioIo::new(stream), service),
+                    ).await;
+                });
+            }
+        }
+    }
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn unavailable() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "selected HTML document has retired",
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+    };
+
+    async fn request(port: u16, host: &str, method: &str, path: &str) -> String {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        let message =
+            format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        stream.write_all(message.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        response
+    }
+
+    #[tokio::test]
+    async fn isolated_document_origin_only_serves_admitted_relative_bytes() {
+        let live = Arc::new(AtomicBool::new(true));
+        let owner = live.clone();
+        let html = "<link rel=\"stylesheet\" href=\"assets/a.css\"><p>selected report</p>";
+        let css = "p { color: green }";
+        let snapshot = LocalDocumentSnapshot::new(
+            "a b.html",
+            [
+                ("a b.html".into(), Bytes::from_static(html.as_bytes())),
+                ("assets/a.css".into(), Bytes::from_static(css.as_bytes())),
+            ],
+        )
+        .unwrap();
+        let origin =
+            LocalDocumentOrigin::bind(snapshot, Some("mode=small"), Some("r"), move || {
+                owner.load(Ordering::Acquire)
+            })
+            .await
+            .unwrap();
+        let address = origin.address();
+        let port = address.port().unwrap();
+        let host = format!("127.0.0.1:{port}");
+        let (prefix, _) = address.path().rsplit_once('/').unwrap();
+        assert_eq!(address.query(), Some("mode=small"));
+        assert_eq!(address.fragment(), Some("r"));
+        let primary = request(
+            port,
+            &host,
+            "GET",
+            &format!("{}?mode=small", address.path()),
+        )
+        .await;
+        assert!(primary.starts_with("HTTP/1.1 200"));
+        assert!(primary.ends_with(html));
+        assert!(primary.contains("content-security-policy: sandbox;"));
+        assert!(primary.contains("referrer-policy: no-referrer"));
+        assert!(primary.contains("cache-control: no-store"));
+        let asset = format!("{prefix}/assets/a.css");
+        let stylesheet = request(port, &host, "GET", &asset).await;
+        assert!(stylesheet.starts_with("HTTP/1.1 200"));
+        assert!(stylesheet.ends_with(css));
+        assert!(stylesheet.contains("content-type: text/css"));
+        let head = request(port, &host, "HEAD", &asset).await;
+        assert!(head.starts_with("HTTP/1.1 200"));
+        assert!(head.ends_with("\r\n\r\n"));
+        for (authority, verb, path) in [
+            (host.as_str(), "GET", format!("{prefix}/assets/foreign.css")),
+            (host.as_str(), "GET", format!("{prefix}/assets%2fa.css")),
+            (host.as_str(), "GET", format!("{prefix}/%2e%2e/foreign.css")),
+            (host.as_str(), "GET", "/a%20b.html".into()),
+            (host.as_str(), "POST", asset.clone()),
+            ("foreign.test", "GET", asset.clone()),
+        ] {
+            let denied = request(port, authority, verb, &path).await;
+            assert!(denied.starts_with("HTTP/1.1 404"));
+            assert!(!denied.contains(prefix));
+        }
+        live.store(false, Ordering::Release);
+        // Before the owner task exits, admission rejects newly reached
+        // requests. The process may instead refuse the connection already.
+        if let Ok(mut stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await {
+            let message = format!("GET {asset} HTTP/1.1\r\nHost: {host}\r\n\r\n");
+            let mut retired = String::new();
+            if stream.write_all(message.as_bytes()).await.is_ok() {
+                let _ = stream.read_to_string(&mut retired).await;
+            }
+            assert!(!retired.contains(css));
+        }
+        drop(origin);
+    }
+}

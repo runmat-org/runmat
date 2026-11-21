@@ -194,6 +194,7 @@ mod tests {
             Some(&html[..])
         );
         assert_eq!(prepared.resource(&asset).unwrap(), Some(&css[..]));
+        assert!(prepared.snapshot_for_local_origin(&runtime).is_ok());
         assert!(prepared.resource(&key("unlisted.css")).unwrap().is_none());
         assert!(block_on(runtime.prepare_local_web_document(
             &selected,
@@ -245,6 +246,7 @@ mod tests {
             .clone()
             .with_cancellation_token(CancellationSource::new().token());
         assert!(prepared.check_original_invocation(&rebound).is_err());
+        assert!(prepared.snapshot_for_local_origin(&rebound).is_err());
         {
             let _foreign = runmat_filesystem::replace_provider(Arc::new(
                 MemoryFsProvider::with_current_dir("/workspace"),

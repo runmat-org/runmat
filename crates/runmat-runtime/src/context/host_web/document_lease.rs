@@ -6,6 +6,7 @@ use crate::context::{
     RuntimeContext,
 };
 use crate::RuntimeError;
+use bytes::Bytes;
 use runmat_execution::CancellationToken;
 use runmat_filesystem as fs;
 use std::{
@@ -28,13 +29,7 @@ pub struct WebDocumentResourcePath(PathBuf);
 
 impl WebDocumentResourcePath {
     pub fn from_decoded(name: &str) -> io::Result<Self> {
-        if name.len() > MAX_RESOURCE_PATH_BYTES
-            || name.contains('\\')
-            || name.chars().any(char::is_control)
-            || name
-                .split('/')
-                .any(|segment| matches!(segment, "" | "." | ".."))
-        {
+        if !runmat_process_host::local_document::is_resource_name(name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "expected a confined relative HTML resource name",
@@ -58,7 +53,7 @@ pub struct SelectedWebDocumentLease {
     primary: WebDocumentResourcePath,
     query: Option<String>,
     fragment: Option<String>,
-    resources: BTreeMap<WebDocumentResourcePath, Vec<u8>>,
+    resources: BTreeMap<WebDocumentResourcePath, Bytes>,
 }
 
 impl SelectedWebDocumentLease {
@@ -95,14 +90,36 @@ impl SelectedWebDocumentLease {
     /// resource name supplied by a browser against the live workspace.
     pub fn resource(&self, path: &WebDocumentResourcePath) -> io::Result<Option<&[u8]>> {
         self.check_current()?;
-        Ok(self.resources.get(path).map(Vec::as_slice))
+        Ok(self.resources.get(path).map(Bytes::as_ref))
+    }
+
+    /// Project immutable bytes into the selected native presenter's transport.
+    /// The host still owns socket lifetime, consent and acknowledged launch.
+    pub fn snapshot_for_local_origin(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> io::Result<runmat_process_host::local_document::LocalDocumentSnapshot> {
+        self.check_original_invocation(runtime)?;
+        fn key(path: &WebDocumentResourcePath) -> &str {
+            path.as_path()
+                .to_str()
+                .expect("admitted UTF-8 resource key")
+        }
+        let snapshot = runmat_process_host::local_document::LocalDocumentSnapshot::new(
+            key(&self.primary),
+            self.resources
+                .iter()
+                .map(|(path, body)| (key(path).to_owned(), body.clone())),
+        )?;
+        self.check_original_invocation(runtime)?;
+        Ok(snapshot)
     }
 
     pub fn retire(&self) {
         self.retired.store(true, Ordering::Release);
     }
 
-    fn check_current(&self) -> io::Result<()> {
+    pub fn check_current(&self) -> io::Result<()> {
         if self.retired.load(Ordering::Acquire) {
             return Err(retired());
         }
@@ -132,7 +149,7 @@ impl DocumentAuthority {
         &self,
         resource: &WebDocumentResourcePath,
         remaining: &mut usize,
-    ) -> io::Result<Vec<u8>> {
+    ) -> io::Result<Bytes> {
         self.check()?;
         let source = self.directory.open_member(resource.as_path())?;
         let size = usize::try_from(source.opened_extent())
@@ -150,7 +167,7 @@ impl DocumentAuthority {
         read_exact_extent(source, &mut bytes, "HTML document", || self.check())?;
         self.check()?;
         *remaining -= size;
-        Ok(bytes)
+        Ok(bytes.into())
     }
 }
 

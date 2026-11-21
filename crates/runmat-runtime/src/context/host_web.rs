@@ -120,9 +120,39 @@ pub trait RuntimeExternalWebService {
     ) -> super::RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
         Box::pin(async { Err(unavailable()) })
     }
+
+    /// Present a prepared passive document using this exact selected native
+    /// host. Asset admission happens before calling this port.
+    #[cfg(target_os = "linux")]
+    fn launch_admitted_local_web_document(
+        &self,
+        _runtime: &RuntimeContext,
+        _document: std::sync::Arc<SelectedWebDocumentLease>,
+    ) -> super::RuntimeServiceFuture<Result<ExternalWebLaunch, RuntimeError>> {
+        Box::pin(async { Err(unavailable()) })
+    }
 }
 
 impl RuntimeContext {
+    #[cfg(target_os = "linux")]
+    pub async fn launch_admitted_local_web_document(
+        &self,
+        document: std::sync::Arc<SelectedWebDocumentLease>,
+    ) -> Result<ExternalWebLaunch, RuntimeError> {
+        let launcher = self
+            .service_ports()
+            .external_web()
+            .filter(|_| self.execution_assignment().is_none())
+            .ok_or_else(unavailable)?;
+        let admission = invocation::ExternalWebAdmission::capture(self, "web")?;
+        self.cpu_cooperation()
+            .await_cancellable(admission.acknowledge(self, async {
+                launcher.launch_admitted_local_web_document(self, document).await
+            }))
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(Some(self)))?
+    }
+
     pub async fn launch_external_web(
         &self,
         target: ExternalWebTarget,

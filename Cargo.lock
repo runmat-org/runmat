@@ -10097,10 +10097,15 @@ dependencies = [
 name = "runmat-process-host"
 version = "0.7.2"
 dependencies = [
+ "bytes",
  "core-foundation 0.9.4",
  "futures",
  "hmac 0.12.1",
+ "http-body-util",
+ "hyper 1.10.1",
+ "hyper-util",
  "libc",
+ "percent-encoding",
  "rand 0.8.6",
  "rustix 1.1.4",
  "serde",
