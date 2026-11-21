@@ -23,14 +23,7 @@ pub(in crate::builtins::array::shape::cat) fn is_testing_object(value: &Value) -
 
 fn is_framework_member(value: &Value, class: StaticClassIdentity) -> bool {
     match value {
-        Value::Object(object) if class == TEST_SUITE_CLASS => {
-            object.is_class(class)
-                && object.selected_class().is_none()
-                && matches!(
-                    object.property("__runmat_test_selection"),
-                    Some(Value::String(_))
-                )
-        }
+        Value::Object(_) if class == TEST_SUITE_CLASS => crate::testing::admits_test_suite(value),
         Value::HandleObject(handle) if class == UNIT_TEST_FIGURE_DIAGNOSTIC => {
             handle.class_name.as_identity().is(class)
                 && handle.valid

@@ -51,7 +51,7 @@ pub(crate) use figure_diagnostic::diagnose as diagnose_figure;
 #[doc(hidden)]
 pub use figure_diagnostic::{FigureDiagnostic, LocalDiagnostic};
 pub use objects::{
-    diagnostic_object, fixture_object, object_array_or_scalar, object_array_or_scalar_in_context,
+    admits_test_suite, diagnostic_object, fixture_object, object_array_or_scalar, object_array_or_scalar_in_context,
     object_from_fields_in_context, plugin_object, replace_object_properties_in_context,
     test_case_object, test_case_object_in_context, test_result_object,
     test_result_object_in_context, test_suite_object, test_suite_object_in_context,

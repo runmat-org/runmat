@@ -14,11 +14,7 @@ static REGISTERED: crate::class_registry::ClassRegistration =
 pub fn ensure_testing_classes() {
     REGISTERED.ensure(|| {
         register_test_case();
-        register_plain_class(
-            TEST_SUITE_CLASS.display_name(),
-            None,
-            &["Name", "ProcedureName", "TestFile", "Tags"],
-        );
+        register_standard_test_class(TEST_SUITE_CLASS);
         register_plain_class(
             TEST_RESULT_CLASS.display_name(),
             None,
@@ -33,7 +29,7 @@ pub fn ensure_testing_classes() {
                 "Flaky",
             ],
         );
-        register_runner_class();
+        register_standard_test_class(runmat_types::standard::UNIT_TEST_RUNNER);
         register_plain_class(
             "matlab.unittest.fixtures.Fixture",
             Some("handle"),
@@ -110,13 +106,12 @@ pub fn ensure_testing_classes() {
     });
 }
 
-fn register_runner_class() {
-    let identity = runmat_types::standard::UNIT_TEST_RUNNER;
+fn register_standard_test_class(identity: runmat_types::StaticClassIdentity) {
     let definition = runmat_builtins::standard_class_declaration(&identity.owned())
-        .expect("TestRunner has a canonical class declaration");
+        .expect("test class has a canonical declaration");
     let parent = definition.parent.map(|name| {
         runmat_types::ClassIdentity::from_qualified_name(&name)
-            .expect("TestRunner has a canonical handle parent")
+            .expect("test class has a canonical parent")
     });
     let properties = definition
         .properties

@@ -11018,6 +11018,25 @@ end
     let text: String = exact.streams.iter().map(|entry| entry.text.as_str()).collect();
     assert_eq!(text.matches("exact-ordered-repeat").count(), 2, "{text:?}");
     assert!(!text.contains("UnexpectedSelection"), "{text:?}");
+    let default_run = execute_text_request(
+        &mut session,
+        r#"
+        chosen = testsuite('selectionTests.m', ProcedureName="testAlpha");
+        direct = run(chosen);
+        dotted = chosen.run();
+        assert(direct.Failed && dotted.Failed && ~direct.Incomplete && ~dotted.Incomplete);
+        assert(numel(direct.Details.DiagnosticRecord) > 0);
+        assert(numel(direct.Details.DiagnosticRecord) == numel(dotted.Details.DiagnosticRecord));
+        empty = chosen([]);
+        assert(isempty(run(empty)) && isempty(empty.run()));
+        "#,
+    )
+    .expect("execute the default suite methods");
+    assert!(
+        default_run.diagnostics.is_empty(),
+        "{:?}",
+        default_run.diagnostics
+    );
     let report_path = tmp.path().join("selection-results.xml");
     std::fs::write(&report_path, "replace this report").expect("old report");
     std::fs::write(

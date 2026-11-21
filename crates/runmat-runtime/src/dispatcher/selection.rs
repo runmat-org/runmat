@@ -199,6 +199,11 @@ pub(super) fn select_instance_method(
     let class_name = match receiver {
         Value::Object(object) => object.class_name(),
         Value::HandleObject(handle) => &*handle.class_name,
+        Value::ObjectArray(array)
+            if method_name == "run" && crate::testing::admits_test_suite(receiver) =>
+        {
+            array.class_name()
+        }
         // DiagnosticRecord selectors consume the complete framework array,
         // including a typed empty result. The closed family excludes
         // source-selected receivers; an ordinary nominal array does not

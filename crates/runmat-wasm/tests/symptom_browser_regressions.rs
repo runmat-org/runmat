@@ -213,6 +213,19 @@ assert(strcmp(kept.Event, 'VerificationFailed'));
     assert!(recorded.error.is_none(), "{:?}", recorded.error);
     assert!(shared::stdout_text(&recorded).is_empty());
 
+    let default_run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+direct = run(suite);
+dotted = suite.run();
+assert(direct.Failed && dotted.Failed && ~direct.Incomplete && ~dotted.Incomplete);
+assert(numel(direct.Details.DiagnosticRecord) == 2);
+assert(numel(dotted.Details.DiagnosticRecord) == 2);
+"#,
+    )
+    .await;
+    assert!(default_run.error.is_none(), "{:?}", default_run.error);
+
     let printed = shared::execute_script_with_runtime(
         &runtime,
         r#"

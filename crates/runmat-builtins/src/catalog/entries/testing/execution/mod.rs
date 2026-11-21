@@ -46,6 +46,13 @@ const RUNNER_AND_PLUGIN: &[BuiltinParamDescriptor] = &[
         description: "TestRunnerPlugin object or subclass.",
     },
 ];
+const SUITE_INPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "suite",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "TestSuite selection resolved by the active Core test executor.",
+};
 const RUNNER_AND_SUITE: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {
         name: "runner",
@@ -54,13 +61,7 @@ const RUNNER_AND_SUITE: &[BuiltinParamDescriptor] = &[
         default: None,
         description: "TestRunner handle object.",
     },
-    BuiltinParamDescriptor {
-        name: "suite",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "TestSuite selection resolved by the active Core test executor.",
-    },
+    SUITE_INPUT,
 ];
 const SUITE_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "suite",
@@ -238,6 +239,28 @@ pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         },
     ],
 };
+pub const TEST_SUITE_RUN_UNQUALIFIED_SIGNATURE: BuiltinSignatureDescriptor =
+    BuiltinSignatureDescriptor {
+        label: "results = run(suite)",
+        inputs: &[SUITE_INPUT],
+        outputs: RESULT_OUTPUT,
+    };
+pub const TEST_SUITE_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "results = suite.run()",
+        inputs: &[SUITE_INPUT],
+        outputs: RESULT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[TEST_SUITE_RUN_OUTPUT_ERROR],
+};
+pub const TEST_SUITE_RUN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.SUITE_RESULT_OUTPUTS",
+    identifier: Some("RunMat:Testing:TooManyRunOutputs"),
+    when: "More than one output is requested from TestSuite.run.",
+    message: "TestSuite.run returns at most one result array",
+};
 
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,
@@ -383,6 +406,17 @@ pub const ADD_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition 
     effects: &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
     capabilities: &[],
 });
+const TEST_RUN_EFFECTS: &[EffectKind] = &[
+    EffectKind::EnvironmentRead,
+    EffectKind::FilesystemRead,
+    EffectKind::FilesystemWrite,
+    EffectKind::UserInterface,
+    EffectKind::Clock,
+    EffectKind::HostCallback,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+    EffectKind::Unknown,
+];
 pub const TEST_RUNNER_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
     name: "matlab.unittest.TestRunner.run",
     docs: documentation::RUN,
@@ -390,17 +424,17 @@ pub const TEST_RUNNER_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
     infer: inference::run,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
     purity: BuiltinPurity::Impure,
-    effects: &[
-        EffectKind::EnvironmentRead,
-        EffectKind::FilesystemRead,
-        EffectKind::FilesystemWrite,
-        EffectKind::UserInterface,
-        EffectKind::Clock,
-        EffectKind::HostCallback,
-        EffectKind::MaySuspend,
-        EffectKind::MayThrow,
-        EffectKind::Unknown,
-    ],
+    effects: TEST_RUN_EFFECTS,
+    capabilities: &[CapabilityRequirement::Filesystem],
+});
+pub const TEST_SUITE_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    name: "matlab.unittest.TestSuite.run",
+    docs: documentation::SUITE_RUN,
+    descriptor: &TEST_SUITE_RUN_DESCRIPTOR,
+    infer: inference::suite_run,
+    async_behavior: BuiltinAsyncBehavior::MaySuspend,
+    purity: BuiltinPurity::Impure,
+    effects: TEST_RUN_EFFECTS,
     capabilities: &[CapabilityRequirement::Filesystem],
 });
 
@@ -412,4 +446,5 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TESTRUNNER_CATALOG_ENTRY,
     &ADD_PLUGIN_CATALOG_ENTRY,
     &TEST_RUNNER_RUN_CATALOG_ENTRY,
+    &TEST_SUITE_RUN_CATALOG_ENTRY,
 ];

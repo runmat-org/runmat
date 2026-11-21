@@ -8,13 +8,14 @@ const RUN_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     description: "Script name or path to execute in the caller workspace.",
 }];
 
-const RUN_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [
+const RUN_SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
     BuiltinSignatureDescriptor {
         label: "run(script)",
         inputs: &RUN_INPUTS,
         outputs: &[],
     },
     crate::TEST_RUNNER_RUN_UNQUALIFIED_SIGNATURE,
+    crate::TEST_SUITE_RUN_UNQUALIFIED_SIGNATURE,
 ];
 
 pub const RUN_ERROR_REQUIRES_VM: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
@@ -75,6 +76,7 @@ pub const RUN_ERRORS: [BuiltinErrorDescriptor; 8] = [
     RUN_ERROR_FILE_READ,
     RUN_ERROR_TOO_MANY_OUTPUTS,
     crate::TEST_RUNNER_RUN_OUTPUT_ERROR,
+    crate::TEST_SUITE_RUN_OUTPUT_ERROR,
 ];
 
 pub const RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {

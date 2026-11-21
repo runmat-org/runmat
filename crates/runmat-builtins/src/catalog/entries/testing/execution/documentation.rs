@@ -184,3 +184,15 @@ pub(super) const RUN: BuiltinDocumentation = BuiltinDocumentation {
     ] }],
     examples: RUN_EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB TestRunner.run", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testrunner.run.html") }], media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
+
+pub(super) const SUITE_RUN: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("matlab.unittest.TestSuite.run"),
+    slug: Some("matlab.unittest.TestSuite.run"),
+    summary: "Run the selected tests with the default runner.",
+    description: "Call `results = run(suite)` or `results = suite.run()` to run a selected TestSuite with the same reporter and diagnostic recorder as the default `testrunner`. Results retain suite order, including repeated cases. An empty selection runs no tests.",
+    examples: &[],
+    example_exemption: Some("The testsuite reference shows the selected suite used by the runner."),
+    related: &["testsuite", "testrunner", "matlab.unittest.TestRunner.run"],
+    links: &[BuiltinDocumentationLink { label: "MATLAB TestSuite.run", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testsuite.run.html") }],
+    ..RUN
+};

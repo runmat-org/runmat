@@ -2,7 +2,20 @@ use crate::{catalog::inference::argument_error, BuiltinCatalogEntry};
 use runmat_types::{infer_call, CallContract, CallInference, CallRequest};
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    use runmat_types::{standard::UNIT_TEST_RUNNER, ValueKindFact};
+    use runmat_types::{
+        standard::{UNIT_TEST_RUNNER, UNIT_TEST_SUITE},
+        ValueKindFact,
+    };
+    if let [suite] = request.arguments.as_slice() {
+        let suite_receiver = matches!(&suite.kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(UNIT_TEST_SUITE)));
+        if suite_receiver {
+            return crate::catalog::inference::infer_catalog_call(
+                &crate::TEST_SUITE_RUN_CATALOG_ENTRY,
+                request,
+            );
+        }
+    }
     if let [runner, _suite] = request.arguments.as_slice() {
         let possible_runner = match &runner.kind {
             ValueKindFact::Unknown => true,
@@ -108,6 +121,27 @@ mod tests {
             outputs: OutputSelection::new(RequestedOutputCount::One),
         };
         let result = infer(&request, &super::super::RUN_CATALOG_ENTRY);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert!(matches!(
+            &result.outputs[0].kind,
+            ValueKindFact::Object(result)
+                if result.runtime_class.as_ref().is_some_and(|class| class.display_name() == "matlab.unittest.TestResult")
+        ));
+        assert!(!result.effects.0.contains(&EffectKind::WorkspaceWrite));
+
+        let suite = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(standard::UNIT_TEST_SUITE.owned()),
+            properties: Default::default(),
+            properties_complete: false,
+            handle_semantics: Some(false),
+        }));
+        let selected_suite = CallRequest {
+            arguments: vec![suite],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = infer(&selected_suite, &super::super::RUN_CATALOG_ENTRY);
         assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         assert!(matches!(
             &result.outputs[0].kind,

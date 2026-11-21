@@ -773,6 +773,38 @@ async fn run(
     crate::testing::run_test_suite_in_context(runtime, suite, plugins, output)?.await
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestSuite.run",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn run_suite(
+    runtime: Option<crate::context::RuntimeContext>,
+    suite: Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    const NAME: &str = "matlab.unittest.TestSuite.run";
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::TEST_SUITE_RUN_DESCRIPTOR,
+        &runmat_builtins::TEST_SUITE_RUN_OUTPUT_ERROR,
+        NAME,
+        runtime.as_ref(),
+    )?;
+    if !crate::testing::admits_test_suite(&suite) {
+        return Err(build_runtime_error("TestSuite.run requires a selected TestSuite")
+            .with_identifier("RunMat:Testing:InvalidSuite")
+            .with_builtin(NAME)
+            .build());
+    }
+    let suite = crate::execution::RootedValue::in_optional_context(suite, runtime.as_ref())?;
+    let runner = new_runner(
+        runtime.as_ref(),
+        TestRunnerOutput::with_default_plugins(RunnerTextOutput::default()),
+    )
+    .await?;
+    run(runtime, runner.value().clone(), suite.value().clone()).await
+}
+
 fn set_runner_property(
     runtime: Option<&crate::context::RuntimeContext>,
     runner: &Value,

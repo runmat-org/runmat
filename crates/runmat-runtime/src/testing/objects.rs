@@ -15,9 +15,32 @@ pub const TEST_CASE_CLASS: runmat_types::StaticClassIdentity =
 pub const FUNCTION_TEST_CASE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.FunctionTestCase");
 pub const TEST_SUITE_CLASS: runmat_types::StaticClassIdentity =
-    runmat_types::StaticClassIdentity::new("matlab.unittest.TestSuite");
+    runmat_types::standard::UNIT_TEST_SUITE;
 pub const TEST_RESULT_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.TestResult");
+
+/// Only concrete framework suites enter the default runner, including the
+/// canonical typed empty result produced by selecting no cases.
+#[doc(hidden)]
+pub fn admits_test_suite(value: &Value) -> bool {
+    let member = |value: &Value| {
+        matches!(value, Value::Object(object) if object.is_class(TEST_SUITE_CLASS)
+            && object.selected_class().is_none()
+            && (matches!(
+                object.property("__runmat_test_selection"),
+                Some(Value::String(runmat_value::StringElement::Text(_)))
+            ) || matches!(
+                object.property("__runmat_procedure"),
+                Some(Value::BoundFunctionHandle(_) | Value::FunctionHandle(_))
+            )))
+    };
+    match value {
+        Value::ObjectArray(array) => array.class_name().is(TEST_SUITE_CLASS)
+            && array.selected_provenance().is_empty()
+            && array.data().iter().all(member),
+        other => member(other),
+    }
+}
 
 pub fn test_case_object(name: impl Into<String>, function_based: bool) -> Value {
     let mut object = UnboundedObjectBuilder::new(if function_based {

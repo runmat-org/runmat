@@ -448,6 +448,17 @@ async fn execute_dynamic_workspace_builtin(
                 .map_err(|error| error.into_runtime_error())
         }
         DynamicWorkspaceBuiltin::Run => {
+            if args.first().is_some_and(runmat_runtime::testing::admits_test_suite) {
+                const METHOD: &str = "matlab.unittest.TestSuite.run";
+                validate_intrinsic_arg_count(METHOD, args.len(), 1)?;
+                return runmat_runtime::dispatcher::call_builtin_async_with_outputs_in_context(
+                    runtime,
+                    METHOD,
+                    &[args[0].clone()],
+                    requested_outputs,
+                )
+                .await;
+            }
             // The script intrinsic and TestRunner's unqualified method
             // share the spelling `run`. Select the sealed receiver before
             // script arity or source admission, then use the same qualified

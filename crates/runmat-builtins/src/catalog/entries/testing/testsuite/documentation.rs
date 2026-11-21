@@ -57,7 +57,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "`suite = testsuite` discovers the current folder. `testsuite(target, Name, Value, ...)` accepts a test file, folder, bare function name, string array, or cell of scalar text. `BaseFolder` constrains relative explicit targets, or supplies discovery roots when no target is given.",
                 "Folder discovery recognizes `.m` stems beginning with `test` or ending with `Test`, case-insensitively. `IncludeSubfolders=true` recursively searches subfolders. Explicit test paths need not match that naming convention.",
                 "`Name` matches a complete discovered name such as `'selectionTests/testBeta'`. Use `ProcedureName` for the method, local function, or section name alone. Use `Tag` to match declared test tags. Each accepts `*` for zero or more characters and `?` for one character. When you specify more than one filter, a test must satisfy all of them.",
-                "The returned objects include `Name` and `TestFile` metadata and can be supplied to the existing TestRunner service. Discovery itself neither executes qualifications nor mutates the caller workspace.",
+                "The returned objects include `Name` and `TestFile` metadata. Call `results = run(suite)` to use the default runner, or pass the suite to `runner.run(suite)` to use a configured runner. Discovery itself neither executes qualifications nor changes the caller workspace.",
             ],
         },
         BuiltinDocumentationSection {
