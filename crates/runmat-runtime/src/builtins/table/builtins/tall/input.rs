@@ -7,6 +7,7 @@ use crate::context::{
 use crate::{BuiltinResult, RuntimeError};
 use runmat_filesystem::SelectedPinnedInputView;
 use runmat_value::ObjectInstance;
+pub(super) mod locations;
 use std::{
     future::{poll_fn, Future},
     path::{Path, PathBuf},

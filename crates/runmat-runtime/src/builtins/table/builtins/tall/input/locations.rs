@@ -1,6 +1,7 @@
 //! Resolve authored locations using only the original immutable inventory.
 //! A folder retains one page per active traversal frame, never a full file list.
-use super::{error, filesystem, unsupported};
+use super::{error, filesystem};
+use crate::builtins::table::builtins::tall::file_datastore::unsupported;
 use crate::context::RuntimeContext;
 use crate::BuiltinResult;
 use runmat_filesystem::{
@@ -10,9 +11,10 @@ use runmat_filesystem::{
 use runmat_value::{ObjectInstance, Value};
 use std::path::{Path, PathBuf};
 
-pub(super) struct Options {
+pub(in crate::builtins::table::builtins::tall) struct Options {
     include_subfolders: bool,
     extensions: Extensions,
+    match_explicit_files: bool,
 }
 
 enum Extensions {
@@ -22,7 +24,16 @@ enum Extensions {
 }
 
 impl Options {
-    pub(super) fn from_descriptor(
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::builtins::table::builtins::tall) fn parquet() -> Self {
+        Self {
+            include_subfolders: false,
+            extensions: Extensions::Listed(vec![".parquet".to_owned(), ".parq".to_owned()]),
+            match_explicit_files: false,
+        }
+    }
+
+    pub(in crate::builtins::table::builtins::tall) fn from_descriptor(
         object: &ObjectInstance,
         caller: &'static str,
     ) -> BuiltinResult<Self> {
@@ -55,6 +66,7 @@ impl Options {
         Ok(Self {
             include_subfolders: *include_subfolders,
             extensions,
+            match_explicit_files: true,
         })
     }
 
@@ -70,7 +82,7 @@ impl Options {
     }
 }
 
-pub(super) struct Cursor<'a> {
+pub(in crate::builtins::table::builtins::tall) struct Cursor<'a> {
     locations: std::slice::Iter<'a, PathBuf>,
     directories: Vec<Directory>,
     options: Options,
@@ -96,7 +108,10 @@ impl Directory {
 }
 
 impl<'a> Cursor<'a> {
-    pub(super) fn new(locations: &'a [PathBuf], options: Options) -> Self {
+    pub(in crate::builtins::table::builtins::tall) fn new(
+        locations: &'a [PathBuf],
+        options: Options,
+    ) -> Self {
         Self {
             locations: locations.iter(),
             directories: Vec::new(),
@@ -105,7 +120,7 @@ impl<'a> Cursor<'a> {
         }
     }
 
-    pub(super) async fn next(
+    pub(in crate::builtins::table::builtins::tall) async fn next(
         &mut self,
         input: &SelectedPinnedInputView,
         runtime: &RuntimeContext,
@@ -155,7 +170,10 @@ impl<'a> Cursor<'a> {
                 PinnedContent::Directory {} if is_location || self.options.include_subfolders => {
                     self.directories.push(Directory::new(path));
                 }
-                PinnedContent::File { .. } if self.options.includes(&path) => {
+                PinnedContent::File { .. }
+                    if (is_location && !self.options.match_explicit_files)
+                        || self.options.includes(&path) =>
+                {
                     self.matched = true;
                     return Ok(Some(path));
                 }

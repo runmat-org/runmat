@@ -1,7 +1,7 @@
 //! Evaluate built-in Parquet datastore plans through the shared Arrow importer.
 use super::{
     allocation_error, error,
-    input::{filesystem, resolve_locations, BatchAuthority},
+    input::{filesystem, locations, resolve_locations, BatchAuthority},
     suffix::Suffix,
 };
 use crate::builtins::table::{
@@ -70,12 +70,16 @@ pub(super) async fn evaluate(
     let check = || authority.check();
     let mut suffix = Suffix::new(suffix_rows);
     let mut binding = None;
-    for path in paths {
+    let mut locations = locations::Cursor::new(paths, locations::Options::parquet());
+    while let Some(path) = authority
+        .guard(locations.next(&authority.input, runtime))
+        .await?
+    {
         let file = authority
             .guard(async {
                 authority
                     .input
-                    .file(path)
+                    .file(&path)
                     .await
                     .map_err(|source| filesystem("gather", source))
             })
@@ -101,6 +105,36 @@ pub(super) async fn evaluate(
         }
     }
     authority.guard(suffix.finish(runtime, allocation)).await
+}
+
+pub(super) async fn read_all(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    source: &RootedValue,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .service_ports()
+        .require_selected_local_effect(EffectKind::FilesystemRead)?;
+    let Value::Object(descriptor) = source.value() else {
+        return Err(invalid("readall"));
+    };
+    descriptor_batch_rows(runtime, descriptor, "readall")?;
+    DatastoreProjectionOptions::from_descriptor(descriptor)?;
+    let input =
+        SelectedPinnedInputView::capture().map_err(|source| filesystem("readall", source))?;
+    let generation = input
+        .input_generation()
+        .map_err(|source| filesystem("readall", source))?;
+    let paths = resolve_locations(&input, descriptor)?;
+    evaluate(
+        runtime,
+        allocation,
+        source.value(),
+        &generation,
+        &paths,
+        None,
+    )
+    .await
 }
 
 fn descriptor_batch_rows(

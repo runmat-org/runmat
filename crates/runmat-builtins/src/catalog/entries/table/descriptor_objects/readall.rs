@@ -1,0 +1,122 @@
+use crate::*;
+use runmat_types::{CallInference, CallRequest, DynamicReason, EffectKind, ValueFact};
+
+pub const READALL_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.READALL.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:readall:TooManyOutputs"),
+    when: "More than one output is requested.",
+    message: "readall: too many output arguments",
+};
+
+const DATASTORE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ds",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Selected Parquet datastore over immutable files or folders.",
+};
+const OUTPUT: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "data",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "All selected rows as a table or timetable.",
+};
+
+pub const READALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "data = readall(ds)",
+            inputs: &[DATASTORE],
+            outputs: &[OUTPUT],
+        },
+        BuiltinSignatureDescriptor {
+            label: "data = readall(ds, 'UseParallel', false)",
+            inputs: &[
+                DATASTORE,
+                BuiltinParamDescriptor {
+                    name: "name,value",
+                    ty: BuiltinParamType::Any,
+                    arity: BuiltinParamArity::Variadic,
+                    default: None,
+                    description: "Optional serial UseParallel control.",
+                },
+            ],
+            outputs: &[OUTPUT],
+        },
+    ],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[READALL_TOO_MANY_OUTPUTS],
+};
+
+const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("readall"),
+    slug: Some("readall"),
+    summary: "Read all selected rows from a pinned Parquet datastore.",
+    description: "`data = readall(ds)` returns the projected table or timetable for all selected immutable Parquet files. It uses the same native row-group reader as `gather(tall(ds))`.",
+    keywords: &["datastore", "parquet", "read"],
+    related: &["parquetDatastore", "tall", "gather"],
+    sections: &[BuiltinDocumentationSection {
+        heading: "Selected serial reads",
+        paragraphs: &[
+            "Use a native, unrestricted workspace with a range-capable pinned filesystem provider. The returned data must fit in memory.",
+            "`UseParallel=false` explicitly selects this serial path. Parallel execution and other datastore classes are not supported.",
+        ],
+    }],
+    examples: &[],
+    example_exemption: Some("This operation requires an immutable, range-capable filesystem selection. The Runtime fixture supplies pinned Parquet files."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB readall reference",
+        target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.io.datastore.readall.html"),
+    }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        verification: &[BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::IntegrationTest,
+            label: "Serial selected readall and ranged tall suffix",
+            location: "crates/runmat-runtime/src/builtins/table/builtins/tall/parquet_datastore/tests.rs",
+        }],
+        ..BuiltinDocumentationEvidence::EMPTY
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub const READALL_ENTRY: BuiltinCatalogEntry = {
+    let mut entry = super::contract::entry(super::contract::Definition {
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        name: "readall",
+        category: "io/tabular",
+        documentation: DOCUMENTATION,
+        descriptor: &READALL_DESCRIPTOR,
+        inference: infer,
+        extensions: &[],
+        integer_capabilities: &[],
+        integer_audit: Some(&BuiltinIntegerAuditDescriptor {
+            kind: BuiltinIntegerAuditKind::NotApplicable,
+            canonical_builtin: None,
+            notes: "The input is an immutable datastore descriptor. Integer columns retain the exact physical class selected by the Parquet decoder.",
+        }),
+    });
+    entry.contract.maturity = BuiltinContractMaturity::Incomplete;
+    entry.contract.purity = BuiltinPurity::Impure;
+    entry.contract.effects = &[
+        EffectKind::FilesystemRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ];
+    entry.placement.portability = BuiltinPortability::NativeOnly;
+    entry
+};
+
+fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    crate::catalog::inference::finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(DynamicReason::RuntimeValue),
+        Vec::new(),
+    )
+}

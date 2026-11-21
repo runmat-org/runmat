@@ -117,6 +117,22 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
         let Value::Object(table) = gathered.value() else {
             panic!("projected Parquet suffix");
         };
+        let all = call(
+            runtime,
+            "readall",
+            &[
+                ds.value().clone(),
+                Value::from("UseParallel"),
+                Value::Bool(false),
+            ],
+        )
+        .await
+        .unwrap();
+        let Value::Object(all) = all.value() else {
+            panic!("serial Parquet readall");
+        };
+        assert_eq!(crate::builtins::table::table_height(all).unwrap(), 7);
+        assert_eq!(table_variable_names_from_object(all).unwrap(), expected);
         assert_eq!(table_variable_names_from_object(table).unwrap(), expected);
         match time_axis {
             None => {
@@ -189,8 +205,9 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
     block_on(async {
         let mut entries = Vec::new();
         for (path, bytes) in [
-            ("/data/first.parquet", first),
-            ("/data/second.parquet", second),
+            ("/data/datasets/first.parquet", first),
+            ("/data/datasets/second.parq", second),
+            ("/data/datasets/ignore.txt", b"not a dataset".to_vec()),
             ("/data/mismatched.parquet", mismatched),
         ] {
             let version = base
@@ -224,7 +241,10 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             .run(async {
                 let paths = Value::StringArray(
                     StringArray::new(
-                        vec!["first.parquet".to_owned(), "second.parquet".to_owned()],
+                        vec![
+                            "datasets/first.parquet".to_owned(),
+                            "datasets/second.parq".to_owned(),
+                        ],
                         vec![2, 1],
                     )
                     .unwrap(),
@@ -267,7 +287,17 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     }
                 }
                 verify_projection(&runtime, &paths).await;
-                let different = names(&["first.parquet", "mismatched.parquet"]);
+                let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
+                    .await
+                    .unwrap();
+                let result = call(&runtime, "readall", &[folder.value().clone()])
+                    .await
+                    .unwrap();
+                let Value::Object(result) = result.value() else {
+                    panic!("selected Parquet folder");
+                };
+                assert_eq!(crate::builtins::table::table_height(result).unwrap(), 7);
+                let different = names(&["datasets/first.parquet", "mismatched.parquet"]);
                 let ds = call(&runtime, "parquetDatastore", &[different])
                     .await
                     .unwrap();
@@ -279,17 +309,38 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 // A selected input disappearing before replay must fail even if
                 // the only requested result row resides in the other file.
                 let ds = call(&runtime, "parquetDatastore", &[paths]).await.unwrap();
+                let rejected = call(
+                    &runtime,
+                    "readall",
+                    &[
+                        ds.value().clone(),
+                        Value::from("UseParallel"),
+                        Value::Bool(true),
+                    ],
+                )
+                .await
+                .unwrap_err();
+                assert_eq!(
+                    rejected.identifier(),
+                    Some("RunMat:readall:ParallelUnavailable")
+                );
                 let tall = call(&runtime, "tall", &[ds.value().clone()]).await.unwrap();
                 let suffix = call(&runtime, "tail", &[tall.value().clone(), Value::Num(1.0)])
                     .await
                     .unwrap();
-                base.remove_output(Path::new("/data/first.parquet"), &first_version)
+                base.remove_output(Path::new("/data/datasets/first.parquet"), &first_version)
                     .await
                     .unwrap();
-                base.write(Path::new("/data/first.parquet"), b"not the pinned version")
-                    .await
-                    .unwrap();
+                base.write(
+                    Path::new("/data/datasets/first.parquet"),
+                    b"not the pinned version",
+                )
+                .await
+                .unwrap();
                 assert!(call(&runtime, "gather", &[suffix.value().clone()])
+                    .await
+                    .is_err());
+                assert!(call(&runtime, "readall", &[ds.value().clone()])
                     .await
                     .is_err());
             })

@@ -2920,6 +2920,7 @@ mod tests {
                 "pyrun",
                 "pyrunfile",
                 "readWordEmbedding",
+                "readall",
                 "readline",
                 "readlines",
                 "regexp",

@@ -28,8 +28,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Data handling and outputs",
             paragraphs: &[
-                "Pass the descriptor to `tall` in a native, unrestricted session with selected immutable files and a range-capable filesystem provider. `gather` applies the requested column projection and reads one Parquet row group at a time without a whole-file fallback. `gather(tail(T,k))` retains only the trailing observations.",
-                "This route does not yet provide generic `read`, `hasdata`, `reset`, folder or FileSet expansion, or `RowFilter` execution.",
+                "Pass the descriptor to `tall` in a native, unrestricted session with selected immutable inputs and a range-capable filesystem provider. A folder location visits its immediate pinned `.parquet` and `.parq` files. `gather` applies the column projection and reads one Parquet row group at a time without a whole-file fallback. `gather(tail(T,k))` retains only the trailing observations.",
+                "Use `readall(ds)` for the same complete native serial scan. This route does not yet provide generic `read`, `preview`, `hasdata`, `reset`, FileSet inputs, or `RowFilter` execution.",
             ],
         },
     ],

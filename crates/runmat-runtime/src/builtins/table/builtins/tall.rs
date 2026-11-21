@@ -16,6 +16,8 @@ mod file_datastore;
 mod input;
 #[cfg(not(target_arch = "wasm32"))]
 mod parquet_datastore;
+mod read_all;
+pub(crate) use read_all::readall_builtin;
 mod suffix;
 
 #[runtime_builtin(

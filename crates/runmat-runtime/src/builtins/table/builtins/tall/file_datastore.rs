@@ -2,7 +2,7 @@
 
 use super::{
     allocation_error, error,
-    input::{filesystem, resolve_locations, BatchAuthority},
+    input::{filesystem, locations, resolve_locations, BatchAuthority},
     suffix::Suffix,
 };
 use crate::builtins::table::prelude::FILE_DATASTORE_CLASS;
@@ -17,8 +17,6 @@ use runmat_value::{CellArray, CharArray, DeferredTallPlan, ObjectInstance, Tenso
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Weak;
-
-mod sources;
 
 pub(super) fn capture(
     runtime: &RuntimeContext,
@@ -104,7 +102,7 @@ fn descriptor_reader<'a>(
         reader,
         mode,
         uniform,
-        sources: sources::Options::from_descriptor(descriptor, caller)?,
+        sources: locations::Options::from_descriptor(descriptor, caller)?,
     })
 }
 
@@ -112,7 +110,7 @@ struct DescriptorRead<'a> {
     reader: &'a Value,
     mode: FileDatastoreReadMode,
     uniform: bool,
-    sources: sources::Options,
+    sources: locations::Options,
 }
 
 fn select_reader(
@@ -149,7 +147,7 @@ struct SelectedFileBatches<'a> {
     authority: BatchAuthority<'a>,
     reader: RepeatableCallable,
     mode: FileDatastoreReadMode,
-    paths: sources::Cursor<'a>,
+    paths: locations::Cursor<'a>,
     partial: Option<PartialFile>,
     interrupted: bool,
 }
@@ -303,7 +301,7 @@ pub(super) async fn evaluate(
         authority,
         reader,
         mode: selected_read.mode,
-        paths: sources::Cursor::new(paths, selected_read.sources),
+        paths: locations::Cursor::new(paths, selected_read.sources),
         partial: None,
         interrupted: false,
     };
@@ -371,7 +369,7 @@ enum CollectedRows {
     Uniform(Suffix),
 }
 
-fn unsupported(caller: &'static str) -> RuntimeError {
+pub(super) fn unsupported(caller: &'static str) -> RuntimeError {
     error(
         caller,
         "RunMat:tall:UnsupportedFileDatastore",
