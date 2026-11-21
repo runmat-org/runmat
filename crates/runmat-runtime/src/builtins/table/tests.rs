@@ -4311,7 +4311,11 @@ fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_optio
         datastore.properties().get("BlockSize"),
         Some(&Value::Num(1_000_000.0))
     );
-    for property in ["Files", "ReadSize", "BlockSize"] {
+    assert_eq!(
+        datastore.property("PartitionMethod"),
+        Some(&Value::from("auto"))
+    );
+    for property in ["Files", "ReadSize", "BlockSize", "PartitionMethod"] {
         assert!(
             crate::class_registry::lookup_property(
                 &PARQUET_DATASTORE_CLASS.owned(),
@@ -4329,6 +4333,13 @@ fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_optio
     ]))
     .expect_err("unknown option must not be ignored");
     assert!(error.message().contains("unsupported option"));
+    let error = block_on(parquet_datastore_builtin(vec![
+        Value::from("sample.parquet"),
+        Value::from("PartitionMethod"),
+        Value::from("records"),
+    ]))
+    .expect_err("invalid partition rules must not be ignored");
+    assert!(error.message().contains("PartitionMethod"));
 }
 
 #[test]

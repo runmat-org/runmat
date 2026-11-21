@@ -341,7 +341,7 @@ pub(super) async fn store_handle(
             let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
             #[cfg(not(target_arch = "wasm32"))]
-            let rewind = crate::builtins::table::builtins::tall::read_size_store_rewinds(
+            let rewind = crate::builtins::table::builtins::tall::scalar_store_rewinds(
                 selected.original(),
                 &replacement,
                 &field,

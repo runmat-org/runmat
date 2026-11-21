@@ -4,6 +4,7 @@ use crate::*;
 pub enum ParquetDatastoreControl {
     ReadSize,
     BlockSize,
+    PartitionMethod,
     VariableNames,
     SelectedVariableNames,
     VariableNamingRule,
@@ -15,9 +16,10 @@ pub enum ParquetDatastoreControl {
 }
 
 impl ParquetDatastoreControl {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::ReadSize,
         Self::BlockSize,
+        Self::PartitionMethod,
         Self::VariableNames,
         Self::SelectedVariableNames,
         Self::VariableNamingRule,
@@ -32,6 +34,7 @@ impl ParquetDatastoreControl {
         match self {
             Self::ReadSize => "ReadSize",
             Self::BlockSize => "BlockSize",
+            Self::PartitionMethod => "PartitionMethod",
             Self::VariableNames => "VariableNames",
             Self::SelectedVariableNames => "SelectedVariableNames",
             Self::VariableNamingRule => "VariableNamingRule",
@@ -47,6 +50,32 @@ impl ParquetDatastoreControl {
         Self::ALL
             .into_iter()
             .find(|field| field.label().eq_ignore_ascii_case(label))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ParquetPartitionMethod {
+    #[default]
+    Auto,
+    File,
+    Bytes,
+    RowGroup,
+}
+
+impl ParquetPartitionMethod {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::File => "file",
+            Self::Bytes => "bytes",
+            Self::RowGroup => "rowgroup",
+        }
+    }
+
+    pub fn parse_label(label: &str) -> Option<Self> {
+        [Self::Auto, Self::File, Self::Bytes, Self::RowGroup]
+            .into_iter()
+            .find(|method| method.label().eq_ignore_ascii_case(label))
     }
 }
 
@@ -76,7 +105,7 @@ pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "ds = parquetDatastore(files, Name, Value...)",
             inputs: &[
                 BuiltinParamDescriptor { name: "files", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "File specification retained without reading, expanding, or validating its location." },
-                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, RowFilter, FileExtensions, and IncludeSubfolders." },
+                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, PartitionMethod, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, RowFilter, FileExtensions, and IncludeSubfolders." },
             ],
             outputs: &[BuiltinParamDescriptor { name: "ds", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar Parquet datastore handle; aliases share one session-local cursor." }],
         },

@@ -646,7 +646,13 @@ async fn verify_numeric_cursor(runtime: &RuntimeContext, paths: &Value) {
     let ds = crate::call_builtin_async_in_context(
         runtime,
         "parquetDatastore",
-        &[paths.clone(), Value::from("ReadSize"), Value::Num(3.0)],
+        &[
+            paths.clone(),
+            Value::from("ReadSize"),
+            Value::Num(3.0),
+            Value::from("PartitionMethod"),
+            Value::from("bytes"),
+        ],
     )
     .await
     .unwrap();

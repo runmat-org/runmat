@@ -1,7 +1,9 @@
 //! Typed Parquet datastore property projection, shared by descriptor
 //! construction and selected evaluation.
 use super::*;
-use runmat_builtins::{ParquetDatastoreControl, ParquetOutputType, ParquetVariableNamingRule};
+use runmat_builtins::{
+    ParquetDatastoreControl, ParquetOutputType, ParquetPartitionMethod, ParquetVariableNamingRule,
+};
 
 #[derive(Clone, Default)]
 pub(in crate::builtins::table) struct DatastoreProjectionOptions {
@@ -13,6 +15,7 @@ pub(in crate::builtins::table) struct DatastoreProjectionOptions {
     pub(super) row_filter: Option<Value>,
     file_extensions: Option<Value>,
     include_subfolders: Option<bool>,
+    partition_method: ParquetPartitionMethod,
 }
 
 #[derive(Clone)]
@@ -93,6 +96,9 @@ impl DatastoreProjectionOptions {
                         "IncludeSubfolders",
                     )?);
             }
+            PartitionMethod => {
+                self.partition_method = partition_method(value)?;
+            }
             ReadSize | BlockSize => {
                 return Err(invalid_argument(
                     "parquetDatastore: expected a projection option",
@@ -158,6 +164,10 @@ impl DatastoreProjectionOptions {
         if let Some(value) = self.include_subfolders {
             properties.push(("IncludeSubfolders", Value::Bool(value)));
         }
+        properties.push((
+            "PartitionMethod",
+            Value::string(self.partition_method.label()),
+        ));
         Ok(properties)
     }
 
@@ -207,6 +217,15 @@ impl DatastoreProjectionOptions {
         }
         Ok(())
     }
+}
+
+pub(in crate::builtins::table) fn partition_method(
+    value: &Value,
+) -> BuiltinResult<ParquetPartitionMethod> {
+    let label = scalar_text(value, "PartitionMethod")?;
+    ParquetPartitionMethod::parse_label(&label).ok_or_else(|| {
+        invalid_argument("parquetDatastore: PartitionMethod must be auto, file, bytes, or rowgroup")
+    })
 }
 
 fn valid_names(value: &Value, label: &str, selection: bool) -> BuiltinResult<Vec<String>> {

@@ -298,15 +298,23 @@ fn read_size(descriptor: &ObjectInstance, caller: &'static str) -> BuiltinResult
 }
 
 /// Validate the exact replacement before its receiver is locked for publication.
-pub(crate) fn read_size_store_rewinds(
+pub(crate) fn scalar_store_rewinds(
     previous: &ObjectInstance,
     replacement: &ObjectInstance,
     field: &str,
 ) -> BuiltinResult<bool> {
-    if field != "ReadSize"
-        || !previous.is_class(PARQUET_DATASTORE_CLASS)
-        || previous.parquet_datastore_cursor().is_none()
+    if !previous.is_class(PARQUET_DATASTORE_CLASS) || previous.parquet_datastore_cursor().is_none()
     {
+        return Ok(false);
+    }
+    if field == "PartitionMethod" {
+        let value = replacement
+            .property(field)
+            .ok_or_else(|| invalid("parquetDatastore"))?;
+        crate::builtins::table::import::partition_method(value)?;
+        return Ok(false);
+    }
+    if field != "ReadSize" {
         return Ok(false);
     }
     let previous = read_size(previous, "parquetDatastore")?;

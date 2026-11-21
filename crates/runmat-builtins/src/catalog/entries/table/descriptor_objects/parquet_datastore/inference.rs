@@ -1,7 +1,8 @@
 use super::super::facts::*;
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::{
-    BuiltinCatalogEntry, ParquetDatastoreControl, ParquetOutputType, ParquetVariableNamingRule,
+    BuiltinCatalogEntry, ParquetDatastoreControl, ParquetOutputType, ParquetPartitionMethod,
+    ParquetVariableNamingRule,
 };
 use runmat_types::*;
 use std::collections::BTreeMap;
@@ -50,6 +51,20 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         };
         match ParquetDatastoreControl::parse(&name) {
             Some(BlockSize) => positive_double(request, index + 1, &mut diagnostics),
+            Some(PartitionMethod) => {
+                text(request, index + 1, &mut diagnostics);
+                if request
+                    .literals
+                    .literal_string_at(index + 1)
+                    .is_some_and(|label| ParquetPartitionMethod::parse_label(&label).is_none())
+                {
+                    diagnostics.push(argument_error(
+                        "RM-PARQUET-DATASTORE-PARTITION-METHOD",
+                        "PartitionMethod must be auto, file, bytes, or rowgroup",
+                        index + 1,
+                    ));
+                }
+            }
             Some(ReadSize) => {
                 let value = &request.arguments[index + 1];
                 match value.kind {
@@ -132,6 +147,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ("Folders", ValueFact::unknown(DynamicReason::RuntimeValue)),
         ("ReadSize", read_size),
         ("BlockSize", double()),
+        ("PartitionMethod", string()),
     ]);
     let mut fact = object(
         super::PARQUET_DATASTORE_CLASS,
