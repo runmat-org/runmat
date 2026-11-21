@@ -1,6 +1,6 @@
 use super::*;
 use futures::executor::block_on;
-use runmat_execution::{CancellationReason, CancellationSource};
+use std::cell::Cell;
 use std::{ffi::OsStr, os::unix::net::UnixListener};
 
 #[test]
@@ -58,29 +58,47 @@ fn linux_desktop_rejects_forwarded_displays_and_non_socket_paths() {
     std::os::unix::fs::symlink(&bus, &alias).unwrap();
     assert!(!owned_socket(&alias, None));
     assert!(!owned_socket(directory.path(), None));
+
+    let selected = LocalPortal {
+        runtime: directory.path().to_path_buf(),
+        bus: bus.clone(),
+        uid: socket_uid,
+        directory_identity: owned_runtime_directory(directory.path(), socket_uid).unwrap(),
+        bus_identity: owned_socket_identity(&bus, Some(socket_uid)).unwrap(),
+    };
+    assert!(selected.is_current());
+    // A same-user socket at the same name is still a different bus selection.
+    fs::rename(&bus, directory.path().join("original")).unwrap();
+    let _replacement = UnixListener::bind(&bus).unwrap();
+    assert!(!selected.is_current());
 }
 
 #[test]
 fn linux_portal_requires_an_acknowledgement_and_uses_original_cancellation() {
-    assert_eq!(portal_response(0), ExternalWebLaunch::Opened);
+    assert_eq!(portal_response(0), LaunchOutcome::Submitted);
     for code in [1, 2, 99] {
-        assert_eq!(portal_response(code), ExternalWebLaunch::LaunchFailed);
+        assert_eq!(portal_response(code), LaunchOutcome::Rejected);
     }
-    let source = CancellationSource::new();
-    let original = source.token();
-    let result = block_on(submit(&original, || async { Ok(portal_response(0)) }));
-    assert!(matches!(result, Ok(ExternalWebLaunch::Opened)));
-    // Simulate cancellation during desktop handler lookup. Even constructing
-    // the OpenURI operation would be an invalid new effect at this point.
-    source.cancel(CancellationReason::User);
+    let retired = Cell::new(false);
+    let authorize = || {
+        if retired.get() {
+            Err(OpenFailure::Authorization("original invocation retired"))
+        } else {
+            Ok(())
+        }
+    };
+    let result = block_on(submit(authorize, || async { Ok(portal_response(0)) }));
+    assert!(matches!(result, Ok(LaunchOutcome::Submitted)));
+    // Cancellation while looking up the handler must prevent submission.
+    retired.set(true);
     let result = block_on(submit(
-        &original,
-        || -> std::future::Ready<Result<ExternalWebLaunch, PortalFailure>> {
-            panic!("pre-submit cancellation reached the desktop");
+        authorize,
+        || -> std::future::Ready<Result<LaunchOutcome, OpenFailure<&str>>> {
+            panic!("retired launch reached the desktop")
         },
     ));
-    let Err(PortalFailure::Runtime(error)) = result else {
-        panic!("expected typed cancellation");
-    };
-    assert!(runmat_runtime::runtime_error::error_has_control_cancellation_origin(&error));
+    assert!(matches!(
+        result,
+        Err(OpenFailure::Authorization("original invocation retired"))
+    ));
 }

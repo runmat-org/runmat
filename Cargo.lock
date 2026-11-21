@@ -7828,7 +7828,6 @@ dependencies = [
  "ureq 2.12.1",
  "uuid",
  "windows-sys 0.61.2",
- "zbus 5.18.0",
  "zeroize",
 ]
 
@@ -9243,6 +9242,7 @@ name = "runmat-process-host"
 version = "0.7.2"
 dependencies = [
  "core-foundation 0.9.4",
+ "futures",
  "hmac 0.12.1",
  "libc",
  "rand 0.8.6",
@@ -9254,7 +9254,9 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "url",
+ "uuid",
  "windows-sys 0.59.0",
+ "zbus 5.18.0",
  "zeroize",
 ]
 

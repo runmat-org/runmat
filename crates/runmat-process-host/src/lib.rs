@@ -5,6 +5,8 @@ pub mod child;
 pub mod clock;
 pub mod durable_file;
 pub mod command;
+#[cfg(all(target_os = "linux", feature = "desktop-portal"))]
+pub mod desktop_portal;
 pub mod environment;
 pub mod error;
 pub mod ipc;
@@ -16,7 +18,11 @@ pub mod shared_memory;
 pub mod shell_dispatch;
 
 /// The platform's result for a single external URL handoff.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "macos",
+    windows,
+    all(target_os = "linux", feature = "desktop-portal")
+))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaunchOutcome {
     /// The selected native API accepted the submission.

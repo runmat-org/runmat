@@ -8,6 +8,9 @@ description = "Native child-process lifecycle and local IPC primitives for RunMa
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
 
+[features]
+desktop-portal = ["dep:futures", "dep:uuid", "dep:zbus"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -26,6 +29,12 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.9.4"
 url = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures = { version = "0.3", optional = true }
+url = { workspace = true }
+uuid = { workspace = true, optional = true }
+zbus = { version = "5.18.0", default-features = false, features = ["async-io"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 libc = "0.2"
