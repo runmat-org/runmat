@@ -119,13 +119,11 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
         sections: &[
             BuiltinDocumentationSection { heading: "Integer and object behavior", paragraphs: &["All eight integer classes retain exact native storage. Unary minus saturates at class bounds: the signed minimum negates to the signed maximum, and unsigned values negate to zero. Complex integer inputs are rejected.", "Registered object and handle methods run before numeric fallback. Method errors propagate once. Objects without a corresponding unary method and string, cell or structure inputs report an unsupported-input error."] },
             BuiltinDocumentationSection {
-                heading: "Execution and remaining compatibility work",
+                heading: "Tables, time values, and distributed arrays",
                 paragraphs: &[
-                    "Unary plus reuses numeric storage; unary minus and logical or character promotion use the canonical scalar multiplication path. Host resource and provider ownership rules of that path apply.",
-                    "Duration and calendarDuration arrays retain their class, shape and metadata. Unary minus negates each stored temporal component through typed numeric arithmetic and uses exact object replacement; unary plus retains the existing value.",
-                    "Tables and timetables apply the operation to every variable, preserving variable order, row names, row times and Properties. Each variable must support the requested operation and preserve the table row count. Unsupported variables produce an error without mutating the input. Structure and object replacement use their exact managed allocation owners.",
-                    "Distributed numeric and logical arrays use the existing partition-local mapping service and preserve execution ownership and distribution. Numeric operators and callable forms share that route. Distributed temporal or tabular schemas still require qualification.",
-                    "The datetime unary-minus reference behavior and source-level tabular method declarations still require separate qualification. This entry does not claim complete compatibility."
+                    "Duration and calendarDuration arrays keep their class, shape, and metadata. Unary minus negates the stored components. Unary plus returns the original value.",
+                    "For a table or timetable, the operation acts on each variable. It keeps the variable order, row names, row times, and Properties. Every variable must support the operation and keep the same number of rows. A failed operation leaves the input unchanged.",
+                    "Distributed numeric and logical arrays keep their partitioning. The operator and function forms both return a distributed array. Use `gather` to bring that result back to the host. This path covers numeric and logical arrays; it does not cover distributed tables, timetables, or time values."
                 ]
             },
         ],
