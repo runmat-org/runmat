@@ -8,9 +8,10 @@ use runmat_value::{
 
 use crate::builtins::strings::common::text_match::as_scalar_text;
 use crate::call::BuiltinArguments;
-use crate::context::host_allocation::require_unbounded_workspace;
+use crate::context::host_allocation::{require_unbounded_workspace, CapturedHostAllocation};
 use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
+use std::future::{poll_fn, Future};
 
 const NAME: &str = "formattedDisplayText";
 
@@ -48,6 +49,13 @@ pub(super) async fn formatted_display_text_builtin(
         NAME,
         "display rendering and capture require an unbounded workspace",
     )?;
+    if let Some(runtime) =
+        runtime.filter(|_| matches!(&value, Value::Object(_) | Value::HandleObject(_)))
+    {
+        if let Some(result) = capture_authored_disp(runtime, &value, style).await? {
+            return Ok(result);
+        }
+    }
     let value = crate::gather_if_needed_async(&value).await?;
     require_unbounded_workspace(
         runtime,
@@ -63,6 +71,53 @@ pub(super) async fn formatted_display_text_builtin(
     let mut captured = lines.join("\n");
     captured.push('\n');
     Ok(Value::string(captured))
+}
+
+async fn capture_authored_disp(
+    runtime: &RuntimeContext,
+    value: &Value,
+    style: DisplayPresentation,
+) -> BuiltinResult<Option<Value>> {
+    let allocation_error = |error| {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:formattedDisplayText:OutputAllocation",
+            "authored display capture authority changed",
+            error,
+        )
+    };
+    let authority = CapturedHostAllocation::capture(runtime).map_err(allocation_error)?;
+    let (selected, capture) = runtime.with_formatted_display_capture(style)?;
+    let dispatch = selected.scope(async {
+        let args = BuiltinArguments::from_borrowed(std::slice::from_ref(value), Some(&selected))?;
+        crate::dispatcher::try_call_retained_instance_method_sequence(
+            "disp",
+            &args,
+            Some(0),
+            Some(&selected),
+        )
+        .await
+    });
+    let mut dispatch = std::pin::pin!(dispatch);
+    let cancellation = authority.cancellation_token();
+    let dispatched = crate::execution::await_cancellable_with_token(
+        &cancellation,
+        poll_fn(|cx| {
+            authority.check(runtime).map_err(allocation_error)?;
+            let result = dispatch.as_mut().poll(cx);
+            authority.check(runtime).map_err(allocation_error)?;
+            result
+        }),
+    )
+    .await
+    .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))??;
+    authority.check(runtime).map_err(allocation_error)?;
+    if dispatched.is_none() {
+        return Ok(None);
+    }
+    let text = capture.finish_text()?;
+    authority.check(runtime).map_err(allocation_error)?;
+    Ok(Some(Value::string(text)))
 }
 
 fn presentation(

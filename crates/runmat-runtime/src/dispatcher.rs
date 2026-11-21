@@ -1026,7 +1026,7 @@ async fn try_call_registered_instance_method_sequence(
     try_call_retained_instance_method_sequence(method_name, &args, output_count, context).await
 }
 
-async fn try_call_retained_instance_method_sequence(
+pub(crate) async fn try_call_retained_instance_method_sequence(
     method_name: &str,
     args: &crate::call::BuiltinArguments,
     output_count: Option<usize>,

@@ -179,6 +179,7 @@ const GET_ATTACHED_FILES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_TOO_MANY_OUTPUTS", identifier: Some("RunMat:getAttachedFilesFolder:TooManyOutputs"), when: "More than one output is requested.", message: "getAttachedFilesFolder returns one path or path collection" },
         BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_ROOT_UNAVAILABLE", identifier: Some("RunMat:getAttachedFilesFolder:AttachmentRootUnavailable"), when: "The worker has no attachment-root receipt issued for the current invocation.", message: "captured attachment root unavailable for this worker invocation" },
         BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_UNREPRESENTABLE_PATH", identifier: Some("RunMat:getAttachedFilesFolder:UnrepresentablePath"), when: "A returned worker-local path cannot be represented as MATLAB text.", message: "captured worker attachment path cannot be represented as text" },
+        BuiltinErrorDescriptor { code: "RM.PARALLEL.ATTACHMENTS_OUTPUT", identifier: Some("RunMat:getAttachedFilesFolder:Output"), when: "The selected worker's allocation budget cannot fund the returned character vector or cell array.", message: "getAttachedFilesFolder attachment path output" },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
