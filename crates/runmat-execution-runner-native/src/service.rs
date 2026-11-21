@@ -540,7 +540,13 @@ impl RuntimeExecutionServices for NativeExecutionService {
         };
         let original = runtime.cancellation();
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
-            let captured = runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_data(runtime, original, paths).await?;
+            let sink = crate::attachment_objects::NativeAttachmentSink {
+                store: self.driver.object_store(),
+                total: self.local_job_resources.scratch_bytes,
+            };
+            let captured = runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_streamed_data(
+                runtime, original, paths, &sink,
+            ).await?;
             let (original, files) = captured.into_sources();
             let files = crate::supervisor::ExplicitGraphTaskHooks::from_capture(files)
                 .map_err(ExecutionServiceError::Failed)?;

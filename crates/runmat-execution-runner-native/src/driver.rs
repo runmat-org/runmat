@@ -271,9 +271,10 @@ impl LocalDriver {
                 "pool attachments require the paired local native process owner".into(),
             ));
         }
-        let snapshot = crate::pool_attachments::PoolAttachmentSnapshot::publish(&self.artifacts, pool, files)?;
+        let snapshot = crate::pool_attachments::PoolAttachmentSnapshot::publish(&self.artifacts, pool, files, &self.objects)?;
         if snapshot.memory_bytes()? > self.config.worker_memory_bytes
-            || snapshot.materialized_bytes() > self.config.worker_scratch_bytes
+            || crate::process_output::RawOutputBudget::local_scratch_bytes(snapshot.materialized_bytes(), None)?
+                > self.config.worker_scratch_bytes
         {
             return Err(NativeExecutionError::Protocol(
                 "pool data does not fit the registered native worker reservations".into(),
@@ -287,7 +288,7 @@ impl LocalDriver {
         previous: &crate::pool_attachments::PoolAttachmentSnapshot,
         generation: u64,
     ) -> NativeExecutionResult<crate::pool_attachments::PoolAttachmentSnapshot> {
-        previous.reissue_checked(&self.artifacts, generation)
+        previous.reissue_checked(&self.artifacts, &self.objects, generation)
     }
 
     fn validate_attached_task_capacity(&self, task: &TaskRequest) -> NativeExecutionResult<()> {

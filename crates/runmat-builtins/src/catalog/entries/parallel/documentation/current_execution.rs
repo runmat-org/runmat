@@ -286,7 +286,7 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Selected native Script reads pinned data from its original worker", location: "crates/runmat-execution-runner-native/tests/supervisor_process_conformance/selected_script.rs::execute_pinned_attachments" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native Graph and SPMD pool attempts read exact data after resize", location: "crates/runmat-execution-runner-native/tests/output_process_conformance.rs::verify_pool_attachments" },
         ],
-        notes: &["Remote attachment staging, live attachment updates and file streaming remain open. Pinned R2026a multi-match geometry still requires qualification."],
+        notes: &["Native pool attachments stream pinned files; native durable job attachments still use their inline envelope. Remote staging and live attachment updates remain open. Pinned R2026a multi-match geometry still requires qualification."],
     },
     ..GET_CURRENT_TASK_DOCUMENTATION
 };

@@ -556,8 +556,15 @@ async fn execute_host_selected_graph_request(
             let console = admitted.request().invocation_controls.as_ref().and_then(|controls| controls.console);
             crate::attempt_scratch::remaining_bytes(scratch_bytes, materialized, console)
                 .map_err(|error| error.to_string())?;
+            let objects = crate::attachment_objects::worker_object_store(snapshot.materialized_bytes())
+                .map_err(|error| error.to_string())?;
             snapshot.open_from_private_parent().map_err(|error| error.to_string())?
-                .stage_for_pool_attempt(scratch, selected.len(), assignment, snapshot.pool())
+                .stage_for_pool_attempt(scratch, selected.len(), assignment, snapshot.pool(), &objects, || {
+                    if cancellation.as_ref().is_some_and(|token| token.is_cancelled()) {
+                        return Err(runmat_execution_artifact::ArtifactError::Io(std::io::Error::from(std::io::ErrorKind::Interrupted)));
+                    }
+                    Ok(())
+                })
         })();
         match result {
             Ok(receipt) => Some(receipt),

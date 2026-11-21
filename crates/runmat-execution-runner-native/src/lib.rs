@@ -90,6 +90,7 @@ mod meshing_platform;
 mod meshing_subtask_cache;
 mod metadata_identity;
 mod native_pool;
+mod attachment_objects;
 mod pool_attachments;
 mod program_host;
 mod process_provider;

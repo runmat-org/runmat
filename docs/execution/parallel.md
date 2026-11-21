@@ -395,11 +395,15 @@ assignment. Closing the pool retires its selection. Running attempts keep their
 own scratch until their process trees retire. This route does not grant a pool
 task a durable job identity.
 
-The inline transport has the same 64-path, 256-entry and 4 MiB limits as native
-batch attachments. It supports ordinary data without adding directories to
-the worker search path. Pinned file paging and immutable range reads provide
-the input for a future bounded artifact-backed transfer. Remote and Browser
-pools and live `addAttachedFiles` or `updateAttachedFiles` remain unsupported.
+The native pool accepts up to 64 paths and 256 entries including descendants.
+It copies each file from the selected pinned version in parts of at most
+256 KiB and records the exact snapshot, source path, version, length and
+content digest in the manifest. The configured object size and worker scratch
+limit the bytes staged. Worker copies use the existing session object store
+and a bounded buffer. Native durable batch attachments still use their inline
+payload limits. The pool does not add attached directories to the worker
+search path. Remote and Browser pools and live `addAttachedFiles` or
+`updateAttachedFiles` remain unsupported.
 
 Omit the pool to use the current or automatic pool:
 

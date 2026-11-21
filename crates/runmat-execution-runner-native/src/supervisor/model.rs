@@ -287,6 +287,11 @@ impl GraphBatchSubmission {
             ));
         }
         if let Some(attachments) = &self.attached_task_hooks {
+            if attachments.has_streamed_entries() {
+                return Err(NativeExecutionError::Protocol(
+                    "streamed attachment objects lack a selected durable staging admission".into(),
+                ));
+            }
             if self.task.is_none() {
                 return Err(NativeExecutionError::Configuration(
                     "explicit Graph attachments require a retained scheduled task".into(),

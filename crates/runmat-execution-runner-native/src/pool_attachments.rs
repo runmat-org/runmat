@@ -19,6 +19,7 @@ pub(crate) struct PoolAttachmentSnapshot {
     digest: Digest,
     length: u64,
     bytes: u64,
+    resident_bytes: u64,
     validation_bytes: u64,
 }
 
@@ -27,12 +28,16 @@ impl PoolAttachmentSnapshot {
         store: &ArtifactStore,
         pool: PoolHandle,
         data: ExplicitGraphTaskHooks,
+        objects: &crate::FilesystemObjectStore,
     ) -> NativeExecutionResult<Self> {
         if pool.generation == 0 {
             return Err(invalid("pool attachment generation must be nonzero"));
         }
         data.require_data_only().map_err(invalid)?;
         let bytes = data.validate().map_err(invalid)?;
+        data.check_streamed_files(objects)
+            .map_err(|error| invalid(error.to_string()))?;
+        let resident_bytes = data.direct_resident_bytes();
         let validation_bytes = data.validation_bytes();
         let payload = runmat_canonical_codec::encode_json_bounded(&data, MAX_MANIFEST_WIRE)?;
         let length = payload.len() as u64;
@@ -45,6 +50,7 @@ impl PoolAttachmentSnapshot {
             digest,
             length,
             bytes,
+            resident_bytes,
             validation_bytes,
         })
     }
@@ -63,9 +69,14 @@ impl PoolAttachmentSnapshot {
     pub(crate) fn memory_bytes(&self) -> NativeExecutionResult<u64> {
         self.length
             .checked_mul(4)
-            .and_then(|wire| wire.checked_add(self.bytes))
+            .and_then(|wire| wire.checked_add(self.resident_bytes))
             .and_then(|bytes| bytes.checked_add(self.validation_bytes))
-            .and_then(|bytes| bytes.checked_add(128 * 1024))
+            .and_then(|bytes| {
+                bytes.checked_add(
+                    128 * 1024
+                        + runmat_execution_artifact::cache::MAX_VERIFIED_OBJECT_PART_BYTES as u64,
+                )
+            })
             .ok_or_else(|| invalid("pool attachment memory floor overflows"))
     }
 
@@ -84,7 +95,7 @@ impl PoolAttachmentSnapshot {
     ) -> NativeExecutionResult<ExplicitGraphTaskHooks> {
         if self.length == 0
             || self.length > MAX_MANIFEST_WIRE
-            || self.bytes > runmat_runtime::execution::MAX_GRAPH_ATTACHMENT_BYTES
+            || self.resident_bytes > runmat_runtime::execution::MAX_GRAPH_ATTACHMENT_BYTES
             || self.pool.generation == 0
             || self.artifact != Self::artifact_id(&self.pool, self.digest)
         {
@@ -95,7 +106,9 @@ impl PoolAttachmentSnapshot {
         let manifest: ExplicitGraphTaskHooks =
             store.read_verified(self.artifact, &self.digest, self.length, MAX_MANIFEST_WIRE)?;
         manifest.require_data_only().map_err(invalid)?;
-        if manifest.validate().map_err(invalid)? != self.bytes {
+        if manifest.validate().map_err(invalid)? != self.bytes
+            || manifest.direct_resident_bytes() != self.resident_bytes
+        {
             return Err(invalid(
                 "pool attachment artifact differs from its admitted footprint",
             ));
@@ -111,12 +124,15 @@ impl PoolAttachmentSnapshot {
     pub(crate) fn reissue_checked(
         &self,
         store: &ArtifactStore,
+        objects: &crate::FilesystemObjectStore,
         generation: u64,
     ) -> NativeExecutionResult<Self> {
         if generation <= self.pool.generation {
             return Err(invalid("pool attachment successor generation is stale"));
         }
-        self.open(store)?;
+        self.open(store)?
+            .check_streamed_files(objects)
+            .map_err(|error| invalid(error.to_string()))?;
         let mut successor = self.clone();
         successor.pool.generation = generation;
         Ok(successor)

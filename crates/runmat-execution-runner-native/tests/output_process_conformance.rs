@@ -506,8 +506,25 @@ async fn witness() {
 
 async fn verify_pool_attachments() {
     use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
+    use runmat_filesystem::pinned::{PinnedContent, PinnedEntry};
 
-    let (provider, inputs) = task_hook_inputs(["", ""], true).await;
+    let (provider, mut inputs) = task_hook_inputs(["", ""], true).await;
+    // One fixture backing allocation; the actual selected host/worker path
+    // must capture and stage this file without a whole-file read buffer.
+    let mut large = vec![41_u8; 5 * 1024 * 1024];
+    *large.last_mut().unwrap() = 93;
+    let version_id = provider
+        .publish_output(std::path::Path::new("/large.bin"), &large, None)
+        .await
+        .unwrap();
+    inputs.entries.push(PinnedEntry {
+        path: "/large.bin".into(),
+        content: PinnedContent::File {
+            version_id,
+            size: large.len() as u64,
+        },
+    });
+    drop(large);
     let _provider = runmat_filesystem::replace_provider(provider);
     let mut config = NativeExecutionConfig::for_current_executable().unwrap();
     let scratch = tempfile::tempdir().unwrap();
@@ -524,7 +541,7 @@ async fn verify_pool_attachments() {
         SourceInput::Text {
             name: "pinned-pool-attachments.m".into(),
             text: r#"
-first = parpool('Processes',1,'AttachedFiles',{'/loose.bin','/tree'});
+first = parpool('Processes',1,'AttachedFiles',{'/loose.bin','/tree','/large.bin'});
 f = parfeval(first,@read_pool_attachment,1);
 assert(isequal(fetchOutputs(f),[0;255;128;10]));
 
@@ -547,6 +564,10 @@ spmd
     fclose(fid);
     assert(isequal(nested,[42;17;0]));
     assert(isempty(getCurrentJob()));
+    fid = fopen(getAttachedFilesFolder('large.bin'),'rb');
+    assert(fid > 0);
+    assert(isequal(fread(fid,2,'uint8',5*1024*1024-2),[41;93]));
+    fclose(fid);
     matches = getAttachedFilesFolder('nested.bin');
     assert(iscell(matches) && isempty(matches));
 end
@@ -598,7 +619,7 @@ end
         response.diagnostics
     );
     session.close_gracefully().await.unwrap();
-    println!("native pool staged exact data through Graph and SPMD, verified resized slots and isolated the next pool");
+    println!("native pool streamed pinned data above the inline limit through Graph and SPMD, verified resized slots and isolated the next pool");
 }
 
 async fn verify_explicit_hook_attachment(

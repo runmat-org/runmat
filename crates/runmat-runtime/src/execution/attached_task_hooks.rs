@@ -24,6 +24,14 @@ pub struct CapturedExplicitGraphAttachments {
     original: CancellationToken,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinnedAttachmentSource {
+    pub snapshot: String,
+    pub path: String,
+    pub version: Option<String>,
+}
+
 pub enum CapturedGraphAttachment {
     Hook(WorkerTaskHook, Digest, String),
     File {
@@ -32,10 +40,36 @@ pub enum CapturedGraphAttachment {
         digest: Digest,
         bytes: Vec<u8>,
     },
+    StreamedFile {
+        name: String,
+        listed: bool,
+        digest: Digest,
+        size: u64,
+        source: PinnedAttachmentSource,
+    },
     Directory {
         name: String,
         listed: bool,
+        source: Option<PinnedAttachmentSource>,
     },
+}
+
+/// The selected execution host owns the destination and its lifetime.
+/// Runtime supplies only bytes read from the original pinned source.
+pub trait AttachmentObjectSink {
+    fn total_byte_bound(&self) -> u64;
+    fn begin(
+        &self,
+        size: u64,
+    ) -> Result<Box<dyn AttachmentObjectWriter + '_>, ExecutionServiceError>;
+}
+
+pub trait AttachmentObjectWriter {
+    fn write_part(&mut self, bytes: &[u8]) -> Result<(), ExecutionServiceError>;
+    fn finish(
+        self: Box<Self>,
+        checkpoint: &mut dyn FnMut() -> Result<(), ExecutionServiceError>,
+    ) -> Result<Digest, ExecutionServiceError>;
 }
 
 pub const MAX_EXPLICIT_TASK_HOOK_BYTES: u64 = 1024 * 1024;
@@ -60,7 +94,7 @@ pub fn submit_job_with_attachment_inputs_in_context(
     admit_execution_supervisor_with(runtime, move || async move {
         let _roots = roots;
         let files =
-            CapturedExplicitGraphAttachments::capture(runtime, original, paths, true).await?;
+            CapturedExplicitGraphAttachments::capture(runtime, original, paths, true, None).await?;
         runtime
             .execution()
             .submit_job_with_captured_attachments(call, options, files)
@@ -83,7 +117,18 @@ impl CapturedExplicitGraphAttachments {
         original: CancellationToken,
         paths: Vec<PathBuf>,
     ) -> Result<Self, ExecutionServiceError> {
-        Self::capture(runtime, original, paths, false).await
+        Self::capture(runtime, original, paths, false, None).await
+    }
+
+    /// Capture ordinary data by immutable ranges. Hosts without that exact
+    /// provider/stager pair must refuse rather than fall back to a full read.
+    pub async fn capture_streamed_data(
+        runtime: &RuntimeContext,
+        original: CancellationToken,
+        paths: Vec<PathBuf>,
+        sink: &dyn AttachmentObjectSink,
+    ) -> Result<Self, ExecutionServiceError> {
+        Self::capture(runtime, original, paths, false, Some(sink)).await
     }
 
     async fn capture(
@@ -91,6 +136,7 @@ impl CapturedExplicitGraphAttachments {
         original: CancellationToken,
         paths: Vec<PathBuf>,
         admits_hooks: bool,
+        sink: Option<&dyn AttachmentObjectSink>,
     ) -> Result<Self, ExecutionServiceError> {
         const LIMITATION: &str =
             "attaching files requires unbounded capture of pinned project inputs";
@@ -130,7 +176,7 @@ impl CapturedExplicitGraphAttachments {
         }
         let mut files = Vec::with_capacity(paths.len());
         let mut names = BTreeSet::new();
-        let mut remaining = MAX_GRAPH_ATTACHMENT_BYTES;
+        let mut remaining = sink.map_or(MAX_GRAPH_ATTACHMENT_BYTES, |sink| sink.total_byte_bound());
         let mut hook_remaining = MAX_EXPLICIT_TASK_HOOK_BYTES;
         while let Some((entry, name, listed)) = pending.pop() {
             check()?;
@@ -162,6 +208,11 @@ impl CapturedExplicitGraphAttachments {
                     {
                         return Err(refused("pinned attachment tree exceeds the entry bound"));
                     }
+                    let source = sink.map(|_| PinnedAttachmentSource {
+                        snapshot: page.snapshot_id,
+                        path: entry.path.clone(),
+                        version: None,
+                    });
                     for child in page.entries {
                         let base = child
                             .path
@@ -172,9 +223,13 @@ impl CapturedExplicitGraphAttachments {
                         validate_graph_attachment_name(&logical).map_err(refused)?;
                         pending.push((child, logical, false));
                     }
-                    files.push(CapturedGraphAttachment::Directory { name, listed });
+                    files.push(CapturedGraphAttachment::Directory {
+                        name,
+                        listed,
+                        source,
+                    });
                 }
-                PinnedContent::File { size, .. } => {
+                PinnedContent::File { size, version_id } => {
                     let limit = if role.is_some() {
                         remaining.min(hook_remaining)
                     } else {
@@ -183,11 +238,56 @@ impl CapturedExplicitGraphAttachments {
                     if size > limit {
                         return Err(refused("pinned attachments exceed the retained byte bound"));
                     }
+                    remaining -= size;
+                    if let Some(sink) = sink.filter(|_| role.is_none()) {
+                        let file = checked(&original, &check, input.file(path)).await?;
+                        let identity = file
+                            .identity()
+                            .map_err(|cause| refused(&cause.to_string()))?;
+                        if identity.path != path
+                            || identity.size != size
+                            || identity.version != version_id.as_str()
+                        {
+                            return Err(refused(
+                                "pinned attachment identity changed during capture",
+                            ));
+                        }
+                        let source = PinnedAttachmentSource {
+                            snapshot: identity.snapshot.to_owned(),
+                            path: entry.path.clone(),
+                            version: Some(version_id),
+                        };
+                        let mut writer = sink.begin(size)?;
+                        let mut offset = 0;
+                        while offset < size {
+                            let bytes = (size - offset).min(
+                                runmat_filesystem::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES as u64,
+                            ) as usize;
+                            let part =
+                                checked(&original, &check, file.read_range(offset, bytes)).await?;
+                            writer.write_part(&part)?;
+                            offset += bytes as u64;
+                        }
+                        let digest = writer.finish(&mut || {
+                            check()?;
+                            let _ = file
+                                .identity()
+                                .map_err(|cause| refused(&cause.to_string()))?;
+                            Ok(())
+                        })?;
+                        files.push(CapturedGraphAttachment::StreamedFile {
+                            name,
+                            listed,
+                            digest,
+                            size,
+                            source,
+                        });
+                        continue;
+                    }
                     let bytes = checked(&original, &check, input.read(path, limit)).await?;
                     if bytes.len() as u64 != size {
                         return Err(refused("pinned attachment size changed during capture"));
                     }
-                    remaining -= size;
                     let digest = Digest::sha256(&bytes);
                     if let Some(role) = role {
                         hook_remaining -= size;
