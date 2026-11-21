@@ -8,6 +8,7 @@ fn native_class(name: &str, parent: Option<&str>) -> Instr {
         name: runmat_types::ClassIdentity::new(name).expect("class identity"),
         super_class: parent
             .map(|name| runmat_types::ClassIdentity::new(name).expect("superclass identity")),
+        direct_superclasses: None,
         is_sealed: false,
         is_abstract: false,
         properties: Vec::new(),
@@ -133,16 +134,21 @@ fn metadata_scan_uses_a_separate_admitted_registry_component() {
 fn native_metadata_merges_partial_top_and_bound_classes_once_in_dependency_order() {
     let mut bytecode =
         Bytecode::with_instructions(vec![native_class("VmNativePartialTop", None)], 0);
+    let mut child = native_class("VmNativePartialChild", None);
+    if let Instr::RegisterClass {
+        direct_superclasses,
+        ..
+    } = &mut child
+    {
+        *direct_superclasses = Some(crate::bytecode::instr::BytecodeDirectSuperclasses {
+            names: vec!["VmNativePartialParent".into(), "VmNativePartialTop".into()],
+            handle_compatible: None,
+        });
+    }
     bytecode.function_registry = FunctionRegistry::new(HashMap::from([
         (
             FunctionId(1),
-            bound_function(
-                1,
-                vec![
-                    native_class("VmNativePartialChild", Some("VmNativePartialParent")),
-                    native_class("VmNativePartialTop", None),
-                ],
-            ),
+            bound_function(1, vec![child, native_class("VmNativePartialTop", None)]),
         ),
         (
             FunctionId(2),
@@ -167,7 +173,10 @@ fn native_metadata_merges_partial_top_and_bound_classes_once_in_dependency_order
             .expect("child registered")
             .parent
             .names,
-        vec![parent.clone()]
+        vec![
+            parent.clone(),
+            runmat_types::ClassIdentity::from("VmNativePartialTop")
+        ]
     );
     assert!(runmat_runtime::class_registry::get_class(&parent).is_some());
 }

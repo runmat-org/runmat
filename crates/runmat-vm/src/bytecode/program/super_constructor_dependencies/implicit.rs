@@ -100,14 +100,14 @@ impl FunctionRegistry {
                 .instructions
                 .iter()
                 .filter_map(|instruction| match instruction {
-                    Instr::RegisterClass {
-                        name,
-                        super_class: parent,
-                        ..
-                    } if name == requesting_class && parent.as_ref() == Some(super_class) => {
+                    Instr::RegisterClass { name, .. } if name == requesting_class => {
+                        let (parents, _) = instruction.class_parents().ok()?;
+                        if !parents.contains(super_class) {
+                            return None;
+                        }
                         Some(RetainedClassDeclaration {
                             class: name.clone(),
-                            direct_superclasses: parent.iter().cloned().collect(),
+                            direct_superclasses: parents.to_vec(),
                             constructor: None,
                         })
                     }
@@ -128,15 +128,17 @@ impl FunctionRegistry {
                             .instructions
                             .iter()
                             .find_map(|instruction| match instruction {
-                                Instr::RegisterClass {
-                                    name,
-                                    super_class: parent,
-                                    ..
-                                } if name == super_class => Some(RetainedClassDeclaration {
-                                    class: name.clone(),
-                                    direct_superclasses: parent.iter().cloned().collect(),
-                                    constructor: None,
-                                }),
+                                Instr::RegisterClass { name, .. } if name == super_class => {
+                                    Some(RetainedClassDeclaration {
+                                        class: name.clone(),
+                                        direct_superclasses: instruction
+                                            .class_parents()
+                                            .ok()?
+                                            .0
+                                            .to_vec(),
+                                        constructor: None,
+                                    })
+                                }
                                 _ => None,
                             })
                             .ok_or(SuperConstructorDependencyError::MissingDeclaration)?

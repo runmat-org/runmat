@@ -237,22 +237,19 @@ fn admitted_class_declarations(
             continue;
         };
         for instruction in &body.instructions {
-            let Instr::RegisterClass {
-                name,
-                super_class: declared_parent,
-                methods,
-                ..
-            } = instruction
-            else {
+            let Instr::RegisterClass { name, methods, .. } = instruction else {
                 continue;
             };
+            let (parents, _) = instruction
+                .class_parents()
+                .map_err(|_| SuperConstructorDependencyError::ConflictingDeclaration)?;
             if body_origin.program == caller_origin.program && name == requesting_class {
-                if declared_parent.as_ref() != Some(super_class) {
+                if !parents.contains(super_class) {
                     return Err(SuperConstructorDependencyError::ConflictingDeclaration);
                 }
                 caller_declaration = Some(RetainedClassDeclaration {
                     class: name.clone(),
-                    direct_superclasses: declared_parent.iter().cloned().collect(),
+                    direct_superclasses: parents.to_vec(),
                     constructor: None,
                 });
             }
@@ -267,7 +264,7 @@ fn admitted_class_declarations(
             }
             let candidate = RetainedClassDeclaration {
                 class: name.clone(),
-                direct_superclasses: declared_parent.iter().cloned().collect(),
+                direct_superclasses: parents.to_vec(),
                 constructor: Some(RetainedConstructorDeclaration {
                     name: method.name.clone(),
                     is_static: method.is_static,
@@ -711,6 +708,7 @@ mod tests {
             display: None,
             name: ClassIdentity::new(name).expect("class"),
             super_class: parent.map(|parent| ClassIdentity::new(parent).expect("parent")),
+            direct_superclasses: None,
             is_sealed: false,
             is_abstract: false,
             properties: Vec::new(),

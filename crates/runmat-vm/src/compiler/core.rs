@@ -43,6 +43,7 @@ impl ClassRegistration {
             display: self.display,
             name: self.name,
             super_class: self.super_class,
+            direct_superclasses: None,
             is_sealed: self.is_sealed,
             is_abstract: self.is_abstract,
             properties: self.properties,
@@ -5220,32 +5221,10 @@ mod tests {
         assert!(!hidden);
         assert_ne!(public_instruction, hidden_instruction);
         let register = |instruction: Instr| {
-            let Instr::RegisterClass {
-                display,
-                name,
-                super_class,
-                is_sealed,
-                is_abstract,
-                properties,
-                methods,
-                events,
-                enumerations,
-            } = instruction
-            else {
-                panic!("class")
-            };
             crate::interpreter::dispatch::checked_class_registration(
-                crate::object::class_def::ClassRegistration {
-                    display,
-                    name,
-                    super_class,
-                    is_sealed,
-                    is_abstract,
-                    properties,
-                    methods,
-                    events,
-                    enumerations,
-                },
+                crate::object::class_def::ClassRegistration::from_instruction(&instruction)
+                    .expect("checked class instruction")
+                    .expect("class instruction"),
             )
         };
         let public_registration = register(public_instruction.clone());

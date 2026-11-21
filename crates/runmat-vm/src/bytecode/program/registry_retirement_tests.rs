@@ -1070,6 +1070,7 @@ fn retained_execution_stack_does_not_borrow_published_method_targets() {
         display: None,
         name: "Example".into(),
         super_class: None,
+        direct_superclasses: None,
         is_sealed: false,
         is_abstract: false,
         properties: Vec::new(),

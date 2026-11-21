@@ -711,7 +711,9 @@ pub fn handle_register_class(
 
 pub(crate) fn checked_class_registration(
     registration: obj_class_def::ClassRegistration<crate::bytecode::instr::BytecodeClassProperty>,
-) -> runmat_runtime::class_registry::CheckedClassRegistration {
+) -> runmat_runtime::class_registry::CheckedClassRegistration<
+    runmat_runtime::class_registry::DirectSuperclasses,
+> {
     let registration = registration.map_properties(|property| {
         let default_value = property.default_literal.map(|literal| match literal {
             PropertyDefaultLiteral::Num(value) => Value::Num(value),

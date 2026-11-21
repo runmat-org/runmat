@@ -2762,6 +2762,7 @@ mod function_registry_tests {
                 display: None,
                 name: "Example".into(),
                 super_class: None,
+                direct_superclasses: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: Vec::new(),
@@ -2800,6 +2801,7 @@ mod function_registry_tests {
                 display: None,
                 name: "Example".into(),
                 super_class: None,
+                direct_superclasses: None,
                 is_sealed: false,
                 is_abstract: false,
                 properties: vec![crate::bytecode::instr::BytecodeClassProperty {

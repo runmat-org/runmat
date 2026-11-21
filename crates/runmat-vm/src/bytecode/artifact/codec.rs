@@ -9,11 +9,12 @@ use crate::bytecode::{
 const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
 const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 
-fn previous_instruction_revision(bytecode: u16) -> InstructionWireRevision {
+fn alternate_instruction_revision(bytecode: u16) -> InstructionWireRevision {
     match bytecode {
         27 => InstructionWireRevision::Legacy,
         28 => InstructionWireRevision::DisplayFacts,
-        _ => unreachable!("legacy codec branch admits exactly bytecode 27 or 28"),
+        31 => InstructionWireRevision::DirectSuperclasses,
+        _ => unreachable!("alternate codec branch admits bytecode 27, 28 or 31"),
     }
 }
 
@@ -64,7 +65,7 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
         Ok(body) => (body, InstructionWireRevision::AutomaticStatement),
         Err(InterpreterPayloadError::UnsupportedRevision {
             field: InterpreterRevisionField::Bytecode,
-            actual: actual @ (27 | 28),
+            actual: actual @ (27 | 28 | 31),
             ..
         }) => (
             decode_envelope(
@@ -73,7 +74,7 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
                 SCRIPT_V2_PREAMBLE,
                 &[("bytecode", InterpreterRevisionField::Bytecode, actual)],
             )?,
-            previous_instruction_revision(actual),
+            alternate_instruction_revision(actual),
         ),
         Err(error) => return Err(error),
     };
@@ -173,7 +174,7 @@ pub fn decode_interpreter_program_v2(
         Ok(body) => (body, InstructionWireRevision::AutomaticStatement),
         Err(InterpreterPayloadError::UnsupportedRevision {
             field: InterpreterRevisionField::Bytecode,
-            actual: actual @ (27 | 28),
+            actual: actual @ (27 | 28 | 31),
             ..
         }) => (
             decode_envelope(
@@ -185,11 +186,11 @@ pub fn decode_interpreter_program_v2(
                     (
                         "function_registry",
                         InterpreterRevisionField::FunctionRegistry,
-                        previous_instruction_revision(actual).function_registry_schema(),
+                        alternate_instruction_revision(actual).function_registry_schema(),
                     ),
                 ],
             )?,
-            previous_instruction_revision(actual),
+            alternate_instruction_revision(actual),
         ),
         Err(error) => return Err(error),
     };

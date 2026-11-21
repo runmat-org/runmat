@@ -8,6 +8,7 @@ pub enum InstructionWireRevision {
     DisplayFacts,
     #[default]
     AutomaticStatement,
+    DirectSuperclasses,
 }
 
 impl InstructionWireRevision {
@@ -16,6 +17,7 @@ impl InstructionWireRevision {
             (27, 19) => Some(Self::Legacy),
             (28, 20) => Some(Self::DisplayFacts),
             (30, 22) => Some(Self::AutomaticStatement),
+            (31, 23) => Some(Self::DirectSuperclasses),
             _ => None,
         }
     }
@@ -25,6 +27,7 @@ impl InstructionWireRevision {
             Self::Legacy => 27,
             Self::DisplayFacts => 28,
             Self::AutomaticStatement => 30,
+            Self::DirectSuperclasses => 31,
         }
     }
 
@@ -33,6 +36,7 @@ impl InstructionWireRevision {
             Self::Legacy => 19,
             Self::DisplayFacts => 20,
             Self::AutomaticStatement => 22,
+            Self::DirectSuperclasses => 23,
         }
     }
 
@@ -59,7 +63,7 @@ impl InstructionWireRevision {
             ) {
                 return Err("interpreter transport cannot carry local script vault instructions");
             }
-            if self != Self::AutomaticStatement
+            if !matches!(self, Self::AutomaticStatement | Self::DirectSuperclasses)
                 && matches!(
                     instruction,
                     Instr::CallAutomaticStatement { .. }
@@ -75,6 +79,16 @@ impl InstructionWireRevision {
                 )
             {
                 return Err("older interpreter transport cannot carry automatic statement results");
+            }
+            if let Instr::RegisterClass {
+                direct_superclasses: Some(_),
+                ..
+            } = instruction
+            {
+                if self != Self::DirectSuperclasses {
+                    return Err("older interpreter transport cannot carry direct superclass lists");
+                }
+                instruction.class_parents()?;
             }
             if self != Self::Legacy {
                 continue;

@@ -27,13 +27,15 @@ pub use wire_revision::InstructionWireRevision;
 /// Version 28 carries optional class/property/method display facts. Legacy
 /// version 27 is readable only with those fields absent.
 /// Version 30 carries verified automatic statement producers and publication.
+/// Version 31 stages direct superclass lists. The compiler default remains 30
+/// until authored multi-parent artifacts finish selected execution qualification.
 pub const BYTECODE_SCHEMA_VERSION: u16 = 30;
 /// Portable schema for serialized [`FunctionRegistry`] payloads. Version 18
 /// carries the borrowed stochastic opcode in retained function bodies.
 /// Version 19 retains external deferred targets in function bodies.
 /// Version 20 pairs with bytecode 28 and retains the same display facts in
 /// function bodies. Version 22 pairs with bytecode 30. Only exact pairs
-/// 27/19, 28/20, and 30/22 are admitted.
+/// 27/19, 28/20, 30/22 and staged 31/23 are admitted.
 pub const FUNCTION_REGISTRY_SCHEMA_VERSION: u16 = 22;
 
 pub use artifact::{
