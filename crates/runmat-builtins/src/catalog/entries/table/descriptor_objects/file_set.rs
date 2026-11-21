@@ -1,5 +1,8 @@
 use crate::*;
-use runmat_types::{CallInference, CallRequest, EffectKind, StaticClassIdentity, ValueKindFact};
+use runmat_types::{
+    CallInference, CallRequest, CapabilityRequirement, EffectKind, StaticClassIdentity,
+    ValueKindFact,
+};
 
 pub const FILE_SET_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("matlab.io.datastore.FileSet");
