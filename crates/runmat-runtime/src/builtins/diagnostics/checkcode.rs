@@ -4,7 +4,7 @@ use crate::call::BuiltinArguments;
 use crate::console::{record_console_line, ConsoleStream};
 use crate::context::{
     host_allocation::require_unbounded_workspace, AnalyzedSource, AnalyzerBody,
-    AnalyzerConfiguration, AnalyzerLocation, AnalyzerPathMode, RuntimeContext,
+    AnalyzerConfiguration, AnalyzerLineExtent, AnalyzerLocation, AnalyzerPathMode, RuntimeContext,
 };
 use crate::execution::{
     construct_struct_array_from_values_in_context,
@@ -180,6 +180,7 @@ struct Message<'a> {
     id: &'a str,
     text: std::borrow::Cow<'a, str>,
     location: Option<AnalyzerLocation>,
+    multiline: &'a [AnalyzerLineExtent],
     fixable: bool,
 }
 
@@ -216,6 +217,7 @@ fn messages<'a>(file: &'a AnalyzedSource, request: &Request) -> Vec<Message<'a>>
                     end_line: metric.line,
                     end_column: metric.column,
                 }),
+                multiline: &[],
                 fixable: false,
             });
         }
@@ -233,6 +235,7 @@ fn messages<'a>(file: &'a AnalyzedSource, request: &Request) -> Vec<Message<'a>>
                     _ => item.message.as_str().into(),
                 },
                 location: item.location,
+                multiline: &item.multiline,
                 fixable: item.replacement.is_some(),
             }),
     );
@@ -285,18 +288,37 @@ fn struct_report(
         }
         texts.push(char_value(&row.text));
         fixes.push(Value::Num(f64::from(u8::from(row.fixable))));
-        let (line, cols) = match row.location {
-            Some(at) => {
-                let (start, end) = displayed_columns(at);
-                (Some(at.start_line as f64), vec![start as f64, end as f64])
-            }
-            None => (None, vec![]),
+        let point;
+        let extents = if row.multiline.is_empty() {
+            point = row.location.map(|at| {
+                let (first_column, last_column) = displayed_columns(at);
+                AnalyzerLineExtent {
+                    line: at.start_line,
+                    first_column,
+                    last_column,
+                }
+            });
+            point.as_slice()
+        } else {
+            row.multiline
         };
-        lines.push(match line {
-            Some(value) => Value::Num(value),
-            None => Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?),
+        let height = extents.len();
+        lines.push(match extents {
+            [] => Value::Tensor(Tensor::new(vec![], vec![0, 0]).map_err(invalid)?),
+            [one] => Value::Num(one.line as f64),
+            many => Value::Tensor(
+                Tensor::new(
+                    many.iter().map(|extent| extent.line as f64).collect(),
+                    vec![height, 1],
+                )
+                .map_err(invalid)?,
+            ),
         });
-        let height = usize::from(!cols.is_empty());
+        let cols = extents
+            .iter()
+            .map(|extent| extent.first_column as f64)
+            .chain(extents.iter().map(|extent| extent.last_column as f64))
+            .collect();
         columns.push(Value::Tensor(
             Tensor::new(cols, vec![height, 2]).map_err(invalid)?,
         ));
@@ -349,6 +371,7 @@ mod tests {
                         start_column: 4,
                         end_column: 9,
                     }),
+                    multiline: vec![],
                     replacement: None,
                     suppression: Some(AnalyzerSuppression {
                         directive_line: 3,
@@ -388,6 +411,42 @@ mod tests {
         };
         assert_eq!(one.fields.get("id"), Some(&char_value("RM-TEST")));
         assert_eq!(one.fields.get("line"), Some(&Value::Num(3.)));
+        report.diagnostics[0].location = Some(AnalyzerLocation {
+            start_line: 3,
+            start_column: 4,
+            end_line: 5,
+            end_column: 3,
+        });
+        report.diagnostics[0].multiline = vec![
+            AnalyzerLineExtent {
+                line: 3,
+                first_column: 4,
+                last_column: 9,
+            },
+            AnalyzerLineExtent {
+                line: 4,
+                first_column: 1,
+                last_column: 8,
+            },
+            AnalyzerLineExtent {
+                line: 5,
+                first_column: 1,
+                last_column: 2,
+            },
+        ];
+        let multi = struct_report(&runtime, &report, &request).unwrap();
+        let Value::Struct(multi) = multi.value() else {
+            panic!("one diagnostic must remain one structure");
+        };
+        assert!(
+            matches!(multi.fields.get("line"), Some(Value::Tensor(lines))
+            if lines.shape() == [3, 1] && lines.as_f64_slice() == Some(&[3., 4., 5.]))
+        );
+        assert!(
+            matches!(multi.fields.get("column"), Some(Value::Tensor(columns))
+            if columns.shape() == [3, 2]
+                && columns.as_f64_slice() == Some(&[4., 1., 1., 9., 8., 2.]))
+        );
         report.diagnostics.extend(source().diagnostics);
         let two = struct_report(&runtime, &report, &request).unwrap();
         assert!(matches!(two.value(), Value::StructArray(value) if value.shape() == [2, 1]));

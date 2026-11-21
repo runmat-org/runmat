@@ -258,8 +258,9 @@ pub mod preparation;
 
 pub use source_analyzer::{
     AnalyzedSource, AnalyzerBody, AnalyzerComplexity, AnalyzerConfiguration, AnalyzerDiagnostic,
-    AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity, AnalyzerSourceEdits,
-    AnalyzerSuppression, AnalyzerSuppressionScope, ParseTreeNode, RuntimeSourceAnalyzer,
+    AnalyzerLineExtent, AnalyzerLocation, AnalyzerPathMode, AnalyzerReplacement, AnalyzerSeverity,
+    AnalyzerSourceEdits, AnalyzerSuppression, AnalyzerSuppressionScope, ParseTreeNode,
+    RuntimeSourceAnalyzer,
 };
 
 #[cfg(feature = "plot-core")]

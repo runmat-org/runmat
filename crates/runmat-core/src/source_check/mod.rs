@@ -10,7 +10,7 @@ mod tests;
 
 pub use host::{check_source, check_source_for_analyzer, check_source_with_runtime_settings};
 use runmat_config::runtime::{ConfigurationPolicy, LanguageCompatMode};
-use runmat_runtime::context::AnalyzerComplexity;
+use runmat_runtime::context::{AnalyzerComplexity, AnalyzerLineExtent};
 use runmat_static_analysis::{
     frontend::{AnalysisDomains, ResolutionEvidence},
     project::check_report::CheckDiagnostic,
@@ -110,6 +110,7 @@ pub struct AnalyzerFacts {
     pub source_revision: runmat_execution::Digest,
     pub complexity: Vec<AnalyzerComplexity>,
     pub suppressed: Vec<SuppressedDiagnostic>,
+    multiline: std::collections::BTreeMap<usize, Vec<AnalyzerLineExtent>>,
 }
 
 #[derive(Debug)]

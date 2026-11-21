@@ -6,6 +6,21 @@ use std::sync::Arc;
 fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     use runmat_runtime::builtins::common::path_state::PATH_LIST_SEPARATOR;
 
+    let text = "header\r\n  αβ\r\n\r\nxé\r\nafter";
+    let start = text.find('α').unwrap();
+    let end = text.find("after").unwrap();
+    let (line, column) =
+        runmat_static_analysis::project::check_report::source_position(text, start);
+    let extents = host::multiline_extents(text, start..end, line, column).unwrap();
+    assert_eq!(
+        extents
+            .iter()
+            .map(|e| (e.line, e.first_column, e.last_column))
+            .collect::<Vec<_>>(),
+        [(2, 3, 4), (3, 1, 1), (4, 1, 2)]
+    );
+    assert!(host::multiline_extents(text, start + 1..end, line, column).is_none());
+
     let _serial = runmat_filesystem::provider_override_lock();
     let files = Arc::new(MemoryFsProvider::with_current_dir("/analyzer"));
     files
@@ -68,6 +83,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         (
             "/analyzer/support/labels.m",
             "plain = string(('café ''quoted'' \"text\"'));\nalready = string(\"already\");\n",
+        ),
+        (
+            "/analyzer/support/plain_live.m",
+            "%[text] # Saved measurements\n%[text] Ignore this sample: example_only(3).\n%%\nmeasurement = 17\n\n%[appendix]{\"version\":\"1.0\"}\n%---\n",
         ),
     ] {
         files.write_project_path(path, content.as_bytes()).unwrap();
@@ -170,6 +189,11 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         [fixedLabels, labelResult] = fix(labels, 'STRQUOT');
         assert(height(labelResult) == 1 && labelResult.Success(1));
         assert(~any(strcmp(fixedLabels.Issues.CheckID, 'STRQUOT')));
+        liveCheck = checkcode('support/plain_live.m', '-id', '-config=factory');
+        assert(numel(liveCheck) == 1 && strcmp(liveCheck.id, 'NOPTS') && liveCheck.line == 4);
+        liveReport = codeIssues('support/plain_live.m', CodeAnalyzerConfiguration='factory');
+        assert(height(liveReport.Issues) == 1 && liveReport.Issues.LineStart(1) == 4);
+        assert(strcmp(liveReport.Issues.CheckID(1), 'NOPTS'));
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
         export(issues, 'external', FileFormat='sonarqube');
