@@ -1,6 +1,8 @@
 //! Facts shared by constant-filled numeric and logical constructors.
 //! Size argument geometry is never used as output dimension contents.
-use crate::catalog::inference::{argument_error, finish_fixed, literal_text};
+use crate::catalog::inference::{
+    argument_error, finish_fixed, intrinsic_half_fact, is_intrinsic_half, literal_text,
+};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     CallInference, CallRequest, DynamicReason, LiteralValue, NumericClass, NumericDomain,
@@ -34,6 +36,7 @@ pub(super) fn infer(
     let mut unknown_options = false;
     let mut invalid_dimensions = false;
     let mut class_option = false;
+    let mut explicit_half = false;
     let mut prototype = None;
     let mut explicit_device = false;
     let mut index = 0;
@@ -54,7 +57,7 @@ pub(super) fn infer(
                     index += 2;
                     continue;
                 }
-                "single" | "double" if !logical => {
+                "single" | "double" | "half" if !logical => {
                     if class_option || explicit_device {
                         diagnostics.push(argument_error(
                             "RM-CONSTRUCTOR-CLASS-CONFLICT",
@@ -63,14 +66,18 @@ pub(super) fn infer(
                         ));
                     }
                     class_option = true;
-                    output.kind = ValueKindFact::Numeric(NumericFact {
-                        class: if text.eq_ignore_ascii_case("single") {
-                            NumericClass::Single
-                        } else {
-                            NumericClass::Double
-                        },
-                        domain: NumericDomain::Real,
-                    });
+                    if text.eq_ignore_ascii_case("half") {
+                        explicit_half = true;
+                    } else {
+                        output.kind = ValueKindFact::Numeric(NumericFact {
+                            class: if text.eq_ignore_ascii_case("single") {
+                                NumericClass::Single
+                            } else {
+                                NumericClass::Double
+                            },
+                            domain: NumericDomain::Real,
+                        });
+                    }
                 }
                 "gpuarray" if !logical => {
                     if class_option || explicit_device {
@@ -178,14 +185,25 @@ pub(super) fn infer(
     } else {
         StorageFact::Dense
     };
+    if prototype.is_some() && (class_option || explicit_device) {
+        diagnostics.push(argument_error(
+            "RM-CONSTRUCTOR-CLASS-CONFLICT",
+            "like cannot be combined with class or gpuArray specifiers",
+            0,
+        ));
+    }
+    let half_prototype = !logical && prototype.is_some_and(is_intrinsic_half);
+    if explicit_half || half_prototype {
+        let result = if unknown_options || !diagnostics.is_empty() {
+            ValueFact::unknown(DynamicReason::RuntimeValue)
+        } else if output.is_scalar() {
+            intrinsic_half_fact(ShapeFact::Scalar)
+        } else {
+            intrinsic_half_fact(output.shape)
+        };
+        return finish_fixed(entry, request, result, diagnostics);
+    }
     if let Some(prototype) = prototype {
-        if class_option || explicit_device {
-            diagnostics.push(argument_error(
-                "RM-CONSTRUCTOR-CLASS-CONFLICT",
-                "like cannot be combined with class or gpuArray specifiers",
-                0,
-            ));
-        }
         if !logical {
             output.kind = prototype.kind.clone();
             if matches!(prototype.kind, ValueKindFact::Numeric(NumericFact { class, .. }) if !matches!(class, NumericClass::Double | NumericClass::Single))
@@ -202,7 +220,7 @@ pub(super) fn infer(
             ) {
                 diagnostics.push(argument_error(
                     "RM-CONSTRUCTOR-LIKE-CLASS",
-                    "nonfinite constructors require a single or double prototype",
+                    "nonfinite constructors require a half, single, or double prototype",
                     0,
                 ));
                 output.kind = ValueKindFact::Unknown;

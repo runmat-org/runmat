@@ -11,7 +11,7 @@ use runmat_builtins::{
     NAN_ERROR_UNRECOGNIZED_OPTION, NAN_RESIDENT_SIZE_EXTENSION,
 };
 use runmat_macros::runtime_builtin;
-use runmat_value::{ComplexTensor, NumericDType, SparseTensor, Tensor, Value};
+use runmat_value::{Binary16, ComplexTensor, NumericDType, SparseTensor, Tensor, Value};
 
 use crate::build_runtime_error;
 use crate::builtins::common::random_args::{
@@ -118,6 +118,7 @@ struct ParsedNan {
 enum OutputTemplate {
     Double,
     Single,
+    Half { complex: bool },
     GpuArray(NumericDType),
     Like(Value),
 }
@@ -179,6 +180,14 @@ impl ParsedNan {
                         idx += 1;
                         continue;
                     }
+                    "half" => {
+                        if like_proto.is_some() || class_override.is_some() {
+                            return Err(nan_error(&NAN_ERROR_CLASS_CONFLICT));
+                        }
+                        class_override = Some(OutputTemplate::Half { complex: false });
+                        idx += 1;
+                        continue;
+                    }
                     "gpuArray" | "gpuarray" => {
                         if like_proto.is_some() {
                             return Err(nan_error_with_detail(
@@ -189,7 +198,7 @@ impl ParsedNan {
                         let dtype = match class_override.take() {
                             Some(OutputTemplate::Single) => NumericDType::F32,
                             Some(OutputTemplate::Double) | None => NumericDType::F64,
-                            Some(_) => unreachable!("nan class override is floating"),
+                            Some(_) => return Err(nan_error(&NAN_ERROR_CLASS_CONFLICT)),
                         };
                         class_override = Some(OutputTemplate::GpuArray(dtype));
                         idx += 1;
@@ -253,7 +262,12 @@ impl ParsedNan {
         };
 
         let template = if let Some(proto) = like_proto {
-            OutputTemplate::Like(proto)
+            match crate::execution::half::prototype(&proto) {
+                Some(half) => OutputTemplate::Half {
+                    complex: !half.is_real(),
+                },
+                None => OutputTemplate::Like(proto),
+            }
         } else if let Some(spec) = class_override {
             spec
         } else {
@@ -268,6 +282,16 @@ async fn build_output(parsed: ParsedNan) -> crate::BuiltinResult<Value> {
     match parsed.template {
         OutputTemplate::Double => nan_double(&parsed.shape),
         OutputTemplate::Single => nan_single(&parsed.shape),
+        OutputTemplate::Half { complex } => {
+            let runtime = crate::context::legacy::active();
+            crate::execution::half::filled(
+                runtime.as_ref(),
+                &parsed.shape,
+                complex,
+                Binary16::from_f64(f64::NAN),
+            )
+            .await
+        }
         OutputTemplate::GpuArray(dtype) => nan_gpu(&parsed.shape, dtype).await,
         OutputTemplate::Like(proto) => nan_like(&proto, &parsed.shape).await,
     }
@@ -313,7 +337,7 @@ async fn nan_like(proto: &Value, shape: &[usize]) -> crate::BuiltinResult<Value>
         Value::Int(_) => Err(nan_error(&NAN_ERROR_INTEGER_LIKE_PROTOTYPE)),
         Value::Num(_) => nan_double(shape),
         _ => Err(builtin_error(
-            "nan: 'like' prototype must be single or double",
+            "nan: 'like' prototype must be half, single, or double",
         )),
     }
 }

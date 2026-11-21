@@ -123,7 +123,7 @@ fn object_creation_result_is_not_inferred_from_its_prototype() {
 
 #[test]
 fn typed_creators_infer_intrinsic_host_half_without_copying_prototype_shape() {
-    for builtin in ["zeros", "ones", "eye"] {
+    for builtin in ["zeros", "ones", "eye", "nan", "inf"] {
         let entry = crate::builtin_catalog_entry_by_name(builtin).unwrap();
         let explicit = request(&["half"]);
         let named = crate::catalog::inference::infer_catalog_call(entry, &explicit);
