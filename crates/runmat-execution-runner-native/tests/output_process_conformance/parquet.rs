@@ -81,6 +81,19 @@ pub(super) async fn witness() {
         category.insert("Protected".into(), Value::Bool(true));
         let axis = Value::Tensor(runmat_value::Tensor::new(days, shape.clone()).unwrap());
         let axis = call(&runtime, "days", &[axis]).await.unwrap();
+        let single = data
+            .iter()
+            .map(|&number| {
+                if number == 1.0 {
+                    -0.0
+                } else if number == 101.0 {
+                    f32::from_bits(1)
+                } else {
+                    number as f32 / 8.0
+                }
+            })
+            .collect();
+        let single = Value::Tensor(runmat_value::Tensor::from_f32(single, shape.clone()).unwrap());
         let column = Value::Tensor(runmat_value::Tensor::new(data, shape).unwrap());
         let table = call(
             &runtime,
@@ -89,6 +102,7 @@ pub(super) async fn witness() {
                 column,
                 Value::Object(category.finish()),
                 axis.value().clone(),
+                single,
             ],
         )
         .await
@@ -222,6 +236,15 @@ pub(super) async fn witness() {
                     numbers.numeric_value_at(row),
                     Some(runmat_value::NumericScalar::F64(expected))
                 );
+            }
+            let Some(Value::Tensor(single)) = columns.fields.get("Var4") else {
+                panic!("single worker column");
+            };
+            assert_eq!(single.shape(), &[5, 1]);
+            let single = single.as_f32_slice().expect("Parquet FLOAT must stay single");
+            let expected = [f32::from_bits(1), 12.75, -0.0, 0.25, 0.375];
+            for (&actual, expected) in single.iter().zip(expected) {
+                assert_eq!(actual.to_bits(), expected.to_bits());
             }
             let Some(Value::Object(category)) = columns.fields.get("Var2") else {
                 panic!("ordered categorical worker column");

@@ -318,7 +318,14 @@ pub(super) fn append_array(
             IntValue::U64(0),
         )?,
         DataType::Float32 => {
-            push_numeric::<Float32Array>(array, builder, |a, i| a.value(i) as f64)?
+            let input = array
+                .as_any()
+                .downcast_ref::<Float32Array>()
+                .ok_or_else(|| invalid_variable("parquetread: invalid single column"))?;
+            let ParquetColumnBuilder::Single(output) = builder else {
+                return Err(invalid_variable("parquetread: expected single column storage"));
+            };
+            output.extend(input.iter().map(|value| value.unwrap_or(f32::NAN)));
         }
         DataType::Float64 => push_numeric::<Float64Array>(array, builder, |a, i| a.value(i))?,
         DataType::Utf8 => {

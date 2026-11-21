@@ -1,6 +1,6 @@
 use super::*;
 use arrow_array::{
-    builder::StringDictionaryBuilder, types::Int32Type, Array, ArrayRef, RecordBatch,
+    builder::StringDictionaryBuilder, types::Int32Type, Array, ArrayRef, Float32Array, RecordBatch,
     StringArray as ArrowStringArray, Time64MicrosecondArray,
     TimestampNanosecondArray, UInt64Array,
 };
@@ -38,10 +38,21 @@ fn categorical_group(labels: &[Option<&str>]) -> RecordBatch {
         }
     }
     let array = dictionary.finish();
-    let schema = arrow_schema::Schema::new(vec![arrow_schema::Field::new(
-        "kind", array.data_type().clone(), true,
-    )]);
-    RecordBatch::try_new(Arc::new(schema), vec![Arc::new(array)]).unwrap()
+    let schema = arrow_schema::Schema::new(vec![
+        arrow_schema::Field::new("kind", array.data_type().clone(), true),
+        arrow_schema::Field::new("quality", arrow_schema::DataType::Float32, true),
+    ]);
+    let quality = Float32Array::from(labels.iter().copied().map(quality_value).collect::<Vec<_>>());
+    RecordBatch::try_new(Arc::new(schema), vec![Arc::new(array), Arc::new(quality)]).unwrap()
+}
+
+fn quality_value(label: Option<&str>) -> Option<f32> {
+    label.map(|label| match label {
+        "β" => -0.0,
+        "blue" => f32::from_bits(1),
+        "green" => -2.5,
+        other => panic!("unexpected quality fixture label: {other}"),
+    })
 }
 
 async fn verify_categorical_cursor(runtime: &RuntimeContext) {
@@ -58,9 +69,19 @@ async fn verify_categorical_cursor(runtime: &RuntimeContext) {
         };
         let view = crate::builtins::table::categorical_label_view(column).unwrap();
         let Some(Value::Tensor(codes)) = column.property("Codes") else { panic!("codes") };
+        let Some(Value::Tensor(quality)) = columns.fields.get("quality") else {
+            panic!("typed Parquet single column");
+        };
         assert_eq!(codes.shape(), &[labels.len(), 1]);
+        assert_eq!(quality.shape(), &[labels.len(), 1]);
+        let quality = quality.as_f32_slice().expect("Parquet FLOAT must stay single");
         for (row, label) in labels.iter().enumerate() {
             assert_eq!(view.observation_label_at(row).unwrap(), *label);
+            if let Some(expected) = quality_value(*label) {
+                assert_eq!(quality[row].to_bits(), expected.to_bits());
+            } else {
+                assert!(quality[row].is_nan(), "null FLOAT must become single NaN");
+            }
         }
         if let Some(levels) = levels {
             let Some(Value::StringArray(dictionary)) = column.property("Categories") else {

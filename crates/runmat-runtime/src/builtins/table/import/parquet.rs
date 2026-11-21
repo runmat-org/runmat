@@ -347,6 +347,8 @@ enum ParquetColumnBuilder {
     Number {
         values: Vec<f64>,
     },
+    #[cfg(not(target_arch = "wasm32"))]
+    Single(Vec<f32>),
     Integer {
         storage: IntegerStorage,
     },
@@ -401,7 +403,8 @@ impl ParquetColumnBuilder {
             });
         }
         Ok(match data_type {
-            DataType::Float32 | DataType::Float64 => Self::Number { values: Vec::new() },
+            DataType::Float32 => Self::Single(Vec::new()),
+            DataType::Float64 => Self::Number { values: Vec::new() },
             DataType::Boolean => Self::Logical { values: Vec::new() },
             DataType::Utf8 | DataType::LargeUtf8 => Self::Text { values: Vec::new() },
             DataType::List(item) | DataType::LargeList(item)
@@ -471,6 +474,8 @@ impl ParquetColumnBuilder {
                 None => values.push(f64::NAN),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Single(_) => unreachable!("parquetread single columns use typed Arrow values"),
             Self::Integer { .. } => {
                 unreachable!("parquetread integer columns use push_integer")
             }
@@ -517,6 +522,13 @@ impl ParquetColumnBuilder {
             Self::Number { values } => Tensor::new(values.clone(), vec![values.len(), 1])
                 .map(Value::Tensor)
                 .map_err(|err| invalid_variable(format!("parquetread: {err}"))),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Single(values) => {
+                let rows = values.len();
+                Tensor::from_f32(values, vec![rows, 1])
+                    .map(Value::Tensor)
+                    .map_err(|err| invalid_variable(format!("parquetread: {err}")))
+            }
             Self::Integer { storage } => {
                 let len = storage.len();
                 Tensor::new_integer(storage, vec![len, 1])
