@@ -75,7 +75,7 @@ pub(super) fn artifact_selection_error(source: CallableArtifactSelectionError) -
     }
 }
 
-pub(super) fn unavailable_binding(function: usize) -> RuntimeError {
+pub(in crate::session::source_evaluation) fn unavailable_binding(function: usize) -> RuntimeError {
     build_runtime_error(format!(
         "bound function {function} is not owned by the selected definition generation"
     ))
