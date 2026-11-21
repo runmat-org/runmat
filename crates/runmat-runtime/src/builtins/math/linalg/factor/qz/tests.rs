@@ -18,7 +18,8 @@ fn qz_resource_geometry_rejects_overflow_before_matrix_construction() {
                 NumericDType::F64,
                 mode,
                 2,
-                pencil
+                pencil,
+                true,
             )
             .is_err());
         }
@@ -239,7 +240,7 @@ fn ordinary_hessenberg_reconstructs_with_unitary_transform_and_exact_structure()
 
 #[test]
 fn hess_public_outputs_keep_order_precision_storage_and_input_rejections() {
-    use runmat_value::{ComplexTensor, IntValue, NumericDType, Tensor, Value};
+    use runmat_value::{ComplexTensor, IntValue, NumericDType, SparseTensor, Tensor, Value};
 
     let call = |a, rest: Vec<Value>, count| {
         let _count = crate::output_count::push_output_count(Some(count)).unwrap();
@@ -323,6 +324,7 @@ fn hess_public_outputs_keep_order_precision_storage_and_input_rejections() {
     for bad in [
         Value::Int(IntValue::I32(1)),
         Value::Bool(true),
+        Value::SparseTensor(SparseTensor::new(2, 2, vec![0, 0, 1], vec![0], vec![1.]).unwrap()),
         Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 2]).unwrap()),
         Value::Tensor(Tensor::new(vec![1.; 8], vec![2, 2, 2]).unwrap()),
     ] {
@@ -330,6 +332,32 @@ fn hess_public_outputs_keep_order_precision_storage_and_input_rejections() {
         assert_eq!(error.identifier(), Some("RunMat:hess:InvalidInput"));
     }
     assert!(call(Value::Num(f64::NAN), vec![], 1).is_err());
+    let huge = f32::MAX;
+    let outside_single = vec![0., huge, huge, 0., 2., 0., 0., 0., 3.];
+    let real = Value::Tensor(Tensor::from_f32(outside_single.clone(), vec![3, 3]).unwrap());
+    let complex = Value::ComplexTensor(
+        ComplexTensor::from_f32(
+            outside_single.into_iter().map(|real| (real, 0.)).collect(),
+            vec![3, 3],
+        )
+        .unwrap(),
+    );
+    for input in [real.clone(), complex] {
+        // Its first subdiagonal is the norm of two finite single values,
+        // which fits the internal double kernel but not a returned single.
+        let error = call(input, vec![], 1).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:hess:Numerical"));
+        assert!(error.message().contains("requested precision"));
+    }
+    let identity = Value::Tensor(
+        Tensor::from_f32(vec![1., 0., 0., 0., 1., 0., 0., 0., 1.], vec![3, 3]).unwrap(),
+    );
+    // An unrequested BB can exceed single precision without changing the
+    // representable AA. Requesting both factors must fail atomically.
+    assert!(call(identity.clone(), vec![real.clone()], 1).is_ok());
+    let error = call(identity, vec![real], 2).unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:hess:Numerical"));
+    assert!(error.message().contains("requested precision"));
     assert!(call(Value::Num(1.), vec![], 3).is_err());
     assert!(call(Value::Num(1.), vec![Value::Num(1.)], 5).is_err());
     assert!(call(Value::Num(1.), vec![Value::Num(1.), Value::Num(1.)], 1).is_err());
@@ -352,7 +380,7 @@ fn hess_finite_admission_denies_before_backend_materialization() {
         host_effect::ManagedHostEffectLedger, RuntimeContext, RuntimeParallelResources,
         RuntimeParallelService, RuntimeServicePorts,
     };
-    use runmat_value::{Tensor, Value};
+    use runmat_value::{NumericDType, Tensor, Value};
     use std::rc::Rc;
 
     struct Parallel(ManagedHostEffectLedger);
@@ -372,11 +400,14 @@ fn hess_finite_admission_denies_before_backend_materialization() {
             Some(self.0.clone())
         }
     }
+    let finite_context = |ledger: &ManagedHostEffectLedger| {
+        RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+            .with_service_ports(
+                RuntimeServicePorts::default().with_parallel(Rc::new(Parallel(ledger.clone()))),
+            )
+    };
     let ledger = ManagedHostEffectLedger::new(1);
-    let context = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
-        .with_service_ports(
-            RuntimeServicePorts::default().with_parallel(Rc::new(Parallel(ledger.clone()))),
-        );
+    let context = finite_context(&ledger);
     let arguments = crate::call::BuiltinArguments::from_borrowed(&[], None).unwrap();
     let error = futures::executor::block_on(super::hess::hess_builtin(
         Some(context),
@@ -388,6 +419,86 @@ fn hess_finite_admission_denies_before_backend_materialization() {
     assert!(std::error::Error::source(&error).is_some());
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    // n exceeds the pinned faer Hessenberg block size. This exercises both
+    // numerical scratch stages with the direct managed pencil quote.
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let context = finite_context(&ledger);
+    let _active = context.enter();
+    let n = 40;
+    let matrix = |column: fn(usize, usize) -> f64| {
+        Value::Tensor(
+            Tensor::new(
+                (0..n)
+                    .flat_map(|j| (0..n).map(move |i| column(i, j)))
+                    .collect(),
+                vec![n, n],
+            )
+            .unwrap(),
+        )
+    };
+    for count in [0, 4] {
+        let _count = crate::output_count::push_output_count(Some(count)).unwrap();
+        let before = ledger.snapshot();
+        let a = matrix(|i, j| ((i * 13 + j * 17) % 31) as f64 / 17.);
+        let b = [matrix(|i, j| {
+            if i == j {
+                8.
+            } else {
+                ((i + j * 7) % 13) as f64 / 31.
+            }
+        })];
+        let arguments = crate::call::BuiltinArguments::from_borrowed(&b, Some(&context)).unwrap();
+        let Value::OutputList(result) = futures::executor::block_on(super::hess::hess_builtin(
+            Some(context.clone()),
+            a,
+            arguments,
+        ))
+        .unwrap() else {
+            panic!("expected exact requested outputs")
+        };
+        assert!(result.is_exact());
+        assert_eq!(result.len(), count);
+        if count != 0 {
+            for (index, first_kept) in [2, 1].into_iter().enumerate() {
+                let Value::Tensor(factor) = &result[index] else {
+                    panic!("expected real factor")
+                };
+                let data = factor.as_f64_slice().unwrap();
+                for j in 0..n {
+                    for i in (j + first_kept)..n {
+                        assert!(data[i + j * n].abs() < 1e-10);
+                    }
+                }
+            }
+        }
+        let planned = super::allocation::hessenberg_plan(
+            n,
+            NumericDType::F64,
+            super::Mode::Real,
+            count,
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            ledger.snapshot().live_reserved_bytes,
+            before.live_reserved_bytes + planned.retained_output_bytes()
+        );
+        assert_eq!(
+            ledger.snapshot().live_claimed_bytes,
+            before.live_claimed_bytes + planned.retained_output_bytes()
+        );
+        drop(result);
+        assert_eq!(
+            ledger.snapshot().live_reserved_bytes,
+            before.live_reserved_bytes
+        );
+        assert_eq!(
+            ledger.snapshot().live_claimed_bytes,
+            before.live_claimed_bytes
+        );
+    }
 }
 
 #[test]

@@ -43,12 +43,14 @@ const SIGNATURES: [BuiltinSignatureDescriptor; 3] = [
         outputs: &PENCIL,
     },
 ];
-const ERRORS: [BuiltinErrorDescriptor; 2] = [
+const ERRORS: [BuiltinErrorDescriptor; 3] = [
     BuiltinErrorDescriptor { code: "RM.HESS.INVALID_INPUT", identifier: Some("RunMat:hess:InvalidInput"),
         when: "Input count, output count, dimensions, storage, placement or class is unsupported.",
         message: "hess: expected finite same-order dense floating matrices" },
     BuiltinErrorDescriptor { code: "RM.HESS.NUMERICAL", identifier: Some("RunMat:hess:Numerical"),
-        when: "Coefficients or factors are nonfinite, or the numerical workspace cannot be constructed.", message: "hess: Hessenberg reduction failed" },
+        when: "Coefficients are nonfinite, a requested factor overflows the result precision, or the numerical workspace cannot be constructed.", message: "hess: Hessenberg reduction failed" },
+    BuiltinErrorDescriptor { code: "RM.HESS.HOST_ALLOCATION", identifier: Some("RunMat:hess:HostAllocation"),
+        when: "The selected host cannot admit the reduction workspace and requested factors.", message: "hess: host allocation failed" },
 ];
 pub const HESS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &SIGNATURES,

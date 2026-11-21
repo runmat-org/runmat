@@ -55,21 +55,18 @@ impl<'a> ResultShape<'a> {
 
 pub(super) async fn extract(
     text: &TextArray<'_>,
-    matcher: &Matcher<'_>,
+    matcher: &mut Matcher<'_>,
     runtime: Option<&RuntimeContext>,
+    work: &mut Work<'_>,
 ) -> BuiltinResult<Value> {
-    let Matcher::Literal(literal) = matcher else {
-        unreachable!("literal dispatch")
-    };
     let mut width = None;
-    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     for index in 0..text.len {
         let subject = text
-            .at(index, runtime)?
+            .at_selected(index, work)?
             .ok_or_else(|| invalid("pattern extraction from missing text is not supported"))?;
         let mut count = 0usize;
         matcher
-            .visit(NAME, subject.as_str(), &mut budget, runtime, |_| {
+            .visit(subject.as_str(), work, |_| {
                 count = count
                     .checked_add(1)
                     .ok_or_else(|| invalid("match count exceeds platform limits"))?;
@@ -82,8 +79,11 @@ pub(super) async fn extract(
             ));
         }
         width = Some(count);
-        checkpoint(&mut budget, runtime, 1).await?;
+        work.checkpoint(1).await?;
     }
+    let Matcher::Literal(literal) = matcher else {
+        unreachable!("literal dispatch")
+    };
     let width = width.unwrap_or(0);
     let size = text
         .len
@@ -125,11 +125,7 @@ pub(super) async fn extract(
         usize::from(size != 0) + 1,
     )
     .map_err(failed)?;
-    let receipt = HostAllocationReceipt::admit(
-        runtime,
-        HostAllocationPlan::new(0, retained).map_err(failed)?,
-    )
-    .map_err(failed)?;
+    let receipt = work.admit(HostAllocationPlan::new(0, retained).map_err(failed)?)?;
     let result = if let Some(receipt) = receipt {
         let runtime = runtime.expect("managed result has explicit context");
         let shape = receipt

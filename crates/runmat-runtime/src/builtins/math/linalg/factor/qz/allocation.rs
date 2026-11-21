@@ -139,45 +139,54 @@ pub(super) fn hessenberg_plan(
     mode: Mode,
     requested: usize,
     pencil: bool,
+    explicit_count: bool,
 ) -> Result<HostAllocationPlan, HostAllocationError> {
-    if pencil {
-        // The shared pencil owner retains its four matrices, eigenvalue-column
-        // storage, and existing GEVD workspace, but stops before QZ iteration.
-        let (matrix, columns) = match mode {
-            Mode::Real => (matrix_bytes::<f64>(n)?, times(column_bytes::<f64>(n)?, 3)?),
-            Mode::Complex => (matrix_bytes::<c64>(n)?, times(column_bytes::<c64>(n)?, 2)?),
-        };
-        let metadata = add(
-            usize_bytes::<runmat_value::Value>(requested)?,
-            times(usize_bytes::<usize>(2)?, requested)?,
+    let mut retained = times(output_bytes(n, dtype, mode)?, requested)?;
+    if explicit_count && requested != 0 {
+        let list = runmat_value::OutputListStorage::requested_bytes(requested)?;
+        let list = u64::try_from(list).map_err(|_| HostAllocationError::Overflow)?;
+        retained = add(
+            retained,
+            HostAllocationPlan::retained_exact_output_bytes(list, 1)?,
         )?;
-        let scratch = add(
-            add(times(matrix, 4)?, columns)?,
-            add(qz_stack(n, mode)?, metadata)?,
-        )?;
-        return HostAllocationPlan::new(scratch, times(output_bytes(n, dtype, mode)?, requested)?);
     }
-    let (matrix, stack) = match mode {
-        Mode::Real => (
+    let (matrix, stack) = match (mode, pencil) {
+        (Mode::Real, true) => {
+            let matrix = matrix_bytes::<f64>(n)?;
+            let params: GevdParams = faer::auto!(f64);
+            (
+                matrix,
+                super::hessenberg::pencil_scratch::<f64>(n, params.hessenberg),
+            )
+        }
+        (Mode::Complex, true) => {
+            let matrix = matrix_bytes::<c64>(n)?;
+            let params: GevdParams = faer::auto!(c64);
+            (
+                matrix,
+                super::hessenberg::pencil_scratch::<c64>(n, params.hessenberg),
+            )
+        }
+        (Mode::Real, false) => (
             matrix_bytes::<f64>(n)?,
             super::hessenberg::ordinary_scratch::<f64>(n, requested >= 2),
         ),
-        Mode::Complex => (
+        (Mode::Complex, false) => (
             matrix_bytes::<c64>(n)?,
             super::hessenberg::ordinary_scratch::<c64>(n, requested >= 2),
         ),
     };
     let stack = stack.layout().map_err(|_| HostAllocationError::Overflow)?;
     let stack = u64::try_from(stack.size()).map_err(|_| HostAllocationError::Overflow)?;
-    let metadata = add(
-        usize_bytes::<runmat_value::Value>(requested)?,
-        times(usize_bytes::<usize>(2)?, requested)?,
-    )?;
-    let scratch = add(
-        times(matrix, if requested >= 2 { 2 } else { 1 })?,
-        add(stack, metadata)?,
-    )?;
-    HostAllocationPlan::new(scratch, times(output_bytes(n, dtype, mode)?, requested)?)
+    let matrices = if pencil {
+        4
+    } else if requested >= 2 {
+        2
+    } else {
+        1
+    };
+    let scratch = add(times(matrix, matrices)?, stack)?;
+    HostAllocationPlan::new(scratch, retained)
 }
 
 pub(super) fn reorder_plan(

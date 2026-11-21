@@ -86,7 +86,11 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         },
         BuiltinDocumentationSection {
             heading: "Memory-limited workspaces",
-            paragraphs: &["You can count a single literal substring, including with 'IgnoreCase', true. Pattern arrays and general regular expressions require an unbounded workspace."],
+            paragraphs: &["Managed workspaces support literal text and arrays of literal alternatives. They also support Pattern values that retain a literal or a typed digitsPattern expression, including digit runs with literal prefixes and suffixes. These forms accept arrays of the supported Pattern values and 'IgnoreCase', true. General regular expressions still require an unbounded workspace."],
+        },
+        BuiltinDocumentationSection {
+            heading: "Execution scope",
+            paragraphs: &["Use count with host text. Deferred tall and distributed text are not supported yet."],
         },
     ],
     examples: &[BuiltinExample {
@@ -102,17 +106,28 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             source: "assert(isequal(n, [2; 2; 0]));",
         },
     }],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB R2026a count",
+        target: BuiltinDocumentationLinkTarget::External("https://jp.mathworks.com/help/matlab/ref/string.count.html"),
+    }],
     evidence: BuiltinDocumentationEvidence {
         implementation: &[BuiltinDocumentationLink {
             label: "Text and pattern counting",
             target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/strings/search/count.rs"),
         }],
-        verification: &[BuiltinEvidenceReference {
-            kind: BuiltinEvidenceKind::UnitTest,
-            label: "Non-overlap and subject array shape",
-            location: "crates/runmat-runtime/src/builtins/strings/search/count.rs",
-        }],
-        notes: &[],
+        verification: &[
+            BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Non-overlap and subject array shape",
+                location: "crates/runmat-runtime/src/builtins/strings/search/count.rs",
+            },
+            BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Managed ordered text and Pattern alternatives, exact output and claim retirement",
+                location: "crates/runmat-runtime/src/context/host_allocation/tests.rs::finite_case_insensitive_count_uses_measured_literal_workspace",
+            },
+        ],
+        notes: &["Exact R2026a results for mixed empty/nonempty alternatives, missing alternatives and overlap across different starting positions require a reference run."],
     },
     status: Some(BuiltinDocumentationStatus::Partial),
     ..CONTAINS_CATALOG_ENTRY.documentation

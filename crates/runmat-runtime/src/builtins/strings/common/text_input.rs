@@ -1,7 +1,7 @@
 //! Borrow existing scalar text or admit only a newly encoded character row.
 
 use crate::context::host_allocation::{
-    HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
+    CapturedHostAllocation, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::RuntimeError;
@@ -42,6 +42,15 @@ pub(crate) fn scalar_text_input<'a>(
     runtime: Option<&RuntimeContext>,
     admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
 ) -> Result<Option<TextInput<'a>>, RuntimeError> {
+    scalar_text_input_with_owner(value, runtime, None, admission_error)
+}
+
+pub(super) fn scalar_text_input_with_owner<'a>(
+    value: &'a Value,
+    runtime: Option<&RuntimeContext>,
+    owner: Option<&CapturedHostAllocation>,
+    admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
+) -> Result<Option<TextInput<'a>>, RuntimeError> {
     match value {
         Value::String(text) => Ok(text.as_str().map(TextInput::Borrowed)),
         Value::StringArray(array) if array.data().len() == 1 => {
@@ -49,7 +58,7 @@ pub(crate) fn scalar_text_input<'a>(
         }
         Value::CharArray(array) if array.rows == 0 => Ok(Some(TextInput::Borrowed(""))),
         Value::CharArray(array) if array.rows == 1 => {
-            character_text_row(array, 0, runtime, admission_error).map(Some)
+            character_text_row_with_owner(array, 0, runtime, owner, admission_error).map(Some)
         }
         _ => Ok(None),
     }
@@ -59,6 +68,16 @@ pub(crate) fn character_text_row(
     array: &CharArray,
     row: usize,
     runtime: Option<&RuntimeContext>,
+    admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
+) -> Result<TextInput<'static>, RuntimeError> {
+    character_text_row_with_owner(array, row, runtime, None, admission_error)
+}
+
+fn character_text_row_with_owner(
+    array: &CharArray,
+    row: usize,
+    runtime: Option<&RuntimeContext>,
+    owner: Option<&CapturedHostAllocation>,
     admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
 ) -> Result<TextInput<'static>, RuntimeError> {
     let chars = row
@@ -92,8 +111,11 @@ pub(crate) fn character_text_row(
     .map_err(|cause| admission_error(runtime, cause))?;
     let plan =
         HostAllocationPlan::new(0, retained).map_err(|cause| admission_error(runtime, cause))?;
-    let Some(receipt) = HostAllocationReceipt::admit(Some(runtime), plan)
-        .map_err(|cause| admission_error(runtime, cause))?
+    let Some(receipt) = (match owner {
+        Some(owner) => owner.admit(runtime, plan),
+        None => HostAllocationReceipt::admit(Some(runtime), plan),
+    })
+    .map_err(|cause| admission_error(runtime, cause))?
     else {
         let text = runmat_value::decode_utf16_code_units(chars).map_err(invalid_utf16)?;
         return Ok(TextInput::Owned(Utf8Text::new(text)));

@@ -201,7 +201,7 @@ fn output(
             value
         }
     };
-    let shape = vec![n, n];
+    let shape = [n, n];
     if let Some((runtime, receipt)) = allocation {
         let tensor = receipt
             .with_output_allocation(runtime, |permit| {
@@ -227,7 +227,7 @@ fn output(
                     })
                 })
                 .collect(),
-            shape,
+            shape.to_vec(),
         )
         .map(Value::ComplexTensor)
         .map_err(|error| numerical(error.to_string()))
@@ -241,7 +241,7 @@ fn output(
                     })
                 })
                 .collect(),
-            shape,
+            shape.to_vec(),
         )
         .map(Value::ComplexTensor)
         .map_err(|error| numerical(error.to_string()))
@@ -301,7 +301,7 @@ fn real_output(
     )>,
 ) -> BuiltinResult<Value> {
     let n = matrix.nrows();
-    let shape = vec![n, n];
+    let shape = [n, n];
     if let Some((runtime, receipt)) = allocation {
         let tensor = receipt
             .with_output_allocation(runtime, |permit| {
@@ -351,7 +351,7 @@ fn real_output(
                     })
                 })
                 .collect(),
-            shape,
+            shape.to_vec(),
         )
         .map(Value::Tensor)
         .map_err(|error| numerical(error.to_string()))
@@ -368,7 +368,7 @@ fn real_output(
                     })
                 })
                 .collect(),
-            shape,
+            shape.to_vec(),
         )
         .map(Value::Tensor)
         .map_err(|error| numerical(error.to_string()))
