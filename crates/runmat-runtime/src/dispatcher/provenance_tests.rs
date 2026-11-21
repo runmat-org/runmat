@@ -170,6 +170,7 @@ fn owned_object_array_projection_preserves_class_shape_and_source_aliases() {
                     class.clone(),
                     SelectedReceiverClassDeclaration {
                         display: None,
+                        is_sealed: false,
                         constructor: Default::default(),
                         direct_superclasses: Vec::new(),
                         properties: HashMap::new(),

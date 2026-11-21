@@ -176,6 +176,7 @@ fn selected_receiver_with_ancestry(
                 display,
                 owner: owner.clone(),
                 is_abstract: false,
+                is_sealed: false,
                 access: MemberAccess::Public,
                 standard_substruct: name == "subsref",
                 host_builtin: None,
@@ -204,6 +205,7 @@ fn selected_receiver_with_ancestry(
                     display: Some(ORDINARY),
                     owner: owner.clone(),
                     is_abstract: false,
+                    is_sealed: false,
                     access,
                     standard_substruct: false,
                     host_builtin: None,
@@ -224,6 +226,7 @@ fn selected_receiver_with_ancestry(
         class.clone(),
         SelectedReceiverClassDeclaration {
             display: Some(ORDINARY),
+            is_sealed: false,
             constructor: SelectedReceiverConstructorDisplay::Declared(
                 SelectedReceiverMethodDeclaration {
                     display: Some(DisplayAttributeFacts {
@@ -237,6 +240,7 @@ fn selected_receiver_with_ancestry(
                         role: ClassMethodRole::Constructor,
                     },
                     is_abstract: false,
+                    is_sealed: false,
                     access: if inherited {
                         MemberAccess::Public
                     } else {
@@ -276,6 +280,7 @@ fn selected_receiver_with_ancestry(
         classes.insert(
             ancestor,
             SelectedReceiverClassDeclaration {
+                is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: known_visibility.then_some(false),
                     is_abstract: Some(true),
@@ -298,6 +303,7 @@ fn selected_receiver_with_ancestry(
         classes.insert(
             hidden_ancestor,
             SelectedReceiverClassDeclaration {
+                is_sealed: false,
                 display: Some(DisplayAttributeFacts {
                     is_hidden: Some(true),
                     ..ORDINARY

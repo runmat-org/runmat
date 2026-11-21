@@ -476,6 +476,7 @@ impl SelectedClassProjection {
                     display: method.display,
                     owner,
                     is_abstract: method.is_abstract,
+                    is_sealed: method.is_sealed,
                     access: method.access,
                     standard_substruct,
                     host_builtin: (!is_constructor
@@ -506,6 +507,7 @@ impl SelectedClassProjection {
                 name.clone(),
                 runmat_value::SelectedReceiverClassDeclaration {
                     display: selected.display,
+                    is_sealed: self.sealed.contains(name),
                     constructor,
                     direct_superclasses: selected.parent.iter().cloned().collect(),
                     properties: selected

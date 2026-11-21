@@ -34,6 +34,12 @@ pub(super) fn selected_lineage<'a>(
             if parents.len() > 1 && parents.iter().collect::<HashSet<_>>().len() != parents.len() {
                 return None;
             }
+            if parents
+                .iter()
+                .any(|parent| classes.get(parent).is_some_and(|class| class.is_sealed))
+            {
+                return None;
+            }
             pending.extend(parents.iter().rev().map(|parent| (parent, false)));
         }
     }
@@ -120,6 +126,11 @@ fn resolve<'a>(
     let mut winner = None;
     for candidate in &candidates {
         let ancestors = selected_lineage(owner(candidate), classes).ok_or(())?;
+        if candidates.iter().any(|other| {
+            other.is_sealed && owner(candidate) != owner(other) && ancestors.contains(&owner(other))
+        }) {
+            return Err(());
+        }
         if candidates
             .iter()
             .all(|other| ancestors.contains(&owner(other)))
@@ -129,7 +140,15 @@ fn resolve<'a>(
             }
         }
     }
-    // Parent declaration order is not precedence between unrelated method
-    // bodies. Until their semantic conflict rules are attested, fail closed.
+    let mut sealed = candidates.iter().copied().filter(|method| method.is_sealed);
+    if let Some(method) = sealed.next() {
+        return if method.is_abstract || sealed.next().is_some() {
+            Err(())
+        } else {
+            Ok(Some(method))
+        };
+    }
+    // Parent declaration order is not precedence between unrelated
+    // definitions. A plain conflict must have a real descendant override.
     winner.map(Some).ok_or(())
 }

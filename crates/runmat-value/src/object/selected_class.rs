@@ -20,6 +20,7 @@ pub struct SelectedReceiverMethodDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub owner: ClassMethodOwner,
     pub is_abstract: bool,
+    pub is_sealed: bool,
     pub access: MemberAccess,
     pub standard_substruct: bool,
     /// An immutable framework method, not a name to resolve in the session.
@@ -62,6 +63,7 @@ pub struct SelectedReceiverPropertyDeclaration {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectedReceiverClassDeclaration {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
+    pub is_sealed: bool,
     /// The constructor declared by this class, if present in the selected
     /// product. This is metadata only; it carries no execution binding.
     pub constructor: SelectedReceiverConstructorDisplay,
@@ -415,6 +417,7 @@ mod tests {
                 display: None,
                 owner,
                 is_abstract: false,
+                is_sealed: false,
                 access: MemberAccess::Public,
                 standard_substruct: false,
                 host_builtin: None,
@@ -430,6 +433,7 @@ mod tests {
                         derived.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
+                            is_sealed: false,
                             constructor: Default::default(),
                             direct_superclasses: vec![base.clone()],
                             properties: HashMap::new(),
@@ -440,6 +444,7 @@ mod tests {
                         base.clone(),
                         SelectedReceiverClassDeclaration {
                             display: None,
+                            is_sealed: false,
                             constructor: Default::default(),
                             direct_superclasses: Vec::new(),
                             properties: HashMap::new(),
@@ -504,6 +509,7 @@ mod tests {
         let handle = runmat_types::standard::HANDLE.owned();
         let declaration = |direct_superclasses| SelectedReceiverClassDeclaration {
             display: None,
+            is_sealed: false,
             constructor: Default::default(),
             direct_superclasses,
             properties: HashMap::new(),
@@ -532,6 +538,7 @@ mod tests {
                     display: None,
                     owner,
                     is_abstract: false,
+                    is_sealed: false,
                     access: MemberAccess::Public,
                     standard_substruct: false,
                     host_builtin: None,
@@ -608,7 +615,19 @@ mod tests {
         let mut ambiguous = methods.clone();
         let (same_name, other_owner) = method(&right, "leftOnly");
         ambiguous.insert(same_name, other_owner);
+        assert!(admit(classes.clone(), ambiguous.clone()).is_none());
+        Arc::make_mut(ambiguous.get_mut(&left_owner).unwrap()).is_sealed = true;
+        let sealed_method = admit(classes.clone(), ambiguous.clone()).unwrap();
+        assert_eq!(
+            sealed_method.method(&left_owner.method).unwrap().owner,
+            left_owner
+        );
+        let (override_owner, override_method) = method(&child, "leftOnly");
+        ambiguous.insert(override_owner, override_method);
         assert!(admit(classes.clone(), ambiguous).is_none());
+        let mut sealed_class = classes.clone();
+        sealed_class.get_mut(&right).unwrap().is_sealed = true;
+        assert!(admit(sealed_class, methods.clone()).is_none());
         let mut cyclic = classes.clone();
         cyclic
             .get_mut(&common)
@@ -646,6 +665,7 @@ mod tests {
                     class.clone(),
                     SelectedReceiverClassDeclaration {
                         display: None,
+                        is_sealed: false,
                         constructor: Default::default(),
                         direct_superclasses: Vec::new(),
                         properties: HashMap::new(),
