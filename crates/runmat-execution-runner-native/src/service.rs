@@ -26,6 +26,7 @@ mod output;
 mod job_output;
 mod job_receipt;
 mod spmd;
+mod test_class_groups;
 use future_table::FutureTable;
 use job_receipt::{DurableJobReceipt, JobResultAuthority};
 
@@ -526,6 +527,27 @@ impl RuntimeExecutionServices for NativeExecutionService {
 
     fn requires_program_capture(&self) -> bool {
         true
+    }
+
+    fn execute_test_class_groups<'a>(
+        &'a self,
+        pool: PoolHandle,
+        snapshot: runmat_test::discovery::FrozenTestRunSnapshot,
+        plan: runmat_test::plan::TestPlan,
+        groups: Vec<runmat_test::identity::FixtureGroupId>,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            Vec<runmat_test::result::ClassGroupExecution>,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        let cancellation = runtime.cancellation();
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || {
+            test_class_groups::execute(self, pool, snapshot, plan, groups, runtime, cancellation)
+        })
     }
 
     fn supports_callback_batches(&self) -> bool {

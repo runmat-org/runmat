@@ -5,7 +5,7 @@ use runmat_test::descriptor::{FixtureScope, ProcedureKind, SourceDescriptor, Tes
 use runmat_test::discovery::FrozenTestRunSnapshot;
 use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEvent};
 use runmat_test::executor::ExecutionFault;
-use runmat_test::identity::{FixtureGroupId, RunId, TestId};
+use runmat_test::identity::{FixtureGroupId, TestId};
 use runmat_test::lifecycle::{CancellationProbe, FixtureScopeKey, LifecycleEngine};
 use runmat_test::plan::{validate_plan, FixtureGroupPlan, SuitePlan, TestPlan};
 use runmat_test::result::AttemptResult;
@@ -24,17 +24,7 @@ pub struct CoreTestAttempt {
     pub coverage: Vec<runmat_test::coverage::CoverageFragment>,
 }
 
-/// A settled class activation. Per-case attempts and their events are
-/// reported together only after the selected class cleanup has settled.
-#[derive(Clone, Debug)]
-pub struct CoreTestClassGroup {
-    pub run_id: RunId,
-    pub group_id: FixtureGroupId,
-    pub attempt: u32,
-    pub results: Vec<AttemptResult>,
-    pub events: Vec<TestEvent>,
-    pub coverage: Vec<runmat_test::coverage::CoverageFragment>,
-}
+pub use runmat_test::result::ClassGroupExecution as CoreTestClassGroup;
 
 struct PlannedSelection<'a> {
     plan: &'a TestPlan,
@@ -466,6 +456,11 @@ end"#,
             cancellation.token(),
         ))
         .expect("settle one portable class activation");
+        grouped.check_selection(&all.plan, &group_id, 2).unwrap();
+        assert!(grouped.check_selection(&all.plan, &group_id, 3).is_err());
+        let mut reversed = grouped.clone();
+        reversed.results.reverse();
+        assert!(reversed.check_selection(&all.plan, &group_id, 2).is_err());
         assert_eq!(grouped.run_id, all.plan.run_id);
         assert_eq!(grouped.group_id, group_id);
         assert_eq!(grouped.attempt, 2);
@@ -495,6 +490,7 @@ end"#,
             retired.token(),
         ))
         .expect("settle an already cancelled class assignment without running it");
+        cancelled.check_selection(&all.plan, &group_id, 3).unwrap();
         assert_eq!(cancelled.results.len(), 2);
         assert!(cancelled.results.iter().all(|result| {
             result.attempt == 3 && result.state.disposition == TerminalDisposition::Cancelled

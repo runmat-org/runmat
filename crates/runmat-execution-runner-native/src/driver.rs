@@ -909,6 +909,15 @@ impl LocalDriver {
         drop(retired);
     }
 
+    /// A private submission with no public task handle can release its result
+    /// interest at any time. This never retires an unverified process tree.
+    pub(crate) fn release_internal_task(&self, task_id: TaskId, completion: &TaskCompletion) {
+        completion
+            .retire_when_terminal
+            .store(true, Ordering::Release);
+        self.release_completed_callback(task_id);
+    }
+
     /// Cancel a single accepted task, including an attempt that raced ahead of
     /// publication of its service-level TaskHandle. Unknown task IDs were not
     /// admitted and require no scheduler cancellation.
@@ -983,17 +992,20 @@ impl LocalDriver {
                 .into_iter()
                 .filter_map(|(id, completion)| {
                     completion::from_task_snapshot(&snapshot, id, Err(TransferFailure::Cancelled))
-                        .map(|original| (completion, original))
+                        .map(|original| (id, completion, original))
                 })
                 .collect::<Vec<_>>();
             (actions, terminal, checkpoint)
         };
-        for (completion, original) in terminal {
+        for (id, completion, original) in terminal {
             let cancelled = matches!(original.result, Err(TransferFailure::Cancelled));
             completion.complete(original, checkpoint.clone());
             if cancelled {
                 // A queued cancellation must not race a later child launch.
                 completion.complete_cancelled_if_no_active_attempt(checkpoint.clone());
+            }
+            if completion.retire_when_terminal.load(Ordering::Acquire) {
+                self.release_completed_callback(id);
             }
         }
         Self::dispatch(Arc::clone(self), actions);
@@ -1062,8 +1074,25 @@ impl LocalDriver {
             .lock()
             .expect("completion registry poisoned")
             .get(&request.task_id)
-            .cloned()
-            .expect("scheduled task has completion");
+            .cloned();
+        let Some(completion) = completion else {
+            // Cancellation may settle a private task before an earlier
+            // dispatch turn consumes its launch action. Its terminal
+            // scheduler record still owns that verdict after result release.
+            let state = this
+                .driver
+                .lock()
+                .expect("local driver poisoned")
+                .task_record(request.task_id)
+                .ok()
+                .map(|task| task.state);
+            assert_eq!(
+                state,
+                Some(runmat_execution::state::TaskState::Cancelled),
+                "scheduled noncancelled task has no completion"
+            );
+            return;
+        };
         if completion
             .launch_state
             .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
@@ -1168,6 +1197,9 @@ impl LocalDriver {
                     .compare_exchange(1, 0, Ordering::AcqRel, Ordering::Acquire);
             if completion.is_cancelled() {
                 completion.complete_cancelled_if_no_active_attempt(checkpoint);
+            }
+            if completion.retire_when_terminal.load(Ordering::Acquire) {
+                this.release_completed_callback(request.task_id);
             }
             Self::dispatch(Arc::clone(&this), actions);
         });

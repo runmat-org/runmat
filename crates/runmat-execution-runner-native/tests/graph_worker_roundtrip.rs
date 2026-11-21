@@ -35,11 +35,14 @@ fn run() {
     let class_worker_only = std::env::args_os()
         .skip(1)
         .any(|argument| argument == OsStr::new("--class-worker-only"));
+    let test_class_group_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--test-class-group-only"));
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("test runtime")
-        .block_on(roundtrip(class_worker_only));
+        .block_on(roundtrip(class_worker_only, test_class_group_only));
 }
 
 async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
@@ -70,7 +73,7 @@ async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
     );
 }
 
-async fn roundtrip(class_worker_only: bool) {
+async fn roundtrip(class_worker_only: bool, test_class_group_only: bool) {
     let temporary = tempfile::tempdir().expect("isolated worker state");
     let mut config = NativeExecutionConfig::for_current_executable().expect("host inventory");
     config.executable = std::env::current_exe().expect("test executable");
@@ -82,6 +85,10 @@ async fn roundtrip(class_worker_only: bool) {
     let service = Rc::new(NativeExecutionService::new(config).expect("native worker service"));
     let mut session = RunMatSession::with_options(false, false).expect("session");
     session.install_execution_services(service.clone());
+    if test_class_group_only {
+        selected_pool_keeps_test_class_lifecycle(&session, &service).await;
+        return;
+    }
     if class_worker_only {
         execute(&mut session, "class_worker_pool.m", "pool = parpool(1);").await;
         retained_constructorless_class_uses_selected_worker_products(
@@ -140,6 +147,117 @@ async fn roundtrip(class_worker_only: bool) {
 
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
+    selected_pool_keeps_test_class_lifecycle(&session, &service).await;
+}
+
+async fn selected_pool_keeps_test_class_lifecycle(
+    session: &RunMatSession,
+    service: &Rc<NativeExecutionService>,
+) {
+    use runmat_execution::{Digest, PoolBackend, PoolRequest};
+    use runmat_execution_artifact::ProgramExecutionResponse;
+    use runmat_test::descriptor::TestSelector;
+    use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
+
+    let source = |name| SavedRunSource {
+        owner_identity: "path:workspace".into(),
+        relative_path: format!("{name}.m"),
+        content: format!(r#"classdef {name} < matlab.unittest.TestCase
+properties
+  State = 0
+end
+methods(TestClassSetup)
+  function init(testCase)
+    testCase.State = 20;
+    disp('{name}-setup');
+  end
+end
+methods(Test)
+  function testFirst(testCase)
+    assert(testCase.State == 20);
+    testCase.State = 50;
+  end
+  function testSecond(testCase)
+    assert(testCase.State == 20);
+  end
+end
+methods(TestClassTeardown)
+  function done(testCase)
+    assert(testCase.State == 20);
+    disp('{name}-teardown');
+  end
+end
+end"#),
+    };
+    let snapshot = FrozenTestRunSnapshot::freeze(
+        Digest::sha256("local-pool-class-groups").to_string(),
+        "sha256:local-pool-class-sources",
+        runmat_core::program_environment(session.compat_mode()),
+        Digest::sha256("local-pool-class-settings").to_string(),
+        vec![source("PoolTestA"), source("PoolTestB")],
+        Vec::new(),
+    )
+    .expect("freeze synthetic class sources");
+    let plan = session
+        .prepare_tests(&snapshot, &TestSelector::default())
+        .expect("discover test class activation")
+        .plan;
+    let groups: Vec<_> = plan
+        .suites
+        .iter()
+        .flat_map(|suite| &suite.fixture_groups)
+        .map(|group| group.id.clone())
+        .collect();
+    assert_eq!(groups.len(), 2);
+    let pool = service
+        .ensure_pool(PoolRequest {
+            backend: Some(PoolBackend::LocalProcesses),
+            workers: Some(2),
+        })
+        .expect("exact local worker pool")
+        .handle;
+    let runtime = runmat_runtime::context::RuntimeContext::new(service.clone());
+    let submission = runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
+        .expect("frozen test worker submission");
+    let unassigned = runmat_test_runner_execution::TestClassGroupWorkload::new(
+        submission,
+        groups[0].clone(),
+        1,
+        pool.clone(),
+    )
+    .expect("selected workload")
+    .program_request()
+    .expect("class producer");
+    assert!(matches!(
+        runmat_execution_runner_native::execute_host_program_request(unassigned).await,
+        ProgramExecutionResponse::Failure { message }
+            if message.contains("require a reserved local process worker")
+    ));
+    let mut stale = pool.clone();
+    stale.generation += 1;
+    assert!(matches!(
+        service
+            .execute_test_class_groups(stale, snapshot.clone(), plan.clone(), groups.clone(), &runtime)
+            .expect("admit stale-handle rejection")
+            .await,
+        Err(ExecutionServiceError::UnknownHandle)
+    ));
+    let results = service
+        .execute_test_class_groups(pool, snapshot, plan.clone(), groups.clone(), &runtime)
+        .expect("admit selected process owner")
+        .await
+        .expect("both physical workers settled and retired");
+    assert_eq!(results.len(), groups.len());
+    for (result, group) in results.iter().zip(&groups) {
+        result.check_selection(&plan, group, 1).unwrap();
+        assert_eq!(result.results.len(), 2);
+        let output = result.results.iter().map(|case| {
+            assert!(case.state.is_success(), "{:?}", case.diagnostics);
+            case.output.as_str()
+        }).collect::<String>();
+        assert_eq!(output.matches("-setup").count(), 1, "{output}");
+        assert_eq!(output.matches("-teardown").count(), 1, "{output}");
+    }
 }
 
 async fn retained_constructorless_class_uses_selected_worker_products(

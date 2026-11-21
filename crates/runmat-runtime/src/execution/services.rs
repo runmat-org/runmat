@@ -288,6 +288,27 @@ pub trait RuntimeExecutionServices {
             Err(ExecutionServiceError::ForeignScope)
         }
     }
+    /// Run complete class fixture activations on the selected pool. Hosts
+    /// that only admit per-test attempts must reject before dispatch.
+    fn execute_test_class_groups<'a>(
+        &'a self,
+        _pool: PoolHandle,
+        _snapshot: runmat_test::discovery::FrozenTestRunSnapshot,
+        _plan: runmat_test::plan::TestPlan,
+        _groups: Vec<runmat_test::identity::FixtureGroupId>,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<
+            'a,
+            Vec<runmat_test::result::ClassGroupExecution>,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Infrastructure(
+            "this pool does not admit whole test class fixture groups".into(),
+        ))
+    }
     /// Atomic worker publication and task-change wake, not a serial pool.
     fn supports_callback_batches(&self) -> bool {
         false

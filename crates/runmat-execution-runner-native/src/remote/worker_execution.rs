@@ -153,6 +153,15 @@ pub(super) async fn execute(
         cancellation,
         progress_sender,
     } = ports;
+    if matches!(
+        &program,
+        WorkerProgramRequest::Direct(request)
+            if request.artifact.form == ExecutableForm::TestClassGroupV1
+    ) {
+        return WorkerExecutionOutcome::Response(ProgramExecutionResponse::Failure {
+            message: "a selected local test class group cannot run on a remote worker".into(),
+        });
+    }
     let admitted_settings = match &program {
         WorkerProgramRequest::Direct(request) => bundle
             .as_ref()

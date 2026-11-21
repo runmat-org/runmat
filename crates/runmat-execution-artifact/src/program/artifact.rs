@@ -27,6 +27,8 @@ pub enum ExecutableForm {
     InterpreterRegionSourcesV1 = 8,
     AnalysisWorkload = 10,
     GeometryWorkload = 11,
+    /// One indivisible activation of a selected test-class fixture group.
+    TestClassGroupV1 = 12,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

@@ -1,5 +1,6 @@
 mod artifact;
 mod attempt;
+mod class_group;
 mod diagnostic;
 mod merge;
 mod model;
@@ -7,6 +8,7 @@ mod status;
 
 pub use artifact::{Artifact, ArtifactLocation};
 pub use attempt::AttemptResult;
+pub use class_group::ClassGroupExecution;
 pub use diagnostic::{
     Diagnostic, DiagnosticDetail, DiagnosticSeverity, ADDITIONAL_FAILURE_DIAGNOSTIC,
 };

@@ -597,6 +597,7 @@ fn decode_form(value: u8) -> ArtifactResult<ExecutableForm> {
         8 => Ok(ExecutableForm::InterpreterRegionSourcesV1),
         10 => Ok(ExecutableForm::AnalysisWorkload),
         11 => Ok(ExecutableForm::GeometryWorkload),
+        12 => Ok(ExecutableForm::TestClassGroupV1),
         _ => Err(ArtifactError::Invalid("invalid executable form".into())),
     }
 }

@@ -1,0 +1,263 @@
+//! Owned class activations on the foreground session's selected process pool.
+use std::collections::BTreeSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::stream::{FuturesUnordered, StreamExt};
+use runmat_execution::CancellationToken;
+use runmat_execution::{
+    CancellationReason, PoolBackend, PoolHandle, PoolState, RetryPolicy, TaskId,
+};
+use runmat_execution_runner::AttemptSuccess;
+use runmat_runtime::context::{host_allocation::HostControlAllocationOwner, RuntimeContext};
+use runmat_runtime::execution::{ExecutionServiceError, RuntimeExecutionServices};
+use runmat_test::discovery::FrozenTestRunSnapshot;
+use runmat_test::identity::FixtureGroupId;
+use runmat_test::plan::TestPlan;
+use runmat_test::result::ClassGroupExecution;
+use runmat_test_runner::worker::RunSubmission;
+use runmat_test_runner_execution::{decode_class_group_execution, TestClassGroupWorkload};
+
+use super::NativeExecutionService;
+use crate::driver::{
+    LocalDriver, LocalProgramSubmission, LocalWorkerSubmission, TaskCompletion, TransferFailure,
+};
+
+struct OwnedGroups<'a> {
+    driver: &'a Arc<LocalDriver>,
+    tasks: Vec<(TaskId, Arc<TaskCompletion>)>,
+    abandon_reason: CancellationReason,
+}
+
+impl OwnedGroups<'_> {
+    fn cancel_pending(&self, reason: CancellationReason) {
+        for (id, completion) in &self.tasks {
+            if completion.verified_terminal().is_none() {
+                let _ = self.driver.cancel_task(*id, reason);
+            }
+        }
+    }
+}
+
+impl Drop for OwnedGroups<'_> {
+    fn drop(&mut self) {
+        self.cancel_pending(self.abandon_reason);
+        for (id, completion) in &self.tasks {
+            self.driver.release_internal_task(*id, completion);
+        }
+    }
+}
+
+pub(super) async fn execute(
+    service: &NativeExecutionService,
+    pool: PoolHandle,
+    snapshot: FrozenTestRunSnapshot,
+    plan: TestPlan,
+    groups: Vec<FixtureGroupId>,
+    runtime: &RuntimeContext,
+    cancellation: CancellationToken,
+) -> Result<Vec<ClassGroupExecution>, ExecutionServiceError> {
+    if cancellation.is_cancelled() {
+        return Err(ExecutionServiceError::Cancelled);
+    }
+    if runtime.execution().scope_id() != service.scope_id {
+        return Err(ExecutionServiceError::ForeignScope);
+    }
+    let current = service.inspect_pool(&pool)?;
+    // Per-wave staging holds one exact frozen snapshot per worker request.
+    // The caller may present additional waves after settling this one.
+    if current.backend != PoolBackend::LocalProcesses
+        || current.state != PoolState::Ready
+        || groups.len() > current.workers as usize
+    {
+        return Err(ExecutionServiceError::Failed(
+            "class fixture wave exceeds its selected local process pool".into(),
+        ));
+    }
+    if groups.iter().collect::<BTreeSet<_>>().len() != groups.len() {
+        return Err(ExecutionServiceError::Failed(
+            "a class fixture group cannot be submitted twice in the same wave".into(),
+        ));
+    }
+    runmat_runtime::context::host_allocation::require_unbounded_workspace(
+        Some(runtime),
+        "test class fixture wave",
+        "class process work needs frozen sources and a whole group receipt",
+    )?;
+    let controls = HostControlAllocationOwner::capture(runtime).map_err(|error| {
+        runmat_runtime::context::host_allocation::host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:parallel:CpuControl",
+            "native test class control admission",
+            error,
+        )
+    })?;
+    let submission = RunSubmission::new(plan, snapshot)
+        .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+    runmat_test::plan::validate_plan(&submission.plan)
+        .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut requests = Vec::with_capacity(groups.len());
+    for group in &groups {
+        if cancellation.is_cancelled() {
+            return Err(ExecutionServiceError::Cancelled);
+        }
+        let request =
+            TestClassGroupWorkload::new(submission.clone(), group.clone(), 1, pool.clone())
+                .and_then(|workload| workload.program_request())
+                .map_err(ExecutionServiceError::Failed)?;
+        requests.push(request);
+    }
+    let ids = {
+        let mut state = service.state.lock().expect("native service poisoned");
+        if !state.pool_open || state.pool_generation != pool.generation {
+            return Err(ExecutionServiceError::UnknownHandle);
+        }
+        let start = state.next_task;
+        state.next_task = start.checked_add(requests.len() as u64).ok_or_else(|| {
+            ExecutionServiceError::Infrastructure("native task identity exhausted".into())
+        })?;
+        (start..state.next_task)
+            .map(|sequence| {
+                TaskId::derive(&[
+                    service.scope_id.bytes(),
+                    b"test-class-group",
+                    &sequence.to_be_bytes(),
+                ])
+            })
+            .collect::<Vec<_>>()
+    };
+    let tasks = requests
+        .into_iter()
+        .zip(ids.iter().copied())
+        .map(|(request, task_id)| {
+            let outputs = request.recipe.outputs.clone();
+            LocalWorkerSubmission::Direct(Box::new(LocalProgramSubmission {
+                task_id,
+                callable: request.callable,
+                invocation_context: request.context,
+                recipe: request.recipe,
+                artifact: request.artifact,
+                inputs: request.arguments,
+                outputs,
+                retry: RetryPolicy::Never,
+                environment: request.environment,
+                console: None,
+            }))
+        })
+        .collect();
+    if cancellation.is_cancelled() {
+        return Err(ExecutionServiceError::Cancelled);
+    }
+    // No service-await between checking the generation and publication. This
+    // uses the existing scheduler's atomic wave submission and worker slots.
+    let completions = service
+        .driver
+        .submit_local_workers_with_control(tasks, controls)
+        .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
+    let mut owned = OwnedGroups {
+        driver: &service.driver,
+        tasks: ids.into_iter().zip(completions).collect(),
+        abandon_reason: CancellationReason::ParentScope,
+    };
+    let mut waits = owned
+        .tasks
+        .iter()
+        .enumerate()
+        .map(|(index, (_, completion))| {
+            let completion = Arc::clone(completion);
+            async move {
+                Arc::clone(&completion).wait_terminal().await;
+                (index, completion)
+            }
+        })
+        .collect::<FuturesUnordered<_>>();
+    let mut results = vec![None; groups.len()];
+    let mut failure = None;
+    let mut retirement_failure = None;
+    while !waits.is_empty() {
+        let next = if failure.is_some() {
+            waits.next().await
+        } else {
+            tokio::select! {
+                biased;
+                ready = waits.next() => ready,
+                _ = cancellation.cancelled() => None,
+                // Live interrupt flags do not themselves wake token listeners.
+                _ = tokio::time::sleep(Duration::from_millis(10)) => None,
+            }
+        };
+        let Some((index, completion)) = next else {
+            if let Some(reason) = cancellation.stop_reason() {
+                owned.abandon_reason = reason;
+                owned.cancel_pending(owned.abandon_reason);
+                failure = Some(ExecutionServiceError::Cancelled);
+            }
+            continue;
+        };
+        if completion.verified_terminal() != Some(true) {
+            retirement_failure.get_or_insert_with(|| {
+                ExecutionServiceError::WorkerLost(
+                    "the process owner could not confirm test class worker retirement".into(),
+                )
+            });
+        }
+        match read_result(&completion, &submission.plan, &groups[index]) {
+            Ok(result) => results[index] = Some(result),
+            Err(error) if failure.is_none() => {
+                owned.abandon_reason = CancellationReason::DependencyFailed;
+                owned.cancel_pending(owned.abandon_reason);
+                failure = Some(error);
+            }
+            Err(_) => {}
+        }
+    }
+    if let Some(error) = retirement_failure.or(failure) {
+        return Err(error);
+    }
+    results
+        .into_iter()
+        .map(|result| result.ok_or(ExecutionServiceError::InvalidOutputContract))
+        .collect()
+}
+
+fn read_result(
+    completion: &TaskCompletion,
+    plan: &TestPlan,
+    group: &FixtureGroupId,
+) -> Result<ClassGroupExecution, ExecutionServiceError> {
+    let outcome = completion
+        .try_value()
+        .ok_or(ExecutionServiceError::InvalidOutputContract)?;
+    let outputs = match outcome {
+        Ok(AttemptSuccess::Values {
+            outputs,
+            result_objects,
+            ..
+        }) if outputs.len() == 1 && result_objects.is_empty() => outputs,
+        Ok(_) => return Err(ExecutionServiceError::InvalidOutputContract),
+        Err(TransferFailure::Cancelled) => return Err(ExecutionServiceError::Cancelled),
+        Err(TransferFailure::Execution(message)) => {
+            return Err(ExecutionServiceError::Failed(message))
+        }
+        Err(TransferFailure::Infrastructure(message)) => {
+            return Err(ExecutionServiceError::Infrastructure(message))
+        }
+        Err(
+            TransferFailure::WorkerLost(message) | TransferFailure::RetirementUnverified(message),
+        ) => {
+            return Err(ExecutionServiceError::WorkerLost(message));
+        }
+        Err(TransferFailure::Runtime(failure)) => {
+            return Err(ExecutionServiceError::RuntimeFailure(failure))
+        }
+    };
+    let receipt =
+        decode_class_group_execution(&outputs[0]).map_err(ExecutionServiceError::Infrastructure)?;
+    receipt
+        .check_selection(plan, group, 1)
+        .map_err(|error| ExecutionServiceError::Infrastructure(error.into()))?;
+    Ok(receipt)
+}

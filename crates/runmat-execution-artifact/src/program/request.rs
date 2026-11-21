@@ -504,6 +504,12 @@ fn entrypoint_matches(form: ExecutableForm, callable: &ProgramCallable, entrypoi
                 .is_some_and(|function| function.0 == 0)
                 && entrypoint == "test_attempt"
         }
+        ExecutableForm::TestClassGroupV1 => {
+            callable
+                .semantic_function()
+                .is_some_and(|function| function.0 == 0)
+                && entrypoint == "test_class_group"
+        }
         ExecutableForm::MeshingWorkload => {
             callable
                 .semantic_function()
@@ -532,7 +538,9 @@ fn artifact_form_requires_argument_free_entrypoint(
     callable: &ProgramCallable,
 ) -> bool {
     match form {
-        ExecutableForm::InterpreterScriptV1 | ExecutableForm::TestAttemptV1 => true,
+        ExecutableForm::InterpreterScriptV1
+        | ExecutableForm::TestAttemptV1
+        | ExecutableForm::TestClassGroupV1 => true,
         ExecutableForm::InterpreterScriptV2 => !matches!(
             callable,
             ProgramCallable::ParallelRegion { .. } | ProgramCallable::SpmdRegion { .. }
