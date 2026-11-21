@@ -63,7 +63,7 @@ fn release_object_refuses_unowned_finite_properties_and_preserves_cancel_origin(
 }
 
 #[test]
-fn release_object_has_read_only_typed_properties_and_unknown_date() {
+fn release_object_has_read_only_typed_properties_and_pinned_build_date() {
     let new_context = || {
         crate::context::RuntimeContext::new(std::rc::Rc::new(
             crate::execution::RuntimeExecutionService::new(),
@@ -104,11 +104,7 @@ fn release_object_has_read_only_typed_properties_and_unknown_date() {
     );
     assert_eq!(object.property("Stage"), Some(&Value::from("release")));
     assert_eq!(object.property("Update"), Some(&Value::Num(0.0)));
-    let date = object.property("Date").unwrap();
-    assert!(crate::builtins::datetime::is_datetime_object(date));
-    let serials = crate::builtins::datetime::serials_from_datetime_value(date).unwrap();
-    assert_eq!(serials.len(), 1);
-    assert!(serials.materialize_f64()[0].is_nan());
+    assert_release_date(object.property("Date").unwrap(), (2026, 3, 21));
     assert!(crate::class_registry::get_class(&class_name).is_none());
     let _selected = runtime.enter();
     let class = crate::class_registry::get_class(&class_name).unwrap();
@@ -127,6 +123,17 @@ fn release_object_has_read_only_typed_properties_and_unknown_date() {
         builtin_arguments(vec![Value::Num(1.0)])
     ))
     .is_err());
+}
+
+fn assert_release_date(value: &Value, (year, month, day): (i32, u32, u32)) {
+    assert!(crate::builtins::datetime::is_datetime_object(value));
+    let serials = crate::builtins::datetime::serials_from_datetime_value(value).unwrap();
+    assert_eq!(serials.shape(), &[1, 1]);
+    let date = crate::builtins::datetime::naive_from_datenum(serials.materialize_f64()[0]).unwrap();
+    assert_eq!(
+        date.date(),
+        chrono::NaiveDate::from_ymd_opt(year, month, day).unwrap()
+    );
 }
 
 #[test]
@@ -155,12 +162,15 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
             let Value::Object(live) = live.value() else {
                 panic!("release value");
             };
+            assert_release_date(live.property("Date").unwrap(), (2026, 3, 21));
+            // This fixture uses a different value to detect substitution of the active pin.
+            let original_date = release_date(Some(&writer), 2024, 9, 6).unwrap();
             let saved = publish_release(
                 Some(&writer),
                 Value::from("R2024b"),
                 Value::from("release"),
                 3.0,
-                live.property("Date").unwrap().clone(),
+                original_date,
             )
             .unwrap();
             let handle = matfile_builtin(
@@ -196,11 +206,7 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
         assert_eq!(value.property("Release"), Some(&Value::from("R2024b")));
         assert_eq!(value.property("Stage"), Some(&Value::from("release")));
         assert_eq!(value.property("Update"), Some(&Value::Num(3.0)));
-        let date = value.property("Date").unwrap();
-        assert!(crate::builtins::datetime::is_datetime_object(date));
-        let codes = crate::builtins::datetime::serials_from_datetime_value(date).unwrap();
-        assert_eq!(codes.shape(), &[1, 1]);
-        assert!(codes.materialize_f64()[0].is_nan());
+        assert_release_date(value.property("Date").unwrap(), (2024, 9, 6));
         let registered = crate::class_registry::get_class(&class).unwrap();
         let declared = runmat_builtins::standard_class_declaration(&class).unwrap();
         for property in declared.properties {

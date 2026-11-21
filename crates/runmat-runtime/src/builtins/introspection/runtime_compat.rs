@@ -45,24 +45,36 @@ async fn matlab_release_builtin(
     }
     crate::context::host_allocation::require_unbounded_workspace(
         runtime.as_ref(), "matlabRelease",
-        "finite host-memory execution is unsupported; release property text, datetime NaT and class projection do not yet have a complete resource bound",
+        "finite host-memory execution is unsupported; release property text, the datetime and class projection do not yet have a complete resource bound",
     )?;
     let _scope = runtime.as_ref().map(crate::context::RuntimeContext::enter);
     ensure_matlab_release_class_registered();
-    // The pin does not identify a MATLAB build date. A datetime NaT preserves
-    // that uncertainty instead of inventing an installation or release date.
-    let date = crate::builtins::datetime::datetime_object_from_serial_tensor(
-        runtime.as_ref(),
-        runmat_value::Tensor::new(vec![f64::NAN], vec![1, 1])
-            .map_err(|_| release_error("matlabRelease", "cannot construct build date"))?,
-        "dd-MMM-yyyy",
-    )?;
+    let (year, month, day) = crate::compatibility::MATLAB_COMPATIBILITY_BUILD_DATE;
+    let date = release_date(runtime.as_ref(), year, month, day)?;
     publish_release(
         runtime.as_ref(),
         Value::from(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE),
         Value::from(crate::compatibility::MATLAB_COMPATIBILITY_STAGE),
         f64::from(crate::compatibility::MATLAB_COMPATIBILITY_UPDATE),
         date,
+    )
+}
+
+fn release_date(
+    runtime: Option<&crate::context::RuntimeContext>,
+    year: i32,
+    month: u32,
+    day: u32,
+) -> BuiltinResult<Value> {
+    let invalid = || release_error("matlabRelease", "cannot construct build date");
+    let midnight = chrono::NaiveDate::from_ymd_opt(year, month, day)
+        .and_then(|date| date.and_hms_opt(0, 0, 0))
+        .ok_or_else(invalid)?;
+    let serial = crate::builtins::datetime::datenum_from_naive(midnight);
+    crate::builtins::datetime::datetime_object_from_serial_tensor(
+        runtime,
+        runmat_value::Tensor::new(vec![serial], vec![1, 1]).map_err(|_| invalid())?,
+        "dd-MMM-yyyy",
     )
 }
 

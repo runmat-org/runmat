@@ -21,6 +21,9 @@ pub const MATLAB_COMPATIBILITY_VERSION: &str = "26.1";
 /// Initial general-release baseline; no MATLAB installation is queried.
 pub const MATLAB_COMPATIBILITY_STAGE: &str = "release";
 pub const MATLAB_COMPATIBILITY_UPDATE: u32 = 0;
+/// Calendar build date from VersionInfo.xml in the official R2026a general
+/// release installer, build 26.1.0.3203278. Keep it with the update pin.
+pub(crate) const MATLAB_COMPATIBILITY_BUILD_DATE: (i32, u32, u32) = (2026, 3, 21);
 
 fn pinned_release() -> Result<MatlabRelease, RuntimeError> {
     let body = MATLAB_COMPATIBILITY_RELEASE
