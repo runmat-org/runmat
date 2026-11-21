@@ -267,7 +267,14 @@ impl ExplicitGraphTaskHooks {
         Ok(total)
     }
 
-    pub(super) fn capture_identity(&self) -> Result<Digest, String> {
+    pub(crate) fn require_data_only(&self) -> Result<(), String> {
+        if self.0.iter().any(|entry| matches!(entry, GraphAttachment::Hook(_))) {
+            return Err("Script jobs do not admit executable task-hook attachments".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn capture_identity(&self) -> Result<Digest, String> {
         self.validate()?;
         let legacy = self
             .0

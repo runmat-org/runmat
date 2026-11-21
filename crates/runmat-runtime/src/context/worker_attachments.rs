@@ -70,6 +70,18 @@ pub struct CapturedWorkerAttachments {
 }
 
 impl CapturedWorkerAttachments {
+    /// Verify an ordinary data receipt before passing it into an isolated
+    /// Script Runtime whose assignment has not been installed yet.
+    pub fn is_script_data_for(
+        &self,
+        assignment: &ProgramExecutionAssignment,
+        job: JobId,
+    ) -> bool {
+        self.invocation.assignment.as_ref() == Some(assignment)
+            && self.invocation.job == Some(job)
+            && self.task_hooks.is_empty()
+    }
+
     /// Called by the host after captured-byte admission and private staging.
     /// These structural checks do not authenticate an arbitrary filesystem root.
     pub fn from_host_root(

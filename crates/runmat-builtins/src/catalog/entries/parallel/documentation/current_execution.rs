@@ -251,7 +251,7 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
         BuiltinDocumentationSection {
             heading: "Attachment capture and current limits",
             paragraphs: &[
-                "Native retained function jobs stage explicitly selected pinned project files and folders, including separately selected task hooks. Script, remote and pool attachment staging are outside this path. A worker without an attachment receipt, including a context with only a job identity, raises RunMat:getAttachedFilesFolder:AttachmentRootUnavailable.",
+                "Native retained function jobs and explicitly selected native Script jobs stage pinned project files and folders. Function jobs can also stage separately selected task hooks. Remote and pool attachment staging are outside this path. A worker without an attachment receipt, including a context with only a job identity, raises RunMat:getAttachedFilesFolder:AttachmentRootUnavailable.",
                 "Managed invocations reserve the returned UTF-16 path, shape, and cell storage before creating the result. A path that cannot be represented as MATLAB text raises RunMat:getAttachedFilesFolder:UnrepresentablePath. Queries accept at most 4096 UTF-8 bytes and no NUL. The host receipt permits at most 4096 explicit entries, 32 KiB per local path and 16 MiB total path/name bytes.",
             ],
         },
@@ -283,8 +283,9 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Top-level suffix lookup, retained root, exact invocation and managed output ownership", location: "crates/runmat-runtime/src/parallel/current.rs::tests::attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Client empty char and detached worker capability error", location: "crates/runmat-cli/tests/parallel_execution.rs::batch_local_supervisor_preserves_callable_outputs_and_failures" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native pinned ordinary files, folders and task hooks through public batch", location: "crates/runmat-execution-runner-native/tests/output_process_conformance.rs::verify_language_attachments" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Selected native Script reads pinned data from its original worker", location: "crates/runmat-execution-runner-native/tests/supervisor_process_conformance/selected_script.rs::execute_pinned_attachments" },
         ],
-        notes: &["Script, remote and pool attachment staging remain outside the native retained Graph path. Pinned R2026a multi-match geometry still requires qualification."],
+        notes: &["Remote and pool attachment staging and file streaming remain open. Pinned R2026a multi-match geometry still requires qualification."],
     },
     ..GET_CURRENT_TASK_DOCUMENTATION
 };

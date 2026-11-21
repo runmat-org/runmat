@@ -69,7 +69,7 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
         code: "RM.BATCH.UNSUPPORTED_SIGNATURE",
         identifier: Some("RunMat:batch:UnsupportedSignature"),
         when: "An expression, unsupported or repeated option, explicit cluster combined with Profile, or an attachment outside the local retained function route is requested.",
-        message: "batch function jobs accept one Profile and one AttachedFiles option within their supported execution paths",
+        message: "batch accepts one Profile and one AttachedFiles option within supported local execution paths",
     },
     BuiltinErrorDescriptor {
         code: "RM.BATCH.PROFILE",
@@ -102,6 +102,16 @@ const BATCH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     },
     BuiltinSignatureDescriptor {
         label: "job = batch(function, N, {arguments...}, 'AttachedFiles', paths)",
+        inputs: INPUTS,
+        outputs: OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "job = batch(script, 'AttachedFiles', paths)",
+        inputs: INPUTS,
+        outputs: OUTPUTS,
+    },
+    BuiltinSignatureDescriptor {
+        label: "job = batch(cluster, script, 'AttachedFiles', paths)",
         inputs: INPUTS,
         outputs: OUTPUTS,
     },

@@ -153,6 +153,7 @@ pub(super) async fn run() {
     execute(selected.session_mut(), &format!("poison = {{languageJob}}; explicitWorkspace = struct('z',2,'input',41,'a',5,'ignored',languageJob); explicitJob = batch('{explicit_name}','Workspace',explicitWorkspace,'Profile','Processes'); explicitWorkspace.input = 99; wait(explicitJob); explicitResult = load(explicitJob); assert(explicitResult.input == 41); assert(explicitResult.explicitCreated == 48); assert(~isfield(explicitResult,'unrelated')); assert(input == 7); clear poison;")).await;
     execute(selected.session_mut(), "function j = submitExplicit(name,ws); privateOnly = 17; j = batch(name,'Workspace',ws); end").await;
     execute(selected.session_mut(), &format!("isolatedWorkspace = struct('z',2,'a',5,'input',50); isolatedJob = submitExplicit('{explicit_name}',isolatedWorkspace); wait(isolatedJob); isolatedResult = load(isolatedJob); assert(isolatedResult.explicitCreated == 57); assert(~isfield(isolatedResult,'privateOnly'));")).await;
+    execute_pinned_attachments(selected.session_mut()).await;
     let denied = ExecutionRequest::for_source(
         SourceInput::Text {
             name: "batch-source-policy.m".into(),
@@ -225,4 +226,104 @@ pub(super) async fn run() {
     drop(selected);
     stop.request_stop().unwrap();
     wait_stopped(&client, &root).await;
+}
+
+async fn execute_pinned_attachments(session: &mut RunMatSession) {
+    use runmat_filesystem::pinned::{InputManifest, PinnedContent, PinnedEntry};
+    use runmat_filesystem::{FsProvider, MemoryFsProvider};
+    use std::{path::Path, sync::Arc};
+
+    let content: &[(&str, &[u8])] = &[
+        (
+            "/pinned_attachment_script.m",
+            br#"
+root = getAttachedFilesFolder();
+entry = getAttachedFilesFolder('payload.bin');
+assert(strcmp(entry,fullfile(root,'payload.bin')));
+fid = fopen(entry,'rb');
+assert(fid > 0);
+bytes = fread(fid,3,'uint8');
+fclose(fid);
+assert(isequal(bytes,[0;255;128]));
+tree = getAttachedFilesFolder('assets');
+assert(isfolder(fullfile(tree,'empty')));
+fid = fopen(fullfile(tree,'inner','nested.bin'),'rb');
+assert(fid > 0);
+nested = fread(fid,2,'uint8');
+fclose(fid);
+assert(isequal(nested,[17;0]));
+assert(isempty(getAttachedFilesFolder('nested.bin')));
+assert(~isempty(getCurrentJob()) && ~isempty(getCurrentTask()));
+attachmentTotal = input + sum(bytes) + sum(nested);
+clear root entry fid tree;
+"#,
+        ),
+        ("/payload.bin", &[0, 255, 128]),
+        ("/assets/inner/nested.bin", &[17, 0]),
+        (
+            "/taskStartup.m",
+            b"error('RunMat:ScriptTest:UnexpectedHook');",
+        ),
+    ];
+    let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
+    let mut entries = vec![PinnedEntry {
+        path: "/assets/empty".into(),
+        content: PinnedContent::Directory {},
+    }];
+    for &(path, bytes) in content {
+        let version_id = provider
+            .publish_output(Path::new(path), bytes, None)
+            .await
+            .unwrap();
+        entries.push(PinnedEntry {
+            path: path.into(),
+            content: PinnedContent::File {
+                version_id,
+                size: bytes.len() as u64,
+            },
+        });
+    }
+    let _provider = runmat_filesystem::replace_provider(provider);
+    let request = ExecutionRequest::for_source(
+        SourceInput::Text {
+            name: "selected-script-attached-files.m".into(),
+            text: r#"
+rejected = false;
+try
+    shouldNotSubmit = batch('/pinned_attachment_script','AttachedFiles','/taskStartup.m','Workspace',struct('input',5));
+catch
+    rejected = true;
+end
+assert(rejected && ~exist('shouldNotSubmit','var'));
+scriptJob = batch(parcluster('Processes'),'/pinned_attachment_script','AttachedFiles',{'/payload.bin','/assets'},'Workspace',struct('input',5));
+wait(scriptJob);
+attachmentResult = load(scriptJob,'attachmentTotal');
+assert(attachmentResult.attachmentTotal == 405);
+assert(~exist('attachmentTotal','var'));
+"#.into(),
+        },
+        session.compat_mode(),
+        HostExecutionPolicy::default(),
+        session.workspace_handle(),
+    );
+    let result = session
+        .execute_request_with_inputs(
+            request,
+            Some(InputManifest {
+                snapshot_id: "selected-script-attachments".into(),
+                entries,
+            }),
+        )
+        .await
+        .result
+        .unwrap();
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != runmat_core::abi::DiagnosticSeverity::Error),
+        "{:?}",
+        result.diagnostics
+    );
+    println!("selected native Script batch read pinned binary and folder attachments through its original worker");
 }
