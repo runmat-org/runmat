@@ -23,6 +23,7 @@ use runmat_execution_runner::{
 
 pub(crate) mod collective;
 pub(crate) mod process;
+pub(crate) mod parquet;
 
 mod clock;
 mod completion;
@@ -781,7 +782,12 @@ impl LocalDriver {
                 .iter()
                 .map(|(submission, _)| submission.clone())
                 .collect();
-            let actions = match driver.handle(DriverCommand::SubmitBatch(submissions)) {
+            let command = if registrations.iter().all(|(_, completion)| completion.parquet.is_some()) {
+                DriverCommand::SubmitSelectedLocalParquetBatch(submissions)
+            } else {
+                DriverCommand::SubmitBatch(submissions)
+            };
+            let actions = match driver.handle(command) {
                 Ok(actions) => actions,
                 Err(error) => {
                     for (submission, _) in &registrations {

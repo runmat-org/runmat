@@ -1,4 +1,4 @@
-//! Serial readall shares the pinned datastore scan with tall gather.
+//! Selected Parquet readall uses the same tabular projection in both modes.
 use super::*;
 use crate::execution::RootedValue;
 use runmat_builtins::{READALL_DESCRIPTOR, READALL_TOO_MANY_OUTPUTS};
@@ -25,22 +25,15 @@ pub(crate) async fn readall_builtin(
         return Err(invalid("expected a selected parquetDatastore handle"));
     }
     let options = options.view();
-    match options.len() {
-        0 => {}
+    let parallel = match options.len() {
+        0 => false,
         2 if crate::builtins::table::parsing::scalar_text(&options[0], "readall option")?
             .eq_ignore_ascii_case("UseParallel") =>
         {
-            let parallel = match &options[1] {
+            match &options[1] {
                 Value::Bool(value) => *value,
                 Value::LogicalArray(value) if value.len() == 1 => value.data[0] != 0,
                 _ => return Err(invalid("UseParallel must be a logical scalar")),
-            };
-            if parallel {
-                return Err(error(
-                    "readall",
-                    "RunMat:readall:ParallelUnavailable",
-                    "the selected datastore has no parallel reader",
-                ));
             }
         }
         _ => {
@@ -48,7 +41,7 @@ pub(crate) async fn readall_builtin(
                 "expected only the optional UseParallel name-value pair",
             ))
         }
-    }
+    };
     let runtime = runtime.as_ref().ok_or_else(|| {
         error(
             "readall",
@@ -74,16 +67,29 @@ pub(crate) async fn readall_builtin(
     let source = RootedValue::in_captured_context(source, runtime, &allocation)?;
     #[cfg(not(target_arch = "wasm32"))]
     let result = runtime
-        .scope(parquet_datastore::read_all(runtime, &allocation, &source))
+        .scope(parquet_datastore::read_all(
+            runtime,
+            &allocation,
+            &source,
+            parallel,
+        ))
         .await;
     #[cfg(target_arch = "wasm32")]
     let result = {
         drop(source);
-        Err(error(
-            "readall",
-            "RunMat:readall:NativeHostRequired",
-            "Parquet datastore decoding requires a native host",
-        ))
+        Err(if parallel {
+            error(
+                "readall",
+                "RunMat:readall:ParallelUnavailable",
+                "the selected host has no bounded native Parquet worker",
+            )
+        } else {
+            error(
+                "readall",
+                "RunMat:readall:NativeHostRequired",
+                "Parquet datastore decoding requires a native host",
+            )
+        })
     };
     result.map_err(|mut cause| {
         cause.context = cause.context.with_builtin("readall");

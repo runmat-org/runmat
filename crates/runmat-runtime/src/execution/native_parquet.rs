@@ -8,11 +8,21 @@ use ::parquet::{
     DecodeResult,
 };
 pub use arrow_array::RecordBatch;
+pub use arrow_schema::SchemaRef;
 use bytes::Bytes;
 use std::ops::Range;
 
 mod result;
 pub use result::{encode_parquet_arrow_batch, ParquetPartitionResults};
+
+/// The originating Runtime owns this exact immutable file receipt. Native
+/// services do not serialize it or resolve its name again in a worker.
+pub struct ParquetWorkInput<'a> {
+    pub file: std::sync::Arc<runmat_filesystem::SelectedPinnedFile<'a>>,
+    pub file_ordinal: u64,
+    pub partition: ParquetPartitionPlan,
+    pub schema: SchemaRef,
+}
 
 /// Exact unfiltered physical source admitted for one native partition.
 /// Variables and predicates are interpreted by the owning Runtime. The
@@ -20,7 +30,7 @@ pub use result::{encode_parquet_arrow_batch, ParquetPartitionResults};
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ParquetPartitionPlan {
-    pub row_group: Option<u64>,
+    pub row_groups: Option<Range<u64>>,
     pub root_columns: Option<Vec<u64>>,
     pub rows: u64,
     pub batch_rows: u32,
@@ -36,23 +46,28 @@ impl ParquetPartitionPlan {
         }
         let mut decoder = ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata))?;
         let groups = decoder.metadata().row_groups();
-        let rows = if let Some(group) = self.row_group {
-            let group = usize::try_from(group)
-                .ok()
-                .filter(|group| *group < groups.len())
-                .ok_or_else(|| invalid("Parquet partition row group is not in the footer"))?;
-            let rows = u64::try_from(groups[group].num_rows())
-                .map_err(|_| invalid("Parquet partition has an invalid row count"))?;
-            decoder = decoder.with_row_groups(vec![group]);
-            rows
-        } else {
-            groups.iter().try_fold(0_u64, |count, group| {
+        let span = match self.row_groups {
+            Some(selected) => {
+                let start = usize::try_from(selected.start)
+                    .map_err(|_| invalid("Parquet partition row group does not fit the host"))?;
+                let end = usize::try_from(selected.end)
+                    .map_err(|_| invalid("Parquet partition row group does not fit the host"))?;
+                if start >= end || end > groups.len() {
+                    return Err(invalid("Parquet partition group span is not in the footer"));
+                }
+                start..end
+            }
+            None => 0..groups.len(),
+        };
+        let rows = groups[span.clone()]
+            .iter()
+            .try_fold(0_u64, |count, group| {
                 u64::try_from(group.num_rows())
                     .ok()
                     .and_then(|rows| count.checked_add(rows))
                     .ok_or_else(|| invalid("Parquet partition has an invalid row count"))
-            })?
-        };
+            })?;
+        decoder = decoder.with_row_groups(span.collect());
         if rows != self.rows {
             return Err(invalid(
                 "Parquet partition rows differ from the selected footer",

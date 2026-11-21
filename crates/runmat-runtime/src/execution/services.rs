@@ -213,6 +213,27 @@ pub enum TaskRetention {
 }
 
 pub trait RuntimeExecutionServices {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn selected_parquet_worker_count(&self) -> Result<u32, ExecutionServiceError> {
+        Err(ExecutionServiceError::Infrastructure(
+            "the selected execution adapter has no bounded local Parquet workers".into(),
+        ))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn execute_selected_parquet_wave<'a>(
+        &'a self,
+        _inputs: Vec<super::native_parquet::ParquetWorkInput<'a>>,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, Vec<Vec<super::native_parquet::RecordBatch>>, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Infrastructure(
+            "the selected execution adapter has no bounded local Parquet workers".into(),
+        ))
+    }
+
     fn cpu_cooperation_policy(&self) -> CpuCooperationPolicy {
         CpuCooperationPolicy::NeverYield
     }

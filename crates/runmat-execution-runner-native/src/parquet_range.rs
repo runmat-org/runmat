@@ -64,6 +64,10 @@ impl ParquetRangeTask {
         &self.assignment
     }
 
+    pub(crate) fn file_ordinal(&self) -> u64 {
+        self.file_ordinal
+    }
+
     pub(crate) fn whole_file_bytes(&self) -> io::Result<u64> {
         if self.extent_start != 0 {
             return Err(denied(

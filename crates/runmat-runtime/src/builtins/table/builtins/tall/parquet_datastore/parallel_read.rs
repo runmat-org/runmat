@@ -1,0 +1,153 @@
+//! Admission-order assembly. Files and physical groups are enumerated by
+//! the original selected inventory; no worker callback can reorder them.
+use super::*;
+use crate::builtins::table::import::{partition_method, ParquetParallelFile};
+use crate::execution::native_parquet::ParquetWorkInput;
+use runmat_builtins::ParquetPartitionMethod;
+use runmat_filesystem::SelectedPinnedFile;
+use std::{rc::Rc, sync::Arc};
+
+struct FileScan<'input> {
+    file: Arc<SelectedPinnedFile<'input>>,
+    projection: Rc<ParquetParallelFile>,
+    ordinal: u64,
+    group: usize,
+}
+
+pub(super) async fn scan(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    descriptor: &ObjectInstance,
+    paths: &[PathBuf],
+    authority: &BatchAuthority<'_>,
+) -> BuiltinResult<RootedValue> {
+    let workers = runtime
+        .execution()
+        .selected_parquet_worker_count()
+        .map_err(|cause| {
+            error(
+                "readall",
+                "RunMat:readall:ParallelUnavailable",
+                cause.to_string(),
+            )
+        })? as usize;
+    if workers == 0 {
+        return Err(error(
+            "readall",
+            "RunMat:readall:ParallelUnavailable",
+            "no bounded local Parquet worker is available",
+        ));
+    }
+    let batch_rows = descriptor_batch_rows(runtime, descriptor, "readall")?.unwrap_or(1024) as u32;
+    let method = partition_method(
+        descriptor
+            .property("PartitionMethod")
+            .ok_or_else(|| invalid("readall"))?,
+    )?;
+    let method = match (method, read_size(descriptor, "readall")?) {
+        (ParquetPartitionMethod::Auto, ReadSize::File) => ParquetPartitionMethod::File,
+        (ParquetPartitionMethod::Auto, _) => ParquetPartitionMethod::RowGroup,
+        (method, _) => method,
+    };
+    let block_bytes = array_datastore_positive_double_integer(
+        descriptor
+            .property("BlockSize")
+            .ok_or_else(|| invalid("readall"))?,
+        "BlockSize",
+    )? as u64;
+    let controls = DatastoreProjectionOptions::from_descriptor(descriptor)?;
+    let check = || authority.check();
+    let mut suffix = Suffix::new(None);
+    let mut binding = None;
+    let mut file_ordinal = 0_u64;
+    let mut current: Option<FileScan<'_>> = None;
+    let mut locations =
+        locations::Cursor::new(paths, locations::Options::parquet(descriptor, "readall")?);
+    loop {
+        let mut wave = Vec::new();
+        let mut projections = Vec::new();
+        while wave.len() < workers {
+            check()?;
+            if current.is_none() {
+                let Some(file) = authority
+                    .guard(locations.next_file(&authority.input, runtime, "readall"))
+                    .await?
+                else {
+                    break;
+                };
+                let projection = authority
+                    .guard(ParquetParallelFile::prepare(
+                        runtime,
+                        allocation,
+                        &file,
+                        &controls,
+                        &mut binding,
+                        &check,
+                    ))
+                    .await?;
+                let ordinal = file_ordinal;
+                file_ordinal = ordinal.checked_add(1).ok_or_else(|| invalid("readall"))?;
+                current = Some(FileScan {
+                    file: Arc::new(file),
+                    projection: Rc::new(projection),
+                    ordinal,
+                    group: 0,
+                });
+            }
+            let file = current.as_mut().expect("selected Parquet file");
+            let Some(partition) = file.projection.next_plan(
+                &mut file.group,
+                method,
+                block_bytes,
+                batch_rows,
+                &check,
+            )?
+            else {
+                current = None;
+                continue;
+            };
+            wave.push(ParquetWorkInput {
+                file: Arc::clone(&file.file),
+                file_ordinal: file.ordinal,
+                schema: file.projection.schema(),
+                partition,
+            });
+            projections.push(Rc::clone(&file.projection));
+        }
+        if wave.is_empty() {
+            break;
+        }
+        // Do not wrap the whole supervisor in the short-circuiting range
+        // guard: it has to retain cancellation long enough to reap the child.
+        let results = runtime
+            .execution()
+            .execute_selected_parquet_wave(wave, runtime)
+            .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?
+            .await
+            .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
+        check()?;
+        if results.len() != projections.len() {
+            return Err(invalid("readall"));
+        }
+        for (batches, projection) in results.into_iter().zip(projections) {
+            if batches.is_empty() {
+                let empty = authority
+                    .guard(projection.convert(runtime, allocation, None, &check))
+                    .await?;
+                authority
+                    .guard(suffix.append(runtime, allocation, empty))
+                    .await?;
+                continue;
+            }
+            for batch in batches {
+                let table = authority
+                    .guard(projection.convert(runtime, allocation, Some(&batch), &check))
+                    .await?;
+                authority
+                    .guard(suffix.append(runtime, allocation, table))
+                    .await?;
+            }
+        }
+    }
+    authority.guard(suffix.finish(runtime, allocation)).await
+}

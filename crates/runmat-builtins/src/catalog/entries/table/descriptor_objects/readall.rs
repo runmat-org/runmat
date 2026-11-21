@@ -31,7 +31,7 @@ pub const READALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             outputs: &[OUTPUT],
         },
         BuiltinSignatureDescriptor {
-            label: "data = readall(ds, 'UseParallel', false)",
+            label: "data = readall(ds, 'UseParallel', useParallel)",
             inputs: &[
                 DATASTORE,
                 BuiltinParamDescriptor {
@@ -39,7 +39,7 @@ pub const READALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                     ty: BuiltinParamType::Any,
                     arity: BuiltinParamArity::Variadic,
                     default: None,
-                    description: "Optional serial UseParallel control.",
+                    description: "Logical scalar: false for serial or true for an admitted local process pool.",
                 },
             ],
             outputs: &[OUTPUT],
@@ -55,14 +55,16 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("readall"),
     slug: Some("readall"),
     summary: "Read all selected rows from a pinned Parquet datastore.",
-    description: "`data = readall(ds)` returns the projected table or timetable for all selected immutable Parquet files. It uses the same native row-group reader as `gather(tall(ds))`.",
+    description: "`data = readall(ds)` returns the projected table or timetable for all selected immutable Parquet files in dataset order.",
     keywords: &["datastore", "parquet", "read"],
     related: &["parquetDatastore", "tall", "gather"],
     sections: &[BuiltinDocumentationSection {
-        heading: "Selected serial reads",
+        heading: "Reading selected Parquet files",
         paragraphs: &[
             "Use a native, unrestricted workspace with a range-capable pinned filesystem provider. The returned data must fit in memory.",
-            "`UseParallel=false` explicitly selects this serial path. Parallel execution and other datastore classes are not supported.",
+            "Omit `UseParallel` or set it to `false` to use the same serial row-group decoder as `gather(tall(ds))`.",
+            "In a selected Linux or Windows CLI session, open a local process pool before setting `UseParallel=true`. Workers decode immutable pinned ranges within the pool's process memory limits. The parent applies the selected variables, row filters, and timetable projection, then assembles the results in file and row-group order.",
+            "Parallel reads return an error on hosts without bounded local process workers. RunMat supports this method for selected Parquet datastores.",
         ],
     }],
     examples: &[],
@@ -78,6 +80,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             kind: BuiltinEvidenceKind::IntegrationTest,
             label: "Serial selected readall and ranged tall suffix",
             location: "crates/runmat-runtime/src/builtins/table/builtins/tall/parquet_datastore/tests.rs",
+        }, BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::IntegrationTest,
+            label: "Pinned serial and local process readall produce the same ordered table",
+            location: "crates/runmat-execution-runner-native/tests/output_process_conformance/parquet.rs",
         }],
         ..BuiltinDocumentationEvidence::EMPTY
     },

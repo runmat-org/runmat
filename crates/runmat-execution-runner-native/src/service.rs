@@ -17,6 +17,7 @@ use runmat_value::{Value, ValueSequence};
 
 use crate::config::fresh_scope_id;
 use crate::driver::{LocalDriver, TaskCompletion};
+mod parquet;
 use crate::durable::DurableJobBridge;
 use crate::{NativeExecutionConfig, NativeExecutionResult};
 
@@ -131,11 +132,19 @@ pub struct NativeExecutionService {
     selected_script_jobs: bool,
     selected_script_project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     local_job_resources: runmat_execution::resource::ResourceRequest,
+    selected_parquet_worker: bool,
     remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
     state: Mutex<State>,
 }
 
 impl NativeExecutionService {
+    /// Enable only for the current native application binary when it
+    /// handles the dedicated Parquet marker before ordinary session setup.
+    pub fn with_selected_parquet_worker(mut self) -> Self {
+        self.selected_parquet_worker = true;
+        self
+    }
+
     fn submit_selected_graph_job(
         &self,
         call: &DeferredCall,
@@ -229,6 +238,7 @@ impl NativeExecutionService {
             selected_script_jobs,
             selected_script_project: None,
             local_job_resources,
+            selected_parquet_worker: false,
             remote_jobs: None,
             state: Mutex::new(State {
                 next_future: 0,
@@ -293,6 +303,28 @@ impl NativeExecutionService {
 }
 
 impl RuntimeExecutionServices for NativeExecutionService {
+    fn selected_parquet_worker_count(&self) -> Result<u32, ExecutionServiceError> {
+        parquet::pool(self).map(|pool| pool.workers)
+    }
+
+    fn execute_selected_parquet_wave<'a>(
+        &'a self,
+        inputs: Vec<runmat_runtime::execution::native_parquet::ParquetWorkInput<'a>>,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            Vec<Vec<runmat_runtime::execution::native_parquet::RecordBatch>>,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        let pool = parquet::pool(self)?;
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, || {
+            parquet::run(self, pool, inputs, runtime)
+        })
+    }
+
     fn supports_script_jobs(&self) -> bool {
         self.selected_script_jobs
     }

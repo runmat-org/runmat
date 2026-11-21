@@ -20,6 +20,7 @@ use runmat_process_host::{
 use tokio::io::BufReader;
 pub(crate) mod graph;
 pub(crate) mod owned;
+mod parquet;
 
 use super::{
     LocalDriver, TaskCompletion, TransferFailure, TransferResult, NATIVE_ARTIFACT_STORE_ROOT_ENV,
@@ -321,6 +322,9 @@ pub(super) fn execute_attempt(
     request: &AttemptRequest,
     completion: &TaskCompletion,
 ) -> LocalAttemptObservation {
+    if let Some(selected) = &completion.parquet {
+        return parquet::execute(driver, request, completion, selected);
+    }
     let mut evidence = ProcessAttemptEvidence::new();
     let mut result = launch_attempt(driver, request, completion, &mut evidence);
     if request.task.console.is_some() {
@@ -556,6 +560,35 @@ impl ProcessAttemptEvidence {
         request: &AttemptRequest,
         response: Result<WorkerResponse, TransferFailure>,
     ) -> LocalAttemptObservation {
+        self.finish_with(request, |wall_millis| {
+            let accounting = TransferFailure::Infrastructure;
+            response.and_then(|response| match response {
+                WorkerResponse::Success { outputs } => {
+                    AttemptSuccess::new(request, outputs, Vec::new(), wall_millis, 0, 0)
+                        .map_err(accounting)
+                }
+                WorkerResponse::ExternalizedSuccess {
+                    outputs,
+                    result_objects,
+                } => AttemptSuccess::new(request, outputs, result_objects, wall_millis, 0, 0)
+                    .map_err(accounting),
+                WorkerResponse::GraphSuccess { graph } => {
+                    AttemptSuccess::new_graph(request, graph, wall_millis, 0, 0).map_err(accounting)
+                }
+                WorkerResponse::SpmdSuccess { outputs } => Ok(AttemptSuccess::Spmd { outputs }),
+                WorkerResponse::Failure { message } => Err(TransferFailure::Execution(message)),
+                WorkerResponse::RuntimeFailure { failure } => {
+                    Err(TransferFailure::Runtime(Box::new(failure)))
+                }
+            })
+        })
+    }
+
+    fn finish_with(
+        self,
+        request: &AttemptRequest,
+        settle: impl FnOnce(u64) -> TransferResult,
+    ) -> LocalAttemptObservation {
         let Self {
             started,
             meters,
@@ -575,26 +608,7 @@ impl ProcessAttemptEvidence {
             local_ipc_sent_bytes: meters.sent.bytes(),
             local_ipc_received_bytes: meters.received.bytes(),
         };
-        let accounting = |error: String| TransferFailure::Infrastructure(error);
-        let mut result = response.and_then(|response| match response {
-            WorkerResponse::Success { outputs } => {
-                AttemptSuccess::new(request, outputs, Vec::new(), wall_millis, 0, 0)
-                    .map_err(accounting)
-            }
-            WorkerResponse::ExternalizedSuccess {
-                outputs,
-                result_objects,
-            } => AttemptSuccess::new(request, outputs, result_objects, wall_millis, 0, 0)
-                .map_err(accounting),
-            WorkerResponse::GraphSuccess { graph } => {
-                AttemptSuccess::new_graph(request, graph, wall_millis, 0, 0).map_err(accounting)
-            }
-            WorkerResponse::SpmdSuccess { outputs } => Ok(AttemptSuccess::Spmd { outputs }),
-            WorkerResponse::Failure { message } => Err(TransferFailure::Execution(message)),
-            WorkerResponse::RuntimeFailure { failure } => {
-                Err(TransferFailure::Runtime(Box::new(failure)))
-            }
-        });
+        let mut result = settle(wall_millis);
         // Preflight only reads the admitted program. No process or result producer
         // has been invoked, so output/egress/relay consumption is known zero. Once
         // launch is attempted, no such claim can be inferred from its eventual error.

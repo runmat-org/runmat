@@ -19,6 +19,7 @@ use std::{path::PathBuf, sync::Weak};
 
 pub(super) mod cursor;
 mod files_store;
+mod parallel_read;
 pub(super) use files_store::read_property as read_inventory_property;
 pub(crate) use files_store::{needs_prepared_store, prepare_metadata_store};
 
@@ -250,6 +251,7 @@ pub(super) async fn read_all(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
     source: &RootedValue,
+    parallel: bool,
 ) -> BuiltinResult<RootedValue> {
     runtime
         .service_ports()
@@ -258,16 +260,19 @@ pub(super) async fn read_all(
     descriptor_batch_rows(runtime, &descriptor, "readall")?;
     let (transaction, captured) = cursor::begin(runtime, allocation, &descriptor, "readall")?;
     let authority = BatchAuthority::selected(runtime, allocation, &captured.generation)?;
-    let table = scan(
-        runtime,
-        allocation,
-        &descriptor,
-        &captured.generation,
-        &captured.paths,
-        ScanSelection::Suffix(None),
-        "readall",
-    )
-    .await?;
+    let table = if parallel {
+        parallel_read::scan(runtime, allocation, &descriptor, &captured.paths, &authority).await?
+    } else {
+        scan(
+            runtime,
+            allocation,
+            &descriptor,
+            &captured.generation,
+            &captured.paths,
+            ScanSelection::Suffix(None),
+            "readall",
+        ).await?
+    };
     cursor::before_publication(&authority, source.value(), &descriptor, "readall")?;
     drop(authority);
     transaction

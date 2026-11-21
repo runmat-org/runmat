@@ -17,6 +17,8 @@ use runmat_filesystem::SelectedPinnedFile;
 use std::{ops::Range, sync::Arc};
 
 mod window;
+mod parallel;
+pub(in crate::builtins::table) use parallel::ParquetParallelFile;
 pub(in crate::builtins::table) use window::{PhysicalWindow, ReadSelection};
 
 #[derive(Clone, Copy)]
@@ -232,30 +234,37 @@ impl<'a> PinnedParquetBatches<'a> {
         rows: Option<usize>,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<RootedValue> {
-        check()?;
-        let mut columns = self.projection.columns()?;
-        let height = if let Some(batch) = batch {
-            let batch = self
-                .projection
-                .retain_matching(Some(runtime), batch, check)
-                .await?;
-            let batch = if let Some(rows) = rows.filter(|rows| *rows < batch.num_rows()) {
-                std::borrow::Cow::Owned(batch.slice(0, rows))
-            } else {
-                batch
-            };
-            self.projection.append(&batch, &mut columns)?;
-            batch.num_rows()
-        } else {
-            0
-        };
-        let zoned = self.projection.supports_zoned(&columns);
-        let result = self
-            .projection
-            .finish(Some(runtime), &self.options, columns, height, zoned, check)
-            .await?;
-        RootedValue::in_captured_context(result, runtime, allocation)
+        project_batch(runtime, allocation, &self.projection, &self.options, batch, rows, check)
+            .await
     }
+}
+
+async fn project_batch(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    projection: &projection::TableProjection,
+    options: &ParquetReadOptions,
+    batch: Option<&RecordBatch>,
+    rows: Option<usize>,
+    check: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<RootedValue> {
+    check()?;
+    let mut columns = projection.columns()?;
+    let height = if let Some(batch) = batch {
+        let batch = projection.retain_matching(Some(runtime), batch, check).await?;
+        let batch = if let Some(rows) = rows.filter(|rows| *rows < batch.num_rows()) {
+            std::borrow::Cow::Owned(batch.slice(0, rows))
+        } else {
+            batch
+        };
+        projection.append(&batch, &mut columns)?;
+        batch.num_rows()
+    } else {
+        0
+    };
+    let zoned = projection.supports_zoned(&columns);
+    let result = projection.finish(Some(runtime), options, columns, height, zoned, check).await?;
+    RootedValue::in_captured_context(result, runtime, allocation)
 }
 
 async fn footer(
