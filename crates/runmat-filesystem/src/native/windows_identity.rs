@@ -32,12 +32,12 @@ pub(crate) fn open(path: &Path, kind: Kind) -> io::Result<File> {
 }
 
 #[derive(PartialEq, Eq)]
-struct Identity {
+pub(crate) struct Identity {
     volume: u64,
     file: [u8; 16],
 }
 
-fn identify(file: &File) -> io::Result<Identity> {
+pub(crate) fn identify(file: &File) -> io::Result<Identity> {
     let mut info = std::mem::MaybeUninit::<FILE_ID_INFO>::uninit();
     // SAFETY: file owns a live handle; the output has the exact API structure
     // size and is read only after the call reports complete initialization.

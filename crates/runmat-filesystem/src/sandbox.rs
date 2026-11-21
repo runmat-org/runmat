@@ -29,6 +29,12 @@ mod staged;
 #[path = "sandbox/local_files.rs"]
 mod local_files;
 
+#[cfg(all(not(target_arch = "wasm32"), any(unix, windows)))]
+#[path = "sandbox/attachment_read_tree.rs"]
+mod attachment_read_tree;
+#[cfg(all(not(target_arch = "wasm32"), any(unix, windows)))]
+pub use attachment_read_tree::SelectedAttachmentReadTree;
+
 #[cfg(not(target_arch = "wasm32"))]
 /// Filesystem provider that sandboxes all operations under a fixed root directory.
 ///

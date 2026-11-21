@@ -253,9 +253,14 @@ nested = fread(fid,2,'uint8');
 fclose(fid);
 assert(isequal(nested,[17;0]));
 assert(isempty(getAttachedFilesFolder('nested.bin')));
+assert(~isfolder(fileparts(root)));
+assert(fopen(fullfile(root,'..','nonadmitted.bin'),'rb') == -1);
+assert(fopen(entry,'r+b') == -1);
+unexpectedOutput = fullfile(root,'not-created.bin');
+assert(fopen(unexpectedOutput,'wb') == -1 && ~isfile(unexpectedOutput));
 assert(~isempty(getCurrentJob()) && ~isempty(getCurrentTask()));
 attachmentTotal = input + sum(bytes) + sum(nested);
-clear root entry fid tree openMessage;
+clear root entry fid tree openMessage unexpectedOutput;
 "#,
         ),
         ("/payload.bin", &[0, 255, 128]),
