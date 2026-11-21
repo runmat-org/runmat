@@ -222,13 +222,9 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
     let nonzero = operate(runtime, selectors[0].value().clone(), "ne", Value::Num(0.0))
         .await
         .unwrap();
-    let zero = call(
-        runtime,
-        "matlab.io.RowFilter.not",
-        &[nonzero.value().clone()],
-    )
-    .await
-    .unwrap();
+    let zero = call(runtime, "not", &[nonzero.value().clone()])
+        .await
+        .unwrap();
     let exact = operate(
         runtime,
         selectors[1].value().clone(),
@@ -237,9 +233,13 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
     )
     .await
     .unwrap();
-    let numeric = operate(runtime, zero.value().clone(), "and", exact.value().clone())
-        .await
-        .unwrap();
+    let numeric = call(
+        runtime,
+        "and",
+        &[zero.value().clone(), exact.value().clone()],
+    )
+    .await
+    .unwrap();
     let cutoff = crate::builtins::datetime::datetime_object_from_zoned_instants(
         Some(runtime),
         "UTC",
@@ -250,11 +250,10 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
     let later = operate(runtime, selectors[2].value().clone(), "gt", cutoff)
         .await
         .unwrap();
-    let predicate = operate(
+    let predicate = call(
         runtime,
-        numeric.value().clone(),
         "and",
-        later.value().clone(),
+        &[numeric.value().clone(), later.value().clone()],
     )
     .await
     .unwrap();
