@@ -47,7 +47,14 @@ pub(super) async fn scan(
     let method = match (method, read_size(descriptor, "readall")?) {
         (ParquetPartitionMethod::Auto, ReadSize::File) => ParquetPartitionMethod::File,
         (ParquetPartitionMethod::Auto, _) => ParquetPartitionMethod::RowGroup,
-        (method, _) => method,
+        (method @ ParquetPartitionMethod::File, ReadSize::File)
+        | (method @ ParquetPartitionMethod::RowGroup, ReadSize::RowGroup | ReadSize::Rows(_))
+        | (method @ ParquetPartitionMethod::Bytes, ReadSize::RowGroup) => method,
+        _ => return Err(error(
+            "readall",
+            "RunMat:readall:InvalidParquetPartition",
+            "PartitionMethod='file' requires file ReadSize, 'bytes' requires rowgroup ReadSize, and 'rowgroup' requires rowgroup or numeric ReadSize",
+        )),
     };
     let block_bytes = array_datastore_positive_double_integer(
         descriptor

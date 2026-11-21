@@ -100,7 +100,13 @@ pub(super) async fn witness() {
             let datastore = call(
                 &runtime,
                 "parquetDatastore",
-                &[ordered, Value::from("PartitionMethod"), Value::from("file")],
+                &[
+                    ordered,
+                    Value::from("PartitionMethod"),
+                    Value::from("file"),
+                    Value::from("ReadSize"),
+                    Value::from("file"),
+                ],
             )
             .await
             .unwrap();
