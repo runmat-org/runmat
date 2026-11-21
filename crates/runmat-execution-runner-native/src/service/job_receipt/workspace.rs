@@ -10,6 +10,7 @@ impl super::super::NativeExecutionService {
         &'a self,
         capture: Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
         options: runmat_runtime::execution::DurableJobOptions,
+        paths: Vec<std::path::PathBuf>,
         runtime: &'a RuntimeContext,
     ) -> Result<
         runmat_runtime::execution::AdmittedExecutionSupervisor<
@@ -29,6 +30,7 @@ impl super::super::NativeExecutionService {
         capture
             .check_issuing_context(runtime)
             .map_err(ExecutionServiceError::from)?;
+        let original = runtime.cancellation();
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
             runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
             let (mut request, receipt) = runmat_vm::materialize_selected_script_submission(
@@ -56,11 +58,19 @@ impl super::super::NativeExecutionService {
                     runmat_core::cluster_settings::prepare_graph_for_cluster(request, project)
                         .map_err(ExecutionServiceError::Failed)?;
             }
+            let attachments = if paths.is_empty() {
+                None
+            } else {
+                let files = runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_script_data(
+                    runtime, original, paths,
+                ).await?;
+                Some(crate::durable::PendingGraphAttachments::from_capture(files)?)
+            };
             receipt.check_issuing_context(runtime)?;
             super::super::job_output::require_local_bridge_workspace(runtime)?;
             runmat_vm::check_dynamic_workspace_source_policy(runtime, "batch")?;
             let outputs = request.recipe.outputs.clone();
-            let submitted = self.durable.submit_script_graph(request, options)?;
+            let submitted = self.durable.submit_script_graph(request, options, attachments)?;
             if submitted.handle.outputs != outputs {
                 return Err(ExecutionServiceError::InvalidOutputContract);
             }

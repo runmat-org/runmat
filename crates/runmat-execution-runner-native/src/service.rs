@@ -150,7 +150,7 @@ impl NativeExecutionService {
         call: &DeferredCall,
         options: DurableJobOptions,
         outputs: OutputContract,
-        attachments: Option<crate::durable::PendingGraphTaskHooks>,
+        attachments: Option<crate::durable::PendingGraphAttachments>,
     ) -> Result<JobHandle, ExecutionServiceError> {
         let target = runmat_execution_artifact::ProgramTarget::portable(format!(
             "{}-{}-interpreter-bytecode-v2",
@@ -351,7 +351,20 @@ impl RuntimeExecutionServices for NativeExecutionService {
         >,
         ExecutionServiceError,
     > {
-        self.submit_script_capture_in_context(capture, options, runtime)
+        self.submit_script_capture_in_context(capture, options, Vec::new(), runtime)
+    }
+
+    fn submit_script_with_attachment_inputs_in_context<'a>(
+        &'a self,
+        capture: Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
+        options: DurableJobOptions,
+        paths: Vec<std::path::PathBuf>,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<'a, JobHandle, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        self.submit_script_capture_in_context(capture, options, paths, runtime)
     }
 
     fn poll_named_job_in_context(
@@ -1152,12 +1165,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 "explicit attachments require native retained Graph execution".into(),
             ));
         }
-        let (original, files) = files.into_sources();
-        if original.is_cancelled() {
-            return Err(ExecutionServiceError::Cancelled);
-        }
-        let files = crate::supervisor::ExplicitGraphTaskHooks::from_capture(files)
-            .map_err(ExecutionServiceError::Failed)?;
+        let attachments = crate::durable::PendingGraphAttachments::from_capture(files)?;
         let _ = self.prune_expired_job_receipts();
         let requested_outputs = u16::try_from(call.invocation.requested_outputs())
             .map_err(|_| ExecutionServiceError::InvalidOutputContract)?;
@@ -1168,7 +1176,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 requested_outputs,
                 owned_work: None,
             },
-            Some(crate::durable::PendingGraphTaskHooks { files, original }),
+            Some(attachments),
         )
     }
 

@@ -441,7 +441,10 @@ async fn execute_host_selected_graph_request(
     // Refuse a stale receipt before materialization, host initialization or
     // script effects. Default entrypoints cannot manufacture this local type.
     if let Some(grant) = &script_grant {
-        if let Err(error) = grant.validate_request(&request) {
+        if let Err(error) = grant.validate_request(
+            &request,
+            attached_task_hooks.as_ref().map(|(attachments, _)| attachments),
+        ) {
             return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
                 message: error.to_string(),
             });
@@ -579,7 +582,7 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
-    if attachments.is_some() {
+    if attachments.is_some() && script_grant.is_none() {
         use runmat_execution::LanguageCompatibilityMode;
         let mode = admitted
             .request()
@@ -605,11 +608,17 @@ async fn execute_host_selected_graph_request(
     } else {
         runtime
     };
-    let attachments_scope =
-        attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
+    let (attachments_scope, script_attachments) = if script_grant.is_some() {
+        (None, attachments)
+    } else {
+        (
+            attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt))),
+            None,
+        )
+    };
     let driver = session.local_task_driver();
     let worker_admission = match script_grant
-        .map(|grant| grant.admit(&runtime, &admitted, console_host))
+        .map(|grant| grant.admit(&runtime, &admitted, console_host, script_attachments))
         .transpose()
     {
         Ok(admission) => admission,

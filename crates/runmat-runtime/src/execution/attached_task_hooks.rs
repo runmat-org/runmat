@@ -56,7 +56,8 @@ pub fn submit_job_with_attachment_inputs_in_context(
     let roots = RootedValueLease::for_deferred_invocation_in_context(&call.invocation, runtime)?;
     admit_execution_supervisor_with(runtime, move || async move {
         let _roots = roots;
-        let files = CapturedExplicitGraphAttachments::capture(runtime, original, paths).await?;
+        let files =
+            CapturedExplicitGraphAttachments::capture(runtime, original, paths, true).await?;
         runtime
             .execution()
             .submit_job_with_captured_attachments(call, options, files)
@@ -73,10 +74,20 @@ impl CapturedExplicitGraphAttachments {
         (self.original, self.files.into_iter())
     }
 
+    /// Capture pinned data without issuing executable task-hook authority.
+    pub async fn capture_script_data(
+        runtime: &RuntimeContext,
+        original: CancellationToken,
+        paths: Vec<PathBuf>,
+    ) -> Result<Self, ExecutionServiceError> {
+        Self::capture(runtime, original, paths, false).await
+    }
+
     async fn capture(
         runtime: &RuntimeContext,
         original: CancellationToken,
         paths: Vec<PathBuf>,
+        admits_hooks: bool,
     ) -> Result<Self, ExecutionServiceError> {
         const LIMITATION: &str =
             "attaching files requires unbounded capture of pinned project inputs";
@@ -123,6 +134,9 @@ impl CapturedExplicitGraphAttachments {
             let role = graph_attachment_hook_role(
                 name.rsplit('/').next().expect("validated attachment name"),
             );
+            if role.is_some() && !admits_hooks {
+                return Err(refused("task hook sources require a retained function job"));
+            }
             if role.is_some() && !(listed && matches!(&entry.content, PinnedContent::File { .. })) {
                 return Err(refused(
                     "attach task hook source explicitly, outside an attached folder",

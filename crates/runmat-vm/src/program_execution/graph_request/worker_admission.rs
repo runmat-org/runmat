@@ -3,17 +3,25 @@
 use super::*;
 use runmat_execution::resource::Capability;
 use runmat_execution_artifact::ArchiveAdmittedGraphExecutionRequest;
-use runmat_runtime::context::{PortableConsoleHost, RuntimeContext, RuntimeContextLocalId};
+use runmat_runtime::context::{
+    CapturedWorkerAttachments, PortableConsoleHost, RuntimeContext, RuntimeContextLocalId,
+};
 use std::collections::BTreeSet;
 
 pub struct SelectedScriptWorkerAdmission {
     context: RuntimeContextLocalId,
     target: runmat_execution_artifact::ValidatedV15ScriptTarget,
     console: Option<Rc<PortableConsoleHost>>,
+    attachments: Option<Rc<CapturedWorkerAttachments>>,
     durable: Option<(
         runmat_execution::ProgramExecutionAssignment,
         runmat_execution::JobId,
     )>,
+}
+
+pub(super) struct ScriptWorkerPorts {
+    pub(super) console: Option<Rc<PortableConsoleHost>>,
+    pub(super) attachments: Option<Rc<CapturedWorkerAttachments>>,
 }
 
 impl SelectedScriptWorkerAdmission {
@@ -48,8 +56,35 @@ impl SelectedScriptWorkerAdmission {
                 .v15_script_target()
                 .map_err(|error| graph_error(error.to_string()))?,
             console: None,
+            attachments: None,
             durable: None,
         })
+    }
+
+    /// Adopt the selected native stager's exact ordinary data receipt. Generic
+    /// worker forks and a Script's claimed wire placement confer no subgrant.
+    pub fn with_attachments(
+        mut self,
+        runtime: &RuntimeContext,
+        admitted: &ArchiveAdmittedGraphExecutionRequest,
+        attachments: Rc<CapturedWorkerAttachments>,
+    ) -> Result<Self, runmat_runtime::RuntimeError> {
+        self.ensure_matches(runtime, admitted)?;
+        if !self
+            .durable
+            .as_ref()
+            .is_some_and(|(assignment, job)| attachments.is_script_data_for(assignment, *job))
+            || self
+                .attachments
+                .as_ref()
+                .is_some_and(|prior| !Rc::ptr_eq(prior, &attachments))
+        {
+            return Err(graph_error(
+                "Script attachment receipt differs from its selected durable attempt",
+            ));
+        }
+        self.attachments = Some(attachments);
+        Ok(self)
     }
 
     /// Selected native hosts call this only after verifying their private
@@ -136,7 +171,7 @@ impl SelectedScriptWorkerAdmission {
         self,
         runtime: &RuntimeContext,
         admitted: &ArchiveAdmittedGraphExecutionRequest,
-    ) -> Result<Option<Rc<PortableConsoleHost>>, ProgramExecutionResponse> {
+    ) -> Result<ScriptWorkerPorts, ProgramExecutionResponse> {
         self.ensure_matches(runtime, admitted)
             .map_err(|error| failure(error.to_string()))?;
         match &self.durable {
@@ -151,6 +186,9 @@ impl SelectedScriptWorkerAdmission {
                 ))
             }
         }
-        Ok(self.console)
+        Ok(ScriptWorkerPorts {
+            console: self.console,
+            attachments: self.attachments,
+        })
     }
 }

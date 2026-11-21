@@ -468,11 +468,7 @@ pub(crate) fn open_staged_graph_in_store(
     if stored.request.assignment.is_some()
         || (stored.attached_task_hooks.is_some()
             && (stored.request.job_id.is_none()
-                || reference.assignment.backend != runmat_execution::PoolBackend::LocalProcesses
-                || matches!(
-                    &stored.request.roots,
-                    runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
-                )))
+                || reference.assignment.backend != runmat_execution::PoolBackend::LocalProcesses))
         || stored.request.context != reference.context
         || stored.request.requested_outputs != reference.requested_outputs
     {
@@ -497,6 +493,7 @@ pub(crate) fn open_staged_graph_in_store(
         Some(VerifiedStagedScriptGrant::from_private_parent(
             &stored.request,
             &reference,
+            stored.attached_task_hooks.as_ref(),
         )?)
     } else {
         None

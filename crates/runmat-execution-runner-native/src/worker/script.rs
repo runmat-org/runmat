@@ -9,6 +9,7 @@ pub(crate) struct VerifiedStagedScriptGrant {
     assigned_graph_digest: Digest,
     assignment: ProgramExecutionAssignment,
     job: JobId,
+    attachment_digest: Option<Digest>,
 }
 
 impl VerifiedStagedScriptGrant {
@@ -18,6 +19,7 @@ impl VerifiedStagedScriptGrant {
     pub(super) fn from_private_parent(
         request: &GraphExecutionRequest,
         reference: &StagedGraphWorkerReference,
+        attachments: Option<&crate::supervisor::ExplicitGraphTaskHooks>,
     ) -> NativeExecutionResult<Self> {
         let invalid = |message: &str| NativeExecutionError::Protocol(message.into());
         let required = &reference.resources.required_capabilities;
@@ -55,6 +57,7 @@ impl VerifiedStagedScriptGrant {
             assigned_graph_digest: digest(request)?,
             assignment: reference.assignment.clone(),
             job,
+            attachment_digest: script_attachment_digest(attachments)?,
         })
     }
 
@@ -63,6 +66,7 @@ impl VerifiedStagedScriptGrant {
         runtime: &RuntimeContext,
         admitted: &ArchiveAdmittedGraphExecutionRequest,
         console: Option<Rc<PortableConsoleHost>>,
+        attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
     ) -> Result<runmat_vm::SelectedScriptWorkerAdmission, runmat_runtime::RuntimeError> {
         runmat_runtime::context::host_allocation::require_unbounded_workspace(
             Some(runtime),
@@ -76,7 +80,9 @@ impl VerifiedStagedScriptGrant {
             .with_identifier("RunMat:GraphScriptWorkerAuthority")
             .build()
         };
-        if digest(admitted.request()).map_err(|_| invalid())? != self.assigned_graph_digest {
+        if digest(admitted.request()).map_err(|_| invalid())? != self.assigned_graph_digest
+            || attachments.is_some() != self.attachment_digest.is_some()
+        {
             return Err(invalid());
         }
         // This fixed supported set is selected only by the verified private
@@ -92,6 +98,10 @@ impl VerifiedStagedScriptGrant {
             &self.assignment,
             self.job,
         )?;
+        let admission = match attachments {
+            Some(attachments) => admission.with_attachments(runtime, admitted, attachments)?,
+            None => admission,
+        };
         match console {
             Some(console) => admission.with_console(runtime, admitted, console),
             None => Ok(admission),
@@ -101,14 +111,29 @@ impl VerifiedStagedScriptGrant {
     pub(crate) fn validate_request(
         &self,
         request: &GraphExecutionRequest,
+        attachments: Option<&crate::supervisor::ExplicitGraphTaskHooks>,
     ) -> NativeExecutionResult<()> {
-        if digest(request)? != self.assigned_graph_digest {
+        if digest(request)? != self.assigned_graph_digest
+            || script_attachment_digest(attachments)? != self.attachment_digest
+        {
             return Err(NativeExecutionError::Protocol(
-                "Script receipt differs from its complete staged graph".into(),
+                "Script receipt differs from its complete staged graph or attachments".into(),
             ));
         }
         Ok(())
     }
+}
+
+fn script_attachment_digest(
+    attachments: Option<&crate::supervisor::ExplicitGraphTaskHooks>,
+) -> NativeExecutionResult<Option<Digest>> {
+    attachments
+        .map(|attachment| {
+            attachment.require_data_only()?;
+            attachment.capture_identity()
+        })
+        .transpose()
+        .map_err(NativeExecutionError::Protocol)
 }
 
 fn digest(request: &GraphExecutionRequest) -> NativeExecutionResult<Digest> {

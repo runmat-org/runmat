@@ -160,16 +160,11 @@ pub(crate) fn prepare(
         &graph.roots,
         runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
     ) {
-        if attached_task_hooks.is_some() {
-            return Err(invalid(
-                "explicit hook attachments require a retained Graph callable".into(),
-            ));
-        }
         script_grant
             .ok_or_else(|| {
                 invalid("retained Script staging lacks its physical lease grant".into())
             })?
-            .validate_staging(provider.config, request, &graph, job_id)
+            .validate_staging(provider.config, request, &graph, job_id, attached_task_hooks.as_ref())
             .map_err(|error| invalid(error.to_string()))?;
         crate::graph_submission::validate_script_original(&graph, original)
             .map_err(|error| invalid(error.to_string()))?;

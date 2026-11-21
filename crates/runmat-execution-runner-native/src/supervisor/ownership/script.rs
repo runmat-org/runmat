@@ -102,11 +102,16 @@ impl DurableScriptWorkerGrant<'_> {
         request: &AttemptRequest,
         graph: &GraphExecutionRequest,
         job: runmat_execution::JobId,
+        attachments: Option<&crate::supervisor::ExplicitGraphTaskHooks>,
     ) -> NativeExecutionResult<()> {
         if self.lease.job_id() != Some(job) {
             return Err(invalid("Script staging differs from its lease-owned job"));
         }
-        self.validate(config, request, graph)
+        self.validate(config, request, graph)?;
+        if let Some(attachments) = attachments {
+            attachments.require_data_only().map_err(invalid)?;
+        }
+        self.lease.validate_graph_hook_capture(attachments)
     }
 }
 

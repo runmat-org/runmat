@@ -251,7 +251,7 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
         BuiltinDocumentationSection {
             heading: "Attachment capture and current limits",
             paragraphs: &[
-                "Native retained function jobs stage explicitly selected pinned project files and folders. Workers can also query separately selected taskStartup.m and taskFinish.m sources. Script jobs, remote jobs, and pools do not use this attachment path.",
+                "Native retained function jobs and explicitly selected native script jobs stage pinned project files and folders. Function jobs can also stage separately selected taskStartup.m and taskFinish.m sources. Remote jobs and pools do not use this attachment path.",
                 "A worker without an attachment receipt raises RunMat:getAttachedFilesFolder:AttachmentRootUnavailable, even if it has a job identity. Lookup never substitutes a project root, a foreign-library directory, or process scratch.",
                 "Managed invocations reserve the returned UTF-16 path, shape, and cell storage before creating the result. A path that cannot be represented as MATLAB text raises RunMat:getAttachedFilesFolder:UnrepresentablePath. Queries accept at most 4096 UTF-8 bytes and no NUL. The host receipt permits at most 4096 explicit entries, 32 KiB per local path and 16 MiB total path/name bytes.",
             ],
@@ -285,8 +285,9 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Client empty char and detached worker capability error", location: "crates/runmat-cli/tests/parallel_execution.rs::batch_local_supervisor_preserves_callable_outputs_and_failures" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native explicit task-hook attachment lookup", location: "crates/runmat-execution-runner-native/tests/output_process_conformance.rs::verify_explicit_hook_attachment" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native pinned ordinary files, folders and task hooks through public batch", location: "crates/runmat-execution-runner-native/tests/output_process_conformance.rs::verify_language_attachments" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Selected native Script reads pinned data from its original worker", location: "crates/runmat-execution-runner-native/tests/supervisor_process_conformance/selected_script.rs::execute_pinned_attachments" },
         ],
-        notes: &["R2026a multi-match result geometry still requires reference verification."],
+        notes: &["Pinned MATLAB R2026a still needs to verify the multi-match result geometry. Larger streamed attachments are outside this inline transport."],
     },
     ..GET_CURRENT_TASK_DOCUMENTATION
 };
