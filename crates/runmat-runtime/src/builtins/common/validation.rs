@@ -50,6 +50,7 @@ pub use contracts::{
 use contracts::{VALIDATION_ERROR_PROVIDER_OWNERSHIP, VALIDATION_ERROR_PROVIDER_PAYLOAD};
 pub(crate) use datetime_format::{
     datetime_format_to_strftime, parse_datetime_with_input_format, supported_datetime_input_format,
+    write_datetime_format_to_strftime,
 };
 mod errors;
 pub use errors::validation_error;

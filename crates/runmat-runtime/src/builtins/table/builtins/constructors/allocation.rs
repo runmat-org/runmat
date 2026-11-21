@@ -418,6 +418,288 @@ mod tests {
         drop(source);
         drop(original);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let policy = Rc::new(Policy {
+            finite: Cell::new(true),
+            ledger: ledger.clone(),
+        });
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(RuntimeServicePorts::default().with_parallel(policy));
+        let preview_table = crate::builtins::table::table_from_columns(
+            vec!["Exact".into(), "Text".into()],
+            vec![
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new_integer(
+                        runmat_value::IntegerStorage::U64(vec![1, u64::MAX]),
+                        vec![2, 1],
+                    )
+                    .unwrap(),
+                ),
+                runmat_value::Value::StringArray(
+                    runmat_value::StringArray::new(
+                        vec!["excluded".into(), "界\r\nx".into()],
+                        vec![2, 1],
+                    )
+                    .unwrap(),
+                ),
+            ],
+        )
+        .unwrap();
+        let dates = futures::executor::block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "datetime",
+            &[
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new(vec![0., 1.5], vec![2, 1]).unwrap(),
+                ),
+                runmat_value::Value::from("ConvertFrom"),
+                runmat_value::Value::from("posixtime"),
+                runmat_value::Value::from("TimeZone"),
+                runmat_value::Value::from("America/New_York"),
+                runmat_value::Value::from("Format"),
+                runmat_value::Value::from("yyyy-MM-dd HH:mm:ss.SSS ZZZZZ"),
+            ],
+        ))
+        .unwrap();
+        let preview_datetime = crate::builtins::table::table_from_columns(
+            vec!["Time".into()],
+            vec![dates.value().clone()],
+        )
+        .unwrap();
+        drop(dates);
+        let preview_civil = crate::builtins::datetime::datetime_object_from_serial_tensor(
+            None,
+            runmat_value::Tensor::new(
+                vec![719_529., 719_530., f64::NAN, f64::NAN, f64::NAN, 719_531.],
+                vec![3, 2],
+            )
+            .unwrap(),
+            "yyyy-MM-dd",
+        )
+        .unwrap();
+        let preview_duration = crate::builtins::duration::duration_object_from_days_tensor(
+            None,
+            runmat_value::Tensor::new(
+                vec![2.0 / 86_400.0, -1.25 / 86_400.0, f64::INFINITY],
+                vec![3, 1],
+            )
+            .unwrap(),
+            "hh:mm:ss",
+        )
+        .unwrap();
+        let preview_period = crate::builtins::datetime::calendar_duration_object_from_tensors(
+            None,
+            runmat_value::Tensor::new(vec![1., 2.], vec![2, 1]).unwrap(),
+            runmat_value::Tensor::new(vec![4., 5.], vec![2, 1]).unwrap(),
+        )
+        .unwrap();
+        let entries = {
+            let _scope = runtime.enter();
+            let request = crate::output_count::push_output_count(Some(0)).unwrap();
+            let run_tail = |source, limit| {
+                let control = [runmat_value::Value::Num(limit)];
+                let rest =
+                    crate::call::BuiltinArguments::from_borrowed(&control, Some(&runtime)).unwrap();
+                let result =
+                    futures::executor::block_on(crate::builtins::table::builtins::tail_builtin(
+                        Some(runtime.clone()),
+                        source,
+                        rest,
+                    ))
+                    .unwrap();
+                assert!(
+                    matches!(result, runmat_value::Value::OutputList(ref items) if items.is_empty())
+                );
+            };
+            run_tail(
+                runmat_value::Value::Int(runmat_value::IntValue::U64(u64::MAX)),
+                1.0,
+            );
+            run_tail(
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new(
+                        vec![10.0, 20.0, 30.0, 101.0, 102.0, 103.0],
+                        vec![3, 1, 2],
+                    )
+                    .unwrap(),
+                ),
+                2.0,
+            );
+            runmat_value::set_display_format(runmat_value::FormatMode::Plus);
+            run_tail(
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new(vec![-1.0, 1.0, 0.0], vec![3, 1]).unwrap(),
+                ),
+                2.0,
+            );
+            run_tail(
+                runmat_value::Value::CharArray(
+                    runmat_value::CharArray::from_code_units(
+                        [0xD83D, 0xDE42, 0xD800, 0x000A]
+                            .into_iter()
+                            .map(runmat_value::Utf16CodeUnit::from_raw)
+                            .collect(),
+                        1,
+                        4,
+                    )
+                    .unwrap(),
+                ),
+                1.0,
+            );
+            run_tail(runmat_value::Value::string("hello\r\n\nthere\n"), 1.0);
+            run_tail(
+                runmat_value::Value::StringArray(
+                    runmat_value::StringArray::from_elements_unbounded(
+                        vec![
+                            "a".into(),
+                            "🙂".into(),
+                            runmat_value::StringElement::Missing,
+                            "q\"r".into(),
+                        ],
+                        vec![2, 2],
+                    )
+                    .unwrap(),
+                ),
+                2.0,
+            );
+            let sparse_integer = runmat_value::Value::SparseTensor(
+                runmat_value::SparseTensor::new_integer(
+                    3,
+                    1,
+                    vec![0, 2],
+                    vec![0, 2],
+                    runmat_value::IntegerStorage::U64(vec![7, u64::MAX]),
+                )
+                .unwrap(),
+            );
+            let control = [runmat_value::Value::Num(2.0)];
+            let arguments =
+                crate::call::BuiltinArguments::from_borrowed(&control, Some(&runtime)).unwrap();
+            let error =
+                futures::executor::block_on(crate::builtins::table::builtins::tail_builtin(
+                    Some(runtime.clone()),
+                    sparse_integer.clone(),
+                    arguments,
+                ))
+                .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:compatibility:SparseIntegerExtension")
+            );
+            {
+                let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+                runtime.set_language_mode(crate::context::RuntimeLanguageMode::RunMat);
+                run_tail(sparse_integer, 2.0);
+                runtime.set_language_mode(crate::context::RuntimeLanguageMode::Matlab);
+            }
+            run_tail(
+                runmat_value::Value::Cell(
+                    runmat_value::CellArray::new(
+                        vec![
+                            runmat_value::Value::Bool(true),
+                            runmat_value::Value::string("excluded"),
+                            runmat_value::Value::Int(runmat_value::IntValue::U64(7)),
+                            runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+                                "O'Brien",
+                            )),
+                        ],
+                        2,
+                        2,
+                    )
+                    .unwrap(),
+                ),
+                1.0,
+            );
+            runmat_value::set_display_spacing(runmat_value::DisplaySpacing::Compact);
+            run_tail(preview_table, 1.0);
+            run_tail(preview_datetime, 1.0);
+            run_tail(preview_civil, 2.0);
+            run_tail(preview_duration, 2.0);
+            run_tail(preview_period, 1.0);
+            let struct_value = |payload| {
+                let mut fields = runmat_value::UnboundedStructValueBuilder::new();
+                fields.insert(
+                    "Payload",
+                    runmat_value::Value::Int(runmat_value::IntValue::U64(payload)),
+                );
+                fields.insert(
+                    "Details",
+                    runmat_value::Value::CharArray(
+                        runmat_value::CharArray::from_code_units(
+                            [b'\'', b'x', b'y', b'z']
+                                .into_iter()
+                                .map(|unit| runmat_value::Utf16CodeUnit::from_raw(u16::from(unit)))
+                                .collect(),
+                            2,
+                            2,
+                        )
+                        .unwrap(),
+                    ),
+                );
+                fields.finish()
+            };
+            let structs = runmat_value::Value::StructArray(
+                runmat_value::StructArray::new(
+                    vec![struct_value(1), struct_value(2), struct_value(u64::MAX)],
+                    vec![3, 1],
+                )
+                .unwrap(),
+            );
+            run_tail(structs.clone(), 2.0);
+            run_tail(structs, 1.0);
+            let objects = runmat_value::Value::ObjectArray(
+                runmat_value::ObjectArray::new(
+                    "pkg.PreviewItem",
+                    (0..3)
+                        .map(|_| {
+                            runmat_value::Value::Object(runmat_value::ObjectInstance::new(
+                                "pkg.PreviewItem",
+                            ))
+                        })
+                        .collect(),
+                    vec![3, 1],
+                )
+                .unwrap(),
+            );
+            run_tail(objects.clone(), 2.0);
+            run_tail(objects, 1.0);
+            drop(request);
+            let entries = crate::console::take_thread_buffer();
+            let mixed = format!(
+                "1x2 table\n{:<20}  Text    \n18446744073709551615  \"界\nx\"  \n",
+                "Exact",
+            );
+            let date = "1969-12-31 19:00:01.500 -05:00";
+            let zoned = format!("1x1 table\n{:<width$}\n{date}\n", "Time", width = date.len());
+            assert_eq!(
+                entries.iter().map(|entry| entry.text.as_str()).collect::<Vec<_>>(),
+                [
+                    "18446744073709551615\n",
+                    "(:,:,1) =\n    20\n    30\n\n(:,:,2) =\n   102\n   103\n",
+                    "     +\n",
+                    "🙂\\uD800\n",
+                    "hello\n\nthere\n",
+                    "\"a\"  <missing>\n\"🙂\"  \"q\"\"r\"\n",
+                    "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n",
+                    "    [7]  'O''Brien'\n",
+                    &mixed,
+                    &zoned,
+                    "1970-01-02  NaT       \nNaT         1970-01-03\n",
+                    "-00:00:01.25\nInf         \n",
+                    "calendarDuration(props=2)\n",
+                    "2x1 struct array with fields:\n    Payload\n    Details\n",
+                    "    Payload: 18446744073709551615\n    Details: '''x'\n        'yz'\n",
+                    "2x1 pkg.PreviewItem array\n",
+                    "pkg.PreviewItem(props=0)\n",
+                ]
+            );
+            assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
+            entries
+        };
+        drop(entries);
+        drop(runtime);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
     #[test]
     fn finite_and_rotated_tabular_work_refuses_before_allocating_or_publishing() {

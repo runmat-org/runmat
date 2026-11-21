@@ -75,36 +75,50 @@ async fn validate_cell_text_elements(
     Ok(())
 }
 
-pub(super) fn format_serial(serial: f64, format: &str) -> BuiltinResult<String> {
-    if serial.is_nan() {
-        return Ok("NaT".to_string());
-    }
-    if serial.is_infinite() {
-        return Ok(if serial.is_sign_positive() {
+pub(super) fn write_serial_display(
+    out: &mut dyn std::fmt::Write,
+    serial: f64,
+    chrono_format: &str,
+) -> BuiltinResult<()> {
+    let written = if serial.is_nan() {
+        out.write_str("NaT")
+    } else if serial.is_infinite() {
+        out.write_str(if serial.is_sign_positive() {
             "Inf"
         } else {
             "-Inf"
-        }
-        .to_string());
-    }
-    let naive = naive_from_datenum(serial)?;
-    let chrono_format = format_token_to_strftime(format);
-    Ok(naive.format(&chrono_format).to_string())
+        })
+    } else {
+        naive_from_datenum(serial)?
+            .format(chrono_format)
+            .write_to(out)
+    };
+    written.map_err(|_| datetime_error("datetime: unable to write display text"))
 }
 
-/// The zoned subset of the calendar formatter preserves nanoseconds
-/// and numeric offsets. Reject unsupported tokens rather than rendering them
-/// as if they were literal text.
-pub(super) fn zoned_display_format(format: &str) -> BuiltinResult<String> {
+enum ZonedDisplayPart<'a> {
+    Literal(&'a str),
+    Date(&'static str),
+    Offset { colon: bool },
+}
+
+/// Interpret the supported zoned tokens without a temporary strftime string.
+fn zoned_display_parts(
+    format: &str,
+    mut emit: impl FnMut(ZonedDisplayPart<'_>) -> std::fmt::Result,
+) -> BuiltinResult<()> {
+    use ZonedDisplayPart::*;
+    let mut output = |part| {
+        emit(part).map_err(|_| datetime_error("datetime: unable to write zoned display text"))
+    };
     let mut remaining = format;
-    let mut result = String::new();
     while let Some(ch) = remaining.chars().next() {
         if matches!(ch, 'd' | 'y') {
             let count = remaining
                 .bytes()
                 .take_while(|&byte| byte == ch as u8)
                 .count();
-            result.push_str(match (ch, count) {
+            output(Date(match (ch, count) {
                 ('d', 1) => "%-d",
                 ('d', 2) => "%d",
                 ('y', 1) => "%-Y",
@@ -114,23 +128,27 @@ pub(super) fn zoned_display_format(format: &str) -> BuiltinResult<String> {
                         "datetime: unsupported zoned display format token",
                     ))
                 }
-            });
+            }))?;
             remaining = &remaining[count..];
             continue;
         }
-        if let Some((source, target)) = [
+        if remaining.starts_with("ZZZZZ") {
+            output(Offset { colon: true })?;
+            remaining = &remaining[5..];
+        } else if ch == 'Z' {
+            output(Offset { colon: false })?;
+            remaining = &remaining[1..];
+        } else if let Some((source, target)) = [
             ("MMM", "%b"),
             ("MM", "%m"),
             ("HH", "%H"),
             ("mm", "%M"),
             ("ss", "%S"),
-            ("ZZZZZ", "%:z"),
-            ("Z", "%z"),
         ]
         .into_iter()
         .find(|(source, _)| remaining.starts_with(source))
         {
-            result.push_str(target);
+            output(Date(target))?;
             remaining = &remaining[source.len()..];
         } else if ch == 'S' {
             let count = remaining.bytes().take_while(|byte| *byte == b'S').count();
@@ -144,18 +162,48 @@ pub(super) fn zoned_display_format(format: &str) -> BuiltinResult<String> {
                     ))
                 }
             };
-            result.push_str(target);
+            output(Date(target))?;
             remaining = &remaining[count..];
         } else if ch.is_alphabetic() || ch == '%' {
             return Err(datetime_error(
                 "datetime: unsupported zoned display format token",
             ));
         } else {
-            result.push(ch);
+            output(Literal(&remaining[..ch.len_utf8()]))?;
             remaining = &remaining[ch.len_utf8()..];
         }
     }
-    Ok(result)
+    Ok(())
+}
+
+pub(super) fn validate_zoned_display_format(format: &str) -> BuiltinResult<()> {
+    zoned_display_parts(format, |_| Ok(()))
+}
+
+pub(super) fn write_zoned_display(
+    out: &mut dyn std::fmt::Write,
+    date: chrono::DateTime<chrono::FixedOffset>,
+    format: &str,
+) -> BuiltinResult<()> {
+    let local = date.naive_local();
+    let offset_seconds = date.offset().local_minus_utc();
+    zoned_display_parts(format, |part| match part {
+        ZonedDisplayPart::Literal(text) => out.write_str(text),
+        ZonedDisplayPart::Date(pattern) => local.format(pattern).write_to(out),
+        ZonedDisplayPart::Offset { colon } => {
+            // Match the previous %z / %:z rounding, including a negative
+            // offset with magnitude below half a minute.
+            let minutes = (offset_seconds.unsigned_abs() + 30) / 60;
+            let sign = if offset_seconds < 0 { '-' } else { '+' };
+            let separator = if colon { ":" } else { "" };
+            write!(
+                out,
+                "{sign}{:02}{separator}{:02}",
+                minutes / 60,
+                minutes % 60
+            )
+        }
+    })
 }
 
 pub(super) fn parse_datetime_text(text: &str) -> Option<(NaiveDateTime, bool)> {

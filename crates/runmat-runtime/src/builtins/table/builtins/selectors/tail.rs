@@ -8,10 +8,9 @@ use crate::context::{
     },
     RuntimeContext,
 };
+use crate::execution::await_fenced_operation;
 use crate::indexing::{plan, value as indexing};
-use crate::parallel::distribution::{
-    await_row_preview_stage, check_row_preview_geometry, validate_row_preview,
-};
+use crate::parallel::distribution::{check_row_preview_geometry, validate_row_preview};
 use runmat_value::NumericScalar;
 
 pub(super) async fn evaluate(
@@ -35,45 +34,121 @@ pub(super) async fn evaluate(
     if let Value::Distributed(handle) = value {
         return select_distributed(runtime, handle, limit, outputs).await;
     }
+    let preview = runtime
+        .filter(|_| outputs == Some(0))
+        .map(LocalPreview::capture)
+        .transpose()?;
     if let Value::Object(object) = &value {
         if object.is_class(runmat_types::standard::TALL) {
             let result = super::super::tall::tail_tall(runtime, object, limit)?;
             if outputs == Some(0) {
-                let preview = super::super::tall::gather_tall(runtime, &result)?
-                    .ok_or_else(|| invalid("the deferred row selection has no tall plan"))?;
-                return display(runtime, preview).await;
+                let gather = super::super::tall::gather_tall(runtime, &result);
+                let materialized = match &preview {
+                    Some(preview) => preview.wait(gather).await?,
+                    None => gather.await?,
+                }
+                .ok_or_else(|| invalid("the deferred row selection has no tall plan"))?;
+                return materialized
+                    .with_owned_async(|value| display(preview.as_ref(), value))
+                    .await;
             }
             return Ok(result);
         }
     }
-    if outputs == Some(0) {
-        require_unbounded_workspace(
-            runtime,
-            "tail",
-            "row preview formatting requires an unrestricted workspace",
-        )?;
-    }
     let selected = select(runtime, value, limit)?;
     if outputs == Some(0) {
-        display(runtime, selected).await
+        display(preview.as_ref(), selected).await
     } else {
         Ok(selected)
     }
 }
 
-async fn display(runtime: Option<&RuntimeContext>, selected: Value) -> BuiltinResult<Value> {
+struct LocalPreview<'a> {
+    runtime: &'a RuntimeContext,
+    authority: CapturedHostAllocation,
+}
+
+impl<'a> LocalPreview<'a> {
+    fn capture(runtime: &'a RuntimeContext) -> BuiltinResult<Self> {
+        let authority = CapturedHostAllocation::capture(runtime)
+            .map_err(|cause| preview_error(runtime, cause))?;
+        Ok(Self { runtime, authority })
+    }
+
+    fn check(&self) -> BuiltinResult<()> {
+        self.authority
+            .check(self.runtime)
+            .map_err(|cause| preview_error(self.runtime, cause))
+    }
+
+    async fn wait<T>(
+        &self,
+        stage: impl std::future::Future<Output = BuiltinResult<T>>,
+    ) -> BuiltinResult<T> {
+        await_fenced_operation(
+            self.runtime,
+            self.authority.cancellation_token(),
+            || self.check(),
+            stage,
+        )
+        .await
+    }
+}
+
+fn preview_error(runtime: &RuntimeContext, cause: HostAllocationError) -> crate::RuntimeError {
+    host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:tail:HostAllocation",
+        "row preview lost the selected workspace",
+        cause,
+    )
+}
+
+async fn display(preview: Option<&LocalPreview<'_>>, selected: Value) -> BuiltinResult<Value> {
+    let runtime = preview.map(|preview| preview.runtime);
+    if let Some(preview) = preview {
+        preview.check()?;
+    }
     let host = if matches!(selected, Value::GpuTensor(_)) {
-        Some(crate::dispatcher::gather_if_needed_in_context_async(&selected, runtime).await?)
+        let gather = crate::dispatcher::gather_if_needed_in_context_async(&selected, runtime);
+        Some(match preview {
+            Some(preview) => preview.wait(gather).await?,
+            None => gather.await?,
+        })
     } else {
         None
     };
     let _scope = runtime.map(RuntimeContext::enter);
-    let lines = crate::builtins::io::disp::format_for_disp(host.as_ref().unwrap_or(&selected));
+    let value = host.as_ref().unwrap_or(&selected);
+    if let Some(preview) = preview {
+        preview.check()?;
+        if preview.authority.is_managed() {
+            if !crate::builtins::io::disp::record_managed_preview(
+                preview.runtime,
+                &preview.authority,
+                value,
+            )? {
+                return Err(crate::runtime_error::semantic_error(
+                    "RunMat:tail:ManagedDisplayUnavailable",
+                    "tail: row preview formatting for this type requires an unrestricted workspace",
+                ));
+            }
+            return Ok(Value::output_list(Vec::<Value>::new()));
+        }
+    }
+    let lines = crate::builtins::io::disp::format_for_disp(value);
     if !lines.is_empty() {
-        crate::console::record_console_line(
-            crate::console::ConsoleStream::Stdout,
-            lines.join("\n"),
-        )?;
+        let text = lines.join("\n");
+        let stream = crate::console::ConsoleStream::Stdout;
+        if let Some(preview) = preview {
+            crate::console::record_console_line_guarded(stream, text, &|| {
+                preview.authority.check(preview.runtime)
+            })?;
+        } else {
+            crate::console::record_console_line(stream, text)?;
+        }
+    } else if let Some(preview) = preview {
+        preview.check()?;
     }
     Ok(Value::output_list(Vec::<Value>::new()))
 }
@@ -104,7 +179,6 @@ async fn select_distributed(
                 cause,
             )
         };
-        let original = runtime.cancellation();
         let authority = CapturedHostAllocation::capture(runtime).map_err(allocation)?;
         require_unbounded_workspace(
             Some(runtime),
@@ -139,12 +213,13 @@ async fn select_distributed(
         })?;
         let rows = (*extent).min(u64::try_from(limit).unwrap_or(u64::MAX));
         check_row_preview_geometry(rows, trailing)?;
-        let preview = await_row_preview_stage(runtime, original, check, async {
-            service
-                .preview_row_suffix(runtime.clone(), handle.clone(), limit)
-                .await
-        })
-        .await?;
+        let preview =
+            await_fenced_operation(runtime, authority.cancellation_token(), check, async {
+                service
+                    .preview_row_suffix(runtime.clone(), handle.clone(), limit)
+                    .await
+            })
+            .await?;
         check()?;
         validate_row_preview(&preview, rows, trailing, &handle.value.kind)?;
         let _scope = runtime.enter();
@@ -297,4 +372,50 @@ fn invalid(message: &str) -> crate::RuntimeError {
         .with_identifier("RunMat:tail:InvalidArgument")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+    use std::{
+        cell::Cell,
+        future::{poll_fn, Future},
+        rc::Rc,
+        task::{Context, Poll},
+    };
+
+    #[test]
+    fn row_preview_keeps_its_original_invocation_after_a_pending_read() {
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let preview = LocalPreview::capture(&runtime).unwrap();
+        let polls = Cell::new(0);
+        let read = poll_fn(|_| {
+            let polled = polls.get();
+            polls.set(polled + 1);
+            if polled == 0 {
+                Poll::Pending
+            } else {
+                Poll::Ready(Ok(Value::Num(3.0)))
+            }
+        });
+        let mut stage = std::pin::pin!(preview.wait(read));
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        assert!(stage.as_mut().poll(&mut cx).is_pending());
+        assert_eq!(polls.get(), 1);
+
+        let _replacement =
+            runtime.scoped_cancellation_token(runmat_execution::CancellationToken::default());
+        let Poll::Ready(Err(error)) = stage.as_mut().poll(&mut cx) else {
+            panic!("a replacement invocation must not finish an earlier preview");
+        };
+        assert_eq!(
+            error.identifier(),
+            Some("RunMat:parallel:InfrastructureFailure")
+        );
+        assert!(error
+            .message()
+            .contains("row preview lost the selected workspace"));
+        assert_eq!(polls.get(), 1, "the retired read must not be polled again");
+    }
 }

@@ -1,9 +1,9 @@
 use super::{argument_error, finish_fixed, literal_text, numeric_kind};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    infer_call, CallContract, CallInference, CallRequest, DynamicReason, InferenceDiagnostic,
-    LiteralContext, LiteralValue, NumericClass, NumericDomain, ResidencyFact, ShapeFact,
-    StorageFact, ValueFact, ValueKindFact,
+    infer_call, CallContract, CallInference, CallRequest, DynamicReason, EffectKind,
+    InferenceDiagnostic, LiteralContext, LiteralValue, NumericClass, NumericDomain, ResidencyFact,
+    ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 
 pub(super) fn infer_gather(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -44,6 +44,23 @@ pub(super) fn infer_gather(request: &CallRequest, entry: &BuiltinCatalogEntry) -
     }
     let mut contract = CallContract::fixed(outputs);
     contract.effects = entry.contract.effect_set();
+    if !request
+        .arguments
+        .iter()
+        .any(|argument| match &argument.kind {
+            ValueKindFact::Unknown => true,
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .is_none_or(|class| class.is(runmat_types::standard::TALL)),
+            _ => false,
+        })
+    {
+        // Only a top-level tall plan can execute a datastore reader.
+        contract.effects.0.remove(&EffectKind::FilesystemRead);
+        contract.effects.0.remove(&EffectKind::HostCallback);
+        contract.effects.0.remove(&EffectKind::MaySuspend);
+    }
     contract.capabilities = entry.contract.capability_set();
     let mut inference = infer_call(&contract, request);
     diagnostics.append(&mut inference.diagnostics);

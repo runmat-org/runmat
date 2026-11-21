@@ -112,6 +112,19 @@ pub fn select_partition_row_span(
     crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
 }
 
+/// Select ordered rows of one existing partition for a redistribution.
+pub fn select_partition_rows(
+    runtime: &crate::context::RuntimeContext,
+    value: &Value,
+    rows: &[usize],
+) -> Result<Value, RuntimeError> {
+    let shape = distributable_shape(value)
+        .ok_or_else(|| error("this partition does not support class-preserving row selection"))?;
+    let source = scalar_partition_source(value)?.unwrap_or_else(|| value.clone());
+    let plan = crate::indexing::plan::build_row_selection_plan(Some(runtime), &shape, rows)?;
+    crate::indexing::value::read_with_plan_in_context(Some(runtime), source, &plan)
+}
+
 /// Bound the canonical numeric/logical renderer before assembling a console
 /// preview. The same console text ceiling bounds the staged grid and headings.
 pub fn check_row_preview_geometry(rows: u64, trailing: &[u64]) -> Result<(), RuntimeError> {
@@ -138,34 +151,6 @@ pub fn check_row_preview_geometry(rows: u64, trailing: &[u64]) -> Result<(), Run
         ));
     }
     Ok(())
-}
-
-/// Poll one stage of a distributed console preview under its selected
-/// invocation. No resumed provider/assembler poll may reacquire a grant.
-pub async fn await_row_preview_stage<T>(
-    runtime: &crate::context::RuntimeContext,
-    original: runmat_execution::CancellationToken,
-    check: impl Fn() -> Result<(), RuntimeError>,
-    stage: impl std::future::Future<Output = Result<T, RuntimeError>>,
-) -> Result<T, RuntimeError> {
-    use std::{future::Future, task::Poll};
-
-    let budget = crate::execution::CpuCooperationBudget::new(runtime.execution().clone(), original);
-    let mut stage = std::pin::pin!(runtime.scope(stage));
-    budget
-        .await_cancellable(std::future::poll_fn(|cx| {
-            let _scope = runtime.enter();
-            if let Err(error) = check() {
-                return Poll::Ready(Err(error));
-            }
-            let output = stage.as_mut().poll(cx);
-            match check() {
-                Ok(()) => output,
-                Err(error) => Poll::Ready(Err(error)),
-            }
-        }))
-        .await
-        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?
 }
 
 /// The preview service returns an ordinary, transient numeric or logical
@@ -336,10 +321,20 @@ pub async fn materialize_partitions(
         }
         return Ok(first.value.clone());
     }
-    let mut output = zero_like(&first.value, global_shape)?;
+    materialize_partition_fragments(&first.value, global_shape, partitions).await
+}
+
+/// Assemble disjoint fragments against their destination-local geometry.
+/// An empty destination can take its class from a separate source prototype.
+pub async fn materialize_partition_fragments(
+    prototype: &Value,
+    shape: &[usize],
+    partitions: &[DistributedPartitionValue],
+) -> Result<Value, RuntimeError> {
+    let mut output = zero_like(prototype, shape)?;
     for partition in partitions {
         let selectors = selectors_from_layout(&partition.layout)?;
-        let plan = build_index_plan(&selectors, global_shape.len(), global_shape)?;
+        let plan = build_index_plan(&selectors, shape.len(), shape)?;
         if plan.output_shape != u64_shape_to_usize(&partition.layout.local_shape)? {
             return Err(error(
                 "distributed partition payload shape disagrees with its immutable layout",

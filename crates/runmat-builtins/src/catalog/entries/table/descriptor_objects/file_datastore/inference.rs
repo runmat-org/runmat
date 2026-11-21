@@ -91,6 +91,33 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             Some(FileDatastoreOption::IncludeSubfolders) => {
                 boolean(request, index + 1, &mut diagnostics);
             }
+            Some(FileDatastoreOption::UniformRead) => {
+                let value = &request.arguments[index + 1];
+                let scalar = value.shape.element_count().is_none_or(|count| count == 1);
+                let allowed = match value.kind {
+                    ValueKindFact::Unknown => true,
+                    ValueKindFact::Logical => scalar,
+                    ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Double,
+                        domain: NumericDomain::Real,
+                        ..
+                    }) => {
+                        scalar
+                            && request
+                                .literals
+                                .numeric_at(index + 1)
+                                .is_none_or(|value| value == 0.0 || value == 1.0)
+                    }
+                    _ => false,
+                };
+                if !allowed {
+                    diagnostics.push(argument_error(
+                        "RM-FILE-DATASTORE-UNIFORM",
+                        "UniformRead must be scalar logical or double zero/one",
+                        index + 1,
+                    ));
+                }
+            }
             Some(FileDatastoreOption::ReadMode) => {
                 text(request, index + 1, &mut diagnostics);
                 if request
@@ -124,6 +151,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 ("FileExtensions", extensions),
                 ("IncludeSubfolders", include),
                 ("ReadMode", mode),
+                ("UniformRead", ValueFact::scalar(ValueKindFact::Logical)),
             ],
         ),
         diagnostics,

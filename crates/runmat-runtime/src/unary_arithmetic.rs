@@ -115,6 +115,15 @@ pub async fn evaluate_in_context(
     {
         return tabular::evaluate(context, operation, value).await;
     }
+    if let Value::Object(tall) = &value {
+        if tall.is_class(runmat_types::standard::TALL) {
+            let unary = match operation {
+                UnaryArithmeticOperation::Plus => runmat_value::DeferredTallUnary::Plus,
+                UnaryArithmeticOperation::Minus => runmat_value::DeferredTallUnary::Minus,
+            };
+            return crate::builtins::table::builtins::unary_tall(context, tall, unary);
+        }
+    }
     if !matches!(
         &value,
         Value::Num(_)

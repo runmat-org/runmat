@@ -7,7 +7,9 @@ use runmat_execution::{
 use runmat_runtime::context::{
     host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeDistributedService,
 };
-use runmat_runtime::execution::{value_codec, ExecutionServiceError, RootedValue};
+use runmat_runtime::execution::{
+    await_fenced_operation, value_codec, ExecutionServiceError, RootedValue,
+};
 use runmat_runtime::parallel::{distribution, lease};
 use runmat_runtime::RuntimeError;
 use runmat_types::{LabRank, ShapeFact, ValueKindFact};
@@ -70,7 +72,7 @@ impl Invocation<'_> {
     }
 }
 
-pub(super) fn select(
+pub(super) async fn select(
     owner_store: Rc<RefCell<DistributedStore>>,
     invocation: Invocation<'_>,
     next_generation: &Cell<u64>,
@@ -83,6 +85,24 @@ pub(super) fn select(
         owner_store.borrow().handle(&source).map_err(super::error)?;
         invocation.check_current()?;
         return Ok(source);
+    };
+    let parts = if matches!(
+        result.scheme,
+        DistributionScheme::TwoDimensionalBlockCyclic { .. }
+    ) {
+        await_fenced_operation(
+            invocation.runtime,
+            invocation.cancellation.clone(),
+            || {
+                invocation.check_admission(&source)?;
+                owner_store.borrow().handle(&source).map_err(super::error)?;
+                invocation.check_current()
+            },
+            repartition_grid(&invocation, &result, parts),
+        )
+        .await?
+    } else {
+        parts
     };
     let generation = super::reserve_generation(next_generation)?;
     result.id = DistributedObjectId::derive(&[
@@ -133,7 +153,7 @@ pub(super) async fn preview(
         ),
     };
     invocation.check_current()?;
-    let values = distribution::await_row_preview_stage(
+    let values = await_fenced_operation(
         invocation.runtime,
         invocation.cancellation.clone(),
         || {
@@ -202,13 +222,18 @@ fn project(
             | DistributionScheme::OneDimensional { dimension: 1, .. }
     );
     let row_cyclic = matches!(&source.scheme, DistributionScheme::Cyclic { dimension: 1 });
+    let grid = matches!(
+        &source.scheme,
+        DistributionScheme::TwoDimensionalBlockCyclic { .. }
+    );
     let row_shards = row_blocks || row_cyclic;
     let stride = u64::from(source.partition_count.0);
     match &source.scheme {
         DistributionScheme::Block { .. }
         | DistributionScheme::OneDimensional { .. }
         | DistributionScheme::Replicated
-        | DistributionScheme::Cyclic { .. } => {}
+        | DistributionScheme::Cyclic { .. }
+        | DistributionScheme::TwoDimensionalBlockCyclic { .. } => {}
         _ => {
             return Err(unavailable(
                 "this distribution does not support a client row suffix",
@@ -253,6 +278,18 @@ fn project(
             .map_err(super::error)?;
         let (local_start, local_end, selection, rank) = if row_cyclic {
             cyclic_row_span(&layout, extent, start, stride)?
+        } else if grid {
+            let (rows, _) = grid_indices(&layout)?;
+            let first = rows.partition_point(|&row| row < start);
+            (
+                first as u64,
+                rows.len() as u64,
+                PartitionSelection::Indices {
+                    dimension: 1,
+                    indices: rows[first..].iter().map(|row| row - start).collect(),
+                },
+                layout.rank,
+            )
         } else {
             contiguous_row_span(&layout, extent, start, row_blocks)?
         };
@@ -298,6 +335,117 @@ fn project(
         parts.sort_unstable_by_key(|part| part.layout.rank.0);
     }
     Ok(Some((result, parts)))
+}
+
+fn grid_indices(layout: &DistributedPartitionLayout) -> Result<(&[u64], &[u64]), RuntimeError> {
+    match layout.selections.as_slice() {
+        [PartitionSelection::Indices {
+            dimension: 1,
+            indices: rows,
+        }, PartitionSelection::Indices {
+            dimension: 2,
+            indices: columns,
+        }] => Ok((rows, columns)),
+        _ => Err(unavailable("invalid two-dimensional partition axes")),
+    }
+}
+
+/// A suffix can start partway through a block. The clipped source layouts
+/// still describe the right values, but no longer necessarily belong to the
+/// same ranks. Assemble each canonical destination separately; never gather
+/// the global value to redistribute these rows.
+async fn repartition_grid(
+    invocation: &Invocation<'_>,
+    result: &DistributedValueHandle,
+    parts: Vec<OwnedPartition>,
+) -> Result<Vec<OwnedPartition>, RuntimeError> {
+    use distribution::DistributedPartitionValue;
+
+    let layouts = distribution::partition_layouts(
+        &result.global_shape,
+        &result.scheme,
+        result.partition_count,
+    )?;
+    let decoded = super::decoded::decode_parts(parts)?;
+    decoded
+        .with_owned_async(async |source| {
+            let prototype = &source
+                .0
+                .first()
+                .ok_or_else(|| unavailable("a grid suffix needs an exact source class"))?
+                .value;
+            let mut output = Vec::with_capacity(layouts.len());
+            for layout in layouts {
+                invocation.check_current()?;
+                let (rows, columns) = grid_indices(&layout)?;
+                let mut fragments = Vec::new();
+                if !rows.is_empty() && !columns.is_empty() {
+                    let mut covered = 0;
+                    for part in &source.0 {
+                        invocation.check_current()?;
+                        let (source_rows, source_columns) = grid_indices(&part.layout)?;
+                        if source_columns != columns {
+                            continue;
+                        }
+                        let (local, destination): (Vec<_>, Vec<_>) = rows
+                            .iter()
+                            .enumerate()
+                            .filter_map(|(index, row)| {
+                                source_rows
+                                    .binary_search(row)
+                                    .ok()
+                                    .map(|local| (local, index as u64))
+                            })
+                            .unzip();
+                        if local.is_empty() {
+                            continue;
+                        }
+                        covered += local.len();
+                        let value = distribution::select_partition_rows(
+                            invocation.runtime,
+                            &part.value,
+                            &local,
+                        )?;
+                        fragments.push(DistributedPartitionValue {
+                            layout: DistributedPartitionLayout {
+                                rank: part.layout.rank,
+                                local_shape: vec![local.len() as u64, columns.len() as u64],
+                                selections: vec![
+                                    PartitionSelection::Indices {
+                                        dimension: 1,
+                                        indices: destination,
+                                    },
+                                    PartitionSelection::Range(PartitionRange {
+                                        dimension: 2,
+                                        start: 0,
+                                        end: columns.len() as u64,
+                                    }),
+                                ],
+                            },
+                            value,
+                        });
+                    }
+                    // Source rows of this block-column are disjoint under
+                    // the validated grid contract. Check complete coverage.
+                    if covered != rows.len() {
+                        return Err(unavailable(
+                            "grid suffix did not cover the destination rows",
+                        ));
+                    }
+                }
+                let value = distribution::materialize_partition_fragments(
+                    prototype,
+                    &[rows.len(), columns.len()],
+                    &fragments,
+                )
+                .await?;
+                invocation.check_current()?;
+                let value = value_codec::encode_inline_value(&value).map_err(super::error)?;
+                output.push(OwnedPartition { layout, value });
+            }
+            Ok(output)
+        })
+        .await
 }
 
 fn retains_trailing_axes(layout: &DistributedPartitionLayout, extents: &[u64]) -> bool {

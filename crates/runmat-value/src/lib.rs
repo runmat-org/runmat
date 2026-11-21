@@ -57,8 +57,8 @@ pub use callable::{
 pub use display::{
     format_number, get_display_format, get_display_presentation, select_display_format_owner,
     select_optional_display_format_owner, set_display_format, set_display_spacing,
-    DisplayFormatOwner, DisplayFormatSelectionGuard, DisplayPresentation, DisplaySpacing,
-    FormatMode,
+    write_complex_number, write_number, DisplayFormatOwner, DisplayFormatSelectionGuard,
+    DisplayPresentation, DisplaySpacing, FormatMode,
 };
 pub use exact_array_storage::{
     ExactArrayAdoptionError, ExactArrayClaimPromotionError, ExactArrayInitializationError,
@@ -93,7 +93,8 @@ pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
     ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,
-    DeferredTallEvaluation, DeferredTallPlan, DynamicPropertyAdmissionError, DynamicPropertyDef,
+    DeferredFileDatastoreLocation, DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan,
+    DeferredTallStep, DeferredTallUnary, DynamicPropertyAdmissionError, DynamicPropertyDef,
     ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
     GraphicsCallbackRolePayload, GraphicsReceiverIssuer, GraphicsReceiverKind,

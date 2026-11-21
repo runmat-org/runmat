@@ -2,6 +2,174 @@ use super::*;
 
 const MISSING_STRING_TEXT: &str = "<missing>";
 
+pub(crate) enum DisplayAtom<'a> {
+    Text(&'a str),
+    Float(f64),
+    Integer(IntValue),
+    Complex(f64, f64),
+}
+
+impl DisplayAtom<'_> {
+    pub(crate) fn write(
+        &self,
+        writer: &mut dyn std::fmt::Write,
+        mode: FormatMode,
+    ) -> std::fmt::Result {
+        match self {
+            Self::Text(line) => writer.write_str(line),
+            Self::Float(number) => runmat_value::write_number(writer, *number, mode),
+            Self::Integer(number) => write_int(writer, number, mode),
+            Self::Complex(real, imaginary) => {
+                runmat_value::write_complex_number(writer, *real, *imaginary, mode)
+            }
+        }
+    }
+}
+
+pub(crate) fn display_atom(
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> Option<DisplayAtom<'_>> {
+    if let Some(line) = borrowed_capture_line(value, presentation) {
+        return Some(DisplayAtom::Text(line));
+    }
+    Some(match value {
+        Value::Num(number) => DisplayAtom::Float(*number),
+        Value::Int(number) => DisplayAtom::Integer(number.clone()),
+        Value::Complex(real, imaginary) => DisplayAtom::Complex(*real, *imaginary),
+        Value::Tensor(tensor)
+            if tensor.shape().len() <= 2 && tensor::tensor_element_len(tensor) == 1 =>
+        {
+            let number = tensor.numeric_value_at(0)?;
+            match number.into_int_value() {
+                Some(integer) => DisplayAtom::Integer(integer),
+                None => DisplayAtom::Float(number.materialize_f64()),
+            }
+        }
+        _ => return None,
+    })
+}
+
+pub(crate) enum FinitePreview<'a> {
+    Atom(DisplayAtom<'a>),
+    Dense(DenseDisplayGrid<'a>),
+    Sparse(&'a runmat_value::SparseTensor),
+    Text(TextPreview<'a>),
+    Cell(CellPreview<'a>),
+    Table(crate::builtins::table::ManagedTablePreview<'a>),
+    Datetime(crate::builtins::datetime::DatetimeTextView<'a>),
+    Duration(crate::builtins::duration::DurationTextView<'a>),
+    Struct(StructPreview<'a>),
+    StructArray(&'a runmat_value::StructArray),
+    ObjectArray(&'a runmat_value::ObjectArray),
+    ObjectSummary(&'a Value),
+}
+
+impl<'a> FinitePreview<'a> {
+    pub(crate) fn from_value(
+        value: &'a Value,
+        presentation: runmat_value::DisplayPresentation,
+        runtime: &'a RuntimeContext,
+        authority: &'a CapturedHostAllocation,
+    ) -> crate::BuiltinResult<Option<Self>> {
+        if let Some(atom) = display_atom(value, presentation) {
+            return Ok(Some(Self::Atom(atom)));
+        }
+        if let Some(grid) = DenseDisplayGrid::from_value(value) {
+            return Ok(Some(Self::Dense(grid)));
+        }
+        if let Value::SparseTensor(value) = value {
+            return Ok(Some(Self::Sparse(value)));
+        }
+        match value {
+            Value::Cell(value) => return Ok(CellPreview::new(value).map(Self::Cell)),
+            Value::Struct(value) => return Ok(StructPreview::new(value).map(Self::Struct)),
+            Value::StructArray(value) => return Ok(Some(Self::StructArray(value))),
+            Value::ObjectArray(value) => return Ok(Some(Self::ObjectArray(value))),
+            _ => {}
+        }
+        if let Some(table) =
+            crate::builtins::table::ManagedTablePreview::new(value, runtime, authority)?
+        {
+            return Ok(Some(Self::Table(table)));
+        }
+        if let Some(dates) =
+            crate::builtins::datetime::DatetimeTextView::new_captured(value, runtime, authority)?
+        {
+            return Ok(Some(Self::Datetime(dates)));
+        }
+        if let Some(duration) = crate::builtins::duration::DurationTextView::new(value)? {
+            return Ok(Some(Self::Duration(duration)));
+        }
+        if let Value::Object(object) = value {
+            use runmat_types::standard::{DATETIME, DURATION};
+            // Specialized display must use its own renderer, even when the
+            // finite renderer cannot admit that particular layout.
+            if !crate::builtins::table::is_table_value(value)
+                && !object.is_class(DATETIME)
+                && !object.is_class(DURATION)
+            {
+                return Ok(Some(Self::ObjectSummary(value)));
+            }
+        }
+        Ok(TextPreview::from_value(value).map(Self::Text))
+    }
+
+    pub(crate) fn scratch_columns(&self) -> usize {
+        match self {
+            Self::Atom(_)
+            | Self::Sparse(_)
+            | Self::Struct(_)
+            | Self::StructArray(_)
+            | Self::ObjectArray(_)
+            | Self::ObjectSummary(_) => 0,
+            Self::Dense(grid) => grid.scratch_columns(),
+            Self::Text(text) => text.scratch_columns(),
+            Self::Cell(cell) => cell.scratch_columns(),
+            Self::Table(table) => table.width(),
+            Self::Datetime(dates) => dates.display_scratch_columns(),
+            Self::Duration(duration) => duration.display_scratch_columns(),
+        }
+    }
+
+    pub(crate) fn write_console(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        widths: &mut [usize],
+        presentation: runmat_value::DisplayPresentation,
+    ) -> std::fmt::Result {
+        match self {
+            Self::Atom(atom) => {
+                atom.write(out, presentation.numeric)?;
+                out.write_char('\n')
+            }
+            Self::Dense(grid) => grid.write_console(out, widths, presentation),
+            Self::Sparse(value) => value.write_display(out, presentation.numeric),
+            Self::Text(text) => text.write_console(out, widths),
+            Self::Cell(cell) => cell.write_console(out, widths, presentation),
+            Self::Table(table) => {
+                with_console_text(out, |out| table.write(out, widths, presentation))
+            }
+            Self::Datetime(dates) => with_console_text(out, |out| {
+                dates
+                    .write_display(out, widths)
+                    .map_err(|_| std::fmt::Error)
+            }),
+            Self::Duration(duration) => with_console_text(out, |out| {
+                duration
+                    .write_display(out, widths)
+                    .map_err(|_| std::fmt::Error)
+            }),
+            // These Display implementations stream only metadata, without
+            // formatting members or invoking user display methods.
+            Self::StructArray(value) => writeln!(out, "{value}"),
+            Self::ObjectArray(value) => writeln!(out, "{value}"),
+            Self::ObjectSummary(value) => writeln!(out, "{value}"),
+            Self::Struct(value) => value.write_console(out, presentation),
+        }
+    }
+}
+
 /// Borrow one complete top-level display line without allocating a line list.
 /// Containers and multiline values remain with the full renderer.
 pub(super) fn borrowed_capture_line(
@@ -68,8 +236,15 @@ fn format_empty_numeric_tensor_for_display(tensor: &Tensor) -> String {
 
 pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
     if matches!(mode, RenderMode::TopLevel) {
-        if let Some(line) = borrowed_capture_line(value, get_display_presentation()) {
-            return vec![line.to_owned()];
+        let presentation = get_display_presentation();
+        if let Some(atom) = display_atom(value, presentation) {
+            let mut line = String::new();
+            atom.write(&mut line, presentation.numeric)
+                .expect("writing to a String");
+            return vec![line];
+        }
+        if let Some(grid) = DenseDisplayGrid::from_value(value) {
+            return grid.lines(presentation);
         }
     }
     match value {
@@ -125,7 +300,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         Value::Int(i) => vec![format_int(i)],
         Value::Bool(flag) => vec![get_display_presentation().logical(*flag).to_owned()],
         Value::Tensor(tensor) => match mode {
-            RenderMode::TopLevel => format_numeric_tensor(tensor),
+            RenderMode::TopLevel => split_lines(&tensor.to_string()),
             RenderMode::Nested => format_numeric_tensor_nested(tensor),
         },
         Value::SparseTensor(sparse) => match mode {
@@ -147,11 +322,11 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         },
         Value::Complex(re, im) => vec![format!("{}", Value::Complex(*re, *im))],
         Value::ComplexTensor(tensor) => match mode {
-            RenderMode::TopLevel => format_complex_tensor(tensor),
+            RenderMode::TopLevel => split_lines(&tensor.to_string()),
             RenderMode::Nested => format_complex_tensor_nested(tensor),
         },
         Value::LogicalArray(logical) => match mode {
-            RenderMode::TopLevel => format_logical_array(logical),
+            RenderMode::TopLevel => split_lines(&logical.to_string()),
             RenderMode::Nested => format_logical_array_nested(logical),
         },
         Value::Struct(struct_value) => match mode {
@@ -194,9 +369,14 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
 
 mod numeric;
 use numeric::*;
+mod numeric_grid;
+use numeric_grid::DenseDisplayGrid;
 
 mod containers;
+pub(crate) use containers::write_string_element as write_display_string_element;
 use containers::*;
+mod left_grid;
+use left_grid::LeftGrid;
 
 #[cfg(test)]
 mod objects;

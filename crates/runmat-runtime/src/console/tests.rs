@@ -172,8 +172,21 @@ fn managed_capture_retains_text_frame_and_entries_until_last_owner() {
     let entries = {
         let _scope = runtime.enter();
         let capture = begin_capture().expect("managed capture frame");
-        record_console_output(ConsoleStream::Stdout, "retained").expect("managed captured text");
+        let authority = CapturedHostAllocation::capture(&runtime).unwrap();
+        let pass = std::cell::Cell::new(0);
+        assert!(
+            record_measured_output(&runtime, &authority, ConsoleStream::Stdout, |out| {
+                let current = pass.replace(pass.get() + 1);
+                out.write_str(if current == 0 { "measured" } else { "short" })
+            })
+            .is_err()
+        );
+        record_measured_output(&runtime, &authority, ConsoleStream::Stdout, |out| {
+            out.write_str("retained")
+        })
+        .expect("managed captured text");
         let entries = capture.finish_entries();
+        assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].text, "retained");
         assert!(entries[0].text.has_managed_backing());
         assert!(ledger.snapshot().live_claimed_bytes > 0);

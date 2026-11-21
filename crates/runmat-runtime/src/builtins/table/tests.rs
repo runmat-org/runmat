@@ -456,6 +456,17 @@ fn variable_import_options_modify_real_table_columns_and_preserve_object_identit
         panic!("expected parsed datetime variable")
     };
     assert!(when.is_class(runmat_types::standard::DATETIME));
+    // InputFormat controls parsing. Display uses the format retained on the
+    // imported datetime column, including in a table preview.
+    let display = table_display_text(&Value::Object(table)).expect("display the imported table");
+    assert!(
+        display.lines().any(|line| line.contains("2024-12-31 00:00:00")),
+        "{display}"
+    );
+    assert!(
+        display.lines().any(|line| line.contains("2025-01-01 00:00:00")),
+        "{display}"
+    );
     let ranged = object(
         block_on(readtable_builtin(
             None,
@@ -4619,7 +4630,6 @@ fn file_datastore_default_binding_enforces_fixed_outputs_and_validates_discarded
     for name in [
         "BlockSize",
         "PreviewFcn",
-        "UniformRead",
         "AlternateFileSystemRoots",
         "CreateLocalCopy",
     ] {

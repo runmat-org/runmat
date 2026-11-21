@@ -4,6 +4,11 @@ use crate::builtins::common::integer_conversion::{IntegerClass, IntegerClassExt}
 use crate::builtins::common::shape::stored_dimensions_borrowed;
 use crate::indexing::{plan, value as indexing};
 
+pub(super) const ZONED_ROW_FIELDS: &[&str] = &[
+    runmat_types::standard::DATETIME_INSTANT_SECONDS_PROPERTY,
+    runmat_types::standard::DATETIME_INSTANT_NANOS_PROPERTY,
+];
+
 pub(crate) fn selected_row_names(
     object: &ObjectInstance,
     rows: &[usize],
@@ -367,11 +372,15 @@ fn select_temporal_rows(
     let Value::Object(object) = source.value() else {
         unreachable!("temporal object selected by its declared class")
     };
-    let component = |name: &str| match if object.is_class(runmat_types::standard::DATETIME) {
-        runmat_value::zoned_datetime::civil_serial(object).map_err(invalid_variable)?
+    let zoned =
+        runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(invalid_variable)?;
+    let fields = if zoned.is_some() {
+        ZONED_ROW_FIELDS
     } else {
-        object.property(name)
-    } {
+        fields
+    };
+    let component = |name: &str| match object.property(name) {
+        Some(value @ (Value::Int(_) | Value::Tensor(_))) if zoned.is_some() => Ok(value),
         Some(value @ Value::Num(_)) => Ok(value),
         Some(value @ Value::Tensor(tensor)) if tensor.integer_storage().is_none() => Ok(value),
         _ => Err(invalid_variable(format!(

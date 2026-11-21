@@ -398,13 +398,13 @@ impl Trace for ObjectArray {
 
 impl fmt::Display for ObjectArray {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let dimensions = self
-            .shape
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join("x");
-        write!(f, "{dimensions} {} array", self.class_name)
+        for (axis, dimension) in self.shape.iter().enumerate() {
+            if axis != 0 {
+                f.write_str("x")?;
+            }
+            write!(f, "{dimension}")?;
+        }
+        write!(f, " {} array", self.class_name)
     }
 }
 

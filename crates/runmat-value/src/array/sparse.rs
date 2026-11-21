@@ -29,8 +29,15 @@ enum SparseValueStorage {
 
 impl fmt::Display for SparseTensor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write_display(f, get_display_format())
+    }
+}
+
+impl SparseTensor {
+    /// Write the sparse coordinates and selected numeric presentation directly.
+    pub fn write_display(&self, out: &mut dyn fmt::Write, mode: FormatMode) -> fmt::Result {
         writeln!(
-            f,
+            out,
             "{}x{} {} sparse matrix with {} nonzero entries",
             self.rows,
             self.cols,
@@ -43,21 +50,26 @@ impl fmt::Display for SparseTensor {
         for col in 0..self.cols {
             for idx in self.col_ptrs[col]..self.col_ptrs[col + 1] {
                 let row = self.row_indices[idx];
-                let value = match &self.storage {
-                    SparseValueStorage::Numeric(storage) => format_sparse_scalar(
-                        storage.value_at(idx).expect("validated sparse storage"),
-                    ),
+                write!(out, "  ({},{})  ", row + 1, col + 1)?;
+                match &self.storage {
+                    SparseValueStorage::Numeric(storage) => {
+                        let value = storage.value_at(idx).ok_or(fmt::Error)?;
+                        match value.into_int_value() {
+                            Some(integer) => write!(out, "{}", integer.to_i128())?,
+                            None => write_number(out, value.materialize_f64(), mode)?,
+                        }
+                    }
                     SparseValueStorage::ComplexF64(storage) => {
                         let ComplexElement(real, imaginary) = storage[idx];
-                        Value::Complex(real, imaginary).to_string()
+                        write_complex_number(out, real, imaginary, mode)?;
                     }
                     SparseValueStorage::ComplexF32(storage) => {
                         let ComplexElement(real, imaginary) = storage[idx];
-                        Value::Complex(f64::from(real), f64::from(imaginary)).to_string()
+                        write_complex_number(out, f64::from(real), f64::from(imaginary), mode)?;
                     }
-                    SparseValueStorage::Logical => "1".to_string(),
-                };
-                writeln!(f, "  ({},{})  {}", row + 1, col + 1, value)?;
+                    SparseValueStorage::Logical => out.write_char('1')?,
+                }
+                out.write_char('\n')?;
             }
         }
         Ok(())
@@ -65,17 +77,6 @@ impl fmt::Display for SparseTensor {
 }
 
 type SparseCscParts<T> = (Vec<usize>, Vec<usize>, Vec<T>);
-
-fn format_sparse_scalar(value: NumericScalar) -> String {
-    match value {
-        NumericScalar::F64(value) => format_number(value),
-        NumericScalar::F32(value) => format_number(f64::from(value)),
-        value => value
-            .into_int_value()
-            .expect("non-floating numeric scalar is integer")
-            .decimal_string(),
-    }
-}
 
 fn sparse_scalar_f64(value: NumericScalar) -> f64 {
     match value {

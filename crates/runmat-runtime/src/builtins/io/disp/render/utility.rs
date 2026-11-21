@@ -1,78 +1,139 @@
 use super::*;
+use std::fmt::{self, Write};
 
-pub(super) fn format_table<F>(
-    rows: usize,
-    cols: usize,
-    indent: usize,
-    min_width: usize,
-    align: Align,
-    mut value_at: F,
-) -> Vec<String>
-where
-    F: FnMut(usize, usize) -> String,
-{
-    let mut grid = vec![vec![String::new(); cols]; rows];
-    let mut widths = vec![0usize; cols];
-
-    for (c, column_width) in widths.iter_mut().enumerate().take(cols) {
-        for (r, row) in grid.iter_mut().enumerate().take(rows) {
-            let cell = value_at(r, c);
-            let width = cell.chars().count();
-            if width > *column_width {
-                *column_width = width;
-            }
-            row[c] = cell;
-        }
-        if *column_width < min_width {
-            *column_width = min_width;
-        }
+pub(super) fn write_spaces(out: &mut dyn Write, mut count: usize) -> fmt::Result {
+    const BLOCK: &str = "                                                                ";
+    while count >= BLOCK.len() {
+        out.write_str(BLOCK)?;
+        count -= BLOCK.len();
     }
+    out.write_str(&BLOCK[..count])
+}
 
-    let mut lines = Vec::with_capacity(rows);
-    for row in grid.iter().take(rows) {
-        let mut line = String::new();
-        if indent > 0 {
-            line.extend(std::iter::repeat_n(' ', indent));
-        }
-        for (c, cell) in row.iter().enumerate().take(cols) {
-            if c > 0 {
-                line.push_str("  ");
-            }
-            let width = widths.get(c).copied().unwrap_or(min_width);
-            match align {
-                Align::Left => line.push_str(&format!("{:<width$}", cell, width = width)),
-                Align::Right => line.push_str(&format!("{:>width$}", cell, width = width)),
-            }
-        }
-        let trimmed = line.trim_end().to_string();
-        lines.push(trimmed);
+/// A renderer emits its logical rows with terminators. Match the ordinary
+/// console by appending a final newline only if the joined rows need one.
+pub(super) fn with_console_lines(
+    out: &mut dyn Write,
+    render: impl FnOnce(&mut dyn Write) -> fmt::Result,
+) -> fmt::Result {
+    let mut console = ConsoleLines {
+        out,
+        pending_newline: false,
+        ends_with_newline: false,
+    };
+    render(&mut console)?;
+    if console.pending_newline && !console.ends_with_newline {
+        console.out.write_char('\n')?;
     }
-    lines
+    Ok(())
+}
+
+/// Stream the equivalent of joining `str::lines()` and recording a console
+/// line. A CRLF pair can span writes from an individual cell or row renderer.
+pub(super) fn with_console_text(
+    out: &mut dyn Write,
+    render: impl FnOnce(&mut dyn Write) -> fmt::Result,
+) -> fmt::Result {
+    with_console_lines(out, |out| {
+        let mut text = DisplayText {
+            out,
+            pending_cr: false,
+            ends_with_newline: false,
+            wrote_text: false,
+        };
+        render(&mut text)?;
+        if text.pending_cr {
+            text.out.write_char('\r')?;
+            text.ends_with_newline = false;
+        }
+        if text.wrote_text && !text.ends_with_newline {
+            text.out.write_char('\n')?;
+        }
+        Ok(())
+    })
+}
+
+struct DisplayText<'a> {
+    out: &'a mut dyn Write,
+    pending_cr: bool,
+    ends_with_newline: bool,
+    wrote_text: bool,
+}
+
+impl Write for DisplayText<'_> {
+    fn write_str(&mut self, mut text: &str) -> fmt::Result {
+        if text.is_empty() {
+            return Ok(());
+        }
+        self.wrote_text = true;
+        if std::mem::take(&mut self.pending_cr) && !text.starts_with('\n') {
+            self.out.write_char('\r')?;
+        }
+        self.ends_with_newline = text.ends_with('\n');
+        while let Some(at) = text.find('\r') {
+            self.out.write_str(&text[..at])?;
+            text = &text[(at + 1)..];
+            if text.is_empty() {
+                self.pending_cr = true;
+                return Ok(());
+            }
+            if !text.starts_with('\n') {
+                self.out.write_char('\r')?;
+            }
+        }
+        self.out.write_str(text)
+    }
+}
+
+struct ConsoleLines<'a> {
+    out: &'a mut dyn Write,
+    pending_newline: bool,
+    ends_with_newline: bool,
+}
+
+impl Write for ConsoleLines<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        if text.is_empty() {
+            return Ok(());
+        }
+        if self.pending_newline {
+            self.out.write_char('\n')?;
+            self.ends_with_newline = true;
+        }
+        self.pending_newline = text.ends_with('\n');
+        let body = text.strip_suffix('\n').unwrap_or(text);
+        if !body.is_empty() {
+            self.out.write_str(body)?;
+            self.ends_with_newline = body.ends_with('\n');
+        }
+        Ok(())
+    }
 }
 
 pub(super) fn format_int(value: &IntValue) -> String {
-    if get_display_format() == FormatMode::Hex {
+    let mut text = String::new();
+    write_int(&mut text, value, get_display_format()).expect("writing to a String");
+    text
+}
+
+pub(super) fn write_int(
+    out: &mut dyn std::fmt::Write,
+    value: &IntValue,
+    mode: FormatMode,
+) -> std::fmt::Result {
+    if mode == FormatMode::Hex {
         return match value {
-            IntValue::I8(value) => format!("{:02x}", *value as u8),
-            IntValue::I16(value) => format!("{:04x}", *value as u16),
-            IntValue::I32(value) => format!("{:08x}", *value as u32),
-            IntValue::I64(value) => format!("{:016x}", *value as u64),
-            IntValue::U8(value) => format!("{value:02x}"),
-            IntValue::U16(value) => format!("{value:04x}"),
-            IntValue::U32(value) => format!("{value:08x}"),
-            IntValue::U64(value) => format!("{value:016x}"),
+            IntValue::I8(value) => write!(out, "{:02x}", *value as u8),
+            IntValue::I16(value) => write!(out, "{:04x}", *value as u16),
+            IntValue::I32(value) => write!(out, "{:08x}", *value as u32),
+            IntValue::I64(value) => write!(out, "{:016x}", *value as u64),
+            IntValue::U8(value) => write!(out, "{value:02x}"),
+            IntValue::U16(value) => write!(out, "{value:04x}"),
+            IntValue::U32(value) => write!(out, "{value:08x}"),
+            IntValue::U64(value) => write!(out, "{value:016x}"),
         };
     }
-    match value {
-        IntValue::I8(v) => v.to_string(),
-        IntValue::I16(v) => v.to_string(),
-        IntValue::I32(v) => v.to_string(),
-        IntValue::I64(v) => v.to_string(),
-        IntValue::U8(v) => v.to_string(),
-        IntValue::U16(v) => v.to_string(),
-        IntValue::U32(v) => v.to_string(),
-        IntValue::U64(v) => v.to_string(),
-    }
+    value.write_decimal(out)
 }
 
 pub(super) fn format_scalar_number(value: f64) -> String {
@@ -83,7 +144,7 @@ pub(super) fn split_lines(text: &str) -> Vec<String> {
     display_lines(text).map(str::to_owned).collect()
 }
 
-fn display_lines(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn display_lines(text: &str) -> impl Iterator<Item = &str> {
     text.is_empty()
         .then_some("")
         .into_iter()
@@ -97,57 +158,36 @@ pub(super) fn single_display_line(text: &str) -> Option<&str> {
 }
 
 pub(super) fn quote_double(text: &str) -> String {
-    let escaped = text.replace('"', "\"\"");
-    format!("\"{escaped}\"")
+    let mut quoted = String::new();
+    write_double_quoted(&mut quoted, text).expect("writing to a String");
+    quoted
 }
 
-pub(super) fn page_header(tail_indices: &[usize]) -> String {
-    if tail_indices.len() == 1 {
-        format!("(:,:,{}) =", tail_indices[0] + 1)
-    } else {
-        let joined = tail_indices
-            .iter()
-            .map(|idx| (idx + 1).to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        format!("(:,:,[{}]) =", joined)
-    }
-}
-
-pub(super) fn increment_multi_index(indices: &mut [usize], dims: &[usize]) -> bool {
-    for (idx, dim) in indices.iter_mut().zip(dims.iter()) {
-        *idx += 1;
-        if *idx < *dim {
-            return true;
+pub(super) fn write_double_quoted(out: &mut dyn Write, text: &str) -> fmt::Result {
+    out.write_char('"')?;
+    for (index, part) in text.split('"').enumerate() {
+        if index != 0 {
+            out.write_str("\"\"")?;
         }
-        *idx = 0;
+        out.write_str(part)?;
     }
-    false
+    out.write_char('"')
 }
 
-pub(super) fn linear_index_with_tail(
-    dims: &[usize],
-    row: usize,
-    col: usize,
-    tail: &[usize],
-) -> usize {
-    debug_assert!(dims.len() >= 2);
-    debug_assert_eq!(dims.len() - 2, tail.len());
-
-    let mut index = row;
-    let mut stride = dims[0];
-
-    if dims.len() > 1 {
-        index += col * stride;
-        stride *= dims[1];
+pub(super) fn write_dimensions(out: &mut dyn Write, shape: &[usize]) -> fmt::Result {
+    match shape {
+        [] => out.write_str("1x1"),
+        [column] => write!(out, "1x{column}"),
+        _ => {
+            for (axis, dimension) in shape.iter().enumerate() {
+                if axis != 0 {
+                    out.write_char('x')?;
+                }
+                write!(out, "{dimension}")?;
+            }
+            Ok(())
+        }
     }
-
-    for (tail_idx, dim_size) in tail.iter().zip(dims.iter().skip(2)) {
-        index += tail_idx * stride;
-        stride *= *dim_size;
-    }
-
-    index
 }
 
 pub(super) fn canonical_dims(shape: &[usize]) -> Vec<usize> {
@@ -166,14 +206,4 @@ pub(super) fn dims_to_string(dims: &[usize]) -> String {
         .map(|d| d.to_string())
         .collect::<Vec<_>>()
         .join("x")
-}
-
-pub(super) fn dims_to_by_string(dims: &[usize]) -> String {
-    if dims.is_empty() {
-        return "0-by-0".to_string();
-    }
-    dims.iter()
-        .map(|d| d.to_string())
-        .collect::<Vec<_>>()
-        .join("-by-")
 }

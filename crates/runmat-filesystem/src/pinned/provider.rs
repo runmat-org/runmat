@@ -1,8 +1,8 @@
 mod owned;
 
 use super::{
-    inventory::{authority, Inventory},
-    normalize, InputManifest, InputSnapshotReference, PinnedContent, PinnedEntry,
+    inventory::{authority, virtual_name, Inventory},
+    normalize, InputManifest, InputSnapshotReference, PinnedContent, PinnedEntry, PinnedInputPage,
     RunInputSelection,
 };
 use crate::{
@@ -14,11 +14,12 @@ use std::{
     collections::BTreeMap,
     io::{self, Cursor, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 
 pub struct PinnedFsProvider {
     base: Arc<dyn FsProvider>,
+    input_generation: Arc<()>,
     snapshot: String,
     inventory: Inventory,
     outputs: super::output::OutputRegistry,
@@ -74,11 +75,73 @@ impl PinnedFsProvider {
     fn with_inventory(base: Arc<dyn FsProvider>, snapshot: String, inventory: Inventory) -> Self {
         Self {
             base,
+            input_generation: Arc::new(()),
             snapshot,
             inventory,
             outputs: Arc::new(Mutex::new(BTreeMap::new())),
             mounts: Default::default(),
         }
+    }
+
+    pub(crate) fn input_generation(&self) -> Weak<()> {
+        Arc::downgrade(&self.input_generation)
+    }
+
+    pub(crate) async fn explicit_entry(&self, path: &Path) -> io::Result<PinnedEntry> {
+        let path = normalize(path)?;
+        let mut entry = self.input(&path).await?.ok_or_else(missing)?;
+        entry.path = virtual_name(&path)?;
+        Ok(entry)
+    }
+
+    pub(crate) async fn explicit_directory_page(
+        &self,
+        path: &Path,
+        after: Option<&str>,
+    ) -> io::Result<PinnedInputPage> {
+        let path = normalize(path)?;
+        if !self
+            .input(&path)
+            .await?
+            .is_some_and(|entry| entry.is_directory())
+        {
+            return Err(missing());
+        }
+        self.inventory
+            .directory_page(self.base.as_ref(), &self.snapshot, &path, after)
+            .await
+    }
+
+    /// The selected caller has already resolved the immutable version against
+    /// this provider's inventory. Read one bounded part, or refuse.
+    pub(crate) async fn read_selected_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        if length > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
+            || offset
+                .checked_add(length as u64)
+                .is_none_or(|end| end > size)
+        {
+            return Err(super::invalid(
+                "immutable input range exceeds its admitted extent",
+            ));
+        }
+        let data = self
+            .base
+            .read_version_range(path, version, size, &self.snapshot, offset, length)
+            .await?;
+        if data.len() != length {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "immutable input range length mismatch",
+            ));
+        }
+        Ok(data)
     }
     /// Read only a file explicitly in the input snapshot. Unlike ordinary
     /// execution reads, this never consults mounts or the output registry.

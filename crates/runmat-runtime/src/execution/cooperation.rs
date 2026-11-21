@@ -18,6 +18,38 @@ pub(in crate::execution) use cancellable_await::run as await_original_cancellati
 mod owned_blocking;
 pub use owned_blocking::OwnedCpuPayload;
 
+/// Poll an operation under its original invocation and owner. Check the
+/// caller's lease before and after every poll, and drop the child in its
+/// prepared scope if cancellation or lease replacement wins.
+pub async fn await_fenced_operation<T>(
+    runtime: &crate::context::RuntimeContext,
+    original: CancellationToken,
+    check: impl Fn() -> crate::BuiltinResult<()>,
+    operation: impl std::future::Future<Output = crate::BuiltinResult<T>>,
+) -> crate::BuiltinResult<T> {
+    use std::{future::Future, task::Poll};
+
+    check()?;
+    let scope = runtime.prepare_poll_scope()?;
+    let mut child = std::pin::pin!(scope.construct_result_unboxed(|_| operation));
+    cancellable_await::run(
+        &original,
+        std::future::poll_fn(|cx| {
+            let _scope = runtime.enter();
+            if let Err(error) = check() {
+                return Poll::Ready(Err(error));
+            }
+            let output = child.as_mut().poll(cx);
+            match check() {
+                Ok(()) => output,
+                Err(error) => Poll::Ready(Err(error)),
+            }
+        }),
+    )
+    .await
+    .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?
+}
+
 #[cfg(test)]
 type CpuTurn = dyn Fn() -> RuntimeServiceFuture<Result<(), ExecutionServiceError>>;
 

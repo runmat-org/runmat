@@ -1,59 +1,17 @@
 use super::*;
 
-pub(crate) fn format_integer_complex_value(real: &IntValue, imag: &IntValue) -> String {
-    if imag.is_zero() {
-        return format_integer_value(real);
-    }
-    if real.is_zero() {
-        return format!("{}i", format_integer_value(imag));
-    }
-    if integer_value_is_negative(imag) {
-        return format!(
-            "{}-{}i",
-            format_integer_value(real),
-            format_integer_magnitude(imag)
-        );
-    }
-    format!(
-        "{}+{}i",
-        format_integer_value(real),
-        format_integer_value(imag)
-    )
-}
-
-fn format_integer_value(value: &IntValue) -> String {
-    match value {
-        IntValue::I8(value) => value.to_string(),
-        IntValue::I16(value) => value.to_string(),
-        IntValue::I32(value) => value.to_string(),
-        IntValue::I64(value) => value.to_string(),
-        IntValue::U8(value) => value.to_string(),
-        IntValue::U16(value) => value.to_string(),
-        IntValue::U32(value) => value.to_string(),
-        IntValue::U64(value) => value.to_string(),
-    }
-}
-
-fn integer_value_is_negative(value: &IntValue) -> bool {
-    match value {
-        IntValue::I8(value) => *value < 0,
-        IntValue::I16(value) => *value < 0,
-        IntValue::I32(value) => *value < 0,
-        IntValue::I64(value) => *value < 0,
-        IntValue::U8(_) | IntValue::U16(_) | IntValue::U32(_) | IntValue::U64(_) => false,
-    }
-}
-
-fn format_integer_magnitude(value: &IntValue) -> String {
-    match value {
-        IntValue::I8(value) => value.unsigned_abs().to_string(),
-        IntValue::I16(value) => value.unsigned_abs().to_string(),
-        IntValue::I32(value) => value.unsigned_abs().to_string(),
-        IntValue::I64(value) => value.unsigned_abs().to_string(),
-        IntValue::U8(value) => value.to_string(),
-        IntValue::U16(value) => value.to_string(),
-        IntValue::U32(value) => value.to_string(),
-        IntValue::U64(value) => value.to_string(),
+pub(crate) fn write_integer_complex_value(
+    out: &mut dyn std::fmt::Write,
+    real: &IntValue,
+    imaginary: &IntValue,
+) -> std::fmt::Result {
+    // Every signed and unsigned integer storage class is exact in i128.
+    let (real, imaginary) = (real.to_i128(), imaginary.to_i128());
+    match (real, imaginary) {
+        (real, 0) => write!(out, "{real}"),
+        (0, imaginary) => write!(out, "{imaginary}i"),
+        (real, imaginary) if imaginary < 0 => write!(out, "{real}{imaginary}i"),
+        (real, imaginary) => write!(out, "{real}+{imaginary}i"),
     }
 }
 
@@ -67,33 +25,20 @@ pub(crate) fn should_expand_nd_display(shape: &[usize]) -> bool {
         )
 }
 
-fn column_major_strides(shape: &[usize]) -> Vec<usize> {
-    let mut strides = Vec::with_capacity(shape.len());
-    let mut stride = 1usize;
-    for &dim in shape {
-        strides.push(stride);
-        stride = stride.saturating_mul(dim);
-    }
-    strides
-}
-
-fn decode_page_coords(mut page_index: usize, page_shape: &[usize]) -> Vec<usize> {
-    let mut coords = Vec::with_capacity(page_shape.len());
-    for &dim in page_shape {
-        if dim == 0 {
-            coords.push(0);
-        } else {
-            coords.push(page_index % dim);
-            page_index /= dim;
+pub(crate) fn write_dimensions(f: &mut dyn fmt::Write, shape: &[usize]) -> fmt::Result {
+    for (axis, dimension) in shape.iter().enumerate() {
+        if axis > 0 {
+            f.write_char('x')?;
         }
+        write!(f, "{dimension}")?;
     }
-    coords
+    Ok(())
 }
 
 pub(crate) fn write_nd_pages(
-    f: &mut fmt::Formatter<'_>,
+    f: &mut dyn fmt::Write,
     shape: &[usize],
-    mut write_element: impl FnMut(&mut fmt::Formatter<'_>, usize) -> fmt::Result,
+    mut write_element: impl FnMut(&mut dyn fmt::Write, usize) -> fmt::Result,
 ) -> fmt::Result {
     if shape.len() <= 2 {
         return Ok(());
@@ -109,22 +54,20 @@ pub(crate) fn write_nd_pages(
     if page_count == 0 {
         return write!(f, "[]");
     }
-    let strides = column_major_strides(shape);
+    let page_len = rows.checked_mul(cols).ok_or(fmt::Error)?;
     for page_index in 0..page_count {
         if page_index > 0 {
             write!(f, "\n\n")?;
         }
-        let coords = decode_page_coords(page_index, &shape[2..]);
+        let mut coordinates = page_index;
         write!(f, "(:, :")?;
-        for &coord in &coords {
-            write!(f, ", {}", coord + 1)?;
+        for &extent in &shape[2..] {
+            write!(f, ", {}", coordinates % extent + 1)?;
+            coordinates /= extent;
         }
         write!(f, ") =")?;
 
-        let mut page_base = 0usize;
-        for (offset, &coord) in coords.iter().enumerate() {
-            page_base += coord * strides[offset + 2];
-        }
+        let page_base = page_index.checked_mul(page_len).ok_or(fmt::Error)?;
         for r in 0..rows {
             writeln!(f)?;
             write!(f, "  ")?;
@@ -142,13 +85,12 @@ pub(crate) fn write_nd_pages(
 
 impl fmt::Display for Tensor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let format_element = |idx: usize| {
-            let value = self
-                .numeric_value_at(idx)
-                .expect("display index is within tensor storage");
+        let mode = get_display_format();
+        let write_element = |f: &mut dyn fmt::Write, idx| {
+            let value = self.numeric_value_at(idx).ok_or(fmt::Error)?;
             match value.into_int_value() {
-                Some(value) => value.decimal_string(),
-                None => format_number(value.materialize_f64()),
+                Some(value) => value.write_decimal(f),
+                None => crate::write_number(f, value.materialize_f64(), mode),
             }
         };
 
@@ -160,7 +102,7 @@ impl fmt::Display for Tensor {
                     if i > 0 {
                         write!(f, " ")?;
                     }
-                    write!(f, "{}", format_element(i))?;
+                    write_element(f, i)?;
                 }
                 write!(f, "]")
             }
@@ -175,16 +117,14 @@ impl fmt::Display for Tensor {
                         if c > 0 {
                             write!(f, "  ")?;
                         }
-                        write!(f, "{}", format_element(r + c * rows))?;
+                        write_element(f, r + c * rows)?;
                     }
                 }
                 Ok(())
             }
             _ => {
                 if should_expand_nd_display(self.shape()) {
-                    write_nd_pages(f, self.shape(), |f, idx| {
-                        write!(f, "{}", format_element(idx))
-                    })
+                    write_nd_pages(f, self.shape(), write_element)
                 } else {
                     write!(f, "Tensor(shape={:?})", self.shape())
                 }
@@ -241,18 +181,11 @@ impl fmt::Display for StringArray {
         };
         let count = self.data.len();
         if count == 1 && rows == 1 && cols == 1 {
-            let v = &self.data[0];
-            return match v {
-                StringElement::Missing => write!(f, "<missing>"),
-                StringElement::Text(text) => {
-                    let escaped = text.as_str().replace('"', "\\\"");
-                    write!(f, "\"{escaped}\"")
-                }
-            };
+            return write_string_element(f, &self.data[0]);
         }
         if self.shape.len() > 2 {
-            let dims: Vec<String> = self.shape.iter().map(|d| d.to_string()).collect();
-            return write!(f, "{} string array", dims.join("x"));
+            write_dimensions(f, &self.shape)?;
+            return f.write_str(" string array");
         }
         write!(f, "{rows}x{cols} string array")?;
         if rows == 0 || cols == 0 {
@@ -265,18 +198,25 @@ impl fmt::Display for StringArray {
                 if c > 0 {
                     write!(f, "  ")?;
                 }
-                let v = &self.data[r + c * rows];
-                match v {
-                    StringElement::Missing => write!(f, "<missing>")?,
-                    StringElement::Text(text) => {
-                        let escaped = text.as_str().replace('"', "\\\"");
-                        write!(f, "\"{escaped}\"")?;
-                    }
-                }
+                write_string_element(f, &self.data[r + c * rows])?;
             }
         }
         Ok(())
     }
+}
+
+fn write_string_element(f: &mut dyn fmt::Write, value: &StringElement) -> fmt::Result {
+    let Some(text) = value.as_str() else {
+        return f.write_str("<missing>");
+    };
+    f.write_char('"')?;
+    for (index, part) in text.split('"').enumerate() {
+        if index > 0 {
+            f.write_str("\\\"")?;
+        }
+        f.write_str(part)?;
+    }
+    f.write_char('"')
 }
 
 impl fmt::Display for LogicalArray {
@@ -319,8 +259,8 @@ impl fmt::Display for LogicalArray {
                         write!(f, "{}", if self.data[idx] != 0 { 1 } else { 0 })
                     })
                 } else {
-                    let dims: Vec<String> = self.shape.iter().map(|d| d.to_string()).collect();
-                    write!(f, "{} logical array", dims.join("x"))
+                    write_dimensions(f, &self.shape)?;
+                    f.write_str(" logical array")
                 }
             }
         }
@@ -330,22 +270,26 @@ impl fmt::Display for LogicalArray {
 impl fmt::Display for CharArray {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.shape.len() > 2 {
-            let dims: Vec<String> = self.shape.iter().map(|d| d.to_string()).collect();
-            return write!(f, "{} char array", dims.join("x"));
+            write_dimensions(f, &self.shape)?;
+            return f.write_str(" char array");
         }
         for r in 0..self.rows {
             writeln!(f)?;
             write!(f, "  ")?; // Indent
             let row = &self.data()[r * self.cols..(r + 1) * self.cols];
-            match String::from_utf16(&row.iter().map(|unit| unit.raw()).collect::<Vec<_>>()) {
-                Ok(text) => write!(f, "{text}")?,
-                Err(_) => {
-                    for unit in row {
-                        if unit.is_surrogate() {
-                            write!(f, "\\u{:04X}", unit.raw())?;
-                        } else if let Some(value) = char::from_u32(unit.raw() as u32) {
-                            write!(f, "{value}")?;
-                        }
+            let decoded = || char::decode_utf16(row.iter().map(|unit| unit.raw()));
+            if decoded().all(|unit| unit.is_ok()) {
+                for character in decoded() {
+                    write!(f, "{}", character.map_err(|_| fmt::Error)?)?;
+                }
+            } else {
+                // Ordinary Value display escapes every surrogate in an
+                // invalid row, including valid pairs earlier in that row.
+                for unit in row {
+                    if unit.is_surrogate() {
+                        write!(f, "\\u{:04X}", unit.raw())?;
+                    } else if let Some(value) = char::from_u32(unit.raw() as u32) {
+                        write!(f, "{value}")?;
                     }
                 }
             }

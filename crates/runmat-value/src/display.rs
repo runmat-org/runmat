@@ -1,6 +1,6 @@
 use crate::array::{should_expand_nd_display, write_nd_pages};
 use crate::*;
-use std::fmt;
+use std::fmt::{self, Write};
 
 mod context;
 pub use context::{
@@ -40,190 +40,199 @@ pub enum FormatMode {
 
 /// Format a number using the selected session owner, or the bare-value fallback.
 pub fn format_number(value: f64) -> String {
-    let mode = get_display_format();
+    let mut text = String::new();
+    write_number(&mut text, value, get_display_format()).expect("writing to a String");
+    text
+}
+
+/// Write the numeric display representation without allocating an intermediate string.
+pub fn write_number(out: &mut dyn fmt::Write, value: f64, mode: FormatMode) -> fmt::Result {
     if mode == FormatMode::Plus && !value.is_nan() {
-        return match value.partial_cmp(&0.0) {
+        return out.write_str(match value.partial_cmp(&0.0) {
             Some(std::cmp::Ordering::Greater) => "+",
             Some(std::cmp::Ordering::Less) => "-",
             _ => " ",
-        }
-        .to_owned();
+        });
     }
     if value.is_nan() {
-        return "NaN".to_string();
+        return out.write_str("NaN");
     }
     if value.is_infinite() {
-        return if value.is_sign_negative() {
+        return out.write_str(if value.is_sign_negative() {
             "-Inf"
         } else {
             "Inf"
-        }
-        .to_string();
+        });
     }
     if mode == FormatMode::Hex {
-        return fmt_hex(value);
+        return write!(out, "{:016x}", value.to_bits());
     }
     let v = if value == 0.0 { 0.0 } else { value };
     match mode {
-        FormatMode::Short => fmt_short(v),
-        FormatMode::Long => fmt_long(v),
-        FormatMode::ShortE => fmt_sci(v, 4),
-        FormatMode::LongE => fmt_sci(v, 14),
-        FormatMode::ShortG => fmt_compact(v, 5),
-        FormatMode::LongG => fmt_compact(v, 15),
-        FormatMode::ShortEng => fmt_eng(v, Some(4)),
-        FormatMode::LongEng => fmt_eng(v, None),
-        FormatMode::Bank => format!("{v:.2}"),
+        FormatMode::Short => write_fixed_or_scientific(out, v, 4, 4),
+        FormatMode::Long => write_fixed_or_scientific(out, v, 15, 14),
+        FormatMode::ShortE => write_scientific(out, v, 4),
+        FormatMode::LongE => write_scientific(out, v, 14),
+        FormatMode::ShortG => write_compact(out, v, 5),
+        FormatMode::LongG => write_compact(out, v, 15),
+        FormatMode::ShortEng => write_engineering(out, v, Some(4)),
+        FormatMode::LongEng => write_engineering(out, v, None),
+        FormatMode::Bank => write!(out, "{v:.2}"),
         FormatMode::Plus => unreachable!("sign display handled before numeric formatting"),
-        FormatMode::Rational => fmt_rational(v),
+        FormatMode::Rational => write_rational(out, v),
         FormatMode::Hex => unreachable!("hex mode handled before zero normalization"),
     }
 }
 
-/// Reformat Rust's `e`-notation exponent into MATLAB style (`e+02`, `e-03`).
-fn matlab_exp(s: &str) -> String {
-    if let Some(e_pos) = s.find('e') {
-        let mantissa = &s[..e_pos];
-        let exp: i32 = s[e_pos + 1..].parse().unwrap_or(0);
-        let sign = if exp >= 0 { '+' } else { '-' };
-        format!("{mantissa}e{sign}{:02}", exp.unsigned_abs())
-    } else {
-        s.to_string()
+// Used only for scientific notation or the compact fixed interval [1e-4, 1e6).
+// The largest supported mantissa has 19 fractional digits; even with a sign,
+// point, seven integer digits, and an exponent, the scratch fits on the stack.
+struct NumberScratch {
+    bytes: [u8; 40],
+    len: usize,
+}
+
+impl NumberScratch {
+    fn new() -> Self {
+        Self {
+            bytes: [0; 40],
+            len: 0,
+        }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..self.len]).expect("whole UTF-8 writes")
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
     }
 }
 
-fn fmt_sci(v: f64, dec: usize) -> String {
-    if v == 0.0 {
-        return format!("0.{:0>dec$}e+00", 0, dec = dec);
+impl fmt::Write for NumberScratch {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        let end = self.len.checked_add(value.len()).ok_or(fmt::Error)?;
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(value.as_bytes());
+        self.len = end;
+        Ok(())
     }
-    let s = format!("{v:.dec$e}");
-    matlab_exp(&s)
 }
 
-fn fmt_eng(value: f64, fractional_digits: Option<usize>) -> String {
-    use std::fmt::Write;
+fn scientific_parts(text: &str) -> Result<(&str, i32), fmt::Error> {
+    let (mantissa, exponent) = text.split_once('e').ok_or(fmt::Error)?;
+    Ok((mantissa, exponent.parse().map_err(|_| fmt::Error)?))
+}
 
-    fn parts(scientific: &str) -> (&str, i32) {
-        let (mantissa, exponent) = scientific
-            .split_once('e')
-            .expect("Rust scientific notation contains an exponent");
-        (mantissa, exponent.parse().expect("numeric exponent"))
-    }
+fn write_exponent(out: &mut dyn fmt::Write, exponent: i32, width: usize) -> fmt::Result {
+    let sign = if exponent < 0 { '-' } else { '+' };
+    write!(out, "e{sign}{:0width$}", exponent.unsigned_abs())
+}
 
+fn write_scientific(out: &mut dyn fmt::Write, v: f64, decimals: usize) -> fmt::Result {
+    let mut scratch = NumberScratch::new();
+    write!(scratch, "{v:.decimals$e}")?;
+    let (mantissa, exponent) = scientific_parts(scratch.as_str())?;
+    out.write_str(mantissa)?;
+    write_exponent(out, exponent, 2)
+}
+
+fn write_engineering(
+    out: &mut dyn fmt::Write,
+    value: f64,
+    fractional_digits: Option<usize>,
+) -> fmt::Result {
     // Place the decimal point using the digits from the scientific formatter.
     // Scaling the float itself could underflow for the smallest subnormals.
     let magnitude = value.abs();
-    let initial = format!("{magnitude:e}");
-    let (_, exponent) = parts(&initial);
+    let mut scratch = NumberScratch::new();
+    write!(scratch, "{magnitude:e}")?;
+    let (_, exponent) = scientific_parts(scratch.as_str())?;
     let decimals = fractional_digits.map_or(14, |count| count + exponent.rem_euclid(3) as usize);
-    let rounded = format!("{magnitude:.decimals$e}");
-    let (mantissa, exponent) = parts(&rounded);
+    scratch.clear();
+    write!(scratch, "{magnitude:.decimals$e}")?;
+    let (mantissa, exponent) = scientific_parts(scratch.as_str())?;
     let leading_digits = exponent.rem_euclid(3) as usize + 1;
     let exponent = exponent.div_euclid(3) * 3;
     let decimals = fractional_digits.unwrap_or(15 - leading_digits);
     let mut digits = mantissa.chars().filter(|digit| *digit != '.');
-    let mut output = String::with_capacity(24);
     if value.is_sign_negative() {
-        output.push('-');
+        out.write_char('-')?;
     }
     for _ in 0..leading_digits {
-        output.push(digits.next().unwrap_or('0'));
+        out.write_char(digits.next().unwrap_or('0'))?;
     }
-    output.push('.');
+    out.write_char('.')?;
     for _ in 0..decimals {
-        output.push(digits.next().unwrap_or('0'));
+        out.write_char(digits.next().unwrap_or('0'))?;
     }
-    let sign = if exponent < 0 { '-' } else { '+' };
-    write!(output, "e{sign}{:03}", exponent.unsigned_abs()).expect("writing to String");
-    output
+    write_exponent(out, exponent, 3)
 }
 
-fn fmt_short(v: f64) -> String {
+fn write_fixed_or_scientific(
+    out: &mut dyn fmt::Write,
+    v: f64,
+    fixed: usize,
+    scientific: usize,
+) -> fmt::Result {
     let abs = v.abs();
     if abs == 0.0 {
-        return "0".to_string();
+        return out.write_str("0");
     }
     if v.fract() == 0.0 && abs < 1e15 {
-        return format!("{}", v as i64);
+        return write!(out, "{}", v as i64);
     }
     if (0.001..10000.0).contains(&abs) {
-        format!("{:.4}", v)
+        write!(out, "{v:.fixed$}")
     } else {
-        fmt_sci(v, 4)
+        write_scientific(out, v, scientific)
     }
 }
 
-fn fmt_long(v: f64) -> String {
-    let abs = v.abs();
-    if abs == 0.0 {
-        return "0".to_string();
-    }
-    if v.fract() == 0.0 && abs < 1e15 {
-        return format!("{}", v as i64);
-    }
-    if (0.001..10000.0).contains(&abs) {
-        format!("{:.15}", v)
+fn trim_decimal(s: &str) -> &str {
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.')
     } else {
-        fmt_sci(v, 14)
+        s
     }
 }
 
-fn fmt_compact(v: f64, sig_digits: usize) -> String {
+fn write_compact(out: &mut dyn fmt::Write, v: f64, sig_digits: usize) -> fmt::Result {
     let abs = v.abs();
     if abs == 0.0 {
-        return "0".to_string();
+        return out.write_str("0");
     }
-    let use_scientific = !(1e-4..1e6).contains(&abs);
-    if use_scientific {
+    let mut scratch = NumberScratch::new();
+    if !(1e-4..1e6).contains(&abs) {
         let dec = sig_digits - 1;
-        let s = format!("{v:.dec$e}");
-        // trim trailing zeros in mantissa then reformat exponent
-        if let Some(e_pos) = s.find('e') {
-            let exp_part = &s[e_pos..];
-            let mut mantissa = s[..e_pos].to_string();
-            if let Some(dot) = mantissa.find('.') {
-                let mut end = mantissa.len();
-                while end > dot + 1 && mantissa.as_bytes()[end - 1] == b'0' {
-                    end -= 1;
-                }
-                if mantissa.as_bytes()[end - 1] == b'.' {
-                    end -= 1;
-                }
-                mantissa.truncate(end);
-            }
-            return matlab_exp(&format!("{mantissa}{exp_part}"));
-        }
-        return matlab_exp(&s);
+        write!(scratch, "{v:.dec$e}")?;
+        let (mantissa, exponent) = scientific_parts(scratch.as_str())?;
+        out.write_str(trim_decimal(mantissa))?;
+        return write_exponent(out, exponent, 2);
     }
     let exp10 = abs.log10().floor() as i32;
     let decimals = ((sig_digits as i32 - 1 - exp10).max(0)) as usize;
     let pow = 10f64.powi(decimals as i32);
     let rounded = (v * pow).round() / pow;
-    let mut s = format!("{rounded:.decimals$}");
-    if let Some(dot) = s.find('.') {
-        let mut end = s.len();
-        while end > dot + 1 && s.as_bytes()[end - 1] == b'0' {
-            end -= 1;
-        }
-        if s.as_bytes()[end - 1] == b'.' {
-            end -= 1;
-        }
-        s.truncate(end);
-    }
-    if s.is_empty() || s == "-0" {
-        s = "0".to_string();
-    }
-    s
+    write!(scratch, "{rounded:.decimals$}")?;
+    let text = trim_decimal(scratch.as_str());
+    out.write_str(if text.is_empty() || text == "-0" {
+        "0"
+    } else {
+        text
+    })
 }
 
-fn fmt_rational(v: f64) -> String {
+fn write_rational(out: &mut dyn fmt::Write, v: f64) -> fmt::Result {
     if v == 0.0 {
-        return "0".to_string();
+        return out.write_str("0");
     }
     let negative = v < 0.0;
     let abs = v.abs();
     if v.fract() == 0.0 && abs < 1e15 {
-        return format!("{}", v as i64);
+        return write!(out, "{}", v as i64);
     }
     // Continued fraction convergents; stop at the first one within MATLAB's
     // 5e-7 relative tolerance (matches `format rational` behaviour for pi → 355/113).
@@ -264,32 +273,46 @@ fn fmt_rational(v: f64) -> String {
     }
     let sign = if negative { "-" } else { "" };
     if best_d == 1 {
-        format!("{sign}{best_n}")
+        write!(out, "{sign}{best_n}")
     } else {
-        format!("{sign}{best_n}/{best_d}")
+        write!(out, "{sign}{best_n}/{best_d}")
     }
 }
 
-fn fmt_hex(v: f64) -> String {
-    format!("{:016x}", v.to_bits())
+/// Write both components with one selected presentation and no intermediate text.
+pub fn write_complex_number(
+    out: &mut dyn fmt::Write,
+    real: f64,
+    imaginary: f64,
+    mode: FormatMode,
+) -> fmt::Result {
+    if imaginary == 0.0 {
+        return write_number(out, real, mode);
+    }
+    if real == 0.0 {
+        write_number(out, imaginary, mode)?;
+    } else {
+        write_number(out, real, mode)?;
+        out.write_char(if imaginary < 0.0 { '-' } else { '+' })?;
+        write_number(
+            out,
+            if imaginary < 0.0 {
+                imaginary.abs()
+            } else {
+                imaginary
+            },
+            mode,
+        )?;
+    }
+    out.write_char('i')
 }
 
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Value::Int(i) => write!(f, "{}", i.decimal_string()),
-            Value::Num(n) => write!(f, "{}", format_number(*n)),
-            Value::Complex(re, im) => {
-                if *im == 0.0 {
-                    write!(f, "{}", format_number(*re))
-                } else if *re == 0.0 {
-                    write!(f, "{}i", format_number(*im))
-                } else if *im < 0.0 {
-                    write!(f, "{}-{}i", format_number(*re), format_number(im.abs()))
-                } else {
-                    write!(f, "{}+{}i", format_number(*re), format_number(*im))
-                }
-            }
+            Value::Int(i) => i.write_decimal(f),
+            Value::Num(n) => write_number(f, *n, get_display_format()),
+            Value::Complex(re, im) => write_complex_number(f, *re, *im, get_display_format()),
             Value::Bool(b) => write!(f, "{}", if *b { 1 } else { 0 }),
             Value::LogicalArray(la) => write!(f, "{la}"),
             Value::String(StringElement::Text(text)) => write!(f, "'{text}'"),
@@ -392,6 +415,7 @@ impl fmt::Display for Value {
 
 impl fmt::Display for ComplexTensor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mode = get_display_format();
         match self.shape().len() {
             0 | 1 => {
                 write!(f, "[")?;
@@ -399,8 +423,7 @@ impl fmt::Display for ComplexTensor {
                     if i > 0 {
                         write!(f, " ")?;
                     }
-                    let s = self.format_element(i);
-                    write!(f, "{s}")?;
+                    self.write_element(f, i, mode)?;
                 }
                 write!(f, "]")
             }
@@ -413,8 +436,7 @@ impl fmt::Display for ComplexTensor {
                         if c > 0 {
                             write!(f, " ")?;
                         }
-                        let s = self.format_element(r + c * rows);
-                        write!(f, "{s}")?;
+                        self.write_element(f, r + c * rows, mode)?;
                     }
                     if r + 1 < rows {
                         write!(f, "; ")?;
@@ -424,9 +446,7 @@ impl fmt::Display for ComplexTensor {
             }
             _ => {
                 if should_expand_nd_display(self.shape()) {
-                    write_nd_pages(f, self.shape(), |f, idx| {
-                        write!(f, "{}", self.format_element(idx))
-                    })
+                    write_nd_pages(f, self.shape(), |f, idx| self.write_element(f, idx, mode))
                 } else {
                     write!(f, "ComplexTensor(shape={:?})", self.shape())
                 }
@@ -438,7 +458,7 @@ impl fmt::Display for ComplexTensor {
 #[cfg(test)]
 mod display_tests {
     use super::{
-        fmt_rational, format_number, set_display_format, ComplexTensor, FormatMode,
+        format_number, set_display_format, write_number, ComplexTensor, FormatMode,
         IntegerComplexStorage, IntegerStorage, LogicalArray, Tensor,
     };
 
@@ -446,16 +466,28 @@ mod display_tests {
     fn fmt_rational_large_value_with_tiny_fract_does_not_overflow() {
         // abs ~1e15 with a small fractional part: q*n1 would overflow i64 without
         // checked arithmetic.
-        let result = std::panic::catch_unwind(|| fmt_rational(1_000_000_000_000_000.000_1));
+        let result = std::panic::catch_unwind(|| {
+            write_number(
+                &mut String::new(),
+                1_000_000_000_000_000.000_1,
+                FormatMode::Rational,
+            )
+        });
         assert!(
-            result.is_ok(),
+            matches!(result, Ok(Ok(()))),
             "fmt_rational panicked on large value with tiny fract"
         );
 
         // Negative counterpart.
-        let result = std::panic::catch_unwind(|| fmt_rational(-1_000_000_000_000_000.000_1));
+        let result = std::panic::catch_unwind(|| {
+            write_number(
+                &mut String::new(),
+                -1_000_000_000_000_000.000_1,
+                FormatMode::Rational,
+            )
+        });
         assert!(
-            result.is_ok(),
+            matches!(result, Ok(Ok(()))),
             "fmt_rational panicked on negative large value with tiny fract"
         );
     }
@@ -499,14 +531,13 @@ mod display_tests {
     fn dense_integer_nd_display_uses_exact_storage_values() {
         let tensor = Tensor::new_integer(
             IntegerStorage::U64(vec![u64::MAX, 9_007_199_254_740_993, 7, 8]),
-            vec![1, 2, 2],
+            vec![1, 1, 2, 2],
         )
         .expect("uint64 nd tensor");
-        let rendered = tensor.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
-        assert!(rendered.contains("18446744073709551615"));
-        assert!(rendered.contains("9007199254740993"));
+        assert_eq!(
+            tensor.to_string(),
+            "(:, :, 1, 1) =\n  18446744073709551615\n\n(:, :, 2, 1) =\n  9007199254740993\n\n(:, :, 1, 2) =\n  7\n\n(:, :, 2, 2) =\n  8"
+        );
     }
 
     #[test]
@@ -562,6 +593,26 @@ mod display_tests {
         assert_eq!(
             tensor.to_string(),
             format!("[1-{}i]", i64::MIN.unsigned_abs())
+        );
+    }
+
+    #[test]
+    fn character_and_nested_cell_display_preserve_utf16_row_fallback() {
+        use crate::{CellArray, CharArray, Utf16CodeUnit, Value};
+
+        let array = CharArray::from_code_units(
+            [0xd83d, 0xde42, b'!' as u16, 0xd83d, 0xde42, 0xd800]
+                .map(Utf16CodeUnit::from_raw)
+                .to_vec(),
+            2,
+            3,
+        )
+        .unwrap();
+        assert_eq!(array.to_string(), "\n  🙂!\n  \\uD83D\\uDE42\\uD800");
+        let cell = CellArray::new(vec![Value::CharArray(array)], 1, 1).unwrap();
+        assert_eq!(
+            cell.to_string(),
+            "1x1 cell array\n  {\n  🙂!\n  \\uD83D\\uDE42\\uD800}"
         );
     }
 

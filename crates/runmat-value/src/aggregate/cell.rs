@@ -358,9 +358,9 @@ pub(crate) fn shape_rows_cols(shape: &[usize]) -> (usize, usize) {
 
 impl fmt::Display for CellArray {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let dims: Vec<String> = self.shape.iter().map(|d| d.to_string()).collect();
         if self.shape.len() > 2 {
-            return write!(f, "{} cell array", dims.join("x"));
+            crate::array::write_dimensions(f, &self.shape)?;
+            return f.write_str(" cell array");
         }
         write!(f, "{}x{} cell array", self.rows, self.cols)?;
         if self.rows == 0 || self.cols == 0 {
@@ -373,7 +373,7 @@ impl fmt::Display for CellArray {
                 if c > 0 {
                     write!(f, "  ")?;
                 }
-                let value = self.get(r, c).unwrap_or_else(|_| Value::Num(f64::NAN));
+                let value = self.data().get(r * self.cols + c).ok_or(fmt::Error)?;
                 write!(f, "{{{value}}}")?;
             }
         }
