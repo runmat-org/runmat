@@ -12,6 +12,7 @@ pub(crate) use constraint_equality::constraint_values_equal;
 pub(crate) use context::current_diagnostic_source;
 pub(crate) use context::{
     evaluate_active_failure_callbacks, register_failure_callback, register_failure_text,
+    record_passing_diagnostic, wants_passing_diagnostics,
 };
 pub use failure_callbacks::{
     finish_capture as finish_failure_diagnostic_capture, FailureCallbackRegistry,
@@ -34,7 +35,7 @@ pub use objects::{
 pub use records::recorded_test_details_in_context;
 pub(crate) use records::{select as select_diagnostic_records, RecordSelection};
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
-pub use runner_text::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
+pub use runner_text::{DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput, TestVerbosity};
 pub(crate) use services::run_test_suite_in_context;
 pub use services::{
     discover_tests, discover_tests_in_context, install_test_services, run_tests,

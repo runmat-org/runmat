@@ -1,11 +1,13 @@
 use runmat_builtins::{
-    BuiltinDescriptor, TESTRUNNER_DESCRIPTOR, TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
-    WITH_DEFAULT_PLUGINS_DESCRIPTOR, WITH_NO_PLUGINS_DESCRIPTOR, WITH_TEXT_OUTPUT_DESCRIPTOR,
-    XML_PLUGIN_FOR_JUNIT_DESCRIPTOR,
+    BuiltinDescriptor, DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR, TESTRUNNER_DESCRIPTOR,
+    TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS, WITH_DEFAULT_PLUGINS_DESCRIPTOR,
+    WITH_NO_PLUGINS_DESCRIPTOR, WITH_TEXT_OUTPUT_DESCRIPTOR, XML_PLUGIN_FOR_JUNIT_DESCRIPTOR,
 };
 use runmat_value::Value;
 
-use crate::testing::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
+use crate::testing::{
+    DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput, TestVerbosity,
+};
 use crate::{build_runtime_error, BuiltinResult};
 
 const TEST_RUNNER_CLASS: runmat_types::StaticClassIdentity =
@@ -16,6 +18,8 @@ const JUNIT_FILENAME_PROPERTY: &str = "__runmat_junit_filename";
 const JUNIT_DETAIL_PROPERTY: &str = "__runmat_junit_detail";
 const XML_PLUGIN_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::UNIT_TEST_XML_PLUGIN;
+const RECORDING_PLUGIN_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::standard::UNIT_TEST_RECORDING_PLUGIN;
 
 #[runmat_macros::runtime_builtin(
     name = "testrunner",
@@ -41,7 +45,7 @@ async fn testrunner(
             name if name.eq_ignore_ascii_case("minimal") => TestRunnerOutput::default(),
             name if name.eq_ignore_ascii_case("textoutput") => TestRunnerOutput {
                 text: Some(settings),
-                record_logging: None,
+                recording: None,
             },
             _ => return Err(runner_error("testrunner: expected minimal or textoutput")),
         }
@@ -92,7 +96,7 @@ async fn with_text_output(
         runtime.as_ref(),
         TestRunnerOutput {
             text: Some(text_output),
-            record_logging: None,
+            recording: None,
         },
     )
     .await
@@ -235,6 +239,146 @@ fn junit_plugin_error(message: &str) -> crate::RuntimeError {
         .build()
 }
 
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn diagnostics_recording_plugin(
+    runtime: Option<crate::context::RuntimeContext>,
+    options: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let runtime = runtime.as_ref();
+    let identity = RECORDING_PLUGIN_CLASS.display_name();
+    validate_constructor_outputs(runtime, &DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR, identity)?;
+    let error = |message| {
+        build_runtime_error(message)
+            .with_identifier("RunMat:Testing:InvalidRecordingPlugin")
+            .with_builtin(identity)
+            .build()
+    };
+    if !options.len().is_multiple_of(2) {
+        return Err(error(
+            "diagnostic recording options require name-value pairs",
+        ));
+    }
+    let mut settings = DiagnosticRecordingSettings::default();
+    let mut supplied = [false; 3];
+    for pair in options.chunks_exact(2) {
+        let (Some(name), Some(value)) = (pair.get(0), pair.get(1)) else {
+            unreachable!("complete option pair");
+        };
+        let name = scalar_text(runtime, name)?;
+        let slot = [
+            "IncludingPassingDiagnostics",
+            "OutputDetail",
+            "LoggingLevel",
+        ]
+        .iter()
+        .position(|key| key.eq_ignore_ascii_case(name.as_str()))
+        .ok_or_else(|| error("unknown diagnostic recording option"))?;
+        if std::mem::replace(&mut supplied[slot], true) {
+            return Err(error(
+                "diagnostic recording options may be supplied only once",
+            ));
+        }
+        match slot {
+            0 => {
+                settings.include_passing = match value {
+                    Value::Bool(flag) => *flag,
+                    other => match TestVerbosity::from_numeric_scalar(other) {
+                        Some(TestVerbosity::None) => false,
+                        Some(TestVerbosity::Terse) => true,
+                        _ => return Err(error(
+                            "IncludingPassingDiagnostics requires scalar logical or numeric 0/1",
+                        )),
+                    },
+                };
+            }
+            _ => {
+                let level = TestVerbosity::from_option_value(runtime, value)?
+                    .ok_or_else(|| error("verbosity requires a level from 0 to 4"))?;
+                if slot == 1 {
+                    settings.detail = level;
+                } else {
+                    settings.logging = level;
+                }
+            }
+        }
+    }
+    crate::testing::ensure_testing_classes();
+    crate::testing::ensure_verbosity_class();
+    let create = crate::new_handle_object_builtin(RECORDING_PLUGIN_CLASS.into());
+    let plugin = match runtime {
+        Some(runtime) => runtime.scope(create).await?,
+        None => create.await?,
+    };
+    let plugin = crate::execution::RootedValue::in_optional_context(plugin, runtime)?;
+    let include = crate::execution::RootedValue::in_optional_context(
+        Value::Bool(settings.include_passing),
+        runtime,
+    )?;
+    set_runner_property(
+        runtime,
+        plugin.value(),
+        "IncludePassingDiagnostics",
+        &include,
+    )?;
+    let verbosity_class = runmat_types::standard::UNIT_TEST_VERBOSITY.owned();
+    for (name, level) in [
+        ("OutputDetail", settings.detail),
+        ("LoggingLevel", settings.logging),
+    ] {
+        let level = crate::object::resolve::enumeration_value_in(
+            runtime,
+            &verbosity_class,
+            level.member(),
+        )?;
+        set_runner_property(runtime, plugin.value(), name, &level)?;
+    }
+    Ok(plugin)
+}
+
+fn recording_plugin_settings(plugin: &Value) -> BuiltinResult<Option<DiagnosticRecordingSettings>> {
+    let Value::HandleObject(handle) = plugin else {
+        return Ok(None);
+    };
+    if !handle.class_name.is(RECORDING_PLUGIN_CLASS) {
+        return Ok(None);
+    }
+    let invalid = || {
+        build_runtime_error("invalid DiagnosticsRecordingPlugin")
+            .with_identifier("RunMat:Testing:InvalidRecordingPlugin")
+            .build()
+    };
+    if !handle.valid {
+        return Err(invalid());
+    }
+    runmat_gc::gc_with_value(&handle.target, |target| {
+        let Value::Object(object) = target else {
+            return Err(invalid());
+        };
+        if !object.is_class(RECORDING_PLUGIN_CLASS) || object.selected_class().is_some() {
+            return Err(invalid());
+        }
+        let level = |name| match object.property(name) {
+            Some(Value::Object(value)) => TestVerbosity::from_enum(value).ok_or_else(invalid),
+            _ => Err(invalid()),
+        };
+        let Some(Value::Bool(include_passing)) = object.property("IncludePassingDiagnostics")
+        else {
+            return Err(invalid());
+        };
+        Ok(Some(DiagnosticRecordingSettings {
+            include_passing: *include_passing,
+            detail: level("OutputDetail")?,
+            logging: level("LoggingLevel")?,
+        }))
+    })
+    .map_err(|_| invalid())?
+}
+
 async fn new_runner(
     runtime: Option<&crate::context::RuntimeContext>,
     output: TestRunnerOutput,
@@ -248,9 +392,9 @@ async fn new_runner(
     let runner = crate::execution::RootedValue::in_optional_context(runner, runtime)?;
     let plugins = crate::execution::structure::cell::from_values(runtime, &[1, 0], &[])?;
     set_runner_property(runtime, runner.value(), "Plugins", &plugins)?;
-    if let Some(record_logging) = output.record_logging {
+    if let Some(recording) = output.recording {
         let level = crate::execution::RootedValue::in_optional_context(
-            Value::Num(f64::from(record_logging as u8)),
+            Value::Num(f64::from(recording.logging as u8)),
             runtime,
         )?;
         set_runner_property(runtime, runner.value(), RECORD_LOGGING_PROPERTY, &level)?;
@@ -416,7 +560,7 @@ async fn run(
     {
         return Err(runner_error("TestRunner.run requires a TestRunner handle"));
     }
-    let (plugins, output) = runmat_gc::gc_with_value(&handle.target, |target| {
+    let (plugins, mut output) = runmat_gc::gc_with_value(&handle.target, |target| {
         let Value::Object(object) = target else {
             return Err(runner_error("TestRunner handle target is invalid"));
         };
@@ -454,11 +598,27 @@ async fn run(
             plugins,
             TestRunnerOutput {
                 text: text_output,
-                record_logging,
+                recording: record_logging.map(|logging| DiagnosticRecordingSettings {
+                    logging,
+                    ..DiagnosticRecordingSettings::default()
+                }),
             },
         ))
     })
     .map_err(|error| runner_error(format!("failed to read test runner: {error}")))??;
+    let mut explicit_recording = None;
+    for plugin in plugins.iter() {
+        if let Some(recording) = recording_plugin_settings(plugin)? {
+            if explicit_recording.replace(recording).is_some() {
+                return Err(runner_error(
+                    "only one explicit diagnostics recording plugin may be selected",
+                ));
+            }
+        }
+    }
+    if let Some(recording) = explicit_recording {
+        output.recording = Some(recording);
+    }
     crate::testing::run_test_suite_in_context(runtime, suite, plugins, output)?.await
 }
 

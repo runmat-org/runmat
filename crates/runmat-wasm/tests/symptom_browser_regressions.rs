@@ -61,6 +61,7 @@ function testFailure(testCase)
     testCase.log('Terse', 'browser diagnostic');
     testCase.onFailure(@() disp('browser failure context'));
     testCase.verifyEqual(1, 2, 'browser comparison failed');
+    testCase.verifyTrue(true);
 end
 "#;
     let write_result = write
@@ -134,6 +135,23 @@ assert(~contains(xml, 'browser diagnostic'));
     .await;
     assert!(minimal.error.is_none(), "{:?}", minimal.error);
     assert!(shared::stdout_text(&minimal).is_empty());
+    let explicit = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+runner = testrunner("minimal");
+plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin( ...
+    IncludingPassingDiagnostics=true, LoggingLevel=0, OutputDetail="None");
+runner.addPlugin(plugin);
+result = runner.run(suite);
+records = result.Details.DiagnosticRecord;
+assert(numel(records) == 2);
+passing = records.selectPassed();
+assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
+"#,
+    )
+    .await;
+    assert!(explicit.error.is_none(), "{:?}", explicit.error);
+    assert!(shared::stdout_text(&explicit).is_empty());
     runtime.dispose();
 }
 

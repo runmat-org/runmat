@@ -104,3 +104,29 @@ pub(super) const XML_PLUGIN_FOR_JUNIT: BuiltinDocumentation = BuiltinDocumentati
     introduced: None,
     status: None,
 };
+
+pub(super) const DIAGNOSTICS_RECORDING_PLUGIN: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.plugins.DiagnosticsRecordingPlugin"),
+    slug: Some("matlab.unittest.plugins.DiagnosticsRecordingPlugin"),
+    summary: "Record diagnostics on test results.",
+    description: "Add `DiagnosticsRecordingPlugin` to a test runner to retain diagnostic records in `results(k).Details.DiagnosticRecord`. The plugin does not print output.",
+    keywords: &["test", "runner", "diagnostics", "recording"],
+    related: &["testrunner", "matlab.unittest.TestRunner.addPlugin"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Select events", paragraphs: &["The plugin records failing events and logs at level Terse or below by default. Set `IncludingPassingDiagnostics=true` to include successful qualifications or change `LoggingLevel` to include messages through that verbosity. Use `LoggingLevel=0` to omit logged events. Add only one explicit recording plugin; it supplies the runner's recording settings."] },
+        BuiltinDocumentationSection { heading: "Choose report detail", paragraphs: &["Set `OutputDetail` to change the amount of information in `Report`, from None (0) to Verbose (4). The underlying record still retains its typed diagnostic fields. The three properties expose the selected options."] },
+    ],
+    examples: &[],
+    example_exemption: Some("The existing Core TestRunner fixture exercises the selected recording plugin and passing-event selection."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB DiagnosticsRecordingPlugin", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.diagnosticsrecordingplugin-class.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink { label: "Typed record projection", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/testing/records.rs") }],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Passing and logged diagnostic selection", location: "crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection" }],
+        notes: &[],
+    },
+    introduced: None,
+    status: None,
+};

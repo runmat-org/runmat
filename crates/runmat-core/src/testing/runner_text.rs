@@ -42,6 +42,10 @@ pub(super) fn report_case(
         .iter()
         .flat_map(|attempt| &attempt.diagnostics)
     {
+        if runmat_test::lifecycle::QualificationKind::passing_kind(&diagnostic.identifier).is_some()
+        {
+            continue;
+        }
         if diagnostic.identifier == "RunMat:Test:Log" {
             if !TestVerbosity::logged_level(diagnostic)
                 .is_some_and(|level| level <= settings.logging)

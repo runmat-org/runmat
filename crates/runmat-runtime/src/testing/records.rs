@@ -26,11 +26,16 @@ use crate::execution::{RootedValue, RootedValues};
 use crate::runtime_error::RuntimeErrorOwner;
 use crate::{BuiltinResult, RuntimeError};
 
-use super::runner_text::{ensure_scope_class, ensure_verbosity_class, TestVerbosity};
+use super::runner_text::{
+    ensure_scope_class, ensure_verbosity_class, DiagnosticRecordingSettings, TestVerbosity,
+};
 
 #[derive(Clone, Copy)]
 enum RecordedEvent {
-    Qualification(QualificationKind),
+    Qualification {
+        kind: QualificationKind,
+        passed: bool,
+    },
     Logged(TestVerbosity),
     Exception,
 }
@@ -38,13 +43,17 @@ enum RecordedEvent {
 impl RecordedEvent {
     fn describe(self) -> (runmat_types::StaticClassIdentity, &'static str) {
         match self {
-            Self::Qualification(kind) => (
+            Self::Qualification { kind, passed } => (
                 UNIT_TEST_QUALIFICATION_RECORD,
-                match kind {
-                    QualificationKind::VerificationFailed => "VerificationFailed",
-                    QualificationKind::AssumptionFailed => "AssumptionFailed",
-                    QualificationKind::AssertionFailed => "AssertionFailed",
-                    QualificationKind::FatalAssertionFailed => "FatalAssertionFailed",
+                if passed {
+                    kind.passing_event()
+                } else {
+                    match kind {
+                        QualificationKind::VerificationFailed => "VerificationFailed",
+                        QualificationKind::AssumptionFailed => "AssumptionFailed",
+                        QualificationKind::AssertionFailed => "AssertionFailed",
+                        QualificationKind::FatalAssertionFailed => "FatalAssertionFailed",
+                    }
                 },
             ),
             Self::Logged(_) => (UNIT_TEST_LOGGED_RECORD, "DiagnosticLogged"),
@@ -55,17 +64,30 @@ impl RecordedEvent {
 
 fn event_to_record(
     event: &TestEvent,
-    logging: TestVerbosity,
+    settings: DiagnosticRecordingSettings,
 ) -> Option<(RecordedEvent, &Diagnostic)> {
     match &event.payload {
         TestEventPayload::Qualification {
             kind, diagnostic, ..
-        } => Some((RecordedEvent::Qualification(*kind), diagnostic)),
+        } => Some((
+            RecordedEvent::Qualification {
+                kind: *kind,
+                passed: false,
+            },
+            diagnostic,
+        )),
         TestEventPayload::Diagnostic { diagnostic, .. } => {
             if let Some(level) = TestVerbosity::logged_level(diagnostic) {
-                (level <= logging).then_some((RecordedEvent::Logged(level), diagnostic))
+                (level <= settings.logging).then_some((RecordedEvent::Logged(level), diagnostic))
             } else if diagnostic.identifier == "runmat:test:UncaughtError" {
                 Some((RecordedEvent::Exception, diagnostic))
+            } else if settings.include_passing {
+                QualificationKind::passing_kind(&diagnostic.identifier).map(|kind| {
+                    (
+                        RecordedEvent::Qualification { kind, passed: true },
+                        diagnostic,
+                    )
+                })
             } else {
                 None
             }
@@ -81,14 +103,14 @@ pub fn recorded_test_details_in_context(
     location: &str,
     events: &[TestEvent],
     exceptions: &BTreeMap<u64, RuntimeErrorOwner>,
-    logging: TestVerbosity,
+    settings: DiagnosticRecordingSettings,
 ) -> BuiltinResult<RootedValue> {
     crate::context::with_original_scope(Some(runtime), || {
         super::ensure_testing_classes();
         ensure_scope_class();
         ensure_verbosity_class();
         let mut selected = events.iter().filter_map(|event| {
-            let (kind, diagnostic) = event_to_record(event, logging)?;
+            let (kind, diagnostic) = event_to_record(event, settings)?;
             Some((event.sequence, kind, diagnostic))
         });
         let values =
@@ -102,6 +124,7 @@ pub fn recorded_test_details_in_context(
                     kind,
                     diagnostic,
                     exceptions.get(&sequence),
+                    settings.detail,
                 )
                 .map(|value| value.with_owned(|value| value))
             })?;
@@ -140,6 +163,7 @@ fn record_value(
     kind: RecordedEvent,
     diagnostic: &Diagnostic,
     captured_exception: Option<&RuntimeErrorOwner>,
+    detail: TestVerbosity,
 ) -> BuiltinResult<RootedValue> {
     let (class, event) = kind.describe();
     let scope = match diagnostic.phase {
@@ -156,11 +180,11 @@ fn record_value(
         scope,
     )?;
     let report = match kind {
-        RecordedEvent::Qualification(_) => {
+        RecordedEvent::Qualification { .. } => {
             let (framework, user) = diagnostic.qualification_messages();
-            full_report(runtime, framework, user, diagnostic)?
+            full_report(runtime, framework, user, diagnostic, detail)?
         }
-        _ => full_report(runtime, &diagnostic.message, None, diagnostic)?,
+        _ => full_report(runtime, &diagnostic.message, None, diagnostic, detail)?,
     };
     let stack = match kind {
         RecordedEvent::Exception => stack::from_exception(runtime, captured_exception)?,
@@ -174,7 +198,7 @@ fn record_value(
         ("Stack", stack.value().clone()),
     ];
     match kind {
-        RecordedEvent::Qualification(_) => {
+        RecordedEvent::Qualification { .. } => {
             let (framework, user) = diagnostic.qualification_messages();
             let diagnosed = diagnostic_result(runtime, char_value(runtime, framework)?)?;
             let empty = empty_diagnostic_results(runtime)?;
@@ -197,7 +221,12 @@ fn record_value(
             )
         }
         RecordedEvent::Logged(level) => {
-            let detail = diagnostic_result(runtime, report)?;
+            let text = if matches!(detail, TestVerbosity::None | TestVerbosity::Verbose) {
+                char_value(runtime, &diagnostic.message)?
+            } else {
+                report
+            };
+            let detail = diagnostic_result(runtime, text)?;
             let timestamp = crate::builtins::datetime::datetime_from_observed_epoch_millis(
                 runtime,
                 diagnostic.log_epoch_millis(),
@@ -240,8 +269,17 @@ fn full_report(
     framework: &str,
     user: Option<&str>,
     diagnostic: &Diagnostic,
+    detail: TestVerbosity,
 ) -> BuiltinResult<Value> {
-    if diagnostic.failure_diagnostics().next().is_none() {
+    if detail == TestVerbosity::None {
+        return char_value(runtime, "");
+    }
+    if detail == TestVerbosity::Terse {
+        return char_value(runtime, framework);
+    }
+    if detail == TestVerbosity::Concise
+        || (detail == TestVerbosity::Detailed && diagnostic.failure_diagnostics().next().is_none())
+    {
         return match user {
             Some(user) => char_parts(runtime, &[framework, "\n", user]),
             None => char_value(runtime, framework),
@@ -253,6 +291,19 @@ fn full_report(
     }
     for additional in diagnostic.failure_diagnostics() {
         parts.extend(["\n", additional]);
+    }
+    if detail == TestVerbosity::Verbose {
+        for property in &diagnostic.details {
+            if !matches!(
+                property.label.as_str(),
+                "FrameworkDiagnostic"
+                    | "ObservedEpochMillis"
+                    | "Verbosity"
+                    | runmat_test::result::ADDITIONAL_FAILURE_DIAGNOSTIC
+            ) {
+                parts.extend(["\n", property.label.as_str(), ": ", property.value.as_str()]);
+            }
+        }
     }
     char_parts(runtime, &parts)
 }

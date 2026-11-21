@@ -10848,6 +10848,29 @@ end
         "{text:?}"
     );
     assert!(text.contains("runner-visible-log"), "{text:?}");
+    let explicit = execute_text_request(
+        &mut session,
+        r#"
+        import matlab.unittest.plugins.DiagnosticsRecordingPlugin
+        recorder = DiagnosticsRecordingPlugin(IncludingPassingDiagnostics=true, ...
+            LoggingLevel="Detailed", OutputDetail="None");
+        assert(recorder.IncludePassingDiagnostics);
+        assert(isa(recorder.LoggingLevel, 'matlab.automation.Verbosity'));
+        runner = testrunner("minimal");
+        runner.addPlugin(recorder);
+        results = runner.run(suite);
+        assert(results.Passed);
+        records = results.Details.DiagnosticRecord;
+        assert(numel(records) == 2);
+        assert(strcmp(records(1).Event, 'DiagnosticLogged'));
+        assert(strcmp(records(2).Event, 'VerificationPassed'));
+        passing = records.selectPassed();
+        assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
+        "#,
+    )
+    .expect("exec succeeds");
+    assert!(explicit.diagnostics.is_empty(), "{:?}", explicit.diagnostics);
+    assert!(explicit.streams.iter().next().is_none());
     let quiet = execute_text_request(
         &mut session,
         "runner = testrunner('textoutput', 'OutputDetail', 0, 'LoggingLevel', 4); results = runner.run(suite);",

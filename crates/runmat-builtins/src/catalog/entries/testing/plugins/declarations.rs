@@ -107,6 +107,31 @@ pub const XML_PLUGIN_FOR_JUNIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor
     ],
 };
 
+pub const DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin(nameValue...)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "nameValue",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Variadic,
+            default: None,
+            description: "Optional IncludingPassingDiagnostics, OutputDetail, and LoggingLevel pairs.",
+        }],
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        BuiltinErrorDescriptor {
+            code: "RM.TESTING.RECORDING_PLUGIN_INPUT",
+            identifier: Some("RunMat:Testing:InvalidRecordingPlugin"),
+            when: "The diagnostic recording options are invalid.",
+            message: "expected supported name-value diagnostics recording options",
+        },
+        crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
+    ],
+};
+
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,
     portability: BuiltinPortability::NativeAndWasm,
@@ -181,8 +206,21 @@ pub const XML_PLUGIN_FOR_JUNIT_CATALOG_ENTRY: BuiltinCatalogEntry = {
     xml
 };
 
+pub const DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut recording = entry(
+        "matlab.unittest.plugins.DiagnosticsRecordingPlugin",
+        documentation::DIAGNOSTICS_RECORDING_PLUGIN,
+        &DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR,
+        inference::diagnostics_recording_plugin,
+    );
+    recording.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    recording.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    recording
+};
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_RUNNER_PLUGIN_CATALOG_ENTRY,
     &CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY,
     &XML_PLUGIN_FOR_JUNIT_CATALOG_ENTRY,
+    &DIAGNOSTICS_RECORDING_PLUGIN_CATALOG_ENTRY,
 ];

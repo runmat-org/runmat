@@ -33,7 +33,7 @@ pub async fn qualify_binary(
         builtin,
         qualification,
         passed,
-        format!("{builtin} failed"),
+        format!("{builtin} {}", outcome(passed)),
         diagnostic_args,
         vec![
             DiagnosticDetail {
@@ -63,7 +63,7 @@ pub async fn qualify_logical(
         builtin,
         qualification,
         passed,
-        format!("{builtin} failed"),
+        format!("{builtin} {}", outcome(passed)),
         diagnostic_args,
         vec![
             DiagnosticDetail {
@@ -93,7 +93,7 @@ pub async fn qualify_empty(
         builtin,
         qualification,
         empty == expected_empty,
-        format!("{builtin} failed"),
+        format!("{builtin} {}", outcome(empty == expected_empty)),
         diagnostic_args,
         vec![DiagnosticDetail {
             label: "ActualSize".into(),
@@ -166,7 +166,11 @@ pub async fn qualify_that(
         builtin,
         qualification,
         passed,
-        format!("{builtin} failed for {}", constraint.class_name()),
+        format!(
+            "{builtin} {} for {}",
+            outcome(passed),
+            constraint.class_name()
+        ),
         diagnostic_args,
         vec![DiagnosticDetail {
             label: "Actual".into(),
@@ -184,23 +188,37 @@ async fn finish_qualification(
     diagnostic_args: crate::call::BuiltinArguments,
     details: Vec<DiagnosticDetail>,
 ) -> BuiltinResult<Value> {
-    if passed {
+    if passed && !crate::testing::wants_passing_diagnostics() {
         return empty_value();
     }
     let user_message = diagnostic_message(diagnostic_args.view(), builtin)?;
     let phase = crate::testing::active_test_context()
         .map(|context| context.phase)
         .unwrap_or(ExecutionPhase::TestBody);
-    let identifier = qualification_identifier(qualification);
+    let identifier = if passed {
+        qualification.passing_identifier()
+    } else {
+        qualification_identifier(qualification)
+    };
     let mut diagnostic = Diagnostic {
         identifier: identifier.into(),
         message: String::new(),
-        severity: DiagnosticSeverity::Error,
+        severity: if passed {
+            DiagnosticSeverity::Information
+        } else {
+            DiagnosticSeverity::Error
+        },
         phase,
         source: crate::testing::current_diagnostic_source(),
         details,
     };
     diagnostic.set_qualification_messages(default_message, user_message);
+    if passed {
+        // Hitting the protocol's diagnostic cap cannot turn a passing
+        // qualification into a failed test.
+        crate::testing::record_passing_diagnostic(diagnostic);
+        return empty_value();
+    }
     crate::testing::evaluate_active_failure_callbacks(
         &mut diagnostic,
         qualification == QualificationKind::AssumptionFailed,
@@ -219,6 +237,14 @@ async fn finish_qualification(
         .with_identifier(identifier)
         .with_builtin(builtin)
         .build())
+}
+
+fn outcome(passed: bool) -> &'static str {
+    if passed {
+        "passed"
+    } else {
+        "failed"
+    }
 }
 
 fn validate_receiver(builtin: &'static str, receiver: &Value) -> BuiltinResult<()> {

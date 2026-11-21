@@ -47,6 +47,7 @@ pub struct CoreTestExecutor<'a> {
     pending_exception: Option<RuntimeErrorOwner>,
     failure_callbacks: Option<FailureCallbackRegistry>,
     failure_callback_units: BTreeMap<u64, ExecutableUnit>,
+    record_passing: bool,
 }
 
 impl<'a> CoreTestExecutor<'a> {
@@ -68,11 +69,16 @@ impl<'a> CoreTestExecutor<'a> {
             pending_exception: None,
             failure_callbacks: None,
             failure_callback_units: BTreeMap::new(),
+            record_passing: false,
         }
     }
 
     pub(super) fn retain_exceptions(&mut self) {
         self.exceptions = Some(BTreeMap::new());
+    }
+
+    pub(super) fn enable_passing_diagnostics(&mut self) {
+        self.record_passing = true;
     }
 
     pub(super) fn take_exceptions(&mut self) -> BTreeMap<u64, RuntimeErrorOwner> {
@@ -204,6 +210,9 @@ impl<'a> CoreTestExecutor<'a> {
             self.limits,
         );
         let handle = guard.handle();
+        if self.record_passing {
+            handle.enable_passing_diagnostics();
+        }
         if self
             .failure_callbacks
             .as_ref()

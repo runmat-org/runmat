@@ -229,7 +229,47 @@ pub(super) fn xml_plugin_for_junit(
             ));
         }
     }
-    let mut output = plugin(runmat_types::standard::UNIT_TEST_XML_PLUGIN, BTreeMap::new());
+    let mut output = plugin(
+        runmat_types::standard::UNIT_TEST_XML_PLUGIN,
+        BTreeMap::new(),
+    );
+    if let ValueKindFact::Object(object) = &mut output.kind {
+        object.handle_semantics = Some(true);
+    }
+    output.alias = runmat_types::AliasFact::Identity;
+    output.mutation = runmat_types::MutationFact::HandleSemantics;
+    finish_fixed(entry, request, output, diagnostics)
+}
+
+pub(super) fn diagnostics_recording_plugin(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !request.arguments.len().is_multiple_of(2) {
+        diagnostics.push(argument_error(
+            "RM-TESTING-RECORDING-PLUGIN-PAIRS",
+            "expected diagnostic recording option pairs",
+            request.arguments.len(),
+        ));
+    }
+    let mut output = plugin(
+        runmat_types::standard::UNIT_TEST_RECORDING_PLUGIN,
+        BTreeMap::from([
+            (
+                "IncludePassingDiagnostics".into(),
+                ValueFact::scalar(ValueKindFact::Logical),
+            ),
+            (
+                "OutputDetail".into(),
+                ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+            ),
+            (
+                "LoggingLevel".into(),
+                ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+            ),
+        ]),
+    );
     if let ValueKindFact::Object(object) = &mut output.kind {
         object.handle_semantics = Some(true);
     }

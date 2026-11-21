@@ -58,7 +58,7 @@ impl TestVerbosity {
             .filter(|level| *level != Self::None)
     }
 
-    pub(super) fn member(self) -> &'static str {
+    pub(crate) fn member(self) -> &'static str {
         UNIT_TEST_VERBOSITY_MEMBERS[self as usize]
     }
     pub fn from_level(level: u8) -> Option<Self> {
@@ -139,7 +139,24 @@ pub struct RunnerTextOutput {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TestRunnerOutput {
     pub text: Option<RunnerTextOutput>,
-    pub record_logging: Option<TestVerbosity>,
+    pub recording: Option<DiagnosticRecordingSettings>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DiagnosticRecordingSettings {
+    pub include_passing: bool,
+    pub detail: TestVerbosity,
+    pub logging: TestVerbosity,
+}
+
+impl Default for DiagnosticRecordingSettings {
+    fn default() -> Self {
+        Self {
+            include_passing: false,
+            detail: TestVerbosity::Detailed,
+            logging: TestVerbosity::Terse,
+        }
+    }
 }
 
 impl TestRunnerOutput {
@@ -148,7 +165,10 @@ impl TestRunnerOutput {
     pub fn with_default_plugins(settings: RunnerTextOutput) -> Self {
         Self {
             text: Some(settings),
-            record_logging: Some(settings.logging),
+            recording: Some(DiagnosticRecordingSettings {
+                logging: settings.logging,
+                ..DiagnosticRecordingSettings::default()
+            }),
         }
     }
 }

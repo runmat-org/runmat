@@ -29,6 +29,8 @@ pub(crate) struct ContextState {
     runtime_teardowns: Vec<RuntimeTeardownInvocation>,
     selected_failure_receiver: Option<runmat_value::ObjectInstance>,
     failure_callbacks: Option<super::FailureCallbackRegistry>,
+    record_passing: bool,
+    passing_commands: usize,
     diagnostic_instruction: Option<(SourceId, Span)>,
 }
 
@@ -55,12 +57,18 @@ impl TestContextHandle {
         }
     }
 
+    pub fn enable_passing_diagnostics(&self) {
+        self.state.borrow_mut().record_passing = true;
+    }
+
     pub fn commands(&self) -> Vec<TestCommand> {
         self.state.borrow().commands.clone()
     }
 
     pub fn take_commands(&self) -> Vec<TestCommand> {
-        std::mem::take(&mut self.state.borrow_mut().commands)
+        let mut state = self.state.borrow_mut();
+        state.passing_commands = 0;
+        std::mem::take(&mut state.commands)
     }
 
     pub fn runtime_teardowns(&self) -> Vec<RuntimeTeardownInvocation> {
@@ -139,6 +147,8 @@ fn install_test_context_for_state(
         runtime_teardowns: Vec::new(),
         selected_failure_receiver: None,
         failure_callbacks: None,
+        record_passing: false,
+        passing_commands: 0,
         diagnostic_instruction: None,
     }));
     if let Some(context) = &context {
@@ -270,7 +280,7 @@ fn validate_runtime_teardown_state(state: &ContextState) -> Result<(), &'static 
     if state.active.phase.is_teardown() {
         return Err("addTeardown cannot be registered from a teardown phase");
     }
-    if state.commands.len() >= state.limits.max_commands_per_invocation as usize {
+    if ordinary_command_limit_reached(state) {
         return Err("testing command limit exceeded");
     }
     Ok(())
@@ -278,6 +288,37 @@ fn validate_runtime_teardown_state(state: &ContextState) -> Result<(), &'static 
 
 pub fn active_test_context() -> Option<ActiveTestContext> {
     current_test_context_state().map(|state| state.borrow().active.clone())
+}
+
+pub(crate) fn wants_passing_diagnostics() -> bool {
+    current_test_context_state().is_some_and(|state| {
+        let state = state.borrow();
+        state.record_passing
+            && state.passing_commands < state.limits.max_commands_per_invocation as usize
+            && ensure_not_failure_callback(&state).is_ok()
+    })
+}
+
+pub(crate) fn record_passing_diagnostic(diagnostic: runmat_test::result::Diagnostic) {
+    if let Some(state) = current_test_context_state() {
+        let mut state = state.borrow_mut();
+        // Keep source order without consuming command slots needed by later
+        // failures, teardowns or other lifecycle effects.
+        if state.record_passing
+            && state.passing_commands < state.limits.max_commands_per_invocation as usize
+            && ensure_not_failure_callback(&state).is_ok()
+        {
+            state.passing_commands += 1;
+            state
+                .commands
+                .push(TestCommand::RecordDiagnostic { diagnostic });
+        }
+    }
+}
+
+fn ordinary_command_limit_reached(state: &ContextState) -> bool {
+    state.commands.len().saturating_sub(state.passing_commands)
+        >= state.limits.max_commands_per_invocation as usize
 }
 
 /// The live testing event owner for a selected execution frame.
@@ -373,7 +414,7 @@ pub fn record_test_command(command: TestCommand) -> Result<(), &'static str> {
             .ok_or("testing command requires an active test lifecycle context")?;
         let mut state = state.borrow_mut();
         ensure_not_failure_callback(&state)?;
-        if state.commands.len() >= state.limits.max_commands_per_invocation as usize {
+        if ordinary_command_limit_reached(&state) {
             return Err("testing command limit exceeded");
         }
         state.commands.push(command);
@@ -393,7 +434,7 @@ pub(crate) fn register_failure_text(
     let bytes = messages
         .iter()
         .fold(0usize, |bytes, message| bytes.saturating_add(message.len()));
-    if state.commands.len() >= state.limits.max_commands_per_invocation as usize
+    if ordinary_command_limit_reached(&state)
         || messages.len() > state.limits.max_diagnostics_per_attempt as usize
         || bytes > state.limits.max_output_bytes_per_attempt as usize
     {
@@ -433,7 +474,7 @@ pub(crate) fn register_failure_callback(
     let state = selected_failure_context(runtime, receiver).map_err(error)?;
     let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
     let mut state = state.borrow_mut();
-    if state.commands.len() >= state.limits.max_commands_per_invocation as usize {
+    if ordinary_command_limit_reached(&state) {
         return Err(error(
             "onFailure exceeded the selected test's diagnostic budget",
         ));

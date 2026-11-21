@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use runmat_runtime::testing::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
+use runmat_runtime::testing::{DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput};
 use runmat_test::descriptor::TestSelector;
 use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
 use runmat_value::Value;
@@ -230,7 +230,10 @@ async fn run_arguments(
     let case_reporter = reporter
         .is_some()
         .then_some(&mut report_case as &mut dyn FnMut(&runmat_test::result::TestResult));
-    let retain_exceptions = runner.record_logging.is_some();
+    let retain_exceptions = runner.recording.is_some();
+    let record_passing = runner
+        .recording
+        .is_some_and(|recording| recording.include_passing);
     // The nested lifecycle/child-execution future is large. Construct its
     // one exact-admitted continuation inside the admission boundary, after
     // the caller's poll frame has passed only these small references. A
@@ -245,6 +248,7 @@ async fn run_arguments(
                     test_selector,
                     case_reporter,
                     retain_exceptions,
+                    record_passing,
                 )
                 .await
                 .map_err(domain_error)?,
@@ -260,7 +264,7 @@ async fn run_arguments(
         .coverage
         .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
     junit::write_reports(report_targets, &run, &runtime).await?;
-    let value = result_value(&runtime, &run, coverage.as_ref(), runner.record_logging)?;
+    let value = result_value(&runtime, &run, coverage.as_ref(), runner.recording)?;
     if let Some((settings, destination)) = reporter {
         super::runner_text::report_summary(&destination, &run, settings)?;
     }
@@ -474,7 +478,7 @@ fn result_value(
     runtime: &runmat_runtime::context::RuntimeContext,
     run: &super::CoreTestRun,
     coverage_selection: Option<&MatlabCoverageSelection>,
-    record_logging: Option<TestVerbosity>,
+    recording: Option<DiagnosticRecordingSettings>,
 ) -> runmat_runtime::BuiltinResult<Value> {
     let coverage = if let Some(selection) = coverage_selection {
         let aggregate = runmat_test::coverage::merge_coverage(run.coverage.clone())
@@ -488,7 +492,7 @@ fn result_value(
         .tests()
         .map(|test| (test.id.clone(), test))
         .collect::<HashMap<_, _>>();
-    let event_ranges = record_logging.map(|_| case_event_ranges(&run.events));
+    let event_ranges = recording.map(|_| case_event_ranges(&run.events));
     let values = runmat_runtime::execution::RootedValues::try_initialize_in_context(
         run.results.len(),
         runtime,
@@ -506,9 +510,9 @@ fn result_value(
                 result,
             )?;
             let file = display_source_path(&descriptor.procedure.source);
-            let details = match record_logging {
+            let details = match recording {
                 None => Value::Struct(runmat_value::StructValue::new()),
-                Some(logging) => {
+                Some(settings) => {
                     let events = event_ranges
                         .as_ref()
                         .and_then(|ranges| ranges.get(&result.test_id))
@@ -524,7 +528,7 @@ fn result_value(
                         &descriptor.display_name,
                         events,
                         &run.exceptions,
-                        logging,
+                        settings,
                     )?
                     .with_owned(|value| value)
                 }
