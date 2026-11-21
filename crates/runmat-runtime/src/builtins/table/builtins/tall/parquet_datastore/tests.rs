@@ -839,6 +839,29 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 };
                 assert_eq!(ids.shape(), &[1, 1]);
                 assert_eq!(ids.numeric_value_at(0), Some(NumericScalar::U64(FIRST + 8)));
+                base.write(
+                    Path::new("/data/datasets/sub/archive-not-pinned.rmparq"),
+                    b"not in the selected directory inventory",
+                )
+                .await
+                .unwrap();
+                let wildcard = call(
+                    &runtime,
+                    "parquetDatastore",
+                    &[
+                        Value::from("data*/s*/arch*.rmparq"),
+                        Value::from("FileExtensions"),
+                        Value::from(".rmparq"),
+                        Value::from("SelectedVariableNames"),
+                        names(&["id"]),
+                    ],
+                )
+                .await
+                .unwrap();
+                let wildcard = call(&runtime, "readall", &[wildcard.value().clone()])
+                    .await
+                    .unwrap();
+                assert_eq!(typed_ids(&wildcard), [NumericScalar::U64(FIRST + 8)]);
                 let different = names(&["datasets/first.parquet", "mismatched.parquet"]);
                 let ds = call(&runtime, "parquetDatastore", &[different])
                     .await

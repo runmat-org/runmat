@@ -35,10 +35,29 @@ pub(super) fn resolve_authored_locations(
     input: &SelectedPinnedInputView,
     locations: &[String],
 ) -> BuiltinResult<Vec<PathBuf>> {
+    resolve_specs(input, locations, false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn resolve_parquet_locations(
+    input: &SelectedPinnedInputView,
+    locations: &[String],
+) -> BuiltinResult<Vec<PathBuf>> {
+    resolve_specs(input, locations, true)
+}
+
+fn resolve_specs(
+    input: &SelectedPinnedInputView,
+    locations: &[String],
+    allow_patterns: bool,
+) -> BuiltinResult<Vec<PathBuf>> {
     locations
         .iter()
         .map(|location| {
-            if location.trim().is_empty() || location.contains('*') || location.contains("://") {
+            if location.trim().is_empty()
+                || (!allow_patterns && location.contains('*'))
+                || location.contains("://")
+            {
                 return Err(invalid_location());
             }
             let path = input

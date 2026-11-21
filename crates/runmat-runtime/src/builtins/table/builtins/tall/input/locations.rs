@@ -11,10 +11,14 @@ use runmat_filesystem::{
 use runmat_value::{ObjectInstance, Value};
 use std::path::{Path, PathBuf};
 
+mod pattern;
+use pattern::{Match, Matcher};
+
 pub(in crate::builtins::table::builtins::tall) struct Options {
     include_subfolders: bool,
     extensions: Extensions,
     match_explicit_files: bool,
+    allow_patterns: bool,
 }
 
 enum Extensions {
@@ -49,6 +53,7 @@ impl Options {
             include_subfolders,
             extensions,
             match_explicit_files: authored.is_some(),
+            allow_patterns: true,
         })
     }
 
@@ -67,6 +72,7 @@ impl Options {
             include_subfolders: *include_subfolders,
             extensions,
             match_explicit_files: true,
+            allow_patterns: false,
         })
     }
 
@@ -127,6 +133,7 @@ struct Directory {
     after: Option<String>,
     entries: std::vec::IntoIter<PinnedEntry>,
     complete: bool,
+    matcher: Option<Matcher>,
 }
 
 impl Directory {
@@ -136,6 +143,7 @@ impl Directory {
             after: None,
             entries: Vec::new().into_iter(),
             complete: false,
+            matcher: None,
         }
     }
 }
@@ -184,9 +192,10 @@ impl<'a> Cursor<'a> {
                 .checkpoint(1)
                 .await
                 .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
-            let (entry, is_location) = if let Some(directory) = self.directories.last_mut() {
+            let (entry, is_location, matcher) = if let Some(directory) = self.directories.last_mut()
+            {
                 if let Some(entry) = directory.entries.next() {
-                    (entry, false)
+                    (entry, false, directory.matcher.clone())
                 } else if directory.complete {
                     self.directories.pop();
                     continue;
@@ -201,12 +210,22 @@ impl<'a> Cursor<'a> {
                     continue;
                 }
             } else if let Some(location) = self.locations.next() {
+                if self.options.allow_patterns
+                    && location.to_str().is_some_and(|path| path.contains('*'))
+                {
+                    let (path, matcher) = pattern::parse(location)?;
+                    let mut directory = Directory::new(path);
+                    directory.matcher = Some(matcher);
+                    self.directories.push(directory);
+                    continue;
+                }
                 (
                     input
                         .entry(location)
                         .await
                         .map_err(|err| filesystem("gather", err))?,
                     true,
+                    None,
                 )
             } else if self.matched {
                 return Ok(None);
@@ -219,8 +238,25 @@ impl<'a> Cursor<'a> {
             };
 
             let path = PathBuf::from(entry.path);
+            let pattern = match matcher {
+                Some(matcher) => match matcher.advance(&path) {
+                    Match::Reject => continue,
+                    Match::Complete => true,
+                    Match::Descend(matcher) => {
+                        if matches!(entry.content, PinnedContent::Directory {}) {
+                            let mut directory = Directory::new(path);
+                            directory.matcher = Some(matcher);
+                            self.directories.push(directory);
+                        }
+                        continue;
+                    }
+                },
+                None => false,
+            };
             match entry.content {
-                PinnedContent::Directory {} if is_location || self.options.include_subfolders => {
+                PinnedContent::Directory {}
+                    if is_location || pattern || self.options.include_subfolders =>
+                {
                     self.directories.push(Directory::new(path));
                 }
                 PinnedContent::File { .. }

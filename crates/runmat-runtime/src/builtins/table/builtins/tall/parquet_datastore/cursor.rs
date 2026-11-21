@@ -68,7 +68,7 @@ pub(super) fn begin<'a>(
         }
         source.clone()
     } else {
-        let paths = super::super::input::resolve_authored_locations(&input, &authored_locations)?;
+        let paths = super::super::input::resolve_parquet_locations(&input, &authored_locations)?;
         std::sync::Arc::new(ParquetDatastoreSource {
             generation,
             authored_locations,
