@@ -84,10 +84,12 @@ fn groot_supports_root_handle_properties_and_dot_access() {
         set(t, 'String', 'updated label'); \
         if ~strcmp(get(t, 'String'), 'updated label'); error('decoration property readback'); end; \
         setappdata(t, 'settings', {uint64(17), true}); \
+        setappdata(t, 'column', int16([2; 3])); \
         setappdata(x, 'settings', int16([3; 4])); \
         setappdata(l, 'settings', \"keep\"); \
         textData = getappdata(t); \
         if ~isequal(getappdata(t, 'settings'), textData.settings); error('typed decoration value changed'); end; \
+        if ~isequal(getappdata(t, 'column'), textData.column) || ~isequal(textData.column, int16([2; 3])); error('aggregate omitted or changed a field'); end; \
         if ~isequal(getappdata(x, 'settings'), int16([3; 4])); error('typed ruler value changed'); end; \
         legend('hide'); \
         if ~isgraphics(l) || ~strcmp(getappdata(l, 'settings'), 'keep'); error('legend hide retired data'); end; \

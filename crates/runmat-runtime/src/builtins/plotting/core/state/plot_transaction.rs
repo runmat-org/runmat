@@ -239,6 +239,7 @@ where
 {
     let rendering_disabled = interactive_rendering_disabled();
     let host_managed_rendering = host_managed_rendering_enabled();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime);
     let (handle, figure_clone, receiver, output) = {
         let location = coordinates.map_or(PropertyLocation::CurrentFigure, |(handle, axes)| {
             PropertyLocation::Axes(handle, axes)
@@ -280,6 +281,7 @@ where
             match state.axes_next_plot(axes_index) {
                 Some(AxesNextPlot::Add) => {}
                 Some(AxesNextPlot::ReplaceChildren) => {
+                    retirement.arm();
                     clear_axes::clear_registered_axes_children(
                         &mut reg,
                         handle,
@@ -293,6 +295,7 @@ where
                     } else {
                         vec![axes_index]
                     };
+                    retirement.arm();
                     clear_axes::clear_registered_axes(&mut reg, handle, &targets);
                     for &index in &targets {
                         decoration::retire_decoration(&mut reg, handle, index, PlotObjectKind::Legend);
@@ -306,6 +309,7 @@ where
                 None => {
                     // Preserve the established unconfigured regular-axes
                     // path; an explicit NextPlot uses the policies above.
+                    retirement.arm();
                     clear_axes::clear_registered_axes(&mut reg, handle, &[axes_index]);
                     let state = get_state_mut(&mut reg, handle);
                     state.figure.reset_axes_text(axes_index);

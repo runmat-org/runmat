@@ -199,10 +199,10 @@ pub(crate) fn load_all(
             .cloned()
             .collect::<Vec<_>>()
     };
-    Ok(StructValue::from_fields_unbounded(
-        entries.into_iter().filter_map(|(key, token)| {
-            let value = token.resolve_in_context(runtime)?;
-            Some((key.to_string(), value))
-        }),
-    ))
+    GraphicsValueToken::resolve_named_snapshot(&entries, runtime).ok_or_else(|| {
+        crate::build_runtime_error("application data snapshot no longer has its captured value owner")
+            .with_builtin(BUILTIN)
+            .with_identifier("RunMat:graphics:AppDataOwnerMismatch")
+            .build()
+    })
 }

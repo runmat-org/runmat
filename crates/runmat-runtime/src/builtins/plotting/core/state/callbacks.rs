@@ -257,6 +257,42 @@ impl GraphicsValueToken {
             _ => None,
         }
     }
+
+    /// Project a captured set under one original value-owner borrow. Each
+    /// caller holds the tokens until the result is formed, so overwrite or
+    /// close cannot remove a subset while the snapshot is being resolved.
+    pub(super) fn resolve_named_snapshot(
+        entries: &[(Arc<str>, Self)],
+        runtime: Option<&crate::context::RuntimeContext>,
+    ) -> Option<runmat_value::StructValue> {
+        let resolve = |roots: &HashMap<u64, GraphicsValueRoot>| {
+            let mut builder =
+                runmat_value::UnboundedStructValueBuilder::with_capacity(entries.len());
+            for (key, token) in entries {
+                if !token.is_visible_to(runtime) {
+                    return None;
+                }
+                let root = roots.get(&token.0.slot)?;
+                builder.insert(key.as_ref(), root.value.clone());
+            }
+            Some(builder.finish())
+        };
+        match runtime {
+            Some(runtime) => {
+                let snapshot = resolve(&runtime.state().graphics_values.borrow());
+                // A finalizer can reenter either owner, so retire only after
+                // every field has been captured and the owner borrow is gone.
+                runtime.prune_revoked_graphics_values();
+                snapshot
+            }
+            None => DIRECT_VALUES.with(|values| {
+                let snapshot = resolve(&values.borrow());
+                let retired = take_revoked(&mut values.borrow_mut());
+                drop(retired);
+                snapshot
+            }),
+        }
+    }
 }
 
 pub fn resolve(token: &PlotCallableToken, builtin: &'static str) -> BuiltinResult<Value> {

@@ -12,6 +12,8 @@ pub(crate) fn select_subplot_region_for_property(
     if !region.is_valid() {
         return Err(FigureError::InvalidSubplotGrid { rows, cols });
     }
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = property.registry(PropertyLocation::CurrentFigure)?;
     let handle = reg.current;
     let existed = reg.figures.contains_key(&handle);
@@ -65,6 +67,7 @@ pub(crate) fn select_subplot_region_for_property(
         }
     };
     if !targets.is_empty() {
+        retirement.arm();
         clear_axes::retire_registered_axes(&mut reg, handle, &targets);
     }
     let state = get_state_mut(&mut reg, handle);
@@ -261,8 +264,11 @@ pub(crate) fn configure_subplot_state_for_property(
     if index >= total_axes {
         return Err(FigureError::InvalidSubplotIndex { rows, cols, index });
     }
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = property.registry(PropertyLocation::CurrentFigure)?;
     let handle = reg.current;
+    retirement.arm();
     clear_axes::configure_grid(&mut reg, handle, rows, cols);
     let state = get_state_mut(&mut reg, handle);
     state.active_axes = index;

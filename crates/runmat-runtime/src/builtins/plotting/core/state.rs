@@ -3711,10 +3711,13 @@ where
     }
     let rendering_disabled = interactive_rendering_disabled();
     let host_managed_rendering = host_managed_rendering_enabled();
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let (handle, axes_indices, figure_clone) = {
         let mut reg = registry();
         let handle = target.unwrap_or(reg.current);
         let axes_indices = (0..axes_count).collect::<Vec<_>>();
+        retirement.arm();
         clear_axes::configure_grid(&mut reg, handle, axes_count, 1);
         clear_axes::clear_registered_axes(&mut reg, handle, &axes_indices);
         for &axes in &axes_indices {
@@ -4273,8 +4276,11 @@ pub fn reset_recent_figures() {
 }
 
 pub fn reset_plot_state() {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let retired = std::mem::take(&mut *reg);
+    retirement.arm();
     drop(reg);
     drop(retired);
     reset_recent_figures();
@@ -4746,6 +4752,8 @@ pub fn figure_has_sg_title(handle: FigureHandle) -> bool {
 }
 
 pub fn import_figure(figure: Figure) -> FigureHandle {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = reg.next_handle;
     reg.next_handle = reg.next_handle.next();
@@ -4754,6 +4762,7 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
     let figure_clone = state.figure.clone();
     let displaced = reg.figures.insert(handle, state);
     if displaced.is_some() {
+        retirement.arm();
         purge_plot_children_for_figure(&mut reg, handle);
     }
     drop(reg);
@@ -4976,6 +4985,8 @@ pub fn configure_subplot(rows: usize, cols: usize, index: usize) -> Result<(), F
 }
 
 pub fn prepare_plotyy_axes() -> Result<(FigureHandle, usize, usize, f64, f64), FigureError> {
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = registry();
     let handle = reg.current;
     let (left_axes, right_axes) = {
@@ -4984,6 +4995,7 @@ pub fn prepare_plotyy_axes() -> Result<(FigureHandle, usize, usize, f64, f64), F
         let right_axes = state.figure.ensure_overlay_axes(left_axes);
         (left_axes, right_axes)
     };
+    retirement.arm();
     clear_axes::clear_registered_axes(&mut reg, handle, &[left_axes, right_axes]);
     decoration::retire_decoration(&mut reg, handle, right_axes, PlotObjectKind::Legend);
     {
