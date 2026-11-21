@@ -127,27 +127,19 @@ end
     let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
     let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
     let layout = crate::derive_layout(&hir.assembly, &mir).unwrap();
-    let runtime = selected_runtime_for(source);
-    let source_ref = runtime.program_source_ref(ProgramSourceId(0)).unwrap();
-    let owner = runmat_runtime::source_context::SelectedProgramSourceOwner::capture(
-        &runtime,
-        runtime.portable_program_source_map().unwrap(),
-    )
-    .unwrap();
     let program = Digest::sha256(source.as_bytes());
     let mut bodies = crate::compile_semantic_function_registry(&hir.assembly, &mir).unwrap();
     let functions = bodies.keys().copied().collect::<Vec<_>>();
     for body in bodies.values_mut() {
-        body.source_id = Some(crate::BytecodeSourceRef::Runtime(source_ref));
+        assert_eq!(
+            body.source_id,
+            Some(crate::BytecodeSourceRef::Program(ProgramSourceId(0))),
+        );
         body.binding_origin = Some(runmat_execution::FunctionBindingOrigin {
             program,
             function: body.portable_function,
         });
     }
-    let mut registry = FunctionRegistry::new(bodies);
-    registry
-        .attach_selected_program_source_owner(functions, program, &owner)
-        .unwrap();
     let selected = hir
         .assembly
         .functions
@@ -184,15 +176,45 @@ end
             .project_ordered_function_inputs(&projected, body)
             .unwrap()
     };
-    let body = registry.get_current(selected).unwrap();
-    let body_bytes = serde_json::to_vec(body).unwrap();
+    // Encode the compiler's portable body before issuing any live source
+    // authority. Creating a projection does not change either portable codec.
+    let compiled_body = &bodies[&selected];
+    let body_bytes = serde_json::to_vec(compiled_body).unwrap();
     let abi_bytes = serde_json::to_vec(&layout.functions[&selected].frame_abi).unwrap();
-    assert_eq!(project(selected, body).targets().fixed().len(), 4);
-    assert_eq!(serde_json::to_vec(body).unwrap(), body_bytes);
+    assert_eq!(project(selected, compiled_body).targets().fixed().len(), 4);
+    assert_eq!(serde_json::to_vec(compiled_body).unwrap(), body_bytes);
     assert_eq!(
         serde_json::to_vec(&layout.functions[&selected].frame_abi).unwrap(),
         abi_bytes
     );
+    let runtime = selected_runtime_for(source);
+    let source_ref = runtime.program_source_ref(ProgramSourceId(0)).unwrap();
+    let owner = runmat_runtime::source_context::SelectedProgramSourceOwner::capture(
+        &runtime,
+        runtime.portable_program_source_map().unwrap(),
+    )
+    .unwrap();
+    let mut registry = FunctionRegistry::new(bodies);
+    registry
+        .project_current_source_ids(|source| {
+            source
+                .program()
+                .and_then(|ordinal| runtime.program_source_ref(ordinal))
+                .map(crate::BytecodeSourceRef::Runtime)
+        })
+        .unwrap();
+    registry
+        .attach_selected_program_source_owner(functions, program, &owner)
+        .unwrap();
+    let body = registry.get_current(selected).unwrap();
+    assert_eq!(
+        body.source_id,
+        Some(crate::BytecodeSourceRef::Runtime(source_ref))
+    );
+    let refusal = serde_json::to_vec(body).unwrap_err();
+    assert!(refusal
+        .to_string()
+        .contains("session source authority cannot enter portable bytecode"));
     let run = |function: runmat_hir::FunctionId, values, count, ordered| {
         futures::executor::block_on(invoke_rooted_semantic_function(
             function.0,
