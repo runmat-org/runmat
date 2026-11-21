@@ -9,6 +9,7 @@ mod objects;
 mod portable_exception;
 mod records;
 mod run_test_hook;
+mod suite_plugin_data;
 mod services;
 mod runner_text;
 
@@ -69,10 +70,12 @@ pub use portable_exception::{decode_observed_test_exception, encode_observed_tes
 #[doc(hidden)]
 pub use run_test_hook::{
     prepare_selected_run_test_hook, prepare_selected_worker_suite_hook,
-    selected_plugin_supports_parallel, selected_worker_plugin_receiver, SelectedRunTestHook,
+    report_selected_plugin_group, selected_plugin_supports_parallel, selected_worker_plugin_receiver, SelectedRunTestHook,
     SelectedWorkerSuiteHook,
 };
 pub(crate) use run_test_hook::{resume_selected_run_test_hook, ProtectedRunTestHook};
+#[doc(hidden)]
+pub use suite_plugin_data::SelectedSuitePluginData;
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
 pub use runner_text::{
     DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerExecution, TestRunnerOutput,

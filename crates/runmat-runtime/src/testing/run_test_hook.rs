@@ -23,13 +23,11 @@ use crate::RuntimeError;
 
 const METHOD: &str = "runTest";
 const SUITE_METHOD: &str = "runTestSuite";
+const REPORT_METHOD: &str = "reportFinalizedSuite";
 const PLUGIN: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN;
 const RUNNER: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_RUNNER;
 const DATA: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.plugins.plugindata.RunPluginData");
-const SUITE_DATA: runmat_types::StaticClassIdentity = runmat_types::StaticClassIdentity::new(
-    "matlab.unittest.plugins.plugindata.TestSuiteRunPluginData",
-);
 
 fn is_locally_selected(runtime: &RuntimeContext, binding: &BoundFunctionBinding) -> bool {
     binding.authority.admits_local(&runtime.session_lease())
@@ -135,6 +133,10 @@ enum LifecycleSelection {
         run: RunId,
         suite: ParallelTestAssignment,
     },
+    ClientReport {
+        run: RunId,
+        suite: ParallelTestAssignment,
+    },
 }
 
 impl LifecycleSelection {
@@ -142,13 +144,15 @@ impl LifecycleSelection {
         match self {
             Self::Case(_) => METHOD,
             Self::WorkerSuite { .. } => SUITE_METHOD,
+            Self::ClientReport { .. } => REPORT_METHOD,
         }
     }
 
     fn data_class(&self) -> runmat_types::StaticClassIdentity {
         match self {
             Self::Case(_) => DATA,
-            Self::WorkerSuite { .. } => SUITE_DATA,
+            Self::WorkerSuite { .. } => super::suite_plugin_data::WORKER_DATA,
+            Self::ClientReport { .. } => super::suite_plugin_data::FINALIZED_DATA,
         }
     }
 
@@ -161,6 +165,11 @@ impl LifecycleSelection {
                     "the selected suite continuation is not on its original worker assignment",
                 ));
             }
+        }
+        if matches!(self, Self::ClientReport { .. }) && runtime.execution_assignment().is_some() {
+            return Err(hook_error(
+                "finalized suite reporting belongs to the native client",
+            ));
         }
         Ok(())
     }
@@ -339,16 +348,40 @@ pub fn prepare_selected_worker_suite_hook(
     run: RunId,
     suite: ParallelTestAssignment,
     plugin: RootedValue,
-    data: RootedValue,
+    data: &super::SelectedSuitePluginData,
 ) -> Result<SelectedWorkerSuiteHook, RuntimeError> {
+    data.verify_selection(runtime, &run, &suite)?;
     prepare_lifecycle_hook(
         runtime,
         LifecycleSelection::WorkerSuite { worker, run, suite },
         None,
         plugin,
-        data,
+        data.receiver().clone(),
     )
     .map(SelectedWorkerSuiteHook)
+}
+
+/// Deliver one already-settled group on the original selected client.
+/// Superclass delegation acknowledges reporting; it never drives tests again.
+#[doc(hidden)]
+pub async fn report_selected_plugin_group(
+    runtime: &RuntimeContext,
+    run: RunId,
+    suite: ParallelTestAssignment,
+    plugin: RootedValue,
+    data: &super::SelectedSuitePluginData,
+) -> Result<(), RuntimeError> {
+    data.verify_selection(runtime, &run, &suite)?;
+    let selection = LifecycleSelection::ClientReport { run, suite };
+    prepare_lifecycle_hook(
+        runtime,
+        selection.clone(),
+        None,
+        plugin,
+        data.receiver().clone(),
+    )?
+    .drive_selection(&selection, || async { Ok(()) })
+    .await
 }
 
 fn prepare_lifecycle_hook(
@@ -379,7 +412,7 @@ fn prepare_lifecycle_hook(
                     hook_error("the plugin has no selected TestRunnerPlugin definition")
                 })?
         }
-        LifecycleSelection::WorkerSuite { .. } => {
+        LifecycleSelection::WorkerSuite { .. } | LifecycleSelection::ClientReport { .. } => {
             selected_worker_plugin_receiver(runtime, plugin.value())?
         }
     };

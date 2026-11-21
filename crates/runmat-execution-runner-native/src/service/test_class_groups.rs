@@ -17,7 +17,8 @@ use runmat_test::result::{
 use runmat_test_runner::worker::RunSubmission;
 use runmat_test_runner_execution::{
     decode_class_group_execution, decode_execution, decode_observed_execution,
-    ObservedTestWorkload, TestAttemptWorkload, TestClassGroupWorkload,
+    FinalizedPluginBuffer, ObservedTestWorkload, ParallelPluginBufferSelection,
+    PendingPluginBuffer, PluginTestWorkload, TestAttemptWorkload, TestClassGroupWorkload,
 };
 
 use super::NativeExecutionService;
@@ -29,6 +30,17 @@ struct OwnedWave<'a> {
     driver: &'a Arc<LocalDriver>,
     tasks: Vec<(TaskId, Arc<TaskCompletion>)>,
     abandon_reason: CancellationReason,
+}
+
+pub(super) struct PluginWave {
+    pub(super) receivers: runmat_execution::value::PortableSelectedCode,
+    pub(super) first_group: u32,
+    pub(super) num_groups: u32,
+}
+
+pub(super) enum WaveResult {
+    Ordinary(ObservedTestAssignment),
+    WithPlugin(ObservedTestAssignment, FinalizedPluginBuffer),
 }
 
 impl OwnedWave<'_> {
@@ -58,7 +70,8 @@ pub(super) async fn execute(
     runtime: &RuntimeContext,
     cancellation: CancellationToken,
     evidence: Option<TestEvidenceOptions>,
-) -> Result<Vec<ObservedTestAssignment>, ExecutionServiceError> {
+    plugin: Option<PluginWave>,
+) -> Result<Vec<WaveResult>, ExecutionServiceError> {
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }
@@ -94,15 +107,92 @@ pub(super) async fn execute(
     if assignments.is_empty() {
         return Ok(Vec::new());
     }
+    let plugin_selection = plugin
+        .as_ref()
+        .map(|wave| {
+            use runmat_execution::value::{GraphNode, GraphSelectedObjectKind};
+            let options = evidence.ok_or(ExecutionServiceError::InvalidOutputContract)?;
+            let constructors = wave
+                .receivers
+                .graph
+                .roots
+                .iter()
+                .map(
+                    |root| match wave.receivers.graph.nodes.get(root.0 as usize) {
+                        Some(GraphNode::SelectedObject(object))
+                            if object.kind == GraphSelectedObjectKind::Handle =>
+                        {
+                            Ok(object.constructor.origin)
+                        }
+                        _ => Err(ExecutionServiceError::InvalidOutputContract),
+                    },
+                )
+                .collect::<Result<Vec<_>, _>>()?;
+            // The staged witness admits one authored receiver. A stack of
+            // around overrides must nest through the same lifecycle before any
+            // client can request multiple registrations.
+            if constructors.len() != 1 {
+                return Err(ExecutionServiceError::InvalidOutputContract);
+            }
+            Ok((wave, options, constructors))
+        })
+        .transpose()?;
+    let ids = {
+        let mut state = service.state.lock().expect("native service poisoned");
+        if !state.pool_open || state.pool_generation != pool.generation {
+            return Err(ExecutionServiceError::UnknownHandle);
+        }
+        let start = state.next_task;
+        state.next_task = start.checked_add(assignments.len() as u64).ok_or_else(|| {
+            ExecutionServiceError::Infrastructure("native task identity exhausted".into())
+        })?;
+        (start..state.next_task)
+            .map(|sequence| {
+                TaskId::derive(&[
+                    service.scope_id.bytes(),
+                    b"selected-test-wave",
+                    &sequence.to_be_bytes(),
+                ])
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut pending = Vec::with_capacity(assignments.len());
     let mut requests = Vec::with_capacity(assignments.len());
-    for assignment in &assignments {
+    for (index, (assignment, task_id)) in assignments.iter().zip(&ids).enumerate() {
         if cancellation.is_cancelled() {
             return Err(ExecutionServiceError::Cancelled);
         }
         assignment
             .validate(&submission.plan)
             .map_err(|message| ExecutionServiceError::Failed(message.into()))?;
-        let request = if let Some(options) = evidence {
+        let mut pending_receipt = None;
+        let request = if let Some((wave, options, constructors)) = &plugin_selection {
+            let group = wave
+                .first_group
+                .checked_add(
+                    u32::try_from(index)
+                        .map_err(|_| ExecutionServiceError::InvalidOutputContract)?,
+                )
+                .ok_or(ExecutionServiceError::InvalidOutputContract)?;
+            let selected = ParallelPluginBufferSelection::new(
+                &submission,
+                assignment.clone(),
+                pool.clone(),
+                *task_id,
+                group,
+                wave.num_groups,
+                constructors.clone(),
+            )
+            .map_err(ExecutionServiceError::Failed)?;
+            pending_receipt = Some(selected.clone().await_retirement());
+            PluginTestWorkload::new(
+                submission.clone(),
+                selected,
+                *options,
+                wave.receivers.clone(),
+            )
+            .and_then(|workload| workload.program_request())
+        } else if let Some(options) = evidence {
             ObservedTestWorkload::new(
                 submission.clone(),
                 assignment.clone(),
@@ -124,27 +214,9 @@ pub(super) async fn execute(
             }
         }
         .map_err(ExecutionServiceError::Failed)?;
+        pending.push(pending_receipt);
         requests.push(request);
     }
-    let ids = {
-        let mut state = service.state.lock().expect("native service poisoned");
-        if !state.pool_open || state.pool_generation != pool.generation {
-            return Err(ExecutionServiceError::UnknownHandle);
-        }
-        let start = state.next_task;
-        state.next_task = start.checked_add(requests.len() as u64).ok_or_else(|| {
-            ExecutionServiceError::Infrastructure("native task identity exhausted".into())
-        })?;
-        (start..state.next_task)
-            .map(|sequence| {
-                TaskId::derive(&[
-                    service.scope_id.bytes(),
-                    b"selected-test-wave",
-                    &sequence.to_be_bytes(),
-                ])
-            })
-            .collect::<Vec<_>>()
-    };
     let tasks = requests
         .into_iter()
         .zip(ids.iter().copied())
@@ -220,7 +292,14 @@ pub(super) async fn execute(
                 )
             });
         }
-        match read_result(&completion, &submission, &assignments[index], evidence) {
+        let result = if let Some(waiting) = pending[index].take() {
+            read_plugin_result(&completion, waiting, &submission, evidence)
+                .map(|(observed, buffer)| WaveResult::WithPlugin(observed, buffer))
+        } else {
+            read_result(&completion, &submission, &assignments[index], evidence)
+                .map(WaveResult::Ordinary)
+        };
+        match result {
             Ok(result) => results[index] = Some(result),
             Err(error) if failure.is_none() => {
                 owned.abandon_reason = CancellationReason::DependencyFailed;
@@ -237,6 +316,27 @@ pub(super) async fn execute(
         .into_iter()
         .map(|result| result.ok_or(ExecutionServiceError::InvalidOutputContract))
         .collect()
+}
+
+fn read_plugin_result(
+    completion: &TaskCompletion,
+    waiting: PendingPluginBuffer,
+    submission: &RunSubmission,
+    options: Option<TestEvidenceOptions>,
+) -> Result<(ObservedTestAssignment, FinalizedPluginBuffer), ExecutionServiceError> {
+    let options = options.ok_or(ExecutionServiceError::InvalidOutputContract)?;
+    let completion = completion
+        .try_native_completion()
+        .ok_or(ExecutionServiceError::InvalidOutputContract)?;
+    completion
+        .delivery_result()
+        .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
+    let evidence = completion
+        .execution_evidence()
+        .ok_or(ExecutionServiceError::InvalidOutputContract)?;
+    waiting
+        .finalize(evidence, submission, options)
+        .map_err(ExecutionServiceError::Infrastructure)
 }
 
 fn read_result(

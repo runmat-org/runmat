@@ -130,6 +130,7 @@ pub struct NativeExecutionService {
     driver: Arc<LocalDriver>,
     durable: DurableJobBridge,
     selected_script_jobs: bool,
+    staged_test_plugin_waves: bool,
     selected_script_project: Option<runmat_config::runtime::ClusterRuntimePolicy>,
     local_job_resources: runmat_execution::resource::ResourceRequest,
     remote_jobs: Option<crate::remote_jobs::RemoteJobs>,
@@ -137,6 +138,57 @@ pub struct NativeExecutionService {
 }
 
 impl NativeExecutionService {
+    /// Opt in this fixture host only. Ordinary runtime and remote services do
+    /// not acquire authored-plugin admission by opening a pool.
+    #[doc(hidden)]
+    pub fn with_staged_test_plugin_waves(mut self) -> Self {
+        self.staged_test_plugin_waves = true;
+        self
+    }
+
+    #[doc(hidden)]
+    pub async fn execute_staged_test_plugin_assignment(
+        &self,
+        pool: PoolHandle,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        plan: &runmat_test::plan::TestPlan,
+        assignment: runmat_test::result::ParallelTestAssignment,
+        options: runmat_test::result::TestEvidenceOptions,
+        receivers: runmat_execution::value::PortableSelectedCode,
+        runtime: &runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        (
+            runmat_test::result::ObservedTestAssignment,
+            runmat_test_runner_execution::FinalizedPluginBuffer,
+        ),
+        ExecutionServiceError,
+    > {
+        if !self.staged_test_plugin_waves || runtime.execution_assignment().is_some() {
+            return Err(ExecutionServiceError::ForeignScope);
+        }
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime),
+            "selected authored test plugin",
+            "the native worker needs exact receiver and settled plan storage",
+        )?;
+        let submission = runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
+            .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+        let cancellation = runtime.cancellation();
+        let mut selected = runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || {
+            test_class_groups::execute(
+                self, pool, submission, vec![assignment], runtime, cancellation, Some(options),
+                Some(test_class_groups::PluginWave { receivers, first_group: 1, num_groups: 1 }),
+            )
+        })?.await?;
+        if selected.len() != 1 {
+            return Err(ExecutionServiceError::InvalidOutputContract);
+        }
+        match selected.pop() {
+            Some(test_class_groups::WaveResult::WithPlugin(receipt, buffer)) => Ok((receipt, buffer)),
+            _ => Err(ExecutionServiceError::InvalidOutputContract),
+        }
+    }
+
     fn submit_selected_graph_job(
         &self,
         call: &DeferredCall,
@@ -228,6 +280,7 @@ impl NativeExecutionService {
             driver,
             durable,
             selected_script_jobs,
+            staged_test_plugin_waves: false,
             selected_script_project: None,
             local_job_resources,
             remote_jobs: None,
@@ -557,8 +610,15 @@ impl RuntimeExecutionServices for NativeExecutionService {
         let submission = runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
             .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         let assignments = assignments.to_vec();
-        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || {
-            test_class_groups::execute(self, pool, submission, assignments, runtime, cancellation, evidence)
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            test_class_groups::execute(self, pool, submission, assignments, runtime, cancellation, evidence, None)
+                .await?
+                .into_iter()
+                .map(|result| match result {
+                    test_class_groups::WaveResult::Ordinary(receipt) => Ok(receipt),
+                    _ => Err(ExecutionServiceError::InvalidOutputContract),
+                })
+                .collect()
         })
     }
 

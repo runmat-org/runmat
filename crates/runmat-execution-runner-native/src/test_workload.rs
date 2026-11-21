@@ -3,12 +3,15 @@ use runmat_execution_artifact::{
 };
 use runmat_runtime::context::WorkerTaskHook;
 use runmat_test_runner::worker::{RunSubmission, WorkerExecution};
-use runmat_test_runner_execution::{ObservedTestWorkload, TestAttemptWorkload, TestClassGroupWorkload};
+use runmat_test_runner_execution::{
+    ObservedTestWorkload, PluginTestWorkload, TestAttemptWorkload, TestClassGroupWorkload,
+};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 mod graphics;
+mod plugin_group;
 #[cfg(test)]
 #[path = "test_workload/callable_graph_tests.rs"]
 mod callable_graph_tests;
@@ -352,15 +355,10 @@ async fn execute_host_program_request_inner(
         return crate::program_workload::execute_unit(&request, project, environment, cancellation)
             .await;
     }
-    if request.artifact.form == ExecutableForm::PluginTestAssignmentV1 {
-        return ProgramExecutionResponse::Failure {
-            message: "selected authored test plugin workers are not enabled".into(),
-        };
-    }
     if !matches!(
         request.artifact.form,
         ExecutableForm::TestAttemptV1 | ExecutableForm::TestClassGroupV1
-            | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1
     ) {
         return execute_portable_request(
             request,
@@ -372,7 +370,7 @@ async fn execute_host_program_request_inner(
         )
         .await;
     }
-    if matches!(request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1)
+    if matches!(request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1)
         && (resources.is_none() || collective.is_some() || console_host.is_some())
     {
         return ProgramExecutionResponse::Failure {
@@ -987,12 +985,14 @@ enum SelectedTestWorkload {
     Attempt(TestAttemptWorkload),
     ClassGroup(TestClassGroupWorkload),
     Observed(ObservedTestWorkload),
+    WithPlugin(PluginTestWorkload),
 }
 
 enum SelectedTestExecution {
     Attempt(WorkerExecution),
     ClassGroup(runmat_test::result::ClassGroupExecution),
     Observed(runmat_test::result::ObservedTestAssignment),
+    WithPlugin(runmat_execution::value::ValuePayload),
 }
 
 impl SelectedTestWorkload {
@@ -1001,6 +1001,7 @@ impl SelectedTestWorkload {
             Self::Attempt(attempt) => &attempt.submission,
             Self::ClassGroup(group) => &group.submission,
             Self::Observed(assignment) => &assignment.submission,
+            Self::WithPlugin(workload) => workload.submission(),
         }
     }
 }
@@ -1012,12 +1013,14 @@ async fn execute_test_workload_inner(
     cancellation: Option<Arc<AtomicBool>>,
 ) -> Result<runmat_execution::value::ValuePayload, String> {
     let selected_process_only = matches!(
-        request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1,
+        request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1 | ExecutableForm::PluginTestAssignmentV1,
     );
     if selected_process_only && (materialized.is_some() || bundle.is_some()) {
         return Err("selected observed tests require an admitted local process pool".into());
     }
-    let workload = if request.artifact.form == ExecutableForm::ObservedTestAssignmentV1 {
+    let workload = if request.artifact.form == ExecutableForm::PluginTestAssignmentV1 {
+        SelectedTestWorkload::WithPlugin(PluginTestWorkload::from_assigned_program(request)?)
+    } else if request.artifact.form == ExecutableForm::ObservedTestAssignmentV1 {
         SelectedTestWorkload::Observed(ObservedTestWorkload::from_assigned_program(request)?)
     } else if request.artifact.form == ExecutableForm::TestClassGroupV1 {
         let workload = TestClassGroupWorkload::from_program_request(request)?;
@@ -1101,7 +1104,10 @@ async fn execute_test_workload_inner(
     }
     let cancellation = cancellation.map(runmat_execution::CancellationToken::from_shared)
         .unwrap_or_default();
-    let execution = match &workload {
+    let execution = match workload {
+        SelectedTestWorkload::WithPlugin(workload) => plugin_group::execute(
+            &mut session, request, workload, cancellation,
+        ).await.map(SelectedTestExecution::WithPlugin),
         SelectedTestWorkload::Observed(workload) => session.execute_observed_test_assignment(
             &workload.submission.snapshot, &workload.submission.plan, &workload.assignment,
             cancellation, workload.options,
@@ -1144,6 +1150,7 @@ async fn execute_test_workload_inner(
         (Ok(SelectedTestExecution::Observed(execution)), Ok(())) => {
             runmat_test_runner_execution::encode_observed_execution(&execution)
         }
+        (Ok(SelectedTestExecution::WithPlugin(receipt)), Ok(())) => Ok(receipt),
         (Err(error), _) | (Ok(_), Err(error)) => Err(error),
     }
 }

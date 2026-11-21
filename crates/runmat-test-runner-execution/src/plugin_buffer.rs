@@ -41,6 +41,10 @@ pub struct PluginTestWorkload {
 }
 
 impl PluginTestWorkload {
+    pub fn submission(&self) -> &RunSubmission {
+        &self.submission
+    }
+
     pub fn new(
         submission: RunSubmission,
         selection: ParallelPluginBufferSelection,
@@ -181,6 +185,14 @@ pub struct ParallelPluginBufferSelection {
 }
 
 impl ParallelPluginBufferSelection {
+    pub fn assignment(&self) -> &ParallelTestAssignment {
+        &self.assignment
+    }
+
+    pub fn group(&self) -> (u32, u32) {
+        (self.group, self.num_groups)
+    }
+
     /// The existing scheduler is responsible for supplying the ordinal of this
     /// assignment in the whole suite (not its index in a particular wave).
     /// The caller supplies the enrolled instances' immutable constructor

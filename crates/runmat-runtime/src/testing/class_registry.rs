@@ -102,6 +102,13 @@ pub fn ensure_testing_classes() {
             Some("matlab.unittest.plugins.TestRunnerPlugin"),
             &["Folders", "IncludingSubfolders"],
         );
+        for class in [super::suite_plugin_data::WORKER_DATA, super::suite_plugin_data::FINALIZED_DATA] {
+            register_plain_class(
+                class.display_name(),
+                Some("handle"),
+                &["TestSuite", "TestResult", "Group", "NumGroups"],
+            );
+        }
         register_test_records();
     });
 }

@@ -44,12 +44,16 @@ fn run() {
     let test_parallel_runner_only = std::env::args_os()
         .skip(1)
         .any(|argument| argument == OsStr::new("--test-parallel-runner-only"));
+    let authored_test_plugin_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--authored-test-plugin-only"));
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("test runtime")
         .block_on(roundtrip(
             class_worker_only, test_class_group_only, test_parallel_suite_only, test_parallel_runner_only,
+            authored_test_plugin_only,
         ));
 }
 
@@ -86,6 +90,7 @@ async fn roundtrip(
     test_class_group_only: bool,
     test_parallel_suite_only: bool,
     test_parallel_runner_only: bool,
+    authored_test_plugin_only: bool,
 ) {
     let temporary = tempfile::tempdir().expect("isolated worker state");
     let mut config = NativeExecutionConfig::for_current_executable().expect("host inventory");
@@ -95,15 +100,23 @@ async fn roundtrip(
         .into()];
     config.store_root = temporary.path().join("native-session");
     config.max_workers = 2;
-    let service = Rc::new(NativeExecutionService::new(config).expect("native worker service"));
+    let service = NativeExecutionService::new(config).expect("native worker service");
+    let service = Rc::new(if authored_test_plugin_only {
+        service.with_staged_test_plugin_waves()
+    } else {
+        service
+    });
     let mut session = RunMatSession::with_options(false, false).expect("session");
     session.install_execution_services(service.clone());
     if test_parallel_runner_only {
         selected_runner_produces_typed_parallel_results(&mut session, temporary.path()).await;
         return;
     }
-    if test_class_group_only || test_parallel_suite_only {
-        selected_pool_keeps_test_class_lifecycle(&session, &service, test_parallel_suite_only).await;
+    if test_class_group_only || test_parallel_suite_only || authored_test_plugin_only {
+        selected_pool_keeps_test_class_lifecycle(
+            &mut session, &service, test_parallel_suite_only,
+            authored_test_plugin_only.then(|| temporary.path()),
+        ).await;
         return;
     }
     if class_worker_only {
@@ -234,9 +247,10 @@ runner.addPlugin(plugin);
 }
 
 async fn selected_pool_keeps_test_class_lifecycle(
-    session: &RunMatSession,
+    session: &mut RunMatSession,
     service: &Rc<NativeExecutionService>,
     exercise_suite: bool,
+    authored_plugin_root: Option<&std::path::Path>,
 ) {
     use runmat_execution::{Digest, PoolBackend, PoolRequest};
     use runmat_execution_artifact::ProgramExecutionResponse;
@@ -313,6 +327,13 @@ end"#),
         })
         .expect("exact local worker pool")
         .handle;
+    if let Some(root) = authored_plugin_root {
+        selected_authored_plugin_runs_on_native_worker_and_reports_to_client(
+            session, service, root, pool, &snapshot, &plan,
+            runmat_test::result::ParallelTestAssignment::Class(groups[0].clone()),
+        ).await;
+        return;
+    }
     let runtime = runmat_runtime::context::RuntimeContext::new(service.clone());
     let submission = runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
         .expect("frozen test worker submission");
@@ -431,6 +452,95 @@ end"#),
         assert_eq!(output.matches("-setup").count(), 1, "{output}");
         assert_eq!(output.matches("-teardown").count(), 1, "{output}");
     }
+}
+
+async fn selected_authored_plugin_runs_on_native_worker_and_reports_to_client(
+    session: &mut RunMatSession,
+    service: &NativeExecutionService,
+    root: &std::path::Path,
+    pool: runmat_execution::PoolHandle,
+    snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+    plan: &runmat_test::plan::TestPlan,
+    assignment: runmat_test::result::ParallelTestAssignment,
+) {
+    let path = root.join("NativeSuitePlugin.m");
+    let source = r#"
+classdef NativeSuitePlugin < matlab.unittest.plugins.TestRunnerPlugin & matlab.unittest.plugins.Parallelizable
+    properties
+        Allow = true
+        WorkerStage = 0
+        ClientStage = 0
+    end
+    methods
+        function plugin = NativeSuitePlugin(allow)
+            plugin.Allow = allow;
+        end
+        function tf = supportsParallel(plugin)
+            tf = plugin.Allow;
+        end
+    end
+    methods (Access=protected)
+        function runTestSuite(plugin,data)
+            assert(data.Group == 1 && data.NumGroups == 1);
+            assert(numel(data.TestSuite) == 2 && isempty(data.TestResult));
+            assert(plugin.WorkerStage == 0 && plugin.ClientStage == 0);
+            plugin.WorkerStage = 1;
+            runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
+            results = data.TestResult;
+            assert(numel(results) == 2 && results(1).Passed && results(2).Passed);
+            assert(plugin.WorkerStage == 1);
+            plugin.WorkerStage = 2;
+        end
+        function reportFinalizedSuite(plugin,data)
+            assert(data.Group == 1 && data.NumGroups == 1);
+            assert(numel(data.TestSuite) == 2);
+            results = data.TestResult;
+            assert(numel(results) == 2 && results(1).Passed && results(2).Passed);
+            assert(plugin.WorkerStage == 0 && plugin.ClientStage == 0);
+            reportFinalizedSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
+            plugin.ClientStage = 17;
+        end
+    end
+end
+"#;
+    std::fs::write(&path, source).expect("authored .m plugin");
+    session.select_staged_parallel_test_plugin_source(
+        path, runmat_types::ClassIdentity::new("NativeSuitePlugin").expect("class"),
+        runmat_execution::Digest::sha256(source.as_bytes()),
+    ).expect("stage exactly this original plugin source");
+    let root = root.to_str().expect("UTF-8 source root").replace('\\', "/").replace('\'', "''");
+    execute(session, "native_plugin_selection.m", &format!(
+        "addpath('{root}'); plugin = NativeSuitePlugin(true); denied = NativeSuitePlugin(false);"
+    )).await;
+    let variables = session.get_variables().expect("original client plugin instances");
+    let evidence = runmat_test::result::TestEvidenceOptions::default();
+    let denied = session.run_staged_authored_test_group(
+        variables.get("denied").expect("denied plugin"),
+        snapshot, plan, &assignment, evidence,
+        |_, _| async { panic!("supportsParallel denial must precede any worker submission") },
+    ).await.expect_err("the actual selected client declined worker execution");
+    assert!(denied.message().contains("declined parallel execution"), "{denied}");
+    let selected_assignment = assignment.clone();
+    let receipt = session.run_staged_authored_test_group(
+        variables.get("plugin").expect("original live client"),
+        snapshot, plan, &assignment, evidence,
+        move |runtime, receivers| async move {
+            let (receipt, buffer) = service.execute_staged_test_plugin_assignment(
+                pool, snapshot, plan, selected_assignment, evidence, receivers, &runtime,
+            ).await?;
+            assert!(buffer.retrieve(0).expect("authored slot").is_none());
+            Ok(receipt)
+        },
+    ).await.expect("authored worker callback and original client finalization");
+    let attempts = receipt.settlement.attempts();
+    assert_eq!(attempts.len(), 2);
+    assert!(attempts.iter().all(|attempt| attempt.state.is_success()));
+    let output = attempts.iter().map(|attempt| attempt.output.as_str()).collect::<String>();
+    assert_eq!(output.matches("-setup").count(), 1, "{output}");
+    assert_eq!(output.matches("-teardown").count(), 1, "{output}");
+    execute(session, "native_plugin_report.m",
+        "assert(plugin.ClientStage == 17); assert(plugin.WorkerStage == 0); assert(denied.ClientStage == 0);"
+    ).await;
 }
 
 async fn retained_constructorless_class_uses_selected_worker_products(

@@ -15,6 +15,20 @@ pub(in crate::session) struct SelectedParallelPluginSource {
 
 impl SelectedParallelPluginSource {
     #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::session) fn matches_issued_class(
+        &self,
+        class: &ClassIdentity,
+        source: &runmat_runtime::source_context::SelectedProgramSourceOwner,
+    ) -> bool {
+        &self.class == class
+            && source.portable_map().entries.iter().any(|entry| {
+                entry.content_revision == self.revision
+                    && std::path::Path::new(&entry.relative_path).file_name()
+                        == self.path.file_name()
+            })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(in crate::session) fn new(
         path: PathBuf,
         class: ClassIdentity,
