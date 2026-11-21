@@ -75,7 +75,7 @@ async fn validate_cell_text_elements(
     Ok(())
 }
 
-pub(super) fn format_serial(serial: f64, format: &str) -> BuiltinResult<String> {
+pub(super) fn format_serial(serial: f64, chrono_format: &str) -> BuiltinResult<String> {
     if serial.is_nan() {
         return Ok("NaT".to_string());
     }
@@ -88,8 +88,7 @@ pub(super) fn format_serial(serial: f64, format: &str) -> BuiltinResult<String> 
         .to_string());
     }
     let naive = naive_from_datenum(serial)?;
-    let chrono_format = format_token_to_strftime(format);
-    Ok(naive.format(&chrono_format).to_string())
+    Ok(naive.format(chrono_format).to_string())
 }
 
 /// The zoned subset of the calendar formatter preserves nanoseconds

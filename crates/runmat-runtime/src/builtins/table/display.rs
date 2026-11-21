@@ -1,4 +1,5 @@
 use super::*;
+use crate::builtins::datetime::DatetimeTextView;
 use runmat_value::{format_number, get_display_presentation, DisplaySpacing};
 
 pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
@@ -12,21 +13,27 @@ pub fn table_display_text(value: &Value) -> BuiltinResult<String> {
         TABLE_CLASS
     };
     let names = table_variable_names_from_object(object)?;
-    let variables = table_variables(object)?;
+    let variables = table_variables_ref(object)?;
     let rows = table_height(object)?;
     let preview = rows.min(12);
+    let runtime = crate::context::legacy::active();
     let mut widths = names.iter().map(|name| name.len()).collect::<Vec<_>>();
     let rendered_cols = names
         .iter()
         .enumerate()
         .map(|(col, name)| {
-            let value = variables
-                .fields
-                .get(name)
-                .cloned()
-                .unwrap_or_else(|| Value::string(String::new()));
+            let value = variables.and_then(|variables| variables.fields.get(name));
+            let datetime = value.and_then(|value| {
+                DatetimeTextView::new(value, runtime.as_ref())
+                    .ok()
+                    .flatten()
+            });
             let cells = (0..preview)
-                .map(|row| render_table_cell(&value, row))
+                .map(|row| {
+                    value.map_or_else(String::new, |value| {
+                        render_table_cell(value, datetime.as_ref(), row)
+                    })
+                })
                 .collect::<Vec<_>>();
             for cell in &cells {
                 widths[col] = widths[col].max(cell.len());
@@ -96,7 +103,7 @@ pub fn table_summary_text(value: &Value) -> BuiltinResult<String> {
     ))
 }
 
-pub(super) fn render_table_cell(value: &Value, row: usize) -> String {
+fn render_table_cell(value: &Value, datetime: Option<&DatetimeTextView<'_>>, row: usize) -> String {
     match value {
         Value::Tensor(tensor) => tensor
             .numeric_value_at(row)
@@ -116,13 +123,9 @@ pub(super) fn render_table_cell(value: &Value, row: usize) -> String {
             .map(|value| get_display_presentation().logical(*value != 0).to_owned())
             .unwrap_or_default(),
         Value::Bool(value) => get_display_presentation().logical(*value).to_owned(),
-        Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
-            crate::builtins::datetime::datetime_string_array(value)
-                .ok()
-                .flatten()
-                .and_then(|array| array.data().get(row).map(|text| text.display().to_string()))
-                .unwrap_or_else(|| value.to_string())
-        }
+        Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => datetime
+            .and_then(|view| view.text(row).ok().flatten())
+            .unwrap_or_else(|| value.to_string()),
         Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => {
             categorical_label_at(obj, row).unwrap_or_else(|| value.to_string())
         }

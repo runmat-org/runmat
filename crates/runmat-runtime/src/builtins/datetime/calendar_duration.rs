@@ -309,60 +309,155 @@ pub(crate) fn datetime_string_array_in(
     value: &Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<Option<StringArray>> {
-    let Value::Object(obj) = value else {
+    let Some(view) = DatetimeTextView::new(value, runtime)? else {
         return Ok(None);
     };
-    if !obj.is_class(DATETIME_CLASS) {
-        return Ok(None);
+    let mut strings = Vec::with_capacity(view.len());
+    for index in 0..view.len() {
+        strings.push(view.text(index)?.ok_or_else(|| {
+            datetime_error("datetime: display index is outside the stored values")
+        })?);
     }
-    if let Some(values) =
-        runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)?
-    {
-        use std::fmt::Write as _;
-        let zone = values.time_zone();
-        // The pinned rules are allocation-free. The existing variable-length
-        // named-zone formatter still needs unrestricted scratch and output.
-        let workspace = runtime
-            .filter(|_| zone.iana().is_some())
-            .map(|runtime| {
-                named_zone_format_workspace(runtime).map(|workspace| (runtime, workspace))
-            })
-            .transpose()?;
-        let calendar = crate::context::ZonedCivilCalendar::capture(zone, runtime)?;
-        let format = zoned_display_format(&format_for_object(obj)?)?;
-        let mut strings = Vec::with_capacity(values.len());
-        for index in 0..values.len() {
-            let Some(instant) = values.at(index).map_err(datetime_error)? else {
-                strings.push("NaT".to_owned());
-                continue;
-            };
-            let date = calendar.at(instant).ok_or_else(|| {
-                datetime_error("datetime: zoned date is outside the supported display range")
-            })?;
-            let mut text = String::new();
-            write!(&mut text, "{}", date.format(&format))
-                .map_err(|_| datetime_error("datetime: unsupported zoned display format"))?;
-            strings.push(text);
+    let array = StringArray::new(strings, view.shape()).map_err(datetime_error)?;
+    view.check()?;
+    Ok(Some(array))
+}
+
+/// Read text for selected elements without projecting an entire datetime column.
+pub(crate) struct DatetimeTextView<'a> {
+    values: DatetimeDisplayValues<'a>,
+    format: String,
+}
+
+enum DatetimeDisplayValues<'a> {
+    Civil(&'a Value),
+    Zoned {
+        values: runmat_value::zoned_datetime::ZonedArray<'a>,
+        calendar: crate::context::ZonedCivilCalendar,
+        workspace: Option<(&'a crate::context::RuntimeContext, CapturedHostAllocation)>,
+    },
+}
+
+impl<'a> DatetimeTextView<'a> {
+    pub(crate) fn new(
+        value: &'a Value,
+        runtime: Option<&'a crate::context::RuntimeContext>,
+    ) -> BuiltinResult<Option<Self>> {
+        use DatetimeDisplayValues::*;
+        let Value::Object(object) = value else {
+            return Ok(None);
+        };
+        if !object.is_class(DATETIME_CLASS) {
+            return Ok(None);
         }
-        let output = StringArray::new(strings, values.shape().to_vec()).map_err(datetime_error)?;
-        if let Some((runtime, workspace)) = workspace {
+        let (values, format) = if let Some(values) =
+            runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(datetime_error)?
+        {
+            let zone = values.time_zone();
+            // The pinned rules are allocation-free; this formatter still
+            // requires unrestricted scratch for a named zone.
+            let workspace = runtime
+                .filter(|_| zone.iana().is_some())
+                .map(|runtime| {
+                    named_zone_format_workspace(runtime).map(|workspace| (runtime, workspace))
+                })
+                .transpose()?;
+            let calendar = crate::context::ZonedCivilCalendar::capture(zone, runtime)?;
+            (
+                Zoned {
+                    values,
+                    calendar,
+                    workspace,
+                },
+                zoned_display_format(&format_for_object(object)?)?,
+            )
+        } else {
+            let format = format_token_to_strftime(&format_for_object(object)?);
+            let serial = match runmat_value::zoned_datetime::civil_serial(object)
+                .map_err(datetime_error)?
+            {
+                Some(value @ (Value::Tensor(_) | Value::Num(_))) => value,
+                Some(other) => {
+                    return Err(datetime_error(format!(
+                        "datetime: invalid internal serial storage {other:?}"
+                    )))
+                }
+                None => return Err(datetime_error("datetime: missing internal serial storage")),
+            };
+            (Civil(serial), format)
+        };
+        Ok(Some(Self { values, format }))
+    }
+
+    fn len(&self) -> usize {
+        match self.values {
+            DatetimeDisplayValues::Civil(Value::Tensor(values)) => values.len(),
+            DatetimeDisplayValues::Zoned { values, .. } => values.len(),
+            DatetimeDisplayValues::Civil(_) => 1,
+        }
+    }
+
+    fn shape(&self) -> Vec<usize> {
+        match self.values {
+            DatetimeDisplayValues::Civil(Value::Tensor(values)) => {
+                tensor::default_shape_for(values.shape(), values.len())
+            }
+            DatetimeDisplayValues::Zoned { values, .. } => values.shape().to_vec(),
+            DatetimeDisplayValues::Civil(_) => vec![1, 1],
+        }
+    }
+
+    pub(crate) fn text(&self, index: usize) -> BuiltinResult<Option<String>> {
+        use std::fmt::Write as _;
+        use DatetimeDisplayValues::*;
+        if index >= self.len() {
+            return Ok(None);
+        }
+        self.check()?;
+        let text = match &self.values {
+            Civil(Value::Num(serial)) => format_serial(*serial, &self.format)?,
+            Civil(Value::Tensor(values)) => {
+                let serial = values
+                    .numeric_value_at(index)
+                    .ok_or_else(|| datetime_error("datetime: invalid numeric serial storage"))?;
+                format_serial(serial.materialize_f64(), &self.format)?
+            }
+            Civil(_) => unreachable!("validated civil serial storage"),
+            Zoned {
+                values, calendar, ..
+            } => {
+                if let Some(instant) = values.at(index).map_err(datetime_error)? {
+                    let date = calendar.at(instant).ok_or_else(|| {
+                        datetime_error(
+                            "datetime: zoned date is outside the supported display range",
+                        )
+                    })?;
+                    let mut text = String::new();
+                    write!(&mut text, "{}", date.format(&self.format)).map_err(|_| {
+                        datetime_error("datetime: unsupported zoned display format")
+                    })?;
+                    text
+                } else {
+                    "NaT".to_owned()
+                }
+            }
+        };
+        self.check()?;
+        Ok(Some(text))
+    }
+
+    fn check(&self) -> BuiltinResult<()> {
+        if let DatetimeDisplayValues::Zoned {
+            workspace: Some((runtime, workspace)),
+            ..
+        } = &self.values
+        {
             workspace
                 .check(runtime)
                 .map_err(|cause| named_zone_format_authority_error(runtime, cause))?;
         }
-        return Ok(Some(output));
+        Ok(())
     }
-    let format = format_for_object(obj)?;
-    let serials = serial_tensor_for_object(obj)?;
-    let values = tensor::tensor_values_f64_cow(&serials);
-    let mut strings = Vec::with_capacity(values.len());
-    for serial in values.iter().copied() {
-        strings.push(format_serial(serial, &format)?);
-    }
-    let shape = tensor::default_shape_for(serials.shape(), values.len());
-    let array = StringArray::new(strings, shape)
-        .map_err(|err| datetime_error(format!("datetime: {err}")))?;
-    Ok(Some(array))
 }
 
 fn named_zone_format_workspace(

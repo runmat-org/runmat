@@ -456,6 +456,9 @@ fn variable_import_options_modify_real_table_columns_and_preserve_object_identit
         panic!("expected parsed datetime variable")
     };
     assert!(when.is_class(runmat_types::standard::DATETIME));
+    let display = table_display_text(&Value::Object(table)).expect("display the imported table");
+    assert!(display.lines().any(|line| line.contains("31-Dec-2024")));
+    assert!(display.lines().any(|line| line.contains("01-Jan-2025")));
     let ranged = object(
         block_on(readtable_builtin(
             None,
