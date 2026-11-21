@@ -3,9 +3,11 @@
 Build and query a local documentation index with the same selected
 `RuntimeContext`. The indexer reads UTF-8 `.html` and `.htm` files under the
 selected folder. It leaves out pages with no title or no distinct body text,
-and ignores script, style, template and comment content. Links and scripts
-never execute. Traversal skips symbolic links and existing `helpsearch-v*`
-folders. The selected provider authorizes each file open.
+and ignores script, style, template and comment content. An embedded graphic's
+title is not a document title. The index includes the literal text in HTML text
+areas. Links and scripts never execute. Traversal skips symbolic links and
+existing `helpsearch-v*` folders. The selected provider authorizes each file
+open.
 
 The selected provider must support bounded opened-file reads and atomic
 replacement. The indexer applies limits to the directory inventory, path and

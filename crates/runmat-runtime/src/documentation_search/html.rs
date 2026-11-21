@@ -19,6 +19,13 @@ struct Text {
     template_depth: usize,
 }
 
+impl Text {
+    fn begin_body(&mut self) {
+        self.body_started = true;
+        self.in_head = false;
+    }
+}
+
 #[derive(Default)]
 struct Extract(RefCell<Text>);
 
@@ -53,6 +60,23 @@ impl TokenSink for Extract {
                     "head" if text.template_depth == 0 && !text.body_started => {
                         text.in_head = start
                     }
+                    "textarea" => {
+                        if text.template_depth == 0 {
+                            text.begin_body();
+                            text.body.push(' ');
+                        }
+                        if start {
+                            // Markup in a text control is literal text. In a
+                            // template it must not be able to end the template.
+                            return RawData(RawKind::Rcdata);
+                        }
+                    }
+                    "svg" | "math" if start && text.template_depth == 0 => {
+                        // An embedded graphic starts the body even if the
+                        // author omitted the body tag. Its title is not the
+                        // document's title.
+                        text.begin_body();
+                    }
                     "title" if text.template_depth == 0 && !text.body_started => {
                         if start && text.title.is_empty() {
                             text.reading_title = true;
@@ -60,17 +84,13 @@ impl TokenSink for Extract {
                         }
                         text.reading_title = false;
                     }
-                    "body" if text.template_depth == 0 => {
-                        text.body_started = true;
-                        text.in_head = false;
-                    }
+                    "body" if text.template_depth == 0 => text.begin_body(),
                     "br" | "hr" | "p" | "div" | "section" | "li" | "tr" | "td" | "th" | "pre"
                     | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
                         if text.template_depth == 0 =>
                     {
                         // HTML permits omitting both head and body end tags.
-                        text.body_started = true;
-                        text.in_head = false;
+                        text.begin_body();
                         text.body.push(' ');
                     }
                     _ => {}

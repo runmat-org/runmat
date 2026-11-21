@@ -25,6 +25,18 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
         .unwrap();
         fs::write(root.join("untitled.html"), "<p>bracket</p>").unwrap();
         fs::write(
+            root.join("graphic-without-document-title.html"),
+            "<svg><title>Graphic label</title></svg><p>orphangraphicmarker</p>",
+        )
+        .unwrap();
+        fs::write(
+            root.join("form.html"),
+            "<title>Text Control</title>\n\
+             <textarea><style>visibleliteralmarker</style> &beta;</textarea>\n\
+             <template><textarea></template></textarea><p>inerttemplatemarker</p></template>",
+        )
+        .unwrap();
+        fs::write(
             root.join("title-only.html"),
             "<title>Reference</title><body> Reference </body>",
         )
@@ -59,6 +71,13 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
             ["examples/case.HTM", "guide.html"]
         );
         assert_eq!(search("α").await.unwrap()[0].title, "Fixture");
+        assert_eq!(
+            search("visibleliteralmarker β").await.unwrap(),
+            [LocalDocumentationHit {
+                path: "form.html".to_owned(),
+                title: "Text Control".to_owned(),
+            }]
+        );
         for private_term in [
             "reference",
             "scriptbullet",
@@ -66,6 +85,8 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
             "template",
             "comment",
             "css",
+            "orphangraphicmarker",
+            "inerttemplatemarker",
         ] {
             assert!(search(private_term).await.unwrap().is_empty());
         }
