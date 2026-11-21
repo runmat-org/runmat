@@ -74,7 +74,39 @@ fn groot_supports_root_handle_properties_and_dot_access() {
         if ~isequal(getappdata(r, 'settings'), rootData.settings); error('getappdata forms disagree'); end; \
         if ~isequal(getappdata(f, 'settings'), [5 7]); error('figure app data mismatch'); end; \
         if ~isempty(getappdata(f, 'Settings')); error('app data keys are case sensitive'); end; \
+        p = plot([1 2], [3 4]); \
+        ax = gca(); \
+        t = title('label'); \
+        x = get(ax, 'XAxis'); \
+        l = legend('series'); \
+        if ~isgraphics(t, 'text') || ~isgraphics(x, 'numericruler') || ~isgraphics(l, 'legend'); error('graphics decoration types'); end; \
+        if get(ax, 'Title') ~= t || get(ax, 'Legend') ~= l; error('decoration identity mismatch'); end; \
+        set(t, 'String', 'updated label'); \
+        if ~strcmp(get(t, 'String'), 'updated label'); error('decoration property readback'); end; \
+        setappdata(t, 'settings', {uint64(17), true}); \
+        setappdata(x, 'settings', int16([3; 4])); \
+        setappdata(l, 'settings', \"keep\"); \
+        textData = getappdata(t); \
+        if ~isequal(getappdata(t, 'settings'), textData.settings); error('typed decoration value changed'); end; \
+        if ~isequal(getappdata(x, 'settings'), int16([3; 4])); error('typed ruler value changed'); end; \
+        legend('hide'); \
+        if ~isgraphics(l) || ~strcmp(getappdata(l, 'settings'), 'keep'); error('legend hide retired data'); end; \
+        legend('show'); \
+        if get(ax, 'Legend') ~= l; error('legend visibility replaced identity'); end; \
+        legend('off'); \
+        l2 = legend('new series'); \
+        if isgraphics(l) || l == l2 || ~isempty(getappdata(l2, 'settings')); error('legend aliases reused'); end; \
+        oldLegendRejected = false; \
+        try\n        ignored = getappdata(l);\n        catch\n        oldLegendRejected = true;\n        end\n\
+        if ~oldLegendRejected; error('retired legend accepted'); end; \
         clf(f); \
+        t2 = title('new label'); \
+        x2 = get(gca(), 'XAxis'); \
+        if isgraphics(t) || isgraphics(x) || t == t2 || x == x2; error('Axes decoration aliases reused'); end; \
+        if ~isempty(getappdata(t2, 'settings')) || ~isempty(getappdata(x2, 'settings')); error('old data reached replacement'); end; \
+        oldTextRejected = false; \
+        try\n        setappdata(t, 'settings', false);\n        catch\n        oldTextRejected = true;\n        end\n\
+        if ~oldTextRejected; error('retired decoration accepted'); end; \
         if ~isequal(getappdata(f, 'settings'), [5 7]); error('clearing lost figure app data'); end; \
         out = r.Type;";
     execute_source(input).expect("execute groot property script");

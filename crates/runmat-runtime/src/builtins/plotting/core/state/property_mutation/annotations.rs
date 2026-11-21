@@ -1,6 +1,7 @@
 //! Existing property algorithms at the selected registry transaction boundary.
 
 use super::super::*;
+use super::transactions::{with_decoration_mut, DecorationTransition};
 
 pub(crate) fn set_text_properties_for_axes_for_property(
     property: &PropertyMutationTarget,
@@ -12,7 +13,7 @@ pub(crate) fn set_text_properties_for_axes_for_property(
     style: Option<TextStyle>,
 ) -> Result<f64, FigureError> {
     let (object_handle, figure_clone) =
-        with_axes_target_mut_for_property(property, handle, axes_index, |state| {
+        with_decoration_mut(property, handle, axes_index, kind, DecorationTransition::CreateOrUpdate, |state| {
             if let Some(text) = text {
                 match kind {
                     PlotObjectKind::Title => state.figure.set_axes_title(axes_index, text),
@@ -37,7 +38,6 @@ pub(crate) fn set_text_properties_for_axes_for_property(
                     PlotObjectKind::SuperTitle => state.figure.set_sg_title_style(style),
                 }
             }
-            encode_plot_object_handle(handle, axes_index, kind)
         })?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(object_handle)

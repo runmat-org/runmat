@@ -51,7 +51,7 @@ use set_preflight::{
 use super::point::{marker_area_points2_to_diameter_px, marker_diameter_px_to_area_points2};
 use super::state::{
     axes_handle_exists, axes_metadata_snapshot, current_figure_handle_if_exists,
-    decode_axes_handle, decode_plot_object_handle, figure_handle_exists, legend_entries_snapshot,
+    decode_axes_handle, figure_handle_exists, legend_entries_snapshot,
     present_figure_update, root_default_properties, root_default_property, root_figure_handles,
     root_show_hidden_handles, root_units, set_root_default_property, set_root_show_hidden_handles,
     set_root_units, FigureHandle, PlotObjectKind, RootPropertyValue,
@@ -117,19 +117,19 @@ pub fn resolve_plot_handle(value: &Value, builtin: &'static str) -> BuiltinResul
             format!("{builtin}: unsupported or invalid plotting handle"),
         ));
     }
+    if super::state::is_decoration_alias(scalar) {
+        if super::state::live_decoration_receiver(scalar).is_some() {
+            if let Ok(state) = super::state::plot_child_handle_snapshot(scalar) {
+                return Ok(PlotHandle::PlotChild(scalar, Box::new(state)));
+            }
+        }
+        return Err(crate::build_runtime_error("graphics object is retired")
+            .with_builtin(builtin)
+            .with_identifier("RunMat:graphics:ReceiverRetired")
+            .build());
+    }
     if let Ok(state) = super::state::plot_child_handle_snapshot(scalar) {
         return Ok(PlotHandle::PlotChild(scalar.round(), Box::new(state)));
-    }
-    if let Ok((handle, axes_index, kind)) = decode_plot_object_handle(scalar) {
-        if axes_handle_exists(handle, axes_index) {
-            return Ok(match kind {
-                PlotObjectKind::Legend => PlotHandle::Legend(handle, axes_index),
-                PlotObjectKind::XAxis | PlotObjectKind::YAxis => {
-                    PlotHandle::Ruler(handle, axes_index, kind)
-                }
-                _ => PlotHandle::Text(handle, axes_index, kind),
-            });
-        }
     }
     if let Ok((handle, axes_index)) = decode_axes_handle(scalar) {
         if axes_handle_exists(handle, axes_index) {
@@ -140,9 +140,11 @@ pub fn resolve_plot_handle(value: &Value, builtin: &'static str) -> BuiltinResul
             format!("{builtin}: invalid axes handle"),
         ));
     }
-    let figure = FigureHandle::from(scalar.round() as u32);
-    if figure_handle_exists(figure) {
-        return Ok(PlotHandle::Figure(figure));
+    if scalar.round() <= f64::from(u32::MAX) {
+        let figure = FigureHandle::from(scalar.round() as u32);
+        if figure_handle_exists(figure) {
+            return Ok(PlotHandle::Figure(figure));
+        }
     }
     Err(plotting_error(
         builtin,
@@ -170,12 +172,14 @@ pub fn get_properties(
             get_legend_property(handle, axes_index, property, builtin)
         }
         PlotHandle::Figure(handle) => get_figure_property(handle, property, builtin),
-        PlotHandle::PlotChild(_, state) => get_plot_child_property(
-            &state,
-            property,
-            builtin,
-            PropertyReadSource::CompatibilityAlias,
-        ),
+        PlotHandle::PlotChild(id, state) => {
+            if let super::state::PlotChildHandleState::Decoration(decoration) = state.as_ref() {
+                let selection = receiver::select(&Value::Num(id), builtin)?
+                    .ok_or_else(|| receiver::property_unavailable(builtin))?;
+                return get_decoration_property(&selection, decoration, property, builtin);
+            }
+            get_plot_child_property(&state, property, builtin, PropertyReadSource::CompatibilityAlias)
+        }
     }
 }
 
@@ -322,10 +326,60 @@ fn set_properties_for_target(
             Ok(PropertySetOutcome::Complete)
         }
         PropertySetHandle::PlotChild(handle, state) => {
+            if let super::state::PlotChildHandleState::Decoration(decoration) = state {
+                let selection = receiver::select(&Value::Num(handle), builtin)?
+                    .ok_or_else(|| receiver::property_unavailable(builtin))?;
+                let authority = authority.selecting(selection);
+                return set_properties_for_target(&authority, decoration_target(decoration), args, builtin);
+            }
             apply_plot_child_properties(authority, handle, state, args, builtin)
                 .map(|_| PropertySetOutcome::Complete)
         }
     }
+}
+
+fn decoration_target(decoration: &super::state::PlotDecoration) -> PropertySetHandle<'static> {
+    let (figure, axes, kind) = (decoration.figure, decoration.axes, decoration.kind);
+    match kind {
+        PlotObjectKind::Legend => PropertySetHandle::Legend(figure, axes),
+        PlotObjectKind::XAxis | PlotObjectKind::YAxis => PropertySetHandle::Ruler(figure, axes, kind),
+        _ => PropertySetHandle::Text(figure, axes, kind),
+    }
+}
+
+fn selected_decoration_source(
+    value: &Value,
+    kind: PlotObjectKind,
+    builtin: &'static str,
+) -> BuiltinResult<super::state::GraphicsPropertySnapshot> {
+    let invalid = || plotting_error(builtin, format!(
+        "{builtin}: expected a matching text handle for `{}`", key_name(kind),
+    ));
+    let selection = receiver::select(value, builtin)?.ok_or_else(invalid)?;
+    let source = selection.child_snapshot().map_err(|err| map_figure_error(builtin, err))?;
+    if !matches!(source.child.as_ref(), super::state::PlotChildHandleState::Decoration(dec) if dec.kind == kind) {
+        return Err(invalid());
+    }
+    Ok(source)
+}
+
+fn get_decoration_property(
+    selection: &super::state::GraphicsPropertySelection,
+    decoration: &super::state::PlotDecoration,
+    property: Option<&str>,
+    builtin: &'static str,
+) -> BuiltinResult<Value> {
+    let snapshot = selection.child_snapshot().map_err(|err| map_figure_error(builtin, err))?;
+    let (figure, axes, kind) = (decoration.figure, decoration.axes, decoration.kind);
+    let result = match kind {
+        PlotObjectKind::Legend => get_legend_property_from(figure, axes, property, builtin, Some(&snapshot.figure)),
+        PlotObjectKind::XAxis | PlotObjectKind::YAxis => {
+            get_ruler_property_from(figure, axes, kind, property, builtin, Some(&snapshot.figure))
+        }
+        _ => get_text_property_from(figure, axes, kind, property, builtin, Some(&snapshot.figure)),
+    }?;
+    selection.ensure_current().map_err(|err| map_figure_error(builtin, err))?;
+    Ok(result)
 }
 
 pub fn parse_text_style_pairs(
@@ -742,19 +796,33 @@ fn get_text_property(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
+    get_text_property_from(handle, axes_index, kind, property, builtin, None)
+}
+
+fn get_text_property_from(
+    handle: FigureHandle,
+    axes_index: usize,
+    kind: PlotObjectKind,
+    property: Option<&str>,
+    builtin: &'static str,
+    source: Option<&runmat_plot::plots::Figure>,
+) -> BuiltinResult<Value> {
     let (text, style) = match kind {
         PlotObjectKind::SuperTitle => {
-            let figure = super::state::clone_figure(handle)
-                .ok_or_else(|| plotting_error(builtin, format!("{builtin}: invalid figure")))?;
-            (figure.sg_title, figure.sg_title_style)
+            if let Some(figure) = source {
+                (figure.sg_title.clone(), figure.sg_title_style.clone())
+            } else {
+                let figure = super::state::clone_figure(handle)
+                    .ok_or_else(|| plotting_error(builtin, format!("{builtin}: invalid figure")))?;
+                (figure.sg_title, figure.sg_title_style)
+            }
         }
         PlotObjectKind::Title
         | PlotObjectKind::Subtitle
         | PlotObjectKind::XLabel
         | PlotObjectKind::YLabel
         | PlotObjectKind::ZLabel => {
-            let meta = axes_metadata_snapshot(handle, axes_index)
-                .map_err(|err| map_figure_error(builtin, err))?;
+            let meta = decoration_axes_metadata(source, handle, axes_index, builtin)?;
             match kind {
                 PlotObjectKind::Title => (meta.title, meta.title_style),
                 PlotObjectKind::Subtitle => (meta.subtitle, meta.subtitle_style),
@@ -838,8 +906,18 @@ fn get_ruler_property(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let meta =
-        axes_metadata_snapshot(handle, axes_index).map_err(|err| map_figure_error(builtin, err))?;
+    get_ruler_property_from(handle, axes_index, kind, property, builtin, None)
+}
+
+fn get_ruler_property_from(
+    handle: FigureHandle,
+    axes_index: usize,
+    kind: PlotObjectKind,
+    property: Option<&str>,
+    builtin: &'static str,
+    source: Option<&runmat_plot::plots::Figure>,
+) -> BuiltinResult<Value> {
+    let meta = decoration_axes_metadata(source, handle, axes_index, builtin)?;
     let (axis_name, format, rotation) = match kind {
         PlotObjectKind::XAxis => (
             "x",
@@ -892,10 +970,35 @@ fn get_legend_property(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let meta =
-        axes_metadata_snapshot(handle, axes_index).map_err(|err| map_figure_error(builtin, err))?;
-    let entries = legend_entries_snapshot(handle, axes_index)
-        .map_err(|err| map_figure_error(builtin, err))?;
+    get_legend_property_from(handle, axes_index, property, builtin, None)
+}
+
+fn decoration_axes_metadata(
+    source: Option<&runmat_plot::plots::Figure>,
+    handle: FigureHandle,
+    axes_index: usize,
+    builtin: &'static str,
+) -> BuiltinResult<runmat_plot::plots::AxesMetadata> {
+    if let Some(figure) = source {
+        return super::state::axes_metadata_for_read(figure, axes_index)
+            .ok_or_else(|| map_figure_error(builtin, super::state::FigureError::InvalidAxesHandle));
+    }
+    axes_metadata_snapshot(handle, axes_index).map_err(|err| map_figure_error(builtin, err))
+}
+
+fn get_legend_property_from(
+    handle: FigureHandle,
+    axes_index: usize,
+    property: Option<&str>,
+    builtin: &'static str,
+    source: Option<&runmat_plot::plots::Figure>,
+) -> BuiltinResult<Value> {
+    let meta = decoration_axes_metadata(source, handle, axes_index, builtin)?;
+    let entries = if let Some(figure) = source {
+        figure.legend_entries_for_axes(axes_index)
+    } else {
+        legend_entries_snapshot(handle, axes_index).map_err(|err| map_figure_error(builtin, err))?
+    };
     match property.map(canonical_property_name).as_deref() {
         None => {
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
@@ -2334,6 +2437,12 @@ fn get_plot_child_property(
     source: PropertyReadSource<'_>,
 ) -> BuiltinResult<Value> {
     match state {
+        super::state::PlotChildHandleState::Decoration(decoration) => {
+            let PropertyReadSource::Selected(snapshot) = source else {
+                return Err(receiver::property_unavailable(builtin));
+            };
+            get_decoration_property(&snapshot.selection, decoration, property, builtin)
+        }
         super::state::PlotChildHandleState::ColorBar(bar) => colorbar::get(bar, property, builtin),
         super::state::PlotChildHandleState::Histogram(hist) => {
             get_histogram_property(hist, property, builtin)
@@ -2440,6 +2549,7 @@ fn apply_plot_child_property(
     builtin: &'static str,
 ) -> BuiltinResult<()> {
     match state {
+        super::state::PlotChildHandleState::Decoration(_) => Err(receiver::property_unavailable(builtin)),
         super::state::PlotChildHandleState::ColorBar(_) => {
             colorbar::set(authority, handle, key, value, builtin)
         }
@@ -7651,20 +7761,10 @@ fn apply_axes_text_alias(
         return Ok(());
     }
 
-    let scalar = handle_scalar(value, builtin)?;
-    let (src_handle, src_axes, src_kind) =
-        decode_plot_object_handle(scalar).map_err(|err| map_figure_error(builtin, err))?;
-    if src_kind != kind {
-        return Err(plotting_error(
-            builtin,
-            format!(
-                "{builtin}: expected a matching text handle for `{}`",
-                key_name(kind)
-            ),
-        ));
-    }
-    let meta = super::state::axes_metadata_snapshot(src_handle, src_axes)
-        .map_err(|err| map_figure_error(builtin, err))?;
+    let source = selected_decoration_source(value, kind, builtin)?;
+    let (_, src_axes) = source.child.figure_axes();
+    let meta = super::state::axes_metadata_for_read(&source.figure, src_axes)
+        .ok_or_else(|| map_figure_error(builtin, super::state::FigureError::InvalidAxesHandle))?;
     let (text, style) = match kind {
         PlotObjectKind::Title => (meta.title, meta.title_style),
         PlotObjectKind::Subtitle => (meta.subtitle, meta.subtitle_style),
@@ -7706,20 +7806,7 @@ fn validate_axes_text_alias(
         return Ok(());
     }
 
-    let scalar = handle_scalar(value, builtin)?;
-    let (src_handle, src_axes, src_kind) =
-        decode_plot_object_handle(scalar).map_err(|err| map_figure_error(builtin, err))?;
-    if src_kind != kind {
-        return Err(plotting_error(
-            builtin,
-            format!(
-                "{builtin}: expected a matching text handle for `{}`",
-                key_name(kind)
-            ),
-        ));
-    }
-    axes_metadata_snapshot(src_handle, src_axes).map_err(|err| map_figure_error(builtin, err))?;
-    Ok(())
+    selected_decoration_source(value, kind, builtin).map(|_| ())
 }
 
 fn collect_label_strings(builtin: &'static str, args: &[Value]) -> BuiltinResult<Vec<String>> {

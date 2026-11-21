@@ -58,7 +58,9 @@ pub(super) fn clear_registered_axes_children(
                 let edit = || {
                     let (figure, axes) = child.figure_axes();
                     // Colorbars are figure children associated with the axes.
-                    if figure != handle || matches!(child, PlotChildHandleState::ColorBar(_)) {
+                    if figure != handle
+                        || matches!(child, PlotChildHandleState::ColorBar(_) | PlotChildHandleState::Decoration(_))
+                    {
                         return PlotChildEdit::Keep;
                     }
                     if let PlotChildHandleState::WordCloud(cloud) = child {
@@ -238,6 +240,10 @@ pub(super) fn configure_grid(
 }
 
 fn retire_axes_receivers(reg: &mut PlotRegistry, handle: FigureHandle, targets: &[usize]) {
+    reg.plot_children.retain(|_, child| {
+        !matches!(child, PlotChildHandleState::Decoration(dec)
+            if dec.figure == handle && dec.kind != PlotObjectKind::SuperTitle && targets.contains(&dec.axes))
+    });
     let Some(state) = reg.figures.get_mut(&handle) else {
         return;
     };
@@ -287,6 +293,7 @@ fn remap_indices(child: &mut PlotChildHandleState, mapping: &[Option<usize>]) ->
         PlotChildHandleState::StackedPlot(state) => state.line_plot_indices.iter_mut().all(remap),
         PlotChildHandleState::ColorBar(_)
         | PlotChildHandleState::Text(_)
+        | PlotChildHandleState::Decoration(_)
         | PlotChildHandleState::WordCloud(_) => true,
     }
 }
@@ -316,6 +323,9 @@ pub(crate) fn clear_axes_target_for_property(
             .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
         validate_axes_index(state, axes_index)?;
         clear_registered_axes_children(&mut reg, handle, &[axes_index], reset);
+        if reset {
+            decoration::retire_decoration(&mut reg, handle, axes_index, PlotObjectKind::Legend);
+        }
         let state = get_state_mut(&mut reg, handle);
         if reset {
             reset_axes_state(state, axes_index);

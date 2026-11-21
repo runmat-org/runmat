@@ -376,6 +376,10 @@ pub(super) fn graphics_receiver_class_in_registry(
                     .receiver
                     .as_ref()
                     .is_some_and(|owned| owned.shares_lease(receiver))
+                    && match entry.state.as_ref() {
+                        PlotChildHandleState::Decoration(decoration) => decoration.is_live(registry),
+                        _ => true,
+                    }
             })
             .map(|entry| entry.state.class_identity()),
     }

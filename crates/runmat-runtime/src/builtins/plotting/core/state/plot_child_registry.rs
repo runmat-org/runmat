@@ -1,6 +1,6 @@
 //! One owning registry for compatibility child state and exact object leases.
 
-use super::{AppData, PlotChildHandleState};
+use super::{decoration::DecorationLocation, AppData, PlotChildHandleState, PlotDecoration};
 use runmat_value::GraphicsReceiverRef;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -51,12 +51,7 @@ impl PreparedPlotChildEdits<'_> {
         for edit in self.edits.drain(..) {
             match edit {
                 PreparedPlotChildEdit::Remove(id) => {
-                    let entry = self
-                        .registry
-                        .entries
-                        .remove(&id)
-                        .expect("exclusively prepared child");
-                    self.registry.retired.push(entry);
+                    self.registry.remove(id);
                 }
                 PreparedPlotChildEdit::Replace(id, replacement) => {
                     let entry = self
@@ -99,6 +94,7 @@ impl Drop for PreparedPlotChildEdits<'_> {
 pub(super) struct PlotChildRegistry {
     pub(super) entries: HashMap<u64, PlotChildEntry>,
     pub(super) retired: Vec<PlotChildEntry>,
+    decoration_ids: HashMap<DecorationLocation, u64>,
 }
 
 impl PlotChildRegistry {
@@ -132,8 +128,34 @@ impl PlotChildRegistry {
         Ok(prepared)
     }
     pub(super) fn insert(&mut self, id: u64, state: PlotChildHandleState) {
+        assert!(super::decoration::ordinary_child_id(id), "ordinary plot handle space exhausted");
         if let Some(previous) = self.entries.insert(id, PlotChildEntry::new(state)) {
             self.retired.push(previous);
+        }
+    }
+
+    pub(super) fn insert_decoration(
+        &mut self,
+        id: u64,
+        decoration: PlotDecoration,
+        receiver: GraphicsReceiverRef,
+    ) {
+        let location = decoration.location();
+        let mut entry = PlotChildEntry::new(PlotChildHandleState::Decoration(decoration));
+        entry.receiver = Some(receiver);
+        let previous = self.entries.insert(id, entry);
+        debug_assert!(previous.is_none());
+        self.decoration_ids.insert(location, id);
+    }
+
+    pub(super) fn decoration_id(&self, location: &DecorationLocation) -> Option<u64> {
+        self.decoration_ids.get(location).copied()
+    }
+
+    pub(super) fn remove(&mut self, id: u64) {
+        if let Some(entry) = self.entries.remove(&id) {
+            forget_decoration(&mut self.decoration_ids, &entry);
+            self.retired.push(entry);
         }
     }
 
@@ -207,11 +229,10 @@ impl PlotChildRegistry {
     }
 
     pub(super) fn retain(&mut self, mut keep: impl FnMut(&u64, &PlotChildHandleState) -> bool) {
-        self.retired.extend(
-            self.entries
-                .extract_if(|id, entry| !keep(id, entry.state.as_ref()))
-                .map(|(_, entry)| entry),
-        );
+        for (_, entry) in self.entries.extract_if(|id, entry| !keep(id, entry.state.as_ref())) {
+            forget_decoration(&mut self.decoration_ids, &entry);
+            self.retired.push(entry);
+        }
     }
 
     /// Only selected entries may copy retained state. Other charts are inspected
@@ -221,18 +242,24 @@ impl PlotChildRegistry {
         mut predicate: impl FnMut(&PlotChildHandleState) -> bool,
         mut keep: impl FnMut(&u64, &mut PlotChildHandleState) -> bool,
     ) {
-        self.retired.extend(
-            self.entries
-                .extract_if(|id, entry| {
-                    predicate(entry.state.as_ref()) && !keep(id, Arc::make_mut(&mut entry.state))
-                })
-                .map(|(_, entry)| entry),
-        );
+        for (_, entry) in self.entries.extract_if(|id, entry| {
+            predicate(entry.state.as_ref()) && !keep(id, Arc::make_mut(&mut entry.state))
+        }) {
+            forget_decoration(&mut self.decoration_ids, &entry);
+            self.retired.push(entry);
+        }
     }
 
     #[cfg(test)]
     pub(super) fn clear(&mut self) {
+        self.decoration_ids.clear();
         self.retired
             .extend(self.entries.drain().map(|(_, entry)| entry));
+    }
+}
+
+fn forget_decoration(ids: &mut HashMap<DecorationLocation, u64>, entry: &PlotChildEntry) {
+    if let PlotChildHandleState::Decoration(decoration) = entry.state.as_ref() {
+        ids.remove(&decoration.location());
     }
 }

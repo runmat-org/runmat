@@ -109,16 +109,16 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Choose an object and name",
         paragraphs: &[
-            "Use a live figure, axes, chart handle, or `groot`. A name starts with an ASCII letter and can contain ASCII letters, digits, and underscores up to `namelengthmax`. Names are case sensitive.",
-            "Store a new value under the same object and name to replace the previous value. The root stores data separately for each Runtime session.",
+            "Use a live graphics handle, such as a figure, axes, chart, legend, text object, or axis ruler. Use `groot` to share data at the graphics root within your session.",
+            "Start the name with an ASCII letter and use ASCII letters, digits, or underscores up to `namelengthmax`. Names are case sensitive. Storing a value under the same object and name replaces the previous value.",
         ],
     },
     BuiltinDocumentationSection {
         heading: "Lifetime and limits",
         paragraphs: &[
-            "Closing an object retires its data. Clearing a figure keeps that figure's data and retires the data on children that it removes.",
-            "An overwrite or ordinary close performed with the originating Runtime context releases revoked values on that owner lane before returning. A contextless or different-thread retirement can revoke the graphics token but still needs a later originating-owner cleanup to release its retained value; that delivery path remains unfinished. Reading data is not required to complete an owner-lane overwrite.",
-            "The current implementation accepts scalar supported handles in sessions without a finite host-memory limit. Handle arrays and graphics objects without an exact object owner are still unsupported.",
+            "Deleting an object retires its data. For example, hiding a legend preserves its data, but deleting it with `legend('off')` does not. Clearing a figure keeps the figure's data and retires the data on removed children.",
+            "An overwrite or close in the originating session releases revoked values before returning. Closure from another context can revoke the handle immediately, but physical cleanup must run in the originating session.",
+            "Pass a scalar handle, and use a session without a finite host-memory limit.",
         ],
     },
 ];

@@ -1,6 +1,7 @@
 //! Existing property algorithms at the selected registry transaction boundary.
 
 use super::super::*;
+use super::transactions::{with_decoration_mut, DecorationTransition};
 
 pub(crate) fn set_axes_next_plot_for_property(
     property: &PropertyMutationTarget,
@@ -100,8 +101,13 @@ pub(crate) fn set_legend_for_axes_for_property(
     labels: Option<&[String]>,
     style: Option<LegendStyle>,
 ) -> Result<f64, FigureError> {
+    let transition = match edit {
+        LegendEdit::Upsert | LegendEdit::Show => DecorationTransition::CreateOrUpdate,
+        LegendEdit::Update | LegendEdit::Hide => DecorationTransition::UpdateIfLive,
+        LegendEdit::Remove => DecorationTransition::Remove,
+    };
     let (object_handle, figure_clone) =
-        with_axes_target_mut_for_property(property, handle, axes_index, |state| {
+        with_decoration_mut(property, handle, axes_index, PlotObjectKind::Legend, transition, |state| {
             let exists = state
                 .figure
                 .axes_metadata(axes_index)
@@ -132,7 +138,6 @@ pub(crate) fn set_legend_for_axes_for_property(
                     }
                 }
             }
-            encode_plot_object_handle(handle, axes_index, PlotObjectKind::Legend)
         })?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(object_handle)

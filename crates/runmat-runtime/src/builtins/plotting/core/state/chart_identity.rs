@@ -1,6 +1,6 @@
 //! One typed chart-family identity projection; no property dispatcher lives here.
 
-use super::{FunctionSurfaceFunctionState, PlotChildHandleState};
+use super::{FunctionSurfaceFunctionState, PlotChildHandleState, PlotObjectKind};
 use runmat_types::{standard as class, StaticClassIdentity};
 
 impl PlotChildHandleState {
@@ -10,6 +10,13 @@ impl PlotChildHandleState {
 
     pub(super) fn chart_identity(&self) -> (StaticClassIdentity, &'static str) {
         match self {
+            Self::Decoration(decoration) => match decoration.kind {
+                PlotObjectKind::Legend => (class::GRAPHICS_LEGEND, "legend"),
+                PlotObjectKind::XAxis | PlotObjectKind::YAxis => {
+                    (class::GRAPHICS_NUMERIC_RULER, "numericruler")
+                }
+                _ => (class::GRAPHICS_TEXT, "text"),
+            },
             Self::ColorBar(_) => (class::GRAPHICS_COLOR_BAR, "colorbar"),
             Self::Histogram(_) => (class::GRAPHICS_HISTOGRAM, "histogram"),
             Self::Histogram2(_) => (class::GRAPHICS_HISTOGRAM2, "histogram2"),

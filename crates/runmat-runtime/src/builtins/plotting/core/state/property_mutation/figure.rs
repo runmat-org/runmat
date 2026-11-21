@@ -1,6 +1,7 @@
 //! Existing property algorithms at the selected registry transaction boundary.
 
 use super::super::*;
+use super::transactions::{with_decoration_mut, DecorationTransition};
 
 pub(crate) fn set_sg_title_properties_for_figure_for_property(
     property: &PropertyMutationTarget,
@@ -9,14 +10,13 @@ pub(crate) fn set_sg_title_properties_for_figure_for_property(
     text: Option<String>,
     style: Option<TextStyle>,
 ) -> Result<f64, FigureError> {
-    let (object_handle, figure_clone) = with_figure_mut_for_property(property, handle, |state| {
+    let (object_handle, figure_clone) = with_decoration_mut(property, handle, 0, PlotObjectKind::SuperTitle, DecorationTransition::CreateOrUpdate, |state| {
         if let Some(text) = text {
             state.figure.set_sg_title(text);
         }
         if let Some(style) = style {
             state.figure.set_sg_title_style(style);
         }
-        encode_plot_object_handle(handle, 0, PlotObjectKind::SuperTitle)
     })?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(object_handle)
