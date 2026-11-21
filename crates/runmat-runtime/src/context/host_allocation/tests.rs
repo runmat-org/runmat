@@ -219,6 +219,75 @@ fn finite_case_insensitive_count_uses_measured_literal_workspace() {
     }
     assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
 
+    // A typed prefix can match at every digit while its suffix never matches.
+    // The work bound proves the finite matcher does not rescan that run per
+    // position. Later rows also prove that each subject resets its cursors.
+    {
+        use crate::execution::{CpuCooperationPolicy, RuntimeExecutionService};
+        use std::{
+            num::NonZeroU64,
+            sync::atomic::{AtomicUsize, Ordering},
+        };
+
+        static TURNS: AtomicUsize = AtomicUsize::new(0);
+        let native_digits = invoke("digitsPattern", &[]).unwrap();
+        let plus = |left, right| {
+            futures::executor::block_on(
+                crate::builtins::strings::core::pattern::pattern_plus_builtin(
+                    Some(context.clone()),
+                    left,
+                    right,
+                ),
+            )
+            .unwrap()
+        };
+        let pattern = plus(
+            plus(
+                Value::from("11"),
+                native_digits.value().as_slice()[0].clone(),
+            ),
+            Value::from("1X"),
+        );
+        let args = [
+            Value::StringArray(
+                StringArray::new(
+                    vec!["1".repeat(4096), "1111X 11111X".into(), "11111X".into()],
+                    vec![3, 1],
+                )
+                .unwrap(),
+            ),
+            pattern,
+        ];
+        let execution = RuntimeExecutionService::new().with_cpu_task_turn(
+            CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(256).unwrap()),
+            || {
+                TURNS.fetch_add(1, Ordering::Relaxed);
+                Box::pin(async { Ok(()) })
+            },
+        );
+        let finite = RuntimeContext::new(Rc::new(execution)).with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
+        );
+        let ordinary = runtime(RuntimeServicePorts::default());
+        let count_in = |runtime| {
+            futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                runtime, "count", &args, 1,
+            ))
+            .unwrap()
+        };
+        TURNS.store(0, Ordering::Relaxed);
+        let actual = count_in(&finite);
+        let expected = count_in(&ordinary);
+        let [Value::Tensor(counts)] = actual.value().as_slice() else {
+            panic!("expected a count column")
+        };
+        assert_eq!(counts.shape(), &[3, 1]);
+        assert_eq!(counts.as_f64_slice(), Some(&[0.0, 2.0, 1.0][..]));
+        assert_eq!(actual.value().as_slice(), expected.value().as_slice());
+        assert!((1..=200).contains(&TURNS.load(Ordering::Relaxed)));
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+
     let regex = crate::builtins::strings::core::compat::pattern_object(r"\p{L}+");
     assert_eq!(
         invoke("count", &[Value::from("word"), regex])

@@ -4,88 +4,88 @@
 //! borrows that list and never allocates per subject element or match.
 
 use super::{
-    folded::fold_key, invalid, pattern_source, PatternSource, Steps, TextArray, TextInput, Work,
+    folded::{fold_key, Boundary},
+    invalid, pattern_source, PatternSource, Steps, TextArray, TextInput, Work,
 };
-use crate::builtins::strings::core::{
-    classification::is_decimal_digit, pattern::source::DecimalRun,
-};
+use crate::builtins::strings::core::pattern::source::DecimalRun;
 use crate::context::host_allocation::{HostAllocationError, HostAllocationPlan};
 use crate::BuiltinResult;
-use runmat_value::{ExactArrayStorage, Value};
+use runmat_value::{ExactArrayStorage, ExactArrayStorageBuilder, Value};
 use std::ops::Range;
 
+mod decimal;
+
 enum Arm<'a> {
+    Missing,
     Literal(TextInput<'a>),
-    Decimal(DecimalRun<'a>),
+    Decimal(ExactArrayStorage<decimal::Decimal>),
 }
 
 impl<'a> Arm<'a> {
-    fn from_source(source: PatternSource<'a>) -> Option<Self> {
-        match source {
+    async fn from_source(
+        source: PatternSource<'a>,
+        ignore_case: bool,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<Option<Self>> {
+        Ok(match source {
             PatternSource::Literal(text) => Some(Self::Literal(TextInput::Borrowed(text))),
-            PatternSource::Decimal(run) => Some(Self::Decimal(run)),
+            PatternSource::Decimal(run) => {
+                // Keep the inline alternative small. The larger cursor state
+                // is an exact, claimed allocation under the original Work.
+                let mut state = begin_exact(1, work)?;
+                state
+                    .try_push(decimal::Decimal::prepare(run, ignore_case, work).await?)
+                    .map_err(|_| work.allocation(HostAllocationError::Overflow))?;
+                Some(Self::Decimal(state.try_finish().map_err(|_| {
+                    work.allocation(HostAllocationError::Overflow)
+                })?))
+            }
             PatternSource::Regex(_) => None,
-        }
+        })
     }
 
-    async fn match_prefix(
-        &self,
+    fn reset(&mut self, work: &Work<'_>) -> BuiltinResult<()> {
+        if let Self::Decimal(state) = self {
+            decimal_state(state, work)?.reset();
+        }
+        Ok(())
+    }
+
+    async fn match_at(
+        &mut self,
         subject: &str,
+        at: Boundary,
         ignore_case: bool,
         steps: &mut Steps,
         work: &mut Work<'_>,
     ) -> BuiltinResult<Option<usize>> {
         match self {
+            Self::Missing => Ok(None),
             Self::Literal(text) => {
-                literal_prefix(subject, text.as_str(), ignore_case, steps, work).await
+                literal_prefix(&subject[at.byte..], text.as_str(), ignore_case, steps, work).await
             }
-            Self::Decimal(run) => {
-                let (prefix, suffix, minimum, maximum) = run.parts();
-                let Some(start) = literal_prefix(subject, prefix, ignore_case, steps, work).await?
-                else {
-                    return Ok(None);
-                };
-                if u64::try_from(subject.len() - start).is_ok_and(|bytes| bytes < minimum) {
-                    return Ok(None);
-                }
-                let mut end = start;
-                let mut count = 0u64;
-                for scalar in subject[start..].chars() {
-                    steps.step(work).await?;
-                    if maximum == Some(count) || !is_decimal_digit(scalar) {
-                        break;
-                    }
-                    count += 1;
-                    end += scalar.len_utf8();
-                }
-                // A decimal quantifier is greedy. A following literal may
-                // consume digits itself, so try the deepest endpoint first.
-                while count >= minimum {
-                    if let Some(len) =
-                        literal_prefix(&subject[end..], suffix, ignore_case, steps, work).await?
-                    {
-                        return Ok(Some(end + len));
-                    }
-                    if count == minimum {
-                        break;
-                    }
-                    end -= subject[start..end]
-                        .chars()
-                        .next_back()
-                        .expect("counted decimal scalar")
-                        .len_utf8();
-                    count -= 1;
-                    steps.step(work).await?;
-                }
-                Ok(None)
+            Self::Decimal(state) => {
+                decimal_state(state, work)?
+                    .match_at(subject, at, steps, work)
+                    .await
             }
         }
     }
 }
 
+fn decimal_state<'a>(
+    state: &'a mut ExactArrayStorage<decimal::Decimal>,
+    work: &Work<'_>,
+) -> BuiltinResult<&'a mut decimal::Decimal> {
+    state
+        .try_as_mut_slice_unique()
+        .and_then(|element| element.first_mut())
+        .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))
+}
+
 enum Ordered<'a> {
     One(Arm<'a>),
-    Many(ExactArrayStorage<Option<Arm<'a>>>),
+    Many(ExactArrayStorage<Arm<'a>>),
 }
 
 pub(crate) struct Choices<'a> {
@@ -101,10 +101,12 @@ pub(super) async fn prepare<'a>(
     work: &mut Work<'_>,
 ) -> BuiltinResult<Option<Choices<'a>>> {
     if let Some(source) = source {
-        return Ok(Arm::from_source(source).map(|arm| Choices {
-            arms: Ordered::One(arm),
-            ignore_case,
-        }));
+        return Ok(Arm::from_source(source, ignore_case, work)
+            .await?
+            .map(|arm| Choices {
+                arms: Ordered::One(arm),
+                ignore_case,
+            }));
     }
     let members = match text {
         Some(text) => Members::Text(text),
@@ -124,29 +126,18 @@ pub(super) async fn prepare<'a>(
         }
     };
     let len = members.len();
-    let runtime = work
-        .runtime
-        .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
-    let physical = ExactArrayStorage::<Option<Arm<'_>>>::requested_bytes(len)
-        .map_err(|cause| work.allocation(cause.into()))?;
-    let bytes =
-        u64::try_from(physical).map_err(|_| work.allocation(HostAllocationError::Overflow))?;
-    let retained = HostAllocationPlan::retained_exact_output_bytes(bytes, usize::from(len != 0))
-        .map_err(|cause| work.allocation(cause))?;
-    let plan = HostAllocationPlan::new(0, retained).map_err(|cause| work.allocation(cause))?;
-    let receipt = work
-        .admit(plan)?
-        .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
-    let permit = receipt
-        .output_permit(runtime)
-        .map_err(|cause| work.allocation(cause))?;
-    let mut storage = ExactArrayStorage::try_begin(len, &permit)
-        .map_err(|cause| work.allocation(cause.into()))?;
+    let mut storage = begin_exact(len, work)?;
     let mut steps = Steps::default();
     for index in 0..len {
         let arm = match &members {
-            Members::Text(text) => text.at_selected(index, work)?.map(Arm::Literal),
-            Members::Patterns(values) => Arm::from_source(object_source(&values[index], work)?),
+            Members::Text(text) => text
+                .at_selected(index, work)?
+                .map_or(Arm::Missing, Arm::Literal),
+            Members::Patterns(values) => {
+                Arm::from_source(object_source(&values[index], work)?, ignore_case, work)
+                    .await?
+                    .ok_or_else(|| invalid(work.name, "invalid finite pattern array element"))?
+            }
         };
         storage
             .try_push(arm)
@@ -162,6 +153,26 @@ pub(super) async fn prepare<'a>(
         arms: Ordered::Many(storage),
         ignore_case,
     }))
+}
+
+fn begin_exact<T>(len: usize, work: &Work<'_>) -> BuiltinResult<ExactArrayStorageBuilder<T>> {
+    let runtime = work
+        .runtime
+        .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
+    let physical = ExactArrayStorage::<T>::requested_bytes(len)
+        .map_err(|cause| work.allocation(cause.into()))?;
+    let bytes =
+        u64::try_from(physical).map_err(|_| work.allocation(HostAllocationError::Overflow))?;
+    let retained = HostAllocationPlan::retained_exact_output_bytes(bytes, usize::from(len != 0))
+        .map_err(|cause| work.allocation(cause))?;
+    let plan = HostAllocationPlan::new(0, retained).map_err(|cause| work.allocation(cause))?;
+    let receipt = work
+        .admit(plan)?
+        .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
+    let permit = receipt
+        .output_permit(runtime)
+        .map_err(|cause| work.allocation(cause))?;
+    ExactArrayStorage::try_begin(len, &permit).map_err(|cause| work.allocation(cause.into()))
 }
 
 enum Members<'a, 'v> {
@@ -188,7 +199,7 @@ fn object_source<'a>(value: &'a Value, work: &Work<'_>) -> BuiltinResult<Pattern
 
 impl Choices<'_> {
     pub(super) async fn visit(
-        &self,
+        &mut self,
         subject: &str,
         work: &mut Work<'_>,
         mut matched: impl FnMut(Range<usize>) -> BuiltinResult<()>,
@@ -196,37 +207,40 @@ impl Choices<'_> {
         let mut steps = Steps::default();
         let mut resume = 0;
         let mut last_end = None;
-        for offset in subject
+        let arms = match &mut self.arms {
+            Ordered::One(arm) => std::slice::from_mut(arm),
+            Ordered::Many(arms) => arms
+                .try_as_mut_slice_unique()
+                .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?,
+        };
+        for arm in arms.iter_mut() {
+            arm.reset(work)?;
+            steps.step(work).await?;
+        }
+        for (scalar, offset) in subject
             .char_indices()
             .map(|(index, _)| index)
             .chain(std::iter::once(subject.len()))
+            .enumerate()
         {
             steps.step(work).await?;
             if offset < resume {
                 continue;
             }
-            let remaining = &subject[offset..];
-            let width = match &self.arms {
-                Ordered::One(arm) => {
-                    arm.match_prefix(remaining, self.ignore_case, &mut steps, work)
-                        .await?
-                }
-                Ordered::Many(arms) => {
-                    let mut width = None;
-                    for arm in arms.as_slice() {
-                        steps.step(work).await?;
-                        if let Some(arm) = arm {
-                            width = arm
-                                .match_prefix(remaining, self.ignore_case, &mut steps, work)
-                                .await?;
-                            if width.is_some() {
-                                break;
-                            }
-                        }
-                    }
-                    width
-                }
+            let at = Boundary {
+                scalar,
+                byte: offset,
             };
+            let mut width = None;
+            for arm in arms.iter_mut() {
+                steps.step(work).await?;
+                width = arm
+                    .match_at(subject, at, self.ignore_case, &mut steps, work)
+                    .await?;
+                if width.is_some() {
+                    break;
+                }
+            }
             if let Some(width) = width {
                 // Preserve the ordinary regex iterator's empty-span rule:
                 // after a match ending here, skip an empty winner and move

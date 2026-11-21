@@ -45,16 +45,17 @@ pub(super) async fn extract_builtin(
                 )?;
             }
             let mut work = Work::new(NAME, runtime)?;
-            let matcher = Matcher::new(&selector, false, &mut work).await?;
+            let mut matcher = Matcher::new(&selector, false, &mut work).await?;
             if !cell_output && matches!(&matcher, Matcher::Literal(_)) {
-                literal::extract(&text, &matcher, runtime).await
+                literal::extract(&text, &mut matcher, runtime, &mut work).await
             } else {
                 require_unbounded_workspace(
                     runtime,
                     NAME,
                     "match array assembly requires an unbounded workspace",
                 )?;
-                let result = by_pattern(&text, &matcher, cell_output, runtime, &mut work).await?;
+                let result =
+                    by_pattern(&text, &mut matcher, cell_output, runtime, &mut work).await?;
                 require_unbounded_workspace(
                     runtime,
                     NAME,
@@ -212,7 +213,7 @@ pub(super) fn position(value: &Value, index: usize) -> BuiltinResult<usize> {
 
 async fn by_pattern(
     text: &TextArray<'_>,
-    matcher: &Matcher<'_>,
+    matcher: &mut Matcher<'_>,
     cell_output: bool,
     runtime: Option<&RuntimeContext>,
     work: &mut Work<'_>,
@@ -226,7 +227,7 @@ async fn by_pattern(
             "host allocation policy changed during pattern extraction",
         )?;
         let subject = text
-            .at(index, runtime)?
+            .at_selected(index, work)?
             .ok_or_else(|| invalid("pattern extraction from missing text is not supported"))?;
         let source = subject.as_str();
         let mut matches = Vec::new();

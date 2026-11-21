@@ -163,7 +163,7 @@ impl<'a> Matcher<'a> {
         {
             return Ok(Self::Literal(None));
         }
-        if managed || matches!(source, Some(PatternSource::Decimal(_))) {
+        if managed {
             if let Some(choices) =
                 alternatives::prepare(pattern, source, text.as_ref(), ignore_case, work).await?
             {
@@ -223,7 +223,7 @@ impl<'a> Matcher<'a> {
     ) -> BuiltinResult<Self> {
         match pattern {
             Some(pattern) if managed_fold && !pattern.as_str().is_empty() => {
-                folded::Pattern::prepare(pattern.as_str(), work)
+                folded::Pattern::prepare(pattern.as_str(), true, work)
                     .await
                     .map(Self::FoldedLiteral)
             }
@@ -233,7 +233,7 @@ impl<'a> Matcher<'a> {
 
     /// Visit non-overlapping matches in text order. Spans are UTF-8 byte ranges.
     pub(crate) async fn visit(
-        &self,
+        &mut self,
         subject: &str,
         work: &mut Work<'_>,
         mut matched: impl FnMut(std::ops::Range<usize>) -> BuiltinResult<()>,

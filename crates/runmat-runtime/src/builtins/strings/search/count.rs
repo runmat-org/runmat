@@ -29,10 +29,10 @@ async fn count_builtin(
     let mut work = Work::new(NAME, runtime)?;
     let ignore_case = ignore_case(&rest, &work)?;
     let text = TextArray::new(NAME, &text)?;
-    let pattern = Matcher::new(&pattern, ignore_case, &mut work).await?;
+    let mut pattern = Matcher::new(&pattern, ignore_case, &mut work).await?;
     if text.len == 1 {
         let subject = text.at_selected(0, &work)?;
-        let number = count_matches(&pattern, subject.as_ref(), &mut work).await?;
+        let number = count_matches(&mut pattern, subject.as_ref(), &mut work).await?;
         work.check()?;
         return Ok(Value::Num(number));
     }
@@ -51,7 +51,7 @@ async fn count_builtin(
         fill(
             output.as_f64_slice_mut().expect("count output is double"),
             &text,
-            &pattern,
+            &mut pattern,
             &mut work,
         )
         .await?;
@@ -65,7 +65,7 @@ async fn count_builtin(
         let mut values = runmat_value::exact_capacity_vec(text.len)
             .map_err(|source| allocation(runtime, source.into()))?;
         values.resize(text.len, 0.0);
-        fill(&mut values, &text, &pattern, &mut work).await?;
+        fill(&mut values, &text, &mut pattern, &mut work).await?;
         work.check()?;
         Tensor::new(values, text.shape.to_vec()).map_err(|source| invalid(&source))?
     };
@@ -94,7 +94,7 @@ fn ignore_case(rest: &BuiltinArguments, work: &Work<'_>) -> BuiltinResult<bool> 
 async fn fill(
     output: &mut [f64],
     text: &TextArray<'_>,
-    pattern: &Matcher<'_>,
+    pattern: &mut Matcher<'_>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<()> {
     for (index, slot) in output.iter_mut().enumerate() {
@@ -106,7 +106,7 @@ async fn fill(
 }
 
 async fn count_matches(
-    pattern: &Matcher<'_>,
+    pattern: &mut Matcher<'_>,
     subject: Option<&TextInput<'_>>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<f64> {
