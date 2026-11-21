@@ -500,20 +500,15 @@ impl SelectedBuildFile {
             ));
         }
         let declaration = self.local_task_declaration(*origin).map_err(task_error)?;
-        // The selector checks the original definition, dependent bodies and
-        // static sites before selecting a repeatable executable callback.
-        let callback = RootedValue::in_context(value.clone(), runtime)?;
-        let (callable, function) = crate::executable::callback::select_owned(
-            &self.executable,
-            runtime,
-            registry,
-            callback.clone(),
-        )?;
+        let function = FunctionId(handle.function);
         let body = registry
             .get_current(function)
             .ok_or_else(|| task_error("selected build-file definition is absent"))?;
         if body.binding_origin != Some(*origin)
             || body.source_role != FunctionSourceRole::Local
+            || handle.authority.local_definition().is_none_or(|definition| {
+                definition.function() != function.0 || !definition.matches(&body.definition_owner)
+            })
             || body
                 .selected_source_owner
                 .as_ref()
@@ -523,7 +518,22 @@ impl SelectedBuildFile {
                 "build task handle differs from the selected source definition",
             ));
         }
-        Ok(declaration.map(|declaration| AdmittedBuildTaskFunction {
+        // Ignored helpers must be local to this file, but they never supply
+        // an action. Resolve the callback graph only for actual tasks.
+        let Some(declaration) = declaration else {
+            return Ok(None);
+        };
+        let callback = RootedValue::in_context(value.clone(), runtime)?;
+        let (callable, selected) = crate::executable::callback::select_owned(
+            &self.executable,
+            runtime,
+            registry,
+            callback.clone(),
+        )?;
+        if selected != function {
+            return Err(task_error("selected task changed its original definition"));
+        }
+        Ok(Some(AdmittedBuildTaskFunction {
             declaration: declaration.clone(),
             callable,
             callback,

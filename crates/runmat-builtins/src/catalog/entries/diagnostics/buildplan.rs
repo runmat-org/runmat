@@ -94,17 +94,18 @@ pub const BUILDPLAN_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("buildplan"), slug: Some("buildplan"),
         summary: "Create an empty build plan or collect local tasks from a selected BuildFile.",
-        description: "Use `plan = buildplan()` to create an empty Plan. Add a Task with `plan(\"check\") = matlab.buildtool.Task('Description', \"Check the source\")` and set `plan.DefaultTasks = \"check\"` to choose the default task.",
+        description: "In `buildfile.m`, start with `plan = buildplan(localfunctions)` to turn local task functions into a Plan. Use `plan = buildplan()` to add tasks yourself. Both forms return a `matlab.buildtool.Plan` value.",
         keywords: &["build plan", "BuildFile", "localfunctions"], related: &["localfunctions"],
         sections: &[
-            BuiltinDocumentationSection { heading: "Edit a plan", paragraphs: &[
-                "Use one nonempty string scalar to read or replace a task by name, for example `task = plan(\"check\")`. The result is a `matlab.buildtool.Task` value. Edit `Description` or `Dependencies` when defining a standalone plan. Invalid assignments leave the plan unchanged.",
-                "Set `DefaultTasks` to a string vector, a character vector, or a cell vector of character vectors. The plan stores the names in a string row vector in the order you supplied them.",
-                "The root of a standalone plan is the current folder. Its tasks can contain metadata. Executable actions are admitted only while evaluating their selected BuildFile.",
-            ] },
             BuiltinDocumentationSection { heading: "Collect tasks from a BuildFile", paragraphs: &[
-                "In the selected BuildFile, use `plan = buildplan(localfunctions)` or pass an explicit cell vector such as `buildplan({@compileTask, @testTask})`. RunMat uses local functions with the case-insensitive `Task` suffix and uses the first help line as each task's description. The plan's root is the folder of the selected BuildFile.",
-                "Set `plan.DefaultTasks` before returning the Plan. Within the BuildFile, assign the complete `Actions` list using handles admitted during that invocation. Run or list tasks from a native terminal with `runmat buildtool` or `runmat buildtool -tasks`.",
+                "A local function named `checkTask` becomes a task named `check`. Give it a first input for the task context, or write `function checkTask(~)` if it does not need the context. The first help line becomes the task description. Local helper functions without the case-insensitive `Task` suffix are ignored.",
+                "To choose the functions yourself, pass a row or column cell vector, for example `buildplan({@compileTask, @checkTask})`. RunMat keeps that order in `Plan.Tasks`. The plan's root is the BuildFile folder.",
+                "Set `plan.DefaultTasks = \"check\"` before returning the plan. In a native terminal, run the default tasks with `runmat buildtool` or list available tasks with `runmat buildtool --tasks`.",
+            ] },
+            BuiltinDocumentationSection { heading: "Create or edit an empty plan", paragraphs: &[
+                "Use `plan = buildplan()`, then add a task with `plan(\"check\") = matlab.buildtool.Task(Description=\"Check the source\")`. Read a task with `task = plan(\"check\")`; edits to this copy affect the plan after you assign it back.",
+                "Set `DefaultTasks` with a string vector, a character vector, or a cell vector of character vectors. The plan stores those names as a string row in the order you supply them.",
+                "Outside a selected BuildFile, the plan captures the current folder. You can set task descriptions and dependencies. Executable actions require the selected BuildFile invocation; assign the complete `Actions` list there.",
             ] },
         ],
         example_exemption: Some("The standalone and selected-file constructor forms are exercised by the BuildFile interpreter fixture."),
