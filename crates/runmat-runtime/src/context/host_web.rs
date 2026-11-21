@@ -9,9 +9,13 @@ pub(crate) const MAX_VIEWER_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 mod demo;
 mod navigation;
 mod document;
+#[cfg(target_os = "linux")]
+mod document_lease;
 mod invocation;
 mod viewer;
 pub use document::SelectedWebDocument;
+#[cfg(target_os = "linux")]
+pub use document_lease::{SelectedWebDocumentLease, WebDocumentResourcePath};
 #[cfg(not(target_arch = "wasm32"))]
 pub use invocation::ExternalWebFile;
 pub use navigation::{WebFileLocation, WebNavigation, WebViewerOptions};

@@ -144,4 +144,141 @@ mod tests {
             );
         }
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn local_web_document_retains_exact_assets_and_retires_selected_authority() {
+        use super::super::WebDocumentResourcePath;
+        use runmat_execution::{CancellationReason, CancellationSource};
+        use runmat_filesystem::NativeFsProvider;
+        use std::{fs, os::unix::fs::symlink};
+
+        let _storage_guard = runmat_filesystem::provider_override_lock();
+        let _selected = runmat_filesystem::replace_provider(Arc::new(NativeFsProvider));
+        let cwd = runmat_filesystem::current_dir().unwrap();
+        let scratch = tempfile::tempdir_in(&cwd).unwrap();
+        let root = scratch.path().join("report");
+        let outside = scratch.path().join("outside");
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let document = root.join("a b.html");
+        let html = b"<link rel=\"stylesheet\" href=\"assets/style.css\">";
+        let css = b"body { color: green; }";
+        fs::write(&document, html).unwrap();
+        fs::write(root.join("assets/style.css"), css).unwrap();
+        fs::write(outside.join("foreign.css"), b"not selected").unwrap();
+        symlink(&outside, root.join("outside")).unwrap();
+        symlink(outside.join("foreign.css"), root.join("foreign.css")).unwrap();
+
+        let cancellation = CancellationSource::new();
+        let runtime = RuntimeContext::with_cancellation(
+            Rc::new(crate::execution::RuntimeExecutionService::new()),
+            cancellation.token(),
+        );
+        let mut url = Url::from_file_path(&document).unwrap();
+        url.set_query(Some("mode=report"));
+        url.set_fragment(Some("details"));
+        let selected = WebFileLocation::AbsoluteFileUrl(url);
+        let key = |value| WebDocumentResourcePath::from_decoded(value).unwrap();
+        let asset = key("assets/style.css");
+        let admitted = std::slice::from_ref(&asset);
+        let exact_budget = html.len() + css.len();
+        let prepared =
+            block_on(runtime.prepare_local_web_document(&selected, admitted, exact_budget))
+                .unwrap();
+        assert_eq!(prepared.primary().as_path(), Path::new("a b.html"));
+        assert_eq!(prepared.query(), Some("mode=report"));
+        assert_eq!(prepared.fragment(), Some("details"));
+        assert_eq!(
+            prepared.resource(prepared.primary()).unwrap(),
+            Some(&html[..])
+        );
+        assert_eq!(prepared.resource(&asset).unwrap(), Some(&css[..]));
+        assert!(prepared.resource(&key("unlisted.css")).unwrap().is_none());
+        assert!(block_on(runtime.prepare_local_web_document(
+            &selected,
+            admitted,
+            exact_budget - 1,
+        ))
+        .is_err());
+        for invalid in [
+            "",
+            "./a.css",
+            "../foreign.css",
+            "/foreign.css",
+            "a//b",
+            "a\\b",
+        ] {
+            assert!(WebDocumentResourcePath::from_decoded(invalid).is_err());
+        }
+        for unsafe_asset in [key("outside/foreign.css"), key("foreign.css")] {
+            assert!(block_on(runtime.prepare_local_web_document(
+                &selected,
+                &[unsafe_asset],
+                exact_budget,
+            ))
+            .is_err());
+        }
+
+        let relative = document.strip_prefix(&cwd).unwrap().to_str().unwrap();
+        let second = block_on(runtime.prepare_local_web_document(
+            &WebFileLocation::Path(relative),
+            admitted,
+            exact_budget,
+        ))
+        .unwrap();
+        assert_eq!(second.resource(second.primary()).unwrap(), Some(&html[..]));
+        second.retire();
+        assert!(second.resource(&asset).is_err());
+
+        let replacement = root.join("replacement");
+        fs::write(&replacement, b"foreign primary").unwrap();
+        fs::rename(replacement, &document).unwrap();
+        fs::write(root.join("assets/style.css"), b"foreign CSS").unwrap();
+        assert_eq!(
+            prepared.resource(prepared.primary()).unwrap(),
+            Some(&html[..])
+        );
+        assert_eq!(prepared.resource(&asset).unwrap(), Some(&css[..]));
+        prepared.check_original_invocation(&runtime).unwrap();
+        let rebound = runtime
+            .clone()
+            .with_cancellation_token(CancellationSource::new().token());
+        assert!(prepared.check_original_invocation(&rebound).is_err());
+        {
+            let _foreign = runmat_filesystem::replace_provider(Arc::new(
+                MemoryFsProvider::with_current_dir("/workspace"),
+            ));
+            assert!(prepared.check_original_invocation(&runtime).is_err());
+            assert!(block_on(runtime.prepare_local_web_document(
+                &selected,
+                admitted,
+                exact_budget,
+            ))
+            .is_err());
+        }
+
+        let independent =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let old_directory =
+            block_on(independent.prepare_local_web_document(&selected, admitted, exact_budget))
+                .unwrap();
+        assert!(prepared.check_original_invocation(&independent).is_err());
+        let disposed = {
+            let session =
+                RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+            block_on(session.prepare_local_web_document(&selected, admitted, exact_budget)).unwrap()
+        };
+        assert!(disposed.resource(&asset).is_err());
+        cancellation.cancel(CancellationReason::User);
+        assert!(prepared.resource(&asset).is_err());
+        let original = scratch.path().join("retired-report");
+        fs::rename(&root, &original).unwrap();
+        fs::create_dir_all(root.join("assets")).unwrap();
+        fs::write(root.join("assets/style.css"), b"replacement directory").unwrap();
+        assert!(old_directory.resource(&asset).is_err());
+        fs::rename(&root, scratch.path().join("replacement-report")).unwrap();
+        fs::rename(original, &root).unwrap();
+        assert!(old_directory.resource(&asset).is_err());
+    }
 }

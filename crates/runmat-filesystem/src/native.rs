@@ -301,6 +301,14 @@ impl FsProvider for NativeFsProvider {
         })
     }
 
+    #[cfg(target_os = "linux")]
+    fn capture_scoped_input_directory(
+        &self,
+        directory: &Path,
+    ) -> io::Result<Option<Arc<crate::FsScopedInputDirectory>>> {
+        crate::FsScopedInputDirectory::native(directory).map(Some)
+    }
+
     fn resource_lease(&self) -> Option<Arc<dyn FsResourceLease>> {
         Some(Arc::new(NativeDirectFileLease))
     }

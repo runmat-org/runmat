@@ -26,6 +26,8 @@ mod captured_read;
 mod resource;
 #[cfg(not(target_arch = "wasm32"))]
 mod local_job_attachments;
+#[cfg(target_os = "linux")]
+mod scoped_input;
 mod selected_provider;
 mod source_overlay;
 mod staged_output;
@@ -85,6 +87,8 @@ pub use resource::{
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use sandbox::{CapturedIo, SandboxFsProvider};
+#[cfg(target_os = "linux")]
+pub use scoped_input::FsScopedInputDirectory;
 pub use selected_provider::SelectedFsProvider;
 pub use staged_output::{FsPublicationDisposition, FsPublicationFailure, FsStagedOutput};
 pub use sync_access::{is_synchronous_access_unavailable, SynchronousAccessUnavailable};
@@ -619,6 +623,17 @@ pub trait FsProvider: Send + Sync + 'static {
     /// callers retain their ordinary route. The certificate and handle must
     /// refer to the same open, never to a separate path metadata lookup.
     async fn open_bounded_input(&self, _path: &Path) -> io::Result<Option<FsBoundedInput>> {
+        Ok(None)
+    }
+
+    /// Capture read-only authority for bounded descendants of an exact
+    /// invocation-resolved directory. Providers must not route a member
+    /// back through an ambient or path-only open.
+    #[cfg(target_os = "linux")]
+    fn capture_scoped_input_directory(
+        &self,
+        _directory: &Path,
+    ) -> io::Result<Option<Arc<FsScopedInputDirectory>>> {
         Ok(None)
     }
 
