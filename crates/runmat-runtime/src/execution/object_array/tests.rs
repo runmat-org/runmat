@@ -360,7 +360,16 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
         assert_eq!(result.value(), &Value::Bool(true), "{name}");
     }
     assert!(ledger.snapshot().live_reserved_bytes > 0);
-    for (builtin, bits) in [("zeros", 0), ("ones", 0x3c00)] {
+    let real_prototype = call(&[Value::Num(-1.0)], 1).unwrap();
+    for (builtin, expected_bits) in [
+        ("zeros", Some(0)),
+        ("ones", Some(0x3c00)),
+        ("nan", None),
+        ("inf", Some(0x7c00)),
+    ] {
+        let expected_fill = |entry: Binary16| {
+            expected_bits.map_or_else(|| entry.is_nan(), |bits| entry.to_bits() == bits)
+        };
         let prototype_bytes = ledger.snapshot().live_reserved_bytes;
         let class = runmat_value::CharArray::new_row("half");
         let size = runmat_value::Tensor::new(vec![2.0, 3.0, 4.0], vec![1, 3]).unwrap();
@@ -374,6 +383,17 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
             (
                 vec![Value::Tensor(size), Value::string("half")],
                 &[2, 3, 4][..],
+                false,
+            ),
+            (
+                vec![
+                    Value::Num(2.0),
+                    Value::Num(3.0),
+                    Value::Num(1.0),
+                    Value::string("like"),
+                    real_prototype.value().clone(),
+                ],
+                &[2, 3][..],
                 false,
             ),
             (
@@ -413,18 +433,17 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
             let array = object.half_array().unwrap();
             assert_eq!(array.shape(), shape);
             assert_eq!(array.is_real(), !complex);
+            let len = shape.iter().product::<usize>();
             if complex {
-                assert!(array
-                    .as_complex_slice()
-                    .unwrap()
+                let entries = array.as_complex_slice().unwrap();
+                assert_eq!(entries.len(), len);
+                assert!(entries
                     .iter()
-                    .all(|entry| entry.0.to_bits() == bits && entry.1.to_bits() == 0));
+                    .all(|entry| expected_fill(entry.0) && entry.1.to_bits() == 0));
             } else {
-                assert!(array
-                    .as_real_slice()
-                    .unwrap()
-                    .iter()
-                    .all(|entry| entry.to_bits() == bits));
+                let entries = array.as_real_slice().unwrap();
+                assert_eq!(entries.len(), len);
+                assert!(entries.iter().copied().all(expected_fill));
             }
             assert!(ledger.snapshot().live_reserved_bytes > prototype_bytes);
             drop(fill);
@@ -435,6 +454,15 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
             &runtime, builtin, &forged, 1
         ))
         .is_err());
+        let exceeds_budget = [Value::Num(4096.0), Value::string("half")];
+        assert!(block_on(call_builtin_async_with_outputs_in_context(
+            &runtime,
+            builtin,
+            &exceeds_budget,
+            1
+        ))
+        .is_err());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, prototype_bytes);
         let unsupported_gpu = [
             Value::Num(2.0),
             Value::string("half"),
@@ -447,7 +475,9 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
             1
         ))
         .is_err());
+        assert_eq!(ledger.snapshot().live_reserved_bytes, prototype_bytes);
     }
+    drop(real_prototype);
     let prototype_bytes = ledger.snapshot().live_reserved_bytes;
     for (args, shape, complex, bits) in [
         (
