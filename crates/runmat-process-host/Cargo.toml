@@ -23,6 +23,10 @@ tempfile = "3.20"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.9.4"
+url = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 libc = "0.2"
 windows-sys = { version = "0.59", features = [

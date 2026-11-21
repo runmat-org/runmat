@@ -145,9 +145,6 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-core-foundation = "0.9.4"
-
 [target.'cfg(target_os = "linux")'.dependencies]
 tokio = { workspace = true, features = ["time"] }
 zbus = { version = "5.18.0", default-features = false, features = ["async-io"] }

@@ -7747,7 +7747,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
- "core-foundation 0.9.4",
  "crossbeam-channel",
  "dirs 5.0.1",
  "ed25519-dalek",
@@ -9243,6 +9242,7 @@ dependencies = [
 name = "runmat-process-host"
 version = "0.7.2"
 dependencies = [
+ "core-foundation 0.9.4",
  "hmac 0.12.1",
  "libc",
  "rand 0.8.6",
@@ -9253,6 +9253,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
+ "url",
  "windows-sys 0.59.0",
  "zeroize",
 ]

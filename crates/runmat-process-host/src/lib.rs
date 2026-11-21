@@ -8,6 +8,8 @@ pub mod command;
 pub mod environment;
 pub mod error;
 pub mod ipc;
+#[cfg(target_os = "macos")]
+pub mod launch_services;
 pub mod private_bytes;
 pub mod shared_memory;
 

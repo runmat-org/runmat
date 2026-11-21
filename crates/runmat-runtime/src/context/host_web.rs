@@ -66,6 +66,11 @@ impl ExternalWebTarget {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
+
+    /// Borrow the same validated URL for a native handoff.
+    pub fn url(&self) -> &Url {
+        &self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
