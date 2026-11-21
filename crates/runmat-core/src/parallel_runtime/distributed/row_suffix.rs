@@ -7,7 +7,9 @@ use runmat_execution::{
 use runmat_runtime::context::{
     host_allocation::require_unbounded_workspace, RuntimeContext, RuntimeDistributedService,
 };
-use runmat_runtime::execution::{value_codec, ExecutionServiceError, RootedValue};
+use runmat_runtime::execution::{
+    await_fenced_operation, value_codec, ExecutionServiceError, RootedValue,
+};
 use runmat_runtime::parallel::{distribution, lease};
 use runmat_runtime::RuntimeError;
 use runmat_types::{LabRank, ShapeFact, ValueKindFact};
@@ -133,7 +135,7 @@ pub(super) async fn preview(
         ),
     };
     invocation.check_current()?;
-    let values = distribution::await_row_preview_stage(
+    let values = await_fenced_operation(
         invocation.runtime,
         invocation.cancellation.clone(),
         || {

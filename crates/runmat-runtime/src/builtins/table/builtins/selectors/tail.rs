@@ -8,6 +8,7 @@ use crate::context::{
     },
     RuntimeContext,
 };
+use crate::execution::await_fenced_operation;
 use crate::indexing::{plan, value as indexing};
 use crate::parallel::distribution::{check_row_preview_geometry, validate_row_preview};
 use runmat_value::NumericScalar;
@@ -84,7 +85,13 @@ impl<'a> LocalPreview<'a> {
         &self,
         stage: impl std::future::Future<Output = BuiltinResult<T>>,
     ) -> BuiltinResult<T> {
-        await_row_preview_stage(self.runtime, &self.authority, || self.check(), stage).await
+        await_fenced_operation(
+            self.runtime,
+            self.authority.cancellation_token(),
+            || self.check(),
+            stage,
+        )
+        .await
     }
 }
 
@@ -144,39 +151,6 @@ async fn display(preview: Option<&LocalPreview<'_>>, selected: Value) -> Builtin
         preview.check()?;
     }
     Ok(Value::output_list(Vec::<Value>::new()))
-}
-
-/// Fence every resumed stage against the original invocation, including
-/// provider readback, deferred row selection, and distributed assembly.
-async fn await_row_preview_stage<T>(
-    runtime: &RuntimeContext,
-    authority: &CapturedHostAllocation,
-    check: impl Fn() -> BuiltinResult<()>,
-    stage: impl std::future::Future<Output = BuiltinResult<T>>,
-) -> BuiltinResult<T> {
-    use std::{future::Future, task::Poll};
-
-    let budget = crate::execution::CpuCooperationBudget::new(
-        runtime.execution().clone(),
-        authority.cancellation_token(),
-    );
-    check()?;
-    let scope = runtime.prepare_poll_scope()?;
-    let mut stage = std::pin::pin!(scope.construct_result_unboxed(|_| stage));
-    budget
-        .await_cancellable(std::future::poll_fn(|cx| {
-            let _scope = runtime.enter();
-            if let Err(error) = check() {
-                return Poll::Ready(Err(error));
-            }
-            let output = stage.as_mut().poll(cx);
-            match check() {
-                Ok(()) => output,
-                Err(error) => Poll::Ready(Err(error)),
-            }
-        }))
-        .await
-        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?
 }
 
 async fn select_distributed(
@@ -239,12 +213,13 @@ async fn select_distributed(
         })?;
         let rows = (*extent).min(u64::try_from(limit).unwrap_or(u64::MAX));
         check_row_preview_geometry(rows, trailing)?;
-        let preview = await_row_preview_stage(runtime, &authority, check, async {
-            service
-                .preview_row_suffix(runtime.clone(), handle.clone(), limit)
-                .await
-        })
-        .await?;
+        let preview =
+            await_fenced_operation(runtime, authority.cancellation_token(), check, async {
+                service
+                    .preview_row_suffix(runtime.clone(), handle.clone(), limit)
+                    .await
+            })
+            .await?;
         check()?;
         validate_row_preview(&preview, rows, trailing, &handle.value.kind)?;
         let _scope = runtime.enter();

@@ -60,7 +60,7 @@ pub use completion::{
     RootedValuesBuilder, RootedValuesIntoIter,
 };
 pub(crate) use cooperation::await_cancellable_with_token;
-pub use cooperation::{CpuCooperationBudget, CpuCooperationPolicy, OwnedCpuPayload};
+pub use cooperation::{await_fenced_operation, CpuCooperationBudget, CpuCooperationPolicy, OwnedCpuPayload};
 pub use errors::{
     decode_runtime_failure, decode_runtime_failure_with_source_issuer_in_context,
     encode_runtime_failure, encode_runtime_failure_in_context,
