@@ -102,6 +102,21 @@ mod tests {
                 Value::SparseTensor(
                     runmat_value::SparseTensor::new(3, 1, vec![0, 1], vec![1], vec![7.]).unwrap(),
                 ),
+                futures::executor::block_on(super::super::categorical_builtin(
+                    None,
+                    crate::builtins::common::test_support::builtin_arguments(vec![
+                        Value::StringArray(
+                            StringArray::new(
+                                vec!["red".into(), "blue".into(), "red".into()],
+                                vec![3, 1],
+                            )
+                            .unwrap(),
+                        ),
+                        Value::from("Ordinal"),
+                        Value::Bool(true),
+                    ]),
+                ))
+                .unwrap(),
             ]
         };
         let names = if empty_width {
@@ -112,6 +127,7 @@ mod tests {
                 "Text".into(),
                 "Cells".into(),
                 "Sparse".into(),
+                "Category".into(),
             ]
         };
         let Value::Object(source) =
@@ -219,7 +235,7 @@ mod tests {
                     .unwrap();
                     let result = futures::executor::block_on(
                         crate::builtins::table::builtins::tail_builtin(
-                            Some(runtime),
+                            Some(runtime.clone()),
                             source.clone(),
                             rest,
                         ),
@@ -231,7 +247,7 @@ mod tests {
                     assert_eq!(crate::builtins::table::table_height(output).unwrap(), count);
                     assert_eq!(
                         crate::builtins::table::table_width(output).unwrap(),
-                        if empty_width { 0 } else { 4 }
+                        if empty_width { 0 } else { 5 }
                     );
                     assert_eq!(
                         output.property("Properties"),
@@ -318,6 +334,52 @@ mod tests {
                             vars.fields.get("Sparse"),
                             Some(Value::SparseTensor(_))
                         ));
+                        let original_vars = crate::builtins::table::table_variables_ref(original)
+                            .unwrap()
+                            .unwrap();
+                        let Some(Value::Object(original_category)) =
+                            original_vars.fields.get("Category")
+                        else {
+                            panic!("categorical source")
+                        };
+                        let Some(Value::Object(category)) = vars.fields.get("Category") else {
+                            panic!("categorical table result")
+                        };
+                        let (Some(Value::Tensor(original_codes)), Some(Value::Tensor(codes))) = (
+                            original_category.property("Codes"),
+                            category.property("Codes"),
+                        ) else {
+                            panic!("categorical codes must stay tensors, even for one row")
+                        };
+                        assert_eq!(codes.shape(), &[count, 1]);
+                        assert_eq!(
+                            codes.materialize_f64(),
+                            original_codes.materialize_f64()[3 - count..]
+                        );
+                        for property in ["Categories", "Ordinal", "Protected"] {
+                            assert_eq!(
+                                category.property(property),
+                                original_category.property(property)
+                            );
+                        }
+                        let arguments = crate::call::BuiltinArguments::from_borrowed(
+                            &[Value::from(count as f64)],
+                            Some(&runtime),
+                        )
+                        .unwrap();
+                        let Value::Object(standalone) = futures::executor::block_on(
+                            crate::builtins::table::builtins::tail_builtin(
+                                Some(runtime),
+                                Value::Object(original_category.clone()),
+                                arguments,
+                            ),
+                        )
+                        .unwrap() else {
+                            panic!("standalone categorical result")
+                        };
+                        for property in ["Codes", "Categories", "Ordinal", "Protected"] {
+                            assert_eq!(standalone.property(property), category.property(property));
+                        }
                     }
                     assert!(ledger.snapshot().live_reserved_bytes > 0);
                     drop(result);

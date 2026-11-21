@@ -69,12 +69,7 @@ pub(crate) fn value_row_count(value: &Value) -> BuiltinResult<usize> {
         Value::Object(obj) if obj.is_class(runmat_types::standard::CALENDAR_DURATION) => {
             temporal_component_rows(obj.property(runmat_builtins::CALENDAR_MONTHS_PROPERTY))
         }
-        Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => obj
-            .properties()
-            .get("Codes")
-            .map(value_row_count)
-            .transpose()
-            .map(|rows| rows.unwrap_or(0)),
+        Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => categorical_row_count(obj),
         Value::Object(obj) if is_tabular_class(obj) => table_height(obj),
         _ => Ok(1),
     }
@@ -328,25 +323,7 @@ pub(crate) fn select_rows_in_context(
                 .map_err(invalid_variable)
         }
         Value::Object(obj) if obj.is_class(CATEGORICAL_CLASS) => {
-            let codes = obj
-                .properties()
-                .get("Codes")
-                .ok_or_else(|| invalid_variable("categorical: missing Codes property"))?;
-            let selected_codes = select_rows_in_context(runtime, codes, rows)?;
-            let mut out = obj.clone();
-            crate::execution::object::replacement::replace_property(
-                runtime,
-                &mut out,
-                "Codes",
-                selected_codes,
-                |_, source| {
-                    invalid_variable(format!(
-                        "categorical: replacement admission failed: {source}"
-                    ))
-                },
-                invalid_variable,
-            )?;
-            Ok(Value::Object(out))
+            select_categorical_rows(runtime, obj, rows)
         }
         _ if rows.len() == 1 && rows[0] == 0 => Ok(value.clone()),
         other => Err(invalid_variable(format!(

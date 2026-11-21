@@ -1322,10 +1322,87 @@ fn categorical_categories_value(object: &ObjectInstance) -> BuiltinResult<Value>
 }
 
 fn categorical_codes(object: &ObjectInstance) -> BuiltinResult<Tensor> {
+    categorical_codes_ref(object).cloned()
+}
+
+fn categorical_codes_ref(object: &ObjectInstance) -> BuiltinResult<&Tensor> {
     match object.properties().get("Codes") {
-        Some(Value::Tensor(tensor)) => Ok(tensor.clone()),
+        Some(Value::Tensor(tensor)) => Ok(tensor),
         _ => Err(invalid_variable("categorical: missing Codes property")),
     }
+}
+
+fn row_codes(object: &ObjectInstance) -> BuiltinResult<&Tensor> {
+    if object.selected_class().is_some() || object.has_native_payload() {
+        return Err(invalid_variable(
+            "categorical: row selection requires built-in storage",
+        ));
+    }
+    categorical_codes_ref(object)
+}
+
+pub(in crate::builtins::table) fn categorical_row_count(
+    object: &ObjectInstance,
+) -> BuiltinResult<usize> {
+    row_codes(object).map(Tensor::rows)
+}
+
+/// Slice the physical code tensor and reuse the entire category dictionary.
+/// Even one selected code stays a tensor, as required by categorical readers.
+pub(in crate::builtins::table) fn select_categorical_rows(
+    runtime: Option<&crate::context::RuntimeContext>,
+    original: &ObjectInstance,
+    rows: &[usize],
+) -> BuiltinResult<Value> {
+    use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
+    use crate::execution::{object::replacement, RootedValue};
+    use crate::indexing::{plan, read_slice};
+
+    let allocation = |message, cause| {
+        host_allocation_runtime_error(runtime, "RunMat:categorical:HostAllocation", message, cause)
+    };
+    let authority = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(|cause| allocation("categorical row selection authority", cause))?;
+    let check = || {
+        if let Some((runtime, authority)) = runtime.zip(authority.as_ref()) {
+            authority.check(runtime).map_err(|cause| {
+                allocation("categorical row selection authority changed", cause)
+            })?;
+        }
+        Ok::<_, crate::RuntimeError>(())
+    };
+    let source = RootedValue::in_optional_context(Value::Object(original.clone()), runtime)?;
+    check()?;
+    let codes = row_codes(original)?;
+    let plan = plan::build_row_selection_plan(runtime, codes.shape(), rows)?;
+    check()?;
+    let codes = read_slice::read_tensor_array_from_plan_in_context(runtime, codes, &plan)?;
+    let codes = RootedValue::in_optional_context(Value::Tensor(codes), runtime)?;
+    check()?;
+    let mut result = original.clone();
+    let update = std::iter::once(("Codes", codes.value()));
+    match runtime.zip(authority.as_ref()) {
+        Some((runtime, authority)) => replacement::replace_properties_captured(
+            runtime,
+            authority,
+            &mut result,
+            update,
+            allocation,
+            invalid_variable,
+        )?,
+        None => replacement::replace_properties(
+            None,
+            &mut result,
+            update,
+            allocation,
+            invalid_variable,
+        )?,
+    }
+    check()?;
+    drop(source);
+    Ok(Value::Object(result))
 }
 
 fn categorical_is_ordinal(object: &ObjectInstance) -> bool {

@@ -221,13 +221,6 @@ fn select(runtime: Option<&RuntimeContext>, value: Value, limit: usize) -> Built
         if rows <= limit {
             return Ok(value);
         }
-        if !temporal {
-            require_unbounded_workspace(
-                runtime,
-                "tail",
-                "categorical subset metadata requires an unrestricted workspace",
-            )?;
-        }
         let selected = plan::admission::array(runtime, limit, |index| Ok(rows - limit + index))?;
         let result = select_rows_in_context(runtime, &value, selected.as_slice())?;
         owner.check()?;
