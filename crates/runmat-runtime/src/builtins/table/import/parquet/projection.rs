@@ -202,7 +202,7 @@ impl TableProjection {
         let mut roots = Vec::with_capacity(if zoned { columns.len() } else { 0 });
         for column in columns {
             check_authority()?;
-            let value = column.into_value(runtime).await?;
+            let value = column.into_value(runtime, options.naming_rule).await?;
             check_authority()?;
             if zoned {
                 // A later constructor can suspend while these columns are retained.
@@ -250,149 +250,173 @@ fn append_record_batch(
                 "parquetread: decoded batch is missing projected column '{name}'"
             ))
         })?;
-        let array = batch.column(idx).as_ref();
-        match array.data_type() {
-            DataType::Boolean => {
-                let values = array
-                    .as_any()
-                    .downcast_ref::<BooleanArray>()
-                    .ok_or_else(|| invalid_variable("parquetread: invalid boolean column"))?;
-                for row in 0..values.len() {
-                    builder.push_bool((!values.is_null(row)).then(|| values.value(row)));
-                }
+        append_array(batch.column(idx).as_ref(), builder)?;
+    }
+    Ok(())
+}
+
+pub(super) fn append_array(
+    array: &dyn Array,
+    builder: &mut ParquetColumnBuilder,
+) -> BuiltinResult<()> {
+    match array.data_type() {
+        DataType::Boolean => {
+            let values = array
+                .as_any()
+                .downcast_ref::<BooleanArray>()
+                .ok_or_else(|| invalid_variable("parquetread: invalid boolean column"))?;
+            for row in 0..values.len() {
+                builder.push_bool((!values.is_null(row)).then(|| values.value(row)));
             }
-            DataType::Int8 => push_integer::<Int8Array>(
-                array,
-                builder,
-                |a, i| IntValue::I8(a.value(i)),
-                IntValue::I8(0),
-            )?,
-            DataType::Int16 => push_integer::<Int16Array>(
-                array,
-                builder,
-                |a, i| IntValue::I16(a.value(i)),
-                IntValue::I16(0),
-            )?,
-            DataType::Int32 => push_integer::<Int32Array>(
-                array,
-                builder,
-                |a, i| IntValue::I32(a.value(i)),
-                IntValue::I32(0),
-            )?,
-            DataType::Int64 => push_integer::<Int64Array>(
-                array,
-                builder,
-                |a, i| IntValue::I64(a.value(i)),
-                IntValue::I64(0),
-            )?,
-            DataType::UInt8 => push_integer::<UInt8Array>(
-                array,
-                builder,
-                |a, i| IntValue::U8(a.value(i)),
-                IntValue::U8(0),
-            )?,
-            DataType::UInt16 => push_integer::<UInt16Array>(
-                array,
-                builder,
-                |a, i| IntValue::U16(a.value(i)),
-                IntValue::U16(0),
-            )?,
-            DataType::UInt32 => push_integer::<UInt32Array>(
-                array,
-                builder,
-                |a, i| IntValue::U32(a.value(i)),
-                IntValue::U32(0),
-            )?,
-            DataType::UInt64 => push_integer::<UInt64Array>(
-                array,
-                builder,
-                |a, i| IntValue::U64(a.value(i)),
-                IntValue::U64(0),
-            )?,
-            DataType::Float32 => {
-                push_numeric::<Float32Array>(array, builder, |a, i| a.value(i) as f64)?
+        }
+        DataType::Int8 => push_integer::<Int8Array>(
+            array,
+            builder,
+            |a, i| IntValue::I8(a.value(i)),
+            IntValue::I8(0),
+        )?,
+        DataType::Int16 => push_integer::<Int16Array>(
+            array,
+            builder,
+            |a, i| IntValue::I16(a.value(i)),
+            IntValue::I16(0),
+        )?,
+        DataType::Int32 => push_integer::<Int32Array>(
+            array,
+            builder,
+            |a, i| IntValue::I32(a.value(i)),
+            IntValue::I32(0),
+        )?,
+        DataType::Int64 => push_integer::<Int64Array>(
+            array,
+            builder,
+            |a, i| IntValue::I64(a.value(i)),
+            IntValue::I64(0),
+        )?,
+        DataType::UInt8 => push_integer::<UInt8Array>(
+            array,
+            builder,
+            |a, i| IntValue::U8(a.value(i)),
+            IntValue::U8(0),
+        )?,
+        DataType::UInt16 => push_integer::<UInt16Array>(
+            array,
+            builder,
+            |a, i| IntValue::U16(a.value(i)),
+            IntValue::U16(0),
+        )?,
+        DataType::UInt32 => push_integer::<UInt32Array>(
+            array,
+            builder,
+            |a, i| IntValue::U32(a.value(i)),
+            IntValue::U32(0),
+        )?,
+        DataType::UInt64 => push_integer::<UInt64Array>(
+            array,
+            builder,
+            |a, i| IntValue::U64(a.value(i)),
+            IntValue::U64(0),
+        )?,
+        DataType::Float32 => {
+            push_numeric::<Float32Array>(array, builder, |a, i| a.value(i) as f64)?
+        }
+        DataType::Float64 => push_numeric::<Float64Array>(array, builder, |a, i| a.value(i))?,
+        DataType::Utf8 => {
+            let values = array
+                .as_any()
+                .downcast_ref::<ArrowStringArray>()
+                .ok_or_else(|| invalid_variable("parquetread: invalid string column"))?;
+            for row in 0..values.len() {
+                builder.push_text((!values.is_null(row)).then(|| values.value(row).to_string()));
             }
-            DataType::Float64 => push_numeric::<Float64Array>(array, builder, |a, i| a.value(i))?,
-            DataType::Utf8 => {
-                let values = array
-                    .as_any()
-                    .downcast_ref::<ArrowStringArray>()
-                    .ok_or_else(|| invalid_variable("parquetread: invalid string column"))?;
-                for row in 0..values.len() {
-                    builder
-                        .push_text((!values.is_null(row)).then(|| values.value(row).to_string()));
-                }
+        }
+        DataType::LargeUtf8 => {
+            let values = array
+                .as_any()
+                .downcast_ref::<LargeStringArray>()
+                .ok_or_else(|| invalid_variable("parquetread: invalid large string column"))?;
+            for row in 0..values.len() {
+                builder.push_text((!values.is_null(row)).then(|| values.value(row).to_string()));
             }
-            DataType::LargeUtf8 => {
-                let values = array
-                    .as_any()
-                    .downcast_ref::<LargeStringArray>()
-                    .ok_or_else(|| invalid_variable("parquetread: invalid large string column"))?;
-                for row in 0..values.len() {
-                    builder
-                        .push_text((!values.is_null(row)).then(|| values.value(row).to_string()));
-                }
+        }
+        DataType::Date32 => {
+            push_temporal::<arrow_array::PrimitiveArray<Date32Type>>(array, builder, |a, i| {
+                days_since_unix_to_datenum(a.value(i) as f64)
+            })?
+        }
+        DataType::Date64 => {
+            push_temporal::<arrow_array::PrimitiveArray<Date64Type>>(array, builder, |a, i| {
+                millis_since_unix_to_datenum(a.value(i) as f64)
+            })?
+        }
+        DataType::Time32(TimeUnit::Millisecond) => {
+            push_duration::<Time32MillisecondArray>(array, builder, MILLIS_PER_DAY, |a, i| {
+                i64::from(a.value(i))
+            })?
+        }
+        DataType::Time64(TimeUnit::Microsecond) => {
+            push_duration::<Time64MicrosecondArray>(array, builder, MICROS_PER_DAY, |a, i| {
+                a.value(i)
+            })?
+        }
+        DataType::Time64(TimeUnit::Nanosecond) => {
+            push_duration::<Time64NanosecondArray>(array, builder, NANOS_PER_DAY, |a, i| {
+                a.value(i)
+            })?
+        }
+        DataType::Timestamp(unit, _) => match unit {
+            TimeUnit::Second => {
+                push_timestamp::<TimestampSecondArray>(array, builder, 1, |a, i| a.value(i))?
             }
-            DataType::Date32 => {
-                push_temporal::<arrow_array::PrimitiveArray<Date32Type>>(array, builder, |a, i| {
-                    days_since_unix_to_datenum(a.value(i) as f64)
-                })?
-            }
-            DataType::Date64 => {
-                push_temporal::<arrow_array::PrimitiveArray<Date64Type>>(array, builder, |a, i| {
-                    millis_since_unix_to_datenum(a.value(i) as f64)
-                })?
-            }
-            DataType::Time32(TimeUnit::Millisecond) => {
-                push_duration::<Time32MillisecondArray>(array, builder, MILLIS_PER_DAY, |a, i| {
-                    i64::from(a.value(i))
-                })?
-            }
-            DataType::Time64(TimeUnit::Microsecond) => {
-                push_duration::<Time64MicrosecondArray>(array, builder, MICROS_PER_DAY, |a, i| {
+            TimeUnit::Millisecond => {
+                push_timestamp::<TimestampMillisecondArray>(array, builder, 1_000, |a, i| {
                     a.value(i)
                 })?
             }
-            DataType::Time64(TimeUnit::Nanosecond) => {
-                push_duration::<Time64NanosecondArray>(array, builder, NANOS_PER_DAY, |a, i| {
+            TimeUnit::Microsecond => {
+                push_timestamp::<TimestampMicrosecondArray>(array, builder, 1_000_000, |a, i| {
                     a.value(i)
                 })?
             }
-            DataType::Timestamp(unit, _) => match unit {
-                TimeUnit::Second => {
-                    push_timestamp::<TimestampSecondArray>(array, builder, 1, |a, i| a.value(i))?
-                }
-                TimeUnit::Millisecond => {
-                    push_timestamp::<TimestampMillisecondArray>(array, builder, 1_000, |a, i| {
-                        a.value(i)
-                    })?
-                }
-                TimeUnit::Microsecond => push_timestamp::<TimestampMicrosecondArray>(
-                    array,
-                    builder,
-                    1_000_000,
-                    |a, i| a.value(i),
-                )?,
-                TimeUnit::Nanosecond => push_timestamp::<TimestampNanosecondArray>(
-                    array,
-                    builder,
-                    1_000_000_000,
-                    |a, i| a.value(i),
-                )?,
-            },
-            DataType::Dictionary(key, _) if parquet_category::supports(array.data_type()) => {
-                let ParquetColumnBuilder::Categorical(builder) = builder else {
-                    return Err(invalid_variable(
-                        "parquetread: expected categorical dictionary storage",
-                    ));
-                };
-                builder.append(array, key)?;
+            TimeUnit::Nanosecond => push_timestamp::<TimestampNanosecondArray>(
+                array,
+                builder,
+                1_000_000_000,
+                |a, i| a.value(i),
+            )?,
+        },
+        DataType::Dictionary(key, _) if parquet_category::supports(array.data_type()) => {
+            let ParquetColumnBuilder::Categorical(builder) = builder else {
+                return Err(invalid_variable(
+                    "parquetread: expected categorical dictionary storage",
+                ));
+            };
+            builder.append(array, key)?;
+        }
+        DataType::List(_) | DataType::LargeList(_) => {
+            let ParquetColumnBuilder::StringLists(values) = builder else {
+                return Err(invalid_variable(
+                    "parquetread: expected a string LIST column",
+                ));
+            };
+            if matches!(array.data_type(), DataType::List(_)) {
+                nested::append_lists::<i32>(array, values)?;
+            } else {
+                nested::append_lists::<i64>(array, values)?;
             }
-            other => {
-                return Err(invalid_variable(format!(
-                    "parquetread: unsupported parquet column type {other:?}"
-                )));
-            }
+        }
+        DataType::Struct(_) => {
+            let ParquetColumnBuilder::NestedTable(table) = builder else {
+                return Err(invalid_variable(
+                    "parquetread: expected a nested table column",
+                ));
+            };
+            table.append(array)?;
+        }
+        other => {
+            return Err(invalid_variable(format!(
+                "parquetread: unsupported parquet column type {other:?}"
+            )));
         }
     }
     Ok(())

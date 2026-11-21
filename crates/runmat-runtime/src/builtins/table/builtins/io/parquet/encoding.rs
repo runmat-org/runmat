@@ -6,15 +6,16 @@ use crate::builtins::table::import::parquet_temporal::{
 };
 use crate::builtins::table::import::{ParquetWriteAxis, PARQUET_AXIS_METADATA};
 use arrow_array::{
-    builder::LargeStringBuilder, ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array,
-    Int32Array, Int64Array, Int8Array, LargeStringArray, RecordBatch, Time64MicrosecondArray,
+    builder::{LargeListBuilder, LargeStringBuilder},
+    ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
+    Int8Array, LargeStringArray, RecordBatch, StructArray, Time64MicrosecondArray,
     TimestampMicrosecondArray, UInt16Array, UInt32Array, UInt64Array, UInt8Array,
 };
-use arrow_schema::{DataType, Field, Schema};
-use parquet::arrow::ArrowWriter;
-use parquet::basic::Compression;
+use arrow_schema::{Field, Schema};
+use parquet::arrow::arrow_writer::ArrowWriterOptions;
+use parquet::arrow::{ArrowSchemaConverter, ArrowWriter};
+use parquet::basic::{Compression, Type as PhysicalType};
 use parquet::file::properties::{WriterProperties, WriterVersion};
-use parquet::schema::types::ColumnPath;
 use runmat_value::{
     zoned_datetime::{civil_serial, ZonedArray},
     IntegerStorage, ObjectInstance,
@@ -89,15 +90,20 @@ pub(super) fn encode(
         .set_writer_version(options.version)
         // Explicit flush is the sole row-group boundary owner.
         .set_max_row_group_row_count(None);
-    for (index, field) in schema.fields().iter().enumerate() {
-        let path = ColumnPath::new(vec![field.name().clone()]);
+    let physical = ArrowSchemaConverter::new()
+        .convert(&schema)
+        .map_err(codec_error)?;
+    for (leaf, column) in physical.columns().iter().enumerate() {
+        let index = physical.get_column_root_idx(leaf);
+        let path = column.path().clone();
         let data_index = index.checked_sub(axis_count);
         let encoding = data_index.map_or(Encoding::Auto, |i| options.encoding[i]);
         let compression = data_index.map_or(Compression::SNAPPY, |i| options.compression[i]);
+        let logical = column.physical_type() == PhysicalType::BOOLEAN;
         let dictionary = match encoding {
-            Encoding::Auto => field.data_type() != &DataType::Boolean,
+            Encoding::Auto => !logical,
             Encoding::Plain => false,
-            Encoding::Dictionary if field.data_type() != &DataType::Boolean => true,
+            Encoding::Dictionary if !logical => true,
             Encoding::Dictionary => {
                 return Err(invalid(
                     "logical arrays do not support Parquet dictionary encoding",
@@ -108,8 +114,11 @@ pub(super) fn encode(
             .set_column_compression(path.clone(), compression)
             .set_column_dictionary_enabled(path, dictionary);
     }
-    let mut writer =
-        ArrowWriter::try_new(Vec::new(), schema, Some(props.build())).map_err(codec_error)?;
+    let writer_options = ArrowWriterOptions::new()
+        .with_properties(props.build())
+        .with_parquet_schema(physical);
+    let mut writer = ArrowWriter::try_new_with_options(Vec::new(), schema, writer_options)
+        .map_err(codec_error)?;
     match options.groups {
         RowGroups::Uniform(limit) => {
             for offset in (0..height).step_by(limit.get()) {
@@ -149,17 +158,34 @@ fn column_shape(shape: &[usize], height: usize) -> bool {
 }
 
 fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef> {
+    column_inner(value, height, legacy, true)
+}
+
+fn column_inner(
+    value: &Value,
+    height: usize,
+    legacy: bool,
+    allow_nested: bool,
+) -> BuiltinResult<ArrayRef> {
     let array: ArrayRef = match value {
-        Value::Num(value) if height == 1 => Arc::new(Float64Array::from(vec![*value])),
+        Value::Num(value) if height == 1 => {
+            Arc::new(Float64Array::from(vec![(!value.is_nan()).then_some(*value)]))
+        }
         Value::Int(value) if height == 1 => {
             integer(&IntegerStorage::from_scalar(value.clone()), legacy)
         }
         Value::Bool(value) if height == 1 => Arc::new(BooleanArray::from(vec![*value])),
         Value::Tensor(value) if column_shape(value.shape(), height) => {
             if let Some(values) = value.as_f64_slice() {
-                Arc::new(Float64Array::from(values.to_vec()))
+                Arc::new(
+                    values.iter().copied().map(|value| (!value.is_nan()).then_some(value))
+                        .collect::<Float64Array>(),
+                )
             } else if let Some(values) = value.as_f32_slice() {
-                Arc::new(Float32Array::from(values.to_vec()))
+                Arc::new(
+                    values.iter().copied().map(|value| (!value.is_nan()).then_some(value))
+                        .collect::<Float32Array>(),
+                )
             } else if let Some(values) = value.integer_storage() {
                 integer(values, legacy)
             } else {
@@ -198,6 +224,12 @@ fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef>
             )
         }
         Value::Cell(value) if column_shape(&value.shape, height) => {
+            if value.data().iter().any(|item| !matches!(item, Value::CharArray(_))) {
+                if !allow_nested {
+                    return Err(invalid("nested table children must be flat columns"));
+                }
+                return string_list_column(value.data());
+            }
             let mut text = LargeStringBuilder::new();
             for item in value.data() {
                 let Value::CharArray(chars) = item else {
@@ -210,6 +242,9 @@ fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef>
                 text.append_value(scalar_text(item, "cellstr entry")?);
             }
             Arc::new(text.finish())
+        }
+        Value::Object(object) if allow_nested && object.is_class(runmat_types::standard::TABLE) => {
+            nested_table_column(object, height, legacy)?
         }
         _ if crate::builtins::duration::is_duration_object(value) => {
             duration_column(value, height)?
@@ -224,6 +259,78 @@ fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef>
         }
     };
     Ok(array)
+}
+
+fn string_list_column(cells: &[Value]) -> BuiltinResult<ArrayRef> {
+    let mut lists = LargeListBuilder::new(LargeStringBuilder::new());
+    for item in cells {
+        match item {
+            Value::String(value) => lists.values().append_option(value.as_str()),
+            Value::StringArray(values) if column_shape(values.shape(), values.data().len()) => {
+                for value in values.data() {
+                    lists.values().append_option(value.as_str());
+                }
+            }
+            _ => {
+                return Err(invalid(
+                    "LIST cells must contain string scalars or string column vectors",
+                ))
+            }
+        }
+        // An empty typed vector still produces a present list of length zero.
+        lists.append(true);
+    }
+    Ok(Arc::new(lists.finish()))
+}
+
+fn nested_table_column(
+    object: &ObjectInstance,
+    height: usize,
+    legacy: bool,
+) -> BuiltinResult<ArrayRef> {
+    use crate::builtins::table::{
+        selected_row_names, table_height, table_variable_names_from_object, table_variables_ref,
+    };
+    if object.selected_class().is_some()
+        || object.has_native_payload()
+        || table_height(object)? != height
+        || selected_row_names(object, &[])?.is_some()
+    {
+        return Err(invalid(
+            "nested tables must have the same height and no row names",
+        ));
+    }
+    let names = table_variable_names_from_object(object)?;
+    let variables =
+        table_variables_ref(object)?.ok_or_else(|| invalid("missing nested variable storage"))?;
+    if names.is_empty() {
+        return Err(invalid(
+            "a nested Parquet table needs at least one variable",
+        ));
+    }
+    let mut fields = Vec::with_capacity(names.len());
+    let mut columns = Vec::with_capacity(names.len());
+    for name in names {
+        let value = variables
+            .fields
+            .get(&name)
+            .ok_or_else(|| invalid("missing nested table variable"))?;
+        let array = column_inner(value, height, legacy, false)?;
+        if !crate::builtins::table::import::plain_nested_parquet_field(array.data_type()) {
+            return Err(invalid(
+                "nested tables require supported flat string, double, integer, or logical columns",
+            ));
+        }
+        fields.push(Field::new(
+            name,
+            array.data_type().clone(),
+            array.is_nullable(),
+        ));
+        columns.push(array);
+    }
+    Ok(Arc::new(
+        StructArray::try_new(fields.into(), columns, None).map_err(codec_error)?,
+    ))
 }
 
 fn datetime_column(column: &ObjectInstance, height: usize) -> BuiltinResult<ArrayRef> {
@@ -337,7 +444,7 @@ mod tests {
     use crate::call::BuiltinArguments;
     use crate::execution::RootedValues;
     use arrow_array::Array;
-    use arrow_schema::TimeUnit;
+    use arrow_schema::{DataType, TimeUnit};
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
     use parquet::basic::{LogicalType, TimeUnit as ParquetTimeUnit};
     use runmat_value::{zoned_datetime::PosixInstant, NumericStorage, StringElement, Tensor};
@@ -595,14 +702,14 @@ mod tests {
                 Err(error) if error.identifier() == Some("RunMat:parquetwrite:InvalidArgument")
             ));
         }
-        check_text_round_trip(directory.path());
+        check_text_and_nested_round_trip(directory.path());
         check_timetable_forms(directory.path(), &path);
     }
 
-    fn check_text_round_trip(directory: &std::path::Path) {
+    fn check_text_and_nested_round_trip(directory: &std::path::Path) {
         use crate::builtins::table::{
-            object::table_from_retained_columns_with_class_and_height, table_variables_ref,
-            TABLE_CLASS,
+            object::table_from_retained_columns_with_class_and_height, table_height,
+            table_variable_names_from_object, table_variables_ref, TABLE_CLASS,
         };
         use runmat_value::{CellArray, CharArray};
 
@@ -632,8 +739,36 @@ mod tests {
             )
             .unwrap(),
         );
-        let columns = [strings, characters, cellstr];
-        let names = ["strings", "characters", "cellstr"];
+        let score = Value::Tensor(Tensor::new(vec![1.0, f64::NAN, 3.0], vec![3, 1]).unwrap());
+        let people = table_from_retained_columns_with_class_and_height(
+            None,
+            TABLE_CLASS,
+            vec!["FirstName".into(), "LastName".into(), "Score".into()],
+            [&strings, &characters, &score].into_iter(),
+            None,
+            Some(3),
+        )
+        .unwrap();
+        let vector = |items: Vec<StringElement>| {
+            let rows = items.len();
+            Value::StringArray(
+                runmat_value::StringArray::from_elements_unbounded(items, vec![rows, 1]).unwrap(),
+            )
+        };
+        let courses = Value::Cell(
+            CellArray::new(
+                vec![
+                    Value::string("Math"),
+                    vector(Vec::new()),
+                    vector(vec![StringElement::text("Art"), StringElement::Missing]),
+                ],
+                3,
+                1,
+            )
+            .unwrap(),
+        );
+        let columns = [strings, characters, cellstr, people, courses];
+        let names = ["strings", "characters", "cellstr", "people", "courses"];
         let source = table_from_retained_columns_with_class_and_height(
             None,
             TABLE_CLASS,
@@ -644,7 +779,23 @@ mod tests {
         )
         .unwrap();
         let path = directory.join("text.parquet");
-        let args: BuiltinArguments = RootedValues::new(vec![source]).unwrap().into();
+        let args: BuiltinArguments = RootedValues::new(vec![
+            source,
+            Value::string("RowGroupHeights"),
+            Value::Num(2.0),
+            Value::string("VariableCompression"),
+            Value::StringArray(
+                runmat_value::StringArray::new(
+                    ["snappy", "snappy", "snappy", "gzip", "brotli"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                    vec![1, names.len()],
+                )
+                .unwrap(),
+            ),
+        ])
+        .unwrap()
+        .into();
         futures::executor::block_on(super::super::parquetwrite_builtin(
             None,
             Value::string(path.to_string_lossy().into_owned()),
@@ -653,7 +804,7 @@ mod tests {
         .unwrap();
         let bytes = bytes::Bytes::from(std::fs::read(&path).unwrap());
         let reader = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
-        for index in 0..names.len() {
+        for index in 0..3 {
             assert_eq!(
                 reader.schema().field(index).data_type(),
                 &DataType::LargeUtf8
@@ -663,6 +814,55 @@ mod tests {
                 Some(&LogicalType::String)
             );
         }
+        let schema = reader.schema();
+        let DataType::Struct(children) = schema.field(3).data_type() else {
+            panic!("nested table must have a STRUCT physical group");
+        };
+        assert_eq!(
+            children
+                .iter()
+                .map(|field| field.name().as_str())
+                .collect::<Vec<_>>(),
+            ["FirstName", "LastName", "Score"]
+        );
+        assert!(children[2].is_nullable());
+        assert!(matches!(
+            schema.field(4).data_type(),
+            DataType::LargeList(item) if item.data_type() == &DataType::LargeUtf8
+        ));
+        assert_eq!(reader.metadata().num_row_groups(), 2);
+        for group in reader.metadata().row_groups() {
+            assert_eq!(
+                group.column(3).compression(),
+                Compression::GZIP(Default::default())
+            );
+            assert_eq!(
+                group.column(4).compression(),
+                Compression::GZIP(Default::default())
+            );
+            assert_eq!(
+                group.column(5).compression(),
+                Compression::GZIP(Default::default())
+            );
+            assert_eq!(
+                group.column(6).compression(),
+                Compression::BROTLI(Default::default())
+            );
+        }
+        let first = reader.build().unwrap().next().unwrap().unwrap();
+        let physical_people = first
+            .column(3)
+            .as_any()
+            .downcast_ref::<StructArray>()
+            .unwrap();
+        assert!(physical_people.column(2).is_null(1));
+        let physical_courses = first
+            .column(4)
+            .as_any()
+            .downcast_ref::<arrow_array::LargeListArray>()
+            .unwrap();
+        assert!(!physical_courses.is_null(1));
+        assert_eq!(physical_courses.value_length(1), 0);
         let Value::Object(imported) = futures::executor::block_on(read_parquet_table(
             None,
             &path,
@@ -683,6 +883,46 @@ mod tests {
             assert_eq!(values.shape(), &[3, 1]);
             assert_eq!(
                 [0, 1, 2].map(|index| values.data()[index].as_str()),
+                expected
+            );
+        }
+        let Value::Object(people) = &variables.fields["people"] else {
+            panic!("expected imported nested table");
+        };
+        assert!(people.is_class(TABLE_CLASS));
+        assert_eq!(table_height(people).unwrap(), 3);
+        assert_eq!(
+            table_variable_names_from_object(people).unwrap(),
+            ["FirstName", "LastName", "Score"]
+        );
+        let nested = table_variables_ref(people).unwrap().unwrap();
+        assert_eq!(nested.fields["FirstName"], variables.fields["strings"]);
+        assert_eq!(nested.fields["LastName"], variables.fields["characters"]);
+        let Value::Tensor(scores) = &nested.fields["Score"] else {
+            panic!("expected a nested double column");
+        };
+        let scores = scores.as_f64_slice().unwrap();
+        assert_eq!(scores[0], 1.0);
+        assert!(scores[1].is_nan());
+        assert_eq!(scores[2], 3.0);
+        let Value::Cell(courses) = &variables.fields["courses"] else {
+            panic!("expected imported cell column of string vectors");
+        };
+        assert_eq!(courses.shape(), &[3, 1]);
+        for (row, expected) in [&["Math"].map(Some)[..], &[], &[Some("Art"), None]]
+            .into_iter()
+            .enumerate()
+        {
+            let Some(Value::StringArray(strings)) = courses.get_column_major(row) else {
+                panic!("expected string vector in LIST row {row}");
+            };
+            assert_eq!(strings.shape(), &[expected.len(), 1]);
+            assert_eq!(
+                strings
+                    .data()
+                    .iter()
+                    .map(StringElement::as_str)
+                    .collect::<Vec<_>>(),
                 expected
             );
         }

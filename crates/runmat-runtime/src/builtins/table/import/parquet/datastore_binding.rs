@@ -119,6 +119,18 @@ impl ParquetDatastoreBinding {
         } else {
             None
         };
+        if indices.iter().any(|&index| {
+            matches!(
+                schema.field(index).data_type(),
+                arrow_schema::DataType::List(_)
+                    | arrow_schema::DataType::LargeList(_)
+                    | arrow_schema::DataType::Struct(_)
+            )
+        }) {
+            return Err(invalid_variable(
+                "parquetDatastore: selected nested LIST and STRUCT columns require a shared nested row owner; use parquetread for supported nested columns",
+            ));
+        }
         let selected_names = indices.iter().map(|&index| names[index].clone()).collect();
         let projection = TableProjection::bound(
             schema,

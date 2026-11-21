@@ -42,7 +42,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Use `preview(ds)` or `ds.preview()` to view up to eight matching table rows from the start. Preview leaves the shared cursor unchanged, including after a read or at exhaustion.",
                 "Without a `RowFilter`, numeric `ReadSize` returns up to that many observations per read across row groups and files, with a shorter final read at exhaustion. Changing between a numeric size and a file or row-group size restarts the same input selection. Changing one numeric size to another preserves the current position. Reset before changing from row-group to file mode partway through a file.",
                 "Pass a fresh `matlab.io.datastore.FileSet` of explicit files from the same selected native session as `parquetDatastore(fs)`. The datastore retains the original file order, extents, and revisions without advancing the FileSet. Apply `FileExtensions` or `IncludeSubfolders` to ordinary locations instead of an already-resolved FileSet.",
-                "This path does not support timetable preview, `[data,info] = read(ds)`, numeric `ReadSize` with a `RowFilter`, advanced or blocked FileSet state, or DsFileSet locations.",
+                "Use `parquetread` to read supported nested LIST and STRUCT columns, or omit them from the datastore's selected variables. The datastore path does not support nested outputs, timetable preview, `[data,info] = read(ds)`, numeric `ReadSize` with a `RowFilter`, advanced or blocked FileSet state, or DsFileSet locations.",
             ],
         },
     ],

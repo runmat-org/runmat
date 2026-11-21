@@ -13,6 +13,10 @@ pub(in crate::builtins::table) use datastore_binding::ParquetDatastoreBinding;
 #[cfg(not(target_arch = "wasm32"))]
 mod naming;
 #[cfg(not(target_arch = "wasm32"))]
+mod nested;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::builtins::table) use nested::plain_nested_parquet_field;
+#[cfg(not(target_arch = "wasm32"))]
 mod projection;
 #[cfg(not(target_arch = "wasm32"))]
 mod selected;
@@ -353,6 +357,10 @@ enum ParquetColumnBuilder {
         values: Vec<StringElement>,
     },
     #[cfg(not(target_arch = "wasm32"))]
+    StringLists(Vec<Value>),
+    #[cfg(not(target_arch = "wasm32"))]
+    NestedTable(nested::StructColumn),
+    #[cfg(not(target_arch = "wasm32"))]
     Categorical(CategoryColumn),
     DateTime {
         values: Vec<f64>,
@@ -396,6 +404,12 @@ impl ParquetColumnBuilder {
             DataType::Float32 | DataType::Float64 => Self::Number { values: Vec::new() },
             DataType::Boolean => Self::Logical { values: Vec::new() },
             DataType::Utf8 | DataType::LargeUtf8 => Self::Text { values: Vec::new() },
+            DataType::List(item) | DataType::LargeList(item)
+                if matches!(item.data_type(), DataType::Utf8 | DataType::LargeUtf8) =>
+            {
+                Self::StringLists(Vec::new())
+            }
+            DataType::Struct(fields) => Self::NestedTable(nested::StructColumn::new(fields)?),
             data_type if parquet_category::supports(data_type) => {
                 Self::Categorical(CategoryColumn::new(field)?)
             }
@@ -471,6 +485,10 @@ impl ParquetColumnBuilder {
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
             #[cfg(not(target_arch = "wasm32"))]
+            Self::StringLists(_) | Self::NestedTable(_) => {
+                unreachable!("parquetread nested columns do not accept scalar cells")
+            }
+            #[cfg(not(target_arch = "wasm32"))]
             Self::Categorical(..) => {
                 unreachable!("parquetread categorical columns use typed dictionary keys")
             }
@@ -493,6 +511,7 @@ impl ParquetColumnBuilder {
     async fn into_value(
         self,
         runtime: Option<&crate::context::RuntimeContext>,
+        _naming_rule: runmat_builtins::ParquetVariableNamingRule,
     ) -> BuiltinResult<Value> {
         match self {
             Self::Number { values } => Tensor::new(values.clone(), vec![values.len(), 1])
@@ -513,6 +532,15 @@ impl ParquetColumnBuilder {
                     .map(Value::StringArray)
                     .map_err(|err| invalid_variable(format!("parquetread: {err}")))
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::StringLists(values) => {
+                let len = values.len();
+                CellArray::new(values, len, 1)
+                    .map(Value::Cell)
+                    .map_err(invalid_variable)
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::NestedTable(table) => table.finish(runtime, _naming_rule).await,
             #[cfg(not(target_arch = "wasm32"))]
             Self::Categorical(column) => column.finish(runtime),
             Self::DateTime { values } => {
