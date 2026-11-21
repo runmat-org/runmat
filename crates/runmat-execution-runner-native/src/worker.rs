@@ -8,6 +8,7 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 
 mod collective;
 mod console;
+mod parquet;
 mod script;
 pub(crate) use script::VerifiedStagedScriptGrant;
 pub(crate) mod bootstrap;
@@ -42,6 +43,41 @@ pub async fn run_worker_stdio() -> NativeExecutionResult<()> {
     bootstrap.publish(payload).await
 }
 
+pub async fn run_parquet_worker_stdio() -> NativeExecutionResult<()> {
+    let bootstrap = bootstrap::PrivateWorkerBootstrap::connect(
+        FrameLimits {
+            max_message_bytes: crate::parquet_range::MAX_REPLY_FRAME as u32,
+        },
+        bootstrap::WorkerRole::Parquet,
+    )?;
+    let payload = match run_parquet_worker(&bootstrap).await {
+        Ok(payload) => payload,
+        Err(error) => bootstrap.failure_payload(error)?,
+    };
+    bootstrap.publish(payload).await
+}
+
+async fn run_parquet_worker(
+    bootstrap: &bootstrap::PrivateWorkerBootstrap,
+) -> NativeExecutionResult<Vec<u8>> {
+    let bootstrap::AdmittedWorkerLaunch {
+        request,
+        scope,
+        host,
+    } = bootstrap.take_launch()?;
+    let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request else {
+        return Err(NativeExecutionError::Protocol(
+            "selected Parquet worker requires a Parquet launch".into(),
+        ));
+    };
+    if scope.is_some() || host.is_some() {
+        return Err(NativeExecutionError::Protocol(
+            "Parquet selected process must not install a program host".into(),
+        ));
+    }
+    parquet::run(*selected_parquet_v1, &bootstrap.channel).await
+}
+
 async fn run_program_worker(
     bootstrap: &bootstrap::PrivateWorkerBootstrap,
 ) -> NativeExecutionResult<Vec<u8>> {
@@ -74,6 +110,11 @@ async fn run_program_worker(
             _ => None,
         },
         WorkerLaunchRequest::StagedGraph(_) => None,
+        WorkerLaunchRequest::SelectedParquet { .. } => {
+            return Err(NativeExecutionError::Protocol(
+                "Parquet partition entered ordinary worker startup".into(),
+            ))
+        }
         WorkerLaunchRequest::ReservedFea(_) => {
             return Err(NativeExecutionError::Protocol(
                 "uninstalled FEA private grant".into(),
@@ -230,6 +271,9 @@ async fn execute_launch(
         WorkerLaunchRequest::StagedGraph(staged) => {
             execute_staged_graph(staged.staged_graph_v10, channel).await
         }
+        WorkerLaunchRequest::SelectedParquet { .. } => Err(NativeExecutionError::Protocol(
+            "Parquet partition cannot be invoked as a language program".into(),
+        )),
     }
 }
 

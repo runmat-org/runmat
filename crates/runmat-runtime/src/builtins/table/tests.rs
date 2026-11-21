@@ -840,9 +840,10 @@ fn parquetinfo_reports_schema_and_row_groups() {
     let path = unique_path("parquetinfo_basic").with_extension("parquet");
     write_sample_parquet(&path);
 
-    let info = match block_on(parquetinfo_builtin(Value::from(
-        path.to_string_lossy().to_string(),
-    )))
+    let info = match block_on(parquetinfo_builtin(
+        None,
+        Value::from(path.to_string_lossy().to_string()),
+    ))
     .expect("parquetinfo")
     {
         Value::Struct(info) => info,
@@ -903,7 +904,8 @@ fn canonical_parquet_example_bytes_have_authentic_schema_and_selected_values() {
             )
             .unwrap(),
         );
-        let Value::Struct(info) = block_on(parquetinfo_builtin(path_value.clone())).unwrap() else {
+        let Value::Struct(info) = block_on(parquetinfo_builtin(None, path_value.clone())).unwrap()
+        else {
             panic!("metadata struct");
         };
         for (name, count) in [
@@ -942,7 +944,7 @@ fn canonical_parquet_example_bytes_have_authentic_schema_and_selected_values() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-fn parquetread_rejects_rowfilter_until_predicates_are_available() {
+fn parquetread_rejects_untyped_rowfilter() {
     let path = unique_path("parquetread_rowfilter").with_extension("parquet");
     write_sample_parquet(&path);
 
@@ -951,7 +953,7 @@ fn parquetread_rejects_rowfilter_until_predicates_are_available() {
         vec![Value::from("RowFilter"), Value::Bool(true)],
     )
     .expect_err("expected rowfilter failure");
-    assert!(err.to_string().contains("RowFilter is not supported"));
+    assert_eq!(err.identifier(), Some("RunMat:RowFilter:InvalidPredicate"));
 
     let _ = fs::remove_file(&path);
 }
@@ -4245,9 +4247,9 @@ fn rowfilter_rejects_surplus_payload_before_gather_and_keeps_default_forms() {
     let Value::Object(source) = block_on(rowfilter_builtin(vec![Value::from("A")])).unwrap() else {
         panic!("expected source descriptor");
     };
-    assert_eq!(
-        source.properties().get("Variables"),
-        Some(&Value::from("A"))
+    assert!(source.is_class(runmat_builtins::ROWFILTER_STANDARD_CLASS));
+    assert!(
+        matches!(source.row_filter(), Some(runmat_value::RowFilter::Variables(names)) if names[0].as_ref() == "A")
     );
     let allocation = unregistered_table_allocation(vec![1, 1]);
     let error = block_on(rowfilter_builtin(vec![
@@ -4298,6 +4300,33 @@ fn parquet_datastore_rejects_sparse_complex_and_nested_integer_storage() {
 
 #[test]
 fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_options() {
+    let location = [Value::from("sample.parquet")];
+    assert!(block_on(crate::call_builtin_async_with_outputs(
+        "parquetDatastore",
+        &location,
+        0
+    ))
+    .is_ok());
+    let error = block_on(crate::call_builtin_async_with_outputs(
+        "parquetDatastore",
+        &location,
+        2,
+    ))
+    .unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parquetDatastore:TooManyOutputs")
+    );
+    for location in [
+        Value::Num(1.0),
+        Value::String(runmat_value::StringElement::Missing),
+        Value::from(""),
+        Value::Cell(CellArray::new(vec![Value::from("sample.parquet")], 1, 1).unwrap()),
+    ] {
+        let error = block_on(parquet_datastore_builtin(vec![location]))
+            .expect_err("invalid location must not produce a datastore descriptor");
+        assert_eq!(error.identifier(), Some("RunMat:parquetDatastore:Location"));
+    }
     let datastore = block_on(parquet_datastore_builtin(vec![
         Value::from("sample.parquet"),
         Value::from("ReadSize"),
@@ -4306,9 +4335,14 @@ fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_optio
         Value::Num(1_000_000.0),
     ]))
     .expect("parquet datastore");
-    let Value::Object(datastore) = datastore else {
+    let Value::HandleObject(datastore) = datastore else {
         panic!("expected parquet datastore object");
     };
+    let datastore = runmat_gc::gc_with_value(&datastore.target, |value| match value {
+        Value::Object(object) if object.parquet_datastore_cursor().is_some() => object.clone(),
+        _ => panic!("Parquet datastore must carry its exact cursor"),
+    })
+    .unwrap();
     assert_eq!(
         datastore.properties().get("ReadSize"),
         Some(&Value::Num(32.0))
@@ -4317,7 +4351,11 @@ fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_optio
         datastore.properties().get("BlockSize"),
         Some(&Value::Num(1_000_000.0))
     );
-    for property in ["Files", "ReadSize", "BlockSize"] {
+    assert_eq!(
+        datastore.property("PartitionMethod"),
+        Some(&Value::from("auto"))
+    );
+    for property in ["Files", "ReadSize", "BlockSize", "PartitionMethod"] {
         assert!(
             crate::class_registry::lookup_property(
                 &PARQUET_DATASTORE_CLASS.owned(),
@@ -4335,6 +4373,13 @@ fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_optio
     ]))
     .expect_err("unknown option must not be ignored");
     assert!(error.message().contains("unsupported option"));
+    let error = block_on(parquet_datastore_builtin(vec![
+        Value::from("sample.parquet"),
+        Value::from("PartitionMethod"),
+        Value::from("records"),
+    ]))
+    .expect_err("invalid partition rules must not be ignored");
+    assert!(error.message().contains("PartitionMethod"));
 }
 
 #[test]
@@ -5741,6 +5786,52 @@ fn table_selector_objects_filter_rows_and_variables() {
         .unwrap(),
     );
     assert_eq!(table_height(&filtered).unwrap(), 2);
+
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    let typed = block_on(async {
+        use crate::object::{
+            dispatch::call_object_operator_method_in_context,
+            indexing::{ObjectSubscript, ObjectSubscriptPath},
+            protocol::read_subscript_path_in_context,
+        };
+        let scope = crate::call_builtin_async_in_context(
+            &runtime,
+            "rowfilter",
+            &[Value::Object(t_obj.clone())],
+        )
+        .await
+        .unwrap();
+        let column = read_subscript_path_in_context(
+            &runtime,
+            scope.value().clone(),
+            ObjectSubscriptPath::single(ObjectSubscript::member("A")),
+            None,
+        )
+        .await
+        .unwrap();
+        call_object_operator_method_in_context(
+            &runtime,
+            column.value().clone(),
+            "gt",
+            Value::Num(0.0),
+        )
+        .await
+        .unwrap()
+    });
+    let selected = object(
+        table_paren_get_in_context(
+            Some(&runtime),
+            &t_obj,
+            &Value::Cell(
+                CellArray::new(vec![typed.value().clone(), Value::from("A")], 1, 2).unwrap(),
+            ),
+        )
+        .unwrap(),
+    );
+    assert_eq!(table_height(&selected).unwrap(), 2);
+    assert_eq!(table_variable_names_from_object(&selected).unwrap(), ["A"]);
 
     let tt = block_on(timetable_builtin(vec![
         Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap()),

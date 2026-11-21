@@ -8,6 +8,7 @@ use crate::execution::RootedValues;
 use runmat_value::NumericScalar;
 use std::future::{poll_fn, Future};
 mod data_variables;
+mod row_filter;
 pub(in crate::builtins::table) use data_variables::{
     borrowed_text_equals, managed_data_variable_mask, DataVariableMask,
 };
@@ -318,6 +319,7 @@ fn checked_logical_positions(
 }
 
 pub(in crate::builtins::table) fn parse_row_selector_for_object(
+    runtime: Option<&RuntimeContext>,
     selector: Option<&Value>,
     object: &ObjectInstance,
 ) -> BuiltinResult<Vec<usize>> {
@@ -331,6 +333,9 @@ pub(in crate::builtins::table) fn parse_row_selector_for_object(
         }
         if selector_object.is_class(ROWFILTER_CLASS) {
             return parse_rowfilter_selector(selector_object, object);
+        }
+        if selector_object.is_class(runmat_builtins::ROWFILTER_STANDARD_CLASS) {
+            return row_filter::rows(runtime, selector, object, height);
         }
         if selector_object.is_class(runmat_types::standard::DATETIME)
             || selector_object.is_class(runmat_types::standard::DURATION)

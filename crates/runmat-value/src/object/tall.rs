@@ -40,13 +40,20 @@ enum Source {
         locations: Arc<[DeferredFileDatastoreLocation]>,
         builtin_reader: Option<BuiltinId>,
     },
+    ParquetDatastore {
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Arc<[PathBuf]>,
+    },
 }
 
 impl Source {
     fn retained_value(&self) -> &Value {
         match self {
             Self::InMemory(value) | Self::WholeRowArrayDatastore(value) => value,
-            Self::FileDatastore { descriptor, .. } => descriptor,
+            Self::FileDatastore { descriptor, .. } | Self::ParquetDatastore { descriptor, .. } => {
+                descriptor
+            }
         }
     }
 
@@ -57,7 +64,9 @@ impl Source {
             // yields the original source, regardless of ReadSize. This
             // immutable descriptor has no cursor or callbacks to replay.
             Self::WholeRowArrayDatastore(Value::Object(datastore)) => datastore.property("Data"),
-            Self::WholeRowArrayDatastore(_) | Self::FileDatastore { .. } => None,
+            Self::WholeRowArrayDatastore(_)
+            | Self::FileDatastore { .. }
+            | Self::ParquetDatastore { .. } => None,
         }
     }
 }
@@ -89,6 +98,12 @@ pub enum DeferredTallEvaluation<'a> {
         input_generation: &'a Weak<()>,
         locations: &'a [DeferredFileDatastoreLocation],
         builtin_reader: Option<&'a BuiltinId>,
+        suffix_rows: Option<usize>,
+    },
+    ParquetDatastore {
+        descriptor: &'a Value,
+        input_generation: &'a Weak<()>,
+        paths: &'a [PathBuf],
         suffix_rows: Option<usize>,
     },
 }
@@ -141,6 +156,27 @@ impl DeferredTallPlan {
                 builtin_reader,
             },
             source_class: (!uniform).then_some(standard::CELL),
+            projected_logical: None,
+            steps: Vec::new(),
+        }
+    }
+
+    /// Retain an authenticated Parquet descriptor and its immutable selection.
+    pub fn parquet_datastore(
+        session: Weak<()>,
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Vec<PathBuf>,
+        source_class: StaticClassIdentity,
+    ) -> Self {
+        Self {
+            session,
+            source: Source::ParquetDatastore {
+                descriptor,
+                input_generation,
+                paths: paths.into(),
+            },
+            source_class: Some(source_class),
             projected_logical: None,
             steps: Vec::new(),
         }
@@ -204,7 +240,10 @@ impl DeferredTallPlan {
     pub fn unary_in(&self, session: &Weak<()>, operation: DeferredTallUnary) -> Option<Self> {
         if !self.belongs_to(session)
             || (self.projected_logical.is_none()
-                && matches!(&self.source, Source::FileDatastore { .. }))
+                && matches!(
+                    &self.source,
+                    Source::FileDatastore { .. } | Source::ParquetDatastore { .. }
+                ))
         {
             return None;
         }
@@ -223,6 +262,27 @@ impl DeferredTallPlan {
         if !self.belongs_to(session) {
             return None;
         }
+        let suffix = || match self.steps.as_slice() {
+            [] => Some(None),
+            [DeferredTallStep::RowSuffix(count)] => Some(Some(*count)),
+            _ => None,
+        };
+        if let (
+            Source::ParquetDatastore {
+                descriptor,
+                input_generation,
+                paths,
+            },
+            None,
+        ) = (&self.source, self.projected_logical)
+        {
+            return Some(DeferredTallEvaluation::ParquetDatastore {
+                descriptor,
+                input_generation,
+                paths,
+                suffix_rows: suffix()?,
+            });
+        }
         if let (
             Source::FileDatastore {
                 descriptor,
@@ -233,17 +293,12 @@ impl DeferredTallPlan {
             None,
         ) = (&self.source, self.projected_logical)
         {
-            let suffix_rows = match self.steps.as_slice() {
-                [] => None,
-                [DeferredTallStep::RowSuffix(count)] => Some(*count),
-                _ => return None,
-            };
             return Some(DeferredTallEvaluation::FileDatastore {
                 descriptor,
                 input_generation,
                 locations,
                 builtin_reader: builtin_reader.as_ref(),
-                suffix_rows,
+                suffix_rows: suffix()?,
             });
         }
         Some(match (self.projected_logical, self.steps.as_slice()) {

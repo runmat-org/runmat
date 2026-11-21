@@ -73,7 +73,7 @@ impl Suffix {
                 physical
             }
             (None, None) => {
-                let mut schema = ArrayRowAppend::new(value.value())?;
+                let mut schema = ArrayRowAppend::new(runtime, allocation, value.value())?;
                 let physical = schema.observe(runtime, allocation, value.value()).await?;
                 self.schema = Some(Schema::Array(schema));
                 self.empty = None;
@@ -173,11 +173,8 @@ fn select(
     source: &RootedValue,
     rows: usize,
 ) -> BuiltinResult<RootedValue> {
-    let result = super::super::super::selectors::select_tail_rows(
-        Some(runtime),
-        source.value().clone(),
-        rows,
-    )?;
+    let result =
+        super::super::selectors::select_tail_rows(Some(runtime), source.value().clone(), rows)?;
     RootedValue::in_captured_context(result, runtime, allocation)
 }
 

@@ -17,6 +17,7 @@ mod fallback;
 mod super_method;
 pub(crate) use super_method::call_selected_super_method;
 mod operator;
+pub(crate) use operator::try_logical_overload;
 pub use operator::{
     call_object_operator_method, call_object_operator_method_in_context,
     call_rhs_object_operator_method_ordered, call_rhs_object_operator_method_ordered_in_context,

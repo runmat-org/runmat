@@ -11,20 +11,7 @@ pub(in crate::builtins::table) fn table_member_get(
     }
     if object.is_class(TIMETABLE_CLASS) {
         let props = table_public_properties(object)?;
-        let time_dimension_name = match props.fields.get(DIMENSION_NAMES) {
-            Some(Value::StringArray(array)) => match array.data().first() {
-                Some(text) => text
-                    .as_str()
-                    .ok_or_else(|| invalid_variable("table: dimension name must not be missing"))?
-                    .to_owned(),
-                None => "Time".to_owned(),
-            },
-            Some(Value::Cell(cell)) => match cell.data().first() {
-                Some(value) => scalar_text(value, "dimension name")?,
-                None => "Time".to_owned(),
-            },
-            _ => "Time".to_owned(),
-        };
+        let time_dimension_name = timetable_row_dimension_name(object)?;
         if name == ROW_TIMES || name == time_dimension_name {
             if let Some(row_times) = props.fields.get(ROW_TIMES).cloned() {
                 return Ok(row_times);
@@ -93,6 +80,7 @@ pub(in crate::builtins::table) fn table_member_set(
     Ok(())
 }
 
+#[cfg(test)]
 pub(in crate::builtins::table) fn table_paren_get(
     object: &ObjectInstance,
     payload: &Value,
@@ -106,7 +94,7 @@ pub(in crate::builtins::table) fn table_paren_get_in_context(
     payload: &Value,
 ) -> BuiltinResult<Value> {
     let selectors = selector_values(payload)?;
-    let rows = parse_row_selector_for_object(selectors.first(), object)?;
+    let rows = parse_row_selector_for_object(runtime, selectors.first(), object)?;
     let variable_names = table_variable_names_from_object(object)?;
     let selected_names =
         parse_variable_selector_for_object(selectors.get(1), object, &variable_names)?;
@@ -145,7 +133,7 @@ pub(in crate::builtins::table) fn table_brace_get(
         "table.subsref",
         "table brace selector and subset metadata require an unrestricted workspace",
     )?;
-    let subset = table_paren_get(object, payload)?;
+    let subset = table_paren_get_in_context(runtime, object, payload)?;
     let object = into_table_object(subset, "table brace indexing")?;
     let variables = table_variables(&object)?;
     if variables.fields.is_empty() {
@@ -182,7 +170,7 @@ pub(in crate::builtins::table) fn table_paren_assign(
 ) -> BuiltinResult<Value> {
     let rhs_table = into_table_object(rhs, "table paren assignment")?;
     let selectors = selector_values(payload)?;
-    let rows = parse_row_selector_for_object(selectors.first(), &object)?;
+    let rows = parse_row_selector_for_object(runtime, selectors.first(), &object)?;
     let variable_names = table_variable_names_from_object(&object)?;
     let selected_names =
         parse_variable_selector_for_object(selectors.get(1), &object, &variable_names)?;
@@ -224,7 +212,7 @@ pub(in crate::builtins::table) fn table_brace_assign(
     rhs: Value,
 ) -> BuiltinResult<Value> {
     let selectors = selector_values(payload)?;
-    let rows = parse_row_selector_for_object(selectors.first(), &object)?;
+    let rows = parse_row_selector_for_object(runtime, selectors.first(), &object)?;
     let variable_names = table_variable_names_from_object(&object)?;
     let selected_names =
         parse_variable_selector_for_object(selectors.get(1), &object, &variable_names)?;

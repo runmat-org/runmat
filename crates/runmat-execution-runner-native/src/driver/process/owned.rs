@@ -53,6 +53,7 @@ pub(crate) trait OwnedProcessControl:
     ) -> Result<runmat_execution::CollectiveResponse, String> {
         Err("Graph attempt has no admitted collective authority".into())
     }
+
 }
 pub(super) struct LocalControl<'a> {
     pub(super) driver: &'a LocalDriver,
@@ -183,6 +184,11 @@ pub(super) async fn run_process(
     completion: &dyn OwnedProcessControl,
     evidence: &mut ProcessAttemptEvidence,
 ) -> Result<WorkerResponse, TransferFailure> {
+    if matches!(request, WorkerLaunchRequest::SelectedParquet { .. }) {
+        return Err(TransferFailure::Infrastructure(
+            "selected Parquet requires its bounded process owner".into(),
+        ));
+    }
     let meters = &evidence.meters;
     let termination = &mut evidence.termination;
     let console = &mut evidence.console;
@@ -346,6 +352,9 @@ pub(super) async fn run_process(
             .validate()
             .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?,
         WorkerLaunchRequest::StagedGraph(_) => {}
+        WorkerLaunchRequest::SelectedParquet { .. } => {
+            unreachable!("selected Parquet was excluded from program launch")
+        }
     }
     let console_controls = match request {
         WorkerLaunchRequest::Reserved(request)
@@ -363,7 +372,7 @@ pub(super) async fn run_process(
                 .invocation_controls
                 .console
         }
-        WorkerLaunchRequest::Direct(_) => None,
+        WorkerLaunchRequest::Direct(_) | WorkerLaunchRequest::SelectedParquet { .. } => None,
     };
     let console_budget = request.console_budget();
     if console_controls.is_some() != console_budget.is_some() {
@@ -678,6 +687,13 @@ pub(super) async fn run_process(
         }
         if let Ok(message) = serde_json::from_slice::<WorkerProcessMessage>(&payload) {
             match message {
+                WorkerProcessMessage::ParquetRange { .. }
+                | WorkerProcessMessage::ParquetResultPart { .. }
+                | WorkerProcessMessage::ParquetPartitionComplete { .. } => {
+                    return Err(TransferFailure::Infrastructure(
+                        "ordinary program worker cannot publish a Parquet result".into(),
+                    ));
+                }
                 WorkerProcessMessage::FeaAdmissionCall { call } => {
                     if payload.len() as u64 > crate::fea_proxy::MAX_FRAME_BYTES { return Err(TransferFailure::Infrastructure("FEA proxy request exceeds its control bound".into())); }
                     let proxy = fea_proxy.as_ref().ok_or_else(|| TransferFailure::Infrastructure("worker requested ungranted FEA admission proxy".into()))?.clone();
@@ -877,6 +893,9 @@ pub(super) async fn run_process(
             })?
             .response
             .validate_response(&response),
+        WorkerLaunchRequest::SelectedParquet { .. } => {
+            unreachable!("selected Parquet was excluded from program launch")
+        }
     }
     .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
     if graph_cancel_sent_at.is_some() || completion.cancellation_reason().is_some() {

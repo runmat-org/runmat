@@ -13,6 +13,8 @@ mod cooperation;
 mod errors;
 mod future_handle;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod native_parquet;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod native_task;
 mod owned_builtin;
 mod phases;

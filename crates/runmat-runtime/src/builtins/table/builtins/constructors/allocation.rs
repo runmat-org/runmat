@@ -757,23 +757,121 @@ mod tests {
             ));
         }
         assert_eq!(ledger.snapshot().free_bytes(), free);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use crate::builtins::table::builtins::{parquetinfo_builtin, parquetread_builtin};
+            use crate::call::BuiltinArguments;
+            use futures::executor::block_on;
+            use runmat_value::Value;
+
+            let directory = tempfile::tempdir().unwrap();
+            let absent = Value::from(
+                directory
+                    .path()
+                    .join("missing.parquet")
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            let error = block_on(parquetread_builtin(
+                Some(runtime.clone()),
+                absent.clone(),
+                BuiltinArguments::from_borrowed(&[], None).unwrap(),
+            ))
+            .unwrap_err();
+            let info_error =
+                block_on(parquetinfo_builtin(Some(runtime.clone()), absent)).unwrap_err();
+            for refused in [error, info_error] {
+                assert_eq!(
+                    refused.identifier(),
+                    Some("RunMat:Placement:InsufficientResourceEvidence")
+                );
+                assert!(refused
+                    .message()
+                    .contains("decoding requires an unrestricted Arrow workspace"));
+                assert_eq!(refused.gpu_gather_retry, crate::GpuGatherRetry::Never);
+            }
+            assert_eq!(ledger.snapshot().free_bytes(), free);
+        }
         assert!(crate::builtins::table::object::table_brace_get(
             Some(&runtime),
             &empty_width,
             &brace
         )
         .is_err());
-        assert!(
-            crate::builtins::table::object::table_from_retained_columns_with_class_and_height(
+        {
+            use crate::builtins::table::object;
+            use crate::builtins::table::TABLE_CLASS;
+            use runmat_value::Value;
+            let publish = object::table_from_retained_columns_with_class_and_height;
+            // The canonical finished-column publisher can now fund the
+            // default Properties and independent empty-width height.
+            let empty = publish(
                 Some(&runtime),
-                crate::builtins::table::TABLE_CLASS,
+                TABLE_CLASS,
                 vec![],
-                std::iter::empty::<&runmat_value::Value>(),
+                std::iter::empty::<&Value>(),
                 None,
-                Some(3)
+                Some(3),
             )
-            .is_err()
-        );
+            .unwrap();
+            let Value::Object(empty) = empty else {
+                panic!("admitted empty-width table");
+            };
+            assert_eq!(object::table_height(&empty).unwrap(), 3);
+            assert_eq!(object::table_width(&empty).unwrap(), 0);
+            assert!(ledger.snapshot().free_bytes() < free);
+            drop(empty);
+            assert_eq!(ledger.snapshot().free_bytes(), free);
+
+            let source = Value::Int(runmat_value::IntValue::U64(u64::MAX));
+            let named = object::table_from_retained_columns_with_class_and_height(
+                Some(&runtime),
+                TABLE_CLASS,
+                vec!["wide".into()],
+                std::iter::once(&source),
+                Some(vec!["出力".into()]),
+                Some(1),
+            )
+            .unwrap();
+            let Value::Object(named) = named else {
+                panic!("admitted named table");
+            };
+            let properties = object::table_public_properties(&named).unwrap();
+            assert_eq!(
+                named.property("Properties"),
+                named.property("__table_properties")
+            );
+            for (key, expected) in [("VariableNames", "wide"), ("RowNames", "出力")] {
+                let Some(Value::StringArray(labels)) = properties.fields.get(key) else {
+                    panic!("canonical exact property array");
+                };
+                assert_eq!(labels.data()[0].as_str(), Some(expected));
+                assert!(labels.data()[0].has_retained_claim());
+            }
+            assert_eq!(
+                object::table_variables_ref(&named)
+                    .unwrap()
+                    .unwrap()
+                    .fields
+                    .get("wide"),
+                Some(&source)
+            );
+            drop(properties);
+            drop(named);
+            assert_eq!(ledger.snapshot().free_bytes(), free);
+
+            // A tiny zero-width table still needs to admit its UTF-8 axis.
+            let oversized = "x".repeat(usize::try_from(free).unwrap() + 1);
+            assert!(publish(
+                Some(&runtime),
+                TABLE_CLASS,
+                vec![],
+                std::iter::empty::<&Value>(),
+                Some(vec![oversized]),
+                Some(1),
+            )
+            .is_err());
+        }
         assert_eq!(ledger.snapshot().free_bytes(), free);
         let rhs = runmat_value::Value::Tensor(
             runmat_value::Tensor::new(vec![1., 2., 3.], vec![3, 1]).unwrap(),

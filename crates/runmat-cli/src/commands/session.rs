@@ -62,6 +62,7 @@ pub(crate) fn create_session_with_startup(
             .context("failed to configure local process execution")?,
     )
     .context("failed to initialize local process execution")?
+    .with_selected_parquet_worker()
     .with_remote_job_transport(std::rc::Rc::new(
         crate::commands::job::runtime_transport::CliRemoteJobs::default(),
     ));

@@ -177,8 +177,11 @@ impl Driver {
             DriverCommand::WorkerLostWithReport { worker_id, report } => {
                 self.worker_lost_with_report(worker_id, *report, &mut actions)?;
             }
-            DriverCommand::Submit(submission) => self.submit(*submission)?,
-            DriverCommand::SubmitBatch(submissions) => self.submit_batch(submissions)?,
+            DriverCommand::Submit(submission) => self.submit(*submission, false)?,
+            DriverCommand::SubmitBatch(submissions) => self.submit_batch(submissions, false)?,
+            DriverCommand::SubmitSelectedLocalParquetBatch(submissions) => {
+                self.submit_batch(submissions, true)?
+            }
             DriverCommand::BackendReport(report) => {
                 self.apply_backend_report(report, &mut actions)?;
             }

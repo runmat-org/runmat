@@ -145,6 +145,11 @@ async fn read_response(
             WorkerProcessMessage::FeaAdmissionCall { .. } => {
                 return Err("durable worker requested ungranted FEA proxy".into())
             }
+            WorkerProcessMessage::ParquetRange { .. }
+            | WorkerProcessMessage::ParquetResultPart { .. }
+            | WorkerProcessMessage::ParquetPartitionComplete { .. } => {
+                return Err("durable workers do not enroll local selected Parquet tasks".into())
+            }
             WorkerProcessMessage::Progress { progress } => {
                 progress.validate()?;
                 if progress.sequence <= last_progress_sequence {

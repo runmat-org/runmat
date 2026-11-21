@@ -16,7 +16,9 @@ mod native;
 mod numeric_factor;
 pub mod optimization_model;
 pub mod optimization_variable;
+mod parquet_datastore;
 mod payload;
+mod row_filter;
 mod selected_class;
 mod tall;
 pub mod warm_start;
@@ -59,7 +61,16 @@ pub use numeric_factor::{
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,
     NumericFactorValidation, OrthogonalFactorData,
 };
+pub use parquet_datastore::{
+    DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
+    ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
+    ParquetDatastoreTransaction, ScalarFileInfo, SelectedFileSetEntry,
+};
 use payload::{ObjectPayload, SharedObjectPayload};
+pub use row_filter::{
+    RowFilter, RowFilterComparison, RowFilterEvaluation, RowFilterInstruction, RowFilterProgram,
+    RowFilterScalar,
+};
 pub use selected_class::{
     SelectedObjectClassFacts, SelectedObjectMethod, SelectedReceiverClassDeclaration,
     SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,

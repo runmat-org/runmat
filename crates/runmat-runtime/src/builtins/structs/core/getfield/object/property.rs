@@ -23,7 +23,7 @@ pub(super) async fn get_object_field(
             return prepared.read(obj, name).await;
         }
     }
-    let receiver = || match receiver {
+    let receiver_value = || match receiver {
         Some(handle) => Value::HandleObject(handle.clone()),
         None => Value::Object(obj.clone()),
     };
@@ -52,10 +52,10 @@ pub(super) async fn get_object_field(
                 if projection.receiver_declares_method(obj.class_name(), &getter.as_str().into()) {
                     let outputs = match runtime {
                         Some(runtime) => crate::object::dispatch::call_object_property_getter_with_outputs_in_context(
-                            runtime, receiver(), name, 1,
+                            runtime, receiver_value(), name, 1,
                         ).await,
                         None => crate::object::dispatch::call_object_property_getter_with_outputs(
-                            receiver(), name, 1,
+                            receiver_value(), name, 1,
                         ).await,
                     }?;
                     return outputs.try_map_owned(
@@ -117,14 +117,23 @@ pub(super) async fn get_object_field(
                 obj.class_name()
             )));
         }
+        if let Some(handle) = receiver {
+            if let Some(value) = crate::builtins::table::builtins::tall::try_read_parquet_metadata(
+                runtime, obj, handle, name,
+            )
+            .await
+            {
+                return value;
+            }
+        }
         if prop.is_dependent {
             let getter = object_property_getter_name(name);
-            let receiver = [receiver()];
+            let getter_args = [receiver_value()];
             let result = match runtime {
                 Some(runtime) => {
-                    crate::call_builtin_async_in_context(runtime, &getter, &receiver).await
+                    crate::call_builtin_async_in_context(runtime, &getter, &getter_args).await
                 }
-                None => call_builtin_async(&getter, &receiver).await,
+                None => call_builtin_async(&getter, &getter_args).await,
             };
             match result {
                 Ok(value) => return Ok(value),

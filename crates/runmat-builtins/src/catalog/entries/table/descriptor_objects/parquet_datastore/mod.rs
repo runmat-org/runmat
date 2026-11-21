@@ -1,8 +1,12 @@
 mod descriptor;
 mod documentation;
 mod inference;
+mod methods;
 
 pub use descriptor::*;
+pub use methods::*;
+pub const PARQUET_DATASTORE_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::StaticClassIdentity::new("parquetDatastore");
 
 pub const PARQUET_DATASTORE_ENTRY: crate::BuiltinCatalogEntry =
     super::contract::entry(super::contract::Definition {
