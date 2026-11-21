@@ -221,6 +221,7 @@ pub(crate) fn live_decoration_receiver(value: f64) -> Option<GraphicsReceiverRef
     entry.receiver.clone()
 }
 
+#[cfg(test)]
 pub fn decode_plot_object_handle(
     value: f64,
 ) -> Result<(FigureHandle, usize, PlotObjectKind), FigureError> {

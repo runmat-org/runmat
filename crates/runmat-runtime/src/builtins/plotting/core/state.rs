@@ -1100,7 +1100,9 @@ pub enum PlotChildHandleState {
 mod chart_identity;
 #[path = "state/decoration.rs"]
 mod decoration;
-pub use decoration::{decode_plot_object_handle, PlotDecoration};
+#[cfg(test)]
+pub use decoration::decode_plot_object_handle;
+pub use decoration::PlotDecoration;
 pub(crate) use decoration::{decoration_handle, is_decoration_alias, live_decoration_receiver};
 pub(crate) use decoration::discover_axes_decorations;
 
