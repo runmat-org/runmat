@@ -22,6 +22,33 @@ impl RunMatSession {
         &self.runtime_context
     }
 
+    /// Select one already-reviewed local source for the staged authored
+    /// parallel-plugin frontend. This grants no filesystem or runner rights.
+    #[doc(hidden)]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn select_staged_parallel_test_plugin_source(
+        &mut self,
+        path: PathBuf,
+        class: runmat_types::ClassIdentity,
+        revision: runmat_execution::Digest,
+    ) -> Result<(), RuntimeError> {
+        if self.is_executing
+            || self.runtime_context.execution_assignment().is_some()
+            || self.project_handoff.is_some()
+        {
+            return Err(build_runtime_error(
+                "the staged authored plugin source belongs to an idle local test client",
+            )
+            .with_identifier("RunMat:Testing:SelectedPluginSource")
+            .build());
+        }
+        self.selected_parallel_plugin_source = Some(Arc::new(
+            dynamic::SelectedParallelPluginSource::new(path, class, revision)?,
+        ));
+        self.dynamic_function_cache.clear();
+        Ok(())
+    }
+
     pub(crate) fn configure_runtime_context(&self) {
         self.runtime_context
             .set_language_mode(runtime_language_mode(self.compat_mode));

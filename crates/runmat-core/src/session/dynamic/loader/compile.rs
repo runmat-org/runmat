@@ -11,6 +11,7 @@ pub(super) struct DynamicCompileRequest<'a> {
     pub source_text: &'a str,
     pub project_context: Option<&'a super::super::super::compile::ProjectCompilationContext>,
     pub compat: CompatMode,
+    pub staged_plugin: bool,
     pub top_level_await_enabled: bool,
     pub project_handoff: Option<&'a runmat_package::FrozenProjectHandoff>,
     pub phase: &'a runmat_runtime::user_functions::DynamicFunctionLoadPhase,
@@ -61,6 +62,7 @@ pub(in crate::session) async fn compile_debugger_source(
         },
         project_context: project_context.as_ref(),
         compat,
+        staged_plugin: false,
         top_level_await_enabled,
         project_handoff,
         callable: None,
@@ -92,6 +94,7 @@ pub(in crate::session) async fn compile_build_tool_source(
         source: DynamicSourceInput::CapturedBuildFile(source),
         project_context: Some(&context),
         compat: environment.compat,
+        staged_plugin: false,
         top_level_await_enabled: environment.top_level_await_enabled,
         project_handoff: handoff,
         callable: None,
@@ -110,6 +113,7 @@ pub(super) async fn compile_dynamic_product(
         source_text,
         project_context,
         compat,
+        staged_plugin,
         top_level_await_enabled,
         project_handoff,
         phase,
@@ -128,6 +132,7 @@ pub(super) async fn compile_dynamic_product(
         },
         project_context,
         compat,
+        staged_plugin,
         top_level_await_enabled,
         project_handoff,
         callable: Some((name, phase, dependency_only)),
@@ -141,6 +146,7 @@ pub(super) async fn compile_dynamic_product(
         phase,
         dependency_only,
         implicit_constructor,
+        staged_plugin,
     )
 }
 
@@ -149,6 +155,7 @@ struct DynamicSourceRequest<'a> {
     source: DynamicSourceInput<'a>,
     project_context: Option<&'a super::super::super::compile::ProjectCompilationContext>,
     compat: CompatMode,
+    staged_plugin: bool,
     top_level_await_enabled: bool,
     project_handoff: Option<&'a runmat_package::FrozenProjectHandoff>,
     callable: Option<(
@@ -184,6 +191,7 @@ async fn compile_dynamic_source(
         source,
         project_context,
         compat,
+        staged_plugin,
         top_level_await_enabled,
         project_handoff,
         callable,
@@ -195,7 +203,8 @@ async fn compile_dynamic_source(
         DynamicSourceInput::CapturedBuildFile(source) => &source.text,
     };
     let source_catalog = project_context.and_then(|context| context.source_catalog.clone());
-    let mut ast = parse_with_options(source_text, ParserOptions::new(compat)).map_err(|error| {
+    let parser = super::super::parallel_plugin_source::parser_profile(compat, staged_plugin);
+    let mut ast = parse_with_options(source_text, parser).map_err(|error| {
         build_runtime_error(format!(
             "Could not parse function source '{}': {error}",
             path.display()
@@ -204,7 +213,11 @@ async fn compile_dynamic_source(
         .build()
     })?;
     if let Some((name, phase, _)) = callable {
-        if matches!(
+        if staged_plugin {
+            super::super::parallel_plugin_source::check_authored_class(&ast.body, name)?;
+            super::super::constructor::qualify_handle_source_classdef(name, &mut ast.body)?;
+            super::super::constructor::qualify_requested_source_classdef(phase, &mut ast.body)?;
+        } else if matches!(
             phase,
             runmat_runtime::user_functions::DynamicFunctionLoadPhase::Handle { class: None, .. }
         ) {
@@ -294,6 +307,19 @@ async fn compile_dynamic_source(
         &source_table.source_map,
         compat,
     )?;
+    if staged_plugin {
+        // The exact selected frontend differs from the ordinary dynamic
+        // compiler even when a later cache observes the same source bytes.
+        let contribution = runmat_execution::DomainContribution::new(
+            "selected-native-test-plugin-source-v1",
+            runmat_execution::Digest::sha256(source_text.as_bytes()),
+        )
+        .map_err(|error| source_identity_error(error.to_string()))?;
+        revision.program_revision = revision
+            .program_revision
+            .with_domain_contribution(contribution)
+            .map_err(|error| source_identity_error(error.to_string()))?;
+    }
     if let Some(class) = &implicit_constructor {
         // The original source content stays identical to a declaration-only
         // dependency's. Separate their executable origins at the producer.
@@ -468,13 +494,21 @@ fn seal_dynamic_product(
     phase: &runmat_runtime::user_functions::DynamicFunctionLoadPhase,
     dependency_only: bool,
     implicit_constructor: Option<runmat_types::ClassIdentity>,
+    staged_plugin: bool,
 ) -> Result<CompiledDynamicProduct, RuntimeError> {
     let source_records = Arc::<[runmat_runtime::source_context::ProgramSourceRecord]>::from(
         unit.source_map().runtime_records(),
     );
     let leaf_name = name.rsplit('.').next().unwrap_or(name);
     use runmat_runtime::user_functions::DynamicFunctionLoadPhase as Phase;
-    let envelope = match (&implicit_constructor, phase) {
+    let staged_constructor = staged_plugin
+        .then(|| runmat_types::ClassIdentity::new(name))
+        .transpose()
+        .map_err(|error| source_identity_error(error.to_string()))?;
+    let selected_constructor = staged_constructor
+        .as_ref()
+        .or(implicit_constructor.as_ref());
+    let envelope = match (selected_constructor, phase) {
         (Some(class), _) => unit.portable_envelope_for_constructor_source(class, primary_source),
         (
             None,

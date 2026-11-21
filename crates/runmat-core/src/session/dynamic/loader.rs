@@ -25,6 +25,7 @@ pub(in crate::session) async fn load_dynamic_function(
     let _ = &runtime;
     let DynamicFunctionEnvironment {
         compat,
+        selected_parallel_plugin_source,
         top_level_await_enabled,
         cache,
         project_handoff,
@@ -158,6 +159,11 @@ pub(in crate::session) async fn load_dynamic_function(
                 .map(|context| context.dynamic_inventory_revision())
                 .unwrap_or_else(|| runmat_execution::Digest::sha256("empty-source-inventory"));
             let primary_revision = runmat_execution::Digest::sha256(source_text.as_bytes());
+            let staged_plugin = match selected_parallel_plugin_source.as_ref() {
+                Some(source) => source.select(&name, &path, &primary_revision)?,
+                None => false,
+            };
+            let parser = super::parallel_plugin_source::parser_profile(compat, staged_plugin);
             let cached_candidate = cache.get(&path).filter(|entry| {
                 // An implicit root constructor is a direct-call product,
                 // never proof of an unresolved authored constructor body.
@@ -169,6 +175,7 @@ pub(in crate::session) async fn load_dynamic_function(
                     &primary_revision,
                     &inventory_revision,
                     path_origin,
+                    parser,
                 )
             });
             let cached = if let Some(entry) = cached_candidate {
@@ -273,6 +280,7 @@ pub(in crate::session) async fn load_dynamic_function(
                     source_text: &source_text,
                     project_context: project_context.as_ref(),
                     compat,
+                    staged_plugin,
                     top_level_await_enabled,
                     project_handoff: project_handoff.as_ref(),
                     phase: &phase,
@@ -341,6 +349,7 @@ pub(in crate::session) async fn load_dynamic_function(
                             primary_revision,
                             inventory_revision,
                             path_origin: (*path_origin).clone(),
+                            parser,
                         },
                         unit_bytes: Arc::clone(&unit_bytes),
                         admitted: Rc::clone(&admitted),
@@ -578,6 +587,8 @@ pub(in crate::session) async fn load_dynamic_function(
 
 pub(in crate::session) struct DynamicFunctionEnvironment {
     pub(in crate::session) compat: CompatMode,
+    pub(in crate::session) selected_parallel_plugin_source:
+        Option<Arc<super::SelectedParallelPluginSource>>,
     pub(in crate::session) top_level_await_enabled: bool,
     pub(in crate::session) cache: Rc<super::super::dynamic_cache::DynamicFunctionCache>,
     pub(in crate::session) project_handoff: Option<runmat_package::FrozenProjectHandoff>,
