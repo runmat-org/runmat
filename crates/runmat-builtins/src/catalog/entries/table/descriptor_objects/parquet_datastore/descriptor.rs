@@ -99,18 +99,46 @@ pub const PARQUET_DATASTORE_INTEGER_CAPABILITIES: [BuiltinIntegerCapabilityDescr
         notes: "The constructor records supported host metadata only. Integer Parquet columns belong to parquetread/read datastore operations, not to this constructor input surface.",
     }];
 
+pub const PARQUET_DATASTORE_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.PARQUET_DATASTORE.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:parquetDatastore:TooManyOutputs"),
+    when: "The caller requests more outputs than the operation returns.",
+    message: "too many output arguments",
+};
+const LOCATION: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "location",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "File or folder specification, or a fresh selected FileSet.",
+};
+const DATASTORE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ds",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Scalar Parquet datastore handle; aliases share one session-local cursor.",
+};
 pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[
         BuiltinSignatureDescriptor {
-            label: "ds = parquetDatastore(files, Name, Value...)",
+            label: "ds = parquetDatastore(location)",
+            inputs: &[LOCATION],
+            outputs: &[DATASTORE],
+        },
+        BuiltinSignatureDescriptor {
+            label: "ds = parquetDatastore(location, Name, Value...)",
             inputs: &[
-                BuiltinParamDescriptor { name: "files", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "File specification retained without reading, expanding, or validating its location." },
+                LOCATION,
                 BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, PartitionMethod, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, RowFilter, FileExtensions, and IncludeSubfolders." },
             ],
-            outputs: &[BuiltinParamDescriptor { name: "ds", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar Parquet datastore handle; aliases share one session-local cursor." }],
+            outputs: &[DATASTORE],
         },
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
-    errors: &[super::super::super::shared::TABLE_ERROR_INVALID_ARGUMENT],
+    errors: &[
+        super::super::super::shared::TABLE_ERROR_INVALID_ARGUMENT,
+        PARQUET_DATASTORE_TOO_MANY_OUTPUTS,
+    ],
 };

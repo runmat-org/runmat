@@ -323,6 +323,39 @@ async fn verify_in_place_pinned_range(
             drop(stored);
             assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
+            // A funded physical range does not authorize either public
+            // readall spelling to enter the stock Arrow decoder.
+            let datastore = crate::call_builtin_async_in_context(
+                selected,
+                "parquetDatastore",
+                &[Value::from("measured-parquet-range.parquet")],
+            )
+            .await
+            .unwrap();
+            let arguments = [datastore.value().clone()];
+            let function = crate::call_builtin_async_in_context(selected, "readall", &arguments)
+                .await
+                .unwrap_err();
+            let method =
+                crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+                    selected,
+                    datastore.value().clone(),
+                    "readall".into(),
+                    Vec::new(),
+                    1,
+                    None,
+                    None,
+                )
+                .await
+                .unwrap_err();
+            for refused in [function, method] {
+                assert_eq!(
+                    refused.identifier(),
+                    Some("RunMat:readall:ManagedUnsupported")
+                );
+            }
+            drop((arguments, datastore));
+
             // Retire the original revision while retaining the manifest. A
             // provider read would now give NotFound, but the small permit must
             // refuse first. The sufficient permit exercises that exact I/O

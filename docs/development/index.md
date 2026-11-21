@@ -13,6 +13,7 @@ The root `Cargo.toml` owns the crate list and shared dependency versions. Intern
 | [Build System](/docs/runtime/development/build-system) | Workspace layout, feature flags, native dependencies, WASM package builds, and release-oriented build commands. |
 | [Supported Architectures](/docs/runtime/development/supported-architectures) | Native release triples, WASM target, GPU backend constraints, and platform-specific runtime differences. |
 | [Testing Strategy](/docs/runtime/development/testing) | What the CI baseline runs, where tests live, and which focused suites to run for common changes. |
+| [Parquet Decode Admission](/docs/runtime/development/parquet-decode-admission) | Allocations the decoder must admit before finite workspaces can read Parquet. |
 | [Benchmarking](/docs/runtime/development/benchmarking) | CLI benchmarks, cross-language benchmark harnesses, GPU telemetry, and performance smoke tests. |
 | [Telemetry](/docs/runtime/development/telemetry) | Runtime analytics envelope, consent, delivery, local provider telemetry, and opt-out behavior. |
 | [Native Extension ABI](/docs/runtime/development/extensions) | Stable C boundary, opaque handles, capability negotiation, lifecycle rules, and browser behavior for native adapters. |

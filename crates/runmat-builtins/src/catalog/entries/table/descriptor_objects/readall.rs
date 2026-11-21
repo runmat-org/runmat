@@ -61,6 +61,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection {
         heading: "Reading selected Parquet files",
         paragraphs: &[
+            "`ds.readall()` and `ds.readall('UseParallel', flag)` use the same selected reader. Neither form advances the datastore's read position.",
             "Use a native, unrestricted workspace with a range-capable pinned filesystem provider. The returned data must fit in memory.",
             "Omit `UseParallel` or set it to `false` to use the same serial row-group decoder as `gather(tall(ds))`.",
             "In a selected Linux or Windows CLI session, open a local process pool before setting `UseParallel=true`. Workers decode immutable pinned ranges within the pool's process memory limits. The parent applies the selected variables, row filters, and timetable projection, then assembles the results in file and row-group order.",
@@ -91,6 +92,12 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const READALL_EFFECTS: &[EffectKind] = &[
+    EffectKind::FilesystemRead,
+    EffectKind::MaySuspend,
+    EffectKind::MayThrow,
+];
+
 pub const READALL_ENTRY: BuiltinCatalogEntry = {
     let mut entry = super::contract::entry(super::contract::Definition {
         provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -109,11 +116,7 @@ pub const READALL_ENTRY: BuiltinCatalogEntry = {
     });
     entry.contract.maturity = BuiltinContractMaturity::Incomplete;
     entry.contract.purity = BuiltinPurity::Impure;
-    entry.contract.effects = &[
-        EffectKind::FilesystemRead,
-        EffectKind::MaySuspend,
-        EffectKind::MayThrow,
-    ];
+    entry.contract.effects = READALL_EFFECTS;
     entry.placement.portability = BuiltinPortability::NativeOnly;
     entry
 };

@@ -387,8 +387,16 @@ pub(crate) async fn parquet_datastore_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
-    use runmat_builtins::ParquetDatastoreControl;
+    use runmat_builtins::{
+        ParquetDatastoreControl, PARQUET_DATASTORE_DESCRIPTOR, PARQUET_DATASTORE_TOO_MANY_OUTPUTS,
+    };
 
+    crate::output_count::validate_bounded_outputs_in(
+        &PARQUET_DATASTORE_DESCRIPTOR,
+        &PARQUET_DATASTORE_TOO_MANY_OUTPUTS,
+        "parquetDatastore",
+        runtime.as_ref(),
+    )?;
     ensure_table_class_registered();
     if args
         .iter()

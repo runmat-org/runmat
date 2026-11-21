@@ -592,6 +592,33 @@ async fn verify_cursor(runtime: &RuntimeContext, paths: &Value) -> RootedValue {
             first_id(&batch),
             NumericScalar::from(IntValue::U64(FIRST + expected))
         );
+        if expected == 0 {
+            let selected = crate::class_registry::lookup_method(
+                &PARQUET_DATASTORE_CLASS.owned(),
+                &"readall".into(),
+            )
+            .expect("readall is a declared datastore method");
+            assert_eq!(selected.0.function_name, "parquetDatastore.readall");
+            let all = method(
+                runtime,
+                alias.value().clone(),
+                "readall".into(),
+                Vec::new(),
+                1,
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .try_into_single()
+            .unwrap();
+            assert_eq!(
+                typed_ids(&all),
+                (FIRST..FIRST + 7)
+                    .map(NumericScalar::U64)
+                    .collect::<Vec<_>>(),
+            );
+        }
     }
     assert!(!hasdata(owner.value().clone()).await);
     method(
@@ -1326,6 +1353,19 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             .unwrap();
         replacement
             .run(async {
+                let error =
+                    crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+                        &runtime,
+                        cursor.value().clone(),
+                        "readall".into(),
+                        Vec::new(),
+                        1,
+                        None,
+                        None,
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
                 let error =
                     crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
                         &runtime,

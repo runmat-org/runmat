@@ -4289,6 +4289,23 @@ fn parquet_datastore_rejects_sparse_complex_and_nested_integer_storage() {
 
 #[test]
 fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_options() {
+    let location = [Value::from("sample.parquet")];
+    assert!(block_on(crate::call_builtin_async_with_outputs(
+        "parquetDatastore",
+        &location,
+        0
+    ))
+    .is_ok());
+    let error = block_on(crate::call_builtin_async_with_outputs(
+        "parquetDatastore",
+        &location,
+        2,
+    ))
+    .unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parquetDatastore:TooManyOutputs")
+    );
     let datastore = block_on(parquet_datastore_builtin(vec![
         Value::from("sample.parquet"),
         Value::from("ReadSize"),

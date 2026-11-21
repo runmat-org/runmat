@@ -175,6 +175,21 @@ pub(super) async fn witness() {
             .await
             .unwrap();
             assert_eq!(parallel.value(), serial.value());
+            let method =
+                runmat_runtime::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+                    &runtime,
+                    datastore.value().clone(),
+                    "readall".into(),
+                    vec![Value::from("UseParallel"), Value::Bool(true)],
+                    1,
+                    None,
+                    None,
+                )
+                .await
+                .unwrap()
+                .try_into_single()
+                .unwrap();
+            assert_eq!(method.value(), serial.value());
             let Value::Object(table) = parallel.value() else {
                 panic!("typed table")
             };

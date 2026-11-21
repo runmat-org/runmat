@@ -1,3 +1,4 @@
+use super::PARQUET_DATASTORE_TOO_MANY_OUTPUTS as TOO_MANY_OUTPUTS;
 use crate::*;
 use runmat_types::{CallInference, CallRequest, EffectKind, ValueFact, ValueKindFact};
 
@@ -22,12 +23,6 @@ const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
     default: None,
     description:
         "Table or timetable from the next row group, file, or unfiltered numeric row window.",
-};
-const TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
-    code: "RM.PARQUET_DATASTORE.TOO_MANY_OUTPUTS",
-    identifier: Some("RunMat:parquetDatastore:TooManyOutputs"),
-    when: "The caller requests more outputs than the method returns.",
-    message: "too many output arguments",
 };
 const DOC: BuiltinDocumentation = BuiltinDocumentation {
     title: None,
@@ -58,6 +53,20 @@ pub const PARQUET_DATASTORE_READ_ENTRY: BuiltinCatalogEntry = {
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
         ],
+    );
+    entry.contract.maturity = BuiltinContractMaturity::Incomplete;
+    entry
+};
+
+pub const PARQUET_DATASTORE_READALL_ENTRY: BuiltinCatalogEntry = {
+    let mut entry = method(
+        "parquetDatastore.readall",
+        &BuiltinDescriptor {
+            completion_policy: BuiltinCompletionPolicy::MethodOnly,
+            ..super::super::readall::READALL_DESCRIPTOR
+        },
+        infer_read,
+        super::super::readall::READALL_EFFECTS,
     );
     entry.contract.maturity = BuiltinContractMaturity::Incomplete;
     entry

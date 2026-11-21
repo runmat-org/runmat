@@ -2915,6 +2915,7 @@ mod tests {
                 "parquetDatastore.hasdata",
                 "parquetDatastore.preview",
                 "parquetDatastore.read",
+                "parquetDatastore.readall",
                 "parquetDatastore.reset",
                 "pathsep",
                 "pattern",

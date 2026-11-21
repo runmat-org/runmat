@@ -14,6 +14,28 @@ pub(crate) async fn readall_builtin(
     source: Value,
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<RootedValue> {
+    read_selected(runtime, source, options).await
+}
+
+#[runtime_builtin(
+    name = "parquetDatastore.readall",
+    context = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins::tall::read_all"
+)]
+pub(crate) async fn parquet_readall_builtin(
+    runtime: Option<RuntimeContext>,
+    source: Value,
+    options: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    read_selected(runtime, source, options).await
+}
+
+async fn read_selected(
+    runtime: Option<RuntimeContext>,
+    source: Value,
+    options: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
     crate::output_count::validate_bounded_outputs_in(
         &READALL_DESCRIPTOR,
         &READALL_TOO_MANY_OUTPUTS,
