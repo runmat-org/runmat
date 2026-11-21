@@ -28,7 +28,10 @@ pub(super) enum TestSelection<'a> {
 }
 
 pub(super) enum SuiteEntry {
-    Semantic(runmat_value::Utf8Text),
+    Semantic {
+        identity: runmat_value::Utf8Text,
+        class_source: Option<runmat_value::Utf8Text>,
+    },
     /// The functiontests factory retains a real local function separately
     /// from discovery; match only that function in its issuing source file.
     LocalFunction {
@@ -53,11 +56,20 @@ impl TestSelection<'_> {
         };
         // Carry the source, semantic procedure and parameter key issued at
         // discovery; composing suites does not carry their old plan IDs.
-        let mut slots = BTreeMap::<&str, Vec<usize>>::new();
+        let mut slots = BTreeMap::<(&str, Option<&str>), Vec<usize>>::new();
         let mut functions = BTreeMap::<&Path, BTreeMap<&str, Vec<usize>>>::new();
         for (slot, entry) in identities.iter().enumerate() {
             match entry {
-                SuiteEntry::Semantic(id) => slots.entry(id.as_str()).or_default().push(slot),
+                SuiteEntry::Semantic {
+                    identity,
+                    class_source,
+                } => slots
+                    .entry((
+                        identity.as_str(),
+                        class_source.as_ref().map(|source| source.as_str()),
+                    ))
+                    .or_default()
+                    .push(slot),
                 SuiteEntry::LocalFunction { file, name } => functions
                     .entry(Path::new(file.as_str()))
                     .or_default()
@@ -68,10 +80,14 @@ impl TestSelection<'_> {
         }
         let mut order = vec![None; identities.len()];
         for suite in &mut discovery.suites {
+            let class_source = super::runtime_adapter::display_source_path(&suite.source);
             let mut selected = Vec::new();
             for test in std::mem::take(&mut suite.tests) {
+                let identity = test.local_suite_selection();
+                let class_source =
+                    (test.procedure.kind == ProcedureKind::Method).then_some(class_source.as_str());
                 let mut indices = slots
-                    .get(test.local_suite_selection().as_str())
+                    .get(&(identity.as_str(), class_source))
                     .cloned()
                     .unwrap_or_default();
                 if !functions.is_empty() && test.procedure.kind == ProcedureKind::Function {

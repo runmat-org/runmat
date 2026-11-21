@@ -18,6 +18,7 @@ struct MatlabRunOptions {
     // Only an implicit runtests runner takes the default plugin settings.
     runner: Option<TestRunnerOutput>,
     exact_suite: Option<Vec<SuiteEntry>>,
+    suite_source_revisions: BTreeMap<String, runmat_execution::Digest>,
 }
 
 pub(crate) fn services(
@@ -62,10 +63,11 @@ pub(crate) fn services(
     let discover_parent_mex_lane = parent_mex_lane;
     runmat_runtime::testing::RuntimeTestServices::new(
         move |caller, suite, plugins, output| {
-            let (args, exact_suite) = match suite_targets(&suite, caller.as_ref()) {
-                Ok(selection) => selection,
-                Err(error) => return Box::pin(async move { Err(error) }),
-            };
+            let (args, exact_suite, suite_source_revisions) =
+                match suite_targets(&suite, caller.as_ref()) {
+                    Ok(selection) => selection,
+                    Err(error) => return Box::pin(async move { Err(error) }),
+                };
             let coverage = plugins.iter().find_map(coverage_plugin_selection);
             let junit = match plugins.iter().try_fold(Vec::new(), |mut reports, plugin| {
                 if let Some(report) =
@@ -92,6 +94,7 @@ pub(crate) fn services(
                     junit,
                     runner: Some(output),
                     exact_suite: Some(exact_suite),
+                    suite_source_revisions,
                 },
             )
         },
@@ -192,6 +195,7 @@ async fn run_arguments(
         options.exact_suite.as_ref().is_some_and(Vec::is_empty),
     )
     .await?;
+    validate_suite_sources(&snapshot, &options.suite_source_revisions)?;
     let report_targets = junit::capture(caller.as_ref(), options.junit)?;
     let runner = options
         .runner
@@ -352,15 +356,42 @@ async fn discover_arguments(
         .select_cases(|test| filters.matches(test));
     let runtime = session.runtime_context();
     let count = discovery.suites.iter().map(|suite| suite.tests.len()).sum();
-    let mut tests = discovery.suites.into_iter().flat_map(|suite| suite.tests);
+    let class_capture = discovery
+        .suites
+        .iter()
+        .flat_map(|suite| &suite.tests)
+        .any(|test| test.procedure.kind == runmat_test::descriptor::ProcedureKind::Method)
+        .then(|| capture_suite_source_revisions(runtime, &snapshot))
+        .transpose()?;
+    let mut tests = discovery.suites.into_iter().flat_map(|suite| {
+        let class_file = display_source_path(&suite.source);
+        suite
+            .tests
+            .into_iter()
+            .map(move |test| (test, class_file.clone()))
+    });
     // These projected objects contain text/scalar children only; there are no
     // unregistered GC identities between initializer calls.
     let values =
         runmat_runtime::execution::RootedValues::try_initialize_in_context(count, runtime, |_| {
-            let test = tests.next().expect("discovery count matches its tests");
+            let (test, class_file) = tests.next().expect("discovery count matches its tests");
             let value = runmat_runtime::testing::test_suite_object_in_context(runtime, &test)?;
             let file = display_source_path(&test.procedure.source);
-            let updates = [("TestFile", projected_text(runtime, &file)?)];
+            let mut updates = vec![("TestFile", projected_text(runtime, &file)?)];
+            if test.procedure.kind == runmat_test::descriptor::ProcedureKind::Method {
+                updates.push((
+                    "__runmat_suite_class_file",
+                    projected_text(runtime, &class_file)?,
+                ));
+                updates.push((
+                    "__runmat_suite_sources",
+                    class_capture
+                        .as_ref()
+                        .expect("class discovery capture")
+                        .value()
+                        .clone(),
+                ));
+            }
             runmat_runtime::testing::replace_object_properties_in_context(
                 runtime,
                 value,
@@ -513,8 +544,9 @@ fn construct_child_session(
             runtime_error("RunMat:Testing:SessionInitialization", error.to_string())
         })?;
     session.set_compat_mode(compat);
-    session.inherit_caller_test_path(&caller)
-        .map_err(|error| runtime_error("RunMat:Testing:SessionInitialization", error.to_string()))?;
+    session.inherit_caller_test_path(&caller).map_err(|error| {
+        runtime_error("RunMat:Testing:SessionInitialization", error.to_string())
+    })?;
     Ok(session)
 }
 
@@ -745,19 +777,74 @@ fn normalize_coverage_path(path: &str) -> String {
 }
 
 pub(super) fn display_source_path(source: &runmat_test::descriptor::SourceDescriptor) -> String {
-    if let Some(parent) = source.owner_identity.strip_prefix("path:") {
+    source_path_for_identity(&source.owner_identity, &source.relative_path)
+}
+
+fn source_path_for_identity(owner: &str, relative_path: &str) -> String {
+    if let Some(parent) = owner.strip_prefix("path:") {
         return std::path::Path::new(parent)
-            .join(&source.relative_path)
+            .join(relative_path)
             .to_string_lossy()
             .into_owned();
     }
-    source.relative_path.clone()
+    relative_path.to_owned()
 }
+
+/// Keep the original selected source graph alongside the public TestFile.
+/// Clone the same immutable cell backing into each discovered class case.
+fn capture_suite_source_revisions(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    snapshot: &FrozenTestRunSnapshot,
+) -> runmat_runtime::BuiltinResult<runmat_runtime::execution::RootedValue> {
+    let mut fields = Vec::new();
+    for source in &snapshot.sources {
+        let path = source_path_for_identity(&source.owner_identity, &source.relative_path);
+        let digest = runmat_execution::Digest::sha256(source.content.as_bytes()).to_string();
+        fields.push(projected_text(runtime, &path)?);
+        fields.push(projected_text(runtime, &digest)?);
+    }
+    let source_list = runmat_value::CellArray::new(fields, 2, snapshot.sources.len())
+        .map_err(|reason| runtime_error("RunMat:Testing:InvalidSuite", reason))?;
+    runmat_runtime::execution::RootedValue::in_context(Value::Cell(source_list), runtime)
+}
+
+fn validate_suite_sources(
+    snapshot: &FrozenTestRunSnapshot,
+    expected: &BTreeMap<String, runmat_execution::Digest>,
+) -> runmat_runtime::BuiltinResult<()> {
+    if expected.is_empty() {
+        return Ok(());
+    }
+    let mut resolved = 0usize;
+    for source in &snapshot.sources {
+        let path = source_path_for_identity(&source.owner_identity, &source.relative_path);
+        let Some(expected) = expected.get(&path) else {
+            continue;
+        };
+        if runmat_execution::Digest::sha256(source.content.as_bytes()) != *expected {
+            break;
+        }
+        resolved += 1;
+    }
+    if resolved != expected.len() {
+        return Err(runtime_error(
+            "RunMat:Testing:StaleSuiteSource",
+            "the selected class test source graph changed; recreate the TestSuite",
+        ));
+    }
+    Ok(())
+}
+
+type SuiteTargets = (
+    Vec<Value>,
+    Vec<SuiteEntry>,
+    BTreeMap<String, runmat_execution::Digest>,
+);
 
 fn suite_targets(
     suite: &Value,
     caller: Option<&runmat_runtime::context::RuntimeContext>,
-) -> runmat_runtime::BuiltinResult<(Vec<Value>, Vec<SuiteEntry>)> {
+) -> runmat_runtime::BuiltinResult<SuiteTargets> {
     use runmat_runtime::testing::TEST_SUITE_CLASS;
     runmat_runtime::context::host_allocation::require_unbounded_workspace(
         caller,
@@ -778,6 +865,8 @@ fn suite_targets(
     let mut files = Vec::with_capacity(objects.len());
     let mut seen = std::collections::HashSet::new();
     let mut identities = Vec::with_capacity(objects.len());
+    let mut revisions = BTreeMap::new();
+    let mut manifests = HashMap::new();
     for value in objects {
         let Value::Object(object) = value else {
             return Err(invalid_suite());
@@ -792,11 +881,61 @@ fn suite_targets(
         if path.as_str().is_empty() {
             return Err(invalid_suite());
         }
-        if seen.insert(path.as_str()) {
-            files.push(file.clone());
-        }
         if let Some(Value::String(Text(id))) = object.property("__runmat_test_selection") {
-            identities.push(SuiteEntry::Semantic(id.clone()));
+            let class_source = match (
+                object.property("__runmat_suite_class_file"),
+                object.property("__runmat_suite_sources"),
+            ) {
+                (Some(Value::String(Text(class_file))), Some(Value::Cell(sources))) => {
+                    if sources.data().is_empty() || sources.shape() != [2, sources.data().len() / 2]
+                    {
+                        return Err(invalid_suite());
+                    }
+                    // The whole suite remains borrowed. Use its immutable
+                    // cell backing only to avoid re-reading shared manifests.
+                    let paths = match manifests.entry(sources.data().as_ptr()) {
+                        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(entry) => {
+                            let mut paths = std::collections::HashSet::new();
+                            for pair in sources.data().chunks_exact(2) {
+                                let [source @ Value::String(Text(source_path)), Value::String(Text(hash))] =
+                                    pair
+                                else {
+                                    return Err(invalid_suite());
+                                };
+                                let path = source_path.as_str();
+                                let digest = hash.as_str().parse().map_err(|_| invalid_suite())?;
+                                if !paths.insert(path)
+                                    || revisions
+                                        .insert(path.to_owned(), digest)
+                                        .is_some_and(|previous| previous != digest)
+                                {
+                                    return Err(invalid_suite());
+                                }
+                                if seen.insert(path) {
+                                    files.push(source.clone());
+                                }
+                            }
+                            entry.insert(paths)
+                        }
+                    };
+                    if !paths.contains(class_file.as_str()) || !paths.contains(path.as_str()) {
+                        return Err(invalid_suite());
+                    }
+                    Some(class_file.clone())
+                }
+                (None, None) => {
+                    if seen.insert(path.as_str()) {
+                        files.push(file.clone());
+                    }
+                    None
+                }
+                _ => return Err(invalid_suite()),
+            };
+            identities.push(SuiteEntry::Semantic {
+                identity: id.clone(),
+                class_source,
+            });
         } else if matches!(
             object.property("__runmat_procedure"),
             Some(Value::BoundFunctionHandle(_) | Value::FunctionHandle(_))
@@ -804,6 +943,9 @@ fn suite_targets(
             let Some(Value::String(Text(name))) = object.property("ProcedureName") else {
                 return Err(invalid_suite());
             };
+            if seen.insert(path.as_str()) {
+                files.push(file.clone());
+            }
             identities.push(SuiteEntry::LocalFunction {
                 file: path.clone(),
                 name: name.clone(),
@@ -812,7 +954,7 @@ fn suite_targets(
             return Err(invalid_suite());
         }
     }
-    Ok((vec![cell_value(files)], identities))
+    Ok((vec![cell_value(files)], identities, revisions))
 }
 
 fn cell_value(values: Vec<Value>) -> Value {
