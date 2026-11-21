@@ -3,8 +3,8 @@
 use crate::builtins::common::shape::effective_rank;
 use crate::builtins::strings::core::compat::{pattern_regex, pattern_source, PatternSource};
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, require_unbounded_workspace, HostAllocationError,
-    HostAllocationPolicy, HostAllocationReceipt,
+    host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+    HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::execution::CpuCooperationBudget;
@@ -12,16 +12,18 @@ use crate::{BuiltinResult, GpuGatherRetry, RuntimeError};
 use regex::{Regex, RegexBuilder};
 use runmat_value::Value;
 
-use super::{scalar_text_input, TextInput};
+use super::{text_input::scalar_text_input_with_owner, TextInput};
 
+mod alternatives;
 mod folded;
 
 const SCALAR: &[usize] = &[1, 1];
 
-pub(crate) fn as_scalar_text<'a>(
+fn as_scalar_text<'a>(
     name: &'static str,
     value: &'a Value,
     runtime: Option<&RuntimeContext>,
+    owner: Option<&CapturedHostAllocation>,
 ) -> BuiltinResult<Option<TextInput<'a>>> {
     match value {
         Value::String(_) => {}
@@ -34,7 +36,7 @@ pub(crate) fn as_scalar_text<'a>(
             ))
         }
     }
-    scalar_text_input(value, runtime, |active, source| {
+    scalar_text_input_with_owner(value, runtime, owner, |active, source| {
         allocation(name, Some(active), source)
     })
 }
@@ -75,6 +77,26 @@ impl<'a> TextArray<'a> {
         index: usize,
         runtime: Option<&RuntimeContext>,
     ) -> BuiltinResult<Option<TextInput<'a>>> {
+        self.at_with_owner(index, runtime, None)
+    }
+
+    pub(crate) fn at_selected(
+        &self,
+        index: usize,
+        work: &Work<'_>,
+    ) -> BuiltinResult<Option<TextInput<'a>>> {
+        work.check()?;
+        let text = self.at_with_owner(index, work.runtime, work.owner.as_ref())?;
+        work.check()?;
+        Ok(text)
+    }
+
+    fn at_with_owner(
+        &self,
+        index: usize,
+        runtime: Option<&RuntimeContext>,
+        owner: Option<&CapturedHostAllocation>,
+    ) -> BuiltinResult<Option<TextInput<'a>>> {
         match self.value {
             Value::StringArray(array) => Ok(array.data()[index].as_str().map(TextInput::Borrowed)),
             Value::Cell(array) => {
@@ -87,9 +109,9 @@ impl<'a> TextArray<'a> {
                         "every cell must contain a character vector",
                     ));
                 }
-                as_scalar_text(self.name, value, runtime)
+                as_scalar_text(self.name, value, runtime, owner)
             }
-            value => as_scalar_text(self.name, value, runtime),
+            value => as_scalar_text(self.name, value, runtime, owner),
         }
     }
 }
@@ -97,30 +119,29 @@ impl<'a> TextArray<'a> {
 pub(crate) enum Matcher<'a> {
     Literal(Option<TextInput<'a>>),
     FoldedLiteral(folded::Pattern),
+    Alternatives(alternatives::Choices<'a>),
     Regex(Option<Regex>),
 }
 
 impl<'a> Matcher<'a> {
     pub(crate) async fn new(
-        name: &'static str,
         pattern: &'a Value,
         ignore_case: bool,
-        runtime: Option<&RuntimeContext>,
+        work: &mut Work<'_>,
     ) -> BuiltinResult<Self> {
+        work.check()?;
+        let name = work.name;
         let source = match pattern {
             Value::Object(object) if object.is_class(runmat_types::standard::PATTERN) => Some(
                 pattern_source(object).ok_or_else(|| invalid(name, "invalid pattern object"))?,
             ),
             _ => None,
         };
-        let managed_fold = ignore_case
-            && HostAllocationReceipt::policy(runtime)
-                .map_err(|source| allocation(name, runtime, source))?
-                == HostAllocationPolicy::Managed;
+        let managed = work.is_managed();
+        let managed_fold = ignore_case && managed;
         if let Some(PatternSource::Literal(text)) = source {
             if !ignore_case || managed_fold {
-                return Self::literal(name, Some(TextInput::Borrowed(text)), managed_fold, runtime)
-                    .await;
+                return Self::literal(Some(TextInput::Borrowed(text)), managed_fold, work).await;
             }
         }
         let regular_pattern = source.is_some()
@@ -132,17 +153,24 @@ impl<'a> Matcher<'a> {
         };
         if let Some(text) = &text {
             if text.len == 1 && (!ignore_case || managed_fold) {
-                return Self::literal(name, text.at(0, runtime)?, managed_fold, runtime).await;
+                return Self::literal(text.at_selected(0, work)?, managed_fold, work).await;
             }
             if text.len == 0 {
                 return Ok(Self::Literal(None));
             }
         }
-        require_unbounded_workspace(
-            runtime,
-            name,
-            "pattern compilation requires an unbounded regex workspace",
-        )?;
+        if matches!(pattern, Value::ObjectArray(array) if regular_pattern && array.data().is_empty())
+        {
+            return Ok(Self::Literal(None));
+        }
+        if managed || matches!(source, Some(PatternSource::Decimal(_))) {
+            if let Some(choices) =
+                alternatives::prepare(pattern, source, text.as_ref(), ignore_case, work).await?
+            {
+                return Ok(Self::Alternatives(choices));
+            }
+        }
+        work.require_unbounded("pattern compilation requires an unbounded regex workspace")?;
         let mut expression = String::new();
         let mut any = false;
         let mut append = |fragment: &str| {
@@ -156,20 +184,24 @@ impl<'a> Matcher<'a> {
         };
         if let Some(text) = &text {
             for index in 0..text.len {
-                if let Some(text) = text.at(index, runtime)? {
+                if let Some(text) = text.at_selected(index, work)? {
                     append(&regex::escape(text.as_str()));
                 }
+                work.checkpoint(1).await?;
             }
         } else if let Value::ObjectArray(array) = pattern {
             for value in array.data() {
                 append(&pattern_regex(value, name)?);
+                work.checkpoint(1).await?;
             }
         } else {
             append(&pattern_regex(pattern, name)?);
         }
         if !any {
+            work.check()?;
             return Ok(Self::Regex(None));
         }
+        work.check()?;
         let regex = RegexBuilder::new(&expression)
             .case_insensitive(ignore_case)
             .build()
@@ -180,21 +212,18 @@ impl<'a> Matcher<'a> {
                     .with_source(source)
                     .build()
             })?;
+        work.check()?;
         Ok(Self::Regex(Some(regex)))
     }
 
     async fn literal(
-        name: &'static str,
         pattern: Option<TextInput<'a>>,
         managed_fold: bool,
-        runtime: Option<&RuntimeContext>,
+        work: &mut Work<'_>,
     ) -> BuiltinResult<Self> {
         match pattern {
             Some(pattern) if managed_fold && !pattern.as_str().is_empty() => {
-                let runtime = runtime.ok_or_else(|| {
-                    allocation(name, runtime, HostAllocationError::StaleAuthority)
-                })?;
-                folded::Pattern::prepare(name, pattern.as_str(), runtime)
+                folded::Pattern::prepare(pattern.as_str(), work)
                     .await
                     .map(Self::FoldedLiteral)
             }
@@ -205,21 +234,29 @@ impl<'a> Matcher<'a> {
     /// Visit non-overlapping matches in text order. Spans are UTF-8 byte ranges.
     pub(crate) async fn visit(
         &self,
-        name: &'static str,
         subject: &str,
-        budget: &mut Option<CpuCooperationBudget>,
-        runtime: Option<&RuntimeContext>,
+        work: &mut Work<'_>,
         mut matched: impl FnMut(std::ops::Range<usize>) -> BuiltinResult<()>,
     ) -> BuiltinResult<()> {
+        work.check()?;
         match self {
             Self::Literal(Some(pattern)) => {
                 let pattern = pattern.as_str();
                 let mut resume = 0;
-                for (index, (offset, _)) in subject.char_indices().enumerate() {
-                    if index.is_multiple_of(256) {
-                        checkpoint(budget, runtime, 256).await?;
-                    }
-                    if offset >= resume && subject[offset..].starts_with(pattern) {
+                let mut steps = Steps::default();
+                for (offset, _) in subject.char_indices() {
+                    steps.step(work).await?;
+                    if offset >= resume
+                        && alternatives::literal_prefix(
+                            &subject[offset..],
+                            pattern,
+                            false,
+                            &mut steps,
+                            work,
+                        )
+                        .await?
+                        .is_some()
+                    {
                         resume = offset + pattern.len();
                         matched(offset..resume)?;
                     }
@@ -227,33 +264,131 @@ impl<'a> Matcher<'a> {
                 if pattern.is_empty() {
                     matched(subject.len()..subject.len())?;
                 }
+                steps.flush(work).await?;
             }
-            Self::FoldedLiteral(pattern) => {
-                pattern
-                    .visit(name, subject, budget, runtime, matched)
-                    .await?
-            }
+            Self::FoldedLiteral(pattern) => pattern.visit(subject, work, matched).await?,
+            Self::Alternatives(pattern) => pattern.visit(subject, work, matched).await?,
             Self::Regex(Some(regex)) => {
-                require_unbounded_workspace(
-                    runtime,
-                    name,
-                    "regex matching requires an unbounded workspace",
-                )?;
+                work.require_unbounded("regex matching requires an unbounded workspace")?;
                 for (index, span) in regex.find_iter(subject).enumerate() {
                     if index.is_multiple_of(256) {
-                        checkpoint(budget, runtime, 256).await?;
-                        require_unbounded_workspace(
-                            runtime,
-                            name,
-                            "regex matching requires an unbounded workspace",
-                        )?;
+                        work.checkpoint(256).await?;
                     }
                     matched(span.range())?;
                 }
             }
             Self::Literal(None) | Self::Regex(None) => {}
         }
+        work.check()
+    }
+}
+
+/// Capture one host allocation and cancellation generation before text or
+/// pattern preparation. That same owner funds retained results after yields.
+pub(crate) struct Work<'a> {
+    name: &'static str,
+    runtime: Option<&'a RuntimeContext>,
+    owner: Option<CapturedHostAllocation>,
+    budget: Option<CpuCooperationBudget>,
+}
+
+impl<'a> Work<'a> {
+    pub(crate) fn new(
+        name: &'static str,
+        runtime: Option<&'a RuntimeContext>,
+    ) -> BuiltinResult<Self> {
+        let owner = runtime
+            .map(CapturedHostAllocation::capture)
+            .transpose()
+            .map_err(|cause| allocation(name, runtime, cause))?;
+        let result = Self {
+            name,
+            runtime,
+            owner,
+            budget: runtime.map(RuntimeContext::cpu_cooperation),
+        };
+        result.check()?;
+        Ok(result)
+    }
+
+    fn is_managed(&self) -> bool {
+        self.owner
+            .as_ref()
+            .is_some_and(CapturedHostAllocation::is_managed)
+    }
+
+    pub(crate) fn scalar_text<'value>(
+        &self,
+        value: &'value Value,
+    ) -> BuiltinResult<Option<TextInput<'value>>> {
+        self.check()?;
+        let result = as_scalar_text(self.name, value, self.runtime, self.owner.as_ref())?;
+        self.check()?;
+        Ok(result)
+    }
+
+    pub(crate) fn check(&self) -> BuiltinResult<()> {
+        if let (Some(owner), Some(runtime)) = (&self.owner, self.runtime) {
+            owner
+                .check(runtime)
+                .map_err(|cause| self.allocation(cause))?;
+        }
         Ok(())
+    }
+
+    pub(crate) fn admit(
+        &self,
+        plan: HostAllocationPlan,
+    ) -> BuiltinResult<Option<HostAllocationReceipt>> {
+        match (&self.owner, self.runtime) {
+            (Some(owner), Some(runtime)) => owner
+                .admit(runtime, plan)
+                .map_err(|cause| self.allocation(cause)),
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) async fn checkpoint(&mut self, units: u64) -> BuiltinResult<()> {
+        self.check()?;
+        checkpoint(&mut self.budget, self.runtime, units).await?;
+        self.check()
+    }
+
+    fn require_unbounded(&self, detail: &'static str) -> BuiltinResult<()> {
+        self.check()?;
+        if self.is_managed() {
+            return require_unbounded_workspace(self.runtime, self.name, detail)
+                .and_then(|_| Err(self.allocation(HostAllocationError::StaleAuthority)));
+        }
+        Ok(())
+    }
+
+    fn allocation(&self, cause: HostAllocationError) -> RuntimeError {
+        allocation(self.name, self.runtime, cause)
+    }
+}
+
+#[derive(Default)]
+struct Steps(u64);
+
+impl Steps {
+    async fn step(&mut self, work: &mut Work<'_>) -> BuiltinResult<()> {
+        self.charge(work, 1).await
+    }
+
+    async fn charge(&mut self, work: &mut Work<'_>, units: u64) -> BuiltinResult<()> {
+        self.0 += units;
+        if self.0 >= 256 {
+            self.flush(work).await?;
+        }
+        Ok(())
+    }
+
+    async fn flush(&mut self, work: &mut Work<'_>) -> BuiltinResult<()> {
+        if self.0 == 0 {
+            return Ok(());
+        }
+        work.checkpoint(std::mem::take(&mut self.0)).await
     }
 }
 

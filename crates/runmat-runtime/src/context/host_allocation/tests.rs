@@ -92,35 +92,155 @@ fn finite_cpu_worker_gpu_count_publishes_and_retires_its_exact_empty_indices() {
 
 #[test]
 fn finite_case_insensitive_count_uses_measured_literal_workspace() {
+    use runmat_value::{CellArray, CharArray, ObjectArray, StringArray};
+
     let ledger = ManagedHostEffectLedger::new(65_536);
     let context = runtime(
         RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
     );
     let baseline = ledger.snapshot().live_reserved_bytes;
+    let invoke = |name, args: &[Value]| {
+        futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+            &context, name, args, 1,
+        ))
+    };
     for (text, pattern, count) in [
         ("KkK-ss", "k", 3.0),
         ("aaaB-aaaab-AAAAB", "aAb", 3.0),
         ("🍀Kſks-Kſ", "ks", 3.0),
         ("a🙂", "", 3.0),
     ] {
-        let outputs = futures::executor::block_on(
-            crate::call_builtin_sequence_async_with_outputs_in_context(
-                &context,
-                "count",
-                &[
-                    Value::from(text),
-                    Value::from(pattern),
-                    Value::from("IgnoreCase"),
-                    Value::Bool(true),
-                ],
-                1,
-            ),
+        let outputs = invoke(
+            "count",
+            &[
+                Value::from(text),
+                Value::from(pattern),
+                Value::from("IgnoreCase"),
+                Value::Bool(true),
+            ],
         )
         .unwrap();
         assert_eq!(outputs.value().as_slice(), &[Value::Num(count)]);
         drop(outputs);
         assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
     }
+
+    let char_cells = |text: &[&str], rows, columns| {
+        Value::Cell(
+            CellArray::new(
+                text.iter()
+                    .map(|text| Value::CharArray(CharArray::new_row(text)))
+                    .collect(),
+                rows,
+                columns,
+            )
+            .unwrap(),
+        )
+    };
+    let output = invoke(
+        "count",
+        &[
+            char_cells(&["KsRED", "blue", "ks-ks", ""], 2, 2),
+            char_cells(&["ks", "red"], 1, 2),
+            Value::CharArray(CharArray::new_row("IgnoreCase")),
+            Value::Bool(true),
+        ],
+    )
+    .unwrap();
+    let [Value::Tensor(counts)] = output.value().as_slice() else {
+        panic!("expected the two-dimensional count array")
+    };
+    assert_eq!(counts.shape(), &[2, 2]);
+    assert_eq!(counts.as_f64_slice(), Some(&[2.0, 2.0, 0.0, 0.0][..]));
+    assert!(ledger.snapshot().live_reserved_bytes > baseline);
+    drop(output);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+
+    for (subj, arms) in [
+        ("aaaa", ["a", "aa"]),
+        ("aaaa", ["aa", "a"]),
+        ("🙂aa", ["a", ""]),
+        ("🙂aa", ["", "aa"]),
+    ] {
+        let ordinary = runtime(RuntimeServicePorts::default());
+        let patterns = Value::StringArray(
+            StringArray::new(arms.into_iter().map(Into::into).collect(), vec![2, 1]).unwrap(),
+        );
+        let args = [Value::from(subj), patterns];
+        let expected = futures::executor::block_on(
+            crate::call_builtin_sequence_async_with_outputs_in_context(
+                &ordinary, "count", &args, 1,
+            ),
+        )
+        .unwrap();
+        let actual = invoke("count", &args).unwrap();
+        assert_eq!(actual.value().as_slice(), expected.value().as_slice());
+        drop(actual);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+    }
+
+    {
+        let literal = invoke("pattern", &[Value::from("X")]).unwrap();
+        let digit_run = invoke("digitsPattern", &[Value::Num(1.0), Value::Num(2.0)]).unwrap();
+        let elements = [literal.value().as_slice(), digit_run.value().as_slice()].concat();
+        let class = runmat_types::standard::PATTERN.display_name();
+        let alternatives = Value::ObjectArray(ObjectArray::row(class, elements).unwrap());
+        assert_eq!(
+            invoke(
+                "count",
+                &[
+                    Value::from("x ٣٤5 - 6 X"),
+                    alternatives,
+                    Value::from("IgnoreCase"),
+                    Value::Bool(true)
+                ]
+            )
+            .unwrap()
+            .value()
+            .as_slice(),
+            &[Value::Num(5.0)]
+        );
+
+        let composed = futures::executor::block_on(
+            crate::builtins::strings::core::pattern::pattern_plus_builtin(
+                Some(context.clone()),
+                digit_run.value().as_slice()[0].clone(),
+                Value::from("2"),
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            invoke("count", &[Value::from("١2 / 2"), composed])
+                .unwrap()
+                .value()
+                .as_slice(),
+            &[Value::Num(1.0)]
+        );
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+
+    let regex = crate::builtins::strings::core::compat::pattern_object(r"\p{L}+");
+    assert_eq!(
+        invoke("count", &[Value::from("word"), regex])
+            .unwrap_err()
+            .identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
+    assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+
+    let output = invoke(
+        "count",
+        &[
+            Value::StringArray(StringArray::new(Vec::new(), vec![2, 0, 3]).unwrap()),
+            Value::StringArray(StringArray::new(Vec::new(), vec![0, 1]).unwrap()),
+        ],
+    )
+    .unwrap();
+    assert!(
+        matches!(output.value().as_slice(), [Value::Tensor(result)] if result.shape() == [2, 0, 3])
+    );
+    drop(output);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
 }
 
 #[cfg(feature = "plot-core")]

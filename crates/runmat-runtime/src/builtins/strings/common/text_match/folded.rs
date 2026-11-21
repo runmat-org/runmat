@@ -1,17 +1,15 @@
 //! Linear-time literal matching in the selected finite workspace.
 
-use super::{allocation, checkpoint};
+use super::{Steps, Work};
 use crate::context::host_allocation::{
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt, HostTypedWorkspace,
 };
-use crate::context::RuntimeContext;
-use crate::execution::CpuCooperationBudget;
 use crate::BuiltinResult;
 use std::ops::Range;
 
 include!(concat!(env!("OUT_DIR"), "/unicode_simple_case_fold.rs"));
 
-fn fold_key(scalar: char) -> u32 {
+pub(super) fn fold_key(scalar: char) -> u32 {
     if scalar.is_ascii() {
         return u32::from(scalar.to_ascii_uppercase());
     }
@@ -30,92 +28,75 @@ pub(crate) enum Pattern {
 }
 
 impl Pattern {
-    pub(super) async fn prepare(
-        name: &'static str,
-        literal: &str,
-        runtime: &RuntimeContext,
-    ) -> BuiltinResult<Self> {
-        let to_error = |source| allocation(name, Some(runtime), source);
-        let owner = HostAllocationReceipt::capture_owner(Some(runtime))
-            .map_err(to_error)?
-            .ok_or_else(|| to_error(HostAllocationError::StaleAuthority))?;
+    pub(super) async fn prepare(literal: &str, work: &mut Work<'_>) -> BuiltinResult<Self> {
+        let runtime = work
+            .runtime
+            .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
         let mut chars = literal.chars();
         let first = chars.next().expect("folded literal must be nonempty");
         if chars.as_str().is_empty() {
             return Ok(Self::Single(fold_key(first)));
         }
 
-        let mut budget = Some(runtime.cpu_cooperation());
-        let mut work = Work::default();
+        let mut steps = Steps::default();
         let mut len = 1usize;
         for _ in chars {
-            work.step(&mut budget, runtime).await?;
+            steps.step(work).await?;
             len += 1; // The byte length of the source bounds its scalar count.
         }
         let entries = len
             .checked_mul(2)
             .ok_or(HostAllocationError::Overflow)
-            .map_err(to_error)?;
-        let bytes = HostTypedWorkspace::<usize>::quoted_bytes(entries).map_err(to_error)?;
-        let plan = HostAllocationPlan::new(bytes, 0).map_err(to_error)?;
-        owner.check(runtime).map_err(to_error)?;
-        let receipt = HostAllocationReceipt::admit(Some(runtime), plan)
-            .map_err(to_error)?
-            .ok_or_else(|| to_error(HostAllocationError::StaleAuthority))?;
+            .map_err(|error| work.allocation(error))?;
+        let bytes = HostTypedWorkspace::<usize>::quoted_bytes(entries)
+            .map_err(|error| work.allocation(error))?;
+        let plan = HostAllocationPlan::new(bytes, 0).map_err(|error| work.allocation(error))?;
+        let receipt = work
+            .admit(plan)?
+            .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
         let mut storage = receipt
             .temporary_typed(runtime, entries)
-            .map_err(to_error)?;
+            .map_err(|error| work.allocation(error))?;
         let (keys, failure) = storage.as_mut_slice().split_at_mut(len);
         for (slot, scalar) in keys.iter_mut().zip(literal.chars()) {
-            work.step(&mut budget, runtime).await?;
+            steps.step(work).await?;
             *slot = fold_key(scalar) as usize;
         }
         for i in 1..len {
-            let prefix = advance(
-                keys,
-                failure,
-                failure[i - 1],
-                keys[i],
-                &mut work,
-                &mut budget,
-                runtime,
-            )
-            .await?;
+            let prefix = advance(keys, failure, failure[i - 1], keys[i], &mut steps, work).await?;
             failure[i] = prefix;
         }
-        work.flush(&mut budget, runtime).await?;
-        owner.check(runtime).map_err(to_error)?;
-        receipt.checkpoint(runtime).map_err(to_error)?;
+        steps.flush(work).await?;
+        work.check()?;
+        receipt
+            .checkpoint(runtime)
+            .map_err(|error| work.allocation(error))?;
         Ok(Self::Many { storage, receipt })
     }
 
     pub(super) async fn visit(
         &self,
-        name: &'static str,
         subject: &str,
-        budget: &mut Option<CpuCooperationBudget>,
-        runtime: Option<&RuntimeContext>,
+        work: &mut Work<'_>,
         mut matched: impl FnMut(Range<usize>) -> BuiltinResult<()>,
     ) -> BuiltinResult<()> {
-        let runtime = runtime
-            .ok_or_else(|| allocation(name, runtime, HostAllocationError::StaleAuthority))?;
-        let mut work = Work::default();
+        let runtime = work
+            .runtime
+            .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
+        let mut steps = Steps::default();
         match self {
             Self::Single(key) => {
                 for (offset, scalar) in subject.char_indices() {
-                    work.step(budget, runtime).await?;
+                    steps.step(work).await?;
                     if fold_key(scalar) == *key {
                         matched(offset..offset + scalar.len_utf8())?;
                     }
                 }
             }
             Self::Many { storage, receipt } => {
-                let check = || {
-                    receipt
-                        .checkpoint(runtime)
-                        .map_err(|error| allocation(name, Some(runtime), error))
-                };
-                check()?;
+                receipt
+                    .checkpoint(runtime)
+                    .map_err(|error| work.allocation(error))?;
                 let (keys, failure) = storage.as_slice().split_at(storage.as_slice().len() / 2);
                 let mut prefix = 0;
                 for (offset, scalar) in subject.char_indices() {
@@ -124,9 +105,8 @@ impl Pattern {
                         failure,
                         prefix,
                         fold_key(scalar) as usize,
-                        &mut work,
-                        budget,
-                        runtime,
+                        &mut steps,
+                        work,
                     )
                     .await?;
                     if prefix == keys.len() {
@@ -135,19 +115,22 @@ impl Pattern {
                         // source offsets this way adds at most one linear scan.
                         let mut start = offset;
                         for (position, _) in subject[..end].char_indices().rev().take(keys.len()) {
-                            work.step(budget, runtime).await?;
+                            steps.step(work).await?;
                             start = position;
                         }
-                        check()?;
+                        receipt
+                            .checkpoint(runtime)
+                            .map_err(|error| work.allocation(error))?;
                         matched(start..end)?;
                         prefix = 0;
                     }
                 }
-                work.flush(budget, runtime).await?;
-                check()?;
+                receipt
+                    .checkpoint(runtime)
+                    .map_err(|error| work.allocation(error))?;
             }
         }
-        work.flush(budget, runtime).await
+        steps.flush(work).await
     }
 }
 
@@ -156,12 +139,11 @@ async fn advance(
     failure: &[usize],
     mut prefix: usize,
     key: usize,
-    work: &mut Work,
-    budget: &mut Option<CpuCooperationBudget>,
-    runtime: &RuntimeContext,
+    steps: &mut Steps,
+    work: &mut Work<'_>,
 ) -> BuiltinResult<usize> {
     loop {
-        work.step(budget, runtime).await?;
+        steps.step(work).await?;
         if keys[prefix] == key {
             return Ok(prefix + 1);
         }
@@ -169,33 +151,5 @@ async fn advance(
             return Ok(0);
         }
         prefix = failure[prefix - 1];
-    }
-}
-
-#[derive(Default)]
-struct Work(u64);
-
-impl Work {
-    async fn step(
-        &mut self,
-        budget: &mut Option<CpuCooperationBudget>,
-        runtime: &RuntimeContext,
-    ) -> BuiltinResult<()> {
-        self.0 += 1;
-        if self.0 == 256 {
-            self.flush(budget, runtime).await?;
-        }
-        Ok(())
-    }
-
-    async fn flush(
-        &mut self,
-        budget: &mut Option<CpuCooperationBudget>,
-        runtime: &RuntimeContext,
-    ) -> BuiltinResult<()> {
-        if self.0 == 0 {
-            return Ok(());
-        }
-        checkpoint(budget, Some(runtime), std::mem::take(&mut self.0)).await
     }
 }
