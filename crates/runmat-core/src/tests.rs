@@ -11038,11 +11038,12 @@ function testQualification(testCase)
     assert(isequal(defaults.Formats, ["fig" "png"]));
     assert(strcmp(defaults.Prefix, 'Figure_'));
     assert(isa(defaults.Figure, 'matlab.ui.Figure'));
+    defaults.diagnose();
+    assert(numel(defaults.Artifacts) == 2);
     d = FigureDiagnostic(f, Formats={'fig'}, Prefix="Selected_");
     assert(isempty(d.Artifacts));
-    d.diagnose();
-    first = d.Artifacts.Name;
     testCase.log('Terse', d);
+    first = d.Artifacts.Name;
     testCase.onFailure(d);
     testCase.verifyEqual(1, 2, d);
     assert(~strcmp(first, d.Artifacts.Name));
@@ -11101,14 +11102,19 @@ assert(startsWith(uncaught.Name, 'Uncaught_') && ~strcmp(uncaught.Location, user
             std::fs::read_dir(folder.unwrap().path())
                 .unwrap()
                 .fold(0, |count, artifact| {
-                    let bytes = std::fs::read(artifact.unwrap().path()).unwrap();
-                    assert!(bytes.starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
+                    let artifact = artifact.unwrap().path();
+                    let bytes = std::fs::read(&artifact).unwrap();
+                    match artifact.extension().and_then(std::ffi::OsStr::to_str) {
+                        Some("fig") => assert!(bytes.starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n")),
+                        Some("png") => assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n")),
+                        other => panic!("unexpected figure artifact extension {other:?}"),
+                    }
                     count + 1
                 })
         })
         .collect::<Vec<_>>();
     counts.sort_unstable();
-    assert_eq!(counts, [1, 4], "one directory per selected runner call");
+    assert_eq!(counts, [1, 5], "one directory per selected runner call");
 }
 
 #[test]
