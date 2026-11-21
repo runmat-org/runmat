@@ -1,12 +1,17 @@
 //! Captured local filesystem authority for an in-program test artifact.
 //! Local paths never become portable test-worker artifact references.
 
+use std::cell::RefCell;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use runmat_filesystem::{AtomicCreateResult, CapturedFsResourceLease, FsProvider};
+use runmat_value::GraphicsReceiverRef;
 
+use crate::builtins::plotting::figure_persistence::{
+    DiagnosticFigureFormat, DiagnosticFigureSnapshot,
+};
 use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
 
@@ -30,6 +35,24 @@ pub struct CapturedTestArtifactDirectory {
 pub struct ReservedTestArtifactDirectory {
     authority: Rc<ArtifactAuthority>,
     path: PathBuf,
+}
+
+/// One selected local test run owns at most one artifact directory.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct LocalTestArtifacts(Rc<RefCell<LocalTestArtifactDirectoryState>>);
+
+enum LocalTestArtifactDirectoryState {
+    Pending(CapturedTestArtifactDirectory),
+    Reserving,
+    Ready(Rc<ReservedTestArtifactDirectory>),
+}
+
+/// Distinguish actual completed writes from a failed later format.
+#[derive(Debug)]
+pub(crate) struct FigureArtifactPublication {
+    pub(crate) completed: Vec<LocalTestArtifactReceipt>,
+    pub(crate) failure: Option<RuntimeError>,
 }
 
 /// A completed write to a selected local provider. The logical path is
@@ -180,6 +203,87 @@ impl ReservedTestArtifactDirectory {
     }
 }
 
+impl LocalTestArtifacts {
+    pub fn capture(runtime: &RuntimeContext, root: &Path) -> BuiltinResult<Self> {
+        let selected = CapturedTestArtifactDirectory::capture(runtime, root)?;
+        Ok(Self(Rc::new(RefCell::new(
+            LocalTestArtifactDirectoryState::Pending(selected),
+        ))))
+    }
+
+    async fn reserve(&self) -> BuiltinResult<Rc<ReservedTestArtifactDirectory>> {
+        let pending = {
+            let mut state = self.0.borrow_mut();
+            if let LocalTestArtifactDirectoryState::Ready(directory) = &*state {
+                return Ok(Rc::clone(directory));
+            }
+            let LocalTestArtifactDirectoryState::Pending(pending) =
+                std::mem::replace(&mut *state, LocalTestArtifactDirectoryState::Reserving)
+            else {
+                return Err(artifact_error(
+                    "artifact directory reservation did not complete",
+                ));
+            };
+            pending
+        };
+        // No second attempt to acquire a different directory after a failed
+        // or canceled reservation. Do not hold a RefCell borrow over I/O.
+        let directory = Rc::new(pending.reserve().await?);
+        *self.0.borrow_mut() = LocalTestArtifactDirectoryState::Ready(Rc::clone(&directory));
+        Ok(directory)
+    }
+
+    pub(crate) async fn publish_figure(
+        &self,
+        runtime: &RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        formats: &[DiagnosticFigureFormat],
+        prefix: &str,
+    ) -> FigureArtifactPublication {
+        const NAME: &str = "matlab.unittest.diagnostics.FigureDiagnostic";
+        let mut completed = Vec::new();
+        let publication = async {
+            if formats.is_empty()
+                || formats.len() > 2
+                || formats.len() == 2 && formats[0] == formats[1]
+                || prefix.len() > 160
+                || prefix.contains(['/', '\\', ':', '\0'])
+            {
+                return Err(artifact_error(
+                    "invalid FigureDiagnostic formats or filename prefix",
+                ));
+            }
+            self.check_before_publication()?;
+            let snapshot = DiagnosticFigureSnapshot::capture(receiver, NAME)?;
+            let id = uuid::Uuid::new_v4();
+            for &format in formats {
+                self.check_before_publication()?;
+                let bytes = snapshot.encode(runtime, format, NAME).await?;
+                let directory = self.reserve().await?;
+                let name = format!("{prefix}{id}.{}", format.standard_extension());
+                let receipt = directory.select(&name)?.publish_new(&bytes).await?;
+                completed.push(receipt);
+            }
+            Ok(())
+        }
+        .await;
+        FigureArtifactPublication {
+            completed,
+            failure: publication.err(),
+        }
+    }
+
+    fn check_before_publication(&self) -> BuiltinResult<()> {
+        match &*self.0.borrow() {
+            LocalTestArtifactDirectoryState::Pending(directory) => directory.authority.check(),
+            LocalTestArtifactDirectoryState::Ready(directory) => directory.authority.check(),
+            LocalTestArtifactDirectoryState::Reserving => Err(artifact_error(
+                "artifact directory reservation did not complete",
+            )),
+        }
+    }
+}
+
 fn artifact_error(message: impl Into<String>) -> RuntimeError {
     crate::build_runtime_error(message)
         .with_identifier("RunMat:Testing:ArtifactPublication")
@@ -193,6 +297,8 @@ mod tests {
 
     #[test]
     fn selected_artifact_retains_provider_and_original_cancellation() {
+        #[cfg(feature = "plot-core")]
+        let _graphics = crate::builtins::plotting::state::lock_plot_test_registry();
         let _guard = runmat_filesystem::provider_override_lock();
         let original = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir("/"));
         let selected = runmat_filesystem::replace_provider(original.clone());
@@ -205,6 +311,8 @@ mod tests {
         let canceled =
             CapturedTestArtifact::capture(&runtime, Path::new("/not-written.xml")).unwrap();
         let directory = CapturedTestArtifactDirectory::capture(&runtime, Path::new("/")).unwrap();
+        #[cfg(feature = "plot-core")]
+        let figure_artifacts = LocalTestArtifacts::capture(&runtime, Path::new("/")).unwrap();
         drop(selected);
         let replacement = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir("/"));
         let _replacement = runmat_filesystem::replace_provider(replacement.clone());
@@ -229,6 +337,41 @@ mod tests {
         assert!(duplicate.is_err());
         assert_eq!(original.read_project_path(&exact.path).unwrap(), b"first");
         assert!(replacement.read_project_path(&exact.path).is_err());
+
+        #[cfg(feature = "plot-core")]
+        {
+            use crate::builtins::plotting::state::{
+                close_figure, figure_graphics_receiver, import_figure, select_figure,
+            };
+            let handle = import_figure(runmat_plot::plots::Figure::new());
+            let receiver = figure_graphics_receiver(handle).unwrap().unwrap();
+            let publication = futures::executor::block_on(figure_artifacts.publish_figure(
+                &runtime,
+                &receiver,
+                &[DiagnosticFigureFormat::Fig],
+                "Witness_",
+            ));
+            assert!(publication.failure.is_none(), "{:?}", publication.failure);
+            let [real] = publication.completed.as_slice() else {
+                panic!("expected exactly one actual FIG receipt");
+            };
+            let saved = original.read_project_path(&real.path).unwrap();
+            assert!(saved.starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
+            assert_eq!(real.sha256, runmat_execution::Digest::sha256(&saved));
+            assert!(replacement.read_project_path(&real.path).is_err());
+
+            close_figure(Some(handle)).unwrap();
+            select_figure(handle);
+            let stale = futures::executor::block_on(figure_artifacts.publish_figure(
+                &runtime,
+                &receiver,
+                &[DiagnosticFigureFormat::Fig],
+                "Stale_",
+            ));
+            assert!(stale.completed.is_empty());
+            assert!(stale.failure.is_some());
+            close_figure(Some(handle)).unwrap();
+        }
 
         cancellation.cancel(runmat_execution::CancellationReason::User);
         let error = futures::executor::block_on(canceled.publish(bytes)).unwrap_err();

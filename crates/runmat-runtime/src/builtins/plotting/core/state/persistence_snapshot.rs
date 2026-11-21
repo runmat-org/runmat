@@ -1,6 +1,8 @@
 //! Checked immutable snapshots of the shared plot registry.
 
-use super::{registry, shared_figure::FigureOwner, FigureHandle, GraphicsSceneLease};
+use super::{registry, shared_figure::FigureOwner, FigureHandle, GraphicsSceneLease, PlotRegistry};
+#[cfg(any(feature = "plot-core", test))]
+use super::{GraphicsPropertySelection, GraphicsReceiverKind, GraphicsReceiverRef};
 use runmat_plot::plots::Figure;
 use std::collections::HashMap;
 use thiserror::Error;
@@ -18,6 +20,7 @@ fn figure_owner_allocation_upper_bound(payload_bytes: usize) -> Option<usize> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FigureSnapshotScope {
     SharedGlobalRegistry,
+    SelectedFigureReceiver,
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +54,10 @@ pub struct FigurePersistenceSnapshot {
 pub enum FigurePersistenceSnapshotError {
     #[error("figure handle {0} does not exist")]
     MissingFigure(u32),
+    #[error("the selected Figure receiver is no longer live")]
+    SelectedFigureRetired,
+    #[error("the selected graphics receiver is not a Figure")]
+    ExpectedFigureReceiver,
     #[error("figure snapshot requested {requested} roots, exceeding limit {maximum}")]
     TooManyRoots { requested: usize, maximum: usize },
     #[error("figure snapshot size overflowed")]
@@ -73,8 +80,43 @@ pub fn capture_figure_persistence_snapshot(
             maximum: maximum_roots,
         });
     }
-    let mut entries = Vec::with_capacity(handles.len());
     let registry = registry();
+    capture_under_registry(
+        &registry,
+        handles,
+        maximum_bytes,
+        FigureSnapshotScope::SharedGlobalRegistry,
+    )
+}
+
+/// Snapshot the exact retained Figure, even if its numeric slot has since
+/// been reused. Receiver validation and scene capture share one registry guard.
+#[cfg(any(feature = "plot-core", test))]
+pub(crate) fn capture_selected_figure_persistence_snapshot(
+    receiver: &GraphicsReceiverRef,
+    maximum_bytes: usize,
+) -> Result<FigurePersistenceSnapshot, FigurePersistenceSnapshotError> {
+    if !matches!(receiver.kind(), GraphicsReceiverKind::Figure { .. }) {
+        return Err(FigurePersistenceSnapshotError::ExpectedFigureReceiver);
+    }
+    let registry = registry();
+    let selected = GraphicsPropertySelection::capture_in_registry(receiver.clone(), &registry)
+        .map_err(|_| FigurePersistenceSnapshotError::SelectedFigureRetired)?;
+    capture_under_registry(
+        &registry,
+        &[selected.figure_handle()],
+        maximum_bytes,
+        FigureSnapshotScope::SelectedFigureReceiver,
+    )
+}
+
+fn capture_under_registry(
+    registry: &PlotRegistry,
+    handles: &[FigureHandle],
+    maximum_bytes: usize,
+    scope: FigureSnapshotScope,
+) -> Result<FigurePersistenceSnapshot, FigurePersistenceSnapshotError> {
+    let mut entries = Vec::with_capacity(handles.len());
     let mut retained_bytes = std::mem::size_of::<FigureSnapshotEntry>()
         .checked_mul(entries.capacity())
         .ok_or(FigurePersistenceSnapshotError::SizeOverflow)?;
@@ -132,7 +174,7 @@ pub fn capture_figure_persistence_snapshot(
     }
 
     Ok(FigurePersistenceSnapshot {
-        scope: FigureSnapshotScope::SharedGlobalRegistry,
+        scope,
         entries,
         retained_bytes,
     })
@@ -142,7 +184,8 @@ pub fn capture_figure_persistence_snapshot(
 mod tests {
     use super::*;
     use crate::builtins::plotting::state::{
-        clone_figure, import_figure, lock_plot_test_registry, reset_plot_state, set_figure_name,
+        clone_figure, figure_graphics_receiver, import_figure, lock_plot_test_registry,
+        reset_plot_state, set_figure_name,
     };
     use runmat_plot::plots::surface::ColorMap;
     use runmat_plot::plots::LinePlot;
@@ -205,6 +248,23 @@ mod tests {
         assert_eq!(
             clone_figure(handle).expect("live figure").name.as_deref(),
             Some("after")
+        );
+
+        let receiver = figure_graphics_receiver(handle).unwrap().unwrap();
+        let exact = capture_selected_figure_persistence_snapshot(&receiver, usize::MAX).unwrap();
+        assert_eq!(exact.scope, FigureSnapshotScope::SelectedFigureReceiver);
+        assert!(exact.entries[0]
+            .scene_lease
+            .shares_lease(&successor.entries[0].scene_lease));
+        reset_plot_state();
+        assert_eq!(
+            import_figure(Figure::new()),
+            handle,
+            "the numeric slot was reused"
+        );
+        assert_eq!(
+            capture_selected_figure_persistence_snapshot(&receiver, usize::MAX).unwrap_err(),
+            FigurePersistenceSnapshotError::SelectedFigureRetired
         );
     }
 
