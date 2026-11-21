@@ -56,7 +56,7 @@ pub use callable::{
 };
 pub use display::{
     format_number, get_display_format, get_display_presentation, select_display_format_owner,
-    select_optional_display_format_owner, set_display_format, set_display_spacing,
+    select_optional_display_format_owner, set_display_format, set_display_spacing, write_number,
     DisplayFormatOwner, DisplayFormatSelectionGuard, DisplayPresentation, DisplaySpacing,
     FormatMode,
 };
@@ -93,9 +93,9 @@ pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
     ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,
-    DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan, DeferredTallStep, DeferredTallUnary,
-    DynamicPropertyAdmissionError, DynamicPropertyDef,
-    ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
+    DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan, DeferredTallStep,
+    DeferredTallUnary, DynamicPropertyAdmissionError, DynamicPropertyDef, ExactObjectBuilder,
+    ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
     GraphicsCallbackRolePayload, GraphicsReceiverIssuer, GraphicsReceiverKind,
     GraphicsReceiverOwner, GraphicsReceiverRef, GraphicsSceneLease, HandleRef, Listener,
