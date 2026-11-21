@@ -287,12 +287,23 @@ pub(crate) fn transform_scalar_case(
     let Some(input) = input.as_str() else {
         return Ok(StringElement::Missing);
     };
+    transform_borrowed_scalar_case(runtime, input, mode, admission_error).map(StringElement::Text)
+}
+
+/// Case-map one borrowed token with the same exact Unicode and allocation
+/// policy as a scalar string, without first constructing an owned input.
+pub(crate) fn transform_borrowed_scalar_case(
+    runtime: Option<&RuntimeContext>,
+    input: &str,
+    mode: TextCase,
+    admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
+) -> BuiltinResult<Utf8Text> {
     let ordinary = || {
         let text = match mode {
             TextCase::Lower => input.to_lowercase(),
             TextCase::Upper => input.to_uppercase(),
         };
-        Ok(StringElement::text(text))
+        Ok(Utf8Text::new(text))
     };
     let Some(runtime) = runtime else {
         return ordinary();
@@ -347,7 +358,7 @@ pub(crate) fn transform_scalar_case(
     receipt
         .checkpoint(runtime)
         .map_err(|cause| admission_error(runtime, cause))?;
-    Ok(StringElement::Text(output))
+    Ok(output)
 }
 
 #[cfg(test)]

@@ -12,9 +12,12 @@ pub(crate) use borrowed_output::{
     try_transform_string_array_borrowed_indexed,
 };
 pub(crate) use case_output::{
-    transform_character_case, transform_scalar_case, transform_string_array_case, TextCase,
+    transform_borrowed_scalar_case, transform_character_case, transform_scalar_case,
+    transform_string_array_case, TextCase,
 };
-pub(crate) use text_input::{scalar_text_input, text_input_admission, TextInput};
+pub(crate) use text_input::{
+    character_text_row, scalar_text_input, text_input_admission, TextInput,
+};
 
 use runmat_value::{decode_utf16_code_units, CharArray, Utf16CodeUnit, Utf16DecodeError};
 

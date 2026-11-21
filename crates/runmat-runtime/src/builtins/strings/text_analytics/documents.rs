@@ -32,7 +32,10 @@ use runmat_value::{
 };
 
 use crate::builtins::common::tensor as tensor_utils;
-use crate::builtins::strings::common::{char_row_to_string_slice, is_missing_string};
+use crate::builtins::strings::common::{
+    char_row_to_string_slice, character_text_row, is_missing_string, scalar_text_input,
+    text_input_admission, TextInput,
+};
 use crate::builtins::strings::core::compat::scalar_text;
 use crate::builtins::strings::text_analytics::stopwords::{
     stop_words_for_language, StopWordsLanguage,
@@ -2407,17 +2410,103 @@ pub(in crate::builtins::strings::text_analytics) fn documents_from_object(
     object: &ObjectInstance,
     fn_name: &str,
 ) -> BuiltinResult<Vec<Vec<String>>> {
+    let storage = document_storage(object, fn_name)?;
+    let mut documents = Vec::with_capacity(storage.len());
+    for item in storage {
+        documents.push(words_from_word_vector(item, fn_name)?);
+    }
+    Ok(documents)
+}
+
+pub(in crate::builtins::strings::text_analytics) fn document_storage<'a>(
+    object: &'a ObjectInstance,
+    fn_name: &str,
+) -> BuiltinResult<&'a [Value]> {
     let Some(Value::Cell(cell)) = object.properties().get("Documents") else {
         return Err(text_analytics_error(
             fn_name,
             format!("{fn_name}: tokenizedDocument object missing Documents property"),
         ));
     };
-    let mut documents = Vec::with_capacity(cell.data().len());
-    for item in cell.data() {
-        documents.push(words_from_word_vector(item, fn_name)?);
+    Ok(cell.data())
+}
+
+/// Indexed borrowed view of the text forms stored in one document cell.
+/// String words preserve their owner; only the selected character row may
+/// require UTF-16 decoding, through the shared admitted scalar-text path.
+pub(in crate::builtins::strings::text_analytics) struct DocumentWords<'a> {
+    value: &'a Value,
+    len: usize,
+}
+
+impl<'a> DocumentWords<'a> {
+    pub(in crate::builtins::strings::text_analytics) fn new(
+        value: &'a Value,
+        name: &'static str,
+    ) -> BuiltinResult<Self> {
+        let len = match value {
+            Value::String(_) => 1,
+            Value::StringArray(array) => array.data().len(),
+            Value::CharArray(array) => array.rows.max(1),
+            Value::Cell(array) => array.data().len(),
+            _ => {
+                return Err(text_analytics_error(
+                    name,
+                    format!("{name}: expected word vector"),
+                ))
+            }
+        };
+        Ok(Self { value, len })
     }
-    Ok(documents)
+
+    pub(in crate::builtins::strings::text_analytics) fn len(&self) -> usize {
+        self.len
+    }
+
+    pub(in crate::builtins::strings::text_analytics) fn word(
+        &self,
+        index: usize,
+        runtime: Option<&crate::context::RuntimeContext>,
+        name: &'static str,
+    ) -> BuiltinResult<Option<TextInput<'a>>> {
+        let admission = |runtime: &crate::context::RuntimeContext, cause| {
+            text_input_admission(name, runtime, cause)
+        };
+        let invalid_utf16 = |mut error: crate::RuntimeError| {
+            if error
+                .source
+                .as_ref()
+                .is_some_and(|source| source.is::<runmat_value::Utf16DecodeError>())
+            {
+                let mut malformed =
+                    text_analytics_error(name, format!("{name}: malformed UTF-16 character input"));
+                malformed.source = error.source.take();
+                malformed
+            } else {
+                error
+            }
+        };
+        match self.value {
+            Value::String(text) => Ok(text.as_str().map(TextInput::Borrowed)),
+            Value::StringArray(array) => Ok(array.data()[index].as_str().map(TextInput::Borrowed)),
+            Value::CharArray(array) if array.rows == 0 => Ok(Some(TextInput::Borrowed(""))),
+            Value::CharArray(array) => character_text_row(array, index, runtime, admission)
+                .map(Some)
+                .map_err(invalid_utf16),
+            Value::Cell(array) => {
+                let word = scalar_text_input(&array.data()[index], runtime, admission)
+                    .map_err(invalid_utf16)?
+                    .ok_or_else(|| {
+                        text_analytics_error(
+                            name,
+                            format!("{name}: expected a nonmissing text scalar in document cell"),
+                        )
+                    })?;
+                Ok(Some(word))
+            }
+            _ => unreachable!("document word storage was validated"),
+        }
+    }
 }
 
 pub(in crate::builtins::strings::text_analytics) fn replace_tokenized_document_documents(
