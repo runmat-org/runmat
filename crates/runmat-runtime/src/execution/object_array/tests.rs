@@ -304,7 +304,9 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
         execution::{half::construct_with_budget, CpuCooperationBudget, CpuCooperationPolicy},
     };
     use futures::executor::block_on;
-    use runmat_value::{ComplexTensor, IntValue, ObjectInstance};
+    use runmat_value::{
+        Binary16, ComplexTensor, ExactArrayStorage, HalfArray, IntValue, ObjectInstance,
+    };
     use std::{
         future::Future,
         num::NonZeroU64,
@@ -340,8 +342,41 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
     let half = half.half_array().unwrap();
     assert_eq!(half.shape(), [1, 2, 3]);
     assert_eq!(half.as_complex_slice().unwrap()[5].1.to_bits(), 0x8000);
+    for (name, extra) in [
+        ("isobject", None),
+        ("isnumeric", None),
+        ("isa", Some(Value::from("half"))),
+        ("isa", Some(Value::from("float"))),
+    ] {
+        let mut args = vec![value.value().clone()];
+        args.extend(extra);
+        let result = block_on(call_builtin_async_with_outputs_in_context(
+            &runtime, name, &args, 1,
+        ))
+        .unwrap();
+        assert_eq!(result.value(), &Value::Bool(true), "{name}");
+    }
     assert!(ledger.snapshot().live_reserved_bytes > 0);
     drop(value);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    let bits = [0x8000, 0x0001, 0x7d42, 0x7bff];
+    let binary16 = HalfArray::from_shared_real(
+        SharedShape::new_unmanaged(vec![1, 2, 2]),
+        ExactArrayStorage::shared_unbounded(bits.into_iter().map(Binary16::from_bits).collect()),
+    )
+    .unwrap();
+    let existing = Value::Object(ObjectInstance::new_half_unbounded(binary16));
+    let reconverted = call(&[existing], 1).unwrap();
+    let Value::Object(result) = reconverted.value() else {
+        panic!("an issued half operand converts to half");
+    };
+    let result = result.half_array().unwrap();
+    assert_eq!(result.shape(), [1, 2, 2]);
+    for (component, expected) in result.as_real_slice().unwrap().iter().zip(bits) {
+        assert_eq!(component.to_bits(), expected);
+    }
+    drop(reconverted);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
     for (source, expected) in [
@@ -910,6 +945,8 @@ fn intrinsic_half_complex_components_preserve_bits_shape_and_selected_claims() {
         assert!(ledger.snapshot().live_claimed_bytes > retained);
         drop(result);
         assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
+    }
+
     let scalar = Value::Object(ObjectInstance::new_half_unbounded(
         HalfArray::from_value_unbounded(&Value::Num(2.5)).unwrap(),
     ));
