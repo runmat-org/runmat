@@ -79,6 +79,9 @@ pub enum TaskExecutableIdentity {
     ProgramArtifact(ArtifactId),
     /// Exact digest of an admitted canonical binding and catalog revision.
     OwnedBuiltin(Digest),
+    /// Opaque local partition-plan fingerprint. The live range authority
+    /// and native Arrow outputs are never portable scheduler values.
+    SelectedLocalParquet(Digest),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -140,6 +143,23 @@ impl TaskRequest {
                 "unsupported executable-work schema",
             ));
         }
+        if matches!(&self.executable, TaskExecutableIdentity::SelectedLocalParquet(_))
+            && (self.callable.owner_identity != "selected-local-parquet"
+                || !matches!(&self.callable.program, ProgramCallable::Builtin { name } if name.0 == "readall")
+                || !matches!(self.invocation_context, ProgramInvocationContext::Direct)
+                || !self.inputs.is_empty()
+                || !self.environment.entries().is_empty()
+                || self.console.is_some()
+                || self.outputs.requested_outputs != 0
+                || !self.resources.accelerators.is_empty()
+                || !self.resources.required_capabilities.contains(&crate::resource::Capability::ProcessIsolation)
+                || self.retry != RetryPolicy::Never)
+        {
+            return Err(crate::ContractError::invalid(
+                "selected local Parquet task",
+                "the attempt has portable data, unsupported controls, or retry authority",
+            ));
+        }
         if matches!(&self.executable, TaskExecutableIdentity::OwnedBuiltin(_))
             && (!matches!(&self.callable.program, ProgramCallable::Builtin { .. })
                 || self.outputs.owned_work.is_none())
@@ -166,7 +186,7 @@ impl TaskRequest {
     pub fn program_artifact_id(&self) -> Option<ArtifactId> {
         match &self.executable {
             TaskExecutableIdentity::ProgramArtifact(id) => Some(*id),
-            TaskExecutableIdentity::OwnedBuiltin(_) => None,
+            TaskExecutableIdentity::OwnedBuiltin(_) | TaskExecutableIdentity::SelectedLocalParquet(_) => None,
         }
     }
 }

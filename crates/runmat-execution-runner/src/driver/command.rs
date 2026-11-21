@@ -69,6 +69,9 @@ pub enum DriverCommand {
     /// This is used by gang execution so no rank can launch against a
     /// partially registered task set.
     SubmitBatch(Vec<TaskSubmission>),
+    /// Existing scheduler admission for private Parquet work with live,
+    /// process-local authority. Portable submissions cannot use this kind.
+    SubmitSelectedLocalParquetBatch(Vec<TaskSubmission>),
     BackendReport(BackendReport),
     /// Cancel one accepted task without affecting sibling tasks in its scope.
     CancelTask {

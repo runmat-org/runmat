@@ -21,6 +21,13 @@ use runmat_types::EffectKind;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
+mod results;
+mod parent;
+pub use parent::{receive_selected_parquet_partition, StagedParquetPartition};
+pub use results::{
+    ParquetPartitionTerminal, ParquetResultAssembler, ParquetResultPart, SelectedParquetLaunch,
+};
+
 const CONTROL_VERSION: u16 = 1;
 pub(crate) const MAX_REQUEST_FRAME: u64 = 4096;
 // The wire carries at most one base64-encoded part and its fixed-size
@@ -41,7 +48,7 @@ pub struct ParquetRangeTask {
 }
 
 impl ParquetRangeTask {
-    fn validate(&self) -> io::Result<()> {
+    pub(crate) fn validate(&self) -> io::Result<()> {
         if self.version != CONTROL_VERSION
             || self.assignment.backend != PoolBackend::LocalProcesses
             || !self.assignment.resources.accelerator_leases.is_empty()
@@ -55,6 +62,15 @@ impl ParquetRangeTask {
     /// The scheduler's exact original placement, for the private launch.
     pub fn assignment(&self) -> &ProgramExecutionAssignment {
         &self.assignment
+    }
+
+    pub(crate) fn whole_file_bytes(&self) -> io::Result<u64> {
+        if self.extent_start != 0 {
+            return Err(denied(
+                "Parquet decoder requires the selected full file extent",
+            ));
+        }
+        Ok(self.extent_end)
     }
 }
 
@@ -122,29 +138,31 @@ impl ParquetRangeReply {
         if self.request != *pending {
             return Err(denied("Parquet reply does not match its pending request"));
         }
-        let expected = pending.length as usize;
-        if expected == 0 || expected > MAX_WORKSPACE_HOST_PART_BYTES {
-            return Err(invalid("invalid Parquet reply length"));
-        }
-        let padding = (3 - expected % 3) % 3;
-        if self.bytes.len() != expected.div_ceil(3) * 4
-            || self
-                .bytes
-                .as_bytes()
-                .iter()
-                .rev()
-                .take_while(|byte| **byte == b'=')
-                .count()
-                != padding
-        {
-            return Err(invalid("wrong Parquet reply length"));
-        }
-        let bytes = STANDARD.decode(self.bytes).map_err(io::Error::other)?;
-        if bytes.len() != expected {
-            return Err(invalid("wrong decoded Parquet reply length"));
-        }
-        Ok(bytes)
+        decode_exact_part(self.bytes, pending.length as usize)
     }
+}
+
+fn decode_exact_part(encoded: String, expected: usize) -> io::Result<Vec<u8>> {
+    if expected == 0 || expected > MAX_WORKSPACE_HOST_PART_BYTES {
+        return Err(invalid("invalid Parquet control part length"));
+    }
+    let padding = (3 - expected % 3) % 3;
+    if encoded.len() != expected.div_ceil(3) * 4
+        || encoded
+            .as_bytes()
+            .iter()
+            .rev()
+            .take_while(|byte| **byte == b'=')
+            .count()
+            != padding
+    {
+        return Err(invalid("wrong Parquet control part length"));
+    }
+    let bytes = STANDARD.decode(encoded).map_err(io::Error::other)?;
+    if bytes.len() != expected {
+        return Err(invalid("wrong decoded Parquet control part length"));
+    }
+    Ok(bytes)
 }
 
 struct PendingRange {

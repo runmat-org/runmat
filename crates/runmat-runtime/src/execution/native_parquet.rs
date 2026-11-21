@@ -7,12 +7,74 @@ use ::parquet::{
     file::metadata::{FooterTail, PageIndexPolicy, ParquetMetaData, ParquetMetaDataPushDecoder},
     DecodeResult,
 };
-use arrow_array::RecordBatch;
+pub use arrow_array::RecordBatch;
 use bytes::Bytes;
 use std::ops::Range;
 
 mod result;
 pub use result::{encode_parquet_arrow_batch, ParquetPartitionResults};
+
+/// Exact unfiltered physical source admitted for one native partition.
+/// Variables and predicates are interpreted by the owning Runtime. The
+/// worker receives only resolved physical column and row-group indices.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParquetPartitionPlan {
+    pub row_group: Option<u64>,
+    pub root_columns: Option<Vec<u64>>,
+    pub rows: u64,
+    pub batch_rows: u32,
+}
+
+impl ParquetPartitionPlan {
+    pub fn open(self, metadata: ParquetMetaData) -> Result<ParquetArrowReader> {
+        use ::parquet::arrow::{push_decoder::ParquetPushDecoderBuilder, ProjectionMask};
+        use std::sync::Arc;
+
+        if self.batch_rows == 0 {
+            return Err(invalid("Parquet partition batch row extent is zero"));
+        }
+        let mut decoder = ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata))?;
+        let groups = decoder.metadata().row_groups();
+        let rows = if let Some(group) = self.row_group {
+            let group = usize::try_from(group)
+                .ok()
+                .filter(|group| *group < groups.len())
+                .ok_or_else(|| invalid("Parquet partition row group is not in the footer"))?;
+            let rows = u64::try_from(groups[group].num_rows())
+                .map_err(|_| invalid("Parquet partition has an invalid row count"))?;
+            decoder = decoder.with_row_groups(vec![group]);
+            rows
+        } else {
+            groups.iter().try_fold(0_u64, |count, group| {
+                u64::try_from(group.num_rows())
+                    .ok()
+                    .and_then(|rows| count.checked_add(rows))
+                    .ok_or_else(|| invalid("Parquet partition has an invalid row count"))
+            })?
+        };
+        if rows != self.rows {
+            return Err(invalid(
+                "Parquet partition rows differ from the selected footer",
+            ));
+        }
+        if let Some(columns) = self.root_columns {
+            let schema = decoder.parquet_schema();
+            let field_count = schema.root_schema().get_fields().len() as u64;
+            if columns.windows(2).any(|pair| pair[0] >= pair[1])
+                || columns.last().is_some_and(|index| *index >= field_count)
+            {
+                return Err(invalid("Parquet partition columns do not match the footer"));
+            }
+            let mask =
+                ProjectionMask::roots(schema, columns.into_iter().map(|index| index as usize));
+            decoder = decoder.with_projection(mask);
+        }
+        Ok(ParquetArrowReader::new(
+            decoder.with_batch_size(self.batch_rows as usize).build()?,
+        ))
+    }
+}
 
 const PARQUET_HEADER_BYTES: u64 = 4;
 const FOOTER_TRAILER_BYTES: u64 = 8;

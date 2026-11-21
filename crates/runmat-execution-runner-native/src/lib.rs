@@ -312,4 +312,4 @@ pub use typed_fea::{
     CompletedLocalFeaCase, FamilyResultImportLimits, LocalFeaExecution, LocalFeaExecutionOptions,
     LocalFeaMeshObserver, LocalFeaProgressObserver, LocalSweepCase,
 };
-pub use worker::run_worker_stdio;
+pub use worker::{run_parquet_worker_stdio, run_worker_stdio};

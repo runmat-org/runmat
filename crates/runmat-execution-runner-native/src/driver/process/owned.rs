@@ -54,11 +54,6 @@ pub(crate) trait OwnedProcessControl:
         Err("Graph attempt has no admitted collective authority".into())
     }
 
-    /// Only the dedicated local Parquet launch may attach a control port.
-    /// Program/Graph adapters do not inherit it from their Runtime services.
-    fn parquet_ranges(&self) -> Option<&crate::parquet_range::ParquetRangeDriver> {
-        None
-    }
 }
 pub(super) struct LocalControl<'a> {
     pub(super) driver: &'a LocalDriver,
@@ -189,8 +184,11 @@ pub(super) async fn run_process(
     completion: &dyn OwnedProcessControl,
     evidence: &mut ProcessAttemptEvidence,
 ) -> Result<WorkerResponse, TransferFailure> {
-    let parquet_ranges = completion.parquet_ranges();
-    let parquet_stopped = || parquet_ranges.is_some_and(|port| port.is_cancelled());
+    if matches!(request, WorkerLaunchRequest::SelectedParquet { .. }) {
+        return Err(TransferFailure::Infrastructure(
+            "selected Parquet requires its bounded process owner".into(),
+        ));
+    }
     let meters = &evidence.meters;
     let termination = &mut evidence.termination;
     let console = &mut evidence.console;
@@ -354,6 +352,9 @@ pub(super) async fn run_process(
             .validate()
             .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?,
         WorkerLaunchRequest::StagedGraph(_) => {}
+        WorkerLaunchRequest::SelectedParquet { .. } => {
+            unreachable!("selected Parquet was excluded from program launch")
+        }
     }
     let console_controls = match request {
         WorkerLaunchRequest::Reserved(request)
@@ -371,7 +372,7 @@ pub(super) async fn run_process(
                 .invocation_controls
                 .console
         }
-        WorkerLaunchRequest::Direct(_) => None,
+        WorkerLaunchRequest::Direct(_) | WorkerLaunchRequest::SelectedParquet { .. } => None,
     };
     let console_budget = request.console_budget();
     if console_controls.is_some() != console_budget.is_some() {
@@ -397,7 +398,7 @@ pub(super) async fn run_process(
             "worker request exceeds the native message bound".into(),
         ));
     }
-    if completion.is_cancelled() || parquet_stopped() {
+    if completion.is_cancelled() {
         return Err(TransferFailure::Cancelled);
     }
     let graph_scratch = if matches!(request, WorkerLaunchRequest::StagedGraph(_)) {
@@ -560,7 +561,7 @@ pub(super) async fn run_process(
     if let Some(error) = setup_error {
         return Err(error);
     }
-    if completion.is_cancelled() || parquet_stopped() {
+    if completion.is_cancelled() {
         return Err(TransferFailure::Cancelled);
     }
     // Application stdout/stderr require a caller-owned drain before this
@@ -575,13 +576,13 @@ pub(super) async fn run_process(
                 ))?
                 .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?,
             _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                if completion.is_cancelled() || parquet_stopped() {
+                if completion.is_cancelled() {
                     return Err(TransferFailure::Cancelled);
                 }
             }
         }
     };
-    if completion.is_cancelled() || parquet_stopped() {
+    if completion.is_cancelled() {
         return Err(TransferFailure::Cancelled);
     }
     let mut reader = BufReader::new(MeteredIo::new(control.reader, meters.received.clone()));
@@ -599,14 +600,14 @@ pub(super) async fn run_process(
                     break;
                 }
                 _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                    if completion.is_cancelled() || parquet_stopped() {
+                    if completion.is_cancelled() {
                         return Err(TransferFailure::Cancelled);
                     }
                 }
             }
         }
     }
-    if completion.is_cancelled() || parquet_stopped() {
+    if completion.is_cancelled() {
         return Err(TransferFailure::Cancelled);
     }
     let mut last_progress_sequence = 0;
@@ -648,9 +649,6 @@ pub(super) async fn run_process(
                         last_fea_budget = Some(budget);
                     }
                 }
-                if parquet_stopped() {
-                    return Err(TransferFailure::Cancelled);
-                }
                 if completion.is_cancelled() {
                     if let WorkerLaunchRequest::StagedGraph(staged) = &request {
                         if let Some(sent_at) = graph_cancel_sent_at {
@@ -689,68 +687,12 @@ pub(super) async fn run_process(
         }
         if let Ok(message) = serde_json::from_slice::<WorkerProcessMessage>(&payload) {
             match message {
-                WorkerProcessMessage::ParquetRange { request: query } => {
-                    let failure = |error: &str| TransferFailure::Infrastructure(error.into());
-                    let port = parquet_ranges.ok_or_else(|| {
-                        failure("worker requested ungranted local Parquet ranges")
-                    })?;
-                    let assignment = request.assignment().ok_or_else(|| {
-                        failure("Parquet range request has no worker assignment")
-                    })?;
-                    if payload.len() as u64 > crate::parquet_range::MAX_REQUEST_FRAME
-                        || u64::from(limits.max_message_bytes) < crate::parquet_range::MAX_REPLY_FRAME
-                        || assignment.attempt_id != driver.attempt.id
-                        || assignment.task_id != driver.attempt.task_id
-                        || assignment.scope_id != driver.attempt.scope_id
-                        || assignment.pool_id != driver.attempt.task.pool_id
-                        || assignment.worker_id != driver.attempt.worker_id
-                        || assignment.resources != driver.attempt.resource_assignment
-                    {
-                        return Err(failure("Parquet range request exceeds its original process assignment or frame budget"));
-                    }
-                    let stopped = || completion.is_cancelled() || port.is_cancelled();
-                    if stopped() {
-                        return Err(TransferFailure::Cancelled);
-                    }
-                    let exchange = port.exchange(assignment, query);
-                    tokio::pin!(exchange);
-                    let reply = loop {
-                        tokio::select! {
-                            result = &mut exchange => {
-                                break result.map_err(|error| {
-                                    if stopped() {
-                                        TransferFailure::Cancelled
-                                    } else {
-                                        TransferFailure::Infrastructure(error.to_string())
-                                    }
-                                })?
-                            }
-                            _ = tokio::time::sleep(Duration::from_millis(10)) => {
-                                if stopped() {
-                                    return Err(TransferFailure::Cancelled);
-                                }
-                            }
-                        }
-                    };
-                    let payload = runmat_canonical_codec::encode_json_bounded(
-                        &WorkerDriverMessage::ParquetRange { reply },
-                        crate::parquet_range::MAX_REPLY_FRAME,
-                    )
-                    .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
-                    let write = write_payload(&mut writer, &payload, limits);
-                    tokio::pin!(write);
-                    loop {
-                        if stopped() {
-                            return Err(TransferFailure::Cancelled);
-                        }
-                        tokio::select! {
-                            result = &mut write => {
-                                result.map_err(|error| deferred_exchange.record(error))?;
-                                break;
-                            }
-                            _ = tokio::time::sleep(Duration::from_millis(10)) => {}
-                        }
-                    }
+                WorkerProcessMessage::ParquetRange { .. }
+                | WorkerProcessMessage::ParquetResultPart { .. }
+                | WorkerProcessMessage::ParquetPartitionComplete { .. } => {
+                    return Err(TransferFailure::Infrastructure(
+                        "ordinary program worker cannot publish a Parquet result".into(),
+                    ));
                 }
                 WorkerProcessMessage::FeaAdmissionCall { call } => {
                     if payload.len() as u64 > crate::fea_proxy::MAX_FRAME_BYTES { return Err(TransferFailure::Infrastructure("FEA proxy request exceeds its control bound".into())); }
@@ -951,12 +893,12 @@ pub(super) async fn run_process(
             })?
             .response
             .validate_response(&response),
+        WorkerLaunchRequest::SelectedParquet { .. } => {
+            unreachable!("selected Parquet was excluded from program launch")
+        }
     }
     .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
-    if graph_cancel_sent_at.is_some()
-        || completion.cancellation_reason().is_some()
-        || parquet_stopped()
-    {
+    if graph_cancel_sent_at.is_some() || completion.cancellation_reason().is_some() {
         return Err(TransferFailure::Cancelled);
     }
     Ok(response)

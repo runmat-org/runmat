@@ -56,6 +56,15 @@ async fn run(
                 }
             };
         }
+        Ok(Some(runmat_process_host::HiddenMode::ParquetWorker)) => {
+            return match runmat_execution_runner_native::run_parquet_worker_stdio().await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("runmat Parquet worker failed: {error}");
+                    ExitCode::from(2)
+                }
+            };
+        }
         Ok(Some(runmat_process_host::HiddenMode::ExecutionWorker)) => {
             let _otel = runmat::observability::init_from_env();
             let remote = std::env::var_os("RUNMAT_EXECUTION_WORKER_REMOTE").is_some();

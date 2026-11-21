@@ -246,7 +246,21 @@ impl Driver {
         Ok(())
     }
 
-    pub(super) fn submit(&mut self, submission: TaskSubmission) -> RunnerResult<()> {
+    pub(super) fn submit(
+        &mut self,
+        submission: TaskSubmission,
+        selected_local_parquet: bool,
+    ) -> RunnerResult<()> {
+        if selected_local_parquet
+            != matches!(
+                &submission.request.executable,
+                runmat_execution::TaskExecutableIdentity::SelectedLocalParquet(_)
+            )
+        {
+            return Err(RunnerError::Invalid(
+                "selected local Parquet requires its original native admission route".into(),
+            ));
+        }
         submission.retry_resource_envelope()?;
         submission.request.validate_executable().map_err(|error| {
             RunnerError::Invalid(format!("task executable identity is invalid: {error}"))
@@ -258,7 +272,8 @@ impl Driver {
             RunnerError::Invalid(format!("task host requirement is invalid: {error}"))
         })?;
         let value_limits = match &submission.request.executable {
-            runmat_execution::TaskExecutableIdentity::ProgramArtifact(_) => {
+            runmat_execution::TaskExecutableIdentity::ProgramArtifact(_)
+            | runmat_execution::TaskExecutableIdentity::SelectedLocalParquet(_) => {
                 runmat_execution::value::ValueLimits::default()
             }
             runmat_execution::TaskExecutableIdentity::OwnedBuiltin(_) => {
@@ -435,7 +450,11 @@ impl Driver {
         Ok(())
     }
 
-    pub(super) fn submit_batch(&mut self, submissions: Vec<TaskSubmission>) -> RunnerResult<()> {
+    pub(super) fn submit_batch(
+        &mut self,
+        submissions: Vec<TaskSubmission>,
+        selected_local_parquet: bool,
+    ) -> RunnerResult<()> {
         if submissions.is_empty() {
             return Err(RunnerError::Invalid(
                 "task submission batch must not be empty".into(),
@@ -443,7 +462,7 @@ impl Driver {
         }
         let mut staged = Driver::from_snapshot(self.snapshot.clone())?;
         for submission in submissions {
-            staged.submit(submission)?;
+            staged.submit(submission, selected_local_parquet)?;
         }
         self.snapshot = staged.snapshot;
         Ok(())

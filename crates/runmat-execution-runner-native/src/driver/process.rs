@@ -462,6 +462,11 @@ fn launch_attempt(
         | WorkerLaunchRequest::ReservedConsole { request, .. } => &request.request().context,
         WorkerLaunchRequest::ReservedFea(launch) => &launch.request.request().context,
         WorkerLaunchRequest::StagedGraph(request) => &request.staged_graph_v10.context,
+        WorkerLaunchRequest::SelectedParquet { .. } => {
+            return Err(TransferFailure::Infrastructure(
+                "selected Parquet cannot enter the program launcher".into(),
+            ));
+        }
     };
     let spmd_rank = match context {
         runmat_execution::ProgramInvocationContext::SpmdTask { task } => {

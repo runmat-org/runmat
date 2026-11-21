@@ -26,6 +26,9 @@ pub(crate) enum WorkerLaunchRequest {
         console_budget: runmat_execution::console::ConsoleBudget,
     },
     StagedGraph(Box<StagedGraphWorkerLaunch>),
+    SelectedParquet {
+        selected_parquet_v1: Box<crate::parquet_range::SelectedParquetLaunch>,
+    },
 }
 
 /// Replaces the existing request allocation; it does not nest another request
@@ -100,6 +103,9 @@ impl WorkerLaunchRequest {
             | Self::ReservedConsole { request, .. } => request.request().assignment.as_ref(),
             Self::ReservedFea(launch) => launch.request.request().assignment.as_ref(),
             Self::StagedGraph(graph) => Some(&graph.staged_graph_v10.assignment),
+            Self::SelectedParquet { selected_parquet_v1 } => {
+                Some(selected_parquet_v1.task.assignment())
+            }
             _ => None,
         }
     }
@@ -119,7 +125,7 @@ impl WorkerLaunchRequest {
             Self::ReservedFea(launch) => launch.console_budget,
             Self::ReservedConsole { console_budget, .. } => Some(*console_budget),
             Self::StagedGraph(graph) => graph.staged_graph_v10.console_budget,
-            Self::Direct(_) | Self::Reserved(_) => None,
+            Self::Direct(_) | Self::Reserved(_) | Self::SelectedParquet { .. } => None,
         }
     }
 }
@@ -187,6 +193,12 @@ impl ProgramProgress {
 pub enum WorkerProcessMessage {
     ParquetRange {
         request: crate::parquet_range::ParquetRangeRequest,
+    },
+    ParquetResultPart {
+        part: crate::parquet_range::ParquetResultPart,
+    },
+    ParquetPartitionComplete {
+        terminal: crate::parquet_range::ParquetPartitionTerminal,
     },
     FeaAdmissionCall {
         call: crate::fea_proxy::Call,

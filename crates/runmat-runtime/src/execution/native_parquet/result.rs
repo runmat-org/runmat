@@ -67,6 +67,14 @@ impl ParquetPartitionResults {
         }
     }
 
+    pub fn next_batch_ordinal(&self) -> u64 {
+        self.next_batch
+    }
+
+    pub fn max_batch_bytes(&self) -> usize {
+        self.max_batch_bytes
+    }
+
     /// Reject missing/replayed ordinals, wrong schemas, or impossible
     /// extents before making this batch visible to selected table projection.
     pub fn accept(&mut self, ordinal: u64, input: &[u8]) -> io::Result<RecordBatch> {
