@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // Concept bracket: 50 mm legs, 60 mm wide, 5 mm thick.
 part bracket {
     sketch angle_profile on origin.xy {
@@ -15,12 +12,12 @@ part bracket {
     feature bottom_holes = hole(
         face = feature.body.face.side(angle_profile.bottom),
         at = { a = point(25 mm, 0 mm, 15 mm), b = point(25 mm, 0 mm, 30 mm), c = point(25 mm, 0 mm, 45 mm) },
-        diameter = 6.5 mm, through_all
+        diameter = 6.5 mm, through_all = true,
     )
     feature back_holes = hole(
         face = feature.body.face.side(angle_profile.back),
         at = { a = point(0 mm, 25 mm, 15 mm), b = point(0 mm, 25 mm, 30 mm), c = point(0 mm, 25 mm, 45 mm) },
-        diameter = 6.5 mm, through_all
+        diameter = 6.5 mm, through_all = true,
     )
     // Round the bracket perimeter, inside corner, and both rims of every hole.
     feature edge_rounds = fillet(
@@ -54,9 +51,9 @@ part bracket {
             edges_between(feature.back_holes.face.wall(c), feature.body.face.side(angle_profile.back)),
             edges_between(feature.back_holes.face.wall(a), feature.body.face.side(angle_profile.inner_upright)),
             edges_between(feature.back_holes.face.wall(b), feature.body.face.side(angle_profile.inner_upright)),
-            edges_between(feature.back_holes.face.wall(c), feature.body.face.side(angle_profile.inner_upright))
+            edges_between(feature.back_holes.face.wall(c), feature.body.face.side(angle_profile.inner_upright)),
         ],
-        radius = 0.5 mm
+        radius = 0.5 mm,
     )
-    output bracket = { body = feature.body.body, material = "material.aluminum_6061" }
+    output bracket = { body = feature.body.body, material = material.aluminum_6061 }
 }

@@ -6,10 +6,7 @@ use runmat_circuit::runtime::{self, CompileOptions, Files};
 
 const PATH: &str = "/p/reg.circuit";
 
-const CIRCUIT: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const CIRCUIT: &str = r#"circuit reg {
     root = main
 
     sheet main {

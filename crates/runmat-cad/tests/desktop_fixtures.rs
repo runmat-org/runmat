@@ -214,7 +214,7 @@ fn bracket() -> PartDocument {
         "top",
         TopoKind::Face,
         vec![Reference::end_cap("body")],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     d.regions.push(region(
         "cut_wall",
@@ -502,7 +502,6 @@ fn drawing() -> DrawingDocument {
     };
     DrawingDocument {
         path: FilePath::new("rig.drawing"),
-        header: Default::default(),
         formats: vec![SheetFormat {
             standard: Default::default(),
             units: Default::default(),
@@ -642,7 +641,7 @@ fn the_drawing_fixture_round_trips_through_text() {
     let text = runmat_cad::syntax::print_drawing(&document, &[]).unwrap();
     // The drawing names its model by symbol: `model = { assembly = rig }` in its folder.
     assert!(text.contains("model = { assembly = rig }"), "{text}");
-    let rig = "runmat 0.7\nstd 1\n\nassembly rig {\n}\n";
+    let rig = "assembly rig {\n}\n";
     let scope = runmat_cad::modules::ModuleScope::from_files([
         (document.path.0.as_str(), text.as_str()),
         ("rig.assembly", rig),

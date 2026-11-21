@@ -336,7 +336,7 @@ fn hinge_run(
     (run, base)
 }
 
-const HINGE: &str = "runmat 0.7\nstd 1\n\nassembly hinge {\n    use part block as base\n    use part arm as arm {\n        fixed = false\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = { anchor = origin } }\n    connector root = { occurrence = [{ name = arm }], anchor = { anchor = origin } }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n    motion swing = { kind = dynamic, duration = 3 s, rate = 200, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2] }\n    motion wound = { kind = dynamic, duration = 1 s, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2], springs = [{ mate = hinge, stiffness = 2 N*m/rad, damping = 0.01 N*m*s/rad, free = 30 deg }], motors = [{ mate = hinge, torque = 0.3 N*m }] }\n}\n";
+const HINGE: &str = "assembly hinge {\n    use part block as base\n    use part arm as arm {\n        fixed = false\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = origin }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n    motion swing = { kind = dynamic, duration = 3 s, rate = 200, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2] }\n    motion wound = { kind = dynamic, duration = 1 s, gravity = [0 m/s^2, -9.80665 m/s^2, 0 m/s^2], springs = [{ mate = hinge, stiffness = 2 N*m/rad, damping = 0.01 N*m*s/rad, free = 30 deg }], motors = [{ mate = hinge, torque = 0.3 N*m }] }\n}\n";
 
 /// The same check end to end: an assembly with a hinged arm whose part carries its mass,
 /// centre of mass and inertia, studied with `kind = dynamic`.
@@ -482,7 +482,7 @@ fn a_fast_swing_gets_frames_close_enough_for_a_smooth_trail() {
     assert_eq!(run.times.len(), 31, "{:?}", run.times.len());
 }
 
-const SWEEP: &str = "runmat 0.7\nstd 1\n\nassembly hinge {\n    use part block as base\n    use part arm as arm {\n        fixed = false\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = { anchor = origin } }\n    connector root = { occurrence = [{ name = arm }], anchor = { anchor = origin } }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n    motion sweep = { duration = 3 s, drives = [{ mate = hinge, from = 0 deg, to = 180 deg }], track = arm }\n    motion rise = { duration = 2 s, law = cycloidal, drives = [{ mate = hinge, from = 0 deg, to = 90 deg }], track = arm }\n}\n";
+const SWEEP: &str = "assembly hinge {\n    use part block as base\n    use part arm as arm {\n        fixed = false\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = origin }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n    motion sweep = { duration = 3 s, drives = [{ mate = hinge, from = 0 deg, to = 180 deg }], track = arm }\n    motion rise = { duration = 2 s, law = cycloidal, drives = [{ mate = hinge, from = 0 deg, to = 90 deg }], track = arm }\n}\n";
 
 /// A kinematic sweep at a constant 60°/s carries the arm's box centre, 30 mm from the hinge, at
 /// exactly ω r and ω² r at every frame, the first and last included: the rates come from the

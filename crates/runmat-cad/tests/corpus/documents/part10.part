@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -16,10 +13,10 @@ part bracket {
     feature pull = direct.move_faces(
         faces = [feature.body.face.end],
         motion = offset(distance = 5 mm),
-        keep = [{ keep = parallel, a = feature.body.face.end, b = feature.body.face.start }]
+        keep = [{ keep = parallel, a = feature.body.face.end, b = feature.body.face.start }],
     )
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 
     region top : face = { select = [feature.body.face.end], expect = exactly_one }
 }

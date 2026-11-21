@@ -33,7 +33,7 @@
     },
     {
       "name": "keyword.control.circuit-layout",
-      "match": "(?<![\\w])(?:constrain|property|publish|layout|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|property|layout|export|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.circuit-layout",
@@ -68,12 +68,12 @@
         "words": [
           "check",
           "constrain",
+          "export",
           "input",
           "layout",
           "let",
           "link",
           "property",
-          "publish",
           "runmat",
           "solved",
           "std",

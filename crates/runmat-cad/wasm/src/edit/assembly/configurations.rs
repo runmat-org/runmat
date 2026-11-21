@@ -48,7 +48,7 @@ fn input_values(
         return Ok(BTreeMap::new());
     }
     let source = format!(
-        "runmat 0.7\nstd 1\n\nassembly values {{\n    configuration c = {{ overrides = {{ {values} }} }}\n}}\n"
+        "assembly values {{\n    configuration c = {{ overrides = {{ {values} }} }}\n}}\n"
     );
     let parsed = parse_assembly("/values.assembly", &source);
     let read = parsed

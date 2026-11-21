@@ -85,7 +85,7 @@ fn bracket() -> PartDocument {
         "top",
         TopoKind::Face,
         vec![Reference::end_cap("body")],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     d.regions.push(region(
         "cut_wall",
@@ -213,7 +213,6 @@ fn drawing() -> DrawingDocument {
     };
     DrawingDocument {
         path: FilePath::new("rig.drawing"),
-        header: Default::default(),
         formats: vec![SheetFormat {
             standard: Default::default(),
             units: Default::default(),
@@ -887,10 +886,7 @@ fn a_section_view_keeps_its_title_offset_and_sides_through_text() {
 
 #[test]
 fn assembly_view_annotations_name_their_occurrences_through_text() {
-    let text = r#"runmat 0.7
-std 1
-
-drawing plans {
+    let text = r#"drawing plans {
     format d = { size = { size = ansi, name = D }, title_block = [], units = ft_in }
     sheet "1" = { format = d, scale = [1, 48], projection = third_angle }
     view plan = standard(orientation = top, sheet = "1", model = { assembly = house }, at = [300, 300], display = visible_lines)

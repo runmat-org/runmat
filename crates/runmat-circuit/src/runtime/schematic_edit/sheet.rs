@@ -405,7 +405,7 @@ fn blanket_entries(
     if !value.contains('=') {
         return Ok((Some(value.to_owned()), Default::default()));
     }
-    let probe = format!("runmat 0.7\nstd 1\n\ncircuit probe {{\n    root = s\n\n    sheet s {{\n        blanket b = {{ nets = [N], {value} }}\n    }}\n}}\n");
+    let probe = format!("circuit probe {{\n    root = s\n\n    sheet s {{\n        blanket b = {{ nets = [N], {value} }}\n    }}\n}}\n");
     let read = crate::syntax::parse_circuit("blanket", &probe);
     let bad = || {
         EditError::new(format!(
@@ -463,7 +463,7 @@ fn net_parameters(
     value: &str,
 ) -> Result<std::collections::BTreeMap<String, crate::ir::Param>, EditError> {
     const RESERVED: [&str; 3] = ["class", "global", "renamed_from"];
-    let probe = format!("runmat 0.7\nstd 1\n\ncircuit probe {{\n    root = s\n\n    sheet s {{\n        net N = {{ {value} }}\n    }}\n}}\n");
+    let probe = format!("circuit probe {{\n    root = s\n\n    sheet s {{\n        net N = {{ {value} }}\n    }}\n}}\n");
     let read = crate::syntax::parse_circuit("parameters", &probe);
     let bad = || {
         EditError::new(format!("`{value}` isn't a parameter list; write entries such as `max_length = 50 mm, impedance = 90 ohm`"))

@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A memory byte lane: an MCU drives eight data lines through 10 Ω series resistors to an
 // 2x5 header (two ground pins). Each line is one signal across its resistor, tuned with the others to one
 // delay.

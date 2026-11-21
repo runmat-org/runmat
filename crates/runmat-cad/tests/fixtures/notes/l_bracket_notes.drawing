@@ -1,17 +1,14 @@
-runmat 0.7
-std 1
-
 // The L bracket with its sheet notes in the general notes: a numbered list above the title
 // block, each note wrapping with a hanging indent under its number.
 drawing l_bracket_notes {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [
             { label = "Title", source = { source = property, name = description } },
             { label = "Material", source = { source = property, name = material } },
             { label = "Scale", source = { source = scale } },
             { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } }
+            { label = "Rev", source = { source = revision } },
         ]
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
@@ -33,8 +30,8 @@ drawing l_bracket_notes {
         rows = [
             "LEG THICKNESS: 3 mm EACH. MATERIAL: {material}. BREAK SHARP EDGES; DEBURR ALL HOLES BOTH SIDES.",
             "GENERAL TOLERANCES: ISO 2768-mK WHERE NO INDIVIDUAL TOLERANCE IS SHOWN. HOLE DIAMETER LIMIT: 5.5 TO 5.7 mm. POSITION: ⌀0.2 mm EACH HOLE TO DATUMS A, B AND C.",
-            "6X ⌀5.5 THRU, M5 CLEARANCE, 3 PER LEG. HOLE POSITIONS: X: 15, 30, 45 mm FROM DATUM C; 25 mm FROM THE BEND ON EACH LEG."
+            "6X ⌀5.5 THRU, M5 CLEARANCE, 3 PER LEG. HOLE POSITIONS: X: 15, 30, 45 mm FROM DATUM C; 25 mm FROM THE BEND ON EACH LEG.",
         ],
-        sheet = "1"
+        sheet = "1",
     )
 }

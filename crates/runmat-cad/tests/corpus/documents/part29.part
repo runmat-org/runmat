@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -19,16 +16,16 @@ part bracket {
         p3 = line(start = [40 mm, 30 mm], end = [20 mm, 30 mm])
         p4 = line(start = [20 mm, 30 mm], end = [20 mm, 10 mm])
     }
-    feature pocket = extrude(profile = sketch.s_pocket, distance = 4 mm, reverse, mode = cut)
+    feature pocket = extrude(profile = sketch.s_pocket, distance = 4 mm, reverse = true, mode = cut)
     feature heal = direct.delete_faces(
         faces = [
             feature.pocket.face.side(s_pocket.p1),
             feature.pocket.face.side(s_pocket.p2),
             feature.pocket.face.side(s_pocket.p3),
             feature.pocket.face.side(s_pocket.p4),
-            feature.pocket.face.end
-        ]
+            feature.pocket.face.end,
+        ],
     )
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 }

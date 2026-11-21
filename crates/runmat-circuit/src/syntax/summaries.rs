@@ -25,7 +25,7 @@ pub fn summary(word: &str) -> Option<&'static str> {
         "text" => "A note on a sheet or board.",
         "simulation" => "A circuit simulation: sources, models, analyses and measures.",
         "source" => "A stimulus source in a simulation.",
-        "model" => "A device model a simulation uses.",
+        "spice_model" => "A SPICE device model a simulation uses.",
         "tolerance" => "Component tolerances a Monte Carlo analysis varies.",
         "analysis" => {
             "One simulation analysis: op, dc, ac, tran, noise, monte_carlo or temperature."

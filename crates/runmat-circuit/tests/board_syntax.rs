@@ -622,7 +622,7 @@ fn written_forms_and_diagnostics() {
     let named = parse_board("other.circuit.layout", &file(""));
     assert!(named.diagnostics[0].message.contains("its file is `other`"));
     // `use` lines are kept and printed.
-    let used = parse_board(PATH, &format!("runmat 0.7\nuse circuit ctl\n{}", file("")));
+    let used = parse_board(PATH, &format!("use circuit ctl\n{}", file("")));
     assert!(used.diagnostics.is_empty(), "{:#?}", used.diagnostics);
     assert_eq!(used.uses[0].symbol, Some(("circuit".into(), "ctl".into())));
     let printed = print_board(used.board.as_ref().unwrap(), &used.uses);

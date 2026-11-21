@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 const PATH: &str = "/p/plate.part";
 
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    input width : length = 40 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 20 mm])\n        l3 = line(start = [input.width, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1 mm)\n    region top : face = { select = [feature.body.face.end], expect = exactly_one }\n}\n";
+const PLATE: &str = "part plate {\n    input width : length = 40 mm\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 20 mm])\n        l3 = line(start = [input.width, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1 mm)\n    region top : face = { select = [feature.body.face.end], expect = exactly_one }\n}\n";
 
 fn run(text: &str, files: &Files, request: Value) -> Value {
     serde_json::from_str(&edit_json(PATH, text, files, &request.to_string())).unwrap()
@@ -42,7 +42,7 @@ fn statuses(text: &str) -> Vec<(String, String)> {
 
 #[test]
 fn rename_follows_references_in_the_part_and_its_drawings() {
-    let drawing = "runmat 0.7\nstd 1\n\ndrawing plate {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = plate }, at = [100, 100], display = visible_lines)\n    annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n}\n";
+    let drawing = "drawing plate {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = plate }, at = [100, 100], display = visible_lines)\n    annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n}\n";
     let files: Files = [("/p/plate.drawing".to_owned(), drawing.to_owned())].into();
     let out = run(
         PLATE,
@@ -74,7 +74,7 @@ fn input_and_region_renames_follow_into_assemblies_and_studies() {
         "\n}\n",
         "\n    output plate = { body = feature.body.body }\n}\n",
     );
-    let assembly = "runmat 0.7\nstd 1\n\nassembly frame {\n    use part plate as left {\n        configuration = { select = inputs, values = { width = 30 mm } }\n    }\n}\n";
+    let assembly = "assembly frame {\n    use part plate as left {\n        configuration = { select = inputs, values = { width = 30 mm } }\n    }\n}\n";
     let study = "geometry plate {\n    file = \"../p/plate.part\"\n    units = mm\n    region deck : face { select name \"top\"; expect exactly_one }\n}\n";
     let files: Files = [
         ("/p/frame.assembly".to_owned(), assembly.to_owned()),

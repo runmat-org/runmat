@@ -23,7 +23,8 @@ pub enum Dialect {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GenericForm {
-    /// `runmat <version>` and `std <version>`.
+    /// `runmat <version>` and `std <version>`: removed in 0.7.4. The parser reports the
+    /// lines so the project's `runmat.toml` states the version instead.
     VersionHeader,
     /// `use <kind> <name> from "<path>" [@ "<pin>"] [as <alias>] [{ … }]`, `use "<folder>"`.
     Use,
@@ -31,7 +32,7 @@ pub enum GenericForm {
     Constrain,
     /// `when <condition> { … }`.
     When,
-    /// `publish <name> [= <value>]`.
+    /// `export <name> [= <value>]`: a value or geometry other files may bind to.
     Publish,
     /// `check <name> [= <value> | { … }]`.
     Check,
@@ -64,7 +65,7 @@ impl GenericForm {
             GenericForm::Use => "use",
             GenericForm::Constrain => "constrain",
             GenericForm::When => "when",
-            GenericForm::Publish => "publish",
+            GenericForm::Publish => "export",
             GenericForm::Check => "check",
             GenericForm::Property => "property",
             GenericForm::Link => "link",
@@ -78,7 +79,7 @@ impl GenericForm {
     pub const fn summary(self) -> &'static str {
         match self {
             GenericForm::VersionHeader => {
-                "The language version the file is written in (`runmat 0.7`, `std 1`)."
+                "Removed in 0.7.4: a project states its RunMat version once, in `runmat.toml`."
             }
             GenericForm::Use => {
                 "Brings in another design, a library or a folder of designs by path."
@@ -87,7 +88,7 @@ impl GenericForm {
                 "A condition the design must meet; with `=`, a relation the solver keeps."
             }
             GenericForm::When => "Statements that apply only while a condition holds.",
-            GenericForm::Publish => "A named value or geometry other files may read.",
+            GenericForm::Publish => "A named value or geometry other files may bind to.",
             GenericForm::Check => "A named check the design reports on.",
             GenericForm::Property => "A named property carried into parts lists and exports.",
             GenericForm::Link => "Links an item in this file to one in another file.",
@@ -103,11 +104,9 @@ pub fn word_summary(word: &str) -> Option<&'static str> {
         return Some(form.summary());
     }
     Some(match word {
-        STD_HEADER_WORD => "The standard library version the file is written against.",
         "let" => "A named value computed from inputs, other values or a `.m` function.",
         "input" => "A named, typed value people change: `input width : length = 80 mm`.",
         "true" | "false" => "A flag's value.",
-        "none" => "No value.",
         "on" => "The plane, face or item a block is placed on.",
         "of" => "The item a block describes.",
         "from" => "Where something comes from: a file path or a base item.",

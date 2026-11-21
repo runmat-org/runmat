@@ -61,9 +61,6 @@ end
 ```
 
 ```circuit file=baro.circuit
-runmat 0.7
-std 1
-
 // A barometric pressure sensor on I2C, powered from a 5 V connector through a 3.3 V regulator.
 circuit baro {
     root = main

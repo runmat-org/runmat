@@ -19,12 +19,12 @@ fn plate(x: f64, split: bool) -> String {
     };
     let rest = "        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n";
     let circle = format!("        c1 = circle(center = [{x} mm, 10 mm], radius = 3 mm)\n");
-    format!("runmat 0.7\nstd 1\n\npart plate {{\n    sketch s1 on origin.xy {{\n{front}{rest}{circle}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = {{ body = feature.body.body }}\n}}\n")
+    format!("part plate {{\n    sketch s1 on origin.xy {{\n{front}{rest}{circle}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = {{ body = feature.body.body }}\n}}\n")
 }
 
-const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
+const PIN: &str = "part pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
 
-const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as plate\n    use part pin as pin {\n        placement = { placement = offset, offset = { translation = [60 mm, 30 mm, 25 mm] } }\n    }\n}\n";
+const RIG: &str = "assembly rig {\n    use part plate as plate\n    use part pin as pin {\n        placement = offset(translation = [60 mm, 30 mm, 25 mm])\n    }\n}\n";
 
 fn compile(text: &str, files: &Value) -> Value {
     let out = call(

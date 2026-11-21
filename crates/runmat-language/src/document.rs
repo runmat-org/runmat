@@ -6,15 +6,12 @@
 //! form back as source, so every dialect gets the same statement shapes:
 //!
 //! ```text
-//! runmat 0.7
-//! std 1
-//!
 //! use material aluminum from "./materials"
 //!
 //! part bracket {
 //!     input width : length = 80 mm                       // <word> <id> [: <type>] = <value>
 //!     feature body = extrude { profile = …, extent = … } // tagged: <tag> { fields }
-//!     publish hardpoint = { publishes = region, region = mount }
+//!     export hardpoint = region(region = mount)
 //!     material = { body = …, material = … }              // an unnamed entry
 //!     link verifies feature.body to "checks/mass.fea#check.mass_budget"
 //!     closed = true                                      // any other model field
@@ -46,8 +43,6 @@ pub struct DocumentGrammar {
     pub name_field: Option<&'static str>,
     /// The model field holding the file path, filled from the path given to the parser.
     pub path_field: Option<&'static str>,
-    /// The model field holding `{ language, std }`, written as the version header.
-    pub header_field: Option<&'static str>,
     pub collections: &'static [Collection],
     pub links: Option<LinkGrammar>,
 }
@@ -377,18 +372,6 @@ pub fn parse_document(
             .fields
             .push((field.to_string(), Json::String(path.to_string())));
     }
-    if let Some(field) = grammar.header_field {
-        let mut header = Vec::new();
-        if let Some(language) = file.version(false) {
-            header.push(("language".to_string(), Json::String(language)));
-        }
-        if let Some(std) = file.version(true) {
-            header.push(("std".to_string(), Json::String(std)));
-        }
-        if !header.is_empty() {
-            parse.fields.push((field.to_string(), Json::Object(header)));
-        }
-    }
     let mut uses = Vec::new();
     let mut declaration_span = Span { start: 0, end: 0 };
     let mut seen_declaration = false;
@@ -542,7 +525,12 @@ impl Parse<'_> {
                 );
             }
             Statement::Publish(publish) => {
-                self.named_form("publish", publish.name(), publish.value(), span)
+                self.named_form(
+                    crate::GenericForm::Publish.word(),
+                    publish.name(),
+                    publish.value(),
+                    span,
+                )
             }
             Statement::Check(check) => match check.block() {
                 Some(block) => self.check_block(check.name(), block, span),
@@ -1165,7 +1153,6 @@ impl Parse<'_> {
         let reserved = [
             self.grammar.name_field,
             self.grammar.path_field,
-            self.grammar.header_field,
         ]
         .into_iter()
         .flatten()
@@ -1301,14 +1288,6 @@ pub fn print_document(
         .ok_or_else(|| PrintError("the model does not deserialise".into()))?
         .to_value();
     let mut out = String::new();
-    if let Some(header) = grammar.header_field.and_then(|field| json.get(field)) {
-        for (word, key) in [("runmat", "language"), ("std", "std")] {
-            if let Some(version) = header.get(key).and_then(Json::as_str) {
-                out.push_str(&format!("{word} {}\n", version_text(version)));
-            }
-        }
-        out.push('\n');
-    }
     for item in uses {
         out.push_str(&item.print());
         out.push('\n');
@@ -1356,7 +1335,7 @@ pub fn print_document(
     }
     let mut extra = Vec::new();
     for (key, value) in fields {
-        let handled = [grammar.name_field, grammar.path_field, grammar.header_field]
+        let handled = [grammar.name_field, grammar.path_field]
             .into_iter()
             .flatten()
             .chain(grammar.collections.iter().map(|c| c.field))
@@ -1395,18 +1374,6 @@ pub fn print_document(
     Ok(out)
 }
 
-fn version_text(version: &str) -> String {
-    let stream = crate::lexical::tokenize_design(version);
-    let single_number = stream.diagnostics.is_empty()
-        && stream.tokens.len() == 2
-        && stream.tokens[0].kind == crate::lexical::FeaTokenKind::Number
-        && stream.tokens[0].span.end == version.len();
-    if single_number || is_bare_word(version) {
-        version.to_string()
-    } else {
-        quote(version)
-    }
-}
 
 #[derive(Debug, Clone)]
 enum Step {

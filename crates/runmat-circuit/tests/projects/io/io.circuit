@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 circuit io {
     net_class analog = { clearance = "0.20 mm" }
     net_class power = { track_width = "0.40 mm" }
@@ -47,8 +44,8 @@ circuit io {
         bus AIN = [AIN0, AIN1, AIN2]
         bus ADC = [ADC0, ADC1, ADC2]
         instance ch = {
-            sheet = channel,
-            repeat = 3,
+            sheet = channel
+            repeat = 3
             bind = { IN = { bus = AIN, offset = 0 }, OUT = { bus = ADC, offset = 0 } }
         }
         connect = [net.ADC0, U9000.IO0]

@@ -1,0 +1,715 @@
+#!/usr/bin/env node
+// Converts RunMat design sources from the 0.7.2 syntax to the 0.7.4 syntax.
+//
+// The conversion is mechanical and keeps comments and layout wherever the form does not
+// change. It is the core of the 0.7.4 "Convert" tool (decision 34): `convertDesignSource`
+// takes one file's text and its dialect and returns the new text, and the command line
+// rewrites design files, Markdown code fences and design sources embedded in Rust and
+// TypeScript string literals.
+//
+//   node scripts/design/convert-074.mjs [--check] [--report] <file or folder>…
+//
+// `--check` writes nothing and exits 1 when a file would change. Every rule is listed in
+// RULES below; `docs/design/language/converting-to-074.md` is the reader's guide to them.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const DIALECTS = ['part', 'assembly', 'drawing', 'circuit', 'circuit.layout'];
+
+/** The rules this converter applies, in order, for the conversion guide. */
+export const RULES = [
+  ['header', 'The `runmat 0.7` and `std 1` header lines are removed.'],
+  ['separators', '`;` between statements becomes a line break.'],
+  ['flags', 'A word alone in a call turns an option on: `suppressed` becomes `suppressed = true`.'],
+  ['expect', '`at_least_one` becomes `one_or_more`.'],
+  ['export', '`publish` becomes `export`.'],
+  ['camera', 'A part or assembly camera, `view hero = { … }`, becomes `camera hero = { … }`.'],
+  ['spice_model', 'A circuit SPICE model, `model "X" = { … }`, becomes `spice_model "X" = { … }`.'],
+  ['material', 'A material named by a string, `material = "material.pex"`, becomes the reference `material.pex`.'],
+  ['analysis', 'A circuit analysis, `analysis x = ac { … }`, becomes `analysis x : ac = { … }`.'],
+  ['variants', 'A tagged record, `placement = { placement = offset, offset = { … } }`, becomes a call, `placement = offset(…)`.'],
+  ['records', 'A record written over several lines has one entry per line and no commas.'],
+];
+
+// ---------------------------------------------------------------------------------------
+// Tokens
+
+const PUNCT2 = ['..', '==', '!=', '<=', '>='];
+
+export function tokenize(text) {
+  const tokens = [];
+  let i = 0;
+  const push = (kind, start) => tokens.push({ kind, text: text.slice(start, i), start, end: i });
+  while (i < text.length) {
+    const start = i;
+    const c = text[i];
+    if (c === '\n') {
+      i++;
+      push('nl', start);
+    } else if (c === ' ' || c === '\t' || c === '\r') {
+      while (i < text.length && ' \t\r'.includes(text[i])) i++;
+      push('ws', start);
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+      push('comment', start);
+    } else if (c === '"' || c === "'") {
+      i++;
+      while (i < text.length && text[i] !== c && text[i] !== '\n') {
+        if (text[i] === '\\') i++;
+        i++;
+      }
+      if (text[i] === c) i++;
+      push('string', start);
+    } else if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(text[i + 1] ?? ''))) {
+      while (i < text.length && /[0-9_]/.test(text[i])) i++;
+      if (text[i] === '.' && text[i + 1] !== '.') {
+        i++;
+        while (i < text.length && /[0-9_]/.test(text[i])) i++;
+      }
+      if (/[eE]/.test(text[i] ?? '') && /[-+0-9]/.test(text[i + 1] ?? '')) {
+        const save = i;
+        i++;
+        if (/[-+]/.test(text[i])) i++;
+        if (/[0-9]/.test(text[i] ?? '')) {
+          while (i < text.length && /[0-9]/.test(text[i])) i++;
+        } else {
+          i = save;
+        }
+      }
+      push('number', start);
+    } else if (/[\p{L}_°µ]/u.test(c)) {
+      i += c.length;
+      while (i < text.length && /[\p{L}\p{N}_]/u.test(text[i])) i++;
+      push('ident', start);
+    } else if (c === '+' && text.startsWith('+/-', i)) {
+      i += 3;
+      push('punct', start);
+    } else {
+      const two = text.slice(i, i + 2);
+      i += PUNCT2.includes(two) ? 2 : 1;
+      push('punct', start);
+    }
+  }
+  return tokens;
+}
+
+const isTrivia = (t) => t.kind === 'ws' || t.kind === 'nl' || t.kind === 'comment';
+const OPEN = { '{': '}', '[': ']', '(': ')' };
+
+/** Index of the bracket closing the one at `open`, or -1. */
+function closing(tokens, open) {
+  let depth = 0;
+  for (let i = open; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.kind !== 'punct') continue;
+    if (t.text in OPEN) depth++;
+    else if (t.text === '}' || t.text === ']' || t.text === ')') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function nextSignificant(tokens, i) {
+  while (i < tokens.length && isTrivia(tokens[i])) i++;
+  return i;
+}
+
+function prevSignificant(tokens, i) {
+  while (i >= 0 && isTrivia(tokens[i])) i--;
+  return i;
+}
+
+/** The indentation of the line holding token `i`. */
+function lineIndent(tokens, i) {
+  let j = i;
+  while (j > 0 && tokens[j - 1].kind !== 'nl') j--;
+  return tokens[j] && tokens[j].kind === 'ws' ? tokens[j].text : '';
+}
+
+/**
+ * Splits the inside of a bracket group into its items: separated by commas at depth zero,
+ * and for records also by line breaks between complete entries. Each item is
+ * `{ start, end }` over significant tokens (inclusive start, exclusive end), plus the
+ * comment tokens that trail it on its line.
+ */
+function splitItems(tokens, open, close, record) {
+  const items = [];
+  let i = nextSignificant(tokens, open + 1);
+  let start = i;
+  let depth = 0;
+  let lastSig = -1;
+  const finish = (end) => {
+    if (start < end && lastSig >= start) items.push({ start, end: lastSig + 1 });
+  };
+  for (; i < close; i++) {
+    const t = tokens[i];
+    if (t.kind === 'punct' && t.text in OPEN) depth++;
+    else if (t.kind === 'punct' && (t.text === '}' || t.text === ']' || t.text === ')')) depth--;
+    if (depth === 0 && t.kind === 'punct' && t.text === ',') {
+      finish(i);
+      start = nextSignificant(tokens, i + 1);
+      lastSig = -1;
+      continue;
+    }
+    if (record && depth === 0 && t.kind === 'nl' && lastSig >= start && entryComplete(tokens, lastSig)) {
+      finish(i);
+      start = nextSignificant(tokens, i + 1);
+      lastSig = -1;
+      continue;
+    }
+    if (!isTrivia(t)) lastSig = i;
+  }
+  finish(close);
+  return items;
+}
+
+const CONTINUES = new Set(['=', '+', '-', '*', '/', '^', '..', '==', '!=', '<', '<=', '>', '>=', ',', ':', '±', '+/-', '@', '.']);
+
+function entryComplete(tokens, last) {
+  const t = tokens[last];
+  return !(t.kind === 'punct' && (CONTINUES.has(t.text) || t.text in OPEN));
+}
+
+/** `key = value` inside a record item, or null. */
+function entryParts(tokens, item) {
+  const key = item.start;
+  const eq = nextSignificant(tokens, key + 1);
+  if (!(tokens[key].kind === 'ident' || tokens[key].kind === 'string')) return null;
+  if (!(eq < item.end && tokens[eq].kind === 'punct' && tokens[eq].text === '=')) return null;
+  return { key: tokens[key].text, keyIndex: key, valueStart: nextSignificant(tokens, eq + 1), valueEnd: item.end };
+}
+
+// ---------------------------------------------------------------------------------------
+// The converter
+
+/** Option words a call takes alone; each becomes `<word> = true`. */
+export const FLAG_WORDS = new Set([
+  'suppressed', 'through_all', 'both', 'include_fasteners', 'reverse', 'reversed', 'flip', 'flipped',
+  'symmetric', 'merge', 'keep_tools', 'propagate', 'tangent_propagation', 'centered', 'closed',
+  'periodic', 'hidden', 'construction', 'outer', 'inner', 'mirror', 'opposite', 'cap_ends',
+  'thin', 'all', 'tangent', 'up_to_next', 'counterbore', 'countersink', 'blind_hole', 'outward',
+]);
+
+/** Calls whose positional words are operands, never option words. */
+const OPERAND_CALLS = new Set([
+  'horizontal', 'vertical', 'fix', 'coincident', 'parallel', 'perpendicular', 'tangent', 'equal',
+  'distance', 'angle', 'radius', 'diameter', 'midpoint', 'concentric', 'symmetric', 'collinear',
+  'point', 'subtract', 'union', 'intersect', 'edges_between', 'max', 'min', 'global', 'local',
+  'rect', 'polygon', 'pad', 'query', 'name', 'tag', 'persistent_id',
+]);
+
+/** Keys whose values are variants tagged by the key itself (runmat-cad `TAG_FIELDS`). */
+export const VARIANT_KEYS = new Set([
+  'extent', 'mode', 'layout', 'seeds', 'profile', 'end', 'relief', 'rule', 'motion', 'hand',
+  'placement', 'rotation', 'anchor', 'action', 'context', 'domain', 'grip', 'spacing', 'when',
+  'column',
+]);
+
+/** Variants whose fields sit in one record named after the variant (runmat-cad `WRAPPED_VARIANTS`). */
+const WRAPPED = new Set(['placement:offset', 'spacing:pitch']);
+
+class Converter {
+  constructor(text, dialect) {
+    this.text = text;
+    this.dialect = dialect;
+    this.tokens = tokenize(text);
+    this.applied = new Set();
+  }
+
+  run() {
+    let text = this.text;
+    text = this.removeHeader(text);
+    this.tokens = tokenize(text);
+    this.text = text;
+    const out = this.emit(0, this.tokens.length, { scopeDepth: 0 });
+    return out;
+  }
+
+  note(rule) {
+    this.applied.add(rule);
+  }
+
+  removeHeader(text) {
+    const lines = text.split('\n');
+    let i = 0;
+    let removed = false;
+    while (i < lines.length && /^\s*(runmat\s+\S+|std\s+\S+)\s*$/.test(lines[i])) {
+      i++;
+      removed = true;
+    }
+    if (!removed) return text;
+    while (i < lines.length && lines[i].trim() === '') i++;
+    this.note('header');
+    return lines.slice(i).join('\n');
+  }
+
+  /** Emits tokens [from, to) with the rules applied. */
+  emit(from, to, ctx) {
+    const t = this.tokens;
+    let out = '';
+    for (let i = from; i < to; i++) {
+      const tok = t[i];
+      // `;` between statements.
+      if (tok.kind === 'punct' && tok.text === ';') {
+        this.note('separators');
+        out = out.replace(/[ \t]+$/, '');
+        out += '\n' + lineIndent(t, i);
+        i = nextSignificant(t, i + 1) - 1;
+        // Keep a comment that followed on the same line.
+        continue;
+      }
+      if (tok.kind === 'ident') {
+        const handled = this.ident(i, to, ctx);
+        if (handled) {
+          out += handled.text;
+          i = handled.next - 1;
+          continue;
+        }
+      }
+      if (tok.kind === 'string') {
+        const prev = prevSignificant(t, i - 1);
+        const key = prevSignificant(t, prev - 1);
+        if (prev >= 0 && t[prev].text === '=' && key >= 0 && t[key].text === 'material') {
+          const m = /^"material\.([A-Za-z_][A-Za-z0-9_]*)"$/.exec(tok.text);
+          if (m) {
+            this.note('material');
+            out += `material.${m[1]}`;
+            continue;
+          }
+        }
+      }
+      if (tok.kind === 'punct' && tok.text in OPEN) {
+        const close = closing(t, i);
+        if (close < 0 || close >= to) {
+          out += tok.text;
+          continue;
+        }
+        out += this.group(i, close, ctx);
+        i = close;
+        continue;
+      }
+      out += tok.text;
+    }
+    return out;
+  }
+
+  /** Statement words and value words that change. Returns `{ text, next }` or null. */
+  ident(i, to, ctx) {
+    const t = this.tokens;
+    const word = t[i].text;
+    const prev = prevSignificant(t, i - 1);
+    const atStatement = prev < 0 || t[prev].kind === 'nl' || (t[prev].kind === 'punct' && (t[prev].text === '{' || t[prev].text === '}'))
+      || this.startsLine(i);
+    if (word === 'at_least_one') {
+      this.note('expect');
+      return { text: 'one_or_more', next: i + 1 };
+    }
+    if (!atStatement) return null;
+    if (word === 'publish' && (this.dialect === 'part' || this.dialect === 'assembly')) {
+      this.note('export');
+      return { text: 'export', next: i + 1 };
+    }
+    const name = nextSignificant(t, i + 1);
+    const after = nextSignificant(t, name + 1);
+    if (word === 'view' && (this.dialect === 'part' || this.dialect === 'assembly')
+      && t[after] && t[after].text === '=' && t[nextSignificant(t, after + 1)]?.text === '{') {
+      this.note('camera');
+      return { text: 'camera', next: i + 1 };
+    }
+    if (word === 'model' && this.dialect === 'circuit' && t[after] && t[after].text === '=') {
+      this.note('spice_model');
+      return { text: 'spice_model', next: i + 1 };
+    }
+    if (word === 'analysis' && this.dialect === 'circuit' && t[after] && t[after].text === '=') {
+      // analysis x = ac { … }  →  analysis x : ac = { … }
+      const kind = nextSignificant(t, after + 1);
+      const open = nextSignificant(t, kind + 1);
+      if (t[kind]?.kind === 'ident' && t[open]?.text === '{') {
+        const close = closing(t, open);
+        if (close > 0) {
+          this.note('analysis');
+          const head = `analysis ${t[name].text} : ${t[kind].text}`;
+          if (nextSignificant(t, open + 1) === close) return { text: head, next: close + 1 };
+          return { text: `${head} = ${this.group(open, close, ctx)}`, next: close + 1 };
+        }
+      }
+    }
+    return null;
+  }
+
+  startsLine(i) {
+    const t = this.tokens;
+    let j = i - 1;
+    while (j >= 0 && t[j].kind === 'ws') j--;
+    return j < 0 || t[j].kind === 'nl';
+  }
+
+  /** A bracket group from `open` to `close` inclusive. */
+  group(open, close, ctx) {
+    const t = this.tokens;
+    const kind = t[open].text;
+    const before = prevSignificant(t, open - 1);
+    if (kind === '(') return this.call(open, close, ctx);
+    if (kind === '{') {
+      const isRecord = before >= 0 && t[before].kind === 'punct'
+        && ['=', ',', '(', '[', ':'].includes(t[before].text);
+      if (isRecord) {
+        const key = t[before].text === '=' ? prevSignificant(t, before - 1) : -1;
+        const keyText = key >= 0 && t[key].kind === 'ident' && VARIANT_KEYS.has(t[key].text)
+          && (this.dialect === 'part' || this.dialect === 'assembly' || this.dialect === 'drawing') ? t[key].text : null;
+        const variant = keyText ? this.variant(keyText, open, close, ctx) : null;
+        if (variant !== null) return variant;
+        return this.record(open, close, ctx);
+      }
+      const inSketch = ctx.inSketch || this.statementWord(open) === 'sketch';
+      return '{' + this.emit(open + 1, close, { ...ctx, inSketch, scopeDepth: ctx.scopeDepth + 1 }) + '}';
+    }
+    return '[' + this.emitItems(open, close, ctx, new Set()) + ']';
+  }
+
+  /** A record: entries one per line when written over lines, without trailing commas. */
+  record(open, close, ctx) {
+    const t = this.tokens;
+    const multiline = t.slice(open, close).some((tok) => tok.kind === 'nl');
+    if (!multiline) return '{' + this.emit(open + 1, close, ctx) + '}';
+    let out = '';
+    for (let i = open + 1; i < close; i++) {
+      const tok = t[i];
+      if (tok.kind === 'punct' && tok.text in OPEN) {
+        const c = closing(t, i);
+        out += this.group(i, c, ctx);
+        i = c;
+        continue;
+      }
+      // A comma that ends a line inside the record goes.
+      if (tok.kind === 'punct' && tok.text === ',') {
+        let j = i + 1;
+        while (j < close && (t[j].kind === 'ws' || t[j].kind === 'comment')) j++;
+        if (j >= close || t[j].kind === 'nl') {
+          if (j >= close) {
+            // A trailing comma before `}` on the same line.
+          }
+          this.note('records');
+          continue;
+        }
+      }
+      out += this.emitOne(i, ctx);
+    }
+    return '{' + out + '}';
+  }
+
+  emitOne(i, ctx) {
+    return this.emit(i, i + 1, ctx);
+  }
+
+  /**
+   * `K = { K = V, … }` → `V(…)`; `K = { K = V, V = { … } }` → `V(…)` for the variants in
+   * WRAPPED; `K = { K = V }` → `V`. Returns null when the record is not tagged by its key.
+   */
+  variant(key, open, close, ctx) {
+    const t = this.tokens;
+    const items = splitItems(t, open, close, true).map((item) => entryParts(t, item));
+    if (!items.length || items.some((item) => item === null)) return null;
+    const [first, ...rest] = items;
+    if (first.key !== key) return null;
+    const tagEnd = first.valueEnd;
+    if (nextSignificant(t, first.valueStart + 1) < tagEnd) return null;
+    const tagTok = t[first.valueStart];
+    let variant;
+    if (tagTok.kind === 'ident') variant = tagTok.text;
+    else if (tagTok.kind === 'string' && /^"[A-Za-z_][A-Za-z0-9_]*"$/.test(tagTok.text)) variant = tagTok.text.slice(1, -1);
+    else return null;
+    if (rest.some((entry) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.key) || entry.key === key)) return null;
+    this.note('variants');
+    if (!rest.length) return variant;
+    if (WRAPPED.has(`${key}:${variant}`) && rest.length === 1 && rest[0].key === variant
+      && t[rest[0].valueStart].text === '{' && closing(t, rest[0].valueStart) === rest[0].valueEnd - 1) {
+      const innerOpen = rest[0].valueStart;
+      const innerClose = rest[0].valueEnd - 1;
+      const inner = splitItems(t, innerOpen, innerClose, true).map((item) => entryParts(t, item));
+      if (inner.every((entry) => entry && /^[A-Za-z_][A-Za-z0-9_]*$/.test(entry.key))) {
+        return this.callText(variant, inner, innerOpen, innerClose, open, ctx);
+      }
+    }
+    return this.callText(variant, rest, open, close, open, ctx);
+  }
+
+  /** `variant(entries…)`, on one line when the record was, else one argument per line. */
+  callText(variant, entries, open, close, anchor, ctx) {
+    const t = this.tokens;
+    const multiline = t.slice(open, close).some((tok) => tok.kind === 'nl');
+    const args = entries.map((entry) => `${entry.key} = ${this.emit(entry.valueStart, entry.valueEnd, ctx).trim()}`);
+    if (!multiline) return `${variant}(${args.join(', ')})`;
+    const base = lineIndent(t, anchor);
+    const inner = base + '    ';
+    const lines = entries.map((entry, index) => {
+      const value = this.reindent(entry.valueStart, entry.valueEnd, inner, ctx);
+      return `${inner}${entry.key} = ${value},`;
+    });
+    return `${variant}(\n${lines.join('\n')}\n${base})`;
+  }
+
+  /** The emitted text of a value whose first line moves to `indent`; later lines shift with it. */
+  reindent(start, end, indent, ctx) {
+    const t = this.tokens;
+    const text = this.emit(start, end, ctx).trim();
+    if (!text.includes('\n')) return text;
+    const old = lineIndent(t, start);
+    const keyLine = old;
+    const shift = indent.length - keyLine.length;
+    return text.split('\n').map((line, index) => {
+      if (index === 0) return line;
+      if (shift >= 0) return ' '.repeat(shift) + line;
+      const lead = line.match(/^ */)[0].length;
+      return line.slice(Math.min(lead, -shift));
+    }).join('\n');
+  }
+
+  /** A call's argument list: words alone that are option words become `word = true`. */
+  call(open, close, ctx) {
+    const t = this.tokens;
+    const calleeIndex = prevSignificant(t, open - 1);
+    const callee = calleeIndex >= 0 && t[calleeIndex].kind === 'ident' ? t[calleeIndex].text : null;
+    const statementWord = this.statementWord(calleeIndex);
+    const flagsAllowed = callee !== null && !OPERAND_CALLS.has(callee) && statementWord !== 'constrain';
+    const items = flagsAllowed ? splitItems(t, open, close, false) : [];
+    const flagItems = new Set(items
+      .filter((item) => item.end === item.start + 1 && t[item.start].kind === 'ident'
+        && FLAG_WORDS.has(t[item.start].text))
+      .map((item) => item.start));
+    return '(' + this.emitItems(open, close, ctx, flagItems) + ')';
+  }
+
+  /**
+   * The inside of a call or a list. Option words in `flagItems` become `word = true`, and a
+   * list written over several lines ends its last item with a comma.
+   */
+  emitItems(open, close, ctx, flagItems) {
+    const t = this.tokens;
+    const multiline = t.slice(open, close).some((tok) => tok.kind === 'nl');
+    let commaAfter = -1;
+    if (multiline) {
+      const items = splitItems(t, open, close, false);
+      const last = items[items.length - 1];
+      if (last) {
+        const after = nextSignificant(t, last.end);
+        if (after >= close) commaAfter = last.end - 1;
+      }
+    }
+    let out = '';
+    for (let i = open + 1; i < close; i++) {
+      const tok = t[i];
+      if (flagItems.has(i)) {
+        this.note('flags');
+        out += `${tok.text} = true`;
+      } else if (tok.kind === 'punct' && tok.text in OPEN) {
+        const c = closing(t, i);
+        out += this.group(i, c, ctx);
+        i = c;
+      } else {
+        out += this.emitOne(i, ctx);
+      }
+      if (i === commaAfter) {
+        this.note('records');
+        out += ',';
+      }
+    }
+    return out;
+  }
+
+  /** The first word of the statement holding token `i`. */
+  statementWord(i) {
+    const t = this.tokens;
+    let j = i;
+    let depth = 0;
+    while (j > 0) {
+      const tok = t[j - 1];
+      if (tok.kind === 'punct' && (tok.text === ')' || tok.text === ']' || tok.text === '}')) depth++;
+      if (tok.kind === 'punct' && tok.text in OPEN) {
+        if (depth === 0 && tok.text === '{') break;
+        depth = Math.max(0, depth - 1);
+      }
+      if (depth === 0 && tok.kind === 'nl') break;
+      j--;
+    }
+    const first = nextSignificant(t, j);
+    return t[first]?.kind === 'ident' ? t[first].text : null;
+  }
+}
+
+/** Converts one design source. Returns `{ text, rules }`. */
+export function convertDesignSource(text, dialect) {
+  if (!DIALECTS.includes(dialect)) throw new Error(`unknown dialect ${dialect}`);
+  const converter = new Converter(text, dialect);
+  // Sketch scopes never hold option words: mark them by pre-scan.
+  const out = converter.run();
+  return { text: out, rules: [...converter.applied] };
+}
+
+export function dialectOf(file) {
+  const name = path.basename(file);
+  if (name.endsWith('.circuit.layout')) return 'circuit.layout';
+  const ext = name.split('.').pop();
+  return DIALECTS.includes(ext) ? ext : null;
+}
+
+// ---------------------------------------------------------------------------------------
+// Embedded sources: Markdown fences, Rust and TypeScript string literals
+
+const FENCE_DIALECTS = { part: 'part', assembly: 'assembly', drawing: 'drawing', circuit: 'circuit', 'circuit.layout': 'circuit.layout', layout: 'circuit.layout' };
+
+/** The dialect of a design source by its first declaration, or null. */
+export function sniffDialect(text) {
+  const body = text.replace(/^\s*(runmat\s+\S+\s*\n|std\s+\S+\s*\n)*/, '');
+  const m = /^(?:\s*(?:\/\/[^\n]*|use\s[^\n]*|import\s[^\n]*))*\s*(part|assembly|drawing|circuit|layout)\s+("[^"]*"|[A-Za-z_][A-Za-z0-9_]*)\s*\{/.exec(body);
+  if (!m) return null;
+  return m[1] === 'layout' ? 'circuit.layout' : m[1];
+}
+
+export function convertMarkdown(text) {
+  return convertInlineCode(convertFences(text));
+}
+
+/** Inline code in prose: the renamed statement words. */
+function convertInlineCode(text) {
+  return text.split(/(```[\s\S]*?```)/).map((part, index) => (index % 2 ? part : part
+    .replace(/`publish( [^`]*)?`/g, (m, rest) => `\`export${rest ?? ''}\``)
+    .replace(/`at_least_one`/g, '`one_or_more`')
+    .replace(/`view ([a-z_<>]+) = \{ from/g, '`camera $1 = { from'))).join('');
+}
+
+function convertFences(text) {
+  return text.replace(/(^|\n)([ \t]*)```([A-Za-z.]*)([^\n]*)\n([\s\S]*?)\n\2```/g, (all, lead, indent, lang, rest, body) => {
+    const dialect = FENCE_DIALECTS[lang] ?? (['text', 'txt', 'runmat', ''].includes(lang) ? sniffDialect(body) : null);
+    if (!dialect) return all;
+    const unindented = body.split('\n').map((line) => (line.startsWith(indent) ? line.slice(indent.length) : line)).join('\n');
+    const converted = convertDesignSource(unindented, dialect).text;
+    const reindented = converted.split('\n').map((line) => (line ? indent + line : line)).join('\n');
+    return `${lead}${indent}\`\`\`${lang}${rest}\n${reindented}\n${indent}\`\`\``;
+  });
+}
+
+function unescapeRust(body) {
+  return body.replace(/\\(["\\nrt'0])/g, (m, c) => ({ n: '\n', r: '\r', t: '\t', 0: '\0' }[c] ?? c));
+}
+
+function escapeRust(text) {
+  return text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\t/g, '\\t');
+}
+
+/** Rust string literals holding a design source (by its header or declaration). */
+export function convertRust(text, report) {
+  // Raw strings: r"…", r#"…"#, r##"…"##.
+  let out = text.replace(/r(#*)"([\s\S]*?)"\1/g, (all, hashes, body) => {
+    const dialect = sniffDialect(body);
+    if (!dialect) return all;
+    const converted = convertDesignSource(body, dialect).text;
+    return `r${hashes}"${converted}"${hashes}`;
+  });
+  // Plain strings without line continuations or format braces.
+  out = out.replace(/(^|[^r#\w])"((?:[^"\\]|\\[\s\S])*)"/g, (all, lead, body) => {
+    if (/\\\n/.test(body)) {
+      if (report && /runmat 0\.7/.test(body)) report.push('continued string');
+      return all;
+    }
+    const plain = unescapeRust(body);
+    const dialect = sniffDialect(plain);
+    if (!dialect) return all;
+    if (/\{\{|\}\}/.test(plain) && report) report.push('format string');
+    const converted = convertDesignSource(plain, dialect).text;
+    if (converted === plain) return all;
+    // Keep the literal's line style: `\n` escapes stay escapes.
+    const escaped = escapeRust(converted);
+    return `${lead}"${body.includes('\n') ? escaped : escaped.replace(/\n/g, '\\n')}"`;
+  });
+  return out;
+}
+
+/** TypeScript template and quoted literals holding a design source. */
+export function convertTypeScript(text) {
+  return convertTemplates(convertQuoted(text));
+}
+
+function convertQuoted(text) {
+  return text.replace(/(^|[^\\\w])(["'])((?:(?!\2)[^\\\n]|\\.)*)\2/g, (all, lead, quoteMark, body) => {
+    const plain = unescapeRust(body);
+    const dialect = sniffDialect(plain);
+    if (!dialect) return all;
+    const converted = convertDesignSource(plain, dialect).text;
+    if (converted === plain) return all;
+    const escaped = converted.replace(/\\/g, '\\\\').replace(new RegExp(quoteMark, 'g'), `\\${quoteMark}`)
+      .replace(/\t/g, '\\t').replace(/\n/g, '\\n').replace(/\r/g, '\\r');
+    return `${lead}${quoteMark}${escaped}${quoteMark}`;
+  });
+}
+
+function convertTemplates(text) {
+  return text.replace(/`((?:[^`\\]|\\[\s\S])*)`/g, (all, body) => {
+    if (body.includes('${')) {
+      // Convert the static text around placeholders.
+      const dialect = sniffDialect(body.replace(/\$\{[^}]*\}/g, 'x'));
+      if (!dialect) return all;
+      const parts = body.split(/(\$\{[^}]*\})/);
+      const marks = parts.map((part, index) => (index % 2 ? `__PH${index}__` : part)).join('');
+      const converted = convertDesignSource(marks, dialect).text;
+      return '`' + converted.replace(/__PH(\d+)__/g, (m, n) => parts[Number(n)]) + '`';
+    }
+    const dialect = sniffDialect(body);
+    if (!dialect) return all;
+    return '`' + convertDesignSource(body, dialect).text + '`';
+  });
+}
+
+export function convertFile(file, text, report) {
+  const dialect = dialectOf(file);
+  if (dialect) return convertDesignSource(text, dialect).text;
+  if (/\.(md|mdx)$/.test(file)) return convertMarkdown(text);
+  if (/\.rs$/.test(file)) return convertRust(text, report);
+  if (/\.(ts|tsx|mjs|js)$/.test(file)) return convertTypeScript(text);
+  return text;
+}
+
+function walk(target, files) {
+  const stat = fs.statSync(target);
+  if (stat.isDirectory()) {
+    for (const entry of fs.readdirSync(target)) {
+      if (['node_modules', 'target', '.git', 'dist', 'build'].includes(entry)) continue;
+      walk(path.join(target, entry), files);
+    }
+  } else {
+    files.push(target);
+  }
+}
+
+function main(argv) {
+  const check = argv.includes('--check');
+  const showReport = argv.includes('--report');
+  const targets = argv.filter((arg) => !arg.startsWith('--'));
+  const files = [];
+  for (const target of targets) walk(target, files);
+  let changed = 0;
+  for (const file of files) {
+    if (!/\.(part|assembly|drawing|circuit|layout|md|mdx|rs|ts|tsx)$/.test(file)) continue;
+    // The converter and its guide show the old forms on purpose.
+    if (file.endsWith('convert-074.mjs') || file.endsWith('converting-to-074.md')) continue;
+    const text = fs.readFileSync(file, 'utf8');
+    const report = [];
+    const converted = convertFile(file, text, report);
+    if (showReport && report.length) console.log(`${file}: ${[...new Set(report)].join(', ')}`);
+    if (converted !== text) {
+      changed++;
+      if (check) console.log(`would convert ${file}`);
+      else fs.writeFileSync(file, converted);
+    }
+  }
+  console.error(`${check ? 'would convert' : 'converted'} ${changed} file(s)`);
+  if (check && changed) process.exit(1);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  main(process.argv.slice(2));
+}

@@ -55,15 +55,12 @@ mod aircraft_text;
 const PEAK_BYTES: usize = 402_653_184;
 
 /// The general arrangement: side elevation, plan and front view of the whole aircraft at 1:200.
-const GA: &str = r#"runmat 0.7
-std 1
-
-drawing airliner {
+const GA: &str = r#"drawing airliner {
     format a2 = {
-        size = { size = iso, name = A2 },
+        size = { size = iso, name = A2 }
         title_block = [
             { label = "Title", source = { source = literal, text = "General arrangement" } },
-            { label = "Scale", source = { source = scale } }
+            { label = "Scale", source = { source = scale } },
         ]
     }
 

@@ -13,7 +13,6 @@ use crate::assembly::fasteners::FastenerSet;
 use crate::assembly::options::{Condition, OptionsBlock};
 use crate::ids::{ConfigurationName, FilePath, InputName, MaterialRef, PartName, PublishName};
 use crate::model::items::{Link, Property};
-use crate::model::VersionHeader;
 use crate::refs::{InstanceKey, XrefContext};
 use crate::value::{InputDecl, LetDecl, ValueExpr};
 use serde::{Deserialize, Serialize};
@@ -937,8 +936,6 @@ pub struct AssemblyDisplayState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AssemblyDocument {
     pub path: FilePath,
-    #[serde(default)]
-    pub header: VersionHeader,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part_number: Option<String>,
@@ -1009,7 +1006,6 @@ impl AssemblyDocument {
     pub fn new(path: &str, name: &str) -> Self {
         Self {
             path: FilePath::new(path),
-            header: VersionHeader::default(),
             name: name.into(),
             part_number: None,
             inputs: Vec::new(),

@@ -100,11 +100,11 @@ A check after a change can be limited to the occurrences the change added or mov
 
 Interface check (**Evaluate > Interface check**, `assembly.interface-check`) lists every mate in the open assembly with its solve status. Under each mate, it lists what each connector stands on:
 
-- A name a part or sub-assembly publishes (a `publish` entry, which a mate on a picked face writes). The check fails when the file no longer publishes that name, or when the name now publishes something that isn't a frame, plane, axis or point, such as a value.
+- A name a part or sub-assembly publishes (a `export` entry, which a mate on a picked face writes). The check fails when the file no longer publishes that name, or when the name now publishes something that isn't a frame, plane, axis or point, such as a value.
 - A pinned occurrence (`@ "R3"`): its interface is compared with the working copy of its file. A frame that moved further than **Tolerance** (default 0.01 mm) or turned is listed as a warning, so you know to update the pin.
 - The assembly's own sketch, or a frame written in the assembly (`at = …`, the origin). These have no published interface to break and are listed for information.
 
-Occurrences attached to another file's published frame (`to = { frame = interface, … }`, such as a skeleton's) and this assembly's own `publish` entries are checked the same way: each must still name a connector, envelope or occurrence that exists.
+Occurrences attached to another file's published frame (`to = { frame = interface, … }`, such as a skeleton's) and this assembly's own `export` entries are checked the same way: each must still name a connector, envelope or occurrence that exists.
 
 Selecting a row selects the mate and its components.
 
@@ -165,7 +165,7 @@ A company pack tightens or extends the rules. Name a JSON file in the project, s
 }
 ```
 
-`select` picks items by kind (`part`, `hole`, `hole.blind`, `pocket`, `sheet`, `flange`, `rib`, `fillet`), `attribute` names the measurement, `op` is one of `lt`, `le`, `gt`, `ge`, `eq` and `ne`, and `gate` is `release`, `publish` or `none`. A failed check is also a `cad.dfm.check_failed` diagnostic on the feature.
+`select` picks items by kind (`part`, `hole`, `hole.blind`, `pocket`, `sheet`, `flange`, `rib`, `fillet`), `attribute` names the measurement, `op` is one of `lt`, `le`, `gt`, `ge`, `eq` and `ne`, and `gate` is `release`, `export` or `none`. A failed check is also a `cad.dfm.check_failed` diagnostic on the feature.
 
 ## Cost estimate
 

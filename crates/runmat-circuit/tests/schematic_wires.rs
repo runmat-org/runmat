@@ -9,10 +9,7 @@ use serde_json::{json, Value};
 const PATH: &str = "/p/reg.circuit";
 const LOCK: &str = "/p/reg.circuit.lock";
 
-const BLANK: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const BLANK: &str = r#"circuit reg {
     root = main
 
     sheet main {

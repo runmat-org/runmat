@@ -87,7 +87,7 @@ fn edit_unchecked(text: &str, command: &str, values: Value) -> String {
         .to_owned()
 }
 
-const HEAD: &str = "runmat 0.7\nstd 1\n\npart sheet {\n";
+const HEAD: &str = "part sheet {\n";
 const BOX: &str = "    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 25 mm)\n    feature hollow = shell(body = feature.body.body, open_faces = [feature.body.face.end], thickness = 1.5 mm)\n";
 
 /// An 80 x 50 mm rectangle with 8 mm round corners.

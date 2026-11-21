@@ -384,11 +384,11 @@ mod tests {
         };
         put(
             "/p/sim/study.assembly",
-            "runmat 0.7\nstd 1\n\nassembly study {\n    use part arm from \"../mech/arm\" as arm\n}\n",
+            "assembly study {\n    use part arm from \"../mech/arm\" as arm\n}\n",
         );
         put(
             "/p/mech/arm/arm.part",
-            "runmat 0.7\nstd 1\n\npart arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n",
+            "part arm {\n    feature s = import(source = \"./arm.step\", digest = arm_step)\n}\n",
         );
         put("/p/mech/arm/arm.step", "ISO-10303-21;");
         put("/p/elsewhere/unrelated.part", "runmat 0.7\n");
@@ -420,7 +420,7 @@ mod tests {
     fn a_part_evaluates_once_into_deterministic_named_exact_geometry() {
         let part = |height: &str| {
             format!(
-                "runmat 0.7\nstd 1\n\npart puck {{\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {{\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }}\n    feature puck = extrude(profile = sketch.s, distance = {height})\n    region top : face = {{ select = [feature.puck.face.end], expect = exactly_one }}\n    output puck = {{ body = feature.puck.body, material = \"aluminum_6061\" }}\n}}\n"
+                "part puck {{\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {{\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }}\n    feature puck = extrude(profile = sketch.s, distance = {height})\n    region top : face = {{ select = [feature.puck.face.end], expect = exactly_one }}\n    output puck = {{ body = feature.puck.body, material = \"aluminum_6061\" }}\n}}\n"
             )
         };
         let view = |height: &str| {
@@ -453,8 +453,8 @@ mod tests {
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     #[test]
     fn an_assemblys_occurrences_qualify_their_published_region_names_by_path() {
-        let puck = "runmat 0.7\nstd 1\n\npart puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
-        let stack = "runmat 0.7\nstd 1\n\nassembly stack {\n    use part puck as lower\n    use part puck as upper {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 20 mm] } }\n    }\n}\n";
+        let puck = "part puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
+        let stack = "assembly stack {\n    use part puck as lower\n    use part puck as upper {\n        placement = offset(translation = [0 mm, 0 mm, 20 mm])\n    }\n}\n";
         let view = BTreeMap::from([
             (PathBuf::from("/p/sim/puck.part"), puck.as_bytes().to_vec()),
             (
@@ -506,7 +506,7 @@ mod tests {
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     #[test]
     fn a_region_the_region_command_writes_resolves_in_a_study_check() {
-        let puck = "runmat 0.7\nstd 1\n\npart puck {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
+        let puck = "part puck {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
         let mut part = puck.to_string();
         for (name, face) in [("mount", "start"), ("top", "end")] {
             let request = serde_json::json!({ "command": "simulate.region", "values": { "name": name, "kind": "face", "select": [format!("feature.puck.face.{face}")], "expect": "exactly_one" } });
@@ -548,7 +548,7 @@ mod tests {
     #[cfg(all(not(target_arch = "wasm32"), feature = "occt-native"))]
     #[test]
     fn a_study_refuses_a_region_name_the_part_does_not_publish() {
-        let part = "runmat 0.7\nstd 1\n\npart puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    region mount : face = { select = [feature.puck.face.start], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
+        let part = "part puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    region mount : face = { select = [feature.puck.face.start], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
         let _filesystem = runmat_filesystem::provider_override_lock();
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("puck.part"), part).unwrap();

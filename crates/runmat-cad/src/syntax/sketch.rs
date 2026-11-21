@@ -4,7 +4,7 @@
 //! sketch s1 on origin.xy {
 //!     l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
 //!     l2 = line(start = l1.end, end = [80 mm, 50 mm])
-//!     c1 = circle(center = [40 mm, 25 mm], radius = 5 mm, construction)
+//!     c1 = circle(center = [40 mm, 25 mm], radius = 5 mm, construction = true)
 //!     e1 = ellipse(center = [40 mm, 25 mm], major = 20 mm, minor = 8 mm, angle = 30 deg)
 //!     t1 = text(text = "RUNMAT", at = [10 mm, 40 mm], height = 6 mm, font = single_line, stroke = 1 mm)
 //!     constrain horizontal(l1)
@@ -107,7 +107,7 @@ fn print_entity(entity: &SketchEntity) -> Option<String> {
             let points: Option<Vec<String>> = points.iter().map(print_point).collect();
             let mut arguments = vec![format!("points = [{}]", points?.join(", "))];
             if *closed {
-                arguments.push("closed".into());
+                arguments.push("closed = true".into());
             }
             arguments
         }
@@ -159,7 +159,7 @@ fn print_entity(entity: &SketchEntity) -> Option<String> {
         }
     };
     if entity.construction {
-        arguments.push("construction".into());
+        arguments.push("construction = true".into());
     }
     if let Some(from) = &entity.projected {
         arguments.push(format!("from = {}", print_projection(from)?));
@@ -487,24 +487,32 @@ impl Call {
     }
 }
 
+/// `true` or `false` for the option `key`.
+fn flag_value(flag: &Expr, key: &str) -> Result<bool, LowerError> {
+    match flag {
+        Expr::Reference(r) if r.segments() == ["true"] => Ok(true),
+        Expr::Reference(r) if r.segments() == ["false"] => Ok(false),
+        other => Err(error(other.span(), format!("`{key}` is true or false"))),
+    }
+}
+
 fn lower_entity(id: &str, value: &Expr) -> Result<SketchEntity, LowerError> {
     let span = value.span();
     let mut call = call_parts(value)?;
     let mut construction = false;
     let mut closed = false;
-    let positional = std::mem::take(&mut call.positional);
-    for flag in positional {
-        match &flag {
-            Expr::Reference(r) if r.segments() == ["construction"] => construction = true,
-            Expr::Reference(r) if r.segments() == ["closed"] && call.word == "spline" => {
-                closed = true
+    if let Some(other) = call.positional.first() {
+        let message = match other {
+            Expr::Reference(r) if r.segments().len() == 1 => {
+                format!("an option is turned on with `{} = true`", r.segments()[0])
             }
-            other => {
-                return Err(error(
-                    other.span(),
-                    "an entity takes `name = value` arguments",
-                ))
-            }
+            _ => "an entity takes `name = value` arguments".to_string(),
+        };
+        return Err(error(other.span(), message));
+    }
+    if call.word == "spline" {
+        if let Some(flag) = call.take("closed") {
+            closed = flag_value(&flag, "closed")?;
         }
     }
     let geometry = match call.word.as_str() {
@@ -606,11 +614,7 @@ fn lower_entity(id: &str, value: &Expr) -> Result<SketchEntity, LowerError> {
         }
     };
     if let Some(flag) = call.take("construction") {
-        construction = match &flag {
-            Expr::Reference(r) if r.segments() == ["true"] => true,
-            Expr::Reference(r) if r.segments() == ["false"] => false,
-            other => return Err(error(other.span(), "`construction` is true or false")),
-        };
+        construction = flag_value(&flag, "construction")?;
     }
     let projected = call
         .take("from")

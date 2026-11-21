@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part frame {
     sketch layout on origin.xy {
         bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])
@@ -11,11 +8,11 @@ part frame {
     feature members = weldment.structural_member(
         groups = [
             {
-                sketch = layout,
-                segments = [bottom, right, top, left],
-                profile = rect_tube(width = 20 mm, height = 20 mm, wall = 2 mm),
+                sketch = layout
+                segments = [bottom, right, top, left]
+                profile = rect_tube(width = 20 mm, height = 20 mm, wall = 2 mm)
                 material = S235
-            }
-        ]
+            },
+        ],
     )
 }

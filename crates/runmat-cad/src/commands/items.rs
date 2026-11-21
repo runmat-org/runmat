@@ -280,7 +280,7 @@ pub(super) fn add(catalog: &mut Catalog) {
                             "expect",
                             "Expect",
                             &[
-                                ("at_least_one", "At least one"),
+                                ("one_or_more", "One or more"),
                                 ("exactly_one", "Exactly one"),
                                 ("any", "Any number"),
                             ],

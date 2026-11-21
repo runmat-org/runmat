@@ -7,9 +7,6 @@ keywords: [sketch, 2D sketch, constraints, parametric sketch, coincident, tangen
 A sketch is 2D geometry on a plane or a planar face, solved from its constraints. Features use a sketch's closed loops as profiles (`profile = sketch.outline`), its open chains as paths, and its points as positions.
 
 ```part
-runmat 0.7
-std 1
-
 part link {
     input length : length = 60 mm
     input radius : length = 8 mm
@@ -20,7 +17,7 @@ part link {
         top = line(start = right.end, end = [0 mm, 8 mm])
         left = arc(center = [0 mm, 0 mm], start = top.end, end = bottom.start)
         hole = circle(center = left.center, radius = 3 mm)
-        axis = line(start = left.center, end = right.center, construction)
+        axis = line(start = left.center, end = right.center, construction = true)
         constrain fix(axis.start)
         constrain horizontal(axis)
         constrain length(axis) = input.length

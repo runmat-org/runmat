@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A high-voltage test piece: a 10 mm brass electrode cast 30 mm deep into an epoxy cylinder,
 // 60 mm across and 50 mm tall, over a 50 mm grounded disc at its base. The electrode's end
 // stands 17 mm above the ground. Its end edge is rounded (`tip_radius`); the `sharp`

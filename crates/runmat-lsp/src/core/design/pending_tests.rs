@@ -3,9 +3,9 @@ use super::PENDING_CODE;
 use lsp_types::{DiagnosticSeverity, Url};
 use runmat_language::Dialect;
 
-const PART: &str = "runmat 0.7\nstd 1\n\npart battery {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 8 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
-const TOP: &str = "runmat 0.7\nstd 1\n\nassembly drone {\n    use part battery from \"./mechanical/body\" as battery\n}\n";
-const CIRCUIT: &str = "runmat 0.7\nstd 1\n\nuse sheet buck from \"../power\" as reg\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
+const PART: &str = "part battery {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 8 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+const TOP: &str = "assembly drone {\n    use part battery from \"./mechanical/body\" as battery\n}\n";
+const CIRCUIT: &str = "use sheet buck from \"../power\" as reg\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
 
 fn analyze(
     path: &str,
@@ -131,7 +131,7 @@ fn an_assembly_resolves_a_circuit_imported_from_a_subfolder() {
         ))
         .unwrap()
     };
-    let top = "runmat 0.7\nstd 1\n\nassembly drone {\n    use circuit io from \"./electrical/io\" as board {\n        placement = { placement = offset, offset = { translation = [25 mm, 0 mm, 10 mm] } }\n    }\n}\n";
+    let top = "assembly drone {\n    use circuit io from \"./electrical/io\" as board {\n        placement = offset(translation = [25 mm, 0 mm, 10 mm])\n    }\n}\n";
     let mut files = DesignFiles::new();
     for f in ["io.circuit", "io.circuit.lock", "io.circuit.layout"] {
         files.insert(format!("/d/electrical/io/{f}"), io(f));

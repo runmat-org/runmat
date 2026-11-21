@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // The oil in a hydraulic return-line filter and its pleated cartridge. The bowl is 120 mm
 // across and 150 mm tall inside; the oil comes in through a 20 mm side port near the top,
 // passes in through the pleated media ("Media", a porous body, 24 pleats of 1.5 mm media from
@@ -200,9 +197,9 @@ part filter {
             feature.inlet.face.side(inlet_s.pipe),
             feature.outlet.face.side(outlet_s.pipe),
             feature.media.face.start,
-            feature.media.face.end
-        ],
-        expect = at_least_one,
+            feature.media.face.end,
+        ]
+        expect = one_or_more
         label = "Wall"
     }
 

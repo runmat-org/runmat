@@ -9,7 +9,7 @@ use runmat_cad::syntax::parse_part;
 use serde_json::{json, Value};
 
 const PATH: &str = "/p/plate.part";
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    input width : length = 80 mm\n\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 50 mm])\n        l3 = line(start = [input.width, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature h = hole(\n        face = feature.body.face.end,\n        at = { a = point(60 mm, 20 mm, 10 mm) },\n        diameter = 8 mm,\n        through_all\n    )\n}\n";
+const PLATE: &str = "part plate {\n    input width : length = 80 mm\n\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n        l2 = line(start = [input.width, 0 mm], end = [input.width, 50 mm])\n        l3 = line(start = [input.width, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature h = hole(\n        face = feature.body.face.end,\n        at = { a = point(60 mm, 20 mm, 10 mm) },\n        diameter = 8 mm,\n        through_all = true,\n    )\n}\n";
 
 const TOP: &str = "feature.body.face.end";
 const BOTTOM: &str = "feature.body.face.start";

@@ -1,7 +1,7 @@
 use super::*;
 use crate::syntax::{parse_assembly_in, parse_drawing_in, print_assembly};
 
-const SEAT: &str = "runmat 0.7\nstd 1\n\npart seat_frame {\n}\n";
+const SEAT: &str = "part seat_frame {\n}\n";
 
 fn part(name: &str) -> String {
     format!("runmat 0.7\nstd 1\n\npart {name} {{\n}}\n")
@@ -28,10 +28,7 @@ fn scope_with(extra: &[(&str, &str)]) -> ModuleScope {
     ModuleScope::from_files(all.iter().map(|(p, t)| (p.as_str(), t.as_str())))
 }
 
-const CABIN: &str = r#"runmat 0.7
-std 1
-
-use "../+hardware" as hw
+const CABIN: &str = r#"use "../+hardware" as hw
 
 assembly cabin {
     use part seat_frame as seat
@@ -101,7 +98,7 @@ fn printing_writes_the_module_form_and_reads_back() {
 
 #[test]
 fn unknown_and_duplicate_designs_are_errors_naming_the_files() {
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part seet_frame as seat\n}\n";
+    let text = "assembly cabin {\n    use part seet_frame as seat\n}\n";
     let scope = scope_with(&[("/p/cabin/cabin.assembly", text)]);
     let parsed = parse_assembly_in("/p/cabin/cabin.assembly", text, &scope);
     let m = &parsed.diagnostics[0].message;
@@ -114,9 +111,9 @@ fn unknown_and_duplicate_designs_are_errors_naming_the_files() {
         "the error sits on the occurrence"
     );
 
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part galley as g\n}\n";
+    let text = "assembly cabin {\n    use part galley as g\n}\n";
     let other =
-        "runmat 0.7\nstd 1\n\npart galley_b {\n    output galley = { body = feature.x.body }\n}\n";
+        "part galley_b {\n    output galley = { body = feature.x.body }\n}\n";
     let scope = scope_with(&[
         ("/p/cabin/cabin.assembly", text),
         ("/p/cabin/galley_b.part", other),
@@ -134,8 +131,8 @@ fn unknown_and_duplicate_designs_are_errors_naming_the_files() {
 
 #[test]
 fn use_cycles_between_folders_are_errors() {
-    let a = "runmat 0.7\nstd 1\n\nassembly a {\n    use part b from \"../b\" as b\n}\n";
-    let b = "runmat 0.7\nstd 1\n\nassembly b {\n    use assembly a from \"../a\" as a\n}\n";
+    let a = "assembly a {\n    use part b from \"../b\" as b\n}\n";
+    let b = "assembly b {\n    use assembly a from \"../a\" as a\n}\n";
     let scope = scope_with(&[
         ("/p/a/a.assembly", a),
         ("/p/b/b.assembly", b),
@@ -150,13 +147,10 @@ fn use_cycles_between_folders_are_errors() {
 
 #[test]
 fn interface_frames_and_drawing_models_name_designs() {
-    let text = r#"runmat 0.7
-std 1
-
-assembly top {
+    let text = r#"assembly top {
     use part skeleton as skeleton
     use assembly cabin from "./cabin" as cabin {
-        placement = { placement = attach, own = { anchor = origin }, to = { frame = interface, part = skeleton, name = cabin } }
+        placement = attach(own = { anchor = origin }, to = { frame = interface, part = skeleton, name = cabin })
     }
 }
 "#;
@@ -180,10 +174,7 @@ assembly top {
         "{printed}"
     );
 
-    let drawing = r#"runmat 0.7
-std 1
-
-drawing seat {
+    let drawing = r#"drawing seat {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
     view front = standard(orientation = front, sheet = "1", model = { part = seat_frame, from = "./cabin" }, at = [150, 165], display = hidden_lines)
@@ -263,8 +254,8 @@ fn a_nearer_package_shadows_an_outer_one() {
 /// folder, or `from` a folder or package. It binds to the file and prints back by name.
 #[test]
 fn a_replacement_names_its_design_by_symbol() {
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use assembly row as row {\n        override seat {\n            replace = part(galley)\n        }\n        override bolt {\n            replace = part(rivet, from = hardware, revision = \"B\")\n        }\n    }\n}\n";
-    let row = "runmat 0.7\nstd 1\n\nassembly row {\n    use part seat_frame as seat\n    use part seat_frame as bolt\n}\n";
+    let text = "assembly cabin {\n    use assembly row as row {\n        override seat {\n            replace = part(galley)\n        }\n        override bolt {\n            replace = part(rivet, from = hardware, revision = \"B\")\n        }\n    }\n}\n";
+    let row = "assembly row {\n    use part seat_frame as seat\n    use part seat_frame as bolt\n}\n";
     let scope = scope_with(&[
         ("/p/cabin/cabin.assembly", text),
         ("/p/cabin/row.assembly", row),
@@ -332,7 +323,7 @@ fn a_project_at_the_workspace_root_resolves_and_lists_absolute_folders() {
             "/+hardware/rivet.part"
         ]
     );
-    let top = "runmat 0.7\nstd 1\n\nassembly top {\n    use assembly cabin from \"./cabin\" as cabin\n    use part skeleton as skeleton\n}\n";
+    let top = "assembly top {\n    use assembly cabin from \"./cabin\" as cabin\n    use part skeleton as skeleton\n}\n";
     assert_eq!(dependencies("/top.assembly", top), ["/", "/cabin/"]);
     assert_eq!(
         module_text("/top.assembly", "/+hardware/rivet.part").as_deref(),
@@ -349,7 +340,7 @@ fn a_project_at_the_workspace_root_resolves_and_lists_absolute_folders() {
 #[test]
 fn a_design_named_by_a_file_key_is_an_error_that_says_to_name_the_design() {
     let bracket = part("bracket");
-    let drawing = "runmat 0.7\nstd 1\n\ndrawing d {\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { file = \"bracket.part\" }, at = [150, 165], display = hidden_lines)\n}\n";
+    let drawing = "drawing d {\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { file = \"bracket.part\" }, at = [150, 165], display = hidden_lines)\n}\n";
     let scope = scope_with(&[("/p/d.drawing", drawing), ("/p/bracket.part", &bracket)]);
     let parsed = parse_drawing_in("/p/d.drawing", drawing, &scope);
     let messages: Vec<&str> = parsed

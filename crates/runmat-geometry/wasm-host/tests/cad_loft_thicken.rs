@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 
-const TWO: &str = "runmat 0.7\nstd 1\n\npart skin {\n    sketch a on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature up = plane.offset(base = origin.xy, distance = 20 mm)\n    sketch b on plane.up {\n        c = circle(center = [0 mm, 0 mm], radius = 6 mm)\n    }\n}\n";
+const TWO: &str = "part skin {\n    sketch a on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature up = plane.offset(base = origin.xy, distance = 20 mm)\n    sketch b on plane.up {\n        c = circle(center = [0 mm, 0 mm], radius = 6 mm)\n    }\n}\n";
 
 fn call(f: &str, args: Value) -> Value {
     let request = json!({ "fn": f, "args": args });

@@ -39,7 +39,7 @@ fn volume(text: &str) -> f64 {
     mass["data"]["total"]["volume"].as_f64().unwrap() * 1e9
 }
 
-const EMPTY: &str = "runmat 0.7\nstd 1\n\npart p {\n    sketch s1 on origin.xy {\n    }\n}\n";
+const EMPTY: &str = "part p {\n    sketch s1 on origin.xy {\n    }\n}\n";
 
 fn with_feature(text: &str, feature: &str) -> String {
     let at = text.rfind("\n}\n").unwrap();
@@ -87,7 +87,7 @@ fn half_an_ellipse_closed_by_a_line_extrudes_to_half_the_volume() {
 /// is a 1 mm wide stroke with round ends; their union is 15 + π/2 mm² for H and 9 + π/2 for I.
 #[test]
 fn engraved_text_cuts_its_outline_area_times_its_depth() {
-    let plate = "runmat 0.7\nstd 1\n\npart p {\n    sketch s0 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature boss = extrude(profile = sketch.s0, distance = 5 mm)\n    sketch s1 on origin.xy {\n    }\n}\n";
+    let plate = "part p {\n    sketch s0 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature boss = extrude(profile = sketch.s0, distance = 5 mm)\n    sketch s1 on origin.xy {\n    }\n}\n";
     let text = edited(
         plate,
         "sketch.text",

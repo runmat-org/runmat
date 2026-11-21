@@ -285,7 +285,7 @@ mod tests {
     use crate::runtime::Files;
     use serde_json::{json, Value};
 
-    const FRAME: &str = "runmat 0.7\nstd 1\n\npart frame {\n    sketch layout on origin.xy {\n        bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])\n        right = line(start = [200 mm, 0 mm], end = [200 mm, 100 mm])\n        top = line(start = [200 mm, 100 mm], end = [0 mm, 100 mm])\n        left = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+    const FRAME: &str = "part frame {\n    sketch layout on origin.xy {\n        bottom = line(start = [0 mm, 0 mm], end = [200 mm, 0 mm])\n        right = line(start = [200 mm, 0 mm], end = [200 mm, 100 mm])\n        top = line(start = [200 mm, 100 mm], end = [0 mm, 100 mm])\n        left = line(start = [0 mm, 100 mm], end = [0 mm, 0 mm])\n    }\n}\n";
 
     fn run(values: Value) -> Value {
         let request =

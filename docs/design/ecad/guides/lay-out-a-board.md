@@ -11,9 +11,6 @@ This guide lays out the pressure sensor from [Draw a schematic](/docs/ecad/guide
 Start the board from the circuit's board tab, or create the file. It names its circuit by symbol, then sets the board edge, the layer stack and the fabricator's minimums:
 
 ```circuit file=baro.circuit
-runmat 0.7
-std 1
-
 circuit baro {
     root = main
     net_class power = { track_width = "0.40 mm", clearance = "0.20 mm" }
@@ -44,9 +41,6 @@ circuit baro {
 ```
 
 ```circuit.layout file=baro.circuit.layout
-runmat 0.7
-std 1
-
 use circuit baro
 
 layout baro {
@@ -80,8 +74,8 @@ footprint C3 = { package = C0402, at = [14.5, 7.5], rotation = 90, pads = { "1" 
 package C0402 = {
     pads = [
         { number = "1", shape = roundrect, size = [0.5, 0.6], at = [-0.5, 0], layers = smd },
-        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd }
-    ],
+        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd },
+    ]
     courtyard = rect([-1, -0.5], [1, 0.5])
 }
 ```

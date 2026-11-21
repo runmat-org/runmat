@@ -154,7 +154,6 @@ fn save_profile(
     let mut alone = sketch;
     alone.plane = PlaneRef::origin_xy();
     let mut profile = PartDocument::new(&target);
-    profile.header = document.header.clone();
     profile.features.push(Feature::new(
         library::PROFILE_SKETCH,
         FeatureKind::Sketch(alone),

@@ -5,7 +5,7 @@ use crate::runtime::Files;
 use serde_json::Value;
 
 fn drawing(part: &str, table: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\ndrawing frame {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view front = standard(orientation = top, sheet = \"1\", model = {{ part = {part} }}, at = [150, 150], display = visible_lines)\n{table}}}\n")
+    format!("drawing frame {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view front = standard(orientation = top, sheet = \"1\", model = {{ part = {part} }}, at = [150, 150], display = visible_lines)\n{table}}}\n")
 }
 
 #[test]

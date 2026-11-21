@@ -341,14 +341,25 @@ impl ExpressionParser<'_> {
                 break;
             }
             self.cursor += 1;
+            // A record entry ends at a comma, or at a line break once its value is complete:
+            // the value is parsed within its own lines, so `mass_density = 700` never takes
+            // the next line's key as its unit.
+            let full = self.indices;
+            let limit = self.entry_limit();
+            self.indices = &full[..limit];
             let value = self.parse(0);
+            let stopped_early = self.cursor < limit;
+            self.indices = full;
             self.tree.node(NodeKind::Name, name_index, name_index + 1);
             self.record(NodeKind::RecordEntry, entry);
             let span = merge_span(name.span, value.span);
             entries.push(FeaRecordEntry { name, value, span });
+            let closed = self.current_kind() == Some(FeaTokenKind::RightBrace);
+            let next_line =
+                !stopped_early && self.cursor == limit && self.line_break_before(self.cursor);
             if self.current_kind() == Some(FeaTokenKind::Comma) {
                 self.cursor += 1;
-            } else if self.current_kind() != Some(FeaTokenKind::RightBrace) {
+            } else if !closed && !next_line {
                 self.missing_comma();
                 break;
             }
@@ -359,6 +370,53 @@ impl ExpressionParser<'_> {
             span: merge_span(self.token(open).span, close),
             kind: FeaExpressionKind::Record(entries),
         }
+    }
+
+    /// Where the record entry whose value starts at the cursor ends: the first line break at
+    /// its own nesting depth after a token that completes an expression, a comma at that
+    /// depth, or the record's `}`. A line ending in an operator, `=`, `,` or an open bracket
+    /// continues onto the next line.
+    fn entry_limit(&self) -> usize {
+        let mut depth = 0usize;
+        let mut position = self.cursor;
+        while position < self.indices.len() {
+            let kind = self.token(self.indices[position]).kind;
+            if position > self.cursor && depth == 0 && self.line_break_before(position) {
+                let previous = self.token(self.indices[position - 1]).kind;
+                if !continues_entry(previous) {
+                    return position;
+                }
+            }
+            match kind {
+                FeaTokenKind::LeftParen | FeaTokenKind::LeftBracket | FeaTokenKind::LeftBrace => {
+                    depth += 1
+                }
+                FeaTokenKind::RightParen
+                | FeaTokenKind::RightBracket
+                | FeaTokenKind::RightBrace => {
+                    if depth == 0 {
+                        return position;
+                    }
+                    depth -= 1;
+                }
+                FeaTokenKind::Comma if depth == 0 => return position,
+                _ => {}
+            }
+            position += 1;
+        }
+        self.indices.len()
+    }
+
+    /// Whether a line break lies between the significant token at `position` and the one
+    /// before it.
+    fn line_break_before(&self, position: usize) -> bool {
+        if position == 0 || position >= self.indices.len() {
+            return false;
+        }
+        let (from, to) = (self.indices[position - 1] + 1, self.indices[position]);
+        self.stream.tokens[from..to].iter().any(|token| {
+            token.kind == FeaTokenKind::Trivia(crate::lexical::FeaTriviaKind::Newline)
+        })
     }
 
     fn parse_call(&mut self, callee: FeaExpression) -> FeaExpression {
@@ -541,4 +599,32 @@ impl ExpressionParser<'_> {
     fn lexeme(&self, index: usize) -> &str {
         self.stream.lexeme(self.token(index))
     }
+}
+
+/// Tokens that leave an entry's value open at the end of a line.
+fn continues_entry(kind: FeaTokenKind) -> bool {
+    matches!(
+        kind,
+        FeaTokenKind::Equal
+            | FeaTokenKind::Comma
+            | FeaTokenKind::Colon
+            | FeaTokenKind::Dot
+            | FeaTokenKind::Range
+            | FeaTokenKind::EqualEqual
+            | FeaTokenKind::BangEqual
+            | FeaTokenKind::Less
+            | FeaTokenKind::LessEqual
+            | FeaTokenKind::Greater
+            | FeaTokenKind::GreaterEqual
+            | FeaTokenKind::Plus
+            | FeaTokenKind::Minus
+            | FeaTokenKind::Star
+            | FeaTokenKind::Slash
+            | FeaTokenKind::Caret
+            | FeaTokenKind::PlusMinus
+            | FeaTokenKind::At
+            | FeaTokenKind::LeftParen
+            | FeaTokenKind::LeftBracket
+            | FeaTokenKind::LeftBrace
+    )
 }

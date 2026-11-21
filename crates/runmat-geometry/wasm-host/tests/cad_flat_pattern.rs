@@ -5,10 +5,7 @@
 use runmat_cad::regen::kernel::SegmentKind;
 use runmat_cad_wasm::runtime::regenerate_part;
 
-const CUT_PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate_sm {
+const CUT_PLATE: &str = r#"part plate_sm {
     sketch s_plate on origin.xy {
         e1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         e2 = line(start = [80 mm, 0 mm], end = [80 mm, 40 mm])
@@ -17,7 +14,7 @@ part plate_sm {
     }
     feature base = sheet_metal.base_flange(
         profile = sketch.s_plate,
-        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) }
+        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) },
     )
     sketch s_line on origin.xy {
         bl = line(start = [50 mm, -5 mm], end = [50 mm, 45 mm])
@@ -26,13 +23,13 @@ part plate_sm {
         face = feature.base.face.sheet(plate, ordinal = 1),
         line = [s_line, bl],
         angle = 90 deg,
-        fixed = positive
+        fixed = positive,
     )
     feature h = hole(
         face = feature.base.face.sheet(plate, ordinal = 1),
         at = { h1 = point(20 mm, 20 mm, 2 mm) },
         diameter = 8 mm,
-        through_all
+        through_all = true,
     )
     sketch s_window on origin.yz {
         w1 = line(start = [15 mm, 12 mm], end = [25 mm, 12 mm])
@@ -40,7 +37,7 @@ part plate_sm {
         w3 = line(start = [25 mm, 22 mm], end = [15 mm, 22 mm])
         w4 = line(start = [15 mm, 22 mm], end = [15 mm, 12 mm])
     }
-    feature window = extrude(profile = sketch.s_window, distance = 400 mm, symmetric, mode = cut)
+    feature window = extrude(profile = sketch.s_window, distance = 400 mm, symmetric = true, mode = cut)
     feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(plate, ordinal = 1))
 }
 "#;
@@ -99,10 +96,7 @@ fn a_cut_plates_flat_layout_draws_its_hole_and_window_where_they_develop() {
 }
 
 /// The plate with an edge flange on its side x = 80 mm and a hole, flattened.
-const FLANGED_PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate_sm {
+const FLANGED_PLATE: &str = r#"part plate_sm {
     sketch s_plate on origin.xy {
         e1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         e2 = line(start = [80 mm, 0 mm], end = [80 mm, 40 mm])
@@ -111,30 +105,27 @@ part plate_sm {
     }
     feature base = sheet_metal.base_flange(
         profile = sketch.s_plate,
-        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) }
+        rules = { thickness = 2 mm, bend_radius = 3 mm, rule = k_factor(k = 0.44) },
     )
     feature lip = sheet_metal.edge_flange(
         edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e2))],
         length = 20 mm,
         angle = 90 deg,
-        length_reference = tangent
+        length_reference = tangent,
     )
     feature h = hole(
         face = feature.base.face.sheet(plate, ordinal = 1),
         at = { h1 = point(20 mm, 20 mm, 2 mm) },
         diameter = 8 mm,
-        through_all
+        through_all = true,
     )
     feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(plate, ordinal = 1))
 }
 "#;
 
-const FLAT_DRAWING: &str = r#"runmat 0.7
-std 1
-
-drawing plate_flat {
+const FLAT_DRAWING: &str = r#"drawing plate_flat {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = []
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }

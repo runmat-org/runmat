@@ -11,9 +11,6 @@ A folder is the unit of scope. Every design in a folder (`.part`, `.assembly`, `
 This folder holds `plate.part`, a package folder `+hardware/` with `standoff.part`, and `base.assembly`. The assembly places the plate by name with no `from`, and the standoff from the `hardware` package.
 
 ```part file=plate.part
-runmat 0.7
-std 1
-
 part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -27,9 +24,6 @@ part plate {
 ```
 
 ```part file=+hardware/standoff.part
-runmat 0.7
-std 1
-
 part standoff {
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 3 mm)
@@ -40,13 +34,10 @@ part standoff {
 ```
 
 ```assembly file=base.assembly
-runmat 0.7
-std 1
-
 assembly base {
     use part plate as plate
     use part standoff from hardware as post {
-        placement = { placement = offset, offset = { translation = [10 mm, 10 mm, 6 mm] } }
+        placement = offset(translation = [10 mm, 10 mm, 6 mm])
     }
 }
 ```
@@ -57,9 +48,6 @@ assembly base {
 A design in another folder comes in with `from` and a folder path, or through a folder alias. Here `fixtures/clamp.part` is placed twice: once by path and once through the alias `fx`.
 
 ```part file=fixtures/clamp.part
-runmat 0.7
-std 1
-
 part clamp {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])
@@ -73,21 +61,18 @@ part clamp {
 ```
 
 ```assembly file=fixture.assembly
-runmat 0.7
-std 1
-
 use "./fixtures" as fx
 
 assembly fixture {
     use part plate as plate
     use part clamp from "./fixtures" as clamp_a {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 6 mm] } }
+        placement = offset(translation = [0 mm, 0 mm, 6 mm])
     }
     use fx.part.clamp as clamp_b {
-        placement = { placement = offset, offset = { translation = [60 mm, 0 mm, 6 mm] } }
+        placement = offset(translation = [60 mm, 0 mm, 6 mm])
     }
     use part clamp from "./fixtures/clamp.part" as clamp_c {
-        placement = { placement = offset, offset = { translation = [120 mm, 0 mm, 6 mm] } }
+        placement = offset(translation = [120 mm, 0 mm, 6 mm])
     }
 }
 ```
@@ -133,9 +118,6 @@ Subfolders are not in scope until a `use` names them. A `.m` function outside th
 This assembly names a file in a `parts/` folder that doesn't exist, so the check stops at the `use` line and suggests `./plate.part`:
 
 ```part file=plate.part
-runmat 0.7
-std 1
-
 part plate {
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 10 mm)
@@ -146,9 +128,6 @@ part plate {
 ```
 
 ```assembly file=by_file.assembly fails
-runmat 0.7
-std 1
-
 assembly by_file {
     use part plate from "./parts/plate.part" as base
 }

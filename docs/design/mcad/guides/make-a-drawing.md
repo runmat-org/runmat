@@ -11,9 +11,6 @@ This guide draws the motor plate from [Model a part](/docs/mcad/guides/model-a-p
 The plate carries its own tolerances and finish as PMI (product manufacturing information). The drawing displays them; it does not restate them.
 
 ```part file=motor_plate.part
-runmat 0.7
-std 1
-
 part motor_plate {
     input size : length = 60 mm
     input thickness : length = 5 mm
@@ -25,15 +22,15 @@ part motor_plate {
         left = line(start = top.end, end = bottom.start)
     }
     feature body = extrude(profile = sketch.outline, distance = input.thickness)
-    feature bore = hole(face = feature.body.face.end, at = { c = point(30 mm, 30 mm, 5 mm) }, diameter = 22 mm, through_all)
+    feature bore = hole(face = feature.body.face.end, at = { c = point(30 mm, 30 mm, 5 mm) }, diameter = 22 mm, through_all = true)
     feature mount = hole(
         face = feature.body.face.end,
         at = { a = point(14 mm, 14 mm, 5 mm), b = point(46 mm, 14 mm, 5 mm), c = point(46 mm, 46 mm, 5 mm), d = point(14 mm, 46 mm, 5 mm) },
-        through_all,
-        spec = { standard = iso, size = M3 }
+        through_all = true,
+        spec = { standard = iso, size = M3 },
     )
 
-    output motor_plate = { body = feature.body.body, part_number = "MP-060", material = "material.aluminum_6061" }
+    output motor_plate = { body = feature.body.body, part_number = "MP-060", material = material.aluminum_6061 }
 
     datum A = { on = feature.body.face.start }
     tolerance seat_flat = { characteristic = flatness, on = [feature.body.face.start], tolerance = 0.05 mm }
@@ -47,19 +44,16 @@ part motor_plate {
 A `format` sets the sheet size and the title block's fields. A field reads literal text or a property of the model, so the part number and material come from the part's `output`, and each configuration's drawing shows its own.
 
 ```drawing file=motor_plate.drawing
-runmat 0.7
-std 1
-
 drawing motor_plate {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [
             { label = "Title", source = { source = literal, text = "Motor plate" } },
             { label = "Part number", source = { source = property, name = part_number } },
             { label = "Material", source = { source = property, name = material } },
             { label = "Scale", source = { source = scale } },
             { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } }
+            { label = "Rev", source = { source = revision } },
         ]
     }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
@@ -84,9 +78,9 @@ drawing motor_plate {
             "MATERIAL: {material}.",
             "BREAK ALL SHARP EDGES 0.2 TO 0.5 MM; DEBURR ALL HOLES BOTH SIDES.",
             "UNTOLERANCED DIMENSIONS: ISO 2768-mK.",
-            "MARK {part_number} ON THE UNDERSIDE."
+            "MARK {part_number} ON THE UNDERSIDE.",
         ],
-        sheet = "1"
+        sheet = "1",
     )
 }
 ```
@@ -106,12 +100,9 @@ Moving a view on the canvas writes its new `at`. Views of an assembly add `exclu
 A drawing can sit in a subfolder, such as `drawings/`, and reach the part one level up. Its `model` names the part's file (`from = "../motor_plate.part"`) or the part's folder (`from = ".."`). Both views below show the same part:
 
 ```drawing file=drawings/motor_plate_shop.drawing
-runmat 0.7
-std 1
-
 drawing motor_plate_shop {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [{ label = "Sheet", source = { source = sheet_number } }]
     }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }

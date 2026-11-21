@@ -26,9 +26,6 @@ A design value is a number with its unit, a reference to another value, or an ex
 An input is a parameter of the design. Configurations, runs and sweeps set inputs without editing the rest of the file.
 
 ```part
-runmat 0.7
-std 1
-
 part spacer {
     input outer : length = 12 mm
     input bore : length = { default = 6.4 mm, minimum = 3 mm, maximum = input.outer }
@@ -53,9 +50,6 @@ part spacer {
 `let <name> = <value>` names a value inside one file. Other statements read it as `let.<name>`, or by its bare name inside an expression. Lets are evaluated in dependency order, so a let may use another let written below it. A cycle (`let a = let.b`, `let b = let.a`) is an error.
 
 ```part
-runmat 0.7
-std 1
-
 part tab {
     input width : length = 40 mm
     let half = input.width / 2

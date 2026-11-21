@@ -17,12 +17,12 @@ fn plate(width: f64, split: bool) -> String {
     let sketch = format!(
         "{front}        l2 = line(start = [{w} mm, 0 mm], end = [{w} mm, 50 mm])\n        l3 = line(start = [{w} mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n"
     );
-    format!("runmat 0.7\nstd 1\n\npart plate {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = {{ body = feature.body.body }}\n}}\n")
+    format!("part plate {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output plate = {{ body = feature.body.body }}\n}}\n")
 }
 
-const BLOCK: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    feature mc = mate_connector(\n        placement = { on = frame, frame = { frame = on_face, face = feature.body.face.start } }\n    )\n    output block = { body = feature.body.body }\n}\n";
+const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    feature mc = mate_connector(\n        placement = { on = frame, frame = { frame = on_face, face = feature.body.face.start } },\n    )\n    output block = { body = feature.body.body }\n}\n";
 
-const RIG: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as plate\n    use part block as block {\n        placement = { placement = offset, offset = { translation = [120 mm, 10 mm, 40 mm] } }\n    }\n}\n";
+const RIG: &str = "assembly rig {\n    use part plate as plate\n    use part block as block {\n        placement = offset(translation = [120 mm, 10 mm, 40 mm])\n    }\n}\n";
 
 const TOP: &str = "/p/rig.assembly";
 

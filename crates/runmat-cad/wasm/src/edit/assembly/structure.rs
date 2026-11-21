@@ -238,7 +238,6 @@ fn form(
         }
     }
     let mut sub = AssemblyDocument::new(&path, &stem(&path));
-    sub.header = document.header.clone();
     let mut kept = Vec::new();
     for o in std::mem::take(&mut document.occurrences) {
         if inside(&o.name) {

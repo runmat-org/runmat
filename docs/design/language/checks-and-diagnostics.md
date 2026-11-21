@@ -27,9 +27,6 @@ A broken reference fails its own feature and blocks the features after it that u
 The fillet below names the side face of a sketch line `l9` that the sketch does not have. The check fails at the fillet, and the rest of the part still regenerates.
 
 ```part fails
-runmat 0.7
-std 1
-
 part bracket {
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -40,7 +37,7 @@ part bracket {
     feature body = extrude(profile = sketch.s1, distance = 10 mm)
     feature round = fillet(
         edges = [edges_between(feature.body.face.side(s1.l9), feature.body.face.end)],
-        radius = 1 mm
+        radius = 1 mm,
     )
     output bracket = { body = feature.body.body, part_number = "BR-100" }
 }

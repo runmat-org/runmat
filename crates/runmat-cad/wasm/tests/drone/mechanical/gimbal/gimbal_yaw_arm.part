@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // The gimbal's yaw arm: a die-cast bracket from the yaw motor under the nose down to the roll
 // motor behind the camera. Its origin is the yaw axis at the yaw motor's underside.
 part gimbal_yaw_arm {

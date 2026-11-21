@@ -8,10 +8,7 @@ use serde_json::{json, Value};
 const PATH: &str = "/p/reg.circuit";
 const LOCK: &str = "/p/reg.circuit.lock";
 
-const BLANK: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const BLANK: &str = r#"circuit reg {
     root = main
 
     sheet main {
@@ -400,10 +397,7 @@ fn a_moved_part_keeps_its_wires_and_mirror_flips_it() {
 }
 
 /// A root sheet with one child instance whose name isn't its sheet's (`sens` draws `sensors`).
-const NESTED: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const NESTED: &str = r#"circuit reg {
     root = main
 
     sheet sensors {

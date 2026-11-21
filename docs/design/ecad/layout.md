@@ -11,9 +11,6 @@ A `.circuit.layout` file is the board for one circuit. Every item is one stateme
 The board names its circuit, which sits beside it, then declares its outline and limits. The editor and the agent add the rest as the board is laid out.
 
 ```circuit file=sensor.circuit
-runmat 0.7
-std 1
-
 // A 3.3 V rail from a 5 V input, a power LED, and an RC filter ahead of an ADC input.
 circuit sensor {
     root = main
@@ -49,8 +46,8 @@ circuit sensor {
         source VS = { p = net.SENSE, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 1 ms, rise = 1 us, fall = 1 us, width = 20 ms, period = 40 ms } }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 10 % }
-        analysis step = tran { stop = 10 ms, step = 10 us }
-        analysis response = ac { from = 1 Hz, to = 100 kHz, points = 50 }
+        analysis step : tran = { stop = 10 ms, step = 10 us }
+        analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 50 }
         probe = [net.SENSE, net.ADC]
         measure corner = { of = response, bandwidth = net.ADC, spec = { min = 140 Hz, max = 180 Hz } }
         measure rise = { of = step, rise_time = net.ADC, from = 1 ms, to = 10 ms, spec = { max = 3 ms } }
@@ -60,9 +57,6 @@ circuit sensor {
 ```
 
 ```circuit.layout file=sensor.circuit.layout
-runmat 0.7
-std 1
-
 use circuit sensor
 
 layout sensor {
@@ -99,8 +93,8 @@ text "REV A" = { layer = F.SilkS, at = [90, 5], size = 1, thickness = 0.15 }
 package R0402 = {
     pads = [
         { number = "1", shape = roundrect, size = [0.5, 0.6], at = [-0.5, 0], layers = smd },
-        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd }
-    ],
+        { number = "2", shape = roundrect, size = [0.5, 0.6], at = [0.5, 0], layers = smd },
+    ]
     courtyard = rect([-1, -0.5], [1, 0.5])
 }
 ```

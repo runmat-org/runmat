@@ -279,7 +279,7 @@ mod tests {
     use crate::runtime::Files;
     use serde_json::{json, Value};
 
-    const SHEET: &str = "runmat 0.7\nstd 1\n\npart bracket {\n    sketch s1 on origin.zx {\n        up = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])\n        base = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])\n    }\n    feature base = sheet_metal.base_flange(\n        profile = sketch.s1,\n        depth = 40 mm,\n        rules = { thickness = 2 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) }\n    )\n}\n";
+    const SHEET: &str = "part bracket {\n    sketch s1 on origin.zx {\n        up = line(start = [0 mm, 30 mm], end = [0 mm, 0 mm])\n        base = line(start = [0 mm, 0 mm], end = [50 mm, 0 mm])\n    }\n    feature base = sheet_metal.base_flange(\n        profile = sketch.s1,\n        depth = 40 mm,\n        rules = { thickness = 2 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) },\n    )\n}\n";
 
     fn run(text: &str, files: &Files, command: &str, values: Value) -> Value {
         let request = json!({ "command": command, "values": values });

@@ -368,7 +368,7 @@ pub fn resolve_pmi_with(
                    r: &Reference,
                    kind: Option<TopoKind>|
      -> Vec<Vec<EntityName>> {
-        match resolver.resolve(r, kind, Cardinality::AtLeastOne) {
+        match resolver.resolve(r, kind, Cardinality::OneOrMore) {
             ResolveOutcome::Resolved(res) => {
                 res.entities().iter().map(|h| st.entity_names(h)).collect()
             }

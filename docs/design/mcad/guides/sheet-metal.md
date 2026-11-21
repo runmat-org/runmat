@@ -51,9 +51,6 @@ A table file is part of what the part depends on: saving a change to it rebuilds
 ## 2. Flanges, reliefs and formed features
 
 ```part file=vent_cover.part
-runmat 0.7
-std 1
-
 part vent_cover {
     sketch s_plate on origin.xy {
         e1 = line(start = [0 mm, 0 mm], end = [120 mm, 0 mm])
@@ -63,44 +60,44 @@ part vent_cover {
     }
     feature base = sheet_metal.base_flange(
         profile = sketch.s_plate,
-        rules = { thickness = 1.5 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) }
+        rules = { thickness = 1.5 mm, bend_radius = 2 mm, rule = k_factor(k = 0.44) },
     )
     feature front = sheet_metal.edge_flange(
         edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e1))],
         length = 20 mm,
         angle = 90 deg,
-        length_reference = tangent
+        length_reference = tangent,
     )
     feature side = sheet_metal.edge_flange(
         edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e2))],
         length = 20 mm,
         angle = 90 deg,
-        length_reference = tangent
+        length_reference = tangent,
     )
     feature back = sheet_metal.edge_flange(
         edges = [edges_between(feature.base.face.sheet(plate, ordinal = 1), feature.base.face.sheet_edge(e3))],
         length = 20 mm,
         angle = 90 deg,
-        length_reference = tangent
+        length_reference = tangent,
     )
     feature relief = sheet_metal.corner_relief(
         corners = [feature.base.face.sheet(plate, ordinal = 1)],
-        relief = rectangular(size = 3 mm)
+        relief = rectangular(size = 3 mm),
     )
     feature louver1 = sheet_metal.form_tool(
         tool = louver(length = 50 mm, width = 6 mm, height = 4 mm),
         face = feature.base.face.sheet(plate, ordinal = 1),
         at = point(45 mm, 40 mm, 1.5 mm),
-        rotation = 90 deg
+        rotation = 90 deg,
     )
     feature louver2 = sheet_metal.form_tool(
         tool = louver(length = 50 mm, width = 6 mm, height = 4 mm),
         face = feature.base.face.sheet(plate, ordinal = 1),
         at = point(75 mm, 40 mm, 1.5 mm),
-        rotation = 90 deg
+        rotation = 90 deg,
     )
     feature flat = sheet_metal.flat_pattern(fixed_face = feature.base.face.sheet(plate, ordinal = 1))
-    output vent_cover = { body = feature.base.body, part_number = "VC-120", material = "material.steel_dc01" }
+    output vent_cover = { body = feature.base.body, part_number = "VC-120", material = material.steel_dc01 }
 }
 ```
 
@@ -117,7 +114,7 @@ Other operations add hems, jogs, miter flanges, sketched and lofted bends, tabs 
 feature sheet = sheet_metal.convert_to_sheet_metal(
     fixed_face = feature.body.face.start,
     bend_edges = [],
-    rules = { thickness = 1.5 mm, bend_radius = 1 mm, rule = k_factor(k = 0.44) }
+    rules = { thickness = 1.5 mm, bend_radius = 1 mm, rule = k_factor(k = 0.44) },
 )
 ```
 
@@ -137,16 +134,13 @@ feature sheet = sheet_metal.convert_to_sheet_metal(
 A `flat_pattern` view draws the developed outline with its bend lines and a note on each bend (direction, angle, radius and allowance). A `bend` table lists the bends in the order of their lines.
 
 ```drawing file=vent_cover_flat.drawing
-runmat 0.7
-std 1
-
 drawing vent_cover_flat {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [
             { label = "Title", source = { source = literal, text = "Vent cover, flat pattern" } },
             { label = "Part number", source = { source = property, name = part_number } },
-            { label = "Scale", source = { source = scale } }
+            { label = "Scale", source = { source = scale } },
         ]
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }

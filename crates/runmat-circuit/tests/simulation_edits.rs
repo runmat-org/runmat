@@ -8,10 +8,7 @@ use serde_json::{json, Value};
 
 const PATH: &str = "/p/rc.circuit";
 
-const BASE: &str = "runmat 0.7
-std 1
-
-circuit rc {
+const BASE: &str = "circuit rc {
     sheet main {
         component R1 = { part = \"R0402-1K\" }
         component C1 = { part = \"C0402-1N\" }

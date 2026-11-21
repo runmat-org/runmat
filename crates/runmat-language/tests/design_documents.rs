@@ -9,12 +9,6 @@ use runmat_language::Dialect;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Header {
-    language: String,
-    std: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Input {
     name: String,
     kind: String,
@@ -68,7 +62,6 @@ struct Link {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Doc {
     path: String,
-    header: Header,
     inputs: Vec<Input>,
     features: Vec<Feature>,
     #[serde(default)]
@@ -85,7 +78,6 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
     declaration: "part",
     name_field: None,
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         Collection {
             word: "input",
@@ -144,10 +136,6 @@ impl DocumentModel for Model {
 fn doc() -> Doc {
     Doc {
         path: "parts/plate.part".into(),
-        header: Header {
-            language: "0.7".into(),
-            std: "1".into(),
-        },
         inputs: vec![
             Input {
                 name: "width".into(),
@@ -212,17 +200,14 @@ fn a_model_prints_and_parses_back_to_the_same_model() {
         span: Default::default(),
     }];
     let text = print(&doc(), &uses);
-    let expected = r#"runmat 0.7
-std 1
-
-use material aluminum from "./materials" @ "R3" as al
+    let expected = r#"use material aluminum from "./materials" @ "R3" as al
 
 part plate {
     input width : length = 80
     input depth : length = { default = 8.5, maximum = 20 }
 
     feature body = extrude(profile = "sketch.profile", depth = 8)
-    feature round = fillet(edges = [e1, e2], radius = 2, suppressed)
+    feature round = fillet(edges = [e1, e2], radius = 2, suppressed = true)
 
     material = { body = body, material = aluminum }
 
@@ -361,7 +346,6 @@ const CHECKED: DocumentGrammar = DocumentGrammar {
     declaration: "part",
     name_field: None,
     path_field: Some("path"),
-    header_field: None,
     collections: &[Collection {
         word: "check",
         field: "checks",

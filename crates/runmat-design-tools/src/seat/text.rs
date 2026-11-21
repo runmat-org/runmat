@@ -337,7 +337,7 @@ pub fn set_placement(
 mod tests {
     use super::*;
 
-    const ASM: &str = "runmat 0.7\nstd 1\n\nassembly a {\n    use part plate as plate\n    use part block as block {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 5 mm] } }\n    }\n}\n";
+    const ASM: &str = "assembly a {\n    use part plate as plate\n    use part block as block {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n}\n";
 
     #[test]
     fn an_occurrence_frees_and_a_new_one_inserts_beside_its_folder() {
@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(relative("/d/x", "/d/y/z"), "../y/z");
         assert_eq!(relative("/d/x", "/d"), "..");
         assert_eq!(
-            part_symbol("runmat 0.7\n\npart skid_clamp {\n}\n").as_deref(),
+            part_symbol("part skid_clamp {\n}\n").as_deref(),
             Some("skid_clamp")
         );
     }

@@ -667,12 +667,12 @@ impl DesignDocumentAnalysis {
                             ));
                         }
                     }
-                    "publish" => {
+                    "export" => {
                         if let Some(row) = named("publishes", "name") {
                             out.push(if row["ok"].as_bool() == Some(false) {
-                                "**Publish**, doesn't resolve".into()
+                                "**Export**, doesn't resolve".into()
                             } else {
-                                "**Publish**, resolves".into()
+                                "**Export**, resolves".into()
                             });
                         }
                     }
@@ -1165,7 +1165,7 @@ fn symbol_kind(kind: &str) -> SymbolKind {
         "net_class" | "component_class" | "material" => SymbolKind::STRUCT,
         "component" | "footprint" | "instance" | "occurrence" => SymbolKind::OBJECT,
         "configuration" | "variant" => SymbolKind::ENUM,
-        "publish" | "output" => SymbolKind::INTERFACE,
+        "export" | "output" => SymbolKind::INTERFACE,
         _ => SymbolKind::CONSTANT,
     }
 }

@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn the_projection_outlines_items_and_nested_statements() {
-        let source = "runmat 0.7\nstd 1\nuse \"./lib\" as lib\npart p {\n    input w : length = 8 mm\n    construct {\n        plane base = origin.xy\n    }\n    link verifies feature.body to \"a.fea#check.c\"\n}\n";
+        let source = "use \"./lib\" as lib\npart p {\n    input w : length = 8 mm\n    construct {\n        plane base = origin.xy\n    }\n    link verifies feature.body to \"a.fea#check.c\"\n}\n";
         let projection = syntax_projection(&parse_source(Dialect::Part, source));
         assert_eq!(projection["format"], SYNTAX_PROJECTION_FORMAT);
         assert_eq!(projection["version"], 1);

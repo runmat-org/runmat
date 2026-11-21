@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A small USB device board: a 4-pin 1.0 mm USB cable header, a 3.3 V regulator from VBUS and a
 // Cortex-M4-class MCU whose USB pins take the D+/D- pair. The pair is declared, so the board
 // routes it as one at its gap and checks its skew.

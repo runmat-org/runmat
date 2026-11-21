@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // The angle bracket's production drawing at 1:1 on A3, third-angle projection, ASME Y14.5.
 // The front view carries the heights, the top view the hole pattern in the base, the right
 // view the depth and the wall. Section A-A cuts through the base's counterbored holes and
@@ -8,8 +5,8 @@ std 1
 // upright's back face) and C (the left end), as the part's PMI declares them.
 drawing angle_bracket {
     format a3 = {
-        size = { size = iso, name = A3 },
-        standard = asme,
+        size = { size = iso, name = A3 }
+        standard = asme
         title_block = [
             { label = "Title", source = { source = property, name = description } },
             { label = "Part number", source = { source = property, name = part_number } },
@@ -20,7 +17,7 @@ drawing angle_bracket {
             { label = "Date", source = { source = literal, text = "2026-11-06" } },
             { label = "Scale", source = { source = scale } },
             { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } }
+            { label = "Rev", source = { source = revision } },
         ]
     }
 
@@ -72,19 +69,19 @@ drawing angle_bracket {
             "BREAK SHARP EDGES 0.2-0.5.",
             "DIMENSIONS IN MM. INTERPRET PER ASME Y14.5-2018.",
             "UNTOLERANCED DIMENSIONS: ISO 2768-m.",
-            "PART MARK {part_number} REV {revision} ON THE BASE UNDERSIDE."
+            "PART MARK {part_number} REV {revision} ON THE BASE UNDERSIDE.",
         ],
         width = 125 mm,
         sheet = "1",
-        at = [16, 66]
+        at = [16, 66],
     )
 
     table revisions = revision(
         rows = [
             { rev = "A", description = "Initial release", date = "2026-10-30", by = "RD" },
-            { rev = "B", description = "Counterbores to 11 x 6.5 for M6 socket head", date = "2026-11-06", by = "RD" }
+            { rev = "B", description = "Counterbores to 11 x 6.5 for M6 socket head", date = "2026-11-06", by = "RD" },
         ],
         sheet = "1",
-        at = [410, 287]
+        at = [410, 287],
     )
 }

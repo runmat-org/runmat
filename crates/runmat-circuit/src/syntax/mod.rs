@@ -94,7 +94,8 @@ pub mod words {
     pub const SIMULATION: &str = "simulation";
     /// Statements inside a `simulation` section.
     pub const SOURCE: &str = "source";
-    pub const MODEL: &str = "model";
+    /// A SPICE model (`spice_model "NMOS-40V" = { library, subckt, pins }`).
+    pub const MODEL: &str = "spice_model";
     pub const TOLERANCE: &str = "tolerance";
     pub const ANALYSIS: &str = "analysis";
     pub const PROBE: &str = "probe";

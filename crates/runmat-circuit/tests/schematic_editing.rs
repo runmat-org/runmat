@@ -9,10 +9,7 @@ use serde_json::{json, Value};
 
 const PATH: &str = "/p/reg.circuit";
 
-const BLANK: &str = r#"runmat 0.7
-std 1
-
-// A 3.3 V rail from a 5 V connector.
+const BLANK: &str = r#"// A 3.3 V rail from a 5 V connector.
 circuit reg {
     root = main
     net_class power = { track_width = "0.50 mm" }
@@ -736,7 +733,7 @@ fn outline_on_a_circuit_without_a_board_starts_its_layout() {
         assert!(
             layout
                 .text
-                .starts_with("runmat 0.7\nstd 1\n\nuse circuit reg\n\nlayout reg {"),
+                .starts_with("use circuit reg\n\nlayout reg {"),
             "{}",
             layout.text
         );

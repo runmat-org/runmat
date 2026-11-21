@@ -5,10 +5,7 @@ use runmat_circuit::runtime::{self, CompileOptions, Files};
 
 const PATH: &str = "/rc/lowpass.circuit";
 
-const CIRCUIT: &str = r#"runmat 0.7
-std 1
-
-circuit lowpass {
+const CIRCUIT: &str = r#"circuit lowpass {
     root = main
     sheet main {
         port IN : in

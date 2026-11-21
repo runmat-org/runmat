@@ -13,10 +13,7 @@ const CIRCUIT: &str = "/p/deep.circuit";
 const LAYOUT: &str = "/p/deep.circuit.layout";
 const COPPER: u32 = 40;
 
-const CIRCUIT_TEXT: &str = r#"runmat 0.7
-std 1
-
-// Two headers joined through the inner layers of a 40-layer board.
+const CIRCUIT_TEXT: &str = r#"// Two headers joined through the inner layers of a 40-layer board.
 circuit deep {
     root = main
 
@@ -30,10 +27,7 @@ circuit deep {
 }
 "#;
 
-const LAYOUT_TEXT: &str = r#"runmat 0.7
-std 1
-
-use circuit deep
+const LAYOUT_TEXT: &str = r#"use circuit deep
 
 layout deep {
     outline = [[0, 0], [40, 0], [40, 20], [0, 20]]

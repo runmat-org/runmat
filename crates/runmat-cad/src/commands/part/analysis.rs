@@ -479,7 +479,7 @@ pub(super) fn simulate() -> Vec<CommandDescriptor> {
                 radio("kind", "Kind", &[("face", "Faces"), ("edge", "Edges"), ("body", "Bodies"), ("vertex", "Vertices")])
                     .help("A study reads face regions by name with `select name`, and a body by its output's name. Edge and vertex regions name items for drawings and assemblies; studies don't read them yet."),
                 picks("select", "Items", &[K::Face, K::Edge, K::Body, K::Vertex]),
-                choice("expect", "Expect", &[("at_least_one", "At least one"), ("exactly_one", "Exactly one"), ("any", "Any number")]),
+                choice("expect", "Expect", &[("one_or_more", "One or more"), ("exactly_one", "Exactly one"), ("any", "Any number")]),
             ])
             .when(bodies_exist())
             .edit(edit(EditOp::Add, Section::Regions).item("region")),

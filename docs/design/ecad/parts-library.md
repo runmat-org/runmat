@@ -31,16 +31,16 @@ A vendor part with no pinout has no symbol yet, so Place stays off for it. Open 
 
 ```circuit fragment
 part "BUCK-60V-3A" = {
-    manufacturer = "Sample Catalog",
-    description = "60 V 3 A synchronous buck",
-    category = regulator,
-    package = "SOT23-6",
-    datasheet = "https://example.com/buck.pdf",
-    params = { vin_max = "60 V" },
+    manufacturer = "Sample Catalog"
+    description = "60 V 3 A synchronous buck"
+    category = regulator
+    package = "SOT23-6"
+    datasheet = "https://example.com/buck.pdf"
+    params = { vin_max = "60 V" }
     pins = [
         { name = BST, pad = "1", type = passive },
-        { name = GND, pad = "2", type = power_in }
-    ],
+        { name = GND, pad = "2", type = power_in },
+    ]
     spice = { model = BUCK60, library = "models/buck.lib", nodes = [VIN, SW, FB, GND] }
 }
 ```

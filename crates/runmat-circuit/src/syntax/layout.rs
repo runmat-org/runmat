@@ -5,9 +5,6 @@
 //! comparator settings the board was last updated with.
 //!
 //! ```text
-//! runmat 0.7
-//! std 1
-//!
 //! layout ctl {
 //!     sync {
 //!         version = 1
@@ -629,7 +626,7 @@ pub fn print_sync(section: &SyncSection, depth: usize) -> String {
 /// A new `.circuit.layout` file holding only the section.
 pub fn print_layout(layout: &str, section: &SyncSection) -> String {
     format!(
-        "runmat 0.7\nstd 1\n\n{} {} {{\n{INDENT}{}\n}}\n",
+        "{} {} {{\n{INDENT}{}\n}}\n",
         words::LAYOUT,
         name(layout),
         print_sync(section, 1)
@@ -773,9 +770,9 @@ mod tests {
 
     #[test]
     fn writing_replaces_only_the_section() {
-        let before = "runmat 0.7\nstd 1\n\n// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n}\n";
+        let before = "// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n}\n";
         let added = write_sync("ctl.circuit.layout", before, &sample()).unwrap();
-        assert!(added.starts_with("runmat 0.7\nstd 1\n\n// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n    sync {\n"));
+        assert!(added.starts_with("// The controller board.\nlayout ctl {\n    outline = \"keep me\"\n    sync {\n"));
         assert!(added.ends_with("    }\n}\n"));
         let parsed = parse_layout("ctl.circuit.layout", &added);
         assert_eq!(parsed.sync, Some(sample()));

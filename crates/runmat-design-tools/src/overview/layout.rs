@@ -112,7 +112,7 @@ mod tests {
         let files: Files = [
             (
                 "/w/drone/electrical/fc/fc.circuit",
-                "runmat 0.7\nstd 1\n\ncircuit fc {\n}\n",
+                "circuit fc {\n}\n",
             ),
             (
                 "/w/drone/electrical/library/parts.circuit",

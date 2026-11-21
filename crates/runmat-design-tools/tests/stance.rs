@@ -23,7 +23,7 @@ fn placed(part: &str, name: &str, at: [f64; 3]) -> String {
 /// The rig with the skid bars' lower faces at `z` mm, shifted `dx` mm along X.
 fn rig(z: f64, dx: f64) -> Files {
     let assembly = format!(
-        "runmat 0.7\nstd 1\n\nassembly craft {{\n{}{}{}{}}}\n",
+        "assembly craft {{\n{}{}{}{}}}\n",
         placed("frame", "body", [-100.0, -50.0, 100.0]),
         placed("cam", "camera", [-10.0, -10.0, 60.0]),
         placed("bar", "skid_left", [-80.0 + dx, 35.0, z]),

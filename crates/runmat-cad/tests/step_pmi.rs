@@ -187,10 +187,7 @@ fn values_follow_the_files_length_unit() {
 /// The `.part` PMI statements this lane reads and writes parse into the model.
 #[test]
 fn part_pmi_statements_parse() {
-    let text = r#"runmat 0.7
-std 1
-
-part plate {
+    let text = r#"part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])

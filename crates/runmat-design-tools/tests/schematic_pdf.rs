@@ -5,10 +5,7 @@ use base64::Engine;
 use runmat_design_tools::{call, Files};
 use serde_json::json;
 
-const CIRCUIT: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const CIRCUIT: &str = r#"circuit reg {
     root = main
 
     sheet supply {

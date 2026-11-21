@@ -1,0 +1,53 @@
+# Converting design files to 0.7.4
+
+RunMat 0.7.4 reads one syntax across `.part`, `.assembly`, `.drawing`, `.circuit` and `.circuit.layout` files, and it reads only that syntax. A file written for 0.7.2 or earlier starts with the lines `runmat 0.7` and `std 1`, and RunMat reports those lines as errors until the file is converted.
+
+Conversion changes how a file is written, never what it describes: every converted example parses to the same model it had before, and a test in the RunMat repository checks this for every design file in the examples.
+
+## Convert files from the command line
+
+The converter is a Node.js script in the RunMat repository. It rewrites design files, design code blocks in Markdown, and design sources inside Rust and TypeScript string literals:
+
+```sh
+node scripts/design/convert-074.mjs path/to/project
+```
+
+With `--check`, it writes nothing, lists the files that would change, and exits with status 1 when any would. Comments, blank lines and the layout of unchanged statements stay as they are.
+
+## What changes
+
+| Before (0.7.2) | After (0.7.4) |
+|---|---|
+| `runmat 0.7` and `std 1` at the top of each file | No header. The project's `runmat.toml` states the RunMat version once, in `[package] runmat-version`. |
+| `extrude(profile = sketch.s1, distance = 10 mm, suppressed)` | `extrude(profile = sketch.s1, distance = 10 mm, suppressed = true)`: an option is always `name = true`. |
+| `expect = at_least_one` | `expect = one_or_more`, the spelling `.fea` studies use. |
+| `publish top = region(region = top)` | `export top = region(region = top)` |
+| `view hero = { from = [0.8, 0.6, 0.4], up = [0, 0, 1] }` in a part or assembly | `camera hero = { from = [0.8, 0.6, 0.4], up = [0, 0, 1] }`. A drawing view keeps the word `view`. |
+| `model "NMOS-40V" = { library = "esc.lib", subckt = NMOS40, pins = [D, G, S] }` in a circuit simulation | `spice_model "NMOS-40V" = { … }` |
+| `analysis response = ac { from = 1 Hz, to = 100 kHz, points = 100 }` | `analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 100 }`, and `analysis point : op` for an operating point |
+| `material = "material.aluminum"` | `material = material.aluminum`: a material is named by a reference, never by a string. |
+| `placement = { placement = offset, offset = { translation = [44 mm, 52 mm, 24 mm] } }` | `placement = offset(translation = [44 mm, 52 mm, 24 mm])` |
+| `rotation = { rotation = euler, yaw = 56.3 deg }` | `rotation = euler(yaw = 56.3 deg)` |
+| `;` between two statements on one line | A line break |
+
+A variant inside a value is written as a call to the variant: `placement`, `rotation`, `spacing`, `when`, `anchor`, `motion` and the feature options (`extent`, `mode`, `layout`, `end`) take this form. A record whose fields name another record's kind stays a record.
+
+## How records and lists are laid out
+
+The formatter writes one printed form, and the converter writes the same one:
+
+- A record on one line separates its entries with `, `. Written over several lines, a record has one entry per line and no commas:
+
+  ```part
+  part plate {
+      output plate = {
+          body = feature.body.body
+          part_number = "PL-100"
+          material = material.aluminum
+      }
+  }
+  ```
+
+- A call or a list written over several lines has one item per line, each followed by a comma, including the last.
+- A record entry ends at the end of its line once its value is complete. A line that ends with an operator, `=`, `,` or an open bracket continues on the next line.
+- Strings use double quotes. `'…'` is an error.

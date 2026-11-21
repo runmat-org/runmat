@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 circuit daq {
     net_class power = { track_width = "0.40 mm" }
     net_class analog = { clearance = "0.20 mm" }
@@ -93,8 +90,8 @@ circuit daq {
         bus AIN = [AIN0, AIN1, AIN2]
         bus SDO = [SDO0, SDO1, SDO2]
         instance ch = {
-            sheet = channel,
-            repeat = 3,
+            sheet = channel
+            repeat = 3
             bind = { IN = { bus = AIN, offset = 0 }, SDO = { bus = SDO, offset = 0 }, CONVST = net.CONVST, SCLK = net.SCLK }
         }
         connect = [net.CONVST, U1.IO0]
@@ -142,12 +139,12 @@ circuit daq {
         source V5 = { p = "net.+5V", dc = 5 V }
         source V3 = { p = "net.+3V3", dc = 3.3 V }
         source VR = { p = net.VREF, dc = 4.096 V }
-        model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
+        spice_model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 5 % }
-        analysis step = tran { stop = 20 us, step = 10 ns }
-        analysis response = ac { from = 100 Hz, to = 100 MHz, points = 100 }
-        analysis spread = monte_carlo { of = response, runs = 1000, seed = 7 }
+        analysis step : tran = { stop = 20 us, step = 10 ns }
+        analysis response : ac = { from = 100 Hz, to = 100 MHz, points = 100 }
+        analysis spread : monte_carlo = { of = response, runs = 1000, seed = 7 }
         probe = [net.IN, net.INF, net.AMP, net.AIN]
         measure f3db = { of = response, bandwidth = net.AIN }
         measure rise = { of = step, rise_time = net.AIN }

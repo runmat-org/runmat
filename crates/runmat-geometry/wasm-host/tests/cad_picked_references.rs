@@ -11,7 +11,7 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
-const HEAD: &str = "runmat 0.7\nstd 1\n\npart plate {\n";
+const HEAD: &str = "part plate {\n";
 
 /// A 40 x 20 x 10 mm plate with 4 mm holes through it at (30, 10) and (20, 10).
 fn plate() -> String {

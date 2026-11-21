@@ -407,7 +407,7 @@ impl<'a, 'b> Run<'a, 'b> {
                 let n = set.len() + foreign.len();
                 let bad = match rg.expect {
                     Cardinality::ExactlyOne => n != 1,
-                    Cardinality::AtLeastOne => n == 0,
+                    Cardinality::OneOrMore => n == 0,
                     Cardinality::Any => false,
                 };
                 if bad {
@@ -453,7 +453,7 @@ impl<'a, 'b> Run<'a, 'b> {
             self.records.clear();
             let o =
                 self.resolver(None)
-                    .resolve(&m.body, Some(TopoKind::Body), Cardinality::AtLeastOne);
+                    .resolve(&m.body, Some(TopoKind::Body), Cardinality::OneOrMore);
             let site = Site {
                 subject: Subject::Material { index: k },
                 param: Some("body".into()),
@@ -497,7 +497,7 @@ impl<'a, 'b> Run<'a, 'b> {
                     for r in references {
                         let o =
                             self.resolver(None)
-                                .resolve(r, Some(*kind), Cardinality::AtLeastOne);
+                                .resolve(r, Some(*kind), Cardinality::OneOrMore);
                         match self.take(site.clone(), r, o) {
                             Ok(res) => {
                                 for h in res.entities() {

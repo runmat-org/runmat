@@ -346,8 +346,8 @@ fn misplaced_statements_are_diagnosed() {
 
 #[test]
 fn use_lines_read_print_and_resolve() {
-    let power = "runmat 0.7\nstd 1\n\ncircuit power {\n    net_class rail = { trace_width = 0.5 mm }\n    interface usb2 = { members = [DP, DN] }\n    sheet buck {\n        port VIN : power\n        instance ldo = { sheet = ldo }\n    }\n    sheet ldo {\n        port VIN : power\n    }\n}\n";
-    let main = "runmat 0.7\nstd 1\n\nuse sheet buck from \"./power\" as reg\nuse interface usb2 from \"./power\"\nuse library passives from \"lib/passives\" @ \"R3\"\nuse \"lib/connectors\" as conn\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
+    let power = "circuit power {\n    net_class rail = { trace_width = 0.5 mm }\n    interface usb2 = { members = [DP, DN] }\n    sheet buck {\n        port VIN : power\n        instance ldo = { sheet = ldo }\n    }\n    sheet ldo {\n        port VIN : power\n    }\n}\n";
+    let main = "use sheet buck from \"./power\" as reg\nuse interface usb2 from \"./power\"\nuse library passives from \"lib/passives\" @ \"R3\"\nuse \"lib/connectors\" as conn\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
     let parsed = parse_circuit("ctl.circuit", main);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let mut design = parsed.design.unwrap();

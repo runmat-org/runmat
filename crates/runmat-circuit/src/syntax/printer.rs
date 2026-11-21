@@ -143,16 +143,13 @@ pub(super) fn record(entries: &[(String, String)]) -> String {
         return inline;
     }
     let mut out = String::from("{\n");
-    for (index, (k, v)) in entries.iter().enumerate() {
+    for (k, v) in entries {
         out.push_str(INDENT);
         out.push_str(&format!(
             "{} = {}",
             key(k),
             v.replace('\n', &format!("\n{INDENT}"))
         ));
-        if index + 1 < entries.len() {
-            out.push(',');
-        }
         out.push('\n');
     }
     out.push('}');
@@ -253,10 +250,7 @@ fn declarations(design: &Design) -> Result<Vec<String>, PrintError> {
 
 /// A library `.circuit`: its `use` lines, then its declarations at file level.
 fn print_library(design: &Design) -> Print {
-    let mut out = String::from("runmat 0.7\nstd 1\n");
-    if !design.uses.is_empty() {
-        out.push('\n');
-    }
+    let mut out = String::new();
     for u in &design.uses {
         out.push_str(&use_text(u));
         out.push('\n');
@@ -331,7 +325,7 @@ pub fn print_circuit(design: &Design) -> Print {
         }
         body.push(simulation_print::print(sim));
     }
-    let mut out = String::from("runmat 0.7\nstd 1\n\n");
+    let mut out = String::new();
     for u in &design.uses {
         out.push_str(&use_text(u));
         out.push('\n');

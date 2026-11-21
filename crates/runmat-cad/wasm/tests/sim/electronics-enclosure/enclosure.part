@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A sealed die-cast aluminum electronics enclosure, 120 x 80 x 40 mm with 2.5 mm walls, and
 // the 100 x 60 x 1.6 mm FR-4 board it carries on four 6 mm bosses 8 mm above the floor. The
 // air is the sealed volume inside, less the board and the bosses: it shares its faces with
@@ -73,10 +70,10 @@ part enclosure {
             feature.cavity.face.side(cavity_s.front),
             feature.cavity.face.side(cavity_s.right),
             feature.cavity.face.side(cavity_s.back),
-            feature.cavity.face.side(cavity_s.left)
-        ],
-        expect = at_least_one,
-        body = feature.case.body,
+            feature.cavity.face.side(cavity_s.left),
+        ]
+        expect = one_or_more
+        body = feature.case.body
         label = "Inner wall"
     }
     region outer_wall : face = {
@@ -86,9 +83,9 @@ part enclosure {
             feature.case.face.side(outer_s.front),
             feature.case.face.side(outer_s.right),
             feature.case.face.side(outer_s.back),
-            feature.case.face.side(outer_s.left)
-        ],
-        expect = at_least_one,
+            feature.case.face.side(outer_s.left),
+        ]
+        expect = one_or_more
         label = "Outer wall"
     }
 

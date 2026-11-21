@@ -34,9 +34,6 @@ Each output has its own settings in the panel:
 The board keeps the settings you generate with, so the next export from the Desktop, the agent or the command line makes the same files. The circuit and the board's `fabrication` line:
 
 ```circuit file=baro.circuit
-runmat 0.7
-std 1
-
 circuit baro {
     root = main
     net_class power = { track_width = "0.40 mm", clearance = "0.20 mm" }
@@ -67,9 +64,6 @@ circuit baro {
 ```
 
 ```circuit.layout file=baro.circuit.layout
-runmat 0.7
-std 1
-
 use circuit baro
 
 layout baro {

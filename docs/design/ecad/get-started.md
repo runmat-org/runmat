@@ -11,9 +11,6 @@ A RunMat ECAD design is a schematic in a `.circuit` file and its board in a `.ci
 Create `sensor.circuit`. Components name library parts by MPN, and `connect` lists join pins into nets:
 
 ```circuit file=sensor.circuit
-runmat 0.7
-std 1
-
 // A 3.3 V rail from a 5 V input, a power LED, and an RC filter ahead of an ADC input.
 circuit sensor {
     root = main
@@ -49,8 +46,8 @@ circuit sensor {
         source VS = { p = net.SENSE, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 1 ms, rise = 1 us, fall = 1 us, width = 20 ms, period = 40 ms } }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 10 % }
-        analysis step = tran { stop = 10 ms, step = 10 us }
-        analysis response = ac { from = 1 Hz, to = 100 kHz, points = 50 }
+        analysis step : tran = { stop = 10 ms, step = 10 us }
+        analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 50 }
         probe = [net.SENSE, net.ADC]
         measure corner = { of = response, bandwidth = net.ADC, spec = { min = 140 Hz, max = 180 Hz } }
         measure rise = { of = step, rise_time = net.ADC, from = 1 ms, to = 10 ms, spec = { max = 3 ms } }
@@ -76,9 +73,6 @@ The check runs the electrical rules, the design-review suites and every simulati
 Create `sensor.circuit.layout` with its outline and the fabricator's limits:
 
 ```circuit.layout file=sensor.circuit.layout
-runmat 0.7
-std 1
-
 use circuit sensor
 
 layout sensor {

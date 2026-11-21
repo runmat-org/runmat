@@ -68,7 +68,7 @@ mod tests {
     use runmat_cad::assembly::source::PublishedGeometry;
     use serde_json::{json, Value};
 
-    const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
+    const PIN: &str = "part pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
 
     /// Publish's Path target writes the picked edges, and the part publishes them as one
     /// closed path: the pin's top rim, 5 mm round its axis at 30 mm.

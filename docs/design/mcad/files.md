@@ -19,9 +19,9 @@ A part file declares one part: `part <name> { … }`. The name matches the file 
 | `output <name> = { body, part_number, material, … }` | a part the file delivers | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#outputs) |
 | `material = { body, material }` | a body's material | [Outputs](/docs/mcad/part/regions-and-publish#outputs) |
 | `region <name> : <kind> = { select, expect, label }` | a named, checked selection | [Regions](/docs/mcad/part/regions-and-publish#regions) |
-| `publish <name> = …` | a region, value or frame other files read | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
+| `export <name> = …` | a region, value or frame other files read | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
 | `datum`, `tolerance`, `size`, `location`, `finish`, `treatment` | semantic PMI | [PMI](/docs/mcad/part/regions-and-publish#pmi) |
-| `annotation <name> = <kind>(…)`, `view <name> = { from, up }` | 3D annotations and annotation views | [3D annotations](/docs/mcad/part/regions-and-publish#3d-annotations) |
+| `annotation <name> = <kind>(…)`, `camera <name> = { from, up }` | 3D annotations and annotation views | [3D annotations](/docs/mcad/part/regions-and-publish#3d-annotations) |
 | `configuration <name> = { … }` | a member of the product family | [Configurations](/docs/mcad/part/configurations) |
 | `link <kind> <item> to "<target>"` | a traceable link | [Links](/docs/mcad/part/regions-and-publish#links) |
 | `settings = { units, decimals, standard, tolerance }` | the units and decimals readouts use, the drafting standard and the ISO 2768-1 general tolerance | [Document settings](/docs/mcad/guides/model-a-part#document-settings) |
@@ -43,20 +43,17 @@ An assembly file declares one assembly: `assembly <name> { … }`.
 | `pattern <name> = <layout>(seeds = […], …)` | keyed copies of occurrences | [Patterns](/docs/mcad/assembly/patterns-and-mirrors#pattern-layouts) |
 | `mirror <name> = { seeds, plane, hand }` | reflected copies | [Mirrors](/docs/mcad/assembly/patterns-and-mirrors#mirrors) |
 | `fasteners <name> = { layout, fastener, stack, exceptions }` | a fastener set along a path | [Fasteners](/docs/mcad/assembly/patterns-and-mirrors#fasteners) |
-| `publish <name> = …` | frames and values for the assembly's own users | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
+| `export <name> = …` | frames and values for the assembly's own users | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
 | `part_number = "…"` | the assembly's part number | |
 | `options = { axes, rules, groups, configurations }` | a configurable product: option axes, rules between them, effectivity groups and named configurations | [Options](#options) |
 | `exploded <name> = { … }` | an exploded state for drawings and instructions ([Exploded views](/docs/mcad/assembly/exploded-views)) | |
-| `view <name> = { from, up, default }` | a saved camera | |
+| `camera <name> = { from, up, default }` | a saved camera | |
 
 ### Options
 
 A configurable assembly declares its option axes, the rules between them and its named configurations; occurrences take `when` conditions on the axes. The validator checks that alternatives sharing an occurrence name are exclusive, that every legal configuration has each `required` occurrence, and that each named configuration obeys the rules.
 
 ```part file=engine_a.part
-runmat 0.7
-std 1
-
 part engine_a {
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 40 mm)
@@ -67,9 +64,6 @@ part engine_a {
 ```
 
 ```part file=engine_b.part
-runmat 0.7
-std 1
-
 part engine_b {
     sketch s on origin.xy {
         c = circle(center = [0 mm, 0 mm], radius = 45 mm)
@@ -81,25 +75,25 @@ part engine_b {
 
 ```assembly fragment
 use part engine_a as engine {
-    when = { when = is, axis = engine, value = a }
+    when = is(axis = engine, value = a)
     required = true
 }
 use part engine_b as engine {
-    when = { when = is, axis = engine, value = b }
+    when = is(axis = engine, value = b)
     required = true
 }
 
 options = {
     axes = [
-        { name = engine, domain = { domain = enum, values = [a, b] }, default = a },
-        { name = freighter, domain = { domain = bool }, default = false }
-    ],
+        { name = engine, domain = enum(values = [a, b]), default = a },
+        { name = freighter, domain = bool, default = false },
+    ]
     rules = [
         {
-            name = freighter_needs_engine_b,
+            name = freighter_needs_engine_b
             condition = { when = any, of = [{ when = not, of = { when = is, axis = freighter, value = true } }, { when = is, axis = engine, value = b }] }
-        }
-    ],
+        },
+    ]
     configurations = [{ name = freighter, values = { engine = b, freighter = true } }]
 }
 ```

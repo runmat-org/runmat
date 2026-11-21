@@ -188,8 +188,8 @@ pub fn standard_entries() -> Vec<LibraryEntry> {
 mod tests {
     use super::*;
 
-    const FIXTURES: &str = "runmat 0.7\nstd 1\n\npart fixtures {\n    feature_def slot = {\n        params = [{ name = width, kind = length, default = 6 mm }],\n        features = []\n    }\n}\n";
-    const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
+    const FIXTURES: &str = "part fixtures {\n    feature_def slot = {\n        params = [{ name = width, kind = length, default = 6 mm }]\n        features = []\n    }\n}\n";
+    const PIN: &str = "part pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
 
     #[test]
     fn a_file_offers_its_feature_defs_or_itself_as_a_part() {

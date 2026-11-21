@@ -14,16 +14,13 @@ use runmat_design_tools::commands::{self, Handler, RunRequest, Surface};
 use runmat_design_tools::Files;
 use serde_json::{json, Value};
 
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = \"material.aluminum_6061\" }\n}\n";
+const PLATE: &str = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
 
-const PAIR: &str = "runmat 0.7\nstd 1\n\nassembly pair {\n    use part plate as lower\n    use part plate as upper {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 20 mm] } }\n    }\n}\n";
+const PAIR: &str = "assembly pair {\n    use part plate as lower\n    use part plate as upper {\n        placement = offset(translation = [0 mm, 0 mm, 20 mm])\n    }\n}\n";
 
-const SHEET: &str = r#"runmat 0.7
-std 1
-
-drawing sheet {
+const SHEET: &str = r#"drawing sheet {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [{ label = Sheet, source = { source = sheet_number } }]
     }
 
@@ -35,7 +32,7 @@ drawing sheet {
         sheet = "1",
         model = { part = plate },
         at = [130, 120],
-        display = hidden_lines
+        display = hidden_lines,
     )
 }
 "#;

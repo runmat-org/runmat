@@ -146,7 +146,7 @@ mod tests {
     /// A part with no description or label reads its output's name, acronyms upper case.
     #[test]
     fn an_undescribed_part_reads_its_name_with_acronyms_upper_case() {
-        let source = "runmat 0.7\nstd 1\n\npart esc_heatsink {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature base = extrude(profile = sketch.s, distance = 2 mm)\n    output esc_heatsink = { body = feature.base.body }\n}\n";
+        let source = "part esc_heatsink {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature base = extrude(profile = sketch.s, distance = 2 mm)\n    output esc_heatsink = { body = feature.base.body }\n}\n";
         let document = parse_part("/p/esc_heatsink.part", source)
             .document
             .expect("parses");

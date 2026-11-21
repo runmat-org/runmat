@@ -87,7 +87,7 @@ fn design(path: &str, text: &str, files: &DesignFiles) -> DesignDocumentAnalysis
 fn check_part(case: &Case) {
     let path = "/p/plate.part";
     let text = format!(
-        "runmat 0.7\nstd 1\n\npart plate {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = {})\n}}\n",
+        "part plate {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = {})\n}}\n",
         case.value
     );
     let uri = Url::parse(&format!("file://{path}")).unwrap();
@@ -235,7 +235,7 @@ fn a_length_for_a_force_per_area_reads_the_same_in_part_and_fea() {
     check_fea("youngs_modulus", "youngs modulus", &case, "fea.");
     // A .part property of kind pressure takes the same message.
     let path = "/p/plate.part";
-    let text = "runmat 0.7\nstd 1\n\npart plate {\n    input load : pressure = 200 mm\n}\n";
+    let text = "part plate {\n    input load : pressure = 200 mm\n}\n";
     let uri = Url::parse(&format!("file://{path}")).unwrap();
     let analysis = design(path, text, &DesignFiles::new());
     let message = expected_message("load", &case);

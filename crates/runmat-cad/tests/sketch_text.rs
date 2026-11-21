@@ -11,7 +11,7 @@ use runmat_geometry_kernel::op::ProfileSegment;
 use runmat_types::font::{layout, Anchor};
 
 fn part(body: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart p {{\n    sketch s1 on origin.xy {{\n{body}    }}\n}}\n")
+    format!("part p {{\n    sketch s1 on origin.xy {{\n{body}    }}\n}}\n")
 }
 
 fn solved(text: &str) -> (Sketch, SolvedSketch) {

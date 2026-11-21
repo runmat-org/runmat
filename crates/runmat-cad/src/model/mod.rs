@@ -42,27 +42,9 @@ pub use sketch::*;
 pub use surface::SurfaceFeature;
 pub use weldment::WeldmentFeature;
 
-/// The language and std version header (`runmat 0.7` / `std 1`). Old versions compile forever.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VersionHeader {
-    pub language: String,
-    pub std: String,
-}
-
-impl Default for VersionHeader {
-    fn default() -> Self {
-        Self {
-            language: "0.7".into(),
-            std: "1".into(),
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PartDocument {
     pub path: FilePath,
-    #[serde(default)]
-    pub header: VersionHeader,
     #[serde(default)]
     pub inputs: Vec<InputDecl>,
     #[serde(default)]
@@ -113,7 +95,6 @@ impl PartDocument {
     pub fn new(path: &str) -> Self {
         Self {
             path: FilePath::new(path),
-            header: VersionHeader::default(),
             inputs: Vec::new(),
             lets: Vec::new(),
             features: Vec::new(),

@@ -15,9 +15,6 @@ $$
 ## 1. The circuit and its simulation
 
 ```circuit file=adc_filter.circuit
-runmat 0.7
-std 1
-
 // An RC low-pass filter ahead of an ADC input: 10 kOhm and 10 nF, a 1.59 kHz corner.
 circuit adc_filter {
     root = main
@@ -39,9 +36,9 @@ circuit adc_filter {
         source VS = { p = net.IN, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 0.1 ms, rise = 1 us, fall = 1 us, width = 2 ms, period = 4 ms } }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 10 % }
-        analysis step = tran { stop = 1.5 ms, step = 1 us }
-        analysis sweep = ac { from = 10 Hz, to = 1 MHz, points = 50 }
-        analysis spread = monte_carlo { of = sweep, runs = 100, seed = 7 }
+        analysis step : tran = { stop = 1.5 ms, step = 1 us }
+        analysis sweep : ac = { from = 10 Hz, to = 1 MHz, points = 50 }
+        analysis spread : monte_carlo = { of = sweep, runs = 100, seed = 7 }
         probe = [net.IN, net.OUT]
         measure corner = { of = sweep, bandwidth = net.OUT, spec = { min = 1.4 kHz, max = 1.8 kHz } }
         measure rise = { of = step, rise_time = net.OUT, from = 0.1 ms, to = 1.5 ms, spec = { max = 0.3 ms } }

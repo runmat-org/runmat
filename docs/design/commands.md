@@ -61,7 +61,7 @@ This file is generated from the command catalog.
   - Required: `components` (picks: component)
   - Optional: `references` (picks: mate connector or face or edge or vertex or plane or axis or point or component or sketch entity or sketch point)
 - `assembly.delete`: Delete components, mates, mate connectors, publishes, configurations, display states, envelopes, contact regions, options, sketches, assembly features, sketch curves, exploded views or explode steps.
-  - Runs on the `selection`: `occurrence`, `mate`, `mate_connector`, `publish`, `configuration`, `display_state`, `envelope`, `contact`, `product_option`, `motion_study`, `mate_position`, `sketch`, `feature`, `sketch_entity`, `sketch_point`, `exploded_view`, `explode_step`
+  - Runs on the `selection`: `occurrence`, `mate`, `mate_connector`, `export`, `configuration`, `display_state`, `envelope`, `contact`, `product_option`, `motion_study`, `mate_position`, `sketch`, `feature`, `sketch_entity`, `sketch_point`, `exploded_view`, `explode_step`
 - `assembly.document-settings`: Units, standard and default tolerances.
   - Required: `units` (one of `mmgs`, `mks`, `ips`, default `mmgs`)
 - `assembly.edit-mate`: Change the mate's type, distance, angle, limits or alignment.
@@ -127,7 +127,7 @@ This file is generated from the command catalog.
   - Runs on the `selection`: `occurrence`
 - `assembly.publish`: Publish an interface, frame or value for parent assemblies.
   - Required: `name` (text); `item` (pick: mate connector or component)
-  - Runs on the `selection`: `publish`
+  - Runs on the `selection`: `export`
 - `assembly.release`: Save the selected components' files, or this assembly, as their next released revision.
   - Optional: `components` (picks: component)
   - Runs on the `selection`: `occurrence`
@@ -769,7 +769,7 @@ This file is generated from the command catalog.
 - `simulate.publish`: Publish a region, frame, value or path for assemblies and studies to use.
   - Required: `name` (text); `target` (one of `region`, `frame`, `value`, `path`, default `region`); `item` (pick: region or mate connector or input) when `target` is region or frame or value; `edges` (picks: edge) when `target` is path
 - `simulate.region`: Name faces, edges or bodies so studies can load and fix them.
-  - Required: `name` (text); `kind` (one of `face`, `edge`, `body`, `vertex`, default `face`); `select` (picks: face or edge or body or vertex); `expect` (one of `at_least_one`, `exactly_one`, `any`, default `at_least_one`)
+  - Required: `name` (text); `kind` (one of `face`, `edge`, `body`, `vertex`, default `face`); `select` (picks: face or edge or body or vertex); `expect` (one of `one_or_more`, `exactly_one`, `any`, default `one_or_more`)
 - `simulate.representation`: Add an analysis representation for meshing: defeatured, mid-surface or beam. Full draws the design itself.
   - Required: `kind` (one of `full`, `defeatured`, `midsurface`, `beam`, default `full`); `name` (text) when `kind` is defeatured or midsurface or beam; `max_fillet` (number in mm, default 2) when `kind` is defeatured; `max_hole` (number in mm, default 3) when `kind` is defeatured; `max_chamfer` (number in mm, default 1) when `kind` is defeatured
   - Optional: `body` (pick: body) when `kind` is midsurface or beam; `keep_regions` (true or false, default true) when `kind` is defeatured

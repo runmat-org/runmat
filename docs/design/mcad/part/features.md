@@ -24,9 +24,6 @@ A part's geometry is its feature history: `feature <name> = <operation>(…)` st
 An extrude goes along its profile plane's normal. A profile on a body's face, either the face itself or a sketch drawn on it, goes out of the body for `new` and `add` and into it for `cut` and `intersect`. `reverse` turns the direction either way. A part with a plate and a pocket cut 5 mm into its top face:
 
 ```part
-runmat 0.7
-std 1
-
 part pocket_plate {
     sketch outline on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -94,9 +91,9 @@ A `follow_path` sweep needs a closed profile and the exact geometry engine; the 
 <!-- /arguments -->
 
 ```part fragment
-feature cb = hole(face = feature.body.face.end, at = { c = point(40 mm, 25 mm, 10 mm) }, through_all, form = counterbore, spec = { standard = iso, size = M6 })
+feature cb = hole(face = feature.body.face.end, at = { c = point(40 mm, 25 mm, 10 mm) }, through_all = true, form = counterbore, spec = { standard = iso, size = M6 })
 feature cs = hole(face = feature.body.face.end, at = { a = point(60 mm, 25 mm, 10 mm) }, diameter = 6 mm, depth = 8 mm, form = countersink(diameter = 12 mm, angle = 90 deg))
-feature slot = hole(face = feature.body.face.end, at = { s = point(40 mm, 25 mm, 10 mm) }, diameter = 6 mm, through_all, form = slot(length = 20 mm))
+feature slot = hole(face = feature.body.face.end, at = { s = point(40 mm, 25 mm, 10 mm) }, diameter = 6 mm, through_all = true, form = slot(length = 20 mm))
 feature m6_thread = thread(face = feature.tap.face.wall(m6), spec = { designation = M6x1, pitch = 1 mm, depth = 0.54 mm, class = "6H" })
 ```
 
@@ -124,9 +121,6 @@ Chamfer works the same way: pick the edges, then set the distance on the model. 
 This tray drafts its walls 2° and shells itself open at the top, then adds a post and mirrors it about a datum plane:
 
 ```part
-runmat 0.7
-std 1
-
 part tray {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])
@@ -138,7 +132,7 @@ part tray {
     feature walls = draft(
         faces = [feature.body.face.side(s.l1), feature.body.face.side(s.l2), feature.body.face.side(s.l3), feature.body.face.side(s.l4)],
         neutral = origin.xy,
-        angle = 2 deg
+        angle = 2 deg,
     )
     feature hollow = shell(body = feature.body.body, open_faces = [feature.body.face.end], thickness = 2 mm)
     feature mid = plane.offset(base = origin.yz, distance = 50 mm)

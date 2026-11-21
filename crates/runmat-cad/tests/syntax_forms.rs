@@ -175,7 +175,7 @@ fn hand_written_features_read_their_readable_forms() {
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
         l3 = line(start = l2.end, end = [0 mm, 50 mm])
         l4 = line(start = l3.end, end = l1.start)
-        c1 = circle(center = [40 mm, 25 mm], radius = 5 mm, construction)
+        c1 = circle(center = [40 mm, 25 mm], radius = 5 mm, construction = true)
         a1 = arc(center = [0 mm, 0 mm], start = [1 mm, 0 mm], end = [0 mm, 1 mm])
         p1 = point(at = [3 mm, 4 mm])
         constrain horizontal(l1)
@@ -194,8 +194,8 @@ fn hand_written_features_read_their_readable_forms() {
         }
     }
     feature body = extrude(profile = sketch.s1, distance = input.t)
-    feature both = extrude(profile = sketch.s1, distance = 4 mm, symmetric, mode = add)
-    feature cut = extrude(profile = sketch.s1, through_all, mode = cut, reverse)
+    feature both = extrude(profile = sketch.s1, distance = 4 mm, symmetric = true, mode = add)
+    feature cut = extrude(profile = sketch.s1, through_all = true, mode = cut, reverse = true)
     feature mid = plane.offset(base = origin.xy, distance = 20 mm)
     feature edge = chamfer(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], distance = 1 mm, angle = 45 deg)
     feature h = hole(face = feature.body.face.end, at = { a = point(10 mm, 10 mm, 8 mm), "b 2" = sketch.s1.p1.at }, diameter = 4 mm, depth = 6 mm, form = counterbore(diameter = 8 mm, depth = 2 mm))
@@ -425,7 +425,7 @@ fn record_forms_of_call_form_entries_are_refused() {
     for (path, text) in [
         (
             "p.part",
-            "part p {\n    feature body = extrude { profile = sketch.s1, extent = { extent = blind, distance = 10 mm } }\n}\n",
+            "part p {\n    feature body = extrude { profile = sketch.s1, extent = blind(distance = 10 mm) }\n}\n",
         ),
         (
             "p.part",
@@ -433,11 +433,11 @@ fn record_forms_of_call_form_entries_are_refused() {
         ),
         (
             "p.part",
-            "part p {\n    feature body = extrude(profile = sketch.s1, extent = { extent = blind, distance = 10 mm })\n}\n",
+            "part p {\n    feature body = extrude(profile = sketch.s1, extent = blind(distance = 10 mm))\n}\n",
         ),
         (
             "p.part",
-            "part p {\n    feature cut = extrude(profile = sketch.s1, through_all, mode = { mode = cut })\n}\n",
+            "part p {\n    feature cut = extrude(profile = sketch.s1, through_all = true, mode = cut)\n}\n",
         ),
         (
             "rig.assembly",
@@ -445,7 +445,7 @@ fn record_forms_of_call_form_entries_are_refused() {
         ),
         (
             "rig.assembly",
-            "assembly rig {\n    use part clip from \"c.part\" as clip\n    pattern clips = { seeds = [clip], layout = { layout = linear, direction = [1, 0, 0], spacing = 10 mm, count = 2 } }\n}\n",
+            "assembly rig {\n    use part clip from \"c.part\" as clip\n    pattern clips = { seeds = [clip], layout = linear(direction = [1, 0, 0], spacing = 10 mm, count = 2) }\n}\n",
         ),
         (
             "rig.assembly",
@@ -461,10 +461,7 @@ fn record_forms_of_call_form_entries_are_refused() {
     }
 }
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-// A plate.
+const PLATE: &str = r#"// A plate.
 part plate {
     input width : length = 80 mm // from the enclosure
 
@@ -564,50 +561,6 @@ fn edits_on_the_surface_forms_change_only_what_they_must() {
     assert!(change
         .source
         .contains("extrude(profile = sketch.s1, distance = 10 mm, mode = cut)"));
-    edited(&change);
-}
-
-#[test]
-fn the_version_header_is_rewritten_whole() {
-    use syntax::edit;
-    let change = edit::edit_part(PLATE, "plate.part", |d| {
-        d.header.language = "0.8".into();
-        d.header.std = "2".into();
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(
-        change.source,
-        PLATE.replacen("runmat 0.7\nstd 1\n", "runmat 0.8\nstd 2\n", 1)
-    );
-    edited(&change);
-    // A file without a header keeps having none until the header changes.
-    let bare = PLATE.replacen("runmat 0.7\nstd 1\n\n", "", 1);
-    let change = edit::set_feature_param(
-        &bare,
-        "plate.part",
-        "round",
-        "radius",
-        serde_json::to_value(mm(3.0)).unwrap(),
-    )
-    .unwrap();
-    assert!(
-        change.source.starts_with("// A plate."),
-        "{}",
-        change.source
-    );
-    let change = edit::edit_part(&bare, "plate.part", |d| {
-        d.header.std = "2".into();
-        Ok(())
-    })
-    .unwrap();
-    assert!(
-        change
-            .source
-            .starts_with("runmat 0.7\nstd 2\n\n// A plate."),
-        "{}",
-        change.source
-    );
     edited(&change);
 }
 
@@ -832,40 +785,7 @@ fn adding_or_removing_a_sketch_line_changes_only_that_line() {
     edited(&change);
 }
 
-#[test]
-fn a_version_header_below_leading_comments_is_edited_in_place() {
-    use syntax::edit;
-    let commented = format!("// Copyright line.\n// Second line.\n\n{PLATE}");
-    assert!(parse_part("plate.part", &commented).is_valid());
-    let change = edit::edit_part(&commented, "plate.part", |d| {
-        d.header.std = "2".into();
-        Ok(())
-    })
-    .unwrap();
-    assert_eq!(
-        change.source,
-        commented.replacen("std 1\n", "std 2\n", 1),
-        "{}",
-        change.source
-    );
-    assert_eq!(change.source.matches("runmat 0.7").count(), 1);
-    edited(&change);
-    // An edit that leaves the header alone does not touch it.
-    let change = edit::set_feature_param(
-        &commented,
-        "plate.part",
-        "round",
-        "radius",
-        serde_json::to_value(mm(3.0)).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        change.source,
-        commented.replace("radius = 2 mm", "radius = 3 mm")
-    );
-}
-
-const TWO_PLATES: &str = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = { placement = offset, offset = { translation = [100 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+const TWO_PLATES: &str = "assembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
 
 #[test]
 fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrence() {
@@ -887,7 +807,7 @@ fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrenc
     assert!(!change.reprinted, "{}", change.source);
     assert_eq!(
         change.source,
-        "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n}\n"
+        "assembly rig {\n    use part plate as a\n}\n"
     );
     // Suppress `b`: only its block changes.
     let mut d = original.clone();
@@ -909,7 +829,7 @@ fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrenc
     .expect("an edit");
     assert!(!change.reprinted, "{}", change.source);
     assert!(change.source.starts_with(
-        "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n    use part plate as b {\n"
+        "assembly rig {\n    use part plate as a\n    use part plate as b {\n"
     ));
     assert!(
         change.source.contains("suppressed = true"),
@@ -1023,7 +943,7 @@ fn pattern_and_mirror_images_of_made_names_have_a_text_form() {
 #[test]
 fn a_word_the_language_also_uses_names_a_sketch() {
     // `section` is also a keyword of the language; as a sketch's name it reads like any other.
-    let text = "runmat 0.7\nstd 1\n\npart rail {\n    sketch section on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.section, distance = 180 mm)\n}\n";
+    let text = "part rail {\n    sketch section on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.section, distance = 180 mm)\n}\n";
     let parsed = parse_part("rail.part", text);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let document = parsed.document.expect("the part");

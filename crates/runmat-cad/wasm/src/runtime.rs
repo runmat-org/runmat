@@ -1135,7 +1135,7 @@ mod tests {
     fn syntax_errors_are_diagnostics_at_utf16_offsets() {
         let out: Value = serde_json::from_str(&compile_json(
             "/p/x.part",
-            "runmat 0.7\nstd 1\n\npart x {\n  feature ±\n}\n",
+            "part x {\n  feature ±\n}\n",
             &Files::new(),
         ))
         .unwrap();
@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn an_assembly_draws_its_parts_from_their_text() {
-        let assembly = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part bracket as a\n    use part bracket as b {\n        placement = { placement = offset, offset = { translation = [100 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+        let assembly = "assembly rig {\n    use part bracket as a\n    use part bracket as b {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
         // The parts are named in the assembly's folder: the host lists `/p/` and reads them, and
         // the release store beside them, which pinned revisions are read from.
         assert_eq!(
@@ -1172,10 +1172,10 @@ mod tests {
     /// entry): a sub-assembly configured by input, two levels deep, in this folder and another.
     #[test]
     fn nested_assemblies_resolve_through_the_files_map() {
-        let block = "runmat 0.7\nstd 1\n\npart block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n    output block = { body = feature.box.body }\n}\n";
-        let unit = "runmat 0.7\nstd 1\n\nassembly unit {\n    input gap : length = 10 mm\n    use part block from \"../lib\" as a\n    use part block from \"../lib\" as b {\n        placement = { placement = offset, offset = { translation = [input.gap, 0 mm, 0 mm] } }\n    }\n}\n";
-        let station = "runmat 0.7\nstd 1\n\nassembly station {\n    use assembly unit as u {\n        configuration = { select = inputs, values = { gap = 50 mm } }\n    }\n}\n";
-        let top = "runmat 0.7\nstd 1\n\nassembly rig {\n    use assembly station from \"./sub\" as left\n    use assembly station from \"./sub\" as right {\n        placement = { placement = offset, offset = { translation = [0 mm, 200 mm, 0 mm] } }\n    }\n    use assembly unit from \"./sub\" as loose\n}\n";
+        let block = "part block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n    output block = { body = feature.box.body }\n}\n";
+        let unit = "assembly unit {\n    input gap : length = 10 mm\n    use part block from \"../lib\" as a\n    use part block from \"../lib\" as b {\n        placement = offset(translation = [input.gap, 0 mm, 0 mm])\n    }\n}\n";
+        let station = "assembly station {\n    use assembly unit as u {\n        configuration = { select = inputs, values = { gap = 50 mm } }\n    }\n}\n";
+        let top = "assembly rig {\n    use assembly station from \"./sub\" as left\n    use assembly station from \"./sub\" as right {\n        placement = offset(translation = [0 mm, 200 mm, 0 mm])\n    }\n    use assembly unit from \"./sub\" as loose\n}\n";
         let files: Files = [
             ("/p/lib/block.part".to_owned(), block.to_owned()),
             ("/p/sub/unit.assembly".to_owned(), unit.to_owned()),

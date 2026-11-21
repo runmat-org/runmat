@@ -747,7 +747,7 @@ pub fn analysis(
 mod tests {
     use super::*;
 
-    const PART: &str = "runmat 0.7\nstd 1\n\npart bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output bracket = { body = feature.body.body, part_number = \"BR-100\" }\n}\n";
+    const PART: &str = "part bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output bracket = { body = feature.body.body, part_number = \"BR-100\" }\n}\n";
 
     const PATH: &str = "/p/bracket.drawing";
 
@@ -757,7 +757,7 @@ mod tests {
 
     fn sheet(body: &str, scale: &str) -> String {
         format!(
-            "runmat 0.7\nstd 1\n\ndrawing bracket {{\n    format a3 = {{\n        size = {{ size = iso, name = A3 }},\n        title_block = [\n            {{ label = \"Title\", source = {{ source = literal, text = \"Bracket\" }} }},\n            {{ label = \"Part number\", source = {{ source = property, name = part_number }} }},\n            {{ label = \"Material\", source = {{ source = property, name = material }} }}\n        ]\n    }}\n    sheet \"1\" = {{ format = a3, scale = {scale}, projection = third_angle }}\n{body}}}\n"
+            "drawing bracket {{\n    format a3 = {{\n        size = {{ size = iso, name = A3 }},\n        title_block = [\n            {{ label = \"Title\", source = {{ source = literal, text = \"Bracket\" }} }},\n            {{ label = \"Part number\", source = {{ source = property, name = part_number }} }},\n            {{ label = \"Material\", source = {{ source = property, name = material }} }},\n        ]\n    }}\n    sheet \"1\" = {{ format = a3, scale = {scale}, projection = third_angle }}\n{body}}}\n"
         )
     }
 
@@ -823,7 +823,7 @@ mod tests {
         let mut files = files();
         files.insert(
             "/p/broken.part".into(),
-            "runmat 0.7\nstd 1\n\npart broken {\n    feature body = extrude(profile = sketch.nope, distance = 10 mm)\n}\n".into(),
+            "part broken {\n    feature body = extrude(profile = sketch.nope, distance = 10 mm)\n}\n".into(),
         );
         let text = sheet(
             "    view front = standard(orientation = front, sheet = \"1\", model = { part = broken }, at = [100, 100], display = visible_lines)\n",
@@ -903,7 +903,7 @@ mod tests {
 
     #[test]
     fn title_block_rules_need_a_title_and_a_number() {
-        let text = "runmat 0.7\nstd 1\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = bracket }, at = [100, 100], display = visible_lines)\n}\n";
+        let text = "drawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = bracket }, at = [100, 100], display = visible_lines)\n}\n";
         let found = check(text);
         assert!(
             found.iter().any(|f| f.message.contains("no Title field")),

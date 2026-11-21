@@ -10,7 +10,7 @@ use runmat_cad::value::{Evaluator, NoDynamicValues, ValueEnv};
 use runmat_geometry_kernel::op::SegmentKind;
 
 fn part(body: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart p {{\n    sketch s1 on origin.xy {{\n{body}    }}\n}}\n")
+    format!("part p {{\n    sketch s1 on origin.xy {{\n{body}    }}\n}}\n")
 }
 
 fn sketch_of(text: &str) -> Sketch {
