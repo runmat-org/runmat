@@ -10,7 +10,7 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
         label: "Fixture lifecycle and teardown context tests",
         location: "crates/runmat-runtime/src/builtins/testing/fixtures/teardown.rs tests; crates/runmat-runtime/src/testing/context.rs tests",
     }],
-    notes: &["No editable legacy JSON sidecar exists for these four identities. These APIs are partial until fixture options, path restoration, and complete test lifecycle parity are implemented and verified."],
+    notes: &["No editable legacy JSON sidecar exists for these four identities. Fixture options and class-declared shared fixture execution still need coverage."],
 };
 
 const PATH_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
@@ -64,7 +64,7 @@ pub(super) const PATH_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     related: &["addpath", "rmpath", "matlab.unittest.TestCase.applyFixture"],
     sections: &[BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
         "RunMat accepts one host string scalar or character row. MATLAB also supports multiple folders and `IncludingSubfolders`/`Position` options; these are not implemented here.",
-        "The fixture is a handle object. In an active test, `applyFixture` currently adds the folder and registers `rmpath` for teardown. Exact restoration of a pre-existing path entry and its ordering is not yet provided.",
+        "Apply the fixture to a test case in an active test. The fixture adds the folder to that test session's search path. Teardown restores the previous path and ordering, including a copy of the same folder that was already on the path. A newer durable user-path setting takes precedence.",
     ] }],
     examples: PATH_EXAMPLES, example_exemption: None, faqs: &[],
     links: &[BuiltinDocumentationLink { label: "MATLAB PathFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.pathfixture-class.html") }],

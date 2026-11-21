@@ -103,23 +103,20 @@ async fn apply_fixture(
     let fixture = crate::execution::RootedValue::in_optional_context(fixture, runtime.as_ref())?;
     match kind {
         FixtureKind::Path => {
-            let path = handle_text_property(&handle, "Path")?;
-            crate::call_builtin_async("addpath", &[Value::string(path.clone())]).await?;
-            crate::testing::record_runtime_teardown(
-                runtime.as_ref(),
-                Value::FunctionHandle("rmpath".into()),
-                crate::call::BuiltinArguments::from_borrowed(
-                    &[Value::string(path)],
-                    runtime.as_ref(),
-                )?,
-            )
-            .map_err(|source| {
-                build_runtime_error(source.message())
-                    .with_builtin("applyFixture")
-                    .with_identifier("RunMat:Testing:InvalidFixture")
-                    .with_source(source)
-                    .build()
+            let runtime = runtime.as_ref().ok_or_else(|| {
+                testing_error(
+                    "applyFixture",
+                    "PathFixture requires a selected test session",
+                )
             })?;
+            let path = handle_text_property(&handle, "Path")?;
+            let scope = crate::builtins::io::repl_fs::addpath::install_test_fixture_path(
+                runtime,
+                vec![path],
+                false,
+            )
+            .await?;
+            crate::testing::record_runtime_path_restore(runtime, scope)?;
         }
         FixtureKind::TemporaryFolder => {
             let folder = temporary_folder_path();

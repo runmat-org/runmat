@@ -10911,7 +10911,11 @@ function testAlpha(testCase)
 end
 function testBeta(testCase)
     testCase.log('Terse', 'exact-ordered-repeat');
-    testCase.verifyTrue(true);
+    assert(contains(path(), 'prebuilt-parent-path'), 'The prior test must restore the inherited path');
+    fixture = matlab.unittest.fixtures.PathFixture('prebuilt-parent-path');
+    fixture = testCase.applyFixture(fixture);
+    rmpath('prebuilt-parent-path');
+    testCase.verifyFalse(contains(path(), 'prebuilt-parent-path'));
 end
 "#,
     )

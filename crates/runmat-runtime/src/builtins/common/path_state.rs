@@ -21,6 +21,9 @@ use crate::builtins::common::env as runtime_env;
 #[path = "path_state/layers.rs"]
 mod layers;
 pub(crate) use layers::{PathEntry, PathOrigin};
+#[path = "path_state/test_fixture.rs"]
+mod test_fixture;
+pub(crate) use test_fixture::TestPathFixtureScope;
 #[path = "path_state/user_setting.rs"]
 mod user_setting;
 pub use user_setting::{CapturedUserPathAuthority, ResolvedUserPath};

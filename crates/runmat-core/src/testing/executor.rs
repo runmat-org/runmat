@@ -4,7 +4,7 @@ use runmat_runtime::runtime_error::RuntimeErrorOwner;
 use runmat_runtime::testing::{
     finish_failure_diagnostic_capture, install_test_context_in, ActiveTestContext,
     FailureCallbackRegistry, FailureDiagnosticAction, LocalDiagnostic, LocalTestArtifacts,
-    RuntimeTeardownInvocation,
+    RuntimeTeardownAction, RuntimeTeardownInvocation,
 };
 use runmat_test::context::TestCommand;
 use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
@@ -420,24 +420,35 @@ impl<'a> CoreTestExecutor<'a> {
         request: &ExecutionRequest,
         teardown: RegisteredRuntimeTeardown,
     ) -> Result<ExecutionResponse, ExecutionFailure> {
-        let route =
-            self.retained_callback_route(&teardown.unit, teardown.invocation.callback.clone())?;
+        let (callback, arguments) = match teardown.invocation.action {
+            RuntimeTeardownAction::Callable {
+                callback,
+                arguments,
+            } => (callback, arguments),
+            RuntimeTeardownAction::RestorePath(restore) => {
+                return match restore.complete(self.session.runtime_context()) {
+                    Ok(()) => Ok(ExecutionResponse::default()),
+                    Err(error) => Err(self.failure_with_partial(
+                        RunError::Runtime(error),
+                        ExecutionResponse::default(),
+                    )),
+                };
+            }
+        };
+        let route = self.retained_callback_route(&teardown.unit, callback.clone())?;
         let RetainedTestCallbackRoute::Runtime { runtime, callable } = route else {
             return self
                 .execute_invocation(
                     request,
                     teardown.unit,
-                    ProcedureInvocation::retained_callable(
-                        teardown.invocation.callback,
-                        teardown.invocation.arguments,
-                    ),
+                    ProcedureInvocation::retained_callable(callback, arguments),
                     None,
                 )
                 .await;
         };
         reset_console_output(&runtime);
         match runtime
-            .scope(callable.invoke_retained(Some(&runtime), teardown.invocation.arguments, 0))
+            .scope(callable.invoke_retained(Some(&runtime), arguments, 0))
             .await
         {
             Ok(_) => Ok(ExecutionResponse {

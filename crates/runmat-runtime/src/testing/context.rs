@@ -17,8 +17,47 @@ pub struct ActiveTestContext {
 #[derive(Clone, Debug)]
 pub struct RuntimeTeardownInvocation {
     pub semantic_path: String,
-    pub callback: crate::execution::RootedValue,
-    pub arguments: crate::call::BuiltinArguments,
+    pub action: RuntimeTeardownAction,
+}
+
+#[derive(Clone, Debug)]
+pub enum RuntimeTeardownAction {
+    Callable {
+        callback: crate::execution::RootedValue,
+        arguments: crate::call::BuiltinArguments,
+    },
+    RestorePath(RuntimeFixturePathRestore),
+}
+
+#[derive(Clone, Debug)]
+pub struct RuntimeFixturePathRestore {
+    issuer: crate::context::RuntimeContextLocalId,
+    scope: Rc<RefCell<Option<crate::builtins::common::path_state::TestPathFixtureScope>>>,
+}
+
+impl RuntimeFixturePathRestore {
+    pub fn complete(self, runtime: &crate::context::RuntimeContext) -> crate::BuiltinResult<()> {
+        let error = |message: &str| {
+            crate::build_runtime_error(message)
+                .with_builtin("applyFixture")
+                .with_identifier("RunMat:Testing:InvalidFixture")
+                .build()
+        };
+        let mut current = self.scope.borrow_mut();
+        let scope = current
+            .as_ref()
+            .ok_or_else(|| error("test fixture path was already restored"))?;
+        if runtime.local_identity() != self.issuer
+            || !runtime
+                .search_path()
+                .is_some_and(|path| scope.belongs_to(path))
+        {
+            return Err(error("test fixture path belongs to a different session"));
+        }
+        let scope = current.take().expect("matched live fixture path");
+        drop(current);
+        scope.restore().map_err(|source| error(&source.to_string()))
+    }
 }
 
 #[derive(Debug)]
@@ -227,54 +266,95 @@ pub fn record_runtime_teardown(
             }
         };
         let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
-        let mut state = state.borrow_mut();
-        validate_runtime_teardown_state(&state).map_err(lifecycle_error)?;
-        let semantic_path = format!(
-            "runtime-teardown:{}:{}:{}",
-            state.active.execution.test_id.as_str(),
-            state.active.execution.attempt,
-            state.runtime_teardowns.len()
-        );
-        let source = crate::source_context::current_source_info();
-        let relative_path = source
-            .as_ref()
-            .map(|source| {
-                source
-                    .fullpath_name
-                    .as_deref()
-                    .unwrap_or(source.name.as_ref())
-                    .to_string()
-            })
-            .unwrap_or_default();
-        let procedure = ProcedureDescriptor {
-            semantic_path: semantic_path.clone(),
-            display_name: callback_name.into_string_unbounded(),
-            kind: ProcedureKind::Teardown,
-            source: SourceDescriptor {
-                owner_identity: "runtime:test-context".into(),
-                semantic_path: semantic_path.clone(),
-                relative_path,
-                span: SourceSpan {
-                    start_byte: 0,
-                    end_byte: 0,
-                    start_line: 1,
-                    start_column: 1,
-                    end_line: 1,
-                    end_column: 1,
-                },
+        record_teardown(
+            &mut state.borrow_mut(),
+            callback_name.into_string_unbounded(),
+            RuntimeTeardownAction::Callable {
+                callback,
+                arguments,
             },
-        };
-        let scope = state.active.scope.clone();
-        state
-            .commands
-            .push(TestCommand::AddTeardown { scope, procedure });
-        state.runtime_teardowns.push(RuntimeTeardownInvocation {
-            semantic_path,
-            callback,
-            arguments,
-        });
+        )
+        .map_err(lifecycle_error)?;
         Ok(())
     }
+}
+
+pub(crate) fn record_runtime_path_restore(
+    runtime: &crate::context::RuntimeContext,
+    scope: crate::builtins::common::path_state::TestPathFixtureScope,
+) -> crate::BuiltinResult<()> {
+    let _runtime_scope = runtime.enter();
+    let error = |message| {
+        crate::build_runtime_error(message)
+            .with_builtin("applyFixture")
+            .with_identifier("RunMat:Testing:InvalidFixture")
+            .build()
+    };
+    let state = runtime_teardown_context_in(Some(runtime)).map_err(error)?;
+    record_teardown(
+        &mut state.borrow_mut(),
+        "restore PathFixture".into(),
+        RuntimeTeardownAction::RestorePath(RuntimeFixturePathRestore {
+            issuer: runtime.local_identity(),
+            scope: Rc::new(RefCell::new(Some(scope))),
+        }),
+    )
+    .map_err(error)?;
+    Ok(())
+}
+
+fn record_teardown(
+    state: &mut ContextState,
+    display_name: String,
+    action: RuntimeTeardownAction,
+) -> Result<(), &'static str> {
+    validate_runtime_teardown_state(state)?;
+    let semantic_path = format!(
+        "runtime-teardown:{}:{}:{:?}:{}:{}",
+        state.active.execution.test_id.as_str(),
+        state.active.execution.attempt,
+        state.active.phase,
+        state.active.scope.identity,
+        state.runtime_teardowns.len()
+    );
+    let source = crate::source_context::current_source_info();
+    let relative_path = source
+        .as_ref()
+        .map(|source| {
+            source
+                .fullpath_name
+                .as_deref()
+                .unwrap_or(source.name.as_ref())
+                .to_string()
+        })
+        .unwrap_or_default();
+    let procedure = ProcedureDescriptor {
+        semantic_path: semantic_path.clone(),
+        display_name,
+        kind: ProcedureKind::Teardown,
+        source: SourceDescriptor {
+            owner_identity: "runtime:test-context".into(),
+            semantic_path: semantic_path.clone(),
+            relative_path,
+            span: SourceSpan {
+                start_byte: 0,
+                end_byte: 0,
+                start_line: 1,
+                start_column: 1,
+                end_line: 1,
+                end_column: 1,
+            },
+        },
+    };
+    let scope = state.active.scope.clone();
+    state
+        .commands
+        .push(TestCommand::AddTeardown { scope, procedure });
+    state.runtime_teardowns.push(RuntimeTeardownInvocation {
+        semantic_path,
+        action,
+    });
+    Ok(())
 }
 
 /// Check lifecycle admission before a fixture mutates the path or filesystem.
