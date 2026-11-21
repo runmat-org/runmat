@@ -1,7 +1,7 @@
 //! Value-dependent IEEE spacing; scalar/class/like forms share numeric limits.
 
 use runmat_macros::runtime_builtin;
-use runmat_value::{spacing_f64, Value};
+use runmat_value::{spacing_f64, Binary16, ComplexElement, Value};
 
 use crate::context::RuntimeContext;
 use crate::BuiltinResult;
@@ -38,7 +38,14 @@ pub(super) async fn eps_builtin(
                 | Value::SparseTensor(_)),
             ),
         ) => self::value(value, runtime.as_ref()).await,
-        _ => super::execute::run(arguments, super::operation::LimitOperation::EPS),
+        (1, Some(value @ Value::Object(object))) if object.half_array().is_some() => {
+            self::value(value, runtime.as_ref()).await
+        }
+        _ => super::execute::run(
+            arguments,
+            super::operation::LimitOperation::EPS,
+            runtime.as_ref(),
+        ),
     }
 }
 
@@ -49,6 +56,21 @@ pub(super) async fn value(input: &Value, runtime: Option<&RuntimeContext>) -> Bu
         Value::Tensor(tensor) => host::real(tensor, runtime).await,
         Value::ComplexTensor(tensor) => host::complex(tensor, runtime).await,
         Value::SparseTensor(tensor) => sparse::value(tensor, runtime).await,
+        Value::Object(object) => {
+            let input = object.half_array().ok_or_else(invalid_value)?;
+            let output = crate::execution::half::map_to_real(
+                runtime,
+                input,
+                Binary16::spacing,
+                |ComplexElement(real, imaginary)| {
+                    Binary16::from_f64(real.to_f64().hypot(imaginary.to_f64())).spacing()
+                },
+            )
+            .await?;
+            // Intrinsic half output has no GC edges. This shares its already
+            // admitted numeric backing with the ordinary return carrier.
+            Ok(output.value().clone())
+        }
         Value::GpuTensor(_) => Err(super::errors::internal(
             "eps",
             "resident spacing requires async provider execution",
@@ -60,6 +82,6 @@ pub(super) async fn value(input: &Value, runtime: Option<&RuntimeContext>) -> Bu
 pub(super) fn invalid_value() -> crate::RuntimeError {
     super::errors::class(
         "eps",
-        "eps requires a single or double real or complex array",
+        "eps requires a half, single, or double real or complex array",
     )
 }

@@ -6,8 +6,8 @@ use runmat_builtins::{
 use runmat_accelerate_api::GpuTensorHandle;
 use runmat_macros::runtime_builtin;
 use runmat_value::{
-    ComplexTensor, IntValue, IntegerComplexStorage, IntegerStorage, LogicalArray, NumericDType,
-    NumericScalar, SparseTensor, Tensor, Value,
+    Binary16, ComplexTensor, IntValue, IntegerComplexStorage, IntegerStorage, LogicalArray,
+    NumericDType, NumericScalar, SparseTensor, Tensor, Value,
 };
 
 use crate::builtins::common::spec::{
@@ -136,6 +136,7 @@ struct ParsedEye {
 enum EyeTemplate {
     Double,
     Single,
+    Half { complex: bool },
     Logical,
     Integer(IntegerStorage),
     Like(Value),
@@ -197,6 +198,14 @@ impl ParsedEye {
                             return Err("eye: cannot combine 'like' with 'single'".into());
                         }
                         class_override = Some(EyeTemplate::Single);
+                        idx += 1;
+                        continue;
+                    }
+                    "half" => {
+                        if like_proto.is_some() {
+                            return Err("eye: cannot combine 'like' with 'half'".into());
+                        }
+                        class_override = Some(EyeTemplate::Half { complex: false });
                         idx += 1;
                         continue;
                     }
@@ -269,11 +278,11 @@ impl ParsedEye {
         }
 
         let template = if let Some(proto) = like_proto {
-            EyeTemplate::Like(proto)
+            eye_template_for_prototype(proto)
         } else if let Some(spec) = class_override {
             spec
         } else if let Some(proto) = implicit_proto {
-            EyeTemplate::Like(proto)
+            eye_template_for_prototype(proto)
         } else {
             EyeTemplate::Double
         };
@@ -283,21 +292,33 @@ impl ParsedEye {
 }
 
 fn ensure_eye_numeric_prototype(value: &Value) -> Result<(), String> {
-    if matches!(
-        value,
-        Value::Num(_)
-            | Value::Int(_)
-            | Value::Bool(_)
-            | Value::Tensor(_)
-            | Value::SparseTensor(_)
-            | Value::Complex(_, _)
-            | Value::ComplexTensor(_)
-            | Value::LogicalArray(_)
-            | Value::GpuTensor(_)
-    ) {
+    if crate::execution::half::prototype(value).is_some()
+        || matches!(
+            value,
+            Value::Num(_)
+                | Value::Int(_)
+                | Value::Bool(_)
+                | Value::Tensor(_)
+                | Value::SparseTensor(_)
+                | Value::Complex(_, _)
+                | Value::ComplexTensor(_)
+                | Value::LogicalArray(_)
+                | Value::GpuTensor(_)
+        )
+    {
         Ok(())
     } else {
         Err("eye: like prototype must be numeric or logical".into())
+    }
+}
+
+fn eye_template_for_prototype(proto: Value) -> EyeTemplate {
+    if let Some(half) = crate::execution::half::prototype(&proto) {
+        EyeTemplate::Half {
+            complex: !half.is_real(),
+        }
+    } else {
+        EyeTemplate::Like(proto)
     }
 }
 
@@ -306,11 +327,28 @@ async fn build_output(parsed: ParsedEye) -> crate::BuiltinResult<Value> {
     match parsed.template {
         EyeTemplate::Double => eye_double(&shape),
         EyeTemplate::Single => eye_single(&shape),
+        EyeTemplate::Half { complex } => return eye_half(&shape, complex).await,
         EyeTemplate::Logical => eye_logical(&shape),
         EyeTemplate::Integer(storage) => eye_integer_like(&storage, &shape),
         EyeTemplate::Like(proto) => return eye_like(&proto, &shape).await,
     }
     .map_err(Into::into)
+}
+
+async fn eye_half(shape: &[usize], complex: bool) -> crate::BuiltinResult<Value> {
+    let rows = shape[0];
+    let columns = shape[1];
+    let runtime = crate::context::legacy::active();
+    crate::execution::half::initialized(runtime.as_ref(), shape, complex, |index| {
+        // The allocator never requests an element for an empty shape.
+        // Column-major indexing restarts the diagonal in each matrix page.
+        if index % rows == index / rows % columns {
+            Binary16::ONE
+        } else {
+            Binary16::ZERO
+        }
+    })
+    .await
 }
 
 fn eye_double(shape: &[usize]) -> Result<Value, String> {
@@ -683,6 +721,9 @@ fn parse_eye_integer_dimension(value: &IntValue) -> Result<usize, String> {
 }
 
 fn shape_from_value(value: &Value) -> Result<Vec<usize>, String> {
+    if let Some(half) = crate::execution::half::prototype(value) {
+        return Ok(half.shape().to_vec());
+    }
     match value {
         Value::Tensor(t) => Ok(t.shape().to_vec()),
         Value::ComplexTensor(t) => Ok(t.shape().to_vec()),

@@ -95,6 +95,51 @@ async fn logical_builtin(
             &LOGICAL_ERROR_TOO_MANY_INPUTS,
         ));
     }
+    if let Value::Object(object) = &value {
+        if let Some(input) = object.half_array() {
+            let runtime = runtime.as_ref();
+            if runtime.is_some_and(|runtime| {
+                runtime.vm_fusion_host_route().is_some()
+                    || runtime.native_region_host_route().is_some()
+                    || runtime.prepared_host_execution().is_some()
+            }) {
+                return Err(build_runtime_error(
+                    "prepared logical conversion does not own a binary16 operand",
+                )
+                .with_identifier("RunMat:Placement:InvalidDecision")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build());
+            }
+            if !input.is_real() {
+                return Err(conversion_error("complex"));
+            }
+            let mut mask = crate::execution::half::HalfMask::capture(
+                runtime,
+                BUILTIN_NAME,
+                "RunMat:logical:HalfAllocation",
+            )?;
+            let output = mask
+                .map(
+                    input,
+                    |value, _| {
+                        if value.is_nan() {
+                            return Err(conversion_error("NaN"));
+                        }
+                        Ok(!value.is_zero())
+                    },
+                    |detail| {
+                        logical_error_with_message(
+                            format!("logical: {detail}"),
+                            &LOGICAL_ERROR_INTERNAL,
+                        )
+                    },
+                )
+                .await?;
+            let output = crate::execution::RootedValue::in_optional_context(output, runtime)?;
+            mask.check()?;
+            return Ok(output);
+        }
+    }
     match value {
         Value::Tensor(tensor) => {
             validate_tensor(&tensor)?;

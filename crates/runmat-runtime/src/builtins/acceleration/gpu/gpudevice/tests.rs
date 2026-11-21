@@ -3,7 +3,7 @@
 //! is a required separate physical-backend acceptance, never a silent fallback.
 use super::*;
 use crate::builtins::common::test_support;
-use runmat_value::{IntegerStorage, NumericStorage, Tensor};
+use runmat_value::{IntegerStorage, NumericDType, NumericStorage, Tensor};
 use std::rc::Rc;
 
 fn runtime() -> RuntimeContext {
@@ -57,6 +57,21 @@ fn gpu_device_without_an_authorized_provider_has_its_own_public_error() {
         Value::Bool(false),
         "a worker without a GPU lease cannot use registered providers"
     );
+    let outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+    let count = futures::executor::block_on(physical_inventory::count_builtin(
+        Some(runtime.clone()),
+        test_support::builtin_arguments(vec![Value::from("available")]),
+    ))
+    .unwrap();
+    let slots: Vec<_> = count.value().iter().collect();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(slots[0], &Value::Num(0.0));
+    let Value::Tensor(indices) = slots[1] else {
+        panic!("worker inventory returns a double index vector");
+    };
+    assert_eq!(indices.shape(), &[1, 0]);
+    assert_eq!(indices.numeric_dtype(), NumericDType::F64);
+    drop(outputs);
 }
 
 #[test]

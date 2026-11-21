@@ -11,7 +11,7 @@ use runmat_builtins::{
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, ClassIdentity, NumericClass};
 use runmat_value::{
-    ComplexTensor, IntegerComplexStorage, IntegerStorage, LogicalArray, NumericStorage,
+    Binary16, ComplexTensor, IntegerComplexStorage, IntegerStorage, LogicalArray, NumericStorage,
     SparseTensor, Value,
 };
 use std::sync::OnceLock;
@@ -144,6 +144,9 @@ enum OutputTemplate {
     Double,
     /// Single-precision output request.
     Single,
+    Half {
+        complex: bool,
+    },
     Logical,
     Integer(NumericDType),
     /// GPU residency is independent of the requested underlying element class.
@@ -161,6 +164,7 @@ enum GpuElementClass {
 enum ParsedClassKeyword {
     GpuArray,
     Logical,
+    Half,
     Numeric(NumericClass),
 }
 
@@ -174,6 +178,8 @@ fn parse_class_keyword(keyword: &str) -> Option<ParsedClassKeyword> {
         Some(ParsedClassKeyword::GpuArray)
     } else if identity.is(standard::LOGICAL) {
         Some(ParsedClassKeyword::Logical)
+    } else if identity.is(standard::HALF) {
+        Some(ParsedClassKeyword::Half)
     } else {
         NumericClass::from_class_identity(&identity).map(ParsedClassKeyword::Numeric)
     }
@@ -206,21 +212,28 @@ impl ParsedZeros {
                         return Err(zeros_error(&ZEROS_ERROR_LIKE_EXPECTED_PROTOTYPE));
                     };
                     like_proto = Some(proto.clone());
-                    if shape_source.is_none() && !saw_dims_arg {
+                    if shape_source.is_none()
+                        && !saw_dims_arg
+                        && crate::execution::half::prototype(&proto).is_none()
+                    {
                         shape_source = Some(shape_from_value(&proto)?);
                     }
                     idx += 2;
                     continue;
                 }
                 match parse_class_keyword(&keyword) {
-                    Some(ParsedClassKeyword::Logical) => {
+                    Some(class @ (ParsedClassKeyword::Logical | ParsedClassKeyword::Half)) => {
                         if like_proto.is_some() || class_override.is_some() || gpu_output {
                             return Err(zeros_error_with_detail(
                                 &ZEROS_ERROR_CLASS_CONFLICT,
-                                "logical class override",
+                                format!("{keyword} class override"),
                             ));
                         }
-                        class_override = Some(OutputTemplate::Logical);
+                        class_override = Some(if matches!(class, ParsedClassKeyword::Half) {
+                            OutputTemplate::Half { complex: false }
+                        } else {
+                            OutputTemplate::Logical
+                        });
                         idx += 1;
                         continue;
                     }
@@ -311,7 +324,12 @@ impl ParsedZeros {
         );
 
         let template = if let Some(proto) = like_proto {
-            OutputTemplate::Like(proto)
+            match crate::execution::half::prototype(&proto) {
+                Some(half) => OutputTemplate::Half {
+                    complex: !half.is_real(),
+                },
+                None => OutputTemplate::Like(proto),
+            }
         } else if let Some(spec) = class_override {
             spec
         } else if let Some(proto) = implicit_proto {
@@ -325,7 +343,9 @@ impl ParsedZeros {
                 OutputTemplate::Single => GpuElementClass::Numeric(NumericDType::F32),
                 OutputTemplate::Logical => GpuElementClass::Logical,
                 OutputTemplate::Integer(dtype) => GpuElementClass::Numeric(dtype),
-                OutputTemplate::Like(_) | OutputTemplate::GpuArray(_) => {
+                OutputTemplate::Half { .. }
+                | OutputTemplate::Like(_)
+                | OutputTemplate::GpuArray(_) => {
                     return Err(zeros_error(&ZEROS_ERROR_CLASS_CONFLICT));
                 }
             };
@@ -342,6 +362,11 @@ async fn build_output(parsed: ParsedZeros) -> crate::BuiltinResult<Value> {
     match parsed.template {
         OutputTemplate::Double => zeros_double(&parsed.shape),
         OutputTemplate::Single => zeros_single(&parsed.shape),
+        OutputTemplate::Half { complex } => {
+            let runtime = crate::context::legacy::active();
+            crate::execution::half::filled(runtime.as_ref(), &parsed.shape, complex, Binary16::ZERO)
+                .await
+        }
         OutputTemplate::Logical => zeros_logical(&parsed.shape),
         OutputTemplate::Integer(dtype) => {
             let prototype = NumericStorage::zeros(dtype, 0)

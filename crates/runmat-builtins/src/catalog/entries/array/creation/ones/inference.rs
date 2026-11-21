@@ -1,8 +1,11 @@
-use crate::catalog::inference::{default_double_scalar, finish_fixed, literal_text, numeric_kind};
+use crate::catalog::inference::{
+    argument_error, default_double_scalar, finish_fixed, intrinsic_half_fact, is_intrinsic_half,
+    literal_text, numeric_kind,
+};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     CallInference, CallRequest, DynamicReason, NumericClass, NumericDomain, ResidencyFact,
-    ShapeFact, StorageFact, ValueKindFact,
+    ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -28,6 +31,26 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         .and_then(|index| request.arguments.get(index + 1))
         .cloned()
         .unwrap_or_else(default_double_scalar);
+    let shape = super::super::shape_facts::dimensions(request, 0, dimension_end, ShapeFact::Scalar);
+    let half_like = like.is_some() && is_intrinsic_half(&output);
+    let half_typename = class_control
+        .as_deref()
+        .is_some_and(|class| class.eq_ignore_ascii_case("half"));
+    if half_like || half_typename {
+        if explicit_gpu {
+            return finish_fixed(
+                entry,
+                request,
+                ValueFact::unknown(DynamicReason::UnsupportedRepresentation),
+                vec![argument_error(
+                    "RM-CATALOG-ONES-CLASS-CONFLICT",
+                    "half ones requires host storage",
+                    literals.len().saturating_sub(1),
+                )],
+            );
+        }
+        return finish_fixed(entry, request, intrinsic_half_fact(shape), Vec::new());
+    }
     if let Some(class) = class_control.as_deref() {
         output.kind = if class.eq_ignore_ascii_case("logical") {
             ValueKindFact::Logical
@@ -37,8 +60,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ValueKindFact::Unknown
         };
     }
-    output.shape =
-        super::super::shape_facts::dimensions(request, 0, dimension_end, ShapeFact::Scalar);
+    output.shape = shape;
     let prototype_storage = like
         .and_then(|index| request.arguments.get(index + 1))
         .map(|prototype| prototype.storage);

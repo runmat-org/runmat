@@ -53,6 +53,43 @@ impl RuntimeParallelService for ManagedParallel {
     }
 }
 
+#[test]
+fn finite_cpu_worker_gpu_count_publishes_and_retires_its_exact_empty_indices() {
+    use runmat_execution::identity::{AttemptId, ExecutionScopeId, PoolId, TaskId, WorkerId};
+    let ledger = ManagedHostEffectLedger::new(65_536);
+    let context = runtime(
+        RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
+    );
+    let _assignment =
+        context.enter_execution_assignment(Some(runmat_execution::ProgramExecutionAssignment {
+            scope_id: ExecutionScopeId::derive(&[b"finite CPU worker"]),
+            pool_id: PoolId::derive(&[b"pool"]),
+            task_id: TaskId::derive(&[b"task"]),
+            attempt_id: AttemptId::derive(&[b"attempt"]),
+            worker_id: WorkerId::derive(&[b"worker"]),
+            backend: runmat_execution::PoolBackend::LocalProcesses,
+            resources: Default::default(),
+        }));
+    let baseline = ledger.snapshot().live_reserved_bytes;
+    let outputs =
+        futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+            &context,
+            "gpuDeviceCount",
+            &[Value::from("available")],
+            2,
+        ))
+        .unwrap();
+    let [Value::Num(count), Value::Tensor(indices)] = outputs.value().as_slice() else {
+        panic!("expected a count and an index row");
+    };
+    assert_eq!(*count, 0.0);
+    assert_eq!(indices.shape(), &[1, 0]);
+    assert_eq!(indices.numeric_dtype(), runmat_value::NumericDType::F64);
+    assert!(ledger.snapshot().live_reserved_bytes > baseline);
+    drop(outputs);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+}
+
 #[cfg(feature = "plot-core")]
 #[test]
 fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {

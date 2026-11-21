@@ -10,7 +10,8 @@ use runmat_builtins::{
 };
 use runmat_macros::runtime_builtin;
 use runmat_value::{
-    ComplexTensor, IntegerComplexStorage, IntegerStorage, LogicalArray, SparseTensor, Value,
+    Binary16, ComplexTensor, IntegerComplexStorage, IntegerStorage, LogicalArray, SparseTensor,
+    Value,
 };
 
 use crate::build_runtime_error;
@@ -110,6 +111,9 @@ enum OutputTemplate {
     /// See zeros: host tensors are f64; honour 'single' as numeric ones and
     /// allow GPU paths to select f32 where applicable via 'like' or provider hooks.
     Single,
+    Half {
+        complex: bool,
+    },
     Logical,
     Integer(IntegerStorage),
     GpuArray(Box<OutputTemplate>),
@@ -178,17 +182,21 @@ impl ParsedOnes {
                         idx += 1;
                         continue;
                     }
-                    "single" => {
+                    "single" | "half" => {
                         if like_proto.is_some() {
                             return Err(ones_error_with_detail(
                                 &ONES_ERROR_CLASS_CONFLICT,
-                                "single class override",
+                                format!("{keyword} class override"),
                             ));
                         }
                         if class_override.is_some() {
                             return Err(ones_error(&ONES_ERROR_CLASS_CONFLICT));
                         }
-                        class_override = Some(OutputTemplate::Single);
+                        class_override = Some(if keyword == "half" {
+                            OutputTemplate::Half { complex: false }
+                        } else {
+                            OutputTemplate::Single
+                        });
                         idx += 1;
                         continue;
                     }
@@ -216,6 +224,9 @@ impl ParsedOnes {
                                 &ONES_ERROR_CLASS_CONFLICT,
                                 "gpuArray class override",
                             ));
+                        }
+                        if matches!(class_override.as_ref(), Some(OutputTemplate::Half { .. })) {
+                            return Err(ones_error(&ONES_ERROR_CLASS_CONFLICT));
                         }
                         let underlying = class_override.take().unwrap_or(OutputTemplate::Double);
                         class_override = Some(OutputTemplate::GpuArray(Box::new(underlying)));
@@ -280,7 +291,12 @@ impl ParsedOnes {
         };
 
         let template = if let Some(proto) = like_proto {
-            OutputTemplate::Like(proto)
+            match crate::execution::half::prototype(&proto) {
+                Some(half) => OutputTemplate::Half {
+                    complex: !half.is_real(),
+                },
+                None => OutputTemplate::Like(proto),
+            }
         } else if let Some(spec) = class_override {
             spec
         } else {
@@ -295,6 +311,11 @@ async fn build_output(parsed: ParsedOnes) -> crate::BuiltinResult<Value> {
     match parsed.template {
         OutputTemplate::Double => ones_double(&parsed.shape),
         OutputTemplate::Single => ones_single(&parsed.shape),
+        OutputTemplate::Half { complex } => {
+            let runtime = crate::context::legacy::active();
+            crate::execution::half::filled(runtime.as_ref(), &parsed.shape, complex, Binary16::ONE)
+                .await
+        }
         OutputTemplate::Logical => ones_logical(&parsed.shape),
         OutputTemplate::Integer(storage) => ones_integer_like(&storage, &parsed.shape),
         OutputTemplate::GpuArray(template) => ones_gpu(&parsed.shape, *template).await,
@@ -332,7 +353,7 @@ async fn ones_gpu(shape: &[usize], template: OutputTemplate) -> crate::BuiltinRe
             return super::resident_constant::logical(provider, shape, true, &[], "ones")
                 .map(Value::GpuTensor);
         }
-        OutputTemplate::GpuArray(_) | OutputTemplate::Like(_) => {
+        OutputTemplate::GpuArray(_) | OutputTemplate::Like(_) | OutputTemplate::Half { .. } => {
             return Err(builtin_error("ones: invalid gpuArray class specification"));
         }
     };

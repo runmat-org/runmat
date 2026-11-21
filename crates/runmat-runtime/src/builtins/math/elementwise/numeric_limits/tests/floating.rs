@@ -66,6 +66,31 @@ fn eps_finite_host_output_claim_is_admitted_before_sparse_expansion() {
     assert_eq!(ledger.snapshot().live_claimed_bytes, bytes);
     drop(output);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+    let ledger = ManagedHostEffectLedger::new_with_epoch(16_384, 1);
+    let context = runtime(ledger.clone());
+    let limit = futures::executor::block_on(crate::dispatcher::call_builtin_async_in_context(
+        &context,
+        "realmax",
+        &[Value::from("half")],
+    ))
+    .unwrap();
+    let Value::Object(object) = limit.value() else {
+        panic!("expected a half limit");
+    };
+    let half = object.half_array().unwrap();
+    assert_eq!(half.as_real_slice().unwrap()[0].to_bits(), 0x7bff);
+    assert!(half.shared_shape().is_admitted());
+    assert!(ledger.snapshot().live_claimed_bytes > 0);
+    drop(limit);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let denied = ManagedHostEffectLedger::new_with_epoch(1, 1);
+    assert!(super::super::realmax::realmax_builtin(
+        Some(runtime(denied.clone())),
+        super::inputs(vec![Value::from("half")]).unwrap(),
+    )
+    .is_err());
+    assert_eq!(denied.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]
@@ -117,6 +142,37 @@ fn eps_value_spacing_retains_class_shape_and_complex_magnitude() {
     assert_eq!(distant_values[0].to_bits(), 1);
     assert_eq!(distant_values[8_192], runmat_value::spacing_f32(2.0));
     assert!(eps(vec![Value::Num(1.0), Value::Num(2.0)]).is_err());
+
+    let issued = |value| {
+        Value::Object(runmat_value::ObjectInstance::new_half_unbounded(
+            runmat_value::HalfArray::from_value_unbounded(&value).unwrap(),
+        ))
+    };
+    let half = issued(Value::Tensor(
+        runmat_value::Tensor::new(
+            vec![-0.0, 2_f64.powi(-14), -1.0, f64::INFINITY],
+            vec![2, 1, 2],
+        )
+        .unwrap(),
+    ));
+    let Value::Object(output) = eps(vec![half]).unwrap() else {
+        panic!("eps requires a shaped half result");
+    };
+    let half = output.half_array().unwrap();
+    assert_eq!(half.shape(), [2, 1, 2]);
+    let bins = half.as_real_slice().unwrap();
+    assert_eq!(
+        [bins[0].to_bits(), bins[1].to_bits(), bins[2].to_bits()],
+        [1, 1, 0x1400]
+    );
+    assert!(bins[3].is_nan());
+    let Value::Object(output) = eps(vec![issued(Value::Complex(3.0, 4.0))]).unwrap() else {
+        panic!("eps of a complex half must return a real half magnitude spacing");
+    };
+    assert_eq!(
+        output.half_array().unwrap().as_real_slice().unwrap()[0].to_bits(),
+        0x1c00
+    );
 }
 
 #[test]

@@ -1,9 +1,13 @@
 //! Host GPU inventory language projection. All public indices come from the
 //! retained physical driver catalog, including rows without compute support.
 use super::*;
+use crate::context::host_allocation::{
+    CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+};
 use runmat_accelerate_api::{
     GpuDeviceInventoryRow, GpuDeviceInventorySnapshot, GpuDeviceSupport, GpuInventoryQuery,
 };
+use runmat_value::{NumericDType, OutputListStorage, ValueSequence};
 
 fn error(operation: &str, message: impl Into<String>) -> RuntimeError {
     crate::build_runtime_error(message)
@@ -107,13 +111,57 @@ pub(super) fn available(runtime: Option<&RuntimeContext>, row: &GpuDeviceInvento
     let GpuDeviceSupport::Supported(provider) = &row.support else {
         return false;
     };
-    if !runmat_accelerate_api::device_control_provider_is_authorized(*provider) {
+    provider_available(runtime, *provider)
+}
+
+fn provider_available(runtime: Option<&RuntimeContext>, provider: &dyn AccelProvider) -> bool {
+    if !runmat_accelerate_api::device_control_provider_is_authorized(provider) {
         return false;
     }
-    if runtime.is_some_and(|runtime| matches!(runtime.gpu_device_selection(), crate::context::gpu_device::GpuDeviceSelection::Resetting(active) | crate::context::gpu_device::GpuDeviceSelection::ResetFailed(active) if runmat_accelerate_api::same_provider_instance(active, *provider))) { return false; }
+    if runtime.is_some_and(|runtime| {
+        matches!(
+            runtime.gpu_device_selection(),
+            crate::context::gpu_device::GpuDeviceSelection::Resetting(active)
+                | crate::context::gpu_device::GpuDeviceSelection::ResetFailed(active)
+                if runmat_accelerate_api::same_provider_instance(active, provider)
+        )
+    }) {
+        return false;
+    }
     provider
         .gpu_device_control()
         .is_some_and(|control| control.gpu_device_facts().available)
+}
+
+fn worker_available_indices(
+    runtime: &RuntimeContext,
+    assignment: &runmat_execution::ProgramExecutionAssignment,
+) -> BuiltinResult<Vec<u32>> {
+    // Allocation-free registry lookups only. The scheduled worker cannot
+    // probe or initialize a different accelerator to answer availability.
+    let leases = &assignment.resources.accelerator_leases;
+    let mut indices = Vec::new();
+    let _scope = runtime.enter();
+    for lease in leases {
+        let (index, provider) = (1..=runmat_accelerate_api::MAX_GPU_INVENTORY_DEVICES as u32)
+            .find_map(|index| {
+                let provider = runmat_accelerate_api::gpu_inventory_registered_provider(index)?;
+                runmat_accelerate_api::provider_matches_execution_lease(provider, lease)
+                    .then_some((index, provider))
+            })
+            .ok_or_else(|| {
+                error(
+                    "gpuDeviceCount",
+                    "the assigned GPU does not have a retained physical device index",
+                )
+            })?;
+        if provider_available(Some(runtime), provider) {
+            indices.push(index);
+        }
+    }
+    indices.sort_unstable();
+    indices.dedup();
+    Ok(indices)
 }
 
 pub(super) fn selected_indices(
@@ -151,7 +199,7 @@ fn is_selected(runtime: Option<&RuntimeContext>, row: &GpuDeviceInventoryRow) ->
     context = true,
     builtin_path = "crate::builtins::acceleration::gpu::gpudevice::physical_inventory"
 )]
-async fn count_builtin(
+pub(super) async fn count_builtin(
     runtime: Option<RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValueSequence> {
@@ -161,21 +209,17 @@ async fn count_builtin(
             "gpuDeviceCount accepts at most one count mode",
         ));
     }
-    let _ = query(runtime.as_ref(), "gpuDeviceCount", false)?;
+    let captured = runtime
+        .as_ref()
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(count_allocation)?;
+    let authority = runtime.as_ref().zip(captured.as_ref());
     let mode = arguments
         .first()
-        .map(|value| {
-            String::try_from(value)
-                .map_err(|_| error("gpuDeviceCount", "count mode must be scalar text"))
-        })
+        .map(count_mode)
         .transpose()?
-        .unwrap_or_else(|| "all".into());
-    if !matches!(mode.as_str(), "all" | "supported" | "available") {
-        return Err(error(
-            "gpuDeviceCount",
-            "count mode must be 'all', 'supported' or 'available'",
-        ));
-    }
+        .unwrap_or("all");
     let count = crate::output_count::current_output_count_in(runtime.as_ref()).unwrap_or(1);
     if count > 2 {
         return Err(error(
@@ -183,21 +227,39 @@ async fn count_builtin(
             "gpuDeviceCount returns at most count and device indices",
         ));
     }
-    let inventory = snapshot(
-        query(runtime.as_ref(), "gpuDeviceCount", mode != "all")?,
-        "gpuDeviceCount",
-    )
-    .await?;
-    let indices: Vec<f64> = selected_indices(runtime.as_ref(), &inventory.rows, &mode)
-        .into_iter()
-        .map(f64::from)
-        .collect();
+    if let Some((runtime, captured)) = authority {
+        if mode == "available" && runtime.worker_has_accelerator_leases() == Some(false) {
+            return empty_worker_count(runtime, captured, count);
+        }
+    }
+    let _ = query(runtime.as_ref(), "gpuDeviceCount", false)?;
+    let assignment = runtime
+        .as_ref()
+        .filter(|_| mode == "available")
+        .and_then(|runtime| {
+            runtime
+                .execution_assignment()
+                .map(|assignment| (runtime, assignment))
+        });
+    let indices = if let Some((runtime, assignment)) = assignment {
+        worker_available_indices(runtime, &assignment)?
+    } else {
+        let inventory = snapshot(
+            query(runtime.as_ref(), "gpuDeviceCount", mode != "all")?,
+            "gpuDeviceCount",
+        )
+        .await?;
+        selected_indices(runtime.as_ref(), &inventory.rows, mode)
+    };
     let mut values = vec![Value::Num(indices.len() as f64)];
     if count == 2 {
         let length = indices.len();
         values.push(Value::Tensor(
-            runmat_value::Tensor::new(indices, vec![1, length])
-                .map_err(|cause| error("gpuDeviceCount", cause))?,
+            runmat_value::Tensor::new(
+                indices.into_iter().map(f64::from).collect(),
+                vec![1, length],
+            )
+            .map_err(|cause| error("gpuDeviceCount", cause))?,
         ));
     }
     let sequence = runmat_value::ValueSequence::comma_separated(values)
@@ -207,6 +269,87 @@ async fn count_builtin(
         None => crate::execution::RootedValueSequence::new(sequence)
             .map_err(|cause| cause.into_runtime_error()),
     }
+}
+
+fn count_allocation(cause: HostAllocationError) -> RuntimeError {
+    error("gpuDeviceCount", cause.to_string())
+}
+
+fn count_mode(value: &Value) -> BuiltinResult<&'static str> {
+    for mode in ["all", "supported", "available"] {
+        let matched = crate::builtins::common::arg_tokens::scalar_keyword_eq_exact(
+            value,
+            mode,
+            "gpuDeviceCount",
+        )
+        .map_err(|_| error("gpuDeviceCount", "count mode must be scalar text"))?;
+        if matched {
+            return Ok(mode);
+        }
+    }
+    Err(error(
+        "gpuDeviceCount",
+        "count mode must be 'all', 'supported' or 'available'",
+    ))
+}
+
+fn empty_worker_count(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    count: usize,
+) -> BuiltinResult<crate::execution::RootedValueSequence> {
+    captured.check(runtime).map_err(count_allocation)?;
+    let result = if count != 2 {
+        ValueSequence::single(Value::Num(0.0))
+    } else if !captured.is_managed() {
+        ValueSequence::comma_separated(vec![
+            Value::Num(0.0),
+            Value::Tensor(
+                runmat_value::Tensor::new(Vec::new(), vec![1, 0])
+                    .map_err(|cause| error("gpuDeviceCount", cause))?,
+            ),
+        ])
+    } else {
+        let shape = [1, 0];
+        let array_bytes = HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape)
+            .map_err(count_allocation)?;
+        let list_bytes = u64::try_from(
+            OutputListStorage::requested_bytes(2)
+                .map_err(|cause| count_allocation(cause.into()))?,
+        )
+        .map_err(|_| count_allocation(HostAllocationError::Overflow))?;
+        let list_bytes = HostAllocationPlan::retained_exact_output_bytes(list_bytes, 1)
+            .map_err(count_allocation)?;
+        let total = array_bytes
+            .checked_add(list_bytes)
+            .ok_or_else(|| count_allocation(HostAllocationError::Overflow))?;
+        let plan = HostAllocationPlan::new(0, total).map_err(count_allocation)?;
+        let receipt = captured
+            .admit(runtime, plan)
+            .map_err(count_allocation)?
+            .ok_or_else(|| count_allocation(HostAllocationError::MissingManagedOwner))?;
+        let indices = receipt
+            .exact_output_tensor(runtime, NumericDType::F64, &shape)
+            .map_err(count_allocation)?
+            .into_tensor()
+            .map_err(|cause| count_allocation(cause.into()))?;
+        let permit = receipt.output_permit(runtime).map_err(count_allocation)?;
+        let mut pair = OutputListStorage::try_begin(2, &permit)
+            .map_err(|cause| count_allocation(cause.into()))?;
+        pair.try_push(Value::Num(0.0))
+            .map_err(|_| error("gpuDeviceCount", "the output list rejected its count"))?;
+        pair.try_push(Value::Tensor(indices))
+            .map_err(|_| error("gpuDeviceCount", "the output list rejected its indices"))?;
+        let pair = pair
+            .try_finish()
+            .map_err(|_| error("gpuDeviceCount", "the output list was incomplete"))?;
+        receipt.checkpoint(runtime).map_err(count_allocation)?;
+        ValueSequence::from_output_storage(pair)
+    }
+    .map_err(crate::sequence::sequence_error_to_runtime)?;
+    let result = crate::execution::RootedValueSequence::in_context(result, runtime)?;
+    captured.check(runtime).map_err(count_allocation)?;
+    Ok(result)
 }
 
 #[runtime_builtin(

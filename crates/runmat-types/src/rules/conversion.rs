@@ -10,12 +10,18 @@ use crate::{
 /// complex domain, and placement. It materializes a new value, so view and
 /// alias facts must not be copied from the source expression.
 pub fn infer_numeric_conversion(source: &ValueFact, target: NumericClass) -> FactInference {
+    let half = target.integer_class().is_some()
+        && matches!(&source.kind, ValueKindFact::Object(object)
+            if object.runtime_class.as_ref().is_some_and(|class| class.is(crate::standard::HALF)));
     let domain = match source.kind {
         ValueKindFact::Numeric(numeric) => Some(numeric.domain),
         ValueKindFact::Logical | ValueKindFact::Character | ValueKindFact::Symbolic => {
             Some(NumericDomain::Real)
         }
         ValueKindFact::String if target == NumericClass::Double => Some(NumericDomain::Real),
+        // Nominal half does not prove issued storage or whether the payload
+        // is real. The runtime checks the original host value during conversion.
+        ValueKindFact::Object(_) if half => None,
         ValueKindFact::Unknown => None,
         _ => {
             return FactInference {
@@ -43,7 +49,15 @@ pub fn infer_numeric_conversion(source: &ValueFact, target: NumericClass) -> Fac
     if domain.is_none() && !matches!(output.certainty, crate::CertaintyFact::Dynamic(_)) {
         output.certainty = crate::CertaintyFact::Dynamic(DynamicReason::RuntimeValue);
     }
-    output.storage = conversion_storage(source, domain, target);
+    output.storage = if half {
+        output.residency = crate::ResidencyFact::Host;
+        match source.shape.element_count() {
+            Some(count) if count != 1 => StorageFact::Dense,
+            _ => StorageFact::Unknown,
+        }
+    } else {
+        conversion_storage(source, domain, target)
+    };
     output.layout = match output.storage {
         StorageFact::Scalar | StorageFact::Dense | StorageFact::Sparse => LayoutFact::ColumnMajor,
         StorageFact::Unknown | StorageFact::Opaque => LayoutFact::Unknown,

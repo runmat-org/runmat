@@ -2,7 +2,7 @@ pub mod double;
 pub mod single;
 
 mod errors;
-mod half;
+pub(crate) mod half;
 mod preparation;
 
 #[cfg(test)]
