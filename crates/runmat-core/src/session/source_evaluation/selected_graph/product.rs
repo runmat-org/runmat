@@ -13,7 +13,7 @@ impl SelectedGraphPrimary {
         product: Rc<SelectedExecutableProduct>,
         constructors: &crate::executable::RuntimeConstructorAdmissions,
     ) -> Result<Self, String> {
-        let canonical = self.canonical_v3()?;
+        let canonical = self.canonical_local_compiler_v3()?;
         if (!Arc::ptr_eq(&canonical, product.canonical_v3())
             && canonical.as_ref() != product.canonical_v3().as_ref())
             || !self.source_owner.same_issuance(product.source_owner())

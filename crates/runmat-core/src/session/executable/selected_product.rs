@@ -90,6 +90,13 @@ fn prepare_executable_graph(
     >,
 ) -> Result<SelectedGraphPrimary, RunError> {
     let error = |message| runtime_error("RunMat:ExecutableSourceIdentity", message);
+    if unit.is_selected_ordered_compiler_output()
+        && unit.inferred_interop_manifest() != runmat_types::InteropManifest::empty()
+    {
+        return Err(error(
+            "the staged ordered compiler has no foreign product admission".into(),
+        ));
+    }
     let current = unit.compiled_current_body_ids().map_err(error)?;
     // Source leases exist, but no selected executable/static capture has
     // escaped. Retain the exact original-to-issued constructor relation
@@ -145,7 +152,14 @@ fn prepare_executable_graph(
     };
     #[cfg(target_arch = "wasm32")]
     let basis = None;
-    let cached_code = unit.cached_direct_code(&interop);
+    if unit.is_selected_ordered_compiler_output()
+        && interop != runmat_types::InteropManifest::empty()
+    {
+        return Err(error(
+            "the staged ordered compiler has no foreign product admission".into(),
+        ));
+    }
+    let cached_code = unit.cached_local_compiler_code(&interop);
     let selected = SelectedGraphPrimary::new(
         SelectedGraphSource {
             unit: Rc::new(unit.clone()),
@@ -165,7 +179,7 @@ fn prepare_executable_graph(
     )
     .map_err(error)?;
     let code = unit
-        .admit_direct_code(interop, || selected.canonical_v3())
+        .admit_local_compiler_code(interop, || selected.canonical_local_compiler_v3())
         .map_err(error)?;
     #[cfg(not(target_arch = "wasm32"))]
     let receipt = if code.requires_interop() {

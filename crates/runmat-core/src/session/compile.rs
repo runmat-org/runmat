@@ -1327,6 +1327,8 @@ impl RunMatSession {
         program_revision: Option<runmat_execution::ProgramRevision>,
         composition: ExecutableComposition<'_>,
     ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        #[cfg(test)]
+        let selected_ordered = matches!(&composition, ExecutableComposition::SelectedOrdered);
         let frontend = match &composition {
             #[cfg(test)]
             ExecutableComposition::SelectedOrdered => FrontendProfile::selected_ordered_inputs(),
@@ -1578,9 +1580,24 @@ impl RunMatSession {
                 .map(|id| remap.get(&id).copied().unwrap_or(id))
                 .collect();
         }
+        let sealed = draft.seal();
+        #[cfg(test)]
+        let sealed = if selected_ordered {
+            sealed
+                .with_selected_ordered_compiler_output()
+                .map_err(|error| {
+                    RunError::Runtime(
+                        build_runtime_error(error)
+                            .with_identifier("RunMat:ExecutableProduct")
+                            .build(),
+                    )
+                })?
+        } else {
+            sealed
+        };
         let unit = self
             .program_service
-            .bind_original_dependencies(draft.seal())
+            .bind_original_dependencies(sealed)
             .map_err(|error| {
                 RunError::Runtime(
                     build_runtime_error(error)
@@ -2648,11 +2665,12 @@ mod source_discovery_tests {
 
         let path = temp.path().join("buildfile.m");
         let text = "function plan = buildfile()\nplan = buildplan(localfunctions);\nend\n\
-                    function observeTask(~)\nhelper('ignored', 7);\nend";
+                    function observeTask(~)\n% Verify the original caller positions.\n\
+                    assert(nargin == 1);\nassert(helper('ignored', 7) == 27);\nend";
         fs::write(&path, text).unwrap();
         fs::write(
             temp.path().join("helper.m"),
-            "function y = helper(~, x)\ny = x;\nend",
+            "function y = helper(~, x)\ny = x + 10*nargin;\nend",
         )
         .unwrap();
         let source = crate::ExecutableSource::frozen(
@@ -2697,6 +2715,32 @@ mod source_discovery_tests {
                 ),
             );
         }
+        let file = crate::build_tool::SelectedBuildFile::from_executable(unit.clone())
+            .expect("retain the authored task and its help text");
+        let [task] = file.task_declarations() else {
+            panic!("exactly one task in the selected BuildFile");
+        };
+        assert_eq!(task.name(), "observe");
+        assert_eq!(
+            task.description(),
+            Some("Verify the original caller positions.")
+        );
+        let invocation = crate::ProcedureInvocation {
+            target: crate::ProcedureTarget::SemanticFunction(task.origin().function),
+            arguments: vec![runmat_value::Value::string("discarded context")].into(),
+            requested_outputs: 0,
+        };
+        let result = futures::executor::block_on(session.invoke_executable(
+            &unit,
+            invocation,
+            &crate::InvocationControl::default(),
+        ))
+        .expect("invoke the original ordered task and companion through Core");
+        assert!(result.as_slice().is_empty());
+        assert!(
+            unit.portable_envelope().is_err(),
+            "the default transport stays closed"
+        );
     }
 
     fn discovered_function_names(discovery: &CompanionSourceDiscovery) -> HashSet<String> {

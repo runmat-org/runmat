@@ -94,6 +94,7 @@ struct PortableSelection {
 impl ExecutableUnit {
     /// Enable staging only on a freshly sealed product of the explicitly
     /// selected ordered frontend. Imported bytes cannot enroll themselves.
+    #[cfg(test)]
     pub(crate) fn with_selected_ordered_compiler_output(mut self) -> Result<Self, String> {
         if self.imported_contract.is_some() {
             return Err("ordered encoder requires fresh selected compiler output".into());
