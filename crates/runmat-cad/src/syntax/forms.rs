@@ -417,7 +417,7 @@ impl EntryForms for CadForms {
     }
 
     fn record_forms(&self, word: &str, tagged: bool) -> bool {
-        // The call form and the `use` statement are the final forms.
+        // The call form and the `instance` statement are the final forms.
         !tagged && word != "occurrence"
     }
 
@@ -433,12 +433,20 @@ impl EntryForms for CadForms {
         }
     }
 
-    fn lower_use(
+    fn lower_value(
         &self,
-        declaration: &ast::UseDeclaration,
+        value: &ast::ValueStatement,
         hook: &dyn ValueSyntax,
     ) -> Option<Result<BlockEntry, LowerError>> {
-        Some(occurrence::lower(declaration, hook))
+        (value.keyword() == "instance").then(|| occurrence::lower(value, hook))
+    }
+
+    fn resolve_imports(
+        &self,
+        json: &mut Json,
+        imports: &[runmat_language::document::UseItem],
+    ) -> Vec<(String, String)> {
+        super::imports::resolve(json, imports)
     }
 
     fn print_statement(

@@ -1,3 +1,5 @@
+import { bracket } from "./bracket.part"
+
 drawing standard {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -13,15 +15,15 @@ drawing standard {
 
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
 
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [115, 85], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = bracket }, at = [115, 165], display = hidden_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = { part = bracket }, at = [275, 85], display = hidden_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [115, 85], display = hidden_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [115, 165], display = hidden_lines)
+    view right = projected(from = front, direction = right, sheet = "1", model = bracket, at = [275, 85], display = hidden_lines)
     view a_a = section(
         from = top,
         plane = feature.h.face.wall(a),
         label = A,
         sheet = "1",
-        model = { part = bracket },
+        model = bracket,
         at = [300, 160],
         display = hidden_lines,
     )
@@ -31,7 +33,7 @@ drawing standard {
         radius = 4 mm,
         label = B,
         sheet = "1",
-        model = { part = bracket },
+        model = bracket,
         at = [345, 235],
         scale = [8, 1],
         display = hidden_lines,

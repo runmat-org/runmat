@@ -319,10 +319,12 @@ mod tests {
 
     fn drawing() -> (Files, String) {
         let files: Files = [("/p/bracket.part".to_string(), PART.to_string())].into();
-        let text = r#"drawing bracket {
+        let text = r#"import { bracket } from "."
+
+drawing bracket {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [100, 100], display = visible_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [100, 100], display = visible_lines)
 }
 "#.to_string();
         (files, text)
@@ -407,12 +409,14 @@ mod tests {
     /// and a width dimension on the front.
     fn family() -> (Files, String) {
         let (files, _) = drawing();
-        let text = r#"drawing bracket {
+        let text = r#"import { bracket } from "."
+
+drawing bracket {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [100, 100], display = visible_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = bracket }, at = [100, 180], display = visible_lines)
-    view a_a = section(from = top, plane = origin.yz, label = A, sheet = "1", model = { part = bracket }, at = [260, 180], display = visible_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [100, 100], display = visible_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [100, 180], display = visible_lines)
+    view a_a = section(from = top, plane = origin.yz, label = A, sheet = "1", model = bracket, at = [260, 180], display = visible_lines)
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
 }

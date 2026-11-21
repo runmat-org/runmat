@@ -150,7 +150,7 @@ fn a_bar_is_a_beam_and_a_holed_plate_is_refused_by_name() {
 #[test]
 fn a_component_at_beam_draws_its_parts_beam() {
     let bar = "part bar {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 300 mm)\n    representation spar : beam = {}\n}\n";
-    let frame = "assembly frame {\n    use part bar as a\n}\n";
+    let frame = "import { bar } from \".\"\n\nassembly frame {\n    instance a : bar\n}\n";
     let files = json!({ "/p/bar.part": bar }).to_string();
     let pick = |c: &Value| {
         format!(

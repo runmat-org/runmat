@@ -223,7 +223,7 @@ fn note_text_is_set_in_capitals_and_units_after_a_number_keep_their_case() {
 #[test]
 fn a_note_wraps_to_its_width_and_breaks_where_the_text_says() {
     let drawing = |args: &str| {
-        let d = format!("drawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 2], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = {{ part = ring }}, at = [200, 150], display = visible_lines)\n    annotation n = note({args}, view = top)\n}}\n");
+        let d = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 2], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = ring, at = [200, 150], display = visible_lines)\n    annotation n = note({args}, view = top)\n}}\n");
         lines_of(&prims(&sheet(&compile_ring(&d), "1")), "annotation:n")
     };
     let long =
@@ -291,7 +291,7 @@ fn a_note_put_past_the_sheet_edge_moves_onto_the_sheet_and_says_so() {
 #[test]
 fn a_note_with_no_room_on_the_sheet_is_reported_with_what_to_change() {
     let huge = "WORD ".repeat(1500);
-    let d = format!("drawing ring {{\n    format a4 = {{ size = {{ size = iso, name = A4 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a4, scale = [1, 4], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = {{ part = ring }}, at = [100, 150], display = visible_lines)\n    annotation big = note(text = \"{huge}\", view = top)\n}}\n");
+    let d = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a4 = {{ size = {{ size = iso, name = A4 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a4, scale = [1, 4], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = ring, at = [100, 150], display = visible_lines)\n    annotation big = note(text = \"{huge}\", view = top)\n}}\n");
     let layout = sheet(&compile_ring(&d), "1");
     let f: Vec<&Value> = layout["findings"]
         .as_array()

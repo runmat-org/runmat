@@ -5,7 +5,7 @@ use runmat_language::Dialect;
 
 const PART: &str = "part battery {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 8 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
 const TOP: &str =
-    "assembly drone {\n    use part battery from \"./mechanical/body\" as battery\n}\n";
+    "import { battery } from \"./mechanical/body\"\n\nassembly drone {\n    instance battery : battery\n}\n";
 const CIRCUIT: &str = "use sheet buck from \"../power\" as reg\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
 
 fn analyze(
@@ -46,7 +46,7 @@ fn an_assembly_resolves_a_subfolder_import_from_the_supplied_folder_files() {
 }
 
 #[test]
-fn a_folder_still_loading_says_so_on_its_use_line_and_holds_the_compile_problems() {
+fn a_folder_still_loading_says_so_on_its_import_line_and_holds_the_compile_problems() {
     let a = analyze(
         "/d/drone.assembly",
         TOP,
@@ -60,7 +60,7 @@ fn a_folder_still_loading_says_so_on_its_use_line_and_holds_the_compile_problems
         d[0].message,
         "`./mechanical/body` isn't loaded yet; this line is checked again when it arrives"
     );
-    assert_eq!(d[0].range.start.line, 1);
+    assert_eq!(d[0].range.start.line, 0);
     assert!(matches!(&d[0].code, Some(lsp_types::NumberOrString::String(c)) if c == PENDING_CODE));
     // Without the pending list, the same files report the folder missing.
     let missing = messages(&analyze("/d/drone.assembly", TOP, &DesignFiles::new(), &[]));
@@ -113,7 +113,7 @@ fn a_circuit_import_still_loading_says_so_on_its_use_line() {
 
 #[test]
 fn syntax_errors_stay_while_files_load() {
-    let broken = TOP.replace("as battery", "as battery (");
+    let broken = TOP.replace("instance battery : battery", "instance battery : battery (");
     let m = messages(&analyze(
         "/d/drone.assembly",
         &broken,
@@ -132,7 +132,7 @@ fn an_assembly_resolves_a_circuit_imported_from_a_subfolder() {
         ))
         .unwrap()
     };
-    let top = "assembly drone {\n    use circuit io from \"./electrical/io\" as board {\n        placement = offset(translation = [25 mm, 0 mm, 10 mm])\n    }\n}\n";
+    let top = "import { io } from \"./electrical/io\"\n\nassembly drone {\n    instance board : io = {\n        placement = offset(translation = [25 mm, 0 mm, 10 mm])\n    }\n}\n";
     let mut files = DesignFiles::new();
     for f in ["io.circuit", "io.circuit.lock", "io.circuit.layout"] {
         files.insert(format!("/d/electrical/io/{f}"), io(f));
@@ -165,6 +165,7 @@ fn a_note_about_a_whole_declaration_marks_its_first_line() {
         message: "1 item(s) of `/d/drone.assembly` have no lock entry".into(),
     }];
     let d = b.diagnostics();
-    assert_eq!((d[0].range.start.line, d[0].range.end.line), (0, 0));
+    // The imports take lines 0 and 1; the declaration starts on line 2.
+    assert_eq!((d[0].range.start.line, d[0].range.end.line), (2, 2));
     assert_eq!(d[0].range.end.character as usize, "assembly drone {".len());
 }

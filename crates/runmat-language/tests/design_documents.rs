@@ -195,15 +195,16 @@ fn print(doc: &Doc, uses: &[UseItem]) -> String {
 
 #[test]
 fn a_model_prints_and_parses_back_to_the_same_model() {
+    // An import names its design without a kind.
     let uses = vec![UseItem {
-        symbol: Some(("material".into(), "aluminum".into())),
+        symbol: Some((String::new(), "aluminum".into())),
         from: "./materials".into(),
         alias: Some("al".into()),
         revision: Some("R3".into()),
         span: Default::default(),
     }];
     let text = print(&doc(), &uses);
-    let expected = r#"use material aluminum from "./materials" @ "R3" as al
+    let expected = r#"import { aluminum as al } from "./materials" @ "R3"
 
 part plate {
     input width : length = 80

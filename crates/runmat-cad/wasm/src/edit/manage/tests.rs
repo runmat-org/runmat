@@ -224,8 +224,8 @@ fn split_to_files_writes_one_part_per_body_and_an_assembly() {
     }
     let assembly = all["/p/box_assembly.assembly"].clone();
     assert!(
-        assembly.contains("use part box_base as base")
-            && assembly.contains("use part box_lid as lid"),
+        assembly.contains("instance base : box_base")
+            && assembly.contains("instance lid : box_lid"),
         "{assembly}"
     );
     let i = index("/p/box_assembly.assembly", &assembly, &all);

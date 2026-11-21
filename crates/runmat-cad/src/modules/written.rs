@@ -67,3 +67,18 @@ pub(super) fn from_text(doc: &str, file: &str) -> Option<String> {
     });
     written.unwrap_or_else(|| file_text(doc, file))
 }
+
+/// The path an import names the design file `file` by in `doc`: as the edited source writes it
+/// when that is a path, else relative to `doc`'s folder (`./arm.part`, `../wing/spar.part`).
+pub fn import_path(doc: &str, file: &str) -> String {
+    let written = WRITTEN_FROMS.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .and_then(|froms| froms.get(file).cloned())
+            .flatten()
+    });
+    match written {
+        Some(from) if from.starts_with('.') || from.starts_with('/') => from,
+        _ => relative(folder_of(doc), file),
+    }
+}

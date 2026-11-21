@@ -9,7 +9,7 @@ const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = li
 
 /// A base and an arm on a revolute hinge about Z at the base's top corner. The arm's origin is
 /// on the hinge axis, so only a pull on a point away from the axis can turn it.
-const HINGE: &str = "assembly hinge {\n    use part block as base\n    use part block as arm {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n}\n";
+const HINGE: &str = "import { block } from \".\"\n\nassembly hinge {\n    instance base : block\n    instance arm : block = {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n}\n";
 
 const PATH: &str = "/p/hinge.assembly";
 

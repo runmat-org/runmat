@@ -5,9 +5,9 @@ use runmat_language::tree::NodeKind;
 use runmat_language::{parse_source, Dialect};
 
 const PART: &str = r#"// A bracket, written by hand.
-use material aluminum from "./materials" as al
-use "./fasteners" as lib
-use part skeleton from "//wing/skeleton" @ "R3"
+import { aluminum as al } from "./materials"
+import * as lib from "./fasteners"
+import { skeleton } from "//wing/skeleton" @ "R3"
 
 part bracket {
     input width : length = 80 mm   // the overall width
@@ -61,28 +61,43 @@ fn a_part_parses_every_generic_form_without_diagnostics_and_keeps_every_byte() {
     assert_eq!(file.version(true), None);
     let items = file.items();
     assert_eq!(items.len(), 4);
-    let Item::Use(material) = &items[0] else {
-        panic!()
-    };
-    let (kind, name) = material.symbol().unwrap();
-    assert_eq!(
-        (kind.text().as_str(), name.text().as_str()),
-        ("material", "aluminum")
+    // Imports name designs without their kind; a folder import's names get theirs at bind.
+    // (symbol, from, alias, revision) of each imported name.
+    type Imported = (
+        Option<(String, String)>,
+        String,
+        Option<String>,
+        Option<String>,
     );
+    let imported: Vec<Imported> = items[..3]
+        .iter()
+        .flat_map(|item| {
+            let Item::Import(import) = item else {
+                panic!("{item:?}")
+            };
+            runmat_language::document::import_items(import)
+        })
+        .map(|u| (u.symbol, u.from, u.alias, u.revision))
+        .collect();
+    let named = |name: &str| Some((String::new(), name.to_string()));
     assert_eq!(
-        material.source(),
-        Some(ast::UseSource::Path("./materials".into()))
+        imported,
+        [
+            (
+                named("aluminum"),
+                "./materials".into(),
+                Some("al".into()),
+                None
+            ),
+            (None, "./fasteners".into(), Some("lib".into()), None),
+            (
+                named("skeleton"),
+                "//wing/skeleton".into(),
+                None,
+                Some("R3".into())
+            ),
+        ]
     );
-    assert_eq!(material.alias().unwrap().text(), "al");
-    let Item::Use(folder) = &items[1] else {
-        panic!()
-    };
-    assert!(folder.symbol().is_none());
-    assert_eq!(folder.alias().unwrap().text(), "lib");
-    let Item::Use(pinned) = &items[2] else {
-        panic!()
-    };
-    assert_eq!(pinned.pin().as_deref(), Some("R3"));
     let Item::Declaration(part) = &items[3] else {
         panic!()
     };

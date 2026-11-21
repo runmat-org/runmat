@@ -17,9 +17,11 @@ const PLATE: &str = r#"part plate {
 }
 "#;
 
-const PAIR: &str = "assembly pair {\n    use part plate as lower\n    use part plate as upper\n}\n";
+const PAIR: &str = "import { plate } from \"./plate.part\"\n\nassembly pair {\n    instance lower : plate\n    instance upper : plate\n}\n";
 
-const SHEET: &str = r#"drawing sheet {
+const SHEET: &str = r#"import { plate } from "."
+
+drawing sheet {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = [{ label = Sheet, source = { source = sheet_number } }]
@@ -28,7 +30,7 @@ const SHEET: &str = r#"drawing sheet {
     view front = standard(
         orientation = front,
         sheet = "1",
-        model = { part = plate },
+        model = plate,
         at = [130, 120],
         display = hidden_lines,
     )

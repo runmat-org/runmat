@@ -108,7 +108,9 @@ fn a_schematic_overview_reads_erc_its_board_and_its_simulation_sections() {
 #[test]
 fn a_part_overview_links_its_study_and_drawing() {
     // The agent scenes' drawing (scripts/site-captures/agent-scenes/files/bracket.drawing), of the plate.
-    let drawing = r#"drawing plate {
+    let drawing = r#"import { plate } from "."
+
+drawing plate {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = [
@@ -123,7 +125,7 @@ fn a_part_overview_links_its_study_and_drawing() {
     view front = standard(
         orientation = front,
         sheet = "1",
-        model = { part = plate },
+        model = plate,
         at = [130, 120],
         display = hidden_lines,
     )
@@ -131,7 +133,7 @@ fn a_part_overview_links_its_study_and_drawing() {
         from = front,
         direction = up,
         sheet = "1",
-        model = { part = plate },
+        model = plate,
         at = [130, 215],
         display = hidden_lines,
     )
@@ -139,7 +141,7 @@ fn a_part_overview_links_its_study_and_drawing() {
         from = front,
         direction = right,
         sheet = "1",
-        model = { part = plate },
+        model = plate,
         at = [290, 120],
         display = hidden_lines,
     )

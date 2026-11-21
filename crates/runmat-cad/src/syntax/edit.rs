@@ -350,6 +350,19 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
         .ok_or_else(|| EditFailure::Model("the source has no model".into()))?;
     let old_printed = print_with(grammar, old_document, uses).map_err(EditFailure::Print)?;
     edits.extend(header_edits(source, &old_printed, &printed));
+    // The imports as the source writes them, before and after: the import lines change only
+    // when the edit names a design the file did not import, or drops the last use of one.
+    let froms = crate::modules::written_froms(grammar, path, source, scope);
+    let old_imports =
+        crate::modules::with_written_froms(froms, || print_with(grammar, old_document, uses))
+            .map_err(EditFailure::Print)?;
+    // At the head of the file, before every other edit.
+    for (index, edit) in import_edits(source, old_syntax.declaration.start, &old_imports, &printed)
+        .into_iter()
+        .enumerate()
+    {
+        edits.insert(index, edit);
+    }
 
     let mut attempts = vec![[edits.clone(), fine].concat()];
     if !coarse.is_empty() {
@@ -675,6 +688,73 @@ fn header_edits(source: &str, old_printed: &str, new_printed: &str) -> Vec<TextE
     match start {
         Some(start) => vec![TextEdit::replace(Span { start, end }, text)],
         None => vec![TextEdit::insert(0, text)],
+    }
+}
+
+/// The `import` lines at the head of a printed source.
+fn import_lines(text: &str) -> Vec<&str> {
+    text.lines()
+        .map(str::trim)
+        .take_while(|line| !line.ends_with('{'))
+        .filter(|line| line.starts_with("import "))
+        .collect()
+}
+
+/// Rewrites the import lines when the edit names other designs (an occurrence of a new part,
+/// the last occurrence of one removed): the source's import lines, first through last, become
+/// the new ones; a source without imports gets them above its declaration (`declaration` is
+/// where it starts).
+fn import_edits(
+    source: &str,
+    declaration: usize,
+    old_printed: &str,
+    new_printed: &str,
+) -> Vec<TextEdit> {
+    let wanted = import_lines(new_printed);
+    if import_lines(old_printed) == wanted {
+        return Vec::new();
+    }
+    let mut offset = 0;
+    let mut span: Option<Span> = None;
+    for line in source.split_inclusive('\n') {
+        if offset >= declaration {
+            break;
+        }
+        if line.trim_start().starts_with("import ") {
+            let end = offset + line.trim_end().len();
+            span = Some(match span {
+                Some(s) => Span {
+                    start: s.start,
+                    end,
+                },
+                None => Span {
+                    start: offset + (line.len() - line.trim_start().len()),
+                    end,
+                },
+            });
+        }
+        offset += line.len();
+    }
+    match span {
+        Some(span) if wanted.is_empty() => {
+            // The import block and the blank lines after it.
+            let rest = &source[span.end..];
+            let blank = rest.len() - rest.trim_start_matches(['\n', ' ', '\t']).len();
+            vec![TextEdit::replace(
+                Span {
+                    start: span.start,
+                    end: span.end + blank,
+                },
+                String::new(),
+            )]
+        }
+        Some(span) => vec![TextEdit::replace(span, wanted.join("\n"))],
+        None if wanted.is_empty() => Vec::new(),
+        None => {
+            // Above the declaration line, after any comments that lead into it.
+            let at = source[..declaration].rfind('\n').map_or(0, |i| i + 1);
+            vec![TextEdit::insert(at, format!("{}\n\n", wanted.join("\n")))]
+        }
     }
 }
 

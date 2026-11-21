@@ -531,7 +531,9 @@ fn render_draws_a_part_view_to_a_png() {
 #[test]
 fn a_folder_dependency_resolves_to_the_file_declaring_the_symbol() {
     let part = |name: &str| BRACKET.replace("bracket", name);
-    let drawing = r#"drawing sheet {
+    let drawing = r#"import { bracket } from "."
+
+drawing sheet {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = [{ label = Sheet, source = { source = sheet_number } }]
@@ -542,7 +544,7 @@ fn a_folder_dependency_resolves_to_the_file_declaring_the_symbol() {
     view front = standard(
         orientation = front,
         sheet = "1",
-        model = { part = bracket },
+        model = bracket,
         at = [130, 120],
         display = hidden_lines,
     )
@@ -635,7 +637,7 @@ fn propose_edit_creates_a_new_part_and_an_assembly_that_places_it() {
     // Kept, the tube is a file an assembly can place.
     let mut kept = files.clone();
     kept.insert("/p/tube.part".into(), TUBE.into());
-    let assembly = "assembly skid {\n    use part tube as left\n    use part tube as right {\n        placement = offset(translation = [40 mm, 0 mm, 0 mm])\n    }\n}\n";
+    let assembly = "import { tube } from \".\"\n\nassembly skid {\n    instance left : tube\n    instance right : tube = {\n        placement = offset(translation = [40 mm, 0 mm, 0 mm])\n    }\n}\n";
     let out = ok(
         "design.propose_edit",
         json!({ "path": "/p/skid.assembly", "text": assembly }),
@@ -685,7 +687,7 @@ fn a_call_as_json_answers_data_or_a_coded_error() {
 fn an_assembly_reports_interference_by_name_and_mass_from_its_materials() {
     let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
     // The upper plate sinks 5 mm into the lower one.
-    let pair = "assembly pair {\n    use part plate as lower\n    use part plate as upper {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n}\n";
+    let pair = "import { plate } from \".\"\n\nassembly pair {\n    instance lower : plate\n    instance upper : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/pair.assembly", pair)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
@@ -724,7 +726,7 @@ fn an_assembly_reports_interference_by_name_and_mass_from_its_materials() {
 fn an_interference_check_limited_to_a_change_checks_only_its_pairs() {
     let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
     // lower and upper already overlap; the change adds `skid`, 500 mm away from both.
-    let trio = "assembly trio {\n    use part plate as lower\n    use part plate as upper {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n    use part plate as skid {\n        placement = offset(translation = [500 mm, 0 mm, 0 mm])\n    }\n}\n";
+    let trio = "import { plate } from \".\"\n\nassembly trio {\n    instance lower : plate\n    instance upper : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 5 mm])\n    }\n    instance skid : plate = {\n        placement = offset(translation = [500 mm, 0 mm, 0 mm])\n    }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/trio.assembly", trio)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
@@ -814,7 +816,7 @@ fn assert_plate_overlap(interference: &Value) {
 #[test]
 fn the_surface_section_finds_the_face_and_normal_under_a_point() {
     let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
-    let lifted = "assembly lifted {\n    use part plate as base {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
+    let lifted = "import { plate } from \".\"\n\nassembly lifted {\n    instance base : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/lifted.assembly", lifted)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))
@@ -888,7 +890,7 @@ fn the_surface_section_finds_the_face_and_normal_under_a_point() {
 #[test]
 fn a_flat_connector_seats_a_fastened_part_at_a_point_and_axis() {
     let plate = "part plate {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = l1.end, end = [80 mm, 50 mm])\n        l3 = line(start = l2.end, end = [0 mm, 50 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature body = extrude(profile = sketch.s, distance = 10 mm)\n    output plate = { body = feature.body.body }\n}\n";
-    let rig = "assembly rig {\n    use part plate as base\n    use part plate as foot {\n        fixed = false\n    }\n    connector mount = { occurrence = [{ name = base }], at = [40 mm, 25 mm, 0 mm], z = [0, 0, 1], x = [0, 1, 0] }\n    connector top = { occurrence = [{ name = foot }] }\n    mate seat = { kind = { mate = fasten }, a = mount, b = top }\n}\n";
+    let rig = "import { plate } from \".\"\n\nassembly rig {\n    instance base : plate\n    instance foot : plate = {\n        fixed = false\n    }\n    connector mount = { occurrence = [{ name = base }], at = [40 mm, 25 mm, 0 mm], z = [0, 0, 1], x = [0, 1, 0] }\n    connector top = { occurrence = [{ name = foot }] }\n    mate seat = { kind = { mate = fasten }, a = mount, b = top }\n}\n";
     let files: Files = [("/p/plate.part", plate), ("/p/rig.assembly", rig)]
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v.to_owned()))

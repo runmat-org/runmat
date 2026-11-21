@@ -903,7 +903,7 @@ mod tests {
 
     #[test]
     fn title_block_rules_need_a_title_and_a_number() {
-        let text = "drawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = bracket }, at = [100, 100], display = visible_lines)\n}\n";
+        let text = "import { bracket } from \".\"\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Material\", source = { source = literal, text = \"Steel\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = bracket, at = [100, 100], display = visible_lines)\n}\n";
         let found = check(text);
         assert!(
             found.iter().any(|f| f.message.contains("no Title field")),

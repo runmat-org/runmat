@@ -134,8 +134,8 @@
     {
       "id": "language-modules",
       "route": "/docs/design-language/modules",
-      "title": "Folders, modules and use",
-      "summary": "In RunMat, a folder is a module. Designs in one folder name each other with no import; `use` brings in designs from other folders and +package folders. Resolution rules, aliases, pins and errors.",
+      "title": "Folders, modules and imports",
+      "summary": "In RunMat, a design file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.",
       "keywords": [
         "modules",
         "folders",

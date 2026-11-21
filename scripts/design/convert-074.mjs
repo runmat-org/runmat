@@ -36,6 +36,7 @@ export const RULES = [
   ['assign', 'A body\'s own material is a relation: `material = { body = feature.x.body, material = material.pex }` becomes `assign material.pex to feature.x.body`.'],
   ['columns', 'A BOM column with no settings is a call: `{ column = { column = item } }` becomes `{ column = item() }`.'],
   ['paths', 'A design named from another folder names its file: `use part arm from "./parts" as a` becomes `use part arm from "./parts/arm.part" as a`, and `model = { part = arm, from = "../arm" }` becomes `model = { part = arm, from = "../arm/arm.part" }`. A design in the same folder and a package (`from hardware`) stay as written.'],
+  ['imports', 'A design another file holds comes in through an import at the top of the file: `use part arm from "./parts/arm.part" as a { … }` becomes `import { arm } from "./parts/arm.part"` and `instance a : arm = { … }`, with `override <target> { … }` blocks gathered into `overrides = { <target> = { … } }` and `input.x = v` written `inputs = { x = v }`. A file-level `use material aluminum from "./materials"` becomes `import { aluminum } from "./materials"`, `use "./lib" as lib` becomes `import * as lib from "./lib"`, a drawing\'s `model = { part = arm, from = "./arm.part" }` becomes `model = arm`, an interface frame\'s `part = skeleton, from = "…"` becomes `part = skeleton`, and a fastener `family = { kind = part, name = hi_lok, from = "…" }` becomes `family = hi_lok`. A design in the same folder or a package is imported from its file.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -552,7 +553,7 @@ class Converter {
 }
 
 /** Converts one design source. Returns `{ text, rules }`. */
-export function convertDesignSource(text, dialect) {
+export function convertDesignSource(text, dialect, file = null) {
   if (!DIALECTS.includes(dialect)) throw new Error(`unknown dialect ${dialect}`);
   // A BOM column entry holds a variant tagged by its own key: `{ column = item() }`, so it
   // doesn't read as a record tagged by its first entry.
@@ -573,6 +574,13 @@ export function convertDesignSource(text, dialect) {
     const assigned = assignments(out);
     if (assigned !== out) converter.note('assign');
     out = assigned;
+  }
+  if (['part', 'assembly', 'drawing'].includes(dialect)) {
+    // Designs in other folders by file first (needs the file's place), then imports.
+    if (file) out = designPaths(out, file, fileFolders);
+    const imported = importsRule(out, file, fileFolders);
+    if (imported !== out) converter.note('imports');
+    out = imported;
   }
   return { text: out, rules: [...converter.applied] };
 }
@@ -810,7 +818,7 @@ export const fileFolders = {
   list(folder) {
     try {
       return fs.readdirSync(folder)
-        .filter((name) => DESIGN_EXTENSIONS.some((ext) => name.endsWith(`.${ext}`)))
+        .filter((name) => [...DESIGN_EXTENSIONS, 'circuit'].some((ext) => name.endsWith(`.${ext}`)))
         .map((name) => [name, fs.readFileSync(path.join(folder, name), 'utf8')]);
     } catch {
       return [];
@@ -902,6 +910,188 @@ export function designPaths(text, file, folders) {
     },
   );
   return out;
+}
+
+/** The folder a package (`hardware`, `a.b`) names from `here`: the nearest `+hardware` folder in `here` or above it. */
+function packageFolder(folders, here, pkg) {
+  const rel = pkg.split('.').map((seg) => `+${seg}`).join('/');
+  let at = here;
+  for (;;) {
+    const candidate = path.join(at, rel);
+    if (folders.isDir(candidate)) return candidate;
+    const up = path.dirname(at);
+    if (up === at || at === '.' || at === '') return null;
+    at = up;
+  }
+}
+
+const relPath = (here, target) => {
+  let rel = path.relative(here, target).split(path.sep).join('/');
+  if (!rel.startsWith('.')) rel = `./${rel}`;
+  return rel;
+};
+
+/**
+ * The path an import names `kind name` by, from the file in `here` (null when the file is not
+ * known): `src` is the `from` as written (a quoted path, a package or none for the file's own
+ * folder). A folder resolves to the file in it that declares the design when there is one.
+ */
+export function importPath(folders, here, kind, name, src) {
+  const findIn = (folder) => {
+    if (!folders.isDir(folder)) return null;
+    const found = folders.list(folder).filter(([f, text]) => f.endsWith(`.${kind}`) && declares(text, kind, name));
+    return found.length === 1 ? relPath(here, path.join(folder, found[0][0])) : null;
+  };
+  // A design in the file's own folder: its file when the folder is known, else the folder.
+  if (src === undefined) {
+    return (here !== null && findIn(here)) || '.';
+  }
+  if (src.startsWith('"')) {
+    const from = JSON.parse(src);
+    if (here === null || DESIGN_EXTENSIONS.some((ext) => from.endsWith(`.${ext}`)) || from.endsWith('.circuit') || from.startsWith('//')) return from;
+    if (!['part', 'assembly', 'drawing', 'circuit'].includes(kind)) return from;
+    return findIn(path.join(here, from)) || from;
+  }
+  // A package.
+  if (here !== null) {
+    const folder = packageFolder(folders, here, src);
+    if (folder) return findIn(folder) || relPath(here, folder);
+  }
+  return `./+${src.split('.').join('/+')}`;
+}
+
+/**
+ * Rule `imports`: `use` lines become imports at the top of the file, occurrences become
+ * `instance` statements, and drawing models, interface frames and fastener families name their
+ * design by the name its import gives. `file` is the file's path (null for an embedded source,
+ * whose same-folder designs are taken to sit in `./<name>.<kind>`).
+ */
+export function importsRule(text, file, folders = fileFolders) {
+  const here = file ? path.dirname(file) : null;
+  const entries = []; // { name, from, pin, local } or { ns: alias, from, pin }
+  const localOf = (name, from, pin, wanted) => {
+    const same = entries.find((e) => !e.ns && e.name === name && e.from === from && e.pin === pin && (wanted === undefined || e.local === wanted));
+    if (same) return same.local;
+    const base = wanted ?? name;
+    let local = base;
+    for (let n = 2; entries.some((e) => (e.ns ?? e.local) === local); n++) local = `${base}_${n}`;
+    entries.push({ name, from, pin, local });
+    return local;
+  };
+  const lines = text.split('\n');
+  const out = [];
+  let firstUse = -1;
+  let changed = false;
+  const NAME = '[A-Za-z_][A-Za-z0-9_]*';
+  const SRC = '("[^"]*"|[A-Za-z_][A-Za-z0-9_.]*)';
+  const fileUse = new RegExp(`^use (part|assembly|drawing|circuit|material|function) (${NAME})(?: from ${SRC})?(?: @ ("[^"]*"))?(?: as (${NAME}))?\\s*$`);
+  const folderUse = new RegExp(`^use ("[^"]*")(?: @ ("[^"]*"))? as (${NAME})\\s*$`);
+  const occurrence = new RegExp(`^(\\s+)use (?:(part|assembly|circuit) (${NAME})(?: from ${SRC})?|(${NAME})\\.(part|assembly|circuit)\\.(${NAME}))(?: @ ("[^"]*"))? as (${NAME})(\\s*\\{)?\\s*(//.*)?$`);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let m = folderUse.exec(line);
+    if (m) {
+      entries.push({ ns: m[3], from: JSON.parse(m[1]), pin: m[2] ? JSON.parse(m[2]) : undefined });
+      if (firstUse < 0) firstUse = out.length;
+      changed = true;
+      continue;
+    }
+    m = fileUse.exec(line);
+    if (m) {
+      const [, kind, name, src, pin, alias] = m;
+      localOf(name, importPath(folders, here, kind, name, src), pin ? JSON.parse(pin) : undefined, alias ?? name);
+      if (firstUse < 0) firstUse = out.length;
+      changed = true;
+      continue;
+    }
+    m = occurrence.exec(line);
+    if (!m) {
+      out.push(line);
+      continue;
+    }
+    changed = true;
+    const [, indent, kind, name, src, ns, , nsName, pin, occ, brace, comment] = m;
+    const type = ns ? `${ns}.${nsName}` : localOf(name, importPath(folders, here, kind, name, src), pin ? JSON.parse(pin) : undefined);
+    const tail = comment ? ` ${comment}` : '';
+    if (!brace) {
+      out.push(`${indent}instance ${occ} : ${type}${tail}`);
+      continue;
+    }
+    out.push(`${indent}instance ${occ} : ${type} = {${tail}`);
+    // The block: fields stay as entries; override blocks gather into `overrides`.
+    const inner = `${indent}    `;
+    const overrides = [];
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      const body = lines[j];
+      if (body.startsWith(`${indent}}`)) break;
+      const ov = new RegExp(`^${inner}override ("[^"]*"|${NAME}) \\{\\s*$`).exec(body);
+      if (!ov) {
+        if (overrides.length) {
+          out.push(`${inner}overrides = {`, ...overrides.map((o) => `${inner}    ${o}`), `${inner}}`);
+          overrides.length = 0;
+        }
+        out.push(body);
+        continue;
+      }
+      const settings = [];
+      const inputs = [];
+      for (j++; j < lines.length && !lines[j].startsWith(`${inner}}`); j++) {
+        const entry = lines[j].trim();
+        if (!entry || entry.startsWith('//')) continue;
+        const input = new RegExp(`^input\\.(${NAME}) = (.*)$`).exec(entry);
+        if (input) inputs.push(`${input[1]} = ${input[2]}`);
+        else settings.push(entry);
+      }
+      if (inputs.length) settings.push(`inputs = { ${inputs.join(', ')} }`);
+      overrides.push(`${ov[1]} = { ${settings.join(', ')} }`);
+    }
+    if (overrides.length) out.push(`${inner}overrides = {`, ...overrides.map((o) => `${inner}    ${o}`), `${inner}}`);
+    out.push(lines[j] ?? `${indent}}`);
+    i = j;
+  }
+  let body = out.join('\n');
+  // Drawing models, interface frames and fastener families.
+  const designRef = (kind, name, from) => localOf(name, importPath(folders, here, kind, name, from === undefined ? undefined : JSON.stringify(from)));
+  body = body.replace(new RegExp(`model = \\{ (part|assembly) = (${NAME})(?:, from = "([^"]*)")? \\}`, 'g'), (all, kind, name, from) => {
+    changed = true;
+    return `model = ${designRef(kind, name, from)}`;
+  });
+  body = body.replace(new RegExp(`frame = interface, part = (${NAME})(?:, from = "([^"]*)")?(?=[ ,}])`, 'g'), (all, name, from) => {
+    changed = true;
+    return `frame = interface, part = ${designRef('part', name, from)}`;
+  });
+  body = body.replace(new RegExp(`family = \\{ kind = (part|assembly), name = (${NAME})(?:, from = "([^"]*)")? \\}`, 'g'), (all, kind, name, from) => {
+    changed = true;
+    return `family = ${designRef(kind, name, from)}`;
+  });
+  if (!changed || !entries.length) return body;
+  // One import line per path and pin, in the order the paths first appear.
+  const groups = [];
+  for (const e of entries) {
+    const pin = e.pin === undefined ? '' : ` @ ${JSON.stringify(e.pin)}`;
+    if (e.ns) {
+      groups.push({ line: `import * as ${e.ns} from ${JSON.stringify(e.from)}${pin}` });
+      continue;
+    }
+    const key = `${e.from}\u0000${pin}`;
+    let group = groups.find((g) => g.key === key);
+    if (!group) groups.push((group = { key, from: e.from, pin, specs: [] }));
+    const spec = e.local === e.name ? e.name : `${e.name} as ${e.local}`;
+    if (!group.specs.includes(spec)) group.specs.push(spec);
+  }
+  const importLines = groups.map((g) => g.line ?? `import { ${g.specs.join(', ')} } from ${JSON.stringify(g.from)}${g.pin}`);
+  const result = body.split('\n');
+  let at = firstUse;
+  if (at < 0) {
+    at = result.findIndex((l) => /^(part|assembly|drawing)\s+[A-Za-z_]/.test(l));
+    if (at < 0) at = 0;
+    result.splice(at, 0, ...importLines, '');
+  } else {
+    // Keep one blank line between the imports and what follows.
+    result.splice(at, 0, ...importLines);
+  }
+  return result.join('\n');
 }
 
 export function dialectOf(file) {
@@ -1047,7 +1237,7 @@ function convertTemplates(text) {
 
 export function convertFile(file, text, report) {
   const dialect = dialectOf(file);
-  if (dialect) return designPaths(convertDesignSource(text, dialect).text, file, fileFolders);
+  if (dialect) return convertDesignSource(text, dialect, file).text;
   if (/\.(md|mdx)$/.test(file)) return convertMarkdown(text);
   if (/\.rs$/.test(file)) return convertRust(text, report);
   if (/\.(ts|tsx|mjs|js)$/.test(file)) return convertTypeScript(text);

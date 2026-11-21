@@ -42,7 +42,7 @@ fn statuses(text: &str) -> Vec<(String, String)> {
 
 #[test]
 fn rename_follows_references_in_the_part_and_its_drawings() {
-    let drawing = "drawing plate {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = plate }, at = [100, 100], display = visible_lines)\n    annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n}\n";
+    let drawing = "import { plate } from \".\"\n\ndrawing plate {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = plate, at = [100, 100], display = visible_lines)\n    annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)\n}\n";
     let files: Files = [("/p/plate.drawing".to_owned(), drawing.to_owned())].into();
     let out = run(
         PLATE,
@@ -74,7 +74,7 @@ fn input_and_region_renames_follow_into_assemblies_and_studies() {
         "\n}\n",
         "\n    output plate = { body = feature.body.body }\n}\n",
     );
-    let assembly = "assembly frame {\n    use part plate as left {\n        configuration = { select = inputs, values = { width = 30 mm } }\n    }\n}\n";
+    let assembly = "import { plate } from \".\"\n\nassembly frame {\n    instance left : plate = {\n        configuration = { select = inputs, values = { width = 30 mm } }\n    }\n}\n";
     let study = "geometry plate {\n    file = \"../p/plate.part\"\n    units = mm\n    region deck : face { select name \"top\"; expect exactly_one }\n}\n";
     let files: Files = [
         ("/p/frame.assembly".to_owned(), assembly.to_owned()),

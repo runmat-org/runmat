@@ -30,7 +30,7 @@ fn a_copy_takes_its_mates_onto_the_new_reference() {
             "references": [c.face("pin", top)],
         } }),
     );
-    assert!(out.contains("use part block as block2 {"), "{out}");
+    assert!(out.contains("instance block2 : block = {"), "{out}");
     assert!(out.contains("connector block2_c"), "{out}");
     assert!(
         out.contains("mate coincident2 = { kind = { mate = planar }"),

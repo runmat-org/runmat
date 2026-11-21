@@ -1,14 +1,14 @@
 ---
-description: In RunMat, a folder is a module. Designs in one folder name each other with no import; `use` brings in designs from other folders and +package folders. Resolution rules, aliases, pins and errors.
+description: In RunMat, a design file names every other design it uses through an import at the top of the file. Import forms, folders and +package folders, aliases, pins and errors.
 keywords: [modules, folders, use, packages, +package, imports, name resolution, design reuse, libraries, monorepo CAD]
 ---
-# Folders, modules and `use`
+# Folders, modules and imports
 
-A folder is the unit of scope. Every design in a folder (`.part`, `.assembly`, `.drawing`, `.circuit`, `.fea`) and every `.m` function in it can be named from any other file in that folder with no import. Designs in other folders come in with `use`, which names a folder or a package, never a file. The file that holds a design can be split, merged or renamed without editing anything that uses it.
+A design file names the other designs it uses through imports at the top of the file: `import { plate } from "./plate.part"`. The path names the file that declares the design, or a folder that holds it. An assembly then places the design with `instance <name> : plate = { … }`, and a drawing shows it with `model = plate`. Every `.m` function in a file's folder can still be called with no import.
 
 ## One folder
 
-This folder holds `plate.part`, a package folder `+hardware/` with `standoff.part`, and `base.assembly`. The assembly places the plate by name with no `from`, and the standoff from the `hardware` package.
+This folder holds `plate.part`, a package folder `+hardware/` with `standoff.part`, and `base.assembly`. The assembly imports the plate from its file and the standoff from the package folder.
 
 ```part file=plate.part
 part plate {
@@ -34,9 +34,12 @@ part standoff {
 ```
 
 ```assembly file=base.assembly
+import { plate } from "./plate.part"
+import { standoff } from "./+hardware"
+
 assembly base {
-    use part plate as plate
-    use part standoff from hardware as post {
+    instance plate : plate
+    instance post : standoff = {
         placement = offset(translation = [10 mm, 10 mm, 6 mm])
     }
 }
@@ -45,7 +48,7 @@ assembly base {
 
 ## Other folders and packages
 
-A design in another folder comes in with `from` and a folder path, or through a folder alias. Here `fixtures/clamp.part` is placed twice: once by path and once through the alias `fx`.
+A design in another folder is imported from its folder or its file, or reached through a namespace import. Here `fixtures/clamp.part` is placed three ways: from its folder, through the namespace `fx`, and from its file under the local name `clamp_2`.
 
 ```part file=fixtures/clamp.part
 part clamp {
@@ -61,61 +64,63 @@ part clamp {
 ```
 
 ```assembly file=fixture.assembly
-use "./fixtures" as fx
+import * as fx from "./fixtures"
+import { plate } from "./plate.part"
+import { clamp } from "./fixtures"
+import { clamp as clamp_2 } from "./fixtures/clamp.part"
 
 assembly fixture {
-    use part plate as plate
-    use part clamp from "./fixtures" as clamp_a {
+    instance plate : plate
+    instance clamp_a : clamp = {
         placement = offset(translation = [0 mm, 0 mm, 6 mm])
     }
-    use fx.part.clamp as clamp_b {
+    instance clamp_b : fx.clamp = {
         placement = offset(translation = [60 mm, 0 mm, 6 mm])
     }
-    use part clamp from "./fixtures/clamp.part" as clamp_c {
+    instance clamp_c : clamp_2 = {
         placement = offset(translation = [120 mm, 0 mm, 6 mm])
     }
 }
 ```
 
-## The forms of `use`
+## The forms of `import`
 
 | Form | Brings in |
 |---|---|
-| `use part plate as plate` | the `part plate` of this folder, in any file of it |
-| `use part clamp from "./fixtures" as clamp_a` | a design in another folder; `..`, `../wing` and `./a/b` work |
-| `use part clamp from "./fixtures/clamp.part" as clamp_c` | the same design, through the file that declares it |
-| `use part skeleton from "//wing/skeleton" as sk` | a folder by its path from the project root |
-| `use part skeleton from "//wing/skeleton" @ "R3" as sk` | the same, pinned to the released revision `R3` |
-| `use part standoff from hardware as post` | the `+hardware/` package (`a.b` is `+a/+b/`) |
-| `use "./fixtures" as fx` (at file level), then `use fx.part.clamp as clamp_b` | a folder alias and a design through it |
-| `use material aluminum from "./materials"` | a material from another folder |
+| `import { plate } from "./plate.part"` | the design `plate` that the file declares |
+| `import { clamp } from "./fixtures"` | the design `clamp` from any file in the folder; `..`, `../wing` and `./a/b` work |
+| `import { clamp as clamp_c } from "./fixtures/clamp.part"` | the same design under the local name `clamp_c` |
+| `import { skeleton } from "//wing/skeleton/skeleton.part"` | a file by its path from the project root |
+| `import { skeleton } from "//wing/skeleton/skeleton.part" @ "R3"` | the same, pinned to the released revision `R3` |
+| `import { standoff } from "../+hardware/standoff.part"` | a design in a `+hardware/` package folder |
+| `import * as fx from "./fixtures"`, then `instance clamp_b : fx.clamp` | a folder under a namespace, and a design through it |
+| `import { aluminum } from "./materials"` | a material from another folder |
 
-- **In an assembly**, `use part <name> as <occurrence> { … }` is also the occurrence: it places the design and its block holds the placement, configuration and other occurrence fields. See [Occurrences and mates](/docs/mcad/assembly/mates).
-- **Kinds:** `part`, `assembly` and `material`. The kind keyword is part of the name: `use part x` never finds an assembly called `x`.
-- **Drawings and interface frames** name designs the same way: `model = { part = hinge_mount }`, `model = { assembly = drone, from = ".." }`, `model = { part = l_bracket, from = "../l_bracket.part" }`, `to = { frame = interface, part = skeleton, name = wing_ref, from = "./interfaces" }`.
-- **A file as `from`:** a `from` that ends in a design extension (`.part`, `.assembly`, `.drawing`) names that file, relative to the referring file like a folder path. The named design must be one the file declares. A drawing's `model` may leave the name out (`model = { from = "../l_bracket.part" }`) to show the file's own design.
+- **Kinds are not written.** Each imported name keeps the kind its file declares it with, and the editor shows it on hover.
+- **In an assembly,** `instance <occurrence> : <design> = { … }` places an imported design. Its record holds the placement, configuration and other occurrence fields, and `overrides = { <target> = { … } }` for descendants. See [Occurrences and mates](/docs/mcad/assembly/mates).
+- **Drawings, interface frames and fasteners** name an imported design by its local name: `model = hinge_mount`, `to = { frame = interface, part = skeleton, name = wing_ref }`, `fastener = { family = hi_lok }`.
+- **Unused imports** of designs are removed when an edit reprints the file.
 
 ## How a name resolves
 
-1. **The same folder.** Every design file in the folder, and every `.m` function in it (including `private/`).
-2. **A `from` path or an alias.** The folder or design file it names, relative to the referring file, or from the project root with `//`.
-3. **A package.** `from hardware` looks for `+hardware/` in the referring file's folder, then in each folder above it up to the project root, and takes the first it finds. A `+hardware` in `cabin/` therefore shadows the project's `+hardware` for designs in `cabin/`, while other folders still reach the project's.
-
-Subfolders are not in scope until a `use` names them. A `.m` function outside the folder comes from the MATLAB path, as in MATLAB: the project's source roots, its dependencies, then `+pkg` folders as `pkg.fn`.
+1. **A local name.** A name in a design position (an instance's type, a drawing's `model`) must come from an import of the file; otherwise the error names the import to add.
+2. **The import's path.** The folder or design file it names, relative to the referring file, or from the project root with `//`.
+3. **`.m` functions.** Every `.m` function in the referring file's folder (including `private/`) is in scope with no import. A `.m` function outside the folder comes from the MATLAB path, as in MATLAB: the project's source roots, its dependencies, then `+pkg` folders as `pkg.fn`.
 
 ## Errors
 
 | Problem | Diagnostic |
 |---|---|
-| The design is not in the folder | *no `part platter` in this folder (did you mean part.plate?)*, at the `use` line |
+| A design name with no import | *`platter` is not imported: add `import { platter } from "./platter.part"`* |
+| The design is not in the folder | *no `part platter` in `./parts` (did you mean part.plate?)*, at the import |
 | Two designs of one kind and name in one folder | an error naming both files |
-| Folders that `use` each other in a cycle | an error at the `use` that closes the cycle. Shared and skeleton folders must flow one way. |
+| Folders that import each other in a cycle | an error at the import that closes the cycle. Shared and skeleton folders must flow one way. |
 | A `from` that names neither a design file nor a folder of designs | *`./l_bracket.part` is neither a design file nor a folder in the workspace; did you mean `../l_bracket.part`?*, with the nearest real file or folder when one is close |
 | A `from` file that doesn't declare the design | *no `part flange` in `../l_bracket.part`; it holds part l_bracket* |
 | A `from` file of another kind | *`../rig.assembly` holds assembly rig, not a part* |
-| A design named by a `file` key (`file = "arm.part"`, `model = { file = … }`) | an error at the reference that gives the symbol to write, such as `model = { part = arm }`. STEP sources keep their file paths. |
+| A design named by a `file` key (`file = "arm.part"`, `model = { file = … }`) | an error at the reference. Import the design and write its name, such as `model = arm`. STEP sources keep their file paths. |
 
-This assembly names a file in a `parts/` folder that doesn't exist, so the check stops at the `use` line and suggests `./plate.part`:
+This assembly names a file in a `parts/` folder that doesn't exist, so the check stops at the import and suggests `./plate.part`:
 
 ```part file=plate.part
 part plate {
@@ -128,8 +133,10 @@ part plate {
 ```
 
 ```assembly file=by_file.assembly fails
+import { plate } from "./parts/plate.part"
+
 assembly by_file {
-    use part plate from "./parts/plate.part" as base
+    instance base : plate
 }
 ```
 

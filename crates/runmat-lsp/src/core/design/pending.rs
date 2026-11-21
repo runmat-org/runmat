@@ -4,11 +4,11 @@
 //! document names ([`super::design_dependencies`]) and supplies them. A cloud project that is
 //! offline, or a provider that loads lazily, can leave some of them unread. The host then
 //! names them as pending (`setDesignPending`), and the document's compile problems wait: a
-//! `use` line whose folder is pending says it "isn't loaded yet" in place of the compiler's
+//! `use` or `import` line whose folder or file is pending says it "isn't loaded yet" in place of the compiler's
 //! "holds no designs", and the host supplies the files and re-checks once they arrive.
 
 use lsp_types::DiagnosticSeverity;
-use runmat_language::ast::{UseDeclaration, UseSource};
+use runmat_language::ast::{Import, UseDeclaration, UseSource};
 use runmat_language::tree::NodeKind;
 use runmat_language::Dialect;
 use runmat_types::Span;
@@ -66,8 +66,8 @@ impl DesignDocumentAnalysis {
     /// This analysis while `pending` (folder listings and files the host is still loading for
     /// this document, its dependencies' dependencies included) are unread. With none pending it
     /// is unchanged. Otherwise the compile problems wait (they would report the missing files),
-    /// syntax problems stay, and each `use` line naming a pending folder says it isn't loaded
-    /// yet; when no `use` line names one, the first line says which files are loading.
+    /// syntax problems stay, and each `use` or `import` line naming a pending folder or file says
+    /// it isn't loaded yet; when no such line names one, the first line says which files are loading.
     pub fn with_pending(mut self, pending: &[String]) -> Self {
         if pending.is_empty() {
             return self;
@@ -76,13 +76,14 @@ impl DesignDocumentAnalysis {
         let source = self.source().to_string();
         let mut marks: Vec<Problem> = Vec::new();
         for node in self.syntax.syntax().descendants() {
-            if node.kind() != NodeKind::UseDeclaration {
-                continue;
-            }
-            let Some(u) = UseDeclaration::cast(node.clone()) else {
-                continue;
+            let from = match node.kind() {
+                NodeKind::UseDeclaration => {
+                    UseDeclaration::cast(node.clone()).and_then(|u| from_of(&u))
+                }
+                NodeKind::Import => Import::cast(node.clone()).and_then(|i| i.path()),
+                _ => None,
             };
-            let Some(from) = from_of(&u) else { continue };
+            let Some(from) = from else { continue };
             let waiting = listings(self.dialect, &path, &from)
                 .iter()
                 .any(|listing| pending.iter().any(|p| under(p, listing)));

@@ -22,9 +22,11 @@ part block {
 ```
 
 ```assembly file=hinge.assembly
+import { block } from "./block.part"
+
 assembly hinge {
-    use part block as base
-    use part block as arm {
+    instance base : block
+    instance arm : block = {
         fixed = false
         placement = offset(translation = [0 mm, 0 mm, 15 mm])
     }

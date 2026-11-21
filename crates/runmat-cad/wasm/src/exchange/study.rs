@@ -209,7 +209,8 @@ mod tests {
         let mut files = Files::new();
         files.insert(
             "/p/sim/study.assembly".into(),
-            "assembly study {\n    use part arm from \"../mech/arm\" as arm\n}\n".into(),
+            "import { arm } from \"../mech/arm\"\n\nassembly study {\n    instance arm : arm\n}\n"
+                .into(),
         );
         files.insert(
             "/p/mech/arm/arm.part".into(),
@@ -260,7 +261,7 @@ mod tests {
         let error = study_geometry("/p/mech/skid.part", &files, None)
             .expect_err("a failed feature refuses the study geometry");
         assert!(
-            error.starts_with("`skid.part` doesn't regenerate (line 5): "),
+            error.starts_with("`skid.part` doesn't regenerate (line 2): "),
             "{error}"
         );
         assert!(error.contains("missing"), "{error}");

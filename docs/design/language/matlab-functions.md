@@ -86,7 +86,7 @@ Change `lift` from 8 mm to 10 mm and the base circle grows to keep the pressure 
 | `camBaseRadius(lift = input.lift, rise = 150 deg, max_pressure = 30 deg) as m` | a same-folder function with named arguments |
 | `camRadius(0 deg, base, input.lift, input.rise, input.dwell) as m` | positional arguments, in the order of the `function` line |
 | `cams.lift(2 mm) as m` | `+cams/lift.m` in this folder or a folder above it |
-| `lib.offset(input.width) as m` | a function of a folder brought in with `use "./lib" as lib` |
+| `lib.offset(input.width) as m` | a function of a folder brought in with `import * as lib from "./lib"` |
 | `volatile liveWind() as m` | a function with side effects, marked at the call |
 
 - **Resolution.** A bare name is a function in the design's folder (its `private/` folder included), then a function on the project's MATLAB path. `pkg.fn` is `+pkg/fn.m`, found in the referring folder or the nearest folder above it, as in MATLAB. A name the folder does not define is an error at the call.

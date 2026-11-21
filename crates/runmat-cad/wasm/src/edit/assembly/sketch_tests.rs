@@ -284,8 +284,8 @@ fn drawn_point(display: &Value, sketch: &str, id: &str, role: &str) -> [f64; 2] 
 #[test]
 fn a_converted_edge_is_fixed_where_the_component_is_and_follows_it() {
     let text = RIG.replace(
-        "    use part pin as pin2 {",
-        "    sketch layout on origin.xy {\n        c9 = circle(center = [0 mm, 0 mm], radius = 1 mm, from = published(occurrence = pin, name = rim))\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n    }\n    use part pin as pin2 {",
+        "    instance pin2 : pin = {",
+        "    sketch layout on origin.xy {\n        c9 = circle(center = [0 mm, 0 mm], radius = 1 mm, from = published(occurrence = pin, name = rim))\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n    }\n    instance pin2 : pin = {",
     );
     let c = compile(&text);
     let at = drawn_point(&c.display, "layout", "c9", "center");
@@ -359,7 +359,7 @@ fn use_edges_projects_a_component_edge_that_follows_the_component() {
     // The pin's part publishes the edge it came from.
     let pin = files()["/p/pin.part"].clone();
     assert!(
-        pin.contains("publish mate_edge1 = entities(\n        kind = edge,"),
+        pin.contains("export mate_edge1 = entities(\n        kind = edge,"),
         "{pin}"
     );
     // It follows the pin.
@@ -402,7 +402,9 @@ fn offset_of_a_component_edge_keeps_its_distance_when_the_component_moves() {
     );
     // The edge as construction, and its copy related to it.
     assert!(
-        text.contains("construction, from = published(occurrence = block, name = mate_edge1)"),
+        text.contains(
+            "construction = true, from = published(occurrence = block, name = mate_edge1)"
+        ),
         "{text}"
     );
     assert!(text.contains("parallel(l1, l2)"), "{text}");

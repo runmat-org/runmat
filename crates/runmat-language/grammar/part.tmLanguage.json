@@ -37,7 +37,7 @@
     },
     {
       "name": "keyword.control.part",
-      "match": "(?<![\\w])(?:constrain|property|export|runmat|solved|check|input|part|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|property|assign|export|runmat|solved|check|input|part|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.part",
@@ -138,6 +138,7 @@
       {
         "scope": "keyword.control.part",
         "words": [
+          "assign",
           "check",
           "constrain",
           "export",

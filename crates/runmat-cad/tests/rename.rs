@@ -94,11 +94,13 @@ fn a_clash_or_a_bad_name_is_refused_with_the_reason() {
 
 #[test]
 fn a_drawing_of_the_part_follows_a_feature_rename() {
-    let drawing = r#"drawing plate {
+    let drawing = r#"import { plate } from "."
+
+drawing plate {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = plate }, at = [100, 100], display = visible_lines)
-    view a_a = section(from = front, plane = feature.body.face.start, label = A, sheet = "1", model = { part = plate }, at = [200, 100], display = visible_lines)
+    view front = standard(orientation = front, sheet = "1", model = plate, at = [100, 100], display = visible_lines)
+    view a_a = section(from = front, plane = feature.body.face.start, label = A, sheet = "1", model = plate, at = [200, 100], display = visible_lines)
     annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)
 }
 "#;
@@ -224,26 +226,28 @@ const SPACER: &str = r#"part spacer {
 }
 "#;
 
-const SUB: &str = r#"assembly sub {
-    use part bracket as left {
+const SUB: &str = r#"import { bracket, spacer } from "."
+
+assembly sub {
+    instance left : bracket = {
         configuration = { select = inputs, values = { width = 30 mm } }
     }
-    use part spacer as gap {
+    instance gap : spacer = {
         configuration = { select = inputs, values = { width = 6 mm } }
     }
 }
 "#;
 
-const TOP: &str = r#"assembly top {
-    use assembly sub as unit {
-        override left {
-            input.width = 25 mm
-        }
-        override gap {
-            input.width = 7 mm
+const TOP: &str = r#"import { sub, bracket } from "."
+
+assembly top {
+    instance unit : sub = {
+        overrides = {
+            left = { inputs = { width = 25 mm } }
+            gap = { inputs = { width = 7 mm } }
         }
     }
-    use part bracket as spare
+    instance spare : bracket
 }
 "#;
 
@@ -285,8 +289,16 @@ fn an_input_rename_reaches_assemblies_that_set_it() {
     );
     // An override whose target resolves through the sub-assembly to the bracket follows.
     let top = follow("/p/top.assembly", TOP).expect("top overrides the bracket's width");
-    assert!(top.source.contains("input.span = 25 mm"), "{}", top.source);
-    assert!(top.source.contains("input.width = 7 mm"), "{}", top.source);
+    assert!(
+        top.source.contains("left = { inputs = { span = 25 mm } }"),
+        "{}",
+        top.source
+    );
+    assert!(
+        top.source.contains("gap = { inputs = { width = 7 mm } }"),
+        "{}",
+        top.source
+    );
     assert!(!top.reprinted, "{}", top.source);
     // An assembly that sets no input of the part isn't touched.
     let none = rename_input_in_assembly(

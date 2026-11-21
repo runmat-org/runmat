@@ -37,11 +37,14 @@ part arm {
 ```
 
 ```assembly file=hinge.assembly
+import { plate } from "./plate.part"
+import { arm } from "./arm.part"
+
 assembly hinge {
     input opening : angle = 30 deg
 
-    use part plate as base
-    use part arm as arm {
+    instance base : plate
+    instance arm : arm = {
         fixed = false
         placement = offset(translation = [40 mm, 25 mm, 10 mm])
     }
@@ -55,7 +58,7 @@ assembly hinge {
 
 ## Occurrences
 
-`use part <design> as <occurrence> { … }` (or `use assembly …`) places a design. The design is found by name through the folder scope; see [Folders, modules and use](/docs/design-language/modules). The block holds the occurrence's fields:
+`instance <occurrence> : <design> = { … }` places a part or assembly that an import at the top of the file gives; see [Folders, modules and imports](/docs/design-language/modules). The record holds the occurrence's fields:
 
 | Field | Meaning |
 |---|---|

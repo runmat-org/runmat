@@ -24,7 +24,7 @@ fn plate(x: f64, split: bool) -> String {
 
 const PIN: &str = "part pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 3 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
 
-const RIG: &str = "assembly rig {\n    use part plate as plate\n    use part pin as pin {\n        placement = offset(translation = [60 mm, 30 mm, 25 mm])\n    }\n}\n";
+const RIG: &str = "import { plate, pin } from \".\"\n\nassembly rig {\n    instance plate : plate\n    instance pin : pin = {\n        placement = offset(translation = [60 mm, 30 mm, 25 mm])\n    }\n}\n";
 
 fn compile(text: &str, files: &Value) -> Value {
     let out = call(

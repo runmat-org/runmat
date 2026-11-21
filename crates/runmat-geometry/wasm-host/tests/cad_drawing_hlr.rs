@@ -13,14 +13,16 @@ const LUG: &str = r#"part lug {
 }
 "#;
 
-const DRAWING: &str = r#"drawing lug_views {
+const DRAWING: &str = r#"import { lug } from "."
+
+drawing lug_views {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = []
     }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = lug }, at = [150, 200], display = hidden_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = { part = lug }, at = [300, 200], display = hidden_lines)
+    view front = standard(orientation = front, sheet = "1", model = lug, at = [150, 200], display = hidden_lines)
+    view right = projected(from = front, direction = right, sheet = "1", model = lug, at = [300, 200], display = hidden_lines)
 }
 "#;
 

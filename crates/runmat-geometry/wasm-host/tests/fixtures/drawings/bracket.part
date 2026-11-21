@@ -1,4 +1,4 @@
-use material aluminum from "./materials"
+import { aluminum } from "./materials"
 
 part bracket {
     input width : length = 80 mm

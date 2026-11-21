@@ -3,6 +3,8 @@
 // view the depth and the wall. Section A-A cuts through the base's counterbored holes and
 // detail B enlarges one counterbore. GD&T is to datums A (the base's underside), B (the
 // upright's back face) and C (the left end), as the part's PMI declares them.
+import { angle_bracket } from "./angle_bracket.part"
+
 drawing angle_bracket {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -23,12 +25,12 @@ drawing angle_bracket {
 
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
 
-    view front = standard(orientation = front, sheet = "1", model = { part = angle_bracket }, at = [96, 132], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = angle_bracket }, at = [96, 206], display = hidden_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = { part = angle_bracket }, at = [205, 132], display = hidden_lines)
-    view a_a = section(from = top, plane = feature.mount.face.wall(a), label = A, sheet = "1", model = { part = angle_bracket }, at = [216, 236], display = visible_lines)
-    view b = detail(from = a_a, center = feature.mount.face.wall(a), radius = 9 mm, label = B, sheet = "1", model = { part = angle_bracket }, at = [345, 215], scale = [3, 1], display = visible_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = { part = angle_bracket }, at = [329, 113], scale = [1, 2], display = visible_lines)
+    view front = standard(orientation = front, sheet = "1", model = angle_bracket, at = [96, 132], display = hidden_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = angle_bracket, at = [96, 206], display = hidden_lines)
+    view right = projected(from = front, direction = right, sheet = "1", model = angle_bracket, at = [205, 132], display = hidden_lines)
+    view a_a = section(from = top, plane = feature.mount.face.wall(a), label = A, sheet = "1", model = angle_bracket, at = [216, 236], display = visible_lines)
+    view b = detail(from = a_a, center = feature.mount.face.wall(a), radius = 9 mm, label = B, sheet = "1", model = angle_bracket, at = [345, 215], scale = [3, 1], display = visible_lines)
+    view iso = standard(orientation = isometric, sheet = "1", model = angle_bracket, at = [329, 113], scale = [1, 2], display = visible_lines)
 
     // Front: overall width, height, base thickness and the carry holes' height.
     annotation width = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], pmi = overall_width, view = front)

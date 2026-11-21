@@ -153,6 +153,11 @@ impl ValueSyntax for DocumentValues<'_> {
         CadValues.lower_keyed(key, expr)
     }
     fn print_keyed(&self, key: &str, value: &Json) -> Option<String> {
+        if let Some(text) = imported_design(key, value, self) {
+            return Some(text);
+        }
+        // Other design references (a mirror's opposite hand, `{ definition = { kind, name } }`)
+        // print by name, with the folder when it is not this file's.
         if let Some(symbolic) = crate::modules::unbound(key, value, self.path) {
             return Some(runmat_language::json::print_json(&symbolic, self, 1));
         }
@@ -576,4 +581,58 @@ fn print_bare(expr: &ValueExpr) -> Option<String> {
             format!("{kind}.{stem}.{}{pin}", xref.name.0)
         }
     })
+}
+
+/// A design a value names by file (a view's `model`, a fastener `family`, an interface frame),
+/// printed by the local name its import gives (`runmat_language::document::import_name`):
+/// `model = arm`, `family = hi_lok`, `{ frame = interface, part = skeleton, name = … }`.
+fn imported_design(key: &str, value: &Json, values: &DocumentValues<'_>) -> Option<String> {
+    let Json::Object(entries) = value else {
+        return None;
+    };
+    let file = entries
+        .iter()
+        .find(|(k, _)| k == "file")
+        .and_then(|(_, v)| v.as_str())?;
+    let kind = crate::modules::kind_of_file(file)?;
+    let symbolic = crate::modules::unbound(key, value, values.path)?;
+    let from = crate::modules::import_path(values.path, file);
+    let interface = entries
+        .iter()
+        .any(|(k, v)| k == "frame" && v.as_str() == Some("interface"));
+    if interface {
+        let Json::Object(mut fields) = symbolic else {
+            return None;
+        };
+        let name = fields
+            .iter()
+            .find(|(k, _)| k == "part")
+            .and_then(|(_, v)| v.as_str())?
+            .to_string();
+        let local = runmat_language::document::import_name(&name, &from, None);
+        fields.retain(|(k, _)| k != "from");
+        for (k, v) in fields.iter_mut() {
+            if k == "part" {
+                *v = Json::String(local.clone());
+            }
+        }
+        return Some(runmat_language::json::print_json(
+            &Json::Object(fields),
+            values,
+            1,
+        ));
+    }
+    let name = match key {
+        "model" => symbolic.get(kind)?.as_str()?.to_string(),
+        "family" => symbolic.get("name")?.as_str()?.to_string(),
+        _ => return None,
+    };
+    // A model or family with settings beyond the design has no name form.
+    if entries
+        .iter()
+        .any(|(k, _)| !["file", "kind", "part"].contains(&k.as_str()))
+    {
+        return None;
+    }
+    Some(runmat_language::document::import_name(&name, &from, None))
 }

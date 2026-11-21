@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 20 mm])\n        l3 = line(start = [20 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 15 mm)\n    output block = { body = feature.body.body }\n}\n";
 
 /// A base and an arm on a revolute hinge at the base's top corner, free to turn about Z.
-const HINGE: &str = "assembly hinge {\n    use part block as base\n    use part block as arm {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n}\n";
+const HINGE: &str = "import { block } from \".\"\n\nassembly hinge {\n    instance base : block\n    instance arm : block = {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n}\n";
 
 const PATH: &str = "/p/hinge.assembly";
 

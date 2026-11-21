@@ -111,7 +111,7 @@ A study reads a part in its full representation. A `.fea` geometry cannot yet se
 | `export thickness = value(input = thickness)` | an input's value, with its unit | `part.bracket.publish.thickness` |
 | `export half = let(name = half)` | a let's value | `part.bracket.publish.half` |
 
-A skeleton part publishes the frames and values a whole assembly is laid out from; parts and assemblies read them, and a change to the skeleton flows to every reader. Across project partitions a read is pinned to a released revision (`use part skeleton from "//wing/skeleton" @ "R3" as sk`).
+A skeleton part publishes the frames and values a whole assembly is laid out from; parts and assemblies read them, and a change to the skeleton flows to every reader. Across project partitions a read is pinned to a released revision (`import { skeleton } from "//wing/skeleton/skeleton.part" @ "R3"`).
 
 ## PMI
 

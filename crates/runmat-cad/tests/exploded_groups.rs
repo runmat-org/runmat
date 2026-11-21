@@ -3,8 +3,10 @@
 use runmat_cad::assembly::{AssemblyDocument, RelPath};
 use runmat_cad::syntax::{self, print_assembly};
 
-const RIG: &str = r#"assembly rig {
-    use part clip from "./parts" as clip
+const RIG: &str = r#"import { clip } from "./parts"
+
+assembly rig {
+    instance clip : clip
     pattern clips = linear(seeds = [clip], direction = [0, 1, 0], spacing = 750 mm, count = 4)
     mirror clips_port = {
         seeds = [clips]

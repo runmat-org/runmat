@@ -310,7 +310,7 @@ fn circuit_simulation_words_and_units_color_and_complete() {
 /// and hover says where it resolved from (report 12 §3.8).
 #[test]
 fn designs_named_by_symbol_go_to_their_declaration_across_folders() {
-    let text = "assembly cabin {\n    use part seat_frame as seat\n    use part rivet from hardware as rivet\n}\n";
+    let text = "import { seat_frame } from \".\"\nimport { rivet } from \"hardware\"\n\nassembly cabin {\n    instance seat : seat_frame\n    instance rivet : rivet\n}\n";
     let files = DesignFiles::from([
         (
             "/p/cabin/seats.part".to_string(),
@@ -328,11 +328,11 @@ fn designs_named_by_symbol_go_to_their_declaration_across_folders() {
     assert_eq!(seat.uri.path(), "/p/cabin/seats.part");
     assert_eq!(seat.range.start, Position::new(1, 11), "the output's name");
     let rivet = analysis
-        .definition(&at(text, "rivet from", 0, 1))
+        .definition(&at(text, "rivet }", 0, 1))
         .expect("a definition");
     assert_eq!(rivet.uri.path(), "/p/+hardware/rivet.part");
     let Some(HoverContents::Markup(hover)) = analysis
-        .hover(&at(text, "as rivet", 0, 4))
+        .hover(&at(text, "rivet }", 0, 1))
         .map(|h| h.contents)
     else {
         panic!("a hover")
@@ -349,12 +349,12 @@ fn designs_named_by_symbol_go_to_their_declaration_across_folders() {
     );
 }
 
-/// Renaming a design renames its declaration and every `use` that resolves to it, in any
-/// folder; a `use` of another folder's design of the same name is left alone.
+/// Renaming a design renames its declaration and every import that resolves to it, in any
+/// folder; an import of another folder's design of the same name is left alone.
 #[test]
 fn renaming_a_design_follows_the_resolver_across_folders() {
-    let cabin = "assembly cabin {\n    use part seat_frame as seat\n}\n";
-    let top = "assembly airliner {\n    use part seat_frame from \"./cabin\" as seat\n    use part seat_frame from \"./cockpit\" as pilot_seat\n}\n";
+    let cabin = "import { seat_frame } from \"./seat_frame.part\"\n\nassembly cabin {\n    instance seat : seat_frame\n}\n";
+    let top = "import { seat_frame } from \"./cabin\"\nimport { seat_frame as seat_frame_2 } from \"./cockpit\"\n\nassembly airliner {\n    instance seat : seat_frame\n    instance pilot_seat : seat_frame_2\n}\n";
     let part = "part seat_frame {\n}\n";
     let files = DesignFiles::from([
         ("/p/cabin/seat_frame.part".to_string(), part.to_string()),
@@ -392,9 +392,11 @@ fn renaming_a_design_follows_the_resolver_across_folders() {
         .1[0];
     assert_eq!(
         top_edit.range.start,
-        Position::new(1, 13),
-        "the first use, of ./cabin"
+        Position::new(0, 9),
+        "the first import, of ./cabin"
     );
+    // The import keeps the file's local name, so `instance seat : seat_frame` still reads.
+    assert_eq!(top_edit.new_text, "seat_base as seat_frame");
 }
 
 /// On a `use` line, completion offers this folder's designs of the kind, and after `from "`
@@ -415,15 +417,15 @@ fn use_lines_complete_designs_and_folders() {
             "part rib {\n}\n".to_string(),
         ),
     ]);
-    let text = "assembly cabin {\n    use part se\n}\n";
+    let text = "import { se\n\nassembly cabin {\n}\n";
     let analysis = analyze("/p/cabin/cabin.assembly", text, &files);
     let labels: Vec<String> = analysis
-        .completion_items(&at(text, "use part se", 0, 11))
+        .completion_items(&at(text, "import { se", 0, 11))
         .into_iter()
         .map(|c| c.label)
         .collect();
     assert_eq!(labels, ["seat_frame"]);
-    let text = "assembly cabin {\n    use part rib from \"\n}\n";
+    let text = "import { rib } from \"\n\nassembly cabin {\n}\n";
     let analysis = analyze("/p/cabin/cabin.assembly", text, &files);
     let labels: Vec<String> = analysis
         .completion_items(&at(text, "from \"", 0, 6))

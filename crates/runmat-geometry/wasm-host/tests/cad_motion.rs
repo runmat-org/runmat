@@ -14,7 +14,7 @@ const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = li
 
 /// The arm turns about Z at the base's corner; the stop stands 5 mm beyond the arm's start, in
 /// its path.
-const HINGE: &str = "assembly hinge {\n    use part block as base\n    use part block as arm {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }\n    use part block as stop {\n        placement = offset(translation = [-25 mm, 5 mm, 15 mm])\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n    motion swing = { duration = 2 s, drives = [{ mate = hinge, from = 0 deg, to = 90 deg }] }\n}\n";
+const HINGE: &str = "import { block } from \".\"\n\nassembly hinge {\n    instance base : block\n    instance arm : block = {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 15 mm])\n    }\n    instance stop : block = {\n        placement = offset(translation = [-25 mm, 5 mm, 15 mm])\n    }\n    connector pivot = { occurrence = [{ name = base }], anchor = explicit(offset = { translation = [0 mm, 0 mm, 15 mm] }) }\n    connector root = { occurrence = [{ name = arm }], anchor = origin }\n    mate hinge = { kind = { mate = revolute }, a = pivot, b = root }\n    motion swing = { duration = 2 s, drives = [{ mate = hinge, from = 0 deg, to = 90 deg }] }\n}\n";
 
 fn collision(mode: &str) -> Value {
     let files = json!({ "/p/block.part": BLOCK }).to_string();

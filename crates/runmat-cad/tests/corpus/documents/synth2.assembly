@@ -1,11 +1,16 @@
+import { frame } from "./frame.assembly"
+import { skin } from "./skin.part"
+import { stringer } from "../library/stringer.part"
+import { hi_lok } from "../library/fasteners/hi-lok.part"
+
 assembly section {
     input frame_pitch : length = 500 mm
 
-    use assembly frame as frame {
+    instance frame : frame = {
         placement = offset(translation = [10 mm, 0 mm, 0 mm])
     }
-    use part skin as skin
-    use part stringer from "../library/stringer.part" as stringer
+    instance skin : skin
+    instance stringer : stringer
 
     pattern frames = linear(seeds = [frame], direction = [1, 0, 0], spacing = input.frame_pitch, count = 6)
     pattern stringers = circular(
@@ -25,11 +30,7 @@ assembly section {
             edge_distance = 2 * 4.8 mm,
             rows = [{ key = r0, offset = 0 mm }, { key = r1, offset = 25 mm }],
         )
-        fastener = {
-            family = { kind = part, name = hi_lok, from = "../library/fasteners/hi-lok.part" }
-            diameter = 4.8 mm
-            grip = auto
-        }
+        fastener = { family = hi_lok, diameter = 4.8 mm, grip = auto }
         stack = [[{ name = skin }], [{ name = stringer }]]
         exceptions = [
             {

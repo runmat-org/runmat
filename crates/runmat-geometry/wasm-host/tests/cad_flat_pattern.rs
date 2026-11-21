@@ -123,13 +123,15 @@ const FLANGED_PLATE: &str = r#"part plate_sm {
 }
 "#;
 
-const FLAT_DRAWING: &str = r#"drawing plate_flat {
+const FLAT_DRAWING: &str = r#"import { plate_sm } from "."
+
+drawing plate_flat {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = []
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view flat = flat_pattern(feature = flat, sheet = "1", model = { part = plate_sm }, at = [150, 150], display = visible_lines)
+    view flat = flat_pattern(feature = flat, sheet = "1", model = plate_sm, at = [150, 150], display = visible_lines)
 }
 "#;
 

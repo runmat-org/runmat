@@ -384,7 +384,7 @@ mod tests {
         };
         put(
             "/p/sim/study.assembly",
-            "assembly study {\n    use part arm from \"../mech/arm\" as arm\n}\n",
+            "import { arm } from \"../mech/arm\"\n\nassembly study {\n    instance arm : arm\n}\n",
         );
         put(
             "/p/mech/arm/arm.part",
@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn an_assemblys_occurrences_qualify_their_published_region_names_by_path() {
         let puck = "part puck {\n    feature base = plane.offset(base = origin.xy, distance = 0 mm)\n    sketch s on plane.base {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    region top : face = { select = [feature.puck.face.end], expect = exactly_one }\n    output puck = { body = feature.puck.body, material = \"aluminum_6061\" }\n}\n";
-        let stack = "assembly stack {\n    use part puck as lower\n    use part puck as upper {\n        placement = offset(translation = [0 mm, 0 mm, 20 mm])\n    }\n}\n";
+        let stack = "import { puck } from \".\"\n\nassembly stack {\n    instance lower : puck\n    instance upper : puck = {\n        placement = offset(translation = [0 mm, 0 mm, 20 mm])\n    }\n}\n";
         let view = BTreeMap::from([
             (PathBuf::from("/p/sim/puck.part"), puck.as_bytes().to_vec()),
             (
