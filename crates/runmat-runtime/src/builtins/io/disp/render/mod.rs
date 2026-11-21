@@ -57,6 +57,7 @@ pub(crate) enum FinitePreview<'a> {
     Text(TextPreview<'a>),
     Cell(CellPreview<'a>),
     Table(crate::builtins::table::ManagedTablePreview<'a>),
+    Datetime(crate::builtins::datetime::DatetimeTextView<'a>),
 }
 
 impl<'a> FinitePreview<'a> {
@@ -83,6 +84,11 @@ impl<'a> FinitePreview<'a> {
         {
             return Ok(Some(Self::Table(table)));
         }
+        if let Some(dates) =
+            crate::builtins::datetime::DatetimeTextView::new_captured(value, runtime, authority)?
+        {
+            return Ok(Some(Self::Datetime(dates)));
+        }
         Ok(TextPreview::from_value(value).map(Self::Text))
     }
 
@@ -93,6 +99,7 @@ impl<'a> FinitePreview<'a> {
             Self::Text(text) => text.scratch_columns(),
             Self::Cell(cell) => cell.scratch_columns(),
             Self::Table(table) => table.width(),
+            Self::Datetime(dates) => dates.display_scratch_columns(),
         }
     }
 
@@ -114,6 +121,11 @@ impl<'a> FinitePreview<'a> {
             Self::Table(table) => {
                 with_console_text(out, |out| table.write(out, widths, presentation))
             }
+            Self::Datetime(dates) => with_console_text(out, |out| {
+                dates
+                    .write_display(out, widths)
+                    .map_err(|_| std::fmt::Error)
+            }),
         }
     }
 }

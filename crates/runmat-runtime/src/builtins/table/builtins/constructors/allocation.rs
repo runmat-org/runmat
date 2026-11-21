@@ -468,6 +468,16 @@ mod tests {
         )
         .unwrap();
         drop(dates);
+        let preview_civil = crate::builtins::datetime::datetime_object_from_serial_tensor(
+            None,
+            runmat_value::Tensor::new(
+                vec![719_529., 719_530., f64::NAN, f64::NAN, f64::NAN, 719_531.],
+                vec![3, 2],
+            )
+            .unwrap(),
+            "yyyy-MM-dd",
+        )
+        .unwrap();
         let entries = {
             let _scope = runtime.enter();
             let request = crate::output_count::push_output_count(Some(0)).unwrap();
@@ -571,9 +581,10 @@ mod tests {
             runmat_value::set_display_spacing(runmat_value::DisplaySpacing::Compact);
             run_tail(preview_table, 1.0);
             run_tail(preview_datetime, 1.0);
+            run_tail(preview_civil, 2.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 10);
+            assert_eq!(entries.len(), 11);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -599,6 +610,10 @@ mod tests {
             assert_eq!(
                 entries[9].text,
                 format!("1x1 table\n{:<width$}\n{date}\n", "Time", width = date.len())
+            );
+            assert_eq!(
+                entries[10].text,
+                "1970-01-02  NaT       \nNaT         1970-01-03\n"
             );
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries

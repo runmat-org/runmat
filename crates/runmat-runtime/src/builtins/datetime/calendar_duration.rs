@@ -463,13 +463,51 @@ impl<'a> DatetimeTextView<'a> {
     }
 
     fn shape(&self) -> Vec<usize> {
-        match self.values {
-            DatetimeDisplayValues::Civil(Value::Tensor(values)) => {
-                tensor::default_shape_for(values.shape(), values.len())
-            }
-            DatetimeDisplayValues::Zoned { values, .. } => values.shape().to_vec(),
-            DatetimeDisplayValues::Civil(_) => vec![1, 1],
+        self.display_shape().to_vec()
+    }
+
+    fn display_shape(&self) -> &[usize] {
+        match &self.values {
+            DatetimeDisplayValues::Civil(Value::Tensor(values)) => match values.shape() {
+                [] if values.is_empty() => &[0, 1],
+                [] => &[1, 1],
+                shape => shape,
+            },
+            DatetimeDisplayValues::Zoned { values, .. } => values.shape(),
+            DatetimeDisplayValues::Civil(_) => &[1, 1],
         }
+    }
+
+    fn display_grid(&self) -> crate::builtins::common::format::text_grid::TextGrid {
+        crate::builtins::common::format::text_grid::TextGrid::column_major(
+            self.display_shape(),
+            self.len(),
+        )
+    }
+
+    pub(crate) fn display_scratch_columns(&self) -> usize {
+        self.display_grid().scratch_columns()
+    }
+
+    pub(crate) fn write_display(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        widths: &mut [usize],
+    ) -> BuiltinResult<()> {
+        self.display_grid().write(
+            out,
+            widths,
+            |out, index| {
+                if self.write_prepared_text(out, index)? {
+                    Ok(())
+                } else {
+                    Err(datetime_error(
+                        "datetime: display index is outside the stored values",
+                    ))
+                }
+            },
+            || datetime_error("datetime: unable to write date array display"),
+        )
     }
 
     pub(crate) fn text(&self, index: usize) -> BuiltinResult<Option<String>> {
@@ -665,39 +703,13 @@ pub(crate) fn utc_instant_label(instant: runmat_value::zoned_datetime::PosixInst
 }
 
 pub fn datetime_display_text(value: &Value) -> BuiltinResult<Option<String>> {
-    let Some(array) = datetime_string_array(value)? else {
+    let runtime = crate::context::legacy::active();
+    let Some(view) = DatetimeTextView::new(value, runtime.as_ref())? else {
         return Ok(None);
     };
-    if array.data().len() == 1 {
-        return Ok(Some(array.data()[0].display().to_string()));
-    }
-
-    let rows = array.rows;
-    let cols = array.cols;
-    let mut widths = vec![0usize; cols];
-    for col in 0..cols {
-        for row in 0..rows {
-            let idx = row + col * rows;
-            widths[col] = widths[col].max(array.data()[idx].display().to_string().chars().count());
-        }
-    }
-
-    let mut lines = Vec::with_capacity(rows);
-    for row in 0..rows {
-        let mut line = String::new();
-        for col in 0..cols {
-            if col > 0 {
-                line.push_str("  ");
-            }
-            let idx = row + col * rows;
-            let text = array.data()[idx].display().to_string();
-            line.push_str(&text);
-            let padding = widths[col].saturating_sub(text.chars().count());
-            if padding > 0 {
-                line.push_str(&" ".repeat(padding));
-            }
-        }
-        lines.push(line);
-    }
-    Ok(Some(lines.join("\n")))
+    let mut widths = vec![0; view.display_scratch_columns()];
+    let mut text = String::new();
+    view.write_display(&mut text, &mut widths)?;
+    view.check()?;
+    Ok(Some(text))
 }
