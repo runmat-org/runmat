@@ -25,12 +25,31 @@ enum Extensions {
 
 impl Options {
     #[cfg(not(target_arch = "wasm32"))]
-    pub(in crate::builtins::table::builtins::tall) fn parquet() -> Self {
-        Self {
-            include_subfolders: false,
-            extensions: Extensions::Listed(vec![".parquet".to_owned(), ".parq".to_owned()]),
-            match_explicit_files: false,
-        }
+    pub(in crate::builtins::table::builtins::tall) fn parquet(
+        object: &ObjectInstance,
+        caller: &'static str,
+    ) -> BuiltinResult<Self> {
+        let include_subfolders = match object.property("IncludeSubfolders") {
+            Some(Value::Bool(value)) => *value,
+            None => false,
+            _ => {
+                return Err(error(
+                    caller,
+                    "RunMat:parquetDatastore:IncludeSubfolders",
+                    "the retained IncludeSubfolders option must be a logical scalar",
+                ))
+            }
+        };
+        let authored = object.property("FileExtensions");
+        let extensions = match authored {
+            Some(value) => parse_extensions(value, caller)?,
+            None => Extensions::Listed(vec![".parquet".to_owned(), ".parq".to_owned()]),
+        };
+        Ok(Self {
+            include_subfolders,
+            extensions,
+            match_explicit_files: authored.is_some(),
+        })
     }
 
     pub(in crate::builtins::table::builtins::tall) fn from_descriptor(
@@ -43,26 +62,7 @@ impl Options {
         let extension_spec = object
             .property("FileExtensions")
             .ok_or_else(|| unsupported(caller))?;
-        let extensions = match extension_spec {
-            Value::StringArray(array) if array.data().is_empty() => Extensions::All,
-            Value::CharArray(text) if text.data().is_empty() => Extensions::NoExtension,
-            value => {
-                let extensions = super::super::super::super::parsing::string_list(value)?;
-                if extensions.is_empty()
-                    || extensions.iter().any(|extension| {
-                        extension.len() < 2
-                            || !extension.starts_with('.')
-                            || extension
-                                .chars()
-                                .any(|character| matches!(character, '/' | '\\' | '*' | '?' | '\0'))
-                    })
-                {
-                    return Err(error(caller, "RunMat:tall:FileExtensions",
-                        "expected explicit dot-prefixed file extensions or an empty character vector"));
-                }
-                Extensions::Listed(extensions)
-            }
-        };
+        let extensions = parse_extensions(extension_spec, caller)?;
         Ok(Self {
             include_subfolders: *include_subfolders,
             extensions,
@@ -80,6 +80,39 @@ impl Options {
                 .is_some_and(|name| list.iter().any(|extension| name.ends_with(extension))),
         }
     }
+}
+
+pub(in crate::builtins::table) fn validate_file_extensions(
+    value: &Value,
+    caller: &'static str,
+) -> BuiltinResult<()> {
+    parse_extensions(value, caller).map(drop)
+}
+
+fn parse_extensions(value: &Value, caller: &'static str) -> BuiltinResult<Extensions> {
+    Ok(match value {
+        Value::StringArray(array) if array.data().is_empty() => Extensions::All,
+        Value::CharArray(text) if text.data().is_empty() => Extensions::NoExtension,
+        value => {
+            let extensions = super::super::super::super::parsing::string_list(value)?;
+            if extensions.is_empty()
+                || extensions.iter().any(|extension| {
+                    extension.len() < 2
+                        || !extension.starts_with('.')
+                        || extension
+                            .chars()
+                            .any(|c| matches!(c, '/' | '\\' | '*' | '?' | '\0'))
+                })
+            {
+                return Err(error(
+                    caller,
+                    "RunMat:tall:FileExtensions",
+                    "expected explicit dot-prefixed file extensions or an empty character vector",
+                ));
+            }
+            Extensions::Listed(extensions)
+        }
+    })
 }
 
 pub(in crate::builtins::table::builtins::tall) struct Cursor<'a> {

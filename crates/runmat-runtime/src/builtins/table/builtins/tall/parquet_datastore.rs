@@ -36,7 +36,10 @@ pub(in crate::builtins::table::builtins) async fn variable_names(
             let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
             let (transaction, source) = cursor::begin(runtime, &allocation, &descriptor, CALLER)?;
             let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
-            let mut paths = locations::Cursor::new(&source.paths, locations::Options::parquet());
+            let mut paths = locations::Cursor::new(
+                &source.paths,
+                locations::Options::parquet(&descriptor, CALLER)?,
+            );
             let path = authority
                 .guard(paths.next(&authority.input, runtime))
                 .await?
@@ -125,7 +128,8 @@ pub(super) async fn evaluate(
     let check = || authority.check();
     let mut suffix = Suffix::new(suffix_rows);
     let mut binding = None;
-    let mut locations = locations::Cursor::new(paths, locations::Options::parquet());
+    let mut locations =
+        locations::Cursor::new(paths, locations::Options::parquet(descriptor, "gather")?);
     while let Some(path) = authority
         .guard(locations.next(&authority.input, runtime))
         .await?

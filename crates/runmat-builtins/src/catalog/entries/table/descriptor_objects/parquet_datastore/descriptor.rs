@@ -10,10 +10,12 @@ pub enum ParquetDatastoreControl {
     OutputType,
     RowTimes,
     RowFilter,
+    FileExtensions,
+    IncludeSubfolders,
 }
 
 impl ParquetDatastoreControl {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::ReadSize,
         Self::BlockSize,
         Self::VariableNames,
@@ -22,6 +24,8 @@ impl ParquetDatastoreControl {
         Self::OutputType,
         Self::RowTimes,
         Self::RowFilter,
+        Self::FileExtensions,
+        Self::IncludeSubfolders,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -34,6 +38,8 @@ impl ParquetDatastoreControl {
             Self::OutputType => "OutputType",
             Self::RowTimes => "RowTimes",
             Self::RowFilter => "RowFilter",
+            Self::FileExtensions => "FileExtensions",
+            Self::IncludeSubfolders => "IncludeSubfolders",
         }
     }
 
@@ -70,7 +76,7 @@ pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "ds = parquetDatastore(files, Name, Value...)",
             inputs: &[
                 BuiltinParamDescriptor { name: "files", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "File specification retained without reading, expanding, or validating its location." },
-                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, and RowFilter." },
+                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, RowTimes, RowFilter, FileExtensions, and IncludeSubfolders." },
             ],
             outputs: &[BuiltinParamDescriptor { name: "ds", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar Parquet datastore handle; aliases share one session-local cursor." }],
         },

@@ -11,6 +11,8 @@ pub(in crate::builtins::table) struct DatastoreProjectionOptions {
     pub(super) output: Option<ParquetOutputType>,
     pub(super) row_times: Option<DatastoreRowTimes>,
     pub(super) row_filter: Option<Value>,
+    file_extensions: Option<Value>,
+    include_subfolders: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -77,6 +79,20 @@ impl DatastoreProjectionOptions {
                 crate::builtins::table::builtins::row_filter::predicate(value)?;
                 self.row_filter = Some(value.clone());
             }
+            FileExtensions => {
+                crate::builtins::table::builtins::tall::input::locations::validate_file_extensions(
+                    value,
+                    "parquetDatastore",
+                )?;
+                self.file_extensions = Some(value.clone());
+            }
+            IncludeSubfolders => {
+                self.include_subfolders =
+                    Some(crate::builtins::table::parsing::zero_one_bool_scalar(
+                        value,
+                        "IncludeSubfolders",
+                    )?);
+            }
             ReadSize | BlockSize => {
                 return Err(invalid_argument(
                     "parquetDatastore: expected a projection option",
@@ -135,6 +151,12 @@ impl DatastoreProjectionOptions {
         }
         if let Some(filter) = self.row_filter {
             properties.push(("RowFilter", filter));
+        }
+        if let Some(value) = self.file_extensions {
+            properties.push(("FileExtensions", value));
+        }
+        if let Some(value) = self.include_subfolders {
+            properties.push(("IncludeSubfolders", Value::Bool(value)));
         }
         Ok(properties)
     }

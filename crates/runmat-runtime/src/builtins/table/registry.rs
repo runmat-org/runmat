@@ -130,7 +130,13 @@ fn register_descriptor_class(
                 is_constant: false,
                 is_dependent: false,
                 get_access: MemberAccess::Public,
-                set_access: MemberAccess::Public,
+                set_access: if name == PARQUET_DATASTORE_CLASS
+                    && matches!(*property_name, "FileExtensions" | "IncludeSubfolders")
+                {
+                    MemberAccess::Private
+                } else {
+                    MemberAccess::Public
+                },
                 default_value: None,
             },
         );

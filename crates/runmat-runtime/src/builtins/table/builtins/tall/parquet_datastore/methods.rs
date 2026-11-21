@@ -21,9 +21,15 @@ pub(in crate::builtins::table::builtins::tall) async fn has_data(
             let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
             // A physical unit can still be read even when its accepted result
             // is empty. Availability never consumes or materializes it.
-            let available = first_group(&authority, &source.paths, transaction.position(), CALLER)
-                .await?
-                .is_some();
+            let available = first_group(
+                &authority,
+                &source.paths,
+                locations::Options::parquet(&descriptor, CALLER)?,
+                transaction.position(),
+                CALLER,
+            )
+            .await?
+            .is_some();
             before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
             drop(authority);
             transaction
@@ -129,15 +135,21 @@ async fn read_selected(
             let (transaction, source) = begin(runtime, allocation, &descriptor, CALLER)?;
             let authority = BatchAuthority::selected(runtime, allocation, &source.generation)?;
             let original = transaction.position();
-            let (path, mut position) = first_group(&authority, &source.paths, original, CALLER)
-                .await?
-                .ok_or_else(|| {
-                    error(
-                        CALLER,
-                        "RunMat:parquetDatastore:NoData",
-                        "the datastore is exhausted",
-                    )
-                })?;
+            let (path, mut position) = first_group(
+                &authority,
+                &source.paths,
+                locations::Options::parquet(&descriptor, CALLER)?,
+                original,
+                CALLER,
+            )
+            .await?
+            .ok_or_else(|| {
+                error(
+                    CALLER,
+                    "RunMat:parquetDatastore:NoData",
+                    "the datastore is exhausted",
+                )
+            })?;
             if position.row != 0 {
                 return Err(owner_error(
                     CALLER,
@@ -166,8 +178,10 @@ async fn read_selected(
             let mut binding = if position.file == 0 {
                 None
             } else {
-                let mut inventory =
-                    locations::Cursor::new(&source.paths, locations::Options::parquet());
+                let mut inventory = locations::Cursor::new(
+                    &source.paths,
+                    locations::Options::parquet(&descriptor, CALLER)?,
+                );
                 let first = authority
                     .guard(inventory.next(&authority.input, runtime))
                     .await?

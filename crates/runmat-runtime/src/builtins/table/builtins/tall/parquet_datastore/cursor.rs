@@ -127,10 +127,11 @@ pub(super) fn owner_error(
 pub(super) async fn first_group(
     authority: &BatchAuthority<'_>,
     paths: &[PathBuf],
+    options: locations::Options,
     position: ParquetDatastorePosition,
     caller: &'static str,
 ) -> BuiltinResult<Option<(PathBuf, ParquetDatastorePosition)>> {
-    let mut locations = locations::Cursor::new(paths, locations::Options::parquet());
+    let mut locations = locations::Cursor::new(paths, options);
     let mut file_index = 0usize;
     while let Some(path) = authority
         .guard(locations.next(&authority.input, authority.runtime))

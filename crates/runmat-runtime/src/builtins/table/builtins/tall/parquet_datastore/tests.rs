@@ -581,12 +581,14 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
     let mismatched = encoded(&[group(&[FIRST + 7], vec!["eight".to_owned()])
         .project(&[0])
         .unwrap()]);
+    let archive = encoded(&[group(&[FIRST + 8], vec!["archive".to_owned()])]);
     block_on(async {
         let mut entries = Vec::new();
         for (path, bytes) in [
             ("/data/datasets/first.parquet", first),
             ("/data/datasets/second.parq", second),
             ("/data/datasets/ignore.txt", b"not a dataset".to_vec()),
+            ("/data/datasets/sub/archive.rmparq", archive),
             ("/data/mismatched.parquet", mismatched),
         ] {
             let version = base
@@ -673,6 +675,46 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     panic!("selected Parquet folder");
                 };
                 assert_eq!(crate::builtins::table::table_height(result).unwrap(), 7);
+                let recursive = call(
+                    &runtime,
+                    "parquetDatastore",
+                    &[
+                        Value::from("datasets"),
+                        Value::from("IncludeSubfolders"),
+                        Value::Bool(true),
+                        Value::from("FileExtensions"),
+                        Value::from(".rmparq"),
+                        Value::from("SelectedVariableNames"),
+                        names(&["id"]),
+                    ],
+                )
+                .await
+                .unwrap();
+                let archive =
+                    crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+                        &runtime,
+                        recursive.value().clone(),
+                        "read".into(),
+                        Vec::new(),
+                        1,
+                        None,
+                        None,
+                    )
+                    .await
+                    .unwrap()
+                    .try_into_single()
+                    .unwrap();
+                let Value::Object(archive) = archive.value() else {
+                    panic!("selected custom file extension")
+                };
+                let archive = crate::builtins::table::table_variables_ref(archive)
+                    .unwrap()
+                    .unwrap();
+                let Some(Value::Tensor(ids)) = archive.fields.get("id") else {
+                    panic!("archive id column")
+                };
+                assert_eq!(ids.shape(), &[1, 1]);
+                assert_eq!(ids.numeric_value_at(0), Some(NumericScalar::U64(FIRST + 8)));
                 let different = names(&["datasets/first.parquet", "mismatched.parquet"]);
                 let ds = call(&runtime, "parquetDatastore", &[different])
                     .await

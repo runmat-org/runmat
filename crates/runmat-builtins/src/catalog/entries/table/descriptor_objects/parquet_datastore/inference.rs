@@ -117,6 +117,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             Some(RowFilter) => {
                 projection.insert(RowFilter.label(), retained(request, index + 1));
             }
+            Some(option @ (FileExtensions | IncludeSubfolders)) => {
+                projection.insert(option.label(), retained(request, index + 1));
+            }
             None => diagnostics.push(argument_error(
                 "RM-PARQUET-DATASTORE-OPTION",
                 "unsupported parquetDatastore option",

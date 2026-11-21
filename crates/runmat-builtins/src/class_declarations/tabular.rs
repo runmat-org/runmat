@@ -35,7 +35,14 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
                 .chain(crate::ParquetDatastoreControl::ALL.map(|control| control.label()))
                 .map(|name| ExternalPropertyDeclaration {
                     name: name.into(),
-                    attributes: PropertyAttributes::default(),
+                    attributes: PropertyAttributes {
+                        set_access: if matches!(name, "FileExtensions" | "IncludeSubfolders") {
+                            MemberAccess::Private
+                        } else {
+                            MemberAccess::Public
+                        },
+                        ..PropertyAttributes::default()
+                    },
                 })
                 .collect(),
             methods: ["hasdata", "read", "reset"]
