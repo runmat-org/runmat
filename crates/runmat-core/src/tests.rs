@@ -10921,6 +10921,14 @@ end
         assert(numel(extra) == 2);
         assert(strcmp(extra(1).DiagnosticText, 'alpha-failure-context'));
         assert(strcmp(extra(2).DiagnosticText, 'alpha-second-context'));
+        logged = records.selectLogged();
+        failures = selectFailed(records);
+        assert(strcmp(logged.Event, 'DiagnosticLogged'));
+        assert(strcmp(failures.Event, 'VerificationFailed'));
+        assert(isempty(records.selectIncomplete()));
+        passing = records.selectPassed();
+        assert(isempty(passing) && isa(passing, ...
+            'matlab.unittest.plugins.diagnosticrecord.QualificationDiagnosticRecord'));
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
 
         direct = runtests('selectionTests.m', Name='testAlpha', OutputDetail=0, ...
@@ -10937,6 +10945,8 @@ end
         assert(strcmp(fault.Event, 'ExceptionThrown'));
         assert(strcmp(fault.Exception.identifier, 'RunMat:Fixture:OriginalError'));
         assert(strcmp(fault.Exception.message, 'original test exception'));
+        incomplete = fault.selectIncomplete();
+        assert(strcmp(incomplete.Event, 'ExceptionThrown'));
         assert(isa(fault.AdditionalDiagnosticResults, 'matlab.automation.diagnostics.DiagnosticResult'));
         assert(strcmp(fault.AdditionalDiagnosticResults.DiagnosticText, 'uncaught-failure-context'));
         assert(~isempty(fault.Stack));
@@ -10947,6 +10957,7 @@ end
         skipped = filtered.Details.DiagnosticRecord;
         assert(~filtered.Failed && filtered.Incomplete);
         assert(strcmp(skipped.Event, 'AssumptionFailed'));
+        assert(isempty(skipped.selectFailed()));
         assert(isscalar(skipped.AdditionalDiagnosticResults));
         assert(strcmp(skipped.AdditionalDiagnosticResults.DiagnosticText, 'assumption requested'));
         "#,

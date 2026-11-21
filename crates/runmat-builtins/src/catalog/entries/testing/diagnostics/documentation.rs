@@ -1,5 +1,33 @@
 use crate::*;
 
+pub(super) const fn record_selection(
+    name: &'static str, description: &'static str, links: &'static [BuiltinDocumentationLink],
+) -> BuiltinDocumentation {
+    BuiltinDocumentation {
+        authority: BuiltinDocumentationAuthority::Catalog,
+        title: Some(name), slug: Some(name), summary: description,
+        description,
+        keywords: &["test", "diagnostics", "filter", "records"],
+        related: &["testrunner"],
+        sections: &[BuiltinDocumentationSection {
+            heading: "Select recorded events",
+            paragraphs: &["Read the array from `results(k).Details.DiagnosticRecord`. The selector keeps the original records and their order. It does not run tests or change the records. The default runner does not record passing qualifications."],
+        }],
+        examples: &[],
+        example_exemption: Some("The existing native TestRunner fixture selects records published by a real test suite."),
+        faqs: &[],
+        links,
+        media: &[],
+        evidence: BuiltinDocumentationEvidence {
+            implementation: &[BuiltinDocumentationLink { label: "DiagnosticRecord selection", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/testing/records/filter.rs") }],
+            verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Selected native test results", location: "crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection" }],
+            notes: &[],
+        },
+        introduced: None,
+        status: None,
+    }
+}
+
 pub(super) const ON_FAILURE: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.TestCase.onFailure"),

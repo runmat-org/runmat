@@ -1,7 +1,10 @@
 //! Project real sequenced test events to the language's diagnostic values.
 
 mod exception;
+mod filter;
 mod stack;
+
+pub(crate) use filter::{select, RecordSelection};
 
 use std::collections::BTreeMap;
 

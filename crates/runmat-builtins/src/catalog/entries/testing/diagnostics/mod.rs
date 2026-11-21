@@ -178,6 +178,20 @@ pub const TEST_CASE_ON_FAILURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor
     ],
 };
 
+const RECORDS_INPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
+    name: "records",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "Builtin DiagnosticRecord objects returned by a test runner.",
+}];
+pub const DIAGNOSTIC_RECORD_SELECTION_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.RECORD_SELECTION_OUTPUT",
+    identifier: Some("RunMat:Testing:TooManyRecordSelectionOutputs"),
+    when: "The caller requests more than one output.",
+    message: "DiagnosticRecord selection returns at most one array",
+};
+
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,
     portability: BuiltinPortability::NativeAndWasm,
@@ -294,9 +308,65 @@ pub const TEST_CASE_ON_FAILURE_CATALOG_ENTRY: BuiltinCatalogEntry = {
     on_failure
 };
 
+macro_rules! record_selection {
+    ($catalog:ident, $descriptor:ident, $name:literal, $description:literal, $doc:literal) => {
+        pub const $descriptor: BuiltinDescriptor = BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor {
+                label: concat!("selectedRecords = ", $name, "(records)"),
+                inputs: RECORDS_INPUT,
+                outputs: OBJECT_OUTPUT,
+            }],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::MethodOnly,
+            errors: &[
+                BuiltinErrorDescriptor {
+                    code: "RM.TESTING.RECORD_SELECTION_INPUT",
+                    identifier: Some("RunMat:Testing:InvalidDiagnosticRecords"),
+                    when: "The receiver is not a builtin DiagnosticRecord value or array.",
+                    message: "expected builtin DiagnosticRecord objects",
+                },
+                DIAGNOSTIC_RECORD_SELECTION_OUTPUT_ERROR,
+            ],
+        };
+        pub const $catalog: BuiltinCatalogEntry = entry(EntryDefinition {
+            provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+            name: concat!("matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.", $name),
+            category: "testing/diagnostics",
+            docs: documentation::record_selection(
+                concat!("matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.", $name),
+                $description,
+                &[BuiltinDocumentationLink {
+                    label: "MATLAB DiagnosticRecord selector",
+                    target: BuiltinDocumentationLinkTarget::External(concat!(
+                        "https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.diagnosticrecord.diagnosticrecord.",
+                        $doc, ".html"
+                    )),
+                }],
+            ),
+            descriptor: &$descriptor,
+            infer: inference::select_records,
+            effects: &[EffectKind::MayThrow],
+            purity: BuiltinPurity::Pure,
+        });
+    };
+}
+
+record_selection!(SELECT_FAILED_RECORDS, SELECT_FAILED_RECORDS_DESCRIPTOR, "selectFailed",
+    "Return records for verification or assertion failures and uncaught exceptions.", "selectfailed");
+record_selection!(SELECT_INCOMPLETE_RECORDS, SELECT_INCOMPLETE_RECORDS_DESCRIPTOR, "selectIncomplete",
+    "Return records for incomplete tests caused by failed assumptions, assertions, or uncaught exceptions.", "selectincomplete");
+record_selection!(SELECT_LOGGED_RECORDS, SELECT_LOGGED_RECORDS_DESCRIPTOR, "selectLogged",
+    "Return records for logged diagnostics.", "selectlogged");
+record_selection!(SELECT_PASSED_RECORDS, SELECT_PASSED_RECORDS_DESCRIPTOR, "selectPassed",
+    "Return records for passing qualifications when those events were recorded.", "selectpassed");
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_CASE_CATALOG_ENTRY,
     &STRING_DIAGNOSTIC_CATALOG_ENTRY,
     &TEST_CASE_LOG_CATALOG_ENTRY,
     &TEST_CASE_ON_FAILURE_CATALOG_ENTRY,
+    &SELECT_FAILED_RECORDS,
+    &SELECT_INCOMPLETE_RECORDS,
+    &SELECT_LOGGED_RECORDS,
+    &SELECT_PASSED_RECORDS,
 ];

@@ -237,6 +237,58 @@ fn on_failure(
     Ok(Value::output_list(Vec::new()))
 }
 
+macro_rules! diagnostic_record_selection {
+    ($function:ident, $name:literal, $descriptor:ident, $kind:ident) => {
+        #[runmat_macros::runtime_builtin(
+                    name = $name,
+                    binding_variant = "default",
+                    context = true,
+                    builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+                )]
+        fn $function(
+            runtime: Option<crate::context::RuntimeContext>,
+            records: Value,
+        ) -> BuiltinResult<crate::execution::RootedValue> {
+            crate::output_count::validate_bounded_outputs_in(
+                &runmat_builtins::$descriptor,
+                &runmat_builtins::DIAGNOSTIC_RECORD_SELECTION_OUTPUT_ERROR,
+                $name,
+                runtime.as_ref(),
+            )?;
+            crate::testing::select_diagnostic_records(
+                runtime.as_ref(),
+                records,
+                crate::testing::RecordSelection::$kind,
+            )
+        }
+    };
+}
+
+diagnostic_record_selection!(
+    select_failed_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectFailed",
+    SELECT_FAILED_RECORDS_DESCRIPTOR,
+    Failed
+);
+diagnostic_record_selection!(
+    select_incomplete_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectIncomplete",
+    SELECT_INCOMPLETE_RECORDS_DESCRIPTOR,
+    Incomplete
+);
+diagnostic_record_selection!(
+    select_logged_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectLogged",
+    SELECT_LOGGED_RECORDS_DESCRIPTOR,
+    Logged
+);
+diagnostic_record_selection!(
+    select_passed_records,
+    "matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord.selectPassed",
+    SELECT_PASSED_RECORDS_DESCRIPTOR,
+    Passed
+);
+
 fn validate_test_case(receiver: &Value) -> BuiltinResult<()> {
     crate::testing::ensure_testing_classes();
     let class_name = match receiver {

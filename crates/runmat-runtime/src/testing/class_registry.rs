@@ -105,10 +105,11 @@ fn register_test_records() {
         UNIT_TEST_LOGGED_RECORD, UNIT_TEST_QUALIFICATION_RECORD,
     };
     let root = UNIT_TEST_DIAGNOSTIC_RECORD.display_name();
-    register_plain_class(
+    register_class_with_methods(
         root,
         None,
         &["Event", "EventScope", "EventLocation", "Report", "Stack"],
+        &["selectFailed", "selectIncomplete", "selectLogged", "selectPassed"],
     );
     register_plain_class(
         UNIT_TEST_QUALIFICATION_RECORD.display_name(),

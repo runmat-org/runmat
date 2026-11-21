@@ -25,6 +25,7 @@ pub use objects::{
     TEST_CASE_CLASS, TEST_RESULT_CLASS, TEST_SUITE_CLASS,
 };
 pub use records::recorded_test_details_in_context;
+pub(crate) use records::{select as select_diagnostic_records, RecordSelection};
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
 pub use runner_text::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
 pub(crate) use services::run_test_suite_in_context;

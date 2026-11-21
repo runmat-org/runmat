@@ -219,3 +219,19 @@ pub(super) fn on_failure(request: &CallRequest, entry: &BuiltinCatalogEntry) -> 
     };
     crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
 }
+
+pub(super) fn select_records(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let diagnostics = if request.arguments.len() == 1 {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-RECORD-SELECTION-ARITY",
+            "select exactly one DiagnosticRecord array",
+            0,
+        )]
+    };
+    // Selection retains each exact subtype. The concrete shape and class of
+    // a mixed selection cannot be inferred from the method name alone.
+    let output = ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue);
+    finish_fixed(entry, request, output, diagnostics)
+}
