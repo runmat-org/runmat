@@ -521,8 +521,9 @@ async fn invoke_semantic_function_with_captures_inner(
     // The entered body, not a numeric caller ID or ambient name, selects the
     // instruction-site namespace for this invocation's static imports.
     let runtime = if func.selected_executable_product.is_some() {
-        let binding = function_registry
-            .exact_bound_binding(function_id)
+        let binding = runtime
+            .admitted_selected_method_binding(function_id)
+            .or_else(|| function_registry.exact_bound_binding(function_id))
             .ok_or_else(|| {
                 mex(
                     "StaticImportUnavailable",

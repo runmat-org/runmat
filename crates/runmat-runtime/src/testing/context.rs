@@ -978,6 +978,22 @@ mod tests {
             outcome.is_none(),
             "an unqualified declared log has no result"
         );
+        let explicit = futures::executor::block_on(
+            crate::call_builtin_sequence_async_with_outputs_in_context(
+                &runtime,
+                "matlab.unittest.TestCase.log",
+                &[
+                    crate::testing::test_case_object("selected", false),
+                    runmat_value::Value::string("must not record"),
+                ],
+                1,
+            ),
+        )
+        .expect_err("an explicit result is invalid for log");
+        assert_eq!(
+            explicit.identifier(),
+            Some("RunMat:Testing:TooManyLogOutputs")
+        );
         let commands = guard.handle().commands();
         assert_eq!(commands.len(), 3);
         assert!(matches!(

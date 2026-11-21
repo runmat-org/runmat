@@ -62,14 +62,6 @@ const OBJECT_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Testing object with its concrete runtime class.",
 }];
-const EMPTY_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
-    name: "result",
-    ty: BuiltinParamType::Any,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "Empty double matrix; logging is a test-context side effect.",
-}];
-
 const TEST_CASE_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "testCase = matlab.unittest.TestCase()",
     inputs: TEST_CASE_INPUTS,
@@ -146,12 +138,12 @@ const LOG_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {
         label: "log(testCase, diagnostic)",
         inputs: LOG_INPUTS,
-        outputs: EMPTY_OUTPUT,
+        outputs: &[],
     },
     BuiltinSignatureDescriptor {
         label: "log(testCase, verbosity, diagnostic)",
         inputs: LOG_VERBOSE_INPUTS,
-        outputs: EMPTY_OUTPUT,
+        outputs: &[],
     },
 ];
 
@@ -167,11 +159,17 @@ const DIAGNOSTIC_ERRORS: &[BuiltinErrorDescriptor] = &[BuiltinErrorDescriptor {
     when: "The input is not one host string scalar or character row.",
     message: "StringDiagnostic: expected scalar text",
 }];
+pub const TEST_CASE_LOG_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.LOG_OUTPUT",
+    identifier: Some("RunMat:Testing:TooManyLogOutputs"),
+    when: "The caller requests an explicit result.",
+    message: "TestCase.log does not return a value",
+};
 const LOG_ERRORS: &[BuiltinErrorDescriptor] = &[BuiltinErrorDescriptor {
     code: "RM.TESTING.LOG_INPUT", identifier: Some("RunMat:Testing:InvalidDiagnostic"),
     when: "The call has an invalid receiver, arity, verbosity, diagnostic, or no active test context.",
     message: "log requires a TestCase, valid verbosity, and a supported diagnostic in an active test context",
-}];
+}, TEST_CASE_LOG_OUTPUT_ERROR];
 
 pub const TEST_CASE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: TEST_CASE_SIGNATURES,
@@ -205,7 +203,8 @@ const ON_FAILURE_INPUTS: &[BuiltinParamDescriptor] = &[
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Text, a string array, a function handle, StringDiagnostic, or FigureDiagnostic.",
+        description:
+            "Text, a string array, a function handle, StringDiagnostic, or FigureDiagnostic.",
     },
     BuiltinParamDescriptor {
         name: "options",
@@ -247,12 +246,13 @@ const RECORDS_INPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     default: None,
     description: "Builtin DiagnosticRecord objects returned by a test runner.",
 }];
-pub const DIAGNOSTIC_RECORD_SELECTION_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
-    code: "RM.TESTING.RECORD_SELECTION_OUTPUT",
-    identifier: Some("RunMat:Testing:TooManyRecordSelectionOutputs"),
-    when: "The caller requests more than one output.",
-    message: "DiagnosticRecord selection returns at most one array",
-};
+pub const DIAGNOSTIC_RECORD_SELECTION_OUTPUT_ERROR: BuiltinErrorDescriptor =
+    BuiltinErrorDescriptor {
+        code: "RM.TESTING.RECORD_SELECTION_OUTPUT",
+        identifier: Some("RunMat:Testing:TooManyRecordSelectionOutputs"),
+        when: "The caller requests more than one output.",
+        message: "DiagnosticRecord selection returns at most one array",
+    };
 
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,
@@ -358,8 +358,13 @@ pub const DIAGNOSE_FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = {
         docs: documentation::DIAGNOSE_FIGURE,
         descriptor: &DIAGNOSE_FIGURE_DESCRIPTOR,
         infer: inference::diagnose_figure,
-        effects: &[EffectKind::EnvironmentRead, EffectKind::FilesystemWrite, EffectKind::UserInterface,
-            EffectKind::MaySuspend, EffectKind::MayThrow],
+        effects: &[
+            EffectKind::EnvironmentRead,
+            EffectKind::FilesystemWrite,
+            EffectKind::UserInterface,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
         purity: BuiltinPurity::Impure,
     });
     diagnose.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
@@ -444,14 +449,29 @@ macro_rules! record_selection {
     };
 }
 
-record_selection!(SELECT_FAILED_RECORDS, SELECT_FAILED_RECORDS_DESCRIPTOR, "selectFailed",
-    "Return records for verification or assertion failures and uncaught exceptions.", "selectfailed");
+record_selection!(
+    SELECT_FAILED_RECORDS,
+    SELECT_FAILED_RECORDS_DESCRIPTOR,
+    "selectFailed",
+    "Return records for verification or assertion failures and uncaught exceptions.",
+    "selectfailed"
+);
 record_selection!(SELECT_INCOMPLETE_RECORDS, SELECT_INCOMPLETE_RECORDS_DESCRIPTOR, "selectIncomplete",
     "Return records for incomplete tests caused by failed assumptions, assertions, or uncaught exceptions.", "selectincomplete");
-record_selection!(SELECT_LOGGED_RECORDS, SELECT_LOGGED_RECORDS_DESCRIPTOR, "selectLogged",
-    "Return records for logged diagnostics.", "selectlogged");
-record_selection!(SELECT_PASSED_RECORDS, SELECT_PASSED_RECORDS_DESCRIPTOR, "selectPassed",
-    "Return records for passing qualifications when those events were recorded.", "selectpassed");
+record_selection!(
+    SELECT_LOGGED_RECORDS,
+    SELECT_LOGGED_RECORDS_DESCRIPTOR,
+    "selectLogged",
+    "Return records for logged diagnostics.",
+    "selectlogged"
+);
+record_selection!(
+    SELECT_PASSED_RECORDS,
+    SELECT_PASSED_RECORDS_DESCRIPTOR,
+    "selectPassed",
+    "Return records for passing qualifications when those events were recorded.",
+    "selectpassed"
+);
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_CASE_CATALOG_ENTRY,

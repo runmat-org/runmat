@@ -137,6 +137,12 @@ async fn log(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::TEST_CASE_LOG_DESCRIPTOR,
+        &runmat_builtins::TEST_CASE_LOG_OUTPUT_ERROR,
+        "matlab.unittest.TestCase.log",
+        runtime.as_ref(),
+    )?;
     let (receiver, level, diagnostic) = match args.len() {
         2 => (&args[0], 2, &args[1]),
         3 => (&args[0], log_verbosity(&args[1])?, &args[2]),
@@ -187,7 +193,7 @@ async fn log(
     }
     crate::testing::record_test_command(TestCommand::RecordDiagnostic { diagnostic })
         .map_err(testing_diagnostic_error)?;
-    empty_value()
+    Ok(Value::output_list(Vec::new()))
 }
 
 #[runmat_macros::runtime_builtin(
@@ -445,12 +451,6 @@ fn diagnostic_message(value: &Value) -> BuiltinResult<String> {
             "log: diagnostic must be scalar text or a Diagnostic object",
         )),
     }
-}
-
-fn empty_value() -> BuiltinResult<Value> {
-    runmat_value::Tensor::new(Vec::new(), vec![0, 0])
-        .map(Value::Tensor)
-        .map_err(|error| testing_diagnostic_error(error))
 }
 
 fn testing_diagnostic_error(message: impl Into<String>) -> crate::RuntimeError {

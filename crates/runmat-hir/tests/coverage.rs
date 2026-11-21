@@ -344,6 +344,40 @@ fn imported_call_lowers_to_package_function_identity() {
 }
 
 #[test]
+fn function_imports_cover_earlier_calls_and_nested_but_not_local_siblings() {
+    let source = r#"
+function root()
+    FigureDiagnostic(1);
+    import matlab.unittest.diagnostics.FigureDiagnostic
+    function nested()
+        FigureDiagnostic(2);
+    end
+end
+function sibling()
+    FigureDiagnostic(3);
+end
+"#;
+    let ast = parse(source).unwrap();
+    let result = lower(&ast, &LoweringContext::empty()).unwrap();
+    let calls = result
+        .hir_index
+        .calls
+        .iter()
+        .filter(|call| call.name.display_name().as_deref() == Some("FigureDiagnostic"))
+        .collect::<Vec<_>>();
+    assert_eq!(calls.len(), 3);
+    for call in &calls[..2] {
+        assert!(matches!(
+            &call.kind,
+            CallKind::PackageFunction(path)
+                if path.module.display_name().as_deref()
+                    == Some("matlab.unittest.diagnostics.FigureDiagnostic")
+        ));
+    }
+    assert!(matches!(&calls[2].kind, CallKind::Dynamic));
+}
+
+#[test]
 fn an_import_does_not_prove_that_its_target_exists() {
     // Point.origin is a known canonical fixture builtin, so it cannot witness
     // an import whose target has no semantic evidence.

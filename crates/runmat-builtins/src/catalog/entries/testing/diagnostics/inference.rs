@@ -1,8 +1,8 @@
 use crate::catalog::inference::{argument_error, finish_fixed};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, LiteralValue, NumericClass, NumericDomain, NumericFact, ObjectFact,
-    ShapeFact, StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
+    CallInference, CallRequest, LiteralValue, NumericDomain, NumericFact, ObjectFact, ShapeFact,
+    StaticClassIdentity, StorageFact, ValueFact, ValueKindFact,
 };
 use std::collections::BTreeMap;
 
@@ -222,16 +222,7 @@ pub(super) fn log(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInf
             ));
         }
     }
-    // The runtime returns an empty double matrix, even when the call is used as a statement.
-    let empty = ValueFact::proven(
-        ValueKindFact::Numeric(NumericFact {
-            class: NumericClass::Double,
-            domain: NumericDomain::Real,
-        }),
-        ShapeFact::from(vec![Some(0), Some(0)]),
-        StorageFact::Dense,
-    );
-    finish_fixed(entry, request, empty, diagnostics)
+    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
 }
 
 pub(super) fn on_failure(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -253,7 +244,11 @@ pub(super) fn diagnose_figure(request: &CallRequest, entry: &BuiltinCatalogEntry
     let diagnostics = if request.arguments.len() == 1 {
         Vec::new()
     } else {
-        vec![argument_error("RM-TESTING-DIAGNOSE-ARITY", "diagnose requires one diagnostic handle", 0)]
+        vec![argument_error(
+            "RM-TESTING-DIAGNOSE-ARITY",
+            "diagnose requires one diagnostic handle",
+            0,
+        )]
     };
     crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), diagnostics)
 }
