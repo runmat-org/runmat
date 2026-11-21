@@ -34,6 +34,7 @@ impl ExecutableUnit {
 
     fn decode_local_product(
         envelope: &ExecutableUnitEnvelope,
+        instruction_revision: runmat_vm::InstructionWireRevision,
         mut compiler_registry: runmat_vm::FunctionRegistry,
         owners: &dependencies::OriginalOwners,
     ) -> Result<Self, String> {
@@ -47,11 +48,6 @@ impl ExecutableUnit {
             )
             .map_err(|error| error.to_string())?;
         require_environment(envelope)?;
-        let instruction_revision = runmat_vm::InstructionWireRevision::from_pair(
-            envelope.manifest.revisions.bytecode_schema,
-            envelope.manifest.revisions.function_registry_schema,
-        )
-        .ok_or("unsupported paired bytecode/function registry revision")?;
         let compiler_bytecode: runmat_vm::Bytecode = decode(envelope, Kind::Bytecode)?;
         instruction_revision.validate_bytecode(&compiler_bytecode)?;
         // Validate the complete compiler inventory before selecting local

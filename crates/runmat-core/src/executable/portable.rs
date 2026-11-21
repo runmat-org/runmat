@@ -692,6 +692,16 @@ impl ExecutableUnit {
             .as_ref()
             .map(|contract| contract.instruction_revision)
             .unwrap_or_else(|| self.compiled_instruction_revision());
+        let (mir_schema, vm_layout_schema) = instruction_revision.executable_layout_schemas();
+        if self.imported_contract.is_none()
+            && (mir_schema, vm_layout_schema)
+                != (
+                    runmat_mir::MIR_SCHEMA_VERSION,
+                    runmat_vm::VM_LAYOUT_SCHEMA_VERSION,
+                )
+        {
+            return Err("the compiler cannot emit this executable component revision tuple".into());
+        }
         Ok(runmat_execution::ExecutableComponentRevisions {
             catalog_schema: u16::try_from(analysis.catalog_schema)
                 .map_err(|_| "builtin catalog schema exceeds the executable schema".to_string())?,
@@ -703,9 +713,9 @@ impl ExecutableUnit {
                 runmat_types::RUNMAT_TYPES_SCHEMA.minor
             )),
             analysis_schema: analysis.schema_version,
-            mir_schema: runmat_mir::MIR_SCHEMA_VERSION,
+            mir_schema,
             bytecode_schema: instruction_revision.bytecode_schema(),
-            vm_layout_schema: runmat_vm::VM_LAYOUT_SCHEMA_VERSION,
+            vm_layout_schema,
             function_registry_schema: instruction_revision.function_registry_schema(),
             source_map_schema: SOURCE_MAP_SCHEMA_VERSION,
             region_schema: runmat_types::REGION_CONTRACT_SCHEMA_VERSION,

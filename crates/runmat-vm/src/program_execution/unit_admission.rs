@@ -612,9 +612,8 @@ pub fn admit_executable_unit(
         .program
         .validate_current_compiler()
         .map_err(ExecutableUnitAdmissionError::CompilerRevision)?;
-    if let Some(message) = super::unsupported_executable_revisions(&admission.revisions) {
-        return Err(ExecutableUnitAdmissionError::ComponentRevisions(message));
-    }
+    super::executable_wire_revision(&admission.revisions)
+        .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let envelope = ExecutableUnitEnvelope::from_canonical_bytes(bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
     let supported_sections = runmat_execution::ExecutableSectionSupport::known([
@@ -626,9 +625,8 @@ pub fn admit_executable_unit(
         .manifest
         .validate_for(&supported_sections)
         .map_err(ExecutableUnitAdmissionError::InvalidEnvelope)?;
-    if let Some(message) = super::unsupported_executable_revisions(&envelope.manifest.revisions) {
-        return Err(ExecutableUnitAdmissionError::ComponentRevisions(message));
-    }
+    let wire_revision = super::executable_wire_revision(&envelope.manifest.revisions)
+        .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let mir_payload = envelope
         .component(ExecutableComponentKind::Mir)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;
@@ -651,15 +649,6 @@ pub fn admit_executable_unit(
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("bytecode"))?;
     let mut bytecode: Bytecode = serde_json::from_slice(&bytecode_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidBytecode)?;
-    let wire_revision = crate::InstructionWireRevision::from_pair(
-        envelope.manifest.revisions.bytecode_schema,
-        envelope.manifest.revisions.function_registry_schema,
-    )
-    .ok_or_else(|| {
-        ExecutableUnitAdmissionError::ComponentRevisions(
-            "unsupported paired bytecode/function registry revision".into(),
-        )
-    })?;
     wire_revision
         .validate_bytecode(&bytecode)
         .map_err(|message| ExecutableUnitAdmissionError::ComponentRevisions(message.into()))?;

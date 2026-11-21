@@ -59,6 +59,32 @@ impl InstructionWireRevision {
             .find(|revision| revision.bytecode_schema() == bytecode)
     }
 
+    /// Admit the complete set of components that describe executable function
+    /// inputs. A valid standalone instruction pair does not authorize a
+    /// different MIR body or VM frame layout in a compiler product.
+    pub fn from_executable_revisions(
+        revisions: &runmat_execution::ExecutableComponentRevisions,
+    ) -> Option<Self> {
+        let instruction = Self::from_pair(
+            revisions.bytecode_schema,
+            revisions.function_registry_schema,
+        )?;
+        let (mir, layout) = instruction.executable_layout_schemas();
+        (revisions.mir_schema == mir && revisions.vm_layout_schema == layout).then_some(instruction)
+    }
+
+    /// The MIR and frame-layout component revisions that accompany this pair.
+    /// Preserve these historical revisions when re-exporting an old product.
+    pub fn executable_layout_schemas(self) -> (u16, u16) {
+        match self {
+            Self::Legacy
+            | Self::DisplayFacts
+            | Self::AutomaticStatement
+            | Self::DirectSuperclasses
+            | Self::AuthoredArguments => (24, 5),
+        }
+    }
+
     pub const fn bytecode_schema(self) -> u16 {
         match self {
             Self::Legacy => 27,

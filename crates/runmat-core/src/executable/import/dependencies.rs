@@ -1,7 +1,7 @@
 //! Restore a closed original-product DAG before exposing executable authority.
 use super::{decode, ExecutableUnit, Kind};
 use runmat_execution::{ExecutableUnitEnvelope, FunctionBindingOrigin};
-use runmat_vm::FunctionRegistry;
+use runmat_vm::{FunctionRegistry, InstructionWireRevision};
 use std::{collections::HashMap, rc::Rc};
 
 pub(super) type OriginalOwners = HashMap<FunctionBindingOrigin, Rc<ExecutableUnit>>;
@@ -11,12 +11,16 @@ pub(super) type OriginalOwners = HashMap<FunctionBindingOrigin, Rc<ExecutableUni
 /// slice is then passed to the unchanged VM admission boundary.
 struct PendingProduct {
     envelope: ExecutableUnitEnvelope,
+    instruction_revision: InstructionWireRevision,
     registry: FunctionRegistry,
     foreign: Vec<FunctionBindingOrigin>,
 }
 
 impl PendingProduct {
     fn new(envelope: ExecutableUnitEnvelope) -> Result<Self, String> {
+        let instruction_revision =
+            InstructionWireRevision::from_executable_revisions(&envelope.manifest.revisions)
+                .ok_or("unsupported executable MIR, frame-layout and instruction revision tuple")?;
         let registry: FunctionRegistry = decode(&envelope, Kind::FunctionRegistry)?;
         let program = envelope
             .manifest
@@ -50,13 +54,19 @@ impl PendingProduct {
         }
         Ok(Self {
             envelope,
+            instruction_revision,
             registry,
             foreign,
         })
     }
 
     fn admit(self, owners: &OriginalOwners) -> Result<ExecutableUnit, String> {
-        ExecutableUnit::decode_local_product(&self.envelope, self.registry, owners)
+        ExecutableUnit::decode_local_product(
+            &self.envelope,
+            self.instruction_revision,
+            self.registry,
+            owners,
+        )
     }
 }
 

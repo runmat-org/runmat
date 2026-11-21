@@ -266,4 +266,34 @@ fn rejects_products_advertising_pre_external_deferred_schemas() {
             "old {kind:?} schema must not silently acquire new deferred semantics"
         );
     }
+
+    // An independently newer MIR or frame-layout version cannot use the
+    // original instruction pair. Match the full tuple before decoding any
+    // function-registry body, even when the submitted registry is malformed.
+    for kind in [Kind::Mir, Kind::VmLayout] {
+        let mut mixed = envelope.clone();
+        let revision = match kind {
+            Kind::Mir => &mut mixed.manifest.revisions.mir_schema,
+            Kind::VmLayout => &mut mixed.manifest.revisions.vm_layout_schema,
+            _ => unreachable!(),
+        };
+        *revision += 1;
+        mixed
+            .manifest
+            .components
+            .iter_mut()
+            .find(|descriptor| descriptor.kind == kind)
+            .unwrap()
+            .schema_version += 1;
+        change(&mut mixed, Kind::FunctionRegistry, |value| {
+            *value = "bad registry".into()
+        });
+        let error = ExecutableUnit::from_portable_envelope(&mixed).unwrap_err();
+        assert!(
+            error.contains(
+                "unsupported executable MIR, frame-layout and instruction revision tuple"
+            ),
+            "{error}"
+        );
+    }
 }
