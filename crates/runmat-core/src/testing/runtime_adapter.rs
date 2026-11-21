@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use runmat_runtime::builtins::diagnostics::runtests::MatlabTestFilters;
-use runmat_runtime::testing::{DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput};
+use runmat_runtime::testing::{
+    DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerExecution, TestRunnerOutput,
+};
 use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
 use runmat_value::Value;
 
@@ -187,6 +189,26 @@ async fn run_arguments(
         runmat_runtime::foreign::MexNativeLaneChildFactory,
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
+    let parallel_caller = if let Some(runner) = options.runner.as_ref().filter(|runner| {
+        runner.execution == TestRunnerExecution::SelectedLocalProcessPool
+    }) {
+        use super::run_parallel::parallel_failure;
+        let caller = caller.as_ref().filter(|caller| caller.execution().supports_test_parallel_waves())
+            .ok_or_else(|| parallel_failure("this host does not admit selected parallel test suites"))?;
+        if options.exact_suite.is_none()
+            || project.is_some()
+            || runner.prebuilt_fixtures.is_some()
+            || runner.artifacts_root.is_some()
+            || runner.recording.is_some()
+        {
+            return Err(parallel_failure(
+                "parallel workers cannot retain selected project state, prebuilt fixtures, local artifacts, or live diagnostic records",
+            ));
+        }
+        Some(caller.clone().with_cancellation_token(caller.cancellation()))
+    } else {
+        None
+    };
     let (snapshot, filters, requested_coverage, runner_text) = snapshot_from_arguments(
         compat,
         project.as_ref(),
@@ -264,7 +286,11 @@ async fn run_arguments(
     // this frame during every nested VM poll. Core owns the metadata report;
     // the shared continuation boundary returns only unit, not raw Values.
     runmat_runtime::execution::admit_domain_continuation_with(&runtime, move || async move {
-        *completed_report = Some(
+        let run = if let Some(caller) = parallel_caller.as_ref() {
+            test_session
+                .run_selected_parallel_suite(test_snapshot, test_selector, caller, case_reporter)
+                .await?
+        } else {
             test_session
                 .run_test_snapshot_with_case_reporter(
                     test_snapshot,
@@ -276,8 +302,9 @@ async fn run_arguments(
                     selected_prebuilt,
                 )
                 .await
-                .map_err(domain_error)?,
-        );
+                .map_err(domain_error)?
+        };
+        *completed_report = Some(run);
         Ok(())
     })?
     .await?;
@@ -969,7 +996,7 @@ fn cell_value(values: Vec<Value>) -> Value {
     )
 }
 
-fn domain_error(error: runmat_test::TestDomainError) -> runmat_runtime::RuntimeError {
+pub(super) fn domain_error(error: runmat_test::TestDomainError) -> runmat_runtime::RuntimeError {
     runtime_error("RunMat:Testing:Domain", error.to_string())
 }
 

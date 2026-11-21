@@ -4,6 +4,7 @@ mod class_group;
 mod diagnostic;
 mod merge;
 mod model;
+mod parallel;
 mod status;
 
 pub use artifact::{Artifact, ArtifactLocation};
@@ -14,4 +15,5 @@ pub use diagnostic::{
 };
 pub use merge::{aggregate_run_state, merge_attempts};
 pub use model::{RunResult, TestReportIdentity, TestResult};
+pub use parallel::{ParallelTestAssignment, SettledParallelAssignment};
 pub use status::{ResultState, TerminalDisposition};

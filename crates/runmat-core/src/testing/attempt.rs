@@ -187,11 +187,25 @@ impl RunMatSession {
         let indexed = selected
             .tests
             .iter()
-            .map(|test| (&test.id, test))
+            .map(|test| (test.local_suite_selection(), test))
             .collect::<BTreeMap<_, _>>();
-        if selected.fixtures != group.fixtures
-            || tests.iter().any(|test| indexed.get(&test.id) != Some(test))
-        {
+        let mut occurrences = BTreeMap::<_, BTreeMap<_, _>>::new();
+        for planned in &group.tests {
+            occurrences
+                .entry(planned.local_suite_selection())
+                .or_default()
+                .insert(&planned.id, planned);
+        }
+        let exact = occurrences.into_iter().all(|(identity, planned)| {
+            let Some(original) = indexed.get(&identity).copied() else { return false };
+            (0..planned.len()).all(|ordinal| {
+                let mut expected = (*original).clone();
+                expected.id = super::run::portable_occurrence(original, ordinal);
+                planned.get(&expected.id).copied() == Some(&expected)
+            })
+        });
+        if selected.fixtures != group.fixtures || !exact
+            || tests.iter().any(|requested| !group.tests.contains(requested)) {
             return Err(invalid_class(
                 "the selected class test or fixture declarations differ from frozen discovery",
             ));

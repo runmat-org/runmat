@@ -138,10 +138,18 @@ pub struct RunnerTextOutput {
 
 #[derive(Clone, Debug, Default)]
 pub struct TestRunnerOutput {
+    pub execution: TestRunnerExecution,
     pub text: Option<RunnerTextOutput>,
     pub recording: Option<DiagnosticRecordingSettings>,
     pub artifacts_root: Option<runmat_value::Utf8Text>,
     pub prebuilt_fixtures: Option<crate::execution::RootedValue>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TestRunnerExecution {
+    #[default]
+    Serial,
+    SelectedLocalProcessPool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -166,6 +174,7 @@ impl TestRunnerOutput {
     /// even when its console output is disabled.
     pub fn with_default_plugins(settings: RunnerTextOutput) -> Self {
         Self {
+            execution: TestRunnerExecution::Serial,
             text: Some(settings),
             recording: Some(DiagnosticRecordingSettings {
                 logging: settings.logging,

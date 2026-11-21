@@ -40,10 +40,34 @@ pub(super) enum SuiteEntry {
     },
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum SuiteOccurrence {
+    Serial,
+    Portable,
+}
+
+pub(super) fn portable_occurrence(
+    test: &runmat_test::descriptor::TestDescriptor,
+    repeat: usize,
+) -> TestId {
+    if repeat == 0 {
+        return test.id.clone();
+    }
+    TestId::derive(&TestIdentityInput {
+        owner_identity: &test.procedure.source.owner_identity,
+        relative_source_identity: &test.procedure.source.relative_path,
+        semantic_scheme: "runmat-portable-suite-occurrence-v1",
+        semantic_item_path: test.id.as_str(),
+        parameter_identity: &repeat.to_string(),
+        fixture_identity: test.fixture_group_id.as_str(),
+    })
+}
+
 impl TestSelection<'_> {
-    fn select(
+    pub(super) fn select(
         self,
         mut discovery: TestDiscovery,
+        occurrences: SuiteOccurrence,
     ) -> Result<(TestDiscovery, Option<Vec<TestId>>), TestDomainError> {
         let identities = match self {
             Self::Filter(filter) => {
@@ -116,21 +140,32 @@ impl TestSelection<'_> {
                 // IDs per scheduled case. The first occurrence keeps the
                 // original discovered identity; only repeated slots get a
                 // derived local occurrence identity.
-                for &slot in &indices[1..] {
-                    let mut repeat = test.clone();
-                    repeat.id = TestId::derive(&TestIdentityInput {
-                        owner_identity: &test.procedure.source.owner_identity,
-                        relative_source_identity: &test.procedure.source.relative_path,
-                        semantic_scheme: "runmat-local-suite-occurrence-v1",
-                        semantic_item_path: test.id.as_str(),
-                        parameter_identity: &slot.to_string(),
-                        fixture_identity: test.fixture_group_id.as_str(),
-                    });
-                    order[slot] = Some(repeat.id.clone());
-                    selected.push(repeat);
+                if matches!(occurrences, SuiteOccurrence::Portable) {
+                    // A worker can independently authenticate every occurrence
+                    // against discovery, without knowing the caller's ordering.
+                    for (ordinal, slot) in indices.into_iter().enumerate() {
+                        let mut occurrence = test.clone();
+                        occurrence.id = portable_occurrence(&test, ordinal);
+                        order[slot] = Some(occurrence.id.clone());
+                        selected.push(occurrence);
+                    }
+                } else {
+                    for &slot in &indices[1..] {
+                        let mut repeat = test.clone();
+                        repeat.id = TestId::derive(&TestIdentityInput {
+                            owner_identity: &test.procedure.source.owner_identity,
+                            relative_source_identity: &test.procedure.source.relative_path,
+                            semantic_scheme: "runmat-local-suite-occurrence-v1",
+                            semantic_item_path: test.id.as_str(),
+                            parameter_identity: &slot.to_string(),
+                            fixture_identity: test.fixture_group_id.as_str(),
+                        });
+                        order[slot] = Some(repeat.id.clone());
+                        selected.push(repeat);
+                    }
+                    order[indices[0]] = Some(test.id.clone());
+                    selected.push(test);
                 }
-                order[indices[0]] = Some(test.id.clone());
-                selected.push(test);
             }
             suite.tests = selected;
         }
@@ -151,7 +186,7 @@ pub struct CoreTestRun {
     pub results: Vec<TestResult>,
     pub events: Vec<TestEvent>,
     pub coverage: Vec<runmat_test::coverage::CoverageFragment>,
-    durations: BTreeMap<TestId, Duration>,
+    pub(super) durations: BTreeMap<TestId, Duration>,
     pub(super) exceptions: BTreeMap<u64, runmat_runtime::runtime_error::RuntimeErrorOwner>,
 }
 
@@ -193,7 +228,8 @@ impl RunMatSession {
         local_artifacts: Option<runmat_runtime::testing::LocalTestArtifacts>,
         prebuilt_fixtures: Option<runmat_runtime::execution::RootedValue>,
     ) -> Result<CoreTestRun, TestDomainError> {
-        let (mut discovery, order) = selection.select(self.discover_tests(snapshot)?)?;
+        let (mut discovery, order) =
+            selection.select(self.discover_tests(snapshot)?, SuiteOccurrence::Serial)?;
         self.configure_test_snapshot(snapshot)?;
         let _admission = self.admit_execution(None);
         let catalog = TestSourceCatalog::from_snapshot(snapshot);

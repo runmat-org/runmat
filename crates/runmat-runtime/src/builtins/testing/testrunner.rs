@@ -730,6 +730,7 @@ async fn run(
         Ok((
             plugins,
             TestRunnerOutput {
+                execution: crate::testing::TestRunnerExecution::Serial,
                 text: text_output,
                 recording: record_logging.map(|logging| DiagnosticRecordingSettings {
                     logging,

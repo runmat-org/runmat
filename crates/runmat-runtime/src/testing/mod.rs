@@ -68,7 +68,8 @@ pub use run_test_hook::{prepare_selected_run_test_hook, SelectedRunTestHook};
 pub(crate) use run_test_hook::{resume_selected_run_test_hook, ProtectedRunTestHook};
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
 pub use runner_text::{
-    DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput, TestVerbosity,
+    DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerExecution, TestRunnerOutput,
+    TestVerbosity,
 };
 pub(crate) use services::run_test_suite_in_context;
 pub use services::{

@@ -529,24 +529,35 @@ impl RuntimeExecutionServices for NativeExecutionService {
         true
     }
 
-    fn execute_test_class_groups<'a>(
+    fn supports_test_parallel_waves(&self) -> bool {
+        true
+    }
+
+    fn execute_test_parallel_wave<'a>(
         &'a self,
         pool: PoolHandle,
-        snapshot: runmat_test::discovery::FrozenTestRunSnapshot,
-        plan: runmat_test::plan::TestPlan,
-        groups: Vec<runmat_test::identity::FixtureGroupId>,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        plan: &runmat_test::plan::TestPlan,
+        assignments: &[runmat_test::result::ParallelTestAssignment],
         runtime: &'a runmat_runtime::context::RuntimeContext,
     ) -> Result<
         runmat_runtime::execution::AdmittedExecutionSupervisor<
             'a,
-            Vec<runmat_test::result::ClassGroupExecution>,
+            Vec<runmat_test::result::SettledParallelAssignment>,
             ExecutionServiceError,
         >,
         ExecutionServiceError,
     > {
         let cancellation = runtime.cancellation();
+        runmat_runtime::context::host_allocation::require_unbounded_workspace(
+            Some(runtime), "parallel test wave",
+            "test processes need frozen sources and bounded complete worker receipts",
+        )?;
+        let submission = runmat_test_runner::worker::RunSubmission::new(plan.clone(), snapshot.clone())
+            .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+        let assignments = assignments.to_vec();
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || {
-            test_class_groups::execute(self, pool, snapshot, plan, groups, runtime, cancellation)
+            test_class_groups::execute(self, pool, submission, assignments, runtime, cancellation)
         })
     }
 

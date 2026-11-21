@@ -38,11 +38,14 @@ fn run() {
     let test_class_group_only = std::env::args_os()
         .skip(1)
         .any(|argument| argument == OsStr::new("--test-class-group-only"));
+    let test_parallel_suite_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--test-parallel-suite-only"));
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("test runtime")
-        .block_on(roundtrip(class_worker_only, test_class_group_only));
+        .block_on(roundtrip(class_worker_only, test_class_group_only, test_parallel_suite_only));
 }
 
 async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
@@ -73,7 +76,7 @@ async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
     );
 }
 
-async fn roundtrip(class_worker_only: bool, test_class_group_only: bool) {
+async fn roundtrip(class_worker_only: bool, test_class_group_only: bool, test_parallel_suite_only: bool) {
     let temporary = tempfile::tempdir().expect("isolated worker state");
     let mut config = NativeExecutionConfig::for_current_executable().expect("host inventory");
     config.executable = std::env::current_exe().expect("test executable");
@@ -85,8 +88,8 @@ async fn roundtrip(class_worker_only: bool, test_class_group_only: bool) {
     let service = Rc::new(NativeExecutionService::new(config).expect("native worker service"));
     let mut session = RunMatSession::with_options(false, false).expect("session");
     session.install_execution_services(service.clone());
-    if test_class_group_only {
-        selected_pool_keeps_test_class_lifecycle(&session, &service).await;
+    if test_class_group_only || test_parallel_suite_only {
+        selected_pool_keeps_test_class_lifecycle(&session, &service, test_parallel_suite_only).await;
         return;
     }
     if class_worker_only {
@@ -147,12 +150,13 @@ async fn roundtrip(class_worker_only: bool, test_class_group_only: bool) {
 
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
-    selected_pool_keeps_test_class_lifecycle(&session, &service).await;
+    selected_pool_keeps_test_class_lifecycle(&session, &service, false).await;
 }
 
 async fn selected_pool_keeps_test_class_lifecycle(
     session: &RunMatSession,
     service: &Rc<NativeExecutionService>,
+    exercise_suite: bool,
 ) {
     use runmat_execution::{Digest, PoolBackend, PoolRequest};
     use runmat_execution_artifact::ProgramExecutionResponse;
@@ -194,7 +198,11 @@ end"#),
         "sha256:local-pool-class-sources",
         runmat_core::program_environment(session.compat_mode()),
         Digest::sha256("local-pool-class-settings").to_string(),
-        vec![source("PoolTestA"), source("PoolTestB")],
+        vec![source("PoolTestA"), source("PoolTestB"), SavedRunSource {
+            owner_identity: "path:workspace".into(),
+            relative_path: "poolFunctionTest.m".into(),
+            content: "function tests = poolFunctionTest()\ntests = functiontests(localfunctions);\nend\nfunction testFail(testCase)\ntestCase.verifyEqual(1,2);\nend\n".into(),
+        }],
         Vec::new(),
     )
     .expect("freeze synthetic class sources");
@@ -206,6 +214,7 @@ end"#),
         .suites
         .iter()
         .flat_map(|suite| &suite.fixture_groups)
+        .filter(|group| group.requires_class_owned_attempt())
         .map(|group| group.id.clone())
         .collect();
     assert_eq!(groups.len(), 2);
@@ -242,6 +251,53 @@ end"#),
             .await,
         Err(ExecutionServiceError::UnknownHandle)
     ));
+    if exercise_suite {
+        let names = [
+            "PoolTestB/testSecond",
+            "poolFunctionTest/testFail",
+            "PoolTestA/testFirst",
+            "PoolTestB/testFirst",
+            "PoolTestA/testFirst",
+            "PoolTestA/testSecond",
+        ];
+        let ids = names.iter().map(|name| {
+            plan.tests().find(|test| test.display_name == *name)
+                .expect("case in saved fixture").id.clone()
+        }).collect::<Vec<_>>();
+        let mut reported = Vec::new();
+        let mut report = |result: &runmat_test::result::TestResult| {
+            reported.push(result.report_identity.as_ref().unwrap().display_name.clone());
+        };
+        let unsupported = RunMatSession::with_options(false, false).expect("nonpool host");
+        let refusal = unsupported
+            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, None)
+            .await
+            .expect_err("the nonpool host must not execute the suite serially");
+        assert_eq!(refusal.identifier(), Some("RunMat:Testing:ParallelSuite"));
+        let run = session
+            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, Some(&mut report))
+            .await
+            .expect("the selected native pool ran the exact suite");
+        assert_eq!(reported, names);
+        assert_eq!(run.results.len(), names.len());
+        assert!(run.results[1].state.failed, "{:?}", run.results[1]);
+        assert!(run.results.iter().enumerate().all(|(index, result)| {
+            index == 1 || result.state.is_success()
+        }), "{:?}", run.results);
+        assert_ne!(run.results[2].test_id, run.results[4].test_id);
+        let all_output = run.results.iter().flat_map(|result| &result.attempts)
+            .map(|attempt| attempt.output.as_str()).collect::<String>();
+        for marker in ["PoolTestA-setup", "PoolTestB-setup", "PoolTestA-teardown", "PoolTestB-teardown"] {
+            assert_eq!(all_output.matches(marker).count(), 1, "{all_output}");
+        }
+        assert!(run.events.iter().enumerate().all(|(sequence, event)| {
+            event.sequence == sequence as u64 && event.run_id == run.plan.run_id
+        }));
+        assert!(matches!(&run.events.first().unwrap().payload, runmat_test::event::TestEventPayload::RunStarted));
+        assert!(matches!(&run.events.last().unwrap().payload,
+            runmat_test::event::TestEventPayload::RunFinished { result } if result.tests == run.results));
+        return;
+    }
     let results = service
         .execute_test_class_groups(pool, snapshot, plan.clone(), groups.clone(), &runtime)
         .expect("admit selected process owner")

@@ -1,4 +1,4 @@
-//! Owned class activations on the foreground session's selected process pool.
+//! Whole class activations and independent cases on the selected process pool.
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,25 +11,25 @@ use runmat_execution::{
 use runmat_execution_runner::AttemptSuccess;
 use runmat_runtime::context::{host_allocation::HostControlAllocationOwner, RuntimeContext};
 use runmat_runtime::execution::{ExecutionServiceError, RuntimeExecutionServices};
-use runmat_test::discovery::FrozenTestRunSnapshot;
-use runmat_test::identity::FixtureGroupId;
 use runmat_test::plan::TestPlan;
-use runmat_test::result::ClassGroupExecution;
+use runmat_test::result::{ParallelTestAssignment, SettledParallelAssignment};
 use runmat_test_runner::worker::RunSubmission;
-use runmat_test_runner_execution::{decode_class_group_execution, TestClassGroupWorkload};
+use runmat_test_runner_execution::{
+    decode_class_group_execution, decode_execution, TestAttemptWorkload, TestClassGroupWorkload,
+};
 
 use super::NativeExecutionService;
 use crate::driver::{
     LocalDriver, LocalProgramSubmission, LocalWorkerSubmission, TaskCompletion, TransferFailure,
 };
 
-struct OwnedGroups<'a> {
+struct OwnedWave<'a> {
     driver: &'a Arc<LocalDriver>,
     tasks: Vec<(TaskId, Arc<TaskCompletion>)>,
     abandon_reason: CancellationReason,
 }
 
-impl OwnedGroups<'_> {
+impl OwnedWave<'_> {
     fn cancel_pending(&self, reason: CancellationReason) {
         for (id, completion) in &self.tasks {
             if completion.verified_terminal().is_none() {
@@ -39,7 +39,7 @@ impl OwnedGroups<'_> {
     }
 }
 
-impl Drop for OwnedGroups<'_> {
+impl Drop for OwnedWave<'_> {
     fn drop(&mut self) {
         self.cancel_pending(self.abandon_reason);
         for (id, completion) in &self.tasks {
@@ -51,12 +51,11 @@ impl Drop for OwnedGroups<'_> {
 pub(super) async fn execute(
     service: &NativeExecutionService,
     pool: PoolHandle,
-    snapshot: FrozenTestRunSnapshot,
-    plan: TestPlan,
-    groups: Vec<FixtureGroupId>,
+    submission: RunSubmission,
+    assignments: Vec<ParallelTestAssignment>,
     runtime: &RuntimeContext,
     cancellation: CancellationToken,
-) -> Result<Vec<ClassGroupExecution>, ExecutionServiceError> {
+) -> Result<Vec<SettledParallelAssignment>, ExecutionServiceError> {
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }
@@ -68,46 +67,50 @@ pub(super) async fn execute(
     // The caller may present additional waves after settling this one.
     if current.backend != PoolBackend::LocalProcesses
         || current.state != PoolState::Ready
-        || groups.len() > current.workers as usize
+        || assignments.len() > current.workers as usize
     {
         return Err(ExecutionServiceError::Failed(
-            "class fixture wave exceeds its selected local process pool".into(),
+            "test wave exceeds its selected local process pool".into(),
         ));
     }
-    if groups.iter().collect::<BTreeSet<_>>().len() != groups.len() {
+    if assignments.iter().collect::<BTreeSet<_>>().len() != assignments.len() {
         return Err(ExecutionServiceError::Failed(
-            "a class fixture group cannot be submitted twice in the same wave".into(),
+            "a test assignment cannot be submitted twice in the same wave".into(),
         ));
     }
-    runmat_runtime::context::host_allocation::require_unbounded_workspace(
-        Some(runtime),
-        "test class fixture wave",
-        "class process work needs frozen sources and a whole group receipt",
-    )?;
     let controls = HostControlAllocationOwner::capture(runtime).map_err(|error| {
         runmat_runtime::context::host_allocation::host_allocation_runtime_error(
             Some(runtime),
             "RunMat:parallel:CpuControl",
-            "native test class control admission",
+            "native test wave control admission",
             error,
         )
     })?;
-    let submission = RunSubmission::new(plan, snapshot)
-        .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
     runmat_test::plan::validate_plan(&submission.plan)
         .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
-    if groups.is_empty() {
+    if assignments.is_empty() {
         return Ok(Vec::new());
     }
-    let mut requests = Vec::with_capacity(groups.len());
-    for group in &groups {
+    let mut requests = Vec::with_capacity(assignments.len());
+    for assignment in &assignments {
         if cancellation.is_cancelled() {
             return Err(ExecutionServiceError::Cancelled);
         }
-        let request =
-            TestClassGroupWorkload::new(submission.clone(), group.clone(), 1, pool.clone())
-                .and_then(|workload| workload.program_request())
-                .map_err(ExecutionServiceError::Failed)?;
+        assignment
+            .validate(&submission.plan)
+            .map_err(|message| ExecutionServiceError::Failed(message.into()))?;
+        let request = match assignment {
+            ParallelTestAssignment::Class(group) => {
+                TestClassGroupWorkload::new(submission.clone(), group.clone(), 1, pool.clone())
+                    .and_then(|workload| workload.program_request())
+            }
+            ParallelTestAssignment::Case(id) => {
+                TestAttemptWorkload::new(submission.clone(), id.clone(), 1).and_then(|workload| {
+                    workload.program_request(runmat_types::InteropManifest::empty())
+                })
+            }
+        }
+        .map_err(ExecutionServiceError::Failed)?;
         requests.push(request);
     }
     let ids = {
@@ -123,7 +126,7 @@ pub(super) async fn execute(
             .map(|sequence| {
                 TaskId::derive(&[
                     service.scope_id.bytes(),
-                    b"test-class-group",
+                    b"selected-test-wave",
                     &sequence.to_be_bytes(),
                 ])
             })
@@ -157,7 +160,7 @@ pub(super) async fn execute(
         .driver
         .submit_local_workers_with_control(tasks, controls)
         .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
-    let mut owned = OwnedGroups {
+    let mut owned = OwnedWave {
         driver: &service.driver,
         tasks: ids.into_iter().zip(completions).collect(),
         abandon_reason: CancellationReason::ParentScope,
@@ -174,7 +177,7 @@ pub(super) async fn execute(
             }
         })
         .collect::<FuturesUnordered<_>>();
-    let mut results = vec![None; groups.len()];
+    let mut results = (0..assignments.len()).map(|_| None).collect::<Vec<_>>();
     let mut failure = None;
     let mut retirement_failure = None;
     while !waits.is_empty() {
@@ -200,11 +203,11 @@ pub(super) async fn execute(
         if completion.verified_terminal() != Some(true) {
             retirement_failure.get_or_insert_with(|| {
                 ExecutionServiceError::WorkerLost(
-                    "the process owner could not confirm test class worker retirement".into(),
+                    "the process owner could not confirm test worker retirement".into(),
                 )
             });
         }
-        match read_result(&completion, &submission.plan, &groups[index]) {
+        match read_result(&completion, &submission.plan, &assignments[index]) {
             Ok(result) => results[index] = Some(result),
             Err(error) if failure.is_none() => {
                 owned.abandon_reason = CancellationReason::DependencyFailed;
@@ -226,8 +229,8 @@ pub(super) async fn execute(
 fn read_result(
     completion: &TaskCompletion,
     plan: &TestPlan,
-    group: &FixtureGroupId,
-) -> Result<ClassGroupExecution, ExecutionServiceError> {
+    assignment: &ParallelTestAssignment,
+) -> Result<SettledParallelAssignment, ExecutionServiceError> {
     let outcome = completion
         .try_value()
         .ok_or(ExecutionServiceError::InvalidOutputContract)?;
@@ -254,10 +257,21 @@ fn read_result(
             return Err(ExecutionServiceError::RuntimeFailure(failure))
         }
     };
-    let receipt =
-        decode_class_group_execution(&outputs[0]).map_err(ExecutionServiceError::Infrastructure)?;
+    let receipt = match assignment {
+        ParallelTestAssignment::Class(_) => {
+            decode_class_group_execution(&outputs[0]).map(SettledParallelAssignment::Class)
+        }
+        ParallelTestAssignment::Case(_) => {
+            decode_execution(&outputs[0]).map(|case| SettledParallelAssignment::Case {
+                result: case.result,
+                events: case.events,
+                coverage: case.coverage,
+            })
+        }
+    }
+    .map_err(ExecutionServiceError::Infrastructure)?;
     receipt
-        .check_selection(plan, group, 1)
+        .check_selection(plan, assignment)
         .map_err(|error| ExecutionServiceError::Infrastructure(error.into()))?;
     Ok(receipt)
 }
