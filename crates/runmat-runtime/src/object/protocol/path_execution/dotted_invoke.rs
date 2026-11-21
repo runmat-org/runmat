@@ -1,6 +1,6 @@
 use runmat_value::{ExactArrayIntoIter, ExactArrayStorage, Value};
 
-use super::{resolve_single, SubscriptReadRequest};
+use super::{resolve_single, PathOutput, PathOutputUse, SubscriptReadRequest};
 use crate::execution::RootedValueSequence;
 use crate::object::indexing::{
     ObjectIndexComponent, ObjectIndexKind, ObjectIndexSelector, ObjectSubscript,
@@ -37,7 +37,8 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
     steps: &'a mut ExactArrayIntoIter<ObjectSubscript>,
     request: &'a SubscriptReadRequest<A>,
     caller_function_name: Option<&'a str>,
-) -> impl std::future::Future<Output = Result<Option<RootedValueSequence>, RuntimeError>> + 'a {
+    output_use: PathOutputUse,
+) -> impl std::future::Future<Output = Result<Option<PathOutput>, RuntimeError>> + 'a {
     // A miss only observes the borrowed selectors: do not allocate a dotted
     // invocation owner for ordinary indexing. Selection retains the same
     // mutable borrow, so no caller can change this prefix before polling.
@@ -149,18 +150,24 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                             input_callsite,
                         })
                     };
-                    Ok((selected, requested_outputs))
+                    let automatic =
+                        steps.len() == 0 && output_use == PathOutputUse::AutomaticStatement;
+                    Ok((selected, requested_outputs, automatic))
                 },
-                move |(selected, requested_outputs)| match selected {
+                move |(selected, requested_outputs, automatic)| match selected {
                     SelectedCall::Declared { method, arguments } => Either::Left(async move {
+                        let suppress = automatic
+                            && crate::object::protocol::invocation::automatic_method_output_count(
+                                &method,
+                            )? == 0;
                         crate::object::protocol::invoke_resolved_object_method_retained(
                             runtime,
                             &method,
                             arguments,
-                            requested_outputs,
+                            if suppress { 0 } else { requested_outputs },
                         )
                         .await
-                        .map(Some)
+                        .map(|values| Some(if suppress { None } else { Some(values) }))
                     }),
                     SelectedCall::Fallback {
                         base,
@@ -177,15 +184,18 @@ pub(super) fn try_execute<'a, A: std::borrow::Borrow<super::super::ObjectAccessC
                             caller_function_name,
                             semantic,
                         )
-                        .map(|result| result.map(Some)),
+                        .map(|result| result.map(|values| Some(Some(values)))),
                     )),
-                    SelectedCall::Stored(selected) => Either::Right(Either::Right(stored(
-                        runtime,
-                        selected,
-                        request,
-                        requested_outputs,
-                        caller_function_name,
-                    ))),
+                    SelectedCall::Stored(selected) => Either::Right(Either::Right(
+                        stored(
+                            runtime,
+                            selected,
+                            request,
+                            requested_outputs,
+                            caller_function_name,
+                        )
+                        .map(|result| result.map(|values| values.map(Some))),
+                    )),
                 },
             )
         },

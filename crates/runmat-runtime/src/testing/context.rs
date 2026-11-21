@@ -830,7 +830,12 @@ mod tests {
 
     #[test]
     fn scoped_context_records_bounded_domain_commands() {
-        let guard = install_test_context(
+        let runtime = crate::context::RuntimeContext::new(Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let _active = runtime.enter();
+        let guard = install_test_context_in(
+            &runtime,
             ActiveTestContext {
                 execution: TestExecutionContext {
                     run_id: RunId::derive("revision", "run"),
@@ -866,6 +871,32 @@ mod tests {
         })
         .unwrap();
         assert_eq!(guard.handle().commands().len(), 1);
+
+        crate::testing::ensure_testing_classes();
+        use crate::object::indexing::{ObjectSubscript, ObjectSubscriptPath};
+        use crate::object::protocol::{
+            read_subscript_path_for_statement_in_context, ObjectAccessContext,
+        };
+        let path = ObjectSubscriptPath::new(
+            ObjectSubscript::dotted_invoke("log", vec![runmat_value::Value::string("selected log")])
+                .to_vec(),
+        )
+        .unwrap();
+        let outcome = futures::executor::block_on(read_subscript_path_for_statement_in_context(
+            &runtime,
+            crate::testing::test_case_object("selected", false),
+            path,
+            ObjectAccessContext::default(),
+        ))
+        .unwrap();
+        assert!(outcome.is_none(), "declared log must not produce an ans value");
+        let commands = guard.handle().commands();
+        assert_eq!(commands.len(), 2);
+        assert!(matches!(
+            commands.last(),
+            Some(TestCommand::RecordDiagnostic { diagnostic }) if diagnostic.message == "selected log"
+        ));
+
         drop(guard);
         assert!(active_test_context().is_none());
     }

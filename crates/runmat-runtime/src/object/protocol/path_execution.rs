@@ -25,6 +25,29 @@ pub use owned::{
 };
 pub use request::SubscriptReadRequest;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PathOutputUse {
+    Sequence,
+    AutomaticStatement,
+}
+
+/// Absence is issued only by the exact terminal no-output method. An empty
+/// sequence returned by indexing or a value-producing call is not absence.
+type PathOutput = Option<RootedValueSequence>;
+
+fn require_path_sequence(output: PathOutput) -> Result<RootedValueSequence, RuntimeError> {
+    output.ok_or_else(|| {
+        semantic_error(
+            "UnexpectedStatementOutput",
+            "an implicit statement completion cannot satisfy an explicit subscript read",
+        )
+    })
+}
+
+fn automatic_path_result(output: PathOutput) -> Result<Option<RootedValue>, RuntimeError> {
+    output.map(RootedValueSequence::try_into_single).transpose()
+}
+
 pub fn read_subscript_path<'a>(
     base: Value,
     path: ObjectSubscriptPath,
@@ -141,6 +164,29 @@ pub fn read_subscript_path_sequence_with_access_in_context<'a>(
 ) -> crate::execution::RuntimeContinuationFuture<'a, RootedValueSequence> {
     read_subscript_path_sequence(Some(runtime.clone()), base, path, request, None)
 }
+
+/// Read the selected path as a bare source statement. Only the exact terminal
+/// declared method may complete without a value. Ordinary indexing and
+/// declared methods returning a value keep the regular scalar selection rule.
+pub fn read_subscript_path_for_statement_in_context<'a>(
+    runtime: &'a RuntimeContext,
+    base: Value,
+    path: ObjectSubscriptPath,
+    access: super::ObjectAccessContext,
+) -> crate::execution::RuntimeContinuationFuture<'a, Option<RootedValue>> {
+    let mut request = SubscriptReadRequest::require_single(access);
+    request.indexing_context = runmat_types::ObjectIndexingContext::Statement;
+    read_subscript_path_with_output_use(
+        Some(runtime.clone()),
+        base,
+        path,
+        request,
+        None,
+        PathOutputUse::AutomaticStatement,
+        automatic_path_result,
+    )
+}
+
 fn read_subscript_path_sequence<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + 'a>(
     runtime: Option<RuntimeContext>,
     base: Value,
@@ -148,25 +194,54 @@ fn read_subscript_path_sequence<'a, A: std::borrow::Borrow<super::ObjectAccessCo
     request: SubscriptReadRequest<A>,
     caller_function_name: Option<&'a str>,
 ) -> crate::execution::RuntimeContinuationFuture<'a, RootedValueSequence> {
+    read_subscript_path_with_output_use(
+        runtime,
+        base,
+        path,
+        request,
+        caller_function_name,
+        PathOutputUse::Sequence,
+        require_path_sequence,
+    )
+}
+
+fn read_subscript_path_with_output_use<'a, A, O>(
+    runtime: Option<RuntimeContext>,
+    base: Value,
+    path: ObjectSubscriptPath,
+    request: SubscriptReadRequest<A>,
+    caller_function_name: Option<&'a str>,
+    output_use: PathOutputUse,
+    project: fn(PathOutput) -> Result<O, RuntimeError>,
+) -> crate::execution::RuntimeContinuationFuture<'a, O>
+where
+    A: std::borrow::Borrow<super::ObjectAccessContext> + 'a,
+    O: crate::execution::rooted_continuation::RootedCompletion + 'a,
+{
     let admission = runtime.clone();
     super::context::admit_future_with(admission.as_ref(), move || async move {
         let runtime = runtime.as_ref();
         let _base_root = crate::execution::RootedValueLease::for_values(std::iter::once(&base))
             .map_err(|error| error.into_runtime_error())?;
-        match resolve_object_protocol(&base, ObjectProtocol::Subsref, request.access())? {
-            Some(method) => invoke_prepared_subsref(runtime, base, path, method, &request).await,
-            None => {
-                read_default_steps(
-                    runtime,
-                    base,
-                    path.into_steps_in_context(runtime)?.into_iter(),
-                    request,
-                    caller_function_name,
-                    ProtocolDispatch::Resolve,
-                )
-                .await
-            }
-        }
+        let output =
+            match resolve_object_protocol(&base, ObjectProtocol::Subsref, request.access())? {
+                Some(method) => invoke_prepared_subsref(runtime, base, path, method, &request)
+                    .await
+                    .map(Some),
+                None => {
+                    read_default_steps(
+                        runtime,
+                        base,
+                        path.into_steps_in_context(runtime)?.into_iter(),
+                        request,
+                        caller_function_name,
+                        ProtocolDispatch::Resolve,
+                        output_use,
+                    )
+                    .await
+                }
+            }?;
+        project(output)
     })
 }
 
@@ -266,7 +341,8 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
     request: SubscriptReadRequest<A>,
     caller_function_name: Option<&'a str>,
     mut dispatch: ProtocolDispatch,
-) -> crate::execution::RuntimeContinuationFuture<'a, RootedValueSequence> {
+    output_use: PathOutputUse,
+) -> crate::execution::RuntimeContinuationFuture<'a, PathOutput> {
     super::context::admit_future_with(runtime, move || async move {
         let mut base = RootedValue::new(base).map_err(|error| error.into_runtime_error())?;
         while steps.len() != 0 {
@@ -281,7 +357,8 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                     method,
                     &request,
                 )
-                .await;
+                .await
+                .map(Some);
             }
             if let Some(sequence) = dotted_invoke::try_execute(
                 runtime,
@@ -289,13 +366,14 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                 &mut steps,
                 &request,
                 caller_function_name,
+                output_use,
             )
             .await?
             {
                 if steps.len() == 0 {
                     return Ok(sequence);
                 }
-                base = resolve_single(sequence)?;
+                base = resolve_single(require_path_sequence(sequence)?)?;
                 continue;
             }
             // A prior brace/member read may have selected a callable value.
@@ -337,7 +415,7 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                     })
                     .await?;
                 if steps.len() == 0 {
-                    return Ok(sequence);
+                    return Ok(Some(sequence));
                 }
                 base = resolve_single(sequence)?;
                 continue;
@@ -353,13 +431,15 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                     .with_owned_async(|target| selected_paren::execute(runtime, target, step))
                     .await?;
                 if steps.len() == 0 {
-                    return value.try_map_owned(
-                        |value| {
-                            ValueSequence::single(value)
-                                .map_err(crate::sequence::sequence_error_to_runtime)
-                        },
-                        |error| error.into_runtime_error(),
-                    );
+                    return value
+                        .try_map_owned(
+                            |value| {
+                                ValueSequence::single(value)
+                                    .map_err(crate::sequence::sequence_error_to_runtime)
+                            },
+                            |error| error.into_runtime_error(),
+                        )
+                        .map(Some);
                 }
                 base = value;
                 continue;
@@ -378,7 +458,8 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
                     caller_function_name,
                     Some(request.access()),
                 )
-                .await;
+                .await
+                .map(Some);
             }
             base = read_default_step(
                 runtime,
@@ -393,6 +474,7 @@ fn read_default_steps<'a, A: std::borrow::Borrow<super::ObjectAccessContext> + '
             |base| ValueSequence::single(base).map_err(crate::sequence::sequence_error_to_runtime),
             |error| error.into_runtime_error(),
         )
+        .map(Some)
     })
 }
 
