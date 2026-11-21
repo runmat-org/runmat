@@ -117,6 +117,11 @@ fn datetime_legacy_conversion_helpers_execute_in_scripts() {
          assert(isa(pairedFriday, 'datetime') && day(pairedFriday) == 11); \
          mayMondays = nweekdate(1, 2, [2019 2020 2021], 5, 0, 'datetime'); \
          assert(isequal(day(mayMondays), [6 4 3])); \
+         fifth = nweekdate(5, [6; 1; 2], 2021, [6; 5; 5], [0; 2; 3], 'datetime'); \
+         assert(isequal(year(fifth), [0; 2021; 0])); \
+         assert(isequal(month(fifth), [12; 5; 12]) && isequal(day(fifth), [31; 30; 31])); \
+         fifthSerial = nweekdate(5, [6; 1; 2], 2021, [6; 5; 5], [0; 2; 3], 'datenum'); \
+         assert(isequal(fifthSerial, [0; datenum(2021, 5, 30); 0])); \
          ok = isbetween(n, n - 1, n + 1);",
     )
     .unwrap();

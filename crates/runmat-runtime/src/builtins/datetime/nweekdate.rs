@@ -56,6 +56,15 @@ async fn nweekdate_builtin(
     } else {
         TodayOutputType::Datenum
     };
+    let missing_serial = match output_type {
+        TodayOutputType::Datenum => 0.0,
+        TodayOutputType::Datetime => {
+            // The documented datetime sentinel is 1 BCE (ISO year zero).
+            // Numeric serial zero is the previous December 31.
+            let date = NaiveDate::from_ymd_opt(0, 12, 31).expect("valid ISO date");
+            datenum_from_naive(midnight(date))
+        }
+    };
     let mut inputs = [NumericView::Scalar(0.0); 5];
     for (index, value) in args.iter().take(5).enumerate() {
         if !matches!(value, Value::Num(_) | Value::Int(_) | Value::Tensor(_)) {
@@ -76,7 +85,7 @@ async fn nweekdate_builtin(
         }
     }
     if len == 1 && output_type == TodayOutputType::Datenum {
-        let value = serial_at(&inputs, 0)?;
+        let value = serial_at(&inputs, 0, missing_serial)?;
         work.charge(1).await?;
         work.flush().await?;
         return Ok(Value::Num(value));
@@ -96,7 +105,7 @@ async fn nweekdate_builtin(
             .as_f64_slice_mut()
             .expect("nweekdate outputs double serials");
         for (index, slot) in slots.iter_mut().enumerate() {
-            *slot = serial_at(&inputs, index)?;
+            *slot = serial_at(&inputs, index, missing_serial)?;
             work.charge(1).await?;
         }
         work.flush().await?;
@@ -110,7 +119,7 @@ async fn nweekdate_builtin(
         let mut serials = runmat_value::exact_capacity_vec(len)
             .map_err(|cause| allocation(runtime, cause.into()))?;
         for index in 0..len {
-            serials.push(serial_at(&inputs, index)?);
+            serials.push(serial_at(&inputs, index, missing_serial)?);
             work.charge(1).await?;
         }
         work.flush().await?;
@@ -162,7 +171,11 @@ fn checked_value(input: NumericView<'_>, axis: usize, index: usize) -> BuiltinRe
     Ok(value as u32)
 }
 
-fn serial_at(inputs: &[NumericView<'_>; 5], index: usize) -> BuiltinResult<f64> {
+fn serial_at(
+    inputs: &[NumericView<'_>; 5],
+    index: usize,
+    missing_serial: f64,
+) -> BuiltinResult<f64> {
     let occurrence = checked_value(inputs[0], 0, index)?;
     let weekday = checked_value(inputs[1], 1, index)?;
     let year = checked_value(inputs[2], 2, index)? as i32;
@@ -183,13 +196,13 @@ fn serial_at(inputs: &[NumericView<'_>; 5], index: usize) -> BuiltinResult<f64> 
         }
         day += i64::from(occurrence - 1) * 7;
         if day + companion_offset > i64::from(limit) {
-            return Ok(0.0);
+            return Ok(missing_serial);
         }
     } else {
         day += i64::from(occurrence - 1) * 7;
     }
     if day > i64::from(limit) {
-        return Ok(0.0);
+        return Ok(missing_serial);
     }
     let date = first
         .with_day(day as u32)
@@ -249,7 +262,8 @@ mod tests {
             "datetime",
         )));
         let serials = super::super::serials_from_datetime_value(&run(absent)).unwrap();
-        assert_eq!(serials.materialize_f64(), [0.0]);
+        let date = super::super::naive_from_datenum(serials.materialize_f64()[0]).unwrap();
+        assert_eq!((date.year(), date.month(), date.day()), (0, 12, 31));
     }
 
     #[test]
