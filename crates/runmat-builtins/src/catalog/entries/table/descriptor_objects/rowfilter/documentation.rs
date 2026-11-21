@@ -20,7 +20,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Behavior",
             paragraphs: &[
                 "Pass variable names, Parquet metadata, a table, a timetable, or a selected native Parquet datastore. A datastore supplies names from its first pinned file without decoding data rows.",
-                "Write `rf = rowfilter([\"Score\", \"Flag\"])`, then build a condition such as `rf.Score >= 10 & rf.Flag == true`. The result is a scalar `matlab.io.RowFilter` predicate. Numeric comparisons preserve wide integers. The Parquet evaluator currently supports real numeric, logical, and text scalars.",
+                "Write `rf = rowfilter([\"Score\", \"Flag\"])`, then build a condition such as `rf.Score >= 10 & rf.Flag == true`. The result is a scalar `matlab.io.RowFilter` predicate. The Parquet evaluator supports real numeric, logical, text, datetime, and duration scalars. It compares wide integers exactly and compares zoned datetimes by instant.",
                 "Pass the condition to `parquetread` or set it as the `RowFilter` property of a Parquet datastore. A predicate may reference columns excluded from the output. Missing source values remain missing during evaluation; only a true result keeps a row.",
                 "RunMat also supports the legacy table-indexing form `rowfilter(source, predicate)` with its existing named predicates and logical masks. That form does not create a Parquet predicate.",
             ],

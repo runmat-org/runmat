@@ -371,25 +371,13 @@ impl ParquetColumnBuilder {
             data_type if parquet_category::supports(data_type) => {
                 Self::Categorical(CategoryColumn::new(field)?)
             }
-            DataType::Timestamp(_, zone) => {
-                let zone = zone.as_ref().filter(|zone| !zone.is_empty());
-                match (adjusted_to_utc, zone) {
-                    (Some(false), Some(_)) => {
-                        return Err(invalid_variable(
-                            "parquetread: timezone metadata conflicts with a local TIMESTAMP",
-                        ))
-                    }
-                    (Some(true), None) => Self::ZonedDateTime {
-                        zone: "UTC".into(),
-                        instants: Vec::new(),
-                    },
-                    (_, Some(zone)) => Self::ZonedDateTime {
-                        zone: zone.clone(),
-                        instants: Vec::new(),
-                    },
-                    (_, None) => Self::DateTime { values: Vec::new() },
-                }
-            }
+            DataType::Timestamp(_, zone) => match timestamp_zone(zone.as_ref(), adjusted_to_utc)? {
+                Some(zone) => Self::ZonedDateTime {
+                    zone,
+                    instants: Vec::new(),
+                },
+                None => Self::DateTime { values: Vec::new() },
+            },
             DataType::Date32 | DataType::Date64 => Self::DateTime { values: Vec::new() },
             DataType::Time32(arrow_schema::TimeUnit::Millisecond)
             | DataType::Time64(
@@ -524,6 +512,21 @@ impl ParquetColumnBuilder {
                 )
             }
         }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn timestamp_zone(
+    zone: Option<&std::sync::Arc<str>>,
+    adjusted_to_utc: Option<bool>,
+) -> BuiltinResult<Option<std::sync::Arc<str>>> {
+    let zone = zone.filter(|name| !name.is_empty());
+    match (adjusted_to_utc, zone) {
+        (Some(false), Some(_)) => Err(invalid_variable(
+            "parquetread: timezone metadata conflicts with a local TIMESTAMP",
+        )),
+        (Some(true), None) => Ok(Some("UTC".into())),
+        (_, zone) => Ok(zone.cloned()),
     }
 }
 

@@ -136,11 +136,53 @@ fn scalar(value: &Value) -> BuiltinResult<Scalar> {
         Value::String(_) | Value::CharArray(_) | Value::StringArray(_) => {
             return scalar_text(value, "RowFilter comparison").map(|text| Scalar::Text(text.into()))
         }
+        Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
+            use runmat_value::zoned_datetime::ZonedArray;
+            if let Some(zoned) = ZonedArray::from_object(object).map_err(error)? {
+                if zoned.shape() == [1, 1] {
+                    if let Some(instant) = zoned.at(0).map_err(error)? {
+                        return Ok(Scalar::ZonedDateTime(instant));
+                    }
+                }
+                return Err(error(
+                    "RowFilter: expected a scalar, nonmissing zoned datetime",
+                ));
+            }
+            if let Some(value) = object
+                .property(runmat_builtins::DATETIME_SERIAL_PROPERTY)
+                .and_then(temporal_scalar)
+                .filter(|value| value.is_finite())
+            {
+                return Ok(Scalar::CivilDateTime(value));
+            }
+            return Err(error("RowFilter: expected a scalar, nonmissing datetime"));
+        }
+        Value::Object(object) if object.is_class(runmat_types::standard::DURATION) => {
+            if let Some(value) = object
+                .property(runmat_builtins::DURATION_DAYS_PROPERTY)
+                .and_then(temporal_scalar)
+                .filter(|value| value.is_finite())
+            {
+                return Ok(Scalar::DurationDays(value));
+            }
+            return Err(error("RowFilter: expected a scalar, finite duration"));
+        }
         _ => {}
     }
     Err(error(
-        "RowFilter: expected a real numeric, logical, or text scalar",
+        "RowFilter: expected a real numeric, logical, text, datetime, or duration scalar",
     ))
+}
+
+fn temporal_scalar(value: &Value) -> Option<f64> {
+    match value {
+        Value::Num(value) => Some(*value),
+        Value::Tensor(values) if values.shape() == [1, 1] => match values.numeric_value_at(0)? {
+            NumericScalar::F64(value) => Some(value),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn compare(
@@ -167,9 +209,9 @@ fn compare(
 macro_rules! comparison {
     ($function:ident, $name:literal, $operator:ident) => {
         #[runtime_builtin(
-                    name = $name, context = true, binding_variant = "default",
-                    builtin_path = "crate::builtins::table::builtins::row_filter"
-                )]
+                            name = $name, context = true, binding_variant = "default",
+                            builtin_path = "crate::builtins::table::builtins::row_filter"
+                        )]
         pub(crate) fn $function(
             runtime: Option<RuntimeContext>,
             lhs: Value,
@@ -213,9 +255,9 @@ fn compose(
 macro_rules! combine {
     ($function:ident, $name:literal, $operator:ident) => {
         #[runtime_builtin(
-                    name = $name, context = true, binding_variant = "default",
-                    builtin_path = "crate::builtins::table::builtins::row_filter"
-                )]
+                            name = $name, context = true, binding_variant = "default",
+                            builtin_path = "crate::builtins::table::builtins::row_filter"
+                        )]
         pub(crate) fn $function(
             runtime: Option<RuntimeContext>,
             lhs: Value,

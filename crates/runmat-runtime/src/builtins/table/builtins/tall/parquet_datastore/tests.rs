@@ -211,7 +211,7 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
         .await
         .unwrap();
     let mut selectors = Vec::new();
-    for name in ["flag", "id"] {
+    for name in ["flag", "id", "event_time"] {
         let path = ObjectSubscriptPath::single(ObjectSubscript::member(name));
         selectors.push(
             read_subscript_path_in_context(runtime, filter.value().clone(), path, None)
@@ -229,17 +229,35 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
     )
     .await
     .unwrap();
-    let above = operate(
+    let exact = operate(
         runtime,
         selectors[1].value().clone(),
-        "gt",
-        Value::Int(IntValue::U64(FIRST)),
+        "ne",
+        Value::Int(IntValue::U64(FIRST + 3)),
     )
     .await
     .unwrap();
-    let predicate = operate(runtime, zero.value().clone(), "and", above.value().clone())
+    let numeric = operate(runtime, zero.value().clone(), "and", exact.value().clone())
         .await
         .unwrap();
+    let cutoff = crate::builtins::datetime::datetime_object_from_zoned_instants(
+        Some(runtime),
+        "UTC",
+        &[runmat_value::zoned_datetime::PosixInstant::new(EPOCH, 1)],
+    )
+    .await
+    .unwrap();
+    let later = operate(runtime, selectors[2].value().clone(), "gt", cutoff)
+        .await
+        .unwrap();
+    let predicate = operate(
+        runtime,
+        numeric.value().clone(),
+        "and",
+        later.value().clone(),
+    )
+    .await
+    .unwrap();
     let filtered = call(
         runtime,
         "parquetDatastore",
@@ -259,13 +277,13 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
     let tall = call(runtime, "tall", &[filtered.value().clone()])
         .await
         .unwrap();
-    let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(2.0)])
+    let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(1.0)])
         .await
         .unwrap();
     let suffix = call(runtime, "gather", &[suffix.value().clone()])
         .await
         .unwrap();
-    for (result, expected) in [(&all, &[3, 4, 6][..]), (&suffix, &[4, 6][..])] {
+    for (result, expected) in [(&all, &[4, 6][..]), (&suffix, &[6][..])] {
         let Value::Object(table) = result.value() else {
             panic!("filtered table")
         };

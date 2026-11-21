@@ -18,6 +18,23 @@ use arrow_schema::{DataType, TimeUnit};
 use arrow_schema::{FieldRef, SchemaRef};
 use std::borrow::Cow;
 
+pub(super) fn timestamp_adjustment(
+    field: &arrow_schema::Field,
+    schema: &SchemaDescriptor,
+) -> Option<bool> {
+    if !matches!(field.data_type(), DataType::Timestamp(..)) {
+        return None;
+    }
+    schema
+        .columns()
+        .iter()
+        .find(|column| column.path().parts() == std::slice::from_ref(field.name()))
+        .and_then(|column| match column.logical_type_ref() {
+            Some(LogicalType::Timestamp(timestamp)) => Some(timestamp.is_adjusted_to_u_t_c),
+            _ => None,
+        })
+}
+
 #[derive(Clone)]
 pub(super) struct TableProjection {
     source_names: Vec<String>,
@@ -88,19 +105,7 @@ impl TableProjection {
             .iter()
             .map(|&index| {
                 let field = schema.fields()[index].clone();
-                let adjusted_to_utc = match field.data_type() {
-                    DataType::Timestamp(..) => parquet_schema
-                        .columns()
-                        .iter()
-                        .find(|column| column.path().parts() == std::slice::from_ref(field.name()))
-                        .and_then(|column| match column.logical_type_ref() {
-                            Some(LogicalType::Timestamp(timestamp)) => {
-                                Some(timestamp.is_adjusted_to_u_t_c)
-                            }
-                            _ => None,
-                        }),
-                    _ => None,
-                };
+                let adjusted_to_utc = timestamp_adjustment(&field, parquet_schema);
                 (field, adjusted_to_utc)
             })
             .collect();
@@ -109,7 +114,13 @@ impl TableProjection {
             .map(crate::builtins::table::builtins::row_filter::predicate)
             .transpose()?
             .map(|predicate| {
-                filter::BoundFilter::bind(schema, predicate, resolve_filter, &mut decode_indices)
+                filter::BoundFilter::bind(
+                    schema,
+                    parquet_schema,
+                    predicate,
+                    resolve_filter,
+                    &mut decode_indices,
+                )
             })
             .transpose()?;
         Ok(Self {

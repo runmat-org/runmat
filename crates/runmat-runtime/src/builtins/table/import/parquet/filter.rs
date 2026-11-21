@@ -1,11 +1,17 @@
 //! Evaluate bound predicates against the original nullable Arrow arrays.
+use super::super::parquet_temporal::{
+    time_to_duration_days, timestamp_to_instant, MICROS_PER_DAY, MILLIS_PER_DAY, NANOS_PER_DAY,
+};
 use super::*;
 use arrow_array::{
-    Array, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array, Int8Array,
-    LargeStringArray, RecordBatch, StringArray as ArrowStringArray, UInt16Array, UInt32Array,
-    UInt64Array, UInt8Array,
+    Array, BooleanArray, Date32Array, Date64Array, Float32Array, Float64Array, Int16Array,
+    Int32Array, Int64Array, Int8Array, LargeStringArray, RecordBatch,
+    StringArray as ArrowStringArray, Time32MillisecondArray, Time64MicrosecondArray,
+    Time64NanosecondArray, TimestampMicrosecondArray, TimestampMillisecondArray,
+    TimestampNanosecondArray, TimestampSecondArray, UInt16Array, UInt32Array, UInt64Array,
+    UInt8Array,
 };
-use arrow_schema::{DataType, SchemaRef};
+use arrow_schema::{DataType, Field, SchemaRef, TimeUnit};
 use runmat_value::{RowFilterComparison, RowFilterInstruction, RowFilterScalar};
 
 #[derive(Clone)]
@@ -27,6 +33,7 @@ enum Instruction {
 impl BoundFilter {
     pub(super) fn bind(
         schema: &SchemaRef,
+        parquet_schema: &::parquet::schema::types::SchemaDescriptor,
         predicate: &[RowFilterInstruction],
         resolve: impl Fn(&str) -> BuiltinResult<usize>,
         decode_indices: &mut Vec<usize>,
@@ -38,7 +45,7 @@ impl BoundFilter {
                 RowFilterInstruction::Compare { column, operator, scalar } => {
                     let index = resolve(column)?;
                     let field = schema.field(index);
-                    if !supports(field.data_type(), scalar) {
+                    if !supports(field, parquet_schema, scalar)? {
                         return Err(invalid_argument(format!(
                             "RowFilter: cannot compare variable '{column}' of type {:?} to this scalar",
                             field.data_type()
@@ -108,6 +115,7 @@ impl BoundFilter {
                         .checkpoint(1)
                         .await
                         .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
+                    check()?;
                 }
                 match instruction {
                     Instruction::Compare {
@@ -147,8 +155,21 @@ impl BoundFilter {
     }
 }
 
-fn supports(data_type: &DataType, scalar: &RowFilterScalar) -> bool {
-    match scalar {
+fn supports(
+    field: &Field,
+    schema: &::parquet::schema::types::SchemaDescriptor,
+    scalar: &RowFilterScalar,
+) -> BuiltinResult<bool> {
+    let data_type = field.data_type();
+    let zoned = match data_type {
+        DataType::Timestamp(_, zone) => timestamp_zone(
+            zone.as_ref(),
+            projection::timestamp_adjustment(field, schema),
+        )?
+        .is_some(),
+        _ => false,
+    };
+    Ok(match scalar {
         RowFilterScalar::Real(_) => matches!(
             data_type,
             DataType::Int8
@@ -164,7 +185,17 @@ fn supports(data_type: &DataType, scalar: &RowFilterScalar) -> bool {
         ),
         RowFilterScalar::Text(_) => matches!(data_type, DataType::Utf8 | DataType::LargeUtf8),
         RowFilterScalar::Logical(_) => matches!(data_type, DataType::Boolean),
-    }
+        RowFilterScalar::CivilDateTime(_) => {
+            matches!(data_type, DataType::Date32 | DataType::Date64)
+                || (matches!(data_type, DataType::Timestamp(..)) && !zoned)
+        }
+        RowFilterScalar::ZonedDateTime(_) => matches!(data_type, DataType::Timestamp(..)) && zoned,
+        RowFilterScalar::DurationDays(_) => matches!(
+            data_type,
+            DataType::Time32(TimeUnit::Millisecond)
+                | DataType::Time64(TimeUnit::Microsecond | TimeUnit::Nanosecond)
+        ),
+    })
 }
 
 fn order(
@@ -187,6 +218,13 @@ fn order(
             compare_numeric_scalars_exact(NumericScalar::$form(array!($array).value(row)), $right)
         };
     }
+    macro_rules! duration {
+        ($array:ty, $scale:expr, $right:expr) => {
+            time_to_duration_days(i64::from(array!($array).value(row)), $scale)
+                .ok_or_else(|| invalid_variable("RowFilter: invalid TIME value"))?
+                .partial_cmp($right)
+        };
+    }
     Ok(match (input.data_type(), scalar) {
         (DataType::Int8, RowFilterScalar::Real(right)) => numeric!(Int8Array, I8, *right),
         (DataType::Int16, RowFilterScalar::Real(right)) => numeric!(Int16Array, I16, *right),
@@ -200,6 +238,43 @@ fn order(
         (DataType::Float64, RowFilterScalar::Real(right)) => numeric!(Float64Array, F64, *right),
         (DataType::Boolean, RowFilterScalar::Logical(right)) => {
             Some(array!(BooleanArray).value(row).cmp(right))
+        }
+        (DataType::Date32, RowFilterScalar::CivilDateTime(right)) => {
+            days_since_unix_to_datenum(f64::from(array!(Date32Array).value(row))).partial_cmp(right)
+        }
+        (DataType::Date64, RowFilterScalar::CivilDateTime(right)) => {
+            millis_since_unix_to_datenum(array!(Date64Array).value(row) as f64).partial_cmp(right)
+        }
+        (DataType::Timestamp(unit, _), scalar) => {
+            let (ticks, per_second) = match unit {
+                TimeUnit::Second => (array!(TimestampSecondArray).value(row), 1),
+                TimeUnit::Millisecond => (array!(TimestampMillisecondArray).value(row), 1_000),
+                TimeUnit::Microsecond => (array!(TimestampMicrosecondArray).value(row), 1_000_000),
+                TimeUnit::Nanosecond => {
+                    (array!(TimestampNanosecondArray).value(row), 1_000_000_000)
+                }
+            };
+            match scalar {
+                RowFilterScalar::CivilDateTime(right) => {
+                    seconds_since_unix_to_datenum(ticks as f64 / per_second as f64)
+                        .partial_cmp(right)
+                }
+                RowFilterScalar::ZonedDateTime(right) => Some(
+                    timestamp_to_instant(ticks, per_second)
+                        .ok_or_else(|| invalid_variable("RowFilter: invalid TIMESTAMP value"))?
+                        .cmp(right),
+                ),
+                _ => return Err(invalid()),
+            }
+        }
+        (DataType::Time32(TimeUnit::Millisecond), RowFilterScalar::DurationDays(right)) => {
+            duration!(Time32MillisecondArray, MILLIS_PER_DAY, right)
+        }
+        (DataType::Time64(TimeUnit::Microsecond), RowFilterScalar::DurationDays(right)) => {
+            duration!(Time64MicrosecondArray, MICROS_PER_DAY, right)
+        }
+        (DataType::Time64(TimeUnit::Nanosecond), RowFilterScalar::DurationDays(right)) => {
+            duration!(Time64NanosecondArray, NANOS_PER_DAY, right)
         }
         (DataType::Utf8, RowFilterScalar::Text(right)) => {
             Some(array!(ArrowStringArray).value(row).cmp(right.as_ref()))

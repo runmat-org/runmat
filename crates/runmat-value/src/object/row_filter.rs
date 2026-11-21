@@ -63,4 +63,7 @@ pub enum RowFilterScalar {
     Real(NumericScalar),
     Text(Arc<str>),
     Logical(bool),
+    CivilDateTime(f64),
+    ZonedDateTime(crate::zoned_datetime::PosixInstant),
+    DurationDays(f64),
 }
