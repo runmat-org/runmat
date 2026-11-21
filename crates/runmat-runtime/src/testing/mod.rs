@@ -6,6 +6,7 @@ mod context;
 mod failure_callbacks;
 mod figure_diagnostic;
 mod objects;
+mod portable_exception;
 mod records;
 mod run_test_hook;
 mod services;
@@ -63,6 +64,8 @@ pub use records::recorded_test_details_in_context;
 pub(crate) use records::{
     admits_diagnostic_record_array, select as select_diagnostic_records, RecordSelection,
 };
+#[doc(hidden)]
+pub use portable_exception::{decode_observed_test_exception, encode_observed_test_exception};
 #[doc(hidden)]
 pub use run_test_hook::{prepare_selected_run_test_hook, SelectedRunTestHook};
 pub(crate) use run_test_hook::{resume_selected_run_test_hook, ProtectedRunTestHook};

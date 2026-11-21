@@ -3,7 +3,7 @@ use runmat_execution_artifact::{
 };
 use runmat_runtime::context::WorkerTaskHook;
 use runmat_test_runner::worker::{RunSubmission, WorkerExecution};
-use runmat_test_runner_execution::{TestAttemptWorkload, TestClassGroupWorkload};
+use runmat_test_runner_execution::{ObservedTestWorkload, TestAttemptWorkload, TestClassGroupWorkload};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
@@ -355,6 +355,7 @@ async fn execute_host_program_request_inner(
     if !matches!(
         request.artifact.form,
         ExecutableForm::TestAttemptV1 | ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1
     ) {
         return execute_portable_request(
             request,
@@ -366,7 +367,7 @@ async fn execute_host_program_request_inner(
         )
         .await;
     }
-    if request.artifact.form == ExecutableForm::TestClassGroupV1
+    if matches!(request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1)
         && (resources.is_none() || collective.is_some() || console_host.is_some())
     {
         return ProgramExecutionResponse::Failure {
@@ -980,11 +981,13 @@ fn execute_test_workload<'a>(
 enum SelectedTestWorkload {
     Attempt(TestAttemptWorkload),
     ClassGroup(TestClassGroupWorkload),
+    Observed(ObservedTestWorkload),
 }
 
 enum SelectedTestExecution {
     Attempt(WorkerExecution),
     ClassGroup(runmat_test::result::ClassGroupExecution),
+    Observed(runmat_test::result::ObservedTestAssignment),
 }
 
 impl SelectedTestWorkload {
@@ -992,6 +995,7 @@ impl SelectedTestWorkload {
         match self {
             Self::Attempt(attempt) => &attempt.submission,
             Self::ClassGroup(group) => &group.submission,
+            Self::Observed(assignment) => &assignment.submission,
         }
     }
 }
@@ -1002,10 +1006,15 @@ async fn execute_test_workload_inner(
     bundle: Option<Arc<runmat_execution_artifact::ExecutionBundle>>,
     cancellation: Option<Arc<AtomicBool>>,
 ) -> Result<runmat_execution::value::ValuePayload, String> {
-    let workload = if request.artifact.form == ExecutableForm::TestClassGroupV1 {
-        if materialized.is_some() || bundle.is_some() {
-            return Err("selected test class groups require an admitted local process pool".into());
-        }
+    let selected_process_only = matches!(
+        request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1,
+    );
+    if selected_process_only && (materialized.is_some() || bundle.is_some()) {
+        return Err("selected observed tests require an admitted local process pool".into());
+    }
+    let workload = if request.artifact.form == ExecutableForm::ObservedTestAssignmentV1 {
+        SelectedTestWorkload::Observed(ObservedTestWorkload::from_assigned_program(request)?)
+    } else if request.artifact.form == ExecutableForm::TestClassGroupV1 {
         let workload = TestClassGroupWorkload::from_program_request(request)?;
         workload.check_worker_assignment(request)?;
         SelectedTestWorkload::ClassGroup(workload)
@@ -1088,6 +1097,10 @@ async fn execute_test_workload_inner(
     let cancellation = cancellation.map(runmat_execution::CancellationToken::from_shared)
         .unwrap_or_default();
     let execution = match &workload {
+        SelectedTestWorkload::Observed(workload) => session.execute_observed_test_assignment(
+            &workload.submission.snapshot, &workload.submission.plan, &workload.assignment,
+            cancellation, workload.options,
+        ).await.map(SelectedTestExecution::Observed).map_err(|error| error.to_string()),
         SelectedTestWorkload::Attempt(workload) => session
             .execute_planned_test(
                 &workload.submission.snapshot, &workload.submission.plan,
@@ -1122,6 +1135,9 @@ async fn execute_test_workload_inner(
         }
         (Ok(SelectedTestExecution::ClassGroup(execution)), Ok(())) => {
             runmat_test_runner_execution::encode_class_group_execution(&execution)
+        }
+        (Ok(SelectedTestExecution::Observed(execution)), Ok(())) => {
+            runmat_test_runner_execution::encode_observed_execution(&execution)
         }
         (Err(error), _) | (Ok(_), Err(error)) => Err(error),
     }

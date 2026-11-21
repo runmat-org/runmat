@@ -199,10 +199,9 @@ async fn run_arguments(
             || project.is_some()
             || runner.prebuilt_fixtures.is_some()
             || runner.artifacts_root.is_some()
-            || runner.recording.is_some()
         {
             return Err(parallel_failure(
-                "parallel workers cannot retain selected project state, prebuilt fixtures, local artifacts, or live diagnostic records",
+                "parallel workers cannot retain selected project state, prebuilt fixtures, or local artifacts",
             ));
         }
         Some(caller.clone().with_cancellation_token(caller.cancellation()))
@@ -287,8 +286,12 @@ async fn run_arguments(
     // the shared continuation boundary returns only unit, not raw Values.
     runmat_runtime::execution::admit_domain_continuation_with(&runtime, move || async move {
         let run = if let Some(caller) = parallel_caller.as_ref() {
+            let evidence = runmat_test::result::TestEvidenceOptions {
+                diagnostic_records: retain_exceptions,
+                passing_diagnostics: record_passing,
+            };
             test_session
-                .run_selected_parallel_suite(test_snapshot, test_selector, caller, case_reporter)
+                .run_selected_parallel_suite(test_snapshot, test_selector, caller, evidence, case_reporter)
                 .await?
         } else {
             test_session

@@ -1,4 +1,5 @@
 mod attempt;
+mod case_observations;
 mod discovery;
 mod executor;
 mod procedure;

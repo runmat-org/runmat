@@ -53,6 +53,14 @@ impl Diagnostic {
             .map(|detail| detail.value.as_str())
     }
 
+    pub fn has_local_artifact_receipts(&self) -> bool {
+        self.details.iter().any(|detail| {
+            detail.label == LOCAL_ARTIFACT_RECEIPT
+                || detail.label.starts_with(ADDITIONAL_ARTIFACT_PREFIX)
+                || detail.label.starts_with(EVALUATED_FAILURE_ARTIFACT_PREFIX)
+        })
+    }
+
     pub fn additional_visible_details(&self) -> impl Iterator<Item = &DiagnosticDetail> {
         self.details.iter().filter(|detail| {
             detail.label != LOCAL_ARTIFACT_RECEIPT

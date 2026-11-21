@@ -11,11 +11,13 @@ use runmat_execution::{
 use runmat_execution_runner::AttemptSuccess;
 use runmat_runtime::context::{host_allocation::HostControlAllocationOwner, RuntimeContext};
 use runmat_runtime::execution::{ExecutionServiceError, RuntimeExecutionServices};
-use runmat_test::plan::TestPlan;
-use runmat_test::result::{ParallelTestAssignment, SettledParallelAssignment};
+use runmat_test::result::{
+    ObservedTestAssignment, ParallelTestAssignment, SettledParallelAssignment, TestEvidenceOptions,
+};
 use runmat_test_runner::worker::RunSubmission;
 use runmat_test_runner_execution::{
-    decode_class_group_execution, decode_execution, TestAttemptWorkload, TestClassGroupWorkload,
+    decode_class_group_execution, decode_execution, decode_observed_execution,
+    ObservedTestWorkload, TestAttemptWorkload, TestClassGroupWorkload,
 };
 
 use super::NativeExecutionService;
@@ -55,7 +57,8 @@ pub(super) async fn execute(
     assignments: Vec<ParallelTestAssignment>,
     runtime: &RuntimeContext,
     cancellation: CancellationToken,
-) -> Result<Vec<SettledParallelAssignment>, ExecutionServiceError> {
+    evidence: Option<TestEvidenceOptions>,
+) -> Result<Vec<ObservedTestAssignment>, ExecutionServiceError> {
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }
@@ -99,15 +102,25 @@ pub(super) async fn execute(
         assignment
             .validate(&submission.plan)
             .map_err(|message| ExecutionServiceError::Failed(message.into()))?;
-        let request = match assignment {
-            ParallelTestAssignment::Class(group) => {
-                TestClassGroupWorkload::new(submission.clone(), group.clone(), 1, pool.clone())
-                    .and_then(|workload| workload.program_request())
-            }
-            ParallelTestAssignment::Case(id) => {
-                TestAttemptWorkload::new(submission.clone(), id.clone(), 1).and_then(|workload| {
-                    workload.program_request(runmat_types::InteropManifest::empty())
-                })
+        let request = if let Some(options) = evidence {
+            ObservedTestWorkload::new(
+                submission.clone(),
+                assignment.clone(),
+                options,
+                pool.clone(),
+            )
+            .program_request()
+        } else {
+            match assignment {
+                ParallelTestAssignment::Class(group) => {
+                    TestClassGroupWorkload::new(submission.clone(), group.clone(), 1, pool.clone())
+                        .and_then(|workload| workload.program_request())
+                }
+                ParallelTestAssignment::Case(id) => {
+                    TestAttemptWorkload::new(submission.clone(), id.clone(), 1).and_then(
+                        |workload| workload.program_request(runmat_types::InteropManifest::empty()),
+                    )
+                }
             }
         }
         .map_err(ExecutionServiceError::Failed)?;
@@ -207,7 +220,7 @@ pub(super) async fn execute(
                 )
             });
         }
-        match read_result(&completion, &submission.plan, &assignments[index]) {
+        match read_result(&completion, &submission, &assignments[index], evidence) {
             Ok(result) => results[index] = Some(result),
             Err(error) if failure.is_none() => {
                 owned.abandon_reason = CancellationReason::DependencyFailed;
@@ -228,9 +241,10 @@ pub(super) async fn execute(
 
 fn read_result(
     completion: &TaskCompletion,
-    plan: &TestPlan,
+    submission: &RunSubmission,
     assignment: &ParallelTestAssignment,
-) -> Result<SettledParallelAssignment, ExecutionServiceError> {
+    evidence: Option<TestEvidenceOptions>,
+) -> Result<ObservedTestAssignment, ExecutionServiceError> {
     let outcome = completion
         .try_value()
         .ok_or(ExecutionServiceError::InvalidOutputContract)?;
@@ -257,7 +271,15 @@ fn read_result(
             return Err(ExecutionServiceError::RuntimeFailure(failure))
         }
     };
-    let receipt = match assignment {
+    if let Some(options) = evidence {
+        let receipt = decode_observed_execution(&outputs[0])
+            .map_err(ExecutionServiceError::Infrastructure)?;
+        receipt
+            .validate(&submission.snapshot, &submission.plan, assignment, options)
+            .map_err(ExecutionServiceError::Infrastructure)?;
+        return Ok(receipt);
+    }
+    let settlement = match assignment {
         ParallelTestAssignment::Class(_) => {
             decode_class_group_execution(&outputs[0]).map(SettledParallelAssignment::Class)
         }
@@ -270,8 +292,12 @@ fn read_result(
         }
     }
     .map_err(ExecutionServiceError::Infrastructure)?;
-    receipt
-        .check_selection(plan, assignment)
+    settlement
+        .check_selection(&submission.plan, assignment)
         .map_err(|error| ExecutionServiceError::Infrastructure(error.into()))?;
-    Ok(receipt)
+    Ok(ObservedTestAssignment {
+        settlement,
+        durations: Vec::new(),
+        exceptions: Vec::new(),
+    })
 }

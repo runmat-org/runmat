@@ -47,18 +47,7 @@ impl TestClassGroupWorkload {
     }
 
     pub fn check_worker_assignment(&self, request: &ProgramExecutionRequest) -> Result<(), String> {
-        let assignment = request
-            .assignment
-            .as_ref()
-            .ok_or("class fixtures require a worker assignment from the selected pool")?;
-        if request.job_id.is_some()
-            || assignment.scope_id != self.pool.scope_id
-            || assignment.pool_id != self.pool.id
-            || assignment.backend != runmat_execution::PoolBackend::LocalProcesses
-        {
-            return Err("class fixtures require the original assigned local process pool".into());
-        }
-        Ok(())
+        check_local_assignment(&self.pool, request)
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -141,7 +130,7 @@ pub fn decode_class_group_execution(value: &ValuePayload) -> Result<ClassGroupEx
     decode_receipt(value)
 }
 
-fn validate_receipt_size(value: &ValuePayload) -> Result<(), String> {
+pub(super) fn validate_receipt_size(value: &ValuePayload) -> Result<(), String> {
     if let ValuePayload::Inline(inline) = value {
         if let InlineValue::Dense(bytes) = inline.as_ref() {
             if bytes.little_endian_data.len()
@@ -151,5 +140,23 @@ fn validate_receipt_size(value: &ValuePayload) -> Result<(), String> {
             }
         }
     }
-    Err("test class result is not a bounded inline receipt".into())
+    Err("test result is not a bounded inline receipt".into())
+}
+
+pub(super) fn check_local_assignment(
+    pool: &runmat_execution::PoolHandle,
+    request: &ProgramExecutionRequest,
+) -> Result<(), String> {
+    let assignment = request
+        .assignment
+        .as_ref()
+        .ok_or("selected test work requires an assigned process from the original pool")?;
+    if request.job_id.is_some()
+        || assignment.scope_id != pool.scope_id
+        || assignment.pool_id != pool.id
+        || assignment.backend != runmat_execution::PoolBackend::LocalProcesses
+    {
+        return Err("selected test work requires the original local process pool".into());
+    }
+    Ok(())
 }

@@ -8,11 +8,15 @@ use runmat_test::executor::ExecutionFault;
 use runmat_test::identity::{FixtureGroupId, TestId};
 use runmat_test::lifecycle::{CancellationProbe, FixtureScopeKey, LifecycleEngine};
 use runmat_test::plan::{validate_plan, FixtureGroupPlan, SuitePlan, TestPlan};
-use runmat_test::result::AttemptResult;
+use runmat_test::result::{
+    AttemptResult, ObservedTestAssignment, ObservedTestDuration, ParallelTestAssignment,
+    PortableTestException, SettledParallelAssignment, TestEvidenceOptions,
+};
 use runmat_test::TestDomainError;
 
 use crate::{InvocationControl, RunMatSession};
 
+use super::case_observations::{capture_exception, CaseTiming};
 use super::executor::CoreTestExecutor;
 use super::run::lifecycle_case;
 use super::source_catalog::TestSourceCatalog;
@@ -32,6 +36,12 @@ struct PlannedSelection<'a> {
     tests: &'a [&'a TestDescriptor],
     class_source: Option<SourceDescriptor>,
     attempt: u32,
+}
+
+struct MeasuredTestGroup {
+    group: CoreTestClassGroup,
+    durations: Vec<ObservedTestDuration>,
+    exceptions: Vec<PortableTestException>,
 }
 
 struct AttemptCancellation(CancellationToken);
@@ -54,6 +64,30 @@ impl RunMatSession {
         attempt: u32,
         cancellation: CancellationToken,
     ) -> Result<CoreTestAttempt, TestDomainError> {
+        let details = self
+            .execute_planned_test_details(snapshot, plan, test_id, attempt, cancellation, None)
+            .await?
+            .group;
+        Ok(CoreTestAttempt {
+            result: details
+                .results
+                .into_iter()
+                .next()
+                .expect("validated one attempt"),
+            events: details.events,
+            coverage: details.coverage,
+        })
+    }
+
+    async fn execute_planned_test_details(
+        &mut self,
+        snapshot: &FrozenTestRunSnapshot,
+        plan: &TestPlan,
+        test_id: &TestId,
+        attempt: u32,
+        cancellation: CancellationToken,
+        evidence: Option<TestEvidenceOptions>,
+    ) -> Result<MeasuredTestGroup, TestDomainError> {
         validate_attempt(snapshot, plan, attempt)?;
         let (suite, group, test) = plan
             .suites
@@ -83,28 +117,19 @@ impl RunMatSession {
         } else {
             None
         };
-        let settled = self
-            .execute_planned_selection(
-                snapshot,
-                PlannedSelection {
-                    plan,
-                    group,
-                    tests: &tests,
-                    class_source,
-                    attempt,
-                },
-                cancellation,
-            )
-            .await?;
-        Ok(CoreTestAttempt {
-            result: settled
-                .results
-                .into_iter()
-                .next()
-                .expect("validated one attempt"),
-            events: settled.events,
-            coverage: settled.coverage,
-        })
+        self.execute_planned_selection(
+            snapshot,
+            PlannedSelection {
+                plan,
+                group,
+                tests: &tests,
+                class_source,
+                attempt,
+            },
+            cancellation,
+            evidence,
+        )
+        .await
     }
 
     /// Internal portable executor for a worker that owns a whole class
@@ -120,6 +145,28 @@ impl RunMatSession {
         attempt: u32,
         cancellation: CancellationToken,
     ) -> Result<CoreTestClassGroup, TestDomainError> {
+        let details = self
+            .execute_planned_test_class_details(
+                snapshot,
+                plan,
+                group_id,
+                attempt,
+                cancellation,
+                None,
+            )
+            .await?;
+        Ok(details.group)
+    }
+
+    async fn execute_planned_test_class_details(
+        &mut self,
+        snapshot: &FrozenTestRunSnapshot,
+        plan: &TestPlan,
+        group_id: &FixtureGroupId,
+        attempt: u32,
+        cancellation: CancellationToken,
+        evidence: Option<TestEvidenceOptions>,
+    ) -> Result<MeasuredTestGroup, TestDomainError> {
         validate_attempt(snapshot, plan, attempt)?;
         validate_plan(plan)?;
         let (suite, group) = plan
@@ -164,8 +211,68 @@ impl RunMatSession {
                 attempt,
             },
             cancellation,
+            evidence,
         )
         .await
+    }
+
+    /// Native process assignment selected by the authenticated suite host.
+    #[doc(hidden)]
+    pub async fn execute_observed_test_assignment(
+        &mut self,
+        snapshot: &FrozenTestRunSnapshot,
+        plan: &TestPlan,
+        assignment: &ParallelTestAssignment,
+        cancellation: CancellationToken,
+        options: TestEvidenceOptions,
+    ) -> Result<ObservedTestAssignment, TestDomainError> {
+        options.validate().map_err(invalid_observation)?;
+        validate_plan(plan)?;
+        assignment.validate(plan).map_err(invalid_observation)?;
+        let selected = match assignment {
+            ParallelTestAssignment::Case(id) => {
+                self.execute_planned_test_details(
+                    snapshot,
+                    plan,
+                    id,
+                    1,
+                    cancellation,
+                    Some(options),
+                )
+                .await?
+            }
+            ParallelTestAssignment::Class(group) => {
+                self.execute_planned_test_class_details(
+                    snapshot,
+                    plan,
+                    group,
+                    1,
+                    cancellation,
+                    Some(options),
+                )
+                .await?
+            }
+        };
+        let settlement = match assignment {
+            ParallelTestAssignment::Case(_) => {
+                let group = selected.group;
+                SettledParallelAssignment::Case {
+                    result: group.results.into_iter().next().expect("selected one case"),
+                    events: group.events,
+                    coverage: group.coverage,
+                }
+            }
+            ParallelTestAssignment::Class(_) => SettledParallelAssignment::Class(selected.group),
+        };
+        let receipt = ObservedTestAssignment {
+            settlement,
+            durations: selected.durations,
+            exceptions: selected.exceptions,
+        };
+        receipt
+            .validate(snapshot, plan, assignment, options)
+            .map_err(|message| invalid_observation(&message))?;
+        Ok(receipt)
     }
 
     fn planned_class_source(
@@ -197,15 +304,21 @@ impl RunMatSession {
                 .insert(&planned.id, planned);
         }
         let exact = occurrences.into_iter().all(|(identity, planned)| {
-            let Some(original) = indexed.get(&identity).copied() else { return false };
+            let Some(original) = indexed.get(&identity).copied() else {
+                return false;
+            };
             (0..planned.len()).all(|ordinal| {
                 let mut expected = (*original).clone();
                 expected.id = super::run::portable_occurrence(original, ordinal);
                 planned.get(&expected.id).copied() == Some(&expected)
             })
         });
-        if selected.fixtures != group.fixtures || !exact
-            || tests.iter().any(|requested| !group.tests.contains(requested)) {
+        if selected.fixtures != group.fixtures
+            || !exact
+            || tests
+                .iter()
+                .any(|requested| !group.tests.contains(requested))
+        {
             return Err(invalid_class(
                 "the selected class test or fixture declarations differ from frozen discovery",
             ));
@@ -218,7 +331,8 @@ impl RunMatSession {
         snapshot: &FrozenTestRunSnapshot,
         selection: PlannedSelection<'_>,
         cancellation: CancellationToken,
-    ) -> Result<CoreTestClassGroup, TestDomainError> {
+        evidence: Option<TestEvidenceOptions>,
+    ) -> Result<MeasuredTestGroup, TestDomainError> {
         let PlannedSelection {
             plan,
             group,
@@ -235,7 +349,14 @@ impl RunMatSession {
         let catalog = TestSourceCatalog::from_snapshot(snapshot);
         let control = InvocationControl::default().with_cancellation(cancellation.clone());
         let coverage = runmat_runtime::coverage::CoverageSession::start(self.runtime_context());
+        let mut timing = evidence.map(|_| CaseTiming::new(self.runtime_context()));
         let mut executor = CoreTestExecutor::new(self, catalog, parameters, control);
+        if evidence.is_some_and(|options| options.diagnostic_records) {
+            executor.retain_exceptions();
+        }
+        if evidence.is_some_and(|options| options.passing_diagnostics) {
+            executor.enable_passing_diagnostics();
+        }
         let lifecycle = LifecycleEngine::new(RedactionPolicy::new(
             Vec::<String>::new(),
             runmat_test::protocol::ProtocolLimits::default().max_output_bytes_per_attempt as usize,
@@ -275,6 +396,11 @@ impl RunMatSession {
         let mut events = Vec::new();
         let mut sink = SequencedEventSink::new(plan.run_id.clone(), &mut events);
         let cancellation = AttemptCancellation(cancellation);
+        let mut observe = |context: &runmat_test::context::TestExecutionContext, entering| {
+            if let Some(timing) = timing.as_mut() {
+                timing.observe(context, entering);
+            }
+        };
         let outcomes = if class_source.is_some() {
             lifecycle
                 .execute_admitted_class_group(
@@ -284,16 +410,17 @@ impl RunMatSession {
                     &mut sink,
                     &class_scope,
                     admission,
-                    |_, _| {},
+                    observe,
                 )
                 .await
         } else {
             debug_assert!(admission.is_ok());
-            Ok(vec![
-                lifecycle
-                    .execute(&cases[0], &mut executor, &cancellation, &mut sink)
-                    .await,
-            ])
+            observe(&cases[0].context, true);
+            let outcome = lifecycle
+                .execute(&cases[0], &mut executor, &cancellation, &mut sink)
+                .await;
+            observe(&cases[0].context, false);
+            Ok(vec![outcome])
         };
         executor.retire_class_case();
         drop(sink);
@@ -312,14 +439,33 @@ impl RunMatSession {
             ));
         }
         let coverage = executor.coverage_fragments(&coverage.counts());
-        Ok(CoreTestClassGroup {
-            run_id: plan.run_id.clone(),
-            group_id: group.id.clone(),
-            attempt,
-            results,
-            events,
-            coverage,
+        let exceptions = executor
+            .take_exceptions()
+            .into_iter()
+            .map(|(sequence, original)| {
+                capture_exception(sequence, original, snapshot)
+                    .map_err(|message| invalid_observation(&message))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(MeasuredTestGroup {
+            group: CoreTestClassGroup {
+                run_id: plan.run_id.clone(),
+                group_id: group.id.clone(),
+                attempt,
+                results,
+                events,
+                coverage,
+            },
+            durations: timing.map_or_else(Vec::new, CaseTiming::into_wire),
+            exceptions,
         })
+    }
+}
+
+fn invalid_observation(reason: &str) -> TestDomainError {
+    TestDomainError::InvalidField {
+        field: "test evidence",
+        reason: reason.into(),
     }
 }
 

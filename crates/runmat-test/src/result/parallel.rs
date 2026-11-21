@@ -2,11 +2,18 @@ use crate::coverage::CoverageFragment;
 use crate::event::TestEvent;
 use crate::identity::{FixtureGroupId, TestId};
 use crate::plan::TestPlan;
+use serde::{Deserialize, Serialize};
 
 use super::{AttemptResult, ClassGroupExecution};
 
 /// Select exactly one physical assignment in an immutable test plan.
-#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "id",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum ParallelTestAssignment {
     Case(TestId),
     Class(FixtureGroupId),
@@ -33,7 +40,13 @@ impl ParallelTestAssignment {
 
 /// Settlement from the selected pool. The class-group and single-case
 /// worker artifact formats are distinct and unchanged by suite scheduling.
-#[derive(Debug)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "receipt",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum SettledParallelAssignment {
     Case {
         result: AttemptResult,
@@ -44,6 +57,20 @@ pub enum SettledParallelAssignment {
 }
 
 impl SettledParallelAssignment {
+    pub fn attempts(&self) -> &[AttemptResult] {
+        match self {
+            Self::Case { result, .. } => std::slice::from_ref(result),
+            Self::Class(class) => &class.results,
+        }
+    }
+
+    pub fn events(&self) -> &[TestEvent] {
+        match self {
+            Self::Case { events, .. } => events,
+            Self::Class(class) => &class.events,
+        }
+    }
+
     pub fn check_selection(
         &self,
         plan: &TestPlan,

@@ -300,11 +300,12 @@ pub trait RuntimeExecutionServices {
         _snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
         _plan: &runmat_test::plan::TestPlan,
         _assignments: &[runmat_test::result::ParallelTestAssignment],
+        _evidence: Option<runmat_test::result::TestEvidenceOptions>,
         _runtime: &'a crate::context::RuntimeContext,
     ) -> Result<
         super::AdmittedExecutionSupervisor<
             'a,
-            Vec<runmat_test::result::SettledParallelAssignment>,
+            Vec<runmat_test::result::ObservedTestAssignment>,
             ExecutionServiceError,
         >,
         ExecutionServiceError,
@@ -332,9 +333,9 @@ pub trait RuntimeExecutionServices {
     > {
         let assignments = groups.into_iter().map(runmat_test::result::ParallelTestAssignment::Class)
             .collect::<Vec<_>>();
-        let wave = self.execute_test_parallel_wave(pool, &snapshot, &plan, &assignments, runtime)?;
+        let wave = self.execute_test_parallel_wave(pool, &snapshot, &plan, &assignments, None, runtime)?;
         super::admit_execution_supervisor_with(runtime, move || async move {
-            wave.await?.into_iter().map(|settlement| match settlement {
+            wave.await?.into_iter().map(|result| match result.settlement {
                 runmat_test::result::SettledParallelAssignment::Class(class) => Ok(class),
                 _ => Err(ExecutionServiceError::InvalidOutputContract),
             }).collect()

@@ -29,6 +29,8 @@ pub enum ExecutableForm {
     GeometryWorkload = 11,
     /// One indivisible activation of a selected test-class fixture group.
     TestClassGroupV1 = 12,
+    /// Native-context case/group assignment with physical timing and selected diagnostics.
+    ObservedTestAssignmentV1 = 13,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

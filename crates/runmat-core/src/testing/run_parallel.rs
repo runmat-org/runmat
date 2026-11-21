@@ -12,7 +12,7 @@ use runmat_test::identity::TestId;
 use runmat_test::plan::TestPlan;
 use runmat_test::result::{
     aggregate_run_state, merge_attempts, ParallelTestAssignment, RunResult,
-    SettledParallelAssignment, TestReportIdentity, TestResult,
+    SettledParallelAssignment, TestEvidenceOptions, TestReportIdentity, TestResult,
 };
 
 use super::run::{CoreTestRun, SuiteEntry, SuiteOccurrence, TestSelection};
@@ -103,6 +103,7 @@ impl RunMatSession {
         &self,
         snapshot: &FrozenTestRunSnapshot,
         ordered: &[TestId],
+        evidence: TestEvidenceOptions,
         report_case: Option<&mut dyn FnMut(&TestResult)>,
     ) -> BuiltinResult<CoreTestRun> {
         let caller = self.runtime_context();
@@ -141,6 +142,7 @@ impl RunMatSession {
             snapshot,
             ParallelPlan::select(discovery, TestSelection::ExactSuite(&selection))?,
             caller,
+            evidence,
             report_case,
         )
         .await
@@ -151,6 +153,7 @@ impl RunMatSession {
         snapshot: &FrozenTestRunSnapshot,
         selection: TestSelection<'_>,
         caller: &RuntimeContext,
+        evidence: TestEvidenceOptions,
         report_case: Option<&mut dyn FnMut(&TestResult)>,
     ) -> BuiltinResult<CoreTestRun> {
         require_selected_test_backend(caller)?;
@@ -159,7 +162,7 @@ impl RunMatSession {
                 .map_err(super::runtime_adapter::domain_error)?,
             selection,
         )?;
-        execute(snapshot, selection, caller, report_case).await
+        execute(snapshot, selection, caller, evidence, report_case).await
     }
 }
 
@@ -180,9 +183,11 @@ async fn execute(
     snapshot: &FrozenTestRunSnapshot,
     selection: ParallelPlan,
     caller: &RuntimeContext,
+    evidence: TestEvidenceOptions,
     mut report_case: Option<&mut dyn FnMut(&TestResult)>,
 ) -> BuiltinResult<CoreTestRun> {
     let execution = caller.execution();
+    evidence.validate().map_err(parallel_failure)?;
     let pool = selected_pool(caller)?;
     let ParallelPlan {
         plan,
@@ -205,6 +210,8 @@ async fn execute(
     let mut sink = SequencedEventSink::new(plan.run_id.clone(), &mut events);
     let mut by_id = BTreeMap::new();
     let mut coverage = Vec::new();
+    let mut durations = BTreeMap::new();
+    let mut exceptions = BTreeMap::new();
     sink.emit(TestEventPayload::RunStarted);
     let mut stopped = false;
     let cancellation = caller.cancellation();
@@ -213,7 +220,14 @@ async fn execute(
             return Err(execution_failure(caller, ExecutionServiceError::Cancelled));
         }
         let settled = execution
-            .execute_test_parallel_wave(pool.handle.clone(), snapshot, &plan, wave, caller)
+            .execute_test_parallel_wave(
+                pool.handle.clone(),
+                snapshot,
+                &plan,
+                wave,
+                Some(evidence),
+                caller,
+            )
             .map_err(|error| execution_failure(caller, error))?
             .await
             .map_err(|error| execution_failure(caller, error))?;
@@ -222,11 +236,22 @@ async fn execute(
                 "test pool omitted a selected worker assignment",
             ));
         }
-        for (settlement, assignment) in settled.into_iter().zip(wave) {
-            settlement
-                .check_selection(&plan, assignment)
-                .map_err(parallel_failure)?;
-            let (attempts, events, fragments) = match settlement {
+        for (observed, assignment) in settled.into_iter().zip(wave) {
+            observed
+                .validate(snapshot, &plan, assignment, evidence)
+                .map_err(|error| parallel_failure(&error))?;
+            for measurement in observed.durations {
+                let elapsed = measurement
+                    .duration()
+                    .ok_or_else(|| parallel_failure("observed test duration is invalid"))?;
+                if durations.insert(measurement.test_id, elapsed).is_some() {
+                    return Err(parallel_failure(
+                        "test duration was measured by two assignments",
+                    ));
+                }
+            }
+            let mut captured = observed.exceptions.into_iter().peekable();
+            let (attempts, events, fragments) = match observed.settlement {
                 SettledParallelAssignment::Case {
                     result,
                     events,
@@ -239,6 +264,18 @@ async fn execute(
             for event in events {
                 // Group-local causality is retained, including teardown
                 // events on an older case; the caller owns run sequences.
+                if captured
+                    .peek()
+                    .is_some_and(|record| record.event_sequence == event.sequence)
+                {
+                    let evidence = captured.next().expect("matching worker diagnostic");
+                    let error = runmat_runtime::testing::decode_observed_test_exception(
+                        caller,
+                        evidence.exception,
+                    )
+                    .map_err(|error| parallel_failure(&error))?;
+                    exceptions.insert(sink.next_sequence(), error);
+                }
                 sink.emit(event.payload);
             }
             coverage.extend(fragments);
@@ -288,10 +325,8 @@ async fn execute(
         results,
         events,
         coverage,
-        // Neither existing portable receipt projects an exact per-case
-        // stopwatch or a caller-owned live MException handle.
-        durations: BTreeMap::new(),
-        exceptions: BTreeMap::new(),
+        durations,
+        exceptions,
     })
 }
 

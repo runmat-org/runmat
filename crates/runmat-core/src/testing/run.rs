@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use runmat_runtime::context::RuntimeObservationClockMode;
 use runmat_test::context::TestExecutionContext;
 use runmat_test::descriptor::{FixtureScope, ProcedureKind, TestSelector};
 use runmat_test::discovery::{FrozenTestRunSnapshot, TestDiscovery};
@@ -17,6 +16,7 @@ use runmat_test::TestDomainError;
 use crate::{InvocationControl, RunMatSession};
 
 use super::executor::CoreTestExecutor;
+use super::case_observations::CaseTiming;
 use super::shared_fixtures::{ActiveSharedFixtures, SharedFixtures};
 use super::source_catalog::TestSourceCatalog;
 
@@ -196,6 +196,12 @@ impl CoreTestRun {
     pub fn observed_duration(&self, test: &TestId) -> Option<Duration> {
         self.durations.get(test).copied()
     }
+
+    /// Exact captured diagnostic associated with a terminal run event.
+    /// Detached worker frames do not carry local code or host capabilities.
+    pub fn observed_exception(&self, sequence: u64) -> Option<&runmat_runtime::RuntimeError> {
+        self.exceptions.get(&sequence).map(AsRef::as_ref)
+    }
 }
 
 impl RunMatSession {
@@ -268,12 +274,7 @@ impl RunMatSession {
             .collect::<BTreeMap<_, _>>();
         let fixture_runtime = self.runtime_context().clone();
         let coverage = runmat_runtime::coverage::CoverageSession::start(self.runtime_context());
-        let clock = self
-            .runtime_context()
-            .service_ports()
-            .physical_observation_clock(RuntimeObservationClockMode::Performance)
-            .ok()
-            .flatten();
+        let mut timing = CaseTiming::new(self.runtime_context());
         let mut executor = CoreTestExecutor::new(self, catalog, parameters, control);
         if let Some(artifacts) = local_artifacts {
             executor.bind_local_artifacts(artifacts);
@@ -292,7 +293,6 @@ impl RunMatSession {
         let mut events = Vec::new();
         let mut sink = SequencedEventSink::new(plan.run_id.clone(), &mut events);
         let mut results = Vec::new();
-        let mut durations: BTreeMap<TestId, Duration> = BTreeMap::new();
         let mut abort_run = false;
         let mut active_shared = ActiveSharedFixtures::default();
         sink.emit(TestEventPayload::RunStarted);
@@ -369,19 +369,7 @@ impl RunMatSession {
                     )
                 })
                 .collect::<Vec<_>>();
-            let mut started = None;
-            let mut observe = |context: &TestExecutionContext, entering: bool| {
-                if entering {
-                    started = clock.as_ref().and_then(|clock| clock.observe());
-                } else if let Some(duration) = clock
-                    .as_ref()
-                    .zip(started.take())
-                    .and_then(|(clock, start)| clock.observe()?.checked_elapsed_since(&start).ok())
-                {
-                    let elapsed = durations.entry(context.test_id.clone()).or_default();
-                    *elapsed = elapsed.saturating_add(duration);
-                }
-            };
+            let mut observe = |context: &TestExecutionContext, entering| timing.observe(context, entering);
             let outcomes = if class_source.is_some() {
                 lifecycle
                     .execute_admitted_class_group(
@@ -439,7 +427,7 @@ impl RunMatSession {
             results,
             events,
             coverage,
-            durations,
+            durations: timing.into_durations(),
             exceptions,
         })
     }

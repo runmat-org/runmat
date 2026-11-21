@@ -162,6 +162,8 @@ async fn selected_pool_keeps_test_class_lifecycle(
     use runmat_execution_artifact::ProgramExecutionResponse;
     use runmat_test::descriptor::TestSelector;
     use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
+    use runmat_test::event::TestEventPayload;
+    use runmat_test::result::TestEvidenceOptions;
 
     let source = |name| SavedRunSource {
         owner_identity: "path:workspace".into(),
@@ -201,7 +203,13 @@ end"#),
         vec![source("PoolTestA"), source("PoolTestB"), SavedRunSource {
             owner_identity: "path:workspace".into(),
             relative_path: "poolFunctionTest.m".into(),
-            content: "function tests = poolFunctionTest()\ntests = functiontests(localfunctions);\nend\nfunction testFail(testCase)\ntestCase.verifyEqual(1,2);\nend\n".into(),
+            content: concat!(
+                "function tests = poolFunctionTest()\ntests = functiontests(localfunctions);\nend\n",
+                "function testFail(testCase)\ntestCase.log('Terse','observed worker log');\n",
+                "testCase.verifyEqual(1,2);\ntestCase.verifyTrue(true);\nend\n",
+                "function testException(testCase)\n",
+                "error('Fixture:ObservedError','original worker exception');\nend\n",
+            ).into(),
         }],
         Vec::new(),
     )
@@ -259,31 +267,38 @@ end"#),
             "PoolTestB/testFirst",
             "PoolTestA/testFirst",
             "PoolTestA/testSecond",
+            "poolFunctionTest/testException",
         ];
         let ids = names.iter().map(|name| {
             plan.tests().find(|test| test.display_name == *name)
                 .expect("case in saved fixture").id.clone()
         }).collect::<Vec<_>>();
         let mut reported = Vec::new();
+        let evidence = TestEvidenceOptions {
+            diagnostic_records: true,
+            passing_diagnostics: true,
+        };
         let mut report = |result: &runmat_test::result::TestResult| {
             reported.push(result.report_identity.as_ref().unwrap().display_name.clone());
         };
         let unsupported = RunMatSession::with_options(false, false).expect("nonpool host");
         let refusal = unsupported
-            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, None)
+            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, evidence, None)
             .await
             .expect_err("the nonpool host must not execute the suite serially");
         assert_eq!(refusal.identifier(), Some("RunMat:Testing:ParallelSuite"));
         let run = session
-            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, Some(&mut report))
+            .run_test_snapshot_in_selected_test_pool(&snapshot, &ids, evidence, Some(&mut report))
             .await
             .expect("the selected native pool ran the exact suite");
         assert_eq!(reported, names);
         assert_eq!(run.results.len(), names.len());
         assert!(run.results[1].state.failed, "{:?}", run.results[1]);
         assert!(run.results.iter().enumerate().all(|(index, result)| {
-            index == 1 || result.state.is_success()
+            index == 1 || index == 6 || result.state.is_success()
         }), "{:?}", run.results);
+        assert!(!run.results[6].state.is_success());
+        assert!(run.results.iter().all(|case| run.observed_duration(&case.test_id).is_some()));
         assert_ne!(run.results[2].test_id, run.results[4].test_id);
         let all_output = run.results.iter().flat_map(|result| &result.attempts)
             .map(|attempt| attempt.output.as_str()).collect::<String>();
@@ -293,6 +308,28 @@ end"#),
         assert!(run.events.iter().enumerate().all(|(sequence, event)| {
             event.sequence == sequence as u64 && event.run_id == run.plan.run_id
         }));
+        assert!(run.events.iter().any(|event| matches!(&event.payload,
+            TestEventPayload::Diagnostic { test_id, diagnostic, .. }
+                if test_id == &run.results[1].test_id && diagnostic.message.contains("observed worker log"))));
+        assert!(run.events.iter().any(|event| matches!(&event.payload,
+            TestEventPayload::Diagnostic { test_id, diagnostic, .. }
+                if test_id == &run.results[1].test_id
+                    && runmat_test::lifecycle::QualificationKind::passing_kind(&diagnostic.identifier).is_some())));
+        let exact_event = run.events.iter().find(|event| matches!(&event.payload,
+            TestEventPayload::Diagnostic { test_id, diagnostic, .. }
+                if test_id == &run.results[6].test_id && diagnostic.identifier == "runmat:test:UncaughtError"))
+            .expect("uncaught error has the original selected result event");
+        let error = run.observed_exception(exact_event.sequence).expect("owned portable diagnostic");
+        assert_eq!(error.identifier(), Some("Fixture:ObservedError"));
+        assert_eq!(error.message(), "original worker exception");
+        assert!(error.source.is_none());
+        assert!(error.context.call_frames.iter().any(|frame| {
+            frame.source_id.is_none() && frame.source_owner.is_none()
+                && frame.diagnostic_source.as_ref().is_some_and(|source| {
+                    source.is_detached() && source.display_name() == "poolFunctionTest.m"
+                        && source.line_column(frame.span).is_some_and(|(line, _)| line == 10)
+                })
+        }), "{:?}", error.context);
         assert!(matches!(&run.events.first().unwrap().payload, runmat_test::event::TestEventPayload::RunStarted));
         assert!(matches!(&run.events.last().unwrap().payload,
             runmat_test::event::TestEventPayload::RunFinished { result } if result.tests == run.results));

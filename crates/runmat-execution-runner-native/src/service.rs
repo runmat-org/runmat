@@ -539,11 +539,12 @@ impl RuntimeExecutionServices for NativeExecutionService {
         snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
         plan: &runmat_test::plan::TestPlan,
         assignments: &[runmat_test::result::ParallelTestAssignment],
+        evidence: Option<runmat_test::result::TestEvidenceOptions>,
         runtime: &'a runmat_runtime::context::RuntimeContext,
     ) -> Result<
         runmat_runtime::execution::AdmittedExecutionSupervisor<
             'a,
-            Vec<runmat_test::result::SettledParallelAssignment>,
+            Vec<runmat_test::result::ObservedTestAssignment>,
             ExecutionServiceError,
         >,
         ExecutionServiceError,
@@ -557,7 +558,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         let assignments = assignments.to_vec();
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || {
-            test_class_groups::execute(self, pool, submission, assignments, runtime, cancellation)
+            test_class_groups::execute(self, pool, submission, assignments, runtime, cancellation, evidence)
         })
     }
 
