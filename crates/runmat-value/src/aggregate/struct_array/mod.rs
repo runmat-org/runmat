@@ -181,13 +181,8 @@ impl StructArray {
 
 impl fmt::Display for StructArray {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let dimensions = self
-            .shape
-            .iter()
-            .map(usize::to_string)
-            .collect::<Vec<_>>()
-            .join("x");
-        write!(formatter, "{dimensions} struct array with fields:")?;
+        crate::array::write_dimensions(formatter, &self.shape)?;
+        formatter.write_str(" struct array with fields:")?;
         for field in self.fields.keys() {
             write!(formatter, "\n    {field}")?;
         }

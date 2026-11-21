@@ -263,9 +263,23 @@ pub fn table_summary_text(value: &Value) -> BuiltinResult<String> {
 }
 
 fn cell_is_managed(value: &Value) -> bool {
+    !matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME))
+        && can_write_value(value)
+}
+
+// The fallback writes through Value's ordinary sink. Check any values it
+// visits before writing, so a nested cell cannot open an unbounded formatter.
+fn can_write_value(value: &Value) -> bool {
     match value {
-        Value::Object(object) => !object.is_class(runmat_types::standard::DATETIME),
-        Value::Tensor(_)
+        Value::Cell(array) if array.shape.len() <= 2 => array.data().iter().all(can_write_value),
+        Value::Struct(object) => object.fields.values().all(can_write_value),
+        Value::OutputList(values) => values.iter().all(can_write_value),
+        Value::Object(_)
+        | Value::Cell(_)
+        | Value::CharArray(_)
+        | Value::Tensor(_)
+        | Value::ComplexTensor(_)
+        | Value::StructArray(_)
         | Value::SparseTensor(_)
         | Value::StringArray(_)
         | Value::String(_)
@@ -273,7 +287,7 @@ fn cell_is_managed(value: &Value) -> bool {
         | Value::Bool(_)
         | Value::Num(_)
         | Value::Int(_)
-        | Value::Complex(_)
+        | Value::Complex(..)
         | Value::ObjectArray(_) => true,
         _ => false,
     }

@@ -310,7 +310,7 @@ pub fn write_complex_number(
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Value::Int(i) => write!(f, "{}", i.decimal_string()),
+            Value::Int(i) => i.write_decimal(f),
             Value::Num(n) => write_number(f, *n, get_display_format()),
             Value::Complex(re, im) => write_complex_number(f, *re, *im, get_display_format()),
             Value::Bool(b) => write!(f, "{}", if *b { 1 } else { 0 }),
@@ -415,6 +415,7 @@ impl fmt::Display for Value {
 
 impl fmt::Display for ComplexTensor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mode = get_display_format();
         match self.shape().len() {
             0 | 1 => {
                 write!(f, "[")?;
@@ -422,8 +423,7 @@ impl fmt::Display for ComplexTensor {
                     if i > 0 {
                         write!(f, " ")?;
                     }
-                    let s = self.format_element(i);
-                    write!(f, "{s}")?;
+                    self.write_element(f, i, mode)?;
                 }
                 write!(f, "]")
             }
@@ -436,8 +436,7 @@ impl fmt::Display for ComplexTensor {
                         if c > 0 {
                             write!(f, " ")?;
                         }
-                        let s = self.format_element(r + c * rows);
-                        write!(f, "{s}")?;
+                        self.write_element(f, r + c * rows, mode)?;
                     }
                     if r + 1 < rows {
                         write!(f, "; ")?;
@@ -447,9 +446,7 @@ impl fmt::Display for ComplexTensor {
             }
             _ => {
                 if should_expand_nd_display(self.shape()) {
-                    write_nd_pages(f, self.shape(), |f, idx| {
-                        write!(f, "{}", self.format_element(idx))
-                    })
+                    write_nd_pages(f, self.shape(), |f, idx| self.write_element(f, idx, mode))
                 } else {
                     write!(f, "ComplexTensor(shape={:?})", self.shape())
                 }
@@ -534,14 +531,13 @@ mod display_tests {
     fn dense_integer_nd_display_uses_exact_storage_values() {
         let tensor = Tensor::new_integer(
             IntegerStorage::U64(vec![u64::MAX, 9_007_199_254_740_993, 7, 8]),
-            vec![1, 2, 2],
+            vec![1, 1, 2, 2],
         )
         .expect("uint64 nd tensor");
-        let rendered = tensor.to_string();
-        assert!(rendered.contains("(:, :, 1) ="));
-        assert!(rendered.contains("(:, :, 2) ="));
-        assert!(rendered.contains("18446744073709551615"));
-        assert!(rendered.contains("9007199254740993"));
+        assert_eq!(
+            tensor.to_string(),
+            "(:, :, 1, 1) =\n  18446744073709551615\n\n(:, :, 2, 1) =\n  9007199254740993\n\n(:, :, 1, 2) =\n  7\n\n(:, :, 2, 2) =\n  8"
+        );
     }
 
     #[test]
@@ -597,6 +593,26 @@ mod display_tests {
         assert_eq!(
             tensor.to_string(),
             format!("[1-{}i]", i64::MIN.unsigned_abs())
+        );
+    }
+
+    #[test]
+    fn character_and_nested_cell_display_preserve_utf16_row_fallback() {
+        use crate::{CellArray, CharArray, Utf16CodeUnit, Value};
+
+        let array = CharArray::from_code_units(
+            [0xd83d, 0xde42, b'!' as u16, 0xd83d, 0xde42, 0xd800]
+                .map(Utf16CodeUnit::from_raw)
+                .to_vec(),
+            2,
+            3,
+        )
+        .unwrap();
+        assert_eq!(array.to_string(), "\n  🙂!\n  \\uD83D\\uDE42\\uD800");
+        let cell = CellArray::new(vec![Value::CharArray(array)], 1, 1).unwrap();
+        assert_eq!(
+            cell.to_string(),
+            "1x1 cell array\n  {\n  🙂!\n  \\uD83D\\uDE42\\uD800}"
         );
     }
 
