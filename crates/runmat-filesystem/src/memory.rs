@@ -165,7 +165,9 @@ impl MemoryFsProvider {
         let tree = self.inner.lock().expect("memory filesystem lock poisoned");
         Self::exact_version(&tree, &path, version, size)
             .cloned()
-            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "memory file version is unavailable"))
+            .ok_or_else(|| {
+                io::Error::new(ErrorKind::NotFound, "memory file version is unavailable")
+            })
     }
 
     fn exact_version<'a>(
@@ -627,37 +629,6 @@ impl FsProvider for MemoryFsProvider {
             .clone())
     }
 
-    async fn read_version_range(
-        &self,
-        path: &Path,
-        version: &str,
-        size: u64,
-        _snapshot: &str,
-        offset: u64,
-        length: usize,
-    ) -> io::Result<Vec<u8>> {
-        use crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES;
-
-        if length > MAX_WORKSPACE_HOST_PART_BYTES
-            || offset
-                .checked_add(length as u64)
-                .is_none_or(|end| end > size)
-        {
-            return Err(io::Error::new(
-                ErrorKind::InvalidInput,
-                "memory file range exceeds its extent",
-            ));
-        }
-        let bytes = self.selected_version_bytes(path, version, size)?;
-        let start = usize::try_from(offset).map_err(|_| {
-            io::Error::new(
-                ErrorKind::InvalidInput,
-                "memory file range exceeds its extent",
-            )
-        })?;
-        Ok(bytes[start..start + length].to_vec())
-    }
-
     fn supports_version_range_into(&self) -> bool {
         true
     }
@@ -672,7 +643,9 @@ impl FsProvider for MemoryFsProvider {
         destination: &mut [u8],
     ) -> io::Result<()> {
         if destination.len() > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
-            || offset.checked_add(destination.len() as u64).is_none_or(|end| end > size)
+            || offset
+                .checked_add(destination.len() as u64)
+                .is_none_or(|end| end > size)
         {
             return Err(ErrorKind::InvalidInput.into());
         }
@@ -680,10 +653,11 @@ impl FsProvider for MemoryFsProvider {
         // the version's existing backing; do not normalize into a new path
         // or allocate an intermediate reply.
         let start = usize::try_from(offset).map_err(|_| ErrorKind::InvalidInput)?;
-        let end = start.checked_add(destination.len()).ok_or(ErrorKind::InvalidInput)?;
+        let end = start
+            .checked_add(destination.len())
+            .ok_or(ErrorKind::InvalidInput)?;
         let tree = self.inner.lock().map_err(|_| ErrorKind::Other)?;
-        let source = Self::exact_version(&tree, path, version, size)
-            .ok_or(ErrorKind::NotFound)?;
+        let source = Self::exact_version(&tree, path, version, size).ok_or(ErrorKind::NotFound)?;
         let range = source.get(start..end).ok_or(ErrorKind::InvalidInput)?;
         destination.copy_from_slice(range);
         Ok(())
@@ -703,21 +677,19 @@ impl FsProvider for MemoryFsProvider {
         length: usize,
     ) -> io::Result<Vec<u8>> {
         if length > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
-            || offset.checked_add(length as u64).is_none_or(|end| end > size)
+            || offset
+                .checked_add(length as u64)
+                .is_none_or(|end| end > size)
         {
-            return Err(io::Error::new(ErrorKind::InvalidInput, "memory version range exceeds its bound"));
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "memory file range exceeds its extent",
+            ));
         }
-        let path = normalize_path(path)?;
-        let tree = self.inner.lock().expect("memory filesystem lock poisoned");
-        match tree.entries.get(&path) {
-            Some(MemoryEntry::File { revision, bytes, .. })
-                if revision == version && bytes.len() as u64 == size => {
-                // A successful size check also proves the indices fit usize.
-                let start = offset as usize;
-                Ok(bytes[start..start + length].to_vec())
-            }
-            _ => Err(io::Error::new(ErrorKind::NotFound, "memory file version is unavailable")),
-        }
+        let bytes = self.selected_version_bytes(path, version, size)?;
+        // The exact file size and accepted range prove both indices fit usize.
+        let start = offset as usize;
+        Ok(bytes[start..start + length].to_vec())
     }
 
     async fn read_version_range(
