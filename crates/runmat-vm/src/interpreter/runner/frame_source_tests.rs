@@ -160,6 +160,7 @@ end
             body.source_id,
             Some(crate::BytecodeSourceRef::Program(ProgramSourceId(0))),
         );
+        body.source_file = Some(fixture::SOURCE_PATH.into());
         body.binding_origin = Some(
             runmat_execution::FunctionBindingOrigin::from_revision(
                 &program,

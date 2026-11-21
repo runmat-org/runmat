@@ -8,6 +8,8 @@ use runmat_execution::{
 use runmat_mir::{analysis::AnalysisStore, MirAssembly};
 use runmat_types::{FunctionId, ProgramSourceId};
 
+pub(crate) const SOURCE_PATH: &str = "selected.m";
+
 pub(crate) fn admit(
     bytes: &[u8],
 ) -> Result<super::super::AdmittedExecutableUnit, super::super::ExecutableUnitAdmissionError> {
@@ -58,9 +60,9 @@ impl OrderedFixture<'_> {
         let source_map = ExecutableSourceMapV2::new(vec![ExecutableSourceRecordV2 {
             source_id: ProgramSourceId(0),
             owner_identity: owner.into(),
-            relative_path: "selected.m".into(),
+            relative_path: SOURCE_PATH.into(),
             content_revision: digest,
-            display_name: "selected.m".into(),
+            display_name: SOURCE_PATH.into(),
             text: self.source.into(),
         }])
         .unwrap();
