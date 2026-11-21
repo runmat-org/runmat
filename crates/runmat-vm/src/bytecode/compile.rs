@@ -50,7 +50,7 @@ pub fn compile(
     entrypoint: EntrypointId,
 ) -> Result<Bytecode, CompileError> {
     let analysis = runmat_mir::analysis::analyze_assembly(mir);
-    compile_with_bound_analysis(hir, mir, entrypoint, &analysis)
+    compile_with_bound_analysis(hir, mir, entrypoint, &analysis, false)
 }
 
 /// Compile bytecode while binding the authoritative whole-function semantic
@@ -61,7 +61,18 @@ pub fn compile_with_analysis(
     entrypoint: EntrypointId,
     analysis: &runmat_mir::analysis::AnalysisStore,
 ) -> Result<Bytecode, CompileError> {
-    compile_with_bound_analysis(hir, mir, entrypoint, analysis)
+    compile_with_bound_analysis(hir, mir, entrypoint, analysis, false)
+}
+
+/// Build a selected script together with its ordered function declarations.
+/// A marked function is never flattened into an ordinary workspace entry.
+pub fn compile_selected_ordered_inputs(
+    hir: &HirAssembly,
+    mir: &MirAssembly,
+    entrypoint: EntrypointId,
+    analysis: &runmat_mir::analysis::AnalysisStore,
+) -> Result<Bytecode, CompileError> {
+    compile_with_bound_analysis(hir, mir, entrypoint, analysis, true)
 }
 
 fn compile_with_bound_analysis(
@@ -69,6 +80,7 @@ fn compile_with_bound_analysis(
     mir: &MirAssembly,
     entrypoint: EntrypointId,
     analysis: &runmat_mir::analysis::AnalysisStore,
+    ordered_inputs: bool,
 ) -> Result<Bytecode, CompileError> {
     // Retain the typed context failure before layout's broader structural
     // validation formats its diagnostic as text.
@@ -80,8 +92,22 @@ fn compile_with_bound_analysis(
     }
     #[cfg(feature = "native-accel")]
     let stage_analysis = crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(analysis);
-    let layout = derive_layout(hir, mir)
-        .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
+    let layout = if ordered_inputs {
+        crate::layout::derive_layout_selected_ordered_inputs(hir, mir)
+    } else {
+        derive_layout(hir, mir)
+    }
+    .map_err(|err| CompileError::new(format!("failed to derive VM layout: {err:?}")))?;
+    if layout
+        .entrypoints
+        .get(&entrypoint)
+        .and_then(|entry| mir.bodies.get(&entry.target))
+        .is_some_and(|body| body.abi.ordered_inputs.is_some())
+    {
+        return Err(CompileError::new(
+            "ordered function inputs require invocation of the selected function body",
+        ));
+    }
     let mut c = Compiler::new(hir, mir, layout, entrypoint)?;
     c.compile()?;
     let bound_functions = compile_semantic_functions(
@@ -831,6 +857,28 @@ pub fn compile_frozen_test_semantic_function_registry_with_analysis(
     )
 }
 
+/// Retain selected semantic functions and the exact layout needed by their
+/// owning compiler. These are in-memory results, not a wire-format opt-in.
+pub fn compile_selected_ordered_function_registry(
+    hir: &HirAssembly,
+    mir: &MirAssembly,
+    analysis: &runmat_mir::analysis::AnalysisStore,
+) -> Result<(FunctionRegistry, crate::layout::VmAssemblyLayout), CompileError> {
+    let layout = crate::layout::derive_layout_selected_ordered_inputs(hir, mir).map_err(|err| {
+        CompileError::new(format!("failed to derive selected VM layout: {err:?}"))
+    })?;
+    let functions = compile_semantic_functions(
+        hir,
+        mir,
+        &layout,
+        None,
+        analysis,
+        #[cfg(feature = "native-accel")]
+        crate::bytecode::fusion_stage::OrderedFusionStageAnalysis::new(analysis),
+    )?;
+    Ok((FunctionRegistry::new(functions), layout))
+}
+
 fn compile_semantic_functions(
     hir: &HirAssembly,
     mir: &MirAssembly,
@@ -1166,6 +1214,23 @@ fn compile_semantic_functions(
                 collective_contracts: Vec::new(),
             },
         );
+        if mir
+            .bodies
+            .get(&function.id)
+            .is_some_and(|body| body.abi.ordered_inputs.is_some())
+        {
+            let selected = mir
+                .retained_ordered_function_inputs(function.id)
+                .map_err(CompileError::new)?
+                .ok_or_else(|| CompileError::new("selected ordered inputs were not retained"))?;
+            let body = functions
+                .get_mut(&function.id)
+                .expect("just inserted function");
+            let ordered = function_layout
+                .project_ordered_function_inputs(&selected, body)
+                .map_err(CompileError::new)?;
+            body.ordered_inputs = Some(std::sync::Arc::new(ordered));
+        }
         #[cfg(feature = "native-accel")]
         function_fusion::certify_compiled_function_scaffold(
             functions

@@ -88,6 +88,16 @@ impl VmOrderedFunctionInputs {
             validations: self.validations.clone(),
         })
     }
+
+    pub(crate) fn at_compiler_origin(
+        &self,
+        original: &FunctionBytecode,
+        origin: runmat_execution::FunctionBindingOrigin,
+    ) -> Result<Self, &'static str> {
+        let mut issued = self.reissue(original, original.function, &original.definition_owner)?;
+        issued.origin = Some(origin);
+        Ok(issued)
+    }
 }
 
 impl VmFunctionLayout {

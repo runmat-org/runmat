@@ -199,6 +199,54 @@ pub fn derive_layout(
             function.id
         )));
     }
+    derive_checked_layout(hir, mir)
+}
+
+pub(crate) fn derive_layout_selected_ordered_inputs(
+    hir: &HirAssembly,
+    mir: &MirAssembly,
+) -> Result<VmAssemblyLayout, LayoutError> {
+    mir.verify_retained_ordered_function_inputs()
+        .map_err(LayoutError::OrderedInputLayout)?;
+    for body in mir
+        .bodies
+        .values()
+        .filter(|body| body.abi.ordered_inputs.is_some())
+    {
+        let owner = hir
+            .functions
+            .iter()
+            .find(|function| function.id == body.function)
+            .ok_or(LayoutError::MissingFunction(body.function))?;
+        if owner.abi != body.abi {
+            return Err(LayoutError::OrderedInputLayout(format!(
+                "ordered HIR and MIR declarations differ for {:?}",
+                body.function,
+            )));
+        }
+    }
+    for function in hir
+        .functions
+        .iter()
+        .filter(|function| function.abi.ordered_inputs.is_some())
+    {
+        if !mir.bodies.contains_key(&function.id) {
+            return Err(LayoutError::MissingMirBody(function.id));
+        }
+        if mir.bodies[&function.id].abi.ordered_inputs.is_none() {
+            return Err(LayoutError::OrderedInputLayout(format!(
+                "MIR omitted ordered inputs for {:?}",
+                function.id,
+            )));
+        }
+    }
+    derive_checked_layout(hir, mir)
+}
+
+fn derive_checked_layout(
+    hir: &HirAssembly,
+    mir: &MirAssembly,
+) -> Result<VmAssemblyLayout, LayoutError> {
     let mut functions = HashMap::new();
     for function in &hir.functions {
         let body = mir

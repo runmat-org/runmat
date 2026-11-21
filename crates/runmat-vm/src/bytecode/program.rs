@@ -464,6 +464,41 @@ impl FunctionBytecode {
             .map_or(Ok(()), |inputs| inputs.verify_entry(self))
     }
 
+    /// Attach the immutable origin supplied by the owning compiler. An
+    /// ordered proof belongs to the exact pre-publication definition and
+    /// must be reissued when that definition receives its initial origin.
+    /// Existing origins cannot be replaced.
+    pub fn attach_compiler_binding_origin(
+        &mut self,
+        origin: runmat_execution::FunctionBindingOrigin,
+    ) -> Result<(), runmat_execution::ContractError> {
+        let invalid = |reason: &'static str| runmat_execution::ContractError::Invalid {
+            field: "compiler function origin",
+            reason: reason.into(),
+        };
+        if origin.function != self.portable_function
+            || self.binding_origin.is_some_and(|current| current != origin)
+        {
+            return Err(invalid("origin differs from the selected definition"));
+        }
+        if self.binding_origin.is_some() {
+            return self.verify_ordered_inputs().map_err(invalid);
+        }
+        let proof = self
+            .ordered_inputs
+            .as_ref()
+            .map(|inputs| {
+                inputs
+                    .at_compiler_origin(self, origin)
+                    .map(std::sync::Arc::new)
+            })
+            .transpose()
+            .map_err(invalid)?;
+        self.binding_origin = Some(origin);
+        self.ordered_inputs = proof;
+        Ok(())
+    }
+
     pub(crate) fn replace_definition_owner(
         &mut self,
         owner: std::sync::Arc<runmat_value::FunctionDefinitionOwner>,

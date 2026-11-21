@@ -14,4 +14,4 @@ mod place;
 mod stmt;
 
 pub(crate) use ctx::MirLoweringContext;
-pub use function::lower_assembly;
+pub use function::{lower_assembly, lower_assembly_selected_ordered_inputs};

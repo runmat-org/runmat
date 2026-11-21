@@ -130,7 +130,24 @@ struct LowerFunctionSpec<'a> {
 }
 
 pub fn lower(prog: &AstProgram, context: &LoweringContext<'_>) -> Result<LoweringResult, HirError> {
-    let (assembly, hir_index) = LoweringCtx::lower_program(prog, context, false)?;
+    lower_program(prog, context, false)
+}
+
+/// Lower selected input declarations for an owning compiler profile.
+/// The ordinary lowerer continues to refuse ordered inputs.
+pub fn lower_selected_ordered_inputs(
+    prog: &AstProgram,
+    context: &LoweringContext<'_>,
+) -> Result<LoweringResult, HirError> {
+    lower_program(prog, context, true)
+}
+
+fn lower_program(
+    prog: &AstProgram,
+    context: &LoweringContext<'_>,
+    ordered_inputs: bool,
+) -> Result<LoweringResult, HirError> {
+    let (assembly, hir_index) = LoweringCtx::lower_program(prog, context, ordered_inputs)?;
 
     Ok(LoweringResult {
         assembly,

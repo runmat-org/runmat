@@ -127,7 +127,7 @@ function result = variadic(x, varargin)
 end
 "#;
     let ast = runmat_parser::parse(source).unwrap();
-    let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
+    let mut hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
     let mut mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
     let layout = crate::derive_layout(&hir.assembly, &mir).unwrap();
     let analysis = runmat_mir::analysis::analyze_assembly(&mir);
@@ -203,7 +203,45 @@ end
         let shape =
             FunctionInputLayout::checked(function, positions, minimum, abi.varargin).unwrap();
         abi.ordered_inputs = OrderedFunctionInputs::from_layout(&shape);
+        hir.assembly
+            .functions
+            .iter_mut()
+            .find(|candidate| candidate.id == function)
+            .unwrap()
+            .abi
+            .ordered_inputs = abi.ordered_inputs.clone();
     }
+    let selected_mir =
+        runmat_mir::lowering::lower_assembly_selected_ordered_inputs(&hir.assembly).unwrap();
+    let selected_analysis = runmat_mir::analysis::analyze_assembly(&selected_mir);
+    assert!(crate::compile_semantic_function_registry_with_analysis(
+        &hir.assembly,
+        &selected_mir,
+        &selected_analysis,
+    )
+    .is_err());
+    let (mut live_registry, _) = crate::compile_selected_ordered_function_registry(
+        &hir.assembly,
+        &selected_mir,
+        &selected_analysis,
+    )
+    .unwrap();
+    assert!(crate::encode_interpreter_program_v2(&live_registry).is_err());
+    let live = live_registry.functions.get_mut(&selected).unwrap();
+    assert!(live.verify_ordered_inputs().is_ok());
+    let origin =
+        runmat_execution::FunctionBindingOrigin::from_revision(&program, live.portable_function)
+            .unwrap();
+    live.attach_compiler_binding_origin(origin).unwrap();
+    assert_eq!(live.binding_origin, Some(origin));
+    assert!(live.verify_ordered_inputs().is_ok());
+    assert!(live
+        .attach_compiler_binding_origin(runmat_execution::FunctionBindingOrigin {
+            program: runmat_execution::Digest::sha256("different selected product"),
+            ..origin
+        })
+        .is_err());
+    assert!(live.verify_ordered_inputs().is_ok());
     let old_marked = fixture
         .envelope(&mir, &registry, DisplayFacts)
         .canonical_bytes()

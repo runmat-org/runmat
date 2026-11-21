@@ -10,6 +10,12 @@ pub fn lower_assembly(hir: &HirAssembly) -> Result<MirAssembly, HirError> {
     lower_assembly_with_inputs(hir, false)
 }
 
+/// Lower the selected compiler profile and check every ordered input
+/// against its exact MIR declaration and named parameter locals.
+pub fn lower_assembly_selected_ordered_inputs(hir: &HirAssembly) -> Result<MirAssembly, HirError> {
+    lower_assembly_with_inputs(hir, true)
+}
+
 fn lower_assembly_with_inputs(
     hir: &HirAssembly,
     stage_ordered_inputs: bool,
