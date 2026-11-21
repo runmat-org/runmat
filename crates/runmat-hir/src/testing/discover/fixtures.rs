@@ -5,6 +5,7 @@ use runmat_test::descriptor::{
 };
 use runmat_test::discovery::{
     MaterializationKind, MaterializationLimits, MaterializationRequest, MaterializationResponse,
+    SharedFixtureRequest,
 };
 use runmat_test::identity::{FixtureGroupId, FixtureId};
 
@@ -57,6 +58,7 @@ pub(super) fn materialization(
     declaring_class: &str,
     receiving_suite: &str,
     group_id: &FixtureGroupId,
+    next_declaration: &mut usize,
     materialized: &BTreeMap<&str, &MaterializationResponse>,
 ) -> (Vec<FixtureDescriptor>, Vec<MaterializationRequest>) {
     let mut fixtures = Vec::new();
@@ -67,6 +69,8 @@ pub(super) fn materialization(
         .iter()
         .filter(|attribute| attribute.name.eq_ignore_ascii_case("SharedTestFixtures"))
     {
+        let declaration_ordinal = *next_declaration;
+        *next_declaration += 1;
         let expression = attribute.value.clone().unwrap_or_default();
         let semantic_path = format!("{declaring_class}/shared-fixtures");
         let declaration = source_descriptor(source, semantic_path.clone(), attribute.span);
@@ -109,6 +113,10 @@ pub(super) fn materialization(
             source: declaration,
             expression,
             limits: MaterializationLimits::default(),
+            shared_fixture: Some(SharedFixtureRequest {
+                group: group_id.clone(),
+                declaration_ordinal,
+            }),
         });
     }
     (fixtures, pending)

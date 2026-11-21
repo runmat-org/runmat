@@ -1,11 +1,19 @@
 use std::collections::BTreeSet;
 
 use crate::error::TestDomainError;
+use crate::identity::FixtureId;
 use crate::version::TEST_PLAN_SCHEMA_VERSION;
 
 use super::TestPlan;
 
 pub fn validate_plan(plan: &TestPlan) -> Result<(), TestDomainError> {
+    validate_local_plan(plan, &BTreeSet::new())
+}
+
+pub(super) fn validate_local_plan(
+    plan: &TestPlan,
+    retained_shared: &BTreeSet<FixtureId>,
+) -> Result<(), TestDomainError> {
     if plan.schema_version != TEST_PLAN_SCHEMA_VERSION {
         return Err(TestDomainError::InvalidField {
             field: "schema_version",
@@ -18,12 +26,12 @@ pub fn validate_plan(plan: &TestPlan) -> Result<(), TestDomainError> {
     let mut suites = BTreeSet::new();
     let mut groups = BTreeSet::new();
     let mut fixtures = BTreeSet::new();
+    let mut matched = BTreeSet::new();
     let mut tests = BTreeSet::new();
     for suite in &plan.suites {
         insert(&mut suites, suite.id.as_str(), "suite")?;
         for group in &suite.fixture_groups {
             insert(&mut groups, group.id.as_str(), "fixture group")?;
-            group.require_executable_fixtures()?;
             for fixture in &group.fixtures {
                 insert(&mut fixtures, fixture.id.as_str(), "fixture")?;
                 if fixture.group_id != group.id {
@@ -36,6 +44,20 @@ pub fn validate_plan(plan: &TestPlan) -> Result<(), TestDomainError> {
                             group.id.as_str()
                         ),
                     });
+                }
+                if fixture.shared_declaration.is_some()
+                    && (fixture.setup.is_some()
+                        || fixture.teardown.is_some()
+                        || !retained_shared.contains(&fixture.id))
+                {
+                    return Err(TestDomainError::InvalidField {
+                        field: "fixtures.shared_declaration",
+                        reason: "class-declared shared fixtures require retained runtime instances"
+                            .into(),
+                    });
+                }
+                if fixture.shared_declaration.is_some() {
+                    matched.insert(fixture.id.clone());
                 }
             }
             for test in &group.tests {
@@ -65,6 +87,12 @@ pub fn validate_plan(plan: &TestPlan) -> Result<(), TestDomainError> {
                 }
             }
         }
+    }
+    if &matched != retained_shared {
+        return Err(TestDomainError::InvalidField {
+            field: "fixtures.shared_declaration",
+            reason: "retained fixture instances differ from the selected plan".into(),
+        });
     }
     Ok(())
 }

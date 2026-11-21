@@ -17,6 +17,7 @@ use runmat_test::TestDomainError;
 use crate::{InvocationControl, RunMatSession};
 
 use super::executor::CoreTestExecutor;
+use super::shared_fixtures::{ActiveSharedFixtures, SharedFixtures};
 use super::source_catalog::TestSourceCatalog;
 
 #[derive(Clone, Copy)]
@@ -36,13 +37,13 @@ pub(super) enum SuiteEntry {
 }
 
 impl TestSelection<'_> {
-    fn prepare(
+    fn select(
         self,
         mut discovery: TestDiscovery,
-    ) -> Result<(runmat_test::plan::TestPlan, Option<Vec<TestId>>), TestDomainError> {
+    ) -> Result<(TestDiscovery, Option<Vec<TestId>>), TestDomainError> {
         let identities = match self {
             Self::Filter(filter) => {
-                return Ok((discovery.select(filter).into_plan("runmat-core")?, None));
+                return Ok((discovery.select(filter), None));
             }
             Self::ExactSuite(identities) => identities,
         };
@@ -120,7 +121,7 @@ impl TestSelection<'_> {
             }
         })?;
         discovery.suites.retain(|suite| !suite.tests.is_empty());
-        Ok((discovery.into_plan("runmat-core")?, Some(order)))
+        Ok((discovery, Some(order)))
     }
 }
 
@@ -170,16 +171,20 @@ impl RunMatSession {
         record_passing: bool,
         local_artifacts: Option<runmat_runtime::testing::LocalTestArtifacts>,
     ) -> Result<CoreTestRun, TestDomainError> {
-        let (plan, order) = selection.prepare(self.discover_tests(snapshot)?)?;
+        let (mut discovery, order) = selection.select(self.discover_tests(snapshot)?)?;
         self.configure_test_snapshot(snapshot)?;
         let _admission = self.admit_execution(None);
+        let catalog = TestSourceCatalog::from_snapshot(snapshot);
+        let control =
+            InvocationControl::default().with_cancellation(self.interrupt_handle().token());
+        let shared = SharedFixtures::materialize(self, &catalog, &mut discovery, &control).await?;
+        let plan =
+            discovery.into_plan_with_local_shared_fixtures("runmat-core", &shared.retained)?;
         let parameters = plan
             .tests()
             .map(|test| (test.id.clone(), test.parameters.clone()))
             .collect::<BTreeMap<_, _>>();
-        let catalog = TestSourceCatalog::from_snapshot(snapshot);
-        let control =
-            InvocationControl::default().with_cancellation(self.interrupt_handle().token());
+        let fixture_runtime = self.runtime_context().clone();
         let coverage = runmat_runtime::coverage::CoverageSession::start(self.runtime_context());
         let clock = self
             .runtime_context()
@@ -207,6 +212,7 @@ impl RunMatSession {
         let mut results = Vec::new();
         let mut durations = BTreeMap::new();
         let mut abort_run = false;
+        let mut active_shared = ActiveSharedFixtures::default();
         sink.emit(TestEventPayload::RunStarted);
         let canonical = plan.suites.iter().flat_map(|suite| {
             suite
@@ -238,6 +244,9 @@ impl RunMatSession {
                 .flatten(),
         );
         for (suite, group, test) in scheduled {
+            active_shared
+                .select(&fixture_runtime, shared.group(&group.id))
+                .await?;
             let case = LifecycleCase {
                 context: TestExecutionContext {
                     run_id: plan.run_id.clone(),
@@ -299,6 +308,7 @@ impl RunMatSession {
                 break;
             }
         }
+        active_shared.finish()?;
         let run_result = RunResult {
             run_id: plan.run_id.clone(),
             state: aggregate_run_state(results.iter().map(|result| &result.state)),

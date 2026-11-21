@@ -67,6 +67,7 @@ pub(super) fn discover(
         let mut properties =
             BTreeMap::<String, (&SemanticTestSource<'_>, ClassPropertyInput)>::new();
         let mut materialized_fixtures = Vec::new();
+        let mut next_shared_declaration = 0;
         let pending_before = discovery.pending_materialization.len();
         for ancestor_index in lineage {
             let ancestor_record = &records[ancestor_index];
@@ -92,6 +93,7 @@ pub(super) fn discover(
                 &ancestor_record.name,
                 suite_id.as_str(),
                 &group_id,
+                &mut next_shared_declaration,
                 materialized,
             );
             materialized_fixtures.extend(ancestor_fixtures);

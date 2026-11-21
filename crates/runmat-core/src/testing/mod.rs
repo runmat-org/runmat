@@ -9,6 +9,7 @@ pub(crate) use procedure::method_name as test_procedure_method_name;
 mod run;
 mod runner_text;
 pub(crate) mod runtime_adapter;
+mod shared_fixtures;
 mod source_catalog;
 mod snapshot_environment;
 mod value;

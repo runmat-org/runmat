@@ -185,4 +185,56 @@ end"#;
             "matlab.unittest.fixtures.TemporaryFolderFixture"
         );
     }
+
+    #[test]
+    fn selected_class_path_fixture_is_live_across_tests_and_retires_after_run() {
+        let _serial = runmat_filesystem::provider_override_lock();
+        let files = std::sync::Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
+            "/suite",
+        ));
+        files
+            .write_project_path("/suite/fixture-support/marker", b"")
+            .unwrap();
+        let _selected = runmat_filesystem::replace_provider(files);
+        let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.PathFixture('fixture-support')}) SharedPathTest < matlab.unittest.TestCase
+  methods(Test)
+    function testFirst(testCase)
+      assert(contains(path(), 'fixture-support'));
+    end
+    function testSecond(testCase)
+      assert(contains(path(), 'fixture-support'));
+    end
+  end
+end"#;
+        let snapshot = FrozenTestRunSnapshot::freeze(
+            digest("graph"),
+            "sha256:base-sources",
+            crate::program_environment(crate::CompatMode::Matlab),
+            digest("config"),
+            vec![SavedRunSource {
+                owner_identity: "path:workspace".into(),
+                relative_path: "SharedPathTest.m".into(),
+                content: content.into(),
+            }],
+            Vec::new(),
+        )
+        .unwrap();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        let run = futures::executor::block_on(
+            session.run_test_snapshot(&snapshot, &runmat_test::descriptor::TestSelector::default()),
+        )
+        .expect("selected class-declared fixture run");
+        assert_eq!(run.results.len(), 2);
+        assert!(
+            run.results.iter().all(|result| result.state.is_success()),
+            "{:?}",
+            run.results
+        );
+        assert!(
+            runmat_test::plan::validate_plan(&run.plan).is_err(),
+            "the live class fixture cannot be replayed by a portable worker"
+        );
+        let path = session.runtime_context().search_path().unwrap();
+        assert!(!path.current_string().contains("fixture-support"));
+    }
 }

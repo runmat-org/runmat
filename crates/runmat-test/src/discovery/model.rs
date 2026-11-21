@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::descriptor::{FixtureDescriptor, SourceDescriptor, TestDescriptor, TestSelector};
-use crate::identity::{FixtureGroupId, SuiteId};
+use crate::identity::{FixtureGroupId, FixtureId, SuiteId};
 use crate::plan::{FixtureGroupPlan, SuitePlan, TestPlan, TestPlanBuilder};
 use runmat_execution::ProgramRevision;
 
@@ -47,6 +47,17 @@ impl TestDiscovery {
         self,
         invocation_identity: impl Into<String>,
     ) -> Result<TestPlan, TestDomainError> {
+        self.into_plan_with_local_shared_fixtures(invocation_identity, &Default::default())
+    }
+
+    /// Local-only projection. Every provided identity must be backed by a
+    /// live fixture retained outside the plan by the caller's selected
+    /// scheduler. A worker still rejects this plan through portable admission.
+    pub fn into_plan_with_local_shared_fixtures(
+        self,
+        invocation_identity: impl Into<String>,
+        retained_shared: &std::collections::BTreeSet<FixtureId>,
+    ) -> Result<TestPlan, TestDomainError> {
         if !self.pending_materialization.is_empty() {
             return Err(TestDomainError::InvalidField {
                 field: "pending_materialization",
@@ -66,7 +77,7 @@ impl TestDiscovery {
                 }],
             });
         }
-        builder.build()
+        builder.build_with_local_shared_fixtures(retained_shared)
     }
 }
 
@@ -107,6 +118,15 @@ pub struct MaterializationRequest {
     pub source: SourceDescriptor,
     pub expression: String,
     pub limits: MaterializationLimits,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_fixture: Option<SharedFixtureRequest>,
+}
+
+/// Select one declaring attribute for one receiving class's fixture group.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SharedFixtureRequest {
+    pub group: FixtureGroupId,
+    pub declaration_ordinal: usize,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
