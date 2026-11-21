@@ -279,6 +279,7 @@ impl RuntimeDistributedService for CoreDistributedService {
                 handle,
                 rows,
             )
+            .await
         })
     }
 

@@ -16144,7 +16144,7 @@ fn typed_codistributors_redistribute_exact_arrays_through_mir_and_bytecode() {
         &mut session,
         r#"
 pool = parpool(4);
-input = uint64([1, 2, 3, 0x0020000000000001u64; 5, 6, 7, 8; 9, 10, 11, 12; 13, 14, 15, 16]);
+input = uint64([1, 2, 3, 0x0020000000000001u64; 5, 6, 7, 8; 9, 10, 11, 0x0040000000000001u64; 13, 14, 15, 16]);
 original = distributed(input);
 columnDistributor = codistributor1d(uint32(2), uint64([1, 1, 1, 1]), uint64([4, 4]));
 byColumn = redistribute(original, columnDistributor);
@@ -16158,6 +16158,18 @@ grid = getCodistributor(onGrid);
 assert(grid.BlockSize == uint64(1));
 assert(grid.Orientation == "col");
 assert(all(gather(onGrid) == input, "all"));
+assert(isequal(gather(tail(onGrid, 3)), input(2:4, :)));
+rowGrid = codistributor2dbc(uint32([2, 2]), uint64(2), "row", uint64([4, 4]));
+onWideGrid = redistribute(byColumn, rowGrid);
+gridSuffix = tail(onWideGrid, 3);
+suffixGrid = getCodistributor(gridSuffix);
+assert(suffixGrid.BlockSize == uint64(2));
+assert(suffixGrid.Orientation == "row");
+assert(isequal(gather(gridSuffix), input(2:4, :)));
+assert(isequal(gather(tail(onWideGrid, 1)), input(4, :)));
+actualPreview = evalc("tail(onWideGrid, 3);");
+expectedPreview = evalc("disp(input(2:4, :));");
+assert(strcmp(actualPreview, expectedPreview));
 
 rows = reshape(uint64(1:30), [5, 3, 2]);
 rows(4, 3, 2) = 0x0020000000000001u64;
@@ -16318,17 +16330,6 @@ expectedCyclicSuffix = rows(4:5, :, :);
         "preview must not reserve a distributed record"
     );
     distributed_preview::assert_pending_preview_fence(&runtime, by_block);
-
-    let unsupported = execute_text_request(&mut session, "ignored = tail(onGrid, 2);")
-        .expect("distributed tail diagnostic");
-    assert!(
-        unsupported
-            .diagnostics
-            .iter()
-            .any(|diagnostic| diagnostic.code == "RunMat:tail:DistributedPlacementUnavailable"),
-        "{:?}",
-        unsupported.diagnostics
-    );
 }
 
 #[cfg(not(target_arch = "wasm32"))]
