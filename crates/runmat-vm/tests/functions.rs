@@ -20,6 +20,7 @@ use std::convert::TryFrom;
 use test_helpers::compile_source;
 use test_helpers::interpret;
 
+#[cfg(feature = "native-accel")]
 fn scoped_provider() -> runmat_accelerate_api::ThreadProviderGuard {
     static PROVIDER: std::sync::OnceLock<runmat_accelerate::simple_provider::InProcessProvider> =
         std::sync::OnceLock::new();
@@ -519,6 +520,7 @@ fn arguments_block_in_range_requires_matching_numeric_classes() {
     );
 }
 
+#[cfg(feature = "native-accel")]
 #[test]
 fn arguments_block_resident_integer_validation_preserves_source_ownership() {
     // This fixture owns its provider selection; parallel CPU tests must never
@@ -1914,6 +1916,7 @@ fn assignin_compiled_transfer_preserves_all_integer_classes_exactly() {
     }
 }
 
+#[cfg(feature = "native-accel")]
 #[test]
 fn assignin_preserves_resident_integer_provider_ownership() {
     let _provider_guard = scoped_provider();
