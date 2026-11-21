@@ -83,13 +83,14 @@ impl<'a> DenseDisplayGrid<'a> {
         output.lines
     }
 
-    pub(crate) fn write_console(
+    pub(super) fn write_preview(
         &self,
         out: &mut dyn fmt::Write,
         widths: &mut [usize],
         presentation: DisplayPresentation,
+        ending: PreviewEnding,
     ) -> fmt::Result {
-        with_console_lines(out, |out| self.write(out, widths, presentation))
+        with_preview_lines(out, ending, |out| self.write(out, widths, presentation))
     }
 
     fn write(

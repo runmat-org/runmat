@@ -10,8 +10,8 @@ use runmat_macros::runtime_builtin;
 use runmat_value::set_display_format;
 use runmat_value::{
     get_display_format, get_display_presentation, CellArray, CharArray, ComplexTensor,
-    DisplaySpacing, FormatMode, IntValue, IntegerStorage, LogicalArray, StringArray, StructValue,
-    Tensor, Value,
+    DisplayPresentation, DisplaySpacing, FormatMode, IntValue, IntegerStorage, LogicalArray,
+    StringArray, StructValue, Tensor, Value,
 };
 
 use crate::builtins::common::tensor;
@@ -106,12 +106,36 @@ pub(crate) fn record_managed_preview(
     authority: &CapturedHostAllocation,
     value: &Value,
 ) -> crate::BuiltinResult<bool> {
-    let admission = |error| crate::console::console_admission(Some(runtime), error);
-    authority.check(runtime).map_err(admission)?;
     let _scope = runtime.enter();
     let presentation = get_display_presentation();
+    with_finite_preview(
+        runtime,
+        authority,
+        value,
+        presentation,
+        |preview, widths| {
+            crate::console::record_measured_output(
+                runtime,
+                authority,
+                ConsoleStream::Stdout,
+                |out| preview.write_console(out, widths, presentation),
+            )
+        },
+    )
+    .map(|recorded| recorded.is_some())
+}
+
+fn with_finite_preview<T>(
+    runtime: &RuntimeContext,
+    authority: &CapturedHostAllocation,
+    value: &Value,
+    presentation: DisplayPresentation,
+    use_preview: impl FnOnce(FinitePreview<'_>, &mut [usize]) -> crate::BuiltinResult<T>,
+) -> crate::BuiltinResult<Option<T>> {
+    let admission = |error| crate::console::console_admission(Some(runtime), error);
+    authority.check(runtime).map_err(admission)?;
     let Some(preview) = FinitePreview::from_value(value, presentation, runtime, authority)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let owner = authority
         .control_owner()
@@ -123,10 +147,7 @@ pub(crate) fn record_managed_preview(
             .try_push(0)
             .map_err(|_| admission(HostAllocationError::Overflow))?;
     }
-    crate::console::record_measured_output(runtime, authority, ConsoleStream::Stdout, |out| {
-        preview.write_console(out, &mut widths, presentation)
-    })?;
-    Ok(true)
+    use_preview(preview, &mut widths).map(Some)
 }
 
 pub(crate) fn empty_return_value() -> Value {

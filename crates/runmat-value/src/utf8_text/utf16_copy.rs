@@ -13,7 +13,7 @@ pub enum Utf16TextCopyError<E> {
     Checkpoint(E),
 }
 
-/// Fill a quoted UTF-8 owner with Unicode scalars over multiple work turns.
+/// Fill a quoted UTF-8 owner with valid text over multiple work turns.
 pub struct Utf8TextCharBuilder(ExactArrayStorageBuilder<u8>);
 
 impl Utf8TextCharBuilder {
@@ -25,11 +25,15 @@ impl Utf8TextCharBuilder {
     }
 
     pub fn try_push(&mut self, character: char) -> Result<(), ExactHostNumericAllocationError> {
+        self.try_push_str(character.encode_utf8(&mut [0; 4]))
+    }
+
+    pub fn try_push_str(&mut self, text: &str) -> Result<(), ExactHostNumericAllocationError> {
         let remaining = self.0.expected_len() - self.0.initialized().len();
-        if character.len_utf8() > remaining {
+        if text.len() > remaining {
             return Err(ExactHostNumericAllocationError::LayoutOverflow);
         }
-        for &byte in character.encode_utf8(&mut [0; 4]).as_bytes() {
+        for &byte in text.as_bytes() {
             self.0
                 .try_push(byte)
                 .expect("validated remaining UTF-8 capacity");
