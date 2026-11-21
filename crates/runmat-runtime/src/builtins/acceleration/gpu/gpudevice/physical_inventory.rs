@@ -107,13 +107,55 @@ pub(super) fn available(runtime: Option<&RuntimeContext>, row: &GpuDeviceInvento
     let GpuDeviceSupport::Supported(provider) = &row.support else {
         return false;
     };
-    if !runmat_accelerate_api::device_control_provider_is_authorized(*provider) {
+    provider_available(runtime, *provider)
+}
+
+fn provider_available(runtime: Option<&RuntimeContext>, provider: &dyn AccelProvider) -> bool {
+    if !runmat_accelerate_api::device_control_provider_is_authorized(provider) {
         return false;
     }
-    if runtime.is_some_and(|runtime| matches!(runtime.gpu_device_selection(), crate::context::gpu_device::GpuDeviceSelection::Resetting(active) | crate::context::gpu_device::GpuDeviceSelection::ResetFailed(active) if runmat_accelerate_api::same_provider_instance(active, *provider))) { return false; }
+    if runtime.is_some_and(|runtime| matches!(
+        runtime.gpu_device_selection(),
+        crate::context::gpu_device::GpuDeviceSelection::Resetting(active)
+            | crate::context::gpu_device::GpuDeviceSelection::ResetFailed(active)
+            if runmat_accelerate_api::same_provider_instance(active, provider)
+    )) {
+        return false;
+    }
     provider
         .gpu_device_control()
         .is_some_and(|control| control.gpu_device_facts().available)
+}
+
+fn worker_available_indices(
+    runtime: &RuntimeContext,
+    assignment: &runmat_execution::ProgramExecutionAssignment,
+) -> BuiltinResult<Vec<u32>> {
+    // Allocation-free registry lookups only. The scheduled worker cannot
+    // probe or initialize a different accelerator to answer availability.
+    let leases = &assignment.resources.accelerator_leases;
+    let mut indices = Vec::new();
+    let _scope = runtime.enter();
+    for lease in leases {
+        let (index, provider) = (1..=runmat_accelerate_api::MAX_GPU_INVENTORY_DEVICES as u32)
+            .find_map(|index| {
+                let provider = runmat_accelerate_api::gpu_inventory_registered_provider(index)?;
+                runmat_accelerate_api::provider_matches_execution_lease(provider, lease)
+                    .then_some((index, provider))
+            })
+            .ok_or_else(|| {
+                error(
+                    "gpuDeviceCount",
+                    "the assigned GPU does not have a retained physical device index",
+                )
+            })?;
+        if provider_available(Some(runtime), provider) {
+            indices.push(index);
+        }
+    }
+    indices.sort_unstable();
+    indices.dedup();
+    Ok(indices)
 }
 
 pub(super) fn selected_indices(
@@ -151,7 +193,7 @@ fn is_selected(runtime: Option<&RuntimeContext>, row: &GpuDeviceInventoryRow) ->
     context = true,
     builtin_path = "crate::builtins::acceleration::gpu::gpudevice::physical_inventory"
 )]
-async fn count_builtin(
+pub(super) async fn count_builtin(
     runtime: Option<RuntimeContext>,
     arguments: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValueSequence> {
@@ -183,20 +225,25 @@ async fn count_builtin(
             "gpuDeviceCount returns at most count and device indices",
         ));
     }
-    let inventory = snapshot(
-        query(runtime.as_ref(), "gpuDeviceCount", mode != "all")?,
-        "gpuDeviceCount",
-    )
-    .await?;
-    let indices: Vec<f64> = selected_indices(runtime.as_ref(), &inventory.rows, &mode)
-        .into_iter()
-        .map(f64::from)
-        .collect();
+    let assignment = runtime
+        .as_ref()
+        .filter(|_| mode == "available")
+        .and_then(|runtime| runtime.execution_assignment().map(|assignment| (runtime, assignment)));
+    let indices = if let Some((runtime, assignment)) = assignment {
+        worker_available_indices(runtime, &assignment)?
+    } else {
+        let inventory = snapshot(
+            query(runtime.as_ref(), "gpuDeviceCount", mode != "all")?,
+            "gpuDeviceCount",
+        )
+        .await?;
+        selected_indices(runtime.as_ref(), &inventory.rows, &mode)
+    };
     let mut values = vec![Value::Num(indices.len() as f64)];
     if count == 2 {
         let length = indices.len();
         values.push(Value::Tensor(
-            runmat_value::Tensor::new(indices, vec![1, length])
+            runmat_value::Tensor::new(indices.into_iter().map(f64::from).collect(), vec![1, length])
                 .map_err(|cause| error("gpuDeviceCount", cause))?,
         ));
     }
