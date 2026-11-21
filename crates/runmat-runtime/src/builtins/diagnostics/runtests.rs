@@ -7,6 +7,7 @@ use crate::builtins::common::fs::{expand_user_path, path_to_string};
 use crate::builtins::common::path_search::{
     file_candidates, find_file_with_extensions, path_is_directory, path_is_file,
 };
+use crate::testing::{RunnerTextOutput, TestVerbosity};
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 use runmat_builtins::{BuiltinErrorDescriptor, RuntestsOption};
 pub use runmat_builtins::{
@@ -32,6 +33,7 @@ pub struct ResolvedTestTargets {
     pub targets: Vec<ResolvedTestTarget>,
     pub coverage: bool,
     pub filters: Vec<String>,
+    pub runner_text: RunnerTextOutput,
 }
 
 #[derive(Debug, Default)]
@@ -41,6 +43,7 @@ struct RunTestsOptions {
     base_folders: Vec<String>,
     filters: Vec<String>,
     coverage: bool,
+    runner_text: RunnerTextOutput,
 }
 
 #[runtime_builtin(
@@ -74,7 +77,7 @@ pub async fn resolve_runtests_targets(
             "",
         ));
     }
-    let options = parse_options_retained(&args)?;
+    let options = parse_options_retained(&args, runtime)?;
     let mut paths = BTreeSet::new();
     let targets = if options.targets.is_empty() {
         if !options.base_folders.is_empty() {
@@ -134,16 +137,20 @@ pub async fn resolve_runtests_targets(
         targets: cases,
         coverage: options.coverage,
         filters: options.filters,
+        runner_text: options.runner_text,
     })
 }
 
 #[cfg(test)]
 fn parse_options(args: Vec<Value>) -> BuiltinResult<RunTestsOptions> {
     let args = crate::call::BuiltinArguments::from_borrowed(&args, None)?;
-    parse_options_retained(&args)
+    parse_options_retained(&args, None)
 }
 
-fn parse_options_retained(args: &crate::call::BuiltinArguments) -> BuiltinResult<RunTestsOptions> {
+fn parse_options_retained(
+    args: &crate::call::BuiltinArguments,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<RunTestsOptions> {
     let mut options = RunTestsOptions::default();
     let mut idx = 0usize;
 
@@ -181,8 +188,18 @@ fn parse_options_retained(args: &crate::call::BuiltinArguments) -> BuiltinResult
             Some(RuntestsOption::Name) | Some(RuntestsOption::ProcedureName) => {
                 options.filters.extend(value_to_strings(value)?)
             }
-            Some(RuntestsOption::OutputDetail) | Some(RuntestsOption::LoggingLevel) => {
-                let _ = value_to_string_scalar(value)?;
+            Some(option @ (RuntestsOption::OutputDetail | RuntestsOption::LoggingLevel)) => {
+                let level = TestVerbosity::from_option_value(runtime, value)?.ok_or_else(|| {
+                    runtests_error_detail(
+                        &RUNTESTS_ERROR_INVALID_INPUT,
+                        "verbosity must be an integer from 0 to 4, its name, or a Verbosity member",
+                    )
+                })?;
+                if option == RuntestsOption::OutputDetail {
+                    options.runner_text.set_output_detail(level);
+                } else {
+                    options.runner_text.logging = level;
+                }
             }
             Some(RuntestsOption::Tag) => {
                 let tags = value_to_strings(value)?;

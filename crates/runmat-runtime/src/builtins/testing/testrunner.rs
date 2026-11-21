@@ -20,7 +20,7 @@ async fn testrunner(
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let runtime = runtime.as_ref();
     let output = if options.len().is_multiple_of(2) {
-        default_output(parse_text_options(runtime, &options)?)
+        TestRunnerOutput::with_default_plugins(parse_text_options(runtime, &options)?)
     } else {
         let preset = scalar_text(runtime, options.first().expect("odd argument count"))?;
         let options = options
@@ -50,14 +50,11 @@ async fn with_default_plugins(
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let settings = parse_text_options(runtime.as_ref(), &options)?;
-    new_runner(runtime.as_ref(), default_output(settings)).await
-}
-
-fn default_output(settings: RunnerTextOutput) -> TestRunnerOutput {
-    TestRunnerOutput {
-        text: Some(settings),
-        record_logging: Some(settings.logging),
-    }
+    new_runner(
+        runtime.as_ref(),
+        TestRunnerOutput::with_default_plugins(settings),
+    )
+    .await
 }
 
 #[runmat_macros::runtime_builtin(
@@ -165,21 +162,13 @@ fn parse_text_options(
                 "TestRunner options may be specified only once",
             ));
         }
-        let level = match value {
-            Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
-                TestVerbosity::from_name(scalar_text(runtime, value)?.as_str())
-            }
-            Value::Object(object) => TestVerbosity::from_enum(object),
-            _ => TestVerbosity::from_numeric_scalar(value),
-        }
-        .ok_or_else(|| {
+        let level = TestVerbosity::from_option_value(runtime, value)?.ok_or_else(|| {
             runner_error(
                 "verbosity must be an integer from 0 to 4, its name, or a Verbosity member",
             )
         })?;
         if detail {
-            settings.progress = level;
-            settings.diagnostics = level;
+            settings.set_output_detail(level);
         } else {
             settings.logging = level;
         }

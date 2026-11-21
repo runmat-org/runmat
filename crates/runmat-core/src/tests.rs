@@ -10556,8 +10556,15 @@ fn runtests_records_failing_script_test_as_result() {
     std::fs::write(tmp.path().join("testFailure.m"), "assert(false, 'boom');").expect("write test");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
-    let outcome = execute_text_request(&mut session, "results = runtests('testFailure.m');")
-        .expect("exec succeeds");
+    let outcome = execute_text_request(
+        &mut session,
+        r#"
+        results = runtests('testFailure.m');
+        records = results.Details.DiagnosticRecord;
+        assert(numel(records) == 1 && contains(records(1).Report, 'boom'));
+        "#,
+    )
+    .expect("exec succeeds");
     assert!(
         outcome.diagnostics.is_empty(),
         "runtests should convert test failure into a result, got {:?}",
@@ -10577,12 +10584,12 @@ fn runtests_records_failing_script_test_as_result() {
         obj.properties().get("Failed"),
         Some(&runmat_value::Value::Bool(true))
     );
-    let details = obj
-        .properties()
-        .get("Details")
-        .expect("details")
-        .to_string();
-    assert!(details.contains("boom"), "details were {details:?}");
+    let text: String = outcome
+        .streams
+        .iter()
+        .map(|entry| entry.text.as_str())
+        .collect();
+    assert!(text.contains("boom") && text.contains("1 failed"), "{text:?}");
 }
 
 #[test]
@@ -10878,6 +10885,13 @@ end
         assert(numel(records(2).Stack) == 1, 'failed qualification should carry its exact source frame');
         assert(records(2).Stack.line == 9);
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
+
+        direct = runtests('selectionTests.m', Name='testAlpha', OutputDetail=0, ...
+                         LoggingLevel=matlab.automation.Verbosity.None);
+        kept = direct.Details.DiagnosticRecord;
+        assert(direct.Failed && numel(kept) == 1);
+        assert(strcmp(kept.Event, 'VerificationFailed'));
+        assert(strcmp(kept.TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
 
         suite = testsuite('selectionTests.m', 'Name', 'testZeta');
         faultResult = runner.run(suite);

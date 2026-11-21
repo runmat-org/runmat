@@ -30,7 +30,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Each test executes in an isolated Core test context. Variables assigned by a test do not leak into the caller workspace.",
                 "Each result object includes `Name`, `TestFile`, `Passed`, `Failed`, `Incomplete`, `Duration`, `Details`, and qualification data. Multiple results use a homogeneous TestResult object array.",
                 "A failing test is captured as a failed result rather than as a `runtests` call failure. Discovery, invalid option, and unsupported infrastructure errors still surface as diagnostics.",
-                "`Name` and `ProcedureName` filters currently keep cases whose semantic display name contains the supplied text. They do not yet implement the full MATLAB selector model. `OutputDetail` and `LoggingLevel` are accepted for compatibility but do not affect execution output yet.",
+                "`Name` and `ProcedureName` filters keep cases whose display name contains the supplied text. They do not implement the full MATLAB selector model.",
+                "`runtests` uses the default `testrunner` reporting and recording settings. Set `OutputDetail=0` to suppress the console report. Set `LoggingLevel=0` to omit logged messages from both the report and `Details.DiagnosticRecord`; failed qualifications and uncaught exceptions still produce records. Both options accept a level from 0 through 4, its name, or a `matlab.automation.Verbosity` member.",
                 "`Coverage=true` enables the shared interpreter/JIT/WASM coverage collector. `CodeCoveragePlugin.forFolder` selects recursive or non-recursive coverage roots through the same policy.",
                 "`UseParallel=false` is accepted. Product and CLI runners provide parallel process or Web Worker execution; in-function `UseParallel=true` remains unsupported."
             ]

@@ -90,6 +90,22 @@ impl TestVerbosity {
         Self::from_level(index.try_into().ok()?)
     }
 
+    /// Parse the presentation control shared by the TestRunner and runtests APIs.
+    pub(crate) fn from_option_value(
+        runtime: Option<&crate::context::RuntimeContext>,
+        value: &runmat_value::Value,
+    ) -> crate::BuiltinResult<Option<Self>> {
+        use runmat_value::Value;
+        Ok(match value {
+            Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
+                let text = crate::call::argument_text::convert(value, runtime)?;
+                Self::from_name(text.as_str())
+            }
+            Value::Object(object) => Self::from_enum(object),
+            _ => Self::from_numeric_scalar(value),
+        })
+    }
+
     pub(crate) fn from_numeric_scalar(value: &runmat_value::Value) -> Option<Self> {
         use runmat_value::Value;
 
@@ -124,6 +140,24 @@ pub struct RunnerTextOutput {
 pub struct TestRunnerOutput {
     pub text: Option<RunnerTextOutput>,
     pub record_logging: Option<TestVerbosity>,
+}
+
+impl TestRunnerOutput {
+    /// The default runner reports to the caller and retains diagnostic records,
+    /// even when its console output is disabled.
+    pub fn with_default_plugins(settings: RunnerTextOutput) -> Self {
+        Self {
+            text: Some(settings),
+            record_logging: Some(settings.logging),
+        }
+    }
+}
+
+impl RunnerTextOutput {
+    pub(crate) fn set_output_detail(&mut self, level: TestVerbosity) {
+        self.progress = level;
+        self.diagnostics = level;
+    }
 }
 
 impl Default for RunnerTextOutput {

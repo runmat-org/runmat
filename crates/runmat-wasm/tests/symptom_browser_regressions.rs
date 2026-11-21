@@ -93,6 +93,10 @@ assert(isdatetime(records(1).Timestamp) && isnan(year(records(1).Timestamp)));
 assert(strcmp(records(2).Event, 'VerificationFailed'));
 assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'browser comparison failed'));
 assert(records(2).Stack.line == 7, 'Qualification comes from the saved source line');
+direct = runtests('/browserRunnerTest.m', OutputDetail=0, LoggingLevel="None");
+kept = direct.Details.DiagnosticRecord;
+assert(direct.Failed && numel(kept) == 1);
+assert(strcmp(kept.Event, 'VerificationFailed'));
 "#,
     )
     .await;

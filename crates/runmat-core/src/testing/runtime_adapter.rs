@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use runmat_runtime::testing::{RunnerTextOutput, TestVerbosity};
+use runmat_runtime::testing::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
 use runmat_test::descriptor::TestSelector;
 use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
 use runmat_value::Value;
@@ -10,16 +10,9 @@ use crate::{CompatMode, RunMatSession};
 #[derive(Default)]
 struct MatlabRunOptions {
     coverage: Option<MatlabCoverageSelection>,
-    text_output: Option<RunnerTextOutput>,
-    details: MatlabResultDetails,
-}
-
-#[derive(Clone, Copy, Default)]
-enum MatlabResultDetails {
-    #[default]
-    LegacyText,
-    Empty,
-    Recorded(TestVerbosity),
+    // An explicit suite runner may be silent or record no diagnostics.
+    // Only an implicit runtests runner takes the default plugin settings.
+    runner: Option<TestRunnerOutput>,
 }
 
 pub(crate) fn services(
@@ -77,10 +70,7 @@ pub(crate) fn services(
                 args,
                 MatlabRunOptions {
                     coverage,
-                    text_output: output.text,
-                    details: output
-                        .record_logging
-                        .map_or(MatlabResultDetails::Empty, MatlabResultDetails::Recorded),
+                    runner: Some(output),
                 },
             )
         },
@@ -173,9 +163,12 @@ async fn run_arguments(
         runmat_runtime::foreign::MexNativeLaneChildFactory,
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
-    let (snapshot, selected_names, requested_coverage) =
+    let (snapshot, selected_names, requested_coverage, runner_text) =
         snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref()).await?;
-    let reporter = options.text_output.zip(caller.clone());
+    let runner = options
+        .runner
+        .unwrap_or_else(|| TestRunnerOutput::with_default_plugins(runner_text));
+    let reporter = runner.text.zip(caller.clone());
     let parent = caller.as_ref().map(|runtime| runtime.cancellation());
     let mut session = construct_child_session(
         compat,
@@ -221,7 +214,7 @@ async fn run_arguments(
     let case_reporter = reporter
         .is_some()
         .then_some(&mut report_case as &mut dyn FnMut(&runmat_test::result::TestResult));
-    let retain_exceptions = matches!(options.details, MatlabResultDetails::Recorded(_));
+    let retain_exceptions = runner.record_logging.is_some();
     // The nested lifecycle/child-execution future is large. Construct its
     // one exact-admitted continuation inside the admission boundary, after
     // the caller's poll frame has passed only these small references. A
@@ -250,7 +243,7 @@ async fn run_arguments(
     let coverage = options
         .coverage
         .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
-    let value = result_value(&runtime, &run, coverage.as_ref(), options.details)?;
+    let value = result_value(&runtime, &run, coverage.as_ref(), runner.record_logging)?;
     if let Some((settings, destination)) = reporter {
         super::runner_text::report_summary(&destination, &run, settings)?;
     }
@@ -268,7 +261,7 @@ async fn discover_arguments(
         runmat_runtime::foreign::MexNativeLaneChildFactory,
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
-    let (snapshot, selected_names, _) =
+    let (snapshot, selected_names, _, _) =
         snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref())
             .await
             .map_err(|source| {
@@ -343,7 +336,7 @@ async fn snapshot_from_arguments(
     project: Option<&runmat_package::FrozenProjectHandoff>,
     args: runmat_runtime::call::BuiltinArguments,
     runtime: Option<&runmat_runtime::context::RuntimeContext>,
-) -> runmat_runtime::BuiltinResult<(FrozenTestRunSnapshot, Vec<String>, bool)> {
+) -> runmat_runtime::BuiltinResult<(FrozenTestRunSnapshot, Vec<String>, bool, RunnerTextOutput)> {
     let resolved =
         runmat_runtime::builtins::diagnostics::runtests::resolve_runtests_targets(args, runtime)
             .await?;
@@ -403,7 +396,7 @@ async fn snapshot_from_arguments(
         Vec::new(),
     )
     .map_err(domain_error)?;
-    Ok((snapshot, selected_names, coverage))
+    Ok((snapshot, selected_names, coverage, resolved.runner_text))
 }
 
 /// Construct the selected project-install future inside its admitted owner.
@@ -464,7 +457,7 @@ fn result_value(
     runtime: &runmat_runtime::context::RuntimeContext,
     run: &super::CoreTestRun,
     coverage_selection: Option<&MatlabCoverageSelection>,
-    details: MatlabResultDetails,
+    record_logging: Option<TestVerbosity>,
 ) -> runmat_runtime::BuiltinResult<Value> {
     let coverage = if let Some(selection) = coverage_selection {
         let aggregate = runmat_test::coverage::merge_coverage(run.coverage.clone())
@@ -478,8 +471,7 @@ fn result_value(
         .tests()
         .map(|test| (test.id.clone(), test))
         .collect::<HashMap<_, _>>();
-    let event_ranges =
-        matches!(details, MatlabResultDetails::Recorded(_)).then(|| case_event_ranges(&run.events));
+    let event_ranges = record_logging.map(|_| case_event_ranges(&run.events));
     let values = runmat_runtime::execution::RootedValues::try_initialize_in_context(
         run.results.len(),
         runtime,
@@ -497,9 +489,9 @@ fn result_value(
                 result,
             )?;
             let file = display_source_path(&descriptor.procedure.source);
-            let details = match details {
-                MatlabResultDetails::Empty => Value::Struct(runmat_value::StructValue::new()),
-                MatlabResultDetails::Recorded(logging) => {
+            let details = match record_logging {
+                None => Value::Struct(runmat_value::StructValue::new()),
+                Some(logging) => {
                     let events = event_ranges
                         .as_ref()
                         .and_then(|ranges| ranges.get(&result.test_id))
@@ -518,15 +510,6 @@ fn result_value(
                         logging,
                     )?
                     .with_owned(|value| value)
-                }
-                MatlabResultDetails::LegacyText => {
-                    let message = result
-                        .attempts
-                        .last()
-                        .and_then(|attempt| attempt.diagnostics.first())
-                        .map(|diagnostic| diagnostic.message.as_str())
-                        .unwrap_or_default();
-                    projected_text(runtime, message)?
                 }
             };
             let updates = [
@@ -848,7 +831,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let (snapshot, filters, _) = futures::executor::block_on(snapshot_from_arguments(
+        let (snapshot, filters, _, _) = futures::executor::block_on(snapshot_from_arguments(
             CompatMode::RunMat,
             None,
             args,
