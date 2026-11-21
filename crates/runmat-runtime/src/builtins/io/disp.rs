@@ -11,13 +11,14 @@ use runmat_value::set_display_format;
 use runmat_value::{
     get_display_format, get_display_presentation, CellArray, CharArray, ComplexTensor,
     DisplayPresentation, DisplaySpacing, FormatMode, IntValue, IntegerStorage, LogicalArray,
-    StringArray, StructValue, Tensor, Value,
+    NumericDType, StringArray, StructValue, Tensor, Value,
 };
 
 use crate::builtins::common::tensor;
 use crate::console::{record_console_line, ConsoleStream};
 use crate::context::host_allocation::{
-    CapturedHostAllocation, HostAllocationError, HostControlVec,
+    require_unbounded_workspace, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+    HostControlVec,
 };
 use crate::context::RuntimeContext;
 use crate::gather_if_needed_async;
@@ -79,6 +80,39 @@ async fn disp_builtin(
         return Err(disp_error(&DISP_ERROR_ARG_CONFIG));
     }
 
+    if let Some(runtime) = crate::context::legacy::active() {
+        let admission = |cause| crate::console::console_admission(Some(&runtime), cause);
+        let authority = CapturedHostAllocation::capture(&runtime).map_err(admission)?;
+        if authority.is_managed() {
+            // The legacy fixed-zero-output adapter still consumes this
+            // placeholder. Admit it before writing to the console so an
+            // output-space refusal cannot leave a partially successful call.
+            let shape = [0, 0];
+            let retained = HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape)
+                .map_err(admission)?;
+            let receipt = authority
+                .admit(
+                    &runtime,
+                    HostAllocationPlan::new(0, retained).map_err(admission)?,
+                )
+                .map_err(admission)?
+                .ok_or_else(|| admission(HostAllocationError::MissingManagedOwner))?;
+            let empty = receipt
+                .exact_output_tensor(&runtime, NumericDType::F64, &shape)
+                .map_err(admission)?
+                .into_tensor()
+                .map_err(|cause| admission(cause.into()))?;
+            if record_managed_preview(&runtime, &authority, &value)? {
+                return Ok(Value::Tensor(empty));
+            }
+            return require_unbounded_workspace(
+                Some(&runtime),
+                "disp",
+                "this value has no admitted display renderer",
+            )
+            .and_then(|_| Err(admission(HostAllocationError::StaleAuthority)));
+        }
+    }
     let host_value = gather_if_needed_async(&value)
         .await
         .map_err(disp_gather_error)?;

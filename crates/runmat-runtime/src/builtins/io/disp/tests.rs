@@ -304,6 +304,11 @@ fn formatted_display_text_admits_exact_scalar_text_and_retires_last_alias() {
                 calls.set(calls.get() + 1);
                 assert_eq!(get_display_format(), FormatMode::Bank);
                 crate::console::record_console_output(ConsoleStream::Stdout, "outer é\n")?;
+                disp_builtin(
+                    Value::Num(12.5),
+                    test_support::builtin_arguments(Vec::new()),
+                )
+                .await?;
                 let inner_authority = CapturedHostAllocation::capture(&selected).unwrap();
                 let (inner, captured) = selected.with_formatted_display_capture(
                     DisplayPresentation {
@@ -333,7 +338,7 @@ fn formatted_display_text_admits_exact_scalar_text_and_retires_last_alias() {
     assert_eq!(outer_calls, 2);
     assert_eq!(calls.get(), 2);
     assert_eq!(inner_text, Value::string("inner 🙂\n"));
-    assert_eq!(outer_text, Value::string("outer é\nouter resume\n"));
+    assert_eq!(outer_text, Value::string("outer é\n12.50\nouter resume\n"));
     assert_eq!(get_display_format(), FormatMode::Long);
     drop((inner_text, outer_text));
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
