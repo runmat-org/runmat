@@ -13,7 +13,13 @@ pub(super) async fn solve(
     } else {
         Products::Primal
     };
-    solve_validated(problem, products, cooperation, &mut compiled::SuppliedModel).await
+    solve_validated(
+        problem,
+        products,
+        cooperation,
+        &mut compiled::SuppliedModel::default(),
+    )
+    .await
 }
 pub(super) async fn solve_validated<V: Validation>(
     problem: Problem,
@@ -122,8 +128,22 @@ async fn solve_model<V: Validation>(
         .await?
     };
     match candidate {
-        Candidate::Converged { x, z } => {
-            let checked = validation::optimum(model, &x, &z, controls, cooperation).await?;
+        Candidate::Converged { mut x, z } => {
+            if !validation.project_solution(&mut x, cooperation).await? {
+                return Ok(failure(
+                    controls,
+                    "Unable to certify the canonical quadratic candidate.",
+                ));
+            }
+            let checked = validation::optimum(
+                model,
+                &x,
+                &z,
+                controls,
+                validation.tight_supplied_inequality(),
+                cooperation,
+            )
+            .await?;
             if let Some(checked) = checked.filter(|value| value.valid) {
                 if !validation
                     .solution(

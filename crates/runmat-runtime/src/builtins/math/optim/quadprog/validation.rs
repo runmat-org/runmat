@@ -105,6 +105,7 @@ pub(super) async fn optimum(
     x: &[f64],
     z: &[f64],
     controls: &options::Controls,
+    tight_inequality: Option<usize>,
     cooperation: &mut ScalarCooperation,
 ) -> BuiltinResult<Option<Checked>> {
     if z.len() != model.b.len() || z.iter().any(|v| !v.is_finite()) {
@@ -113,6 +114,14 @@ pub(super) async fn optimum(
     let Some(point) = point(model, x, cooperation).await? else {
         return Ok(None);
     };
+    // The supplied endpoint may require an inequality to be tight before
+    // reporting a specific interior target. Keep its original dual cone.
+    let tight = tight_inequality.is_none_or(|index| {
+        model.eq.checked_add(index).is_some_and(|row| {
+            model.roles.get(row) == Some(&conic::LinearRowRole::Inequality(index))
+                && (point.activity[row] - model.b[row]).abs() <= controls.feasibility
+        })
+    });
     let mut residual = 0.0_f64;
     for col in 0..x.len() {
         let mut sum = model.f[col] + point.px[col];
@@ -155,7 +164,8 @@ pub(super) async fn optimum(
             cooperation.completed(1024).await?;
         }
     }
-    let valid = point.violation <= controls.feasibility
+    let valid = tight
+        && point.violation <= controls.feasibility
         && residual <= controls.optimality
         && cone_error <= controls.optimality
         && gap / scale <= controls.optimality

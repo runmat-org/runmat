@@ -80,7 +80,7 @@ impl<V: compiled::Validation> working_set::Target for Target<'_, V> {
         z: &[f64],
         c: &mut ScalarCooperation,
     ) -> BuiltinResult<bool> {
-        self.checked = validation::optimum(self.model, x, z, self.controls, c).await?;
+        self.checked = validation::optimum(self.model, x, z, self.controls, None, c).await?;
         Ok(self.checked.as_ref().is_some_and(|checked| checked.valid))
     }
     async fn advanced(

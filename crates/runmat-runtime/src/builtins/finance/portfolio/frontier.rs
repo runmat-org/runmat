@@ -66,7 +66,7 @@ pub(super) async fn estimate(
     )?;
     work.check()?;
     let choice = Choice::parse(choice, &work)?;
-    let mut model = Model::admit(source, matches!(choice, Choice::Max), &mut work).await?;
+    let mut model = Model::admit(source, !matches!(choice, Choice::Min), &mut work).await?;
     let (weights, columns) = match choice {
         Choice::Min => (model.minimum(None, &mut work).await?, 1),
         Choice::Max => {
@@ -111,7 +111,7 @@ pub(super) async fn estimate_by_return(
         .map_err(|_| invalid("TargetReturn must be a real double vector"))?;
     targets.validate(Property::AssetMean, &mut work).await?;
 
-    let mut model = Model::admit(source, false, &mut work).await?;
+    let mut model = Model::admit(source, true, &mut work).await?;
     let targets = Targets::Explicit(targets.parts().0);
     let (weights, clamped) = model.sample(targets, &mut work).await?;
     let result = publish(weights, targets.count(), &model, products, &mut work).await?;
@@ -151,7 +151,7 @@ pub(super) async fn estimate_frontier(
             .flatten()
             .ok_or_else(|| invalid("NumPorts must be a representable positive double integer"))?,
     };
-    let mut model = Model::admit(source, false, &mut work).await?;
+    let mut model = Model::admit(source, columns > 1, &mut work).await?;
     let (weights, _) = model.sample(Targets::Grid(columns), &mut work).await?;
     publish(weights, columns, &model, products, &mut work).await
 }
@@ -217,7 +217,7 @@ struct Model<'a> {
 impl<'a> Model<'a> {
     async fn admit(
         source: &'a Value,
-        allow_net_maximum: bool,
+        targets_net_return: bool,
         work: &mut Work<'_>,
     ) -> BuiltinResult<Self> {
         let Value::Object(object) = source else {
@@ -229,13 +229,11 @@ impl<'a> Model<'a> {
             .ok_or_else(|| invalid("frontier endpoint requires NumAssets"))?;
         let trade_costs = match costs::Proportional::admit(&fields, count, work).await? {
             Some(candidate) if candidate.has_nonzero(work).await? => {
-                if !allow_net_maximum {
-                    return Err(failure(
-                        "UnsupportedTransactionCosts",
-                        "this frontier mode does not yet lower net target returns",
-                    ));
+                // The pure variance minimum does not depend on buy/sell
+                // costs or impose a return target.
+                if targets_net_return {
+                    net::require_convex_rates(&candidate, work).await?;
                 }
-                net::require_convex_rates(&candidate, work).await?;
                 Some(candidate)
             }
             _ => None,
@@ -319,7 +317,14 @@ impl<'a> Model<'a> {
             work,
         )
         .await?;
-        minimum(&mut self.feasible, p, target, work).await
+        minimum(
+            &mut self.feasible,
+            p,
+            target,
+            self.trade_costs.as_ref(),
+            work,
+        )
+        .await
     }
 
     async fn maximum(&mut self, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>> {
@@ -354,8 +359,8 @@ impl<'a> Model<'a> {
         let mut weights = backing(len, work.runtime)?;
         let min = self.minimum(None, work).await?;
         let max = self.maximum(work).await?;
-        let min_return = self.gross_return(&min, work).await?;
-        let max_return = self.gross_return(&max, work).await?;
+        let min_return = self.return_at(&min, work).await?;
+        let max_return = self.return_at(&max, work).await?;
         if min_return > max_return {
             return Err(failure(
                 "Unverified",
@@ -382,22 +387,27 @@ impl<'a> Model<'a> {
         Ok((weights, clamped))
     }
 
-    async fn gross_return(&self, weights: &[f64], work: &mut Work<'_>) -> BuiltinResult<f64> {
-        let gross = moments::gross_return(
-            weights,
-            self.mean,
-            self.risk_free,
-            self.feasible.fixed_budget(),
-            work,
-        )
-        .await?;
-        if !gross.is_finite() {
+    async fn return_at(&self, weights: &[f64], work: &mut Work<'_>) -> BuiltinResult<f64> {
+        // Net calls bracket with the actual directional portfolio they
+        // return, including its residual cash computed from these weights.
+        let fixed_budget = if self.trade_costs.is_none() {
+            self.feasible.fixed_budget()
+        } else {
+            None
+        };
+        let gross =
+            moments::gross_return(weights, self.mean, self.risk_free, fixed_budget, work).await?;
+        let value = match &self.trade_costs {
+            Some(costs) => gross - costs.deduction(weights, work).await?,
+            None => gross,
+        };
+        if !value.is_finite() {
             return Err(failure(
                 "Unverified",
                 "endpoint return overflowed double storage",
             ));
         }
-        Ok(gross)
+        Ok(value)
     }
 }
 
@@ -767,37 +777,33 @@ async fn minimum(
     feasible: &mut FeasibleSet<'_>,
     p: CscMatrix<f64>,
     target: Option<ReturnTarget<'_>>,
+    costs: Option<&costs::Proportional<'_>>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
     let cash = target.is_some_and(ReturnTarget::uses_cash);
     let f = zero_cost(p.n, work).await?;
-    let (
-        lp::Problem {
-            f,
-            a_ineq,
-            b_ineq,
-            a_eq,
-            b_eq,
-            lb,
-            ub,
-        },
-        compact,
-    ) = feasible.lower(f, cash, target, work).await?;
+    let gross_target = if costs.is_none() { target } else { None };
+    let (problem, compact) = feasible.lower(f, cash, gross_target, work).await?;
     work.check()?;
-    let outcome = qp::solve(
-        qp::Problem {
-            p,
-            f,
-            a_ineq,
-            b_ineq,
-            a_eq,
-            b_eq,
-            lb,
-            ub,
-        },
-        &mut work.cooperation,
-    )
-    .await?;
+    let outcome = match (target, costs) {
+        (Some(target), Some(costs)) => net::solve_target(p, problem, costs, target, work).await?,
+        _ => {
+            qp::solve(
+                qp::Problem {
+                    p,
+                    f: problem.f,
+                    a_ineq: problem.a_ineq,
+                    b_ineq: problem.b_ineq,
+                    a_eq: problem.a_eq,
+                    b_eq: problem.b_eq,
+                    lb: problem.lb,
+                    ub: problem.ub,
+                },
+                &mut work.cooperation,
+            )
+            .await?
+        }
+    };
     work.check()?;
     match outcome {
         qp::Termination::Optimal(point) => {

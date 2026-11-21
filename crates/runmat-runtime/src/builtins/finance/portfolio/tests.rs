@@ -1274,13 +1274,6 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         &[0.5_f64.sqrt(), 0.625_f64.sqrt(), 1.0625_f64.sqrt()],
     );
     check(ret, [3, 1], &[0.140625, 0.11328125, 0.17578125]);
-    let unresolved = block_on(frontier::estimate(&runtime, net.value(), None, 1))
-        .err()
-        .expect("do not solve a cost-bearing model using the gross frontier");
-    assert_eq!(
-        unresolved.identifier(),
-        Some("RunMat:Portfolio:UnsupportedTransactionCosts")
-    );
     // Gross return would choose the second asset alone. These signed
     // rates instead favor the smallest allowed holding in that asset;
     // the first asset's buy credit must not fund a round trip.
@@ -1324,6 +1317,61 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     check(purchases, [2, 1], &[0.09375, 0.03125]);
     check(sales, [2, 1], &[0., 0.]);
     check(ret, [1, 1], &[0.14013671875]);
+    let [limits, _, _] = block_on(frontier::estimate(&runtime, net_max.value(), None, 1)).unwrap();
+    check(limits, [2, 2], &[0.8, 0.2, 0.84375, 0.15625]);
+    let targets = tensor([3, 1], &[0.138427734375, 0.1, 0.2]);
+    let [weights, purchases, sales] = block_on(frontier::estimate_by_return(
+        &runtime,
+        net_max.value(),
+        &targets,
+        3,
+    ))
+    .unwrap();
+    let [net_returns, _] = measure(
+        &runtime,
+        &net_max,
+        weights.as_ref().unwrap().value(),
+        evaluation::Measure::Return,
+        1,
+    )
+    .unwrap();
+    check(
+        weights,
+        [2, 3],
+        &[0.821875, 0.178125, 0.8, 0.2, 0.84375, 0.15625],
+    );
+    check(
+        purchases,
+        [2, 3],
+        &[0.071875, 0.053125, 0.05, 0.075, 0.09375, 0.03125],
+    );
+    check(sales, [2, 3], &[0.; 6]);
+    check(
+        net_returns,
+        [3, 1],
+        &[0.138427734375, 0.13671875, 0.14013671875],
+    );
+    {
+        let _scope = runtime.enter();
+        let warnings = crate::warning_store::take_all();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].identifier,
+            "RunMat:Portfolio:TargetReturnOutOfRange"
+        );
+    }
+    let [grid, _, _] = block_on(frontier::estimate_frontier(
+        &runtime,
+        net_max.value(),
+        Some(&Value::Num(3.)),
+        1,
+    ))
+    .unwrap();
+    check(
+        grid,
+        [2, 3],
+        &[0.8, 0.2, 0.821875, 0.178125, 0.84375, 0.15625],
+    );
     let round_trip_credit = set_costs(
         &runtime,
         &[net_max.value().clone(), tensor([2, 1], &[-0.25, 0.1875])],
@@ -1341,6 +1389,14 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         unsupported.identifier(),
         Some("RunMat:Portfolio:UnsupportedTransactionCosts")
     );
+    let [pure_risk, _, _] = block_on(frontier::estimate(
+        &runtime,
+        round_trip_credit.value(),
+        Some(&Value::string("Min")),
+        1,
+    ))
+    .unwrap();
+    check(pure_risk, [2, 1], &[0.8, 0.2]);
     let empty = tensor([0, 0], &[]);
     assert!(set_costs(
         &runtime,

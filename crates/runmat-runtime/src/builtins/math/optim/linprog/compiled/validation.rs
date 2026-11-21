@@ -1,6 +1,9 @@
 //! Domain evidence supplements, never replaces, the canonical LP validators.
 pub(in crate::builtins::math::optim) use super::super::model::RowRole;
 use super::*;
+#[cfg(test)]
+use crate::builtins::math::optim::common::point_projection::ProjectPoint;
+use crate::builtins::math::optim::common::point_projection::{KeepPoint, PointProjection};
 use num_rational::BigRational;
 use std::future::Future;
 pub(in crate::builtins::math::optim) enum CertificateCandidate<'a> {
@@ -52,39 +55,6 @@ pub(in crate::builtins::math::optim) trait Validation {
 /// Public linprog has no additional domain beyond its supplied, already
 /// checked original LP rows. It still runs every canonical primal/KKT/exact
 /// certificate check; a compiled-model consumer must provide its own validator.
-pub(in crate::builtins::math::optim::linprog) struct KeepPoint;
-
-pub(in crate::builtins::math::optim::linprog) trait PointProjection {
-    fn apply<'a>(
-        &'a mut self,
-        point: &'a mut [f64],
-        cooperation: &'a mut ScalarCooperation,
-    ) -> impl Future<Output = BuiltinResult<bool>> + 'a;
-}
-
-impl PointProjection for KeepPoint {
-    async fn apply(&mut self, _: &mut [f64], _: &mut ScalarCooperation) -> BuiltinResult<bool> {
-        Ok(true)
-    }
-}
-
-#[cfg(test)]
-pub(in crate::builtins::math::optim::linprog) struct ProjectPoint<P>(P);
-
-#[cfg(test)]
-impl<P> PointProjection for ProjectPoint<P>
-where
-    P: std::ops::AsyncFnMut(&mut [f64], &mut ScalarCooperation) -> BuiltinResult<bool>,
-{
-    async fn apply(
-        &mut self,
-        point: &mut [f64],
-        cooperation: &mut ScalarCooperation,
-    ) -> BuiltinResult<bool> {
-        (self.0)(point, cooperation).await
-    }
-}
-
 pub(in crate::builtins::math::optim::linprog) struct SuppliedRows<P = KeepPoint> {
     exact_point: bool,
     projection: P,
