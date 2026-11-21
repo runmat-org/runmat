@@ -209,10 +209,11 @@ fn record_value(
             let additional = additional_diagnostic_results(runtime, diagnostic, artifacts)?;
             let user_result = user
                 .map(|user| {
+                    let receipts = receipts.as_deref().unwrap_or_default();
                     diagnostic_result(
                         runtime,
-                        char_value(runtime, user)?,
-                        receipts.as_deref().unwrap_or_default(),
+                        artifact_diagnostic_text(runtime, user, receipts)?,
+                        receipts,
                     )
                 })
                 .transpose()?;
@@ -231,12 +232,15 @@ fn record_value(
             )
         }
         RecordedEvent::Logged(level) => {
-            let text = if matches!(detail, TestVerbosity::None | TestVerbosity::Verbose) {
+            let receipts = receipts.as_deref().unwrap_or_default();
+            let text = if !receipts.is_empty() {
+                artifact_diagnostic_text(runtime, &diagnostic.message, receipts)?
+            } else if matches!(detail, TestVerbosity::None | TestVerbosity::Verbose) {
                 char_value(runtime, &diagnostic.message)?
             } else {
                 report
             };
-            let detail = diagnostic_result(runtime, text, receipts.as_deref().unwrap_or_default())?;
+            let detail = diagnostic_result(runtime, text, receipts)?;
             let timestamp = crate::builtins::datetime::datetime_from_observed_epoch_millis(
                 runtime,
                 diagnostic.log_epoch_millis(),
@@ -326,10 +330,11 @@ fn additional_diagnostic_results(
         let text = messages.next().expect("count from the same diagnostic");
         let receipts = artifacts
             .and_then(|owner| owner.receipts(diagnostic.additional_artifact_receipt(index)?));
+        let receipts = receipts.as_deref().unwrap_or_default();
         diagnostic_result(
             runtime,
-            char_value(runtime, text)?,
-            receipts.as_deref().unwrap_or_default(),
+            artifact_diagnostic_text(runtime, text, receipts)?,
+            receipts,
         )
         .map(|value| value.with_owned(|value| value))
     })?;
@@ -418,6 +423,24 @@ fn empty_diagnostic_results(runtime: &RuntimeContext) -> BuiltinResult<RootedVal
 
 pub(super) fn char_value(runtime: &RuntimeContext, text: &str) -> BuiltinResult<Value> {
     char_parts(runtime, &[text])
+}
+
+pub(super) fn artifact_diagnostic_text(
+    runtime: &RuntimeContext,
+    message: &str,
+    receipts: &[super::LocalTestArtifactReceipt],
+) -> BuiltinResult<Value> {
+    if receipts.is_empty() {
+        return char_value(runtime, message);
+    }
+    let mut parts = vec![message];
+    for receipt in receipts {
+        let path = receipt.path.to_str().ok_or_else(|| {
+            projection("published test artifact path cannot be represented as text".into())
+        })?;
+        parts.extend(["\n", path]);
+    }
+    char_parts(runtime, &parts)
 }
 
 fn char_parts(runtime: &RuntimeContext, parts: &[&str]) -> BuiltinResult<Value> {

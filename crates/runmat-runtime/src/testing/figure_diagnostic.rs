@@ -275,20 +275,7 @@ impl FigureDiagnostic {
         })?
         .ok_or_else(invalid_handle)?;
         let artifacts = super::records::artifacts_value(runtime, receipts)?;
-        let text = if receipts.is_empty() {
-            super::records::char_value(runtime, message)?
-        } else {
-            let mut text = message.to_owned();
-            for receipt in receipts {
-                let path = receipt
-                    .path
-                    .to_str()
-                    .ok_or_else(|| invalid("published artifact path is not valid text").build())?;
-                text.push('\n');
-                text.push_str(path);
-            }
-            super::records::char_value(runtime, &text)?
-        };
+        let text = super::records::artifact_diagnostic_text(runtime, message, receipts)?;
         let updates = [("DiagnosticText", &text), ("Artifacts", artifacts.value())];
         let mut successor = snapshot.clone();
         crate::execution::object::replacement::replace_properties(

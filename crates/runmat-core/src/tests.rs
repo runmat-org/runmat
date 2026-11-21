@@ -11082,6 +11082,7 @@ logged = records(1).LoggedDiagnosticResult.Artifacts;
 user = records(2).TestDiagnosticResults.Artifacts;
 additional = records(2).AdditionalDiagnosticResults.Artifacts;
 assert(isa(user, 'matlab.automation.diagnostics.FileArtifact'));
+assert(contains(records(2).TestDiagnosticResults.DiagnosticText, user.FullPath));
 assert(strcmp(logged.Location, user.Location) && strcmp(user.Location, additional.Location));
 assert(~strcmp(logged.Name, user.Name) && ~strcmp(user.Name, additional.Name));
 assert(startsWith(user.Name, 'Selected_') && endsWith(user.Name, '.fig'));
