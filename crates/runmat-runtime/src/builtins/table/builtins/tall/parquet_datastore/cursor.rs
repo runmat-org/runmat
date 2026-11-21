@@ -159,8 +159,10 @@ pub(super) async fn first_group(
                 ))
                 .await?
             {
+                let (selected_path, _) =
+                    file.metadata().map_err(|cause| filesystem(caller, cause))?;
                 return Ok(Some((
-                    path,
+                    selected_path.to_owned(),
                     ParquetDatastorePosition {
                         file: file_index,
                         row_group,

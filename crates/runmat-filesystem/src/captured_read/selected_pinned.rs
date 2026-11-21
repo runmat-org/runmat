@@ -69,6 +69,14 @@ impl SelectedPinnedFile<'_> {
         self.size
     }
 
+    /// Observe the exact selected file name and physical byte extent without
+    /// opening data or revealing the provider's internal version identifier.
+    /// The selected owner must still be active even for metadata-only users.
+    pub fn metadata(&self) -> io::Result<(&Path, u64)> {
+        self.input.revalidate()?;
+        Ok((&self.path, self.size))
+    }
+
     /// Read exactly one bounded range through the original selected provider.
     /// The provider must explicitly implement immutable range reads.
     pub async fn read_range(&self, offset: u64, length: usize) -> io::Result<Vec<u8>> {

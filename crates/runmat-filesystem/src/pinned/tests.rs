@@ -336,6 +336,7 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
             let path = PathBuf::from("/source.m");
             let file = view.file(&path).await.unwrap();
             assert_eq!(file.size(), 8);
+            assert_eq!(file.metadata().unwrap(), (Path::new("/source.m"), 8));
             assert_eq!(file.read_range(2, 3).await.unwrap(), b"igi");
             assert_eq!(
                 file.read_range(7, 2).await.unwrap_err().kind(),
@@ -346,6 +347,11 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
         })
         .await
         .unwrap();
+    let file = pinned.run(view.file(&path)).await.unwrap().unwrap();
+    assert!(
+        file.metadata().is_err(),
+        "a retained receipt does not grant metadata access outside its selection"
+    );
     assert!(view.file(&path).await.is_err());
     let inline = PinnedFsProvider::new(
         base.clone(),

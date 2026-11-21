@@ -153,6 +153,26 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// Project the next inventory member into the existing selected file
+    /// owner. File metadata and data readers share this boundary; a filename
+    /// projection alone cannot confer a new input version.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::builtins::table::builtins::tall) async fn next_file<'input>(
+        &mut self,
+        input: &'input SelectedPinnedInputView,
+        runtime: &RuntimeContext,
+        caller: &'static str,
+    ) -> BuiltinResult<Option<runmat_filesystem::SelectedPinnedFile<'input>>> {
+        let Some(path) = self.next(input, runtime).await? else {
+            return Ok(None);
+        };
+        input
+            .file(&path)
+            .await
+            .map(Some)
+            .map_err(|cause| filesystem(caller, cause))
+    }
+
     pub(in crate::builtins::table::builtins::tall) async fn next(
         &mut self,
         input: &SelectedPinnedInputView,

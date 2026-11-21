@@ -40,19 +40,10 @@ pub(in crate::builtins::table::builtins) async fn variable_names(
                 &source.paths,
                 locations::Options::parquet(&descriptor, CALLER)?,
             );
-            let path = authority
-                .guard(paths.next(&authority.input, runtime))
+            let file = authority
+                .guard(paths.next_file(&authority.input, runtime, CALLER))
                 .await?
                 .ok_or_else(|| invalid(CALLER))?;
-            let file = authority
-                .guard(async {
-                    authority
-                        .input
-                        .file(&path)
-                        .await
-                        .map_err(|cause| filesystem(CALLER, cause))
-                })
-                .await?;
             let names = authority
                 .guard(PinnedParquetBatches::variable_names(
                     runtime,
@@ -130,19 +121,10 @@ pub(super) async fn evaluate(
     let mut binding = None;
     let mut locations =
         locations::Cursor::new(paths, locations::Options::parquet(descriptor, "gather")?);
-    while let Some(path) = authority
-        .guard(locations.next(&authority.input, runtime))
+    while let Some(file) = authority
+        .guard(locations.next_file(&authority.input, runtime, "gather"))
         .await?
     {
-        let file = authority
-            .guard(async {
-                authority
-                    .input
-                    .file(&path)
-                    .await
-                    .map_err(|source| filesystem("gather", source))
-            })
-            .await?;
         let mut reader = authority
             .guard(PinnedParquetBatches::open(
                 runtime,
