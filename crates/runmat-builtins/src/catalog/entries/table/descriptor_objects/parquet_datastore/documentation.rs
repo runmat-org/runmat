@@ -33,7 +33,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Use `readall(ds)` for the same complete native serial scan. Set `RowFilter` to a typed `rowfilter` condition to return matching rows. Predicates may reference variables that are not returned. Filtering checks the original Arrow values before converting nulls or projecting the output.",
                 "Datastore aliases share the original selected cursor. Use `ds.read()` for one row group or one file, according to `ReadSize`. Rows that do not match the filter are omitted; an entire read can return a typed empty table or timetable. `ds.hasdata()` checks for another read unit and `ds.reset()` restarts that selection.",
                 "Use `ds.preview()` to view up to eight matching table rows from the start. Preview leaves the shared cursor unchanged, including after a read or at exhaustion. Timetable preview is not yet supported.",
-                "Numeric `ReadSize` is retained for full scans, but not yet supported by `read`. Reset before switching a partially read file to file mode. The second `read` output and FileSet inputs are not yet supported.",
+                "Without a `RowFilter`, numeric `ReadSize` returns up to that many observations per read across row groups and files, with a shorter final read at exhaustion. Numeric reads with a filter and the second `read` output are not yet supported. Reset after changing the read mode on a partially read datastore. FileSet inputs are not yet supported.",
             ],
         },
     ],

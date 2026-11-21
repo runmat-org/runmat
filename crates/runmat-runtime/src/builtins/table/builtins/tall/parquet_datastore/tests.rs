@@ -585,44 +585,88 @@ async fn verify_preview(runtime: &RuntimeContext) {
         .await
         .unwrap();
     let read = || cursor::methods::read_group(runtime, &ds, || {});
-    let find_ids = |result: &RootedValue| {
-        let Value::Object(table) = result.value() else {
-            panic!("preview table");
-        };
-        let variables = crate::builtins::table::table_variables_ref(table)
-            .unwrap()
-            .unwrap();
-        let Some(Value::Tensor(ids)) = variables.fields.get("id") else {
-            panic!("typed ids");
-        };
-        (0..ids.len())
-            .map(|i| ids.numeric_value_at(i).unwrap())
-            .collect::<Vec<_>>()
-    };
     let first = read().await.unwrap();
-    assert_eq!(find_ids(&first), [FIRST, FIRST + 1].map(NumericScalar::U64));
+    assert_eq!(
+        typed_ids(&first),
+        [FIRST, FIRST + 1].map(NumericScalar::U64)
+    );
     let preview = preview_table(runtime, &ds).await;
     assert_eq!(
-        find_ids(&preview),
+        typed_ids(&preview),
         (FIRST..FIRST + 8)
             .map(NumericScalar::U64)
             .collect::<Vec<_>>()
     );
     let next = read().await.unwrap();
     assert_eq!(
-        find_ids(&next),
+        typed_ids(&next),
         [FIRST + 2, FIRST + 3].map(NumericScalar::U64)
     );
     for _ in 0..3 {
         read().await.unwrap();
     }
     assert_eq!(
-        find_ids(&preview_table(runtime, &ds).await),
-        find_ids(&preview)
+        typed_ids(&preview_table(runtime, &ds).await),
+        typed_ids(&preview)
     );
     assert_eq!(
         read().await.unwrap_err().identifier(),
         Some("RunMat:parquetDatastore:NoData")
+    );
+}
+
+fn typed_ids(result: &RootedValue) -> Vec<NumericScalar> {
+    let Value::Object(table) = result.value() else {
+        panic!("Parquet table");
+    };
+    let variables = crate::builtins::table::table_variables_ref(table)
+        .unwrap()
+        .unwrap();
+    let Some(Value::Tensor(ids)) = variables.fields.get("id") else {
+        panic!("typed ids");
+    };
+    (0..ids.len())
+        .map(|i| ids.numeric_value_at(i).unwrap())
+        .collect()
+}
+
+async fn verify_numeric_cursor(runtime: &RuntimeContext, paths: &Value) {
+    use crate::object::dispatch::call_method_or_member_index_with_fallback_in_context as method;
+    let ds = crate::call_builtin_async_in_context(
+        runtime,
+        "parquetDatastore",
+        &[paths.clone(), Value::from("ReadSize"), Value::Num(3.0)],
+    )
+    .await
+    .unwrap();
+    let call = |name: &'static str, outputs: usize| {
+        method(
+            runtime,
+            ds.value().clone(),
+            name.into(),
+            Vec::new(),
+            outputs,
+            None,
+            None,
+        )
+    };
+    for ids in [0..3, 3..6, 6..7] {
+        let more = call("hasdata", 1).await.unwrap().try_into_single().unwrap();
+        assert_eq!(more.value(), &Value::Bool(true));
+        let result = call("read", 1).await.unwrap().try_into_single().unwrap();
+        assert_eq!(
+            typed_ids(&result),
+            ids.map(|offset| NumericScalar::U64(FIRST + offset))
+                .collect::<Vec<_>>()
+        );
+    }
+    let more = call("hasdata", 1).await.unwrap().try_into_single().unwrap();
+    assert_eq!(more.value(), &Value::Bool(false));
+    call("reset", 0).await.unwrap();
+    let first = call("read", 1).await.unwrap().try_into_single().unwrap();
+    assert_eq!(
+        typed_ids(&first),
+        [FIRST, FIRST + 1, FIRST + 2].map(NumericScalar::U64)
     );
 }
 
@@ -743,6 +787,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 verify_projection(&runtime, &paths).await;
                 verify_filter(&runtime, &paths).await;
                 verify_preview(&runtime).await;
+                verify_numeric_cursor(&runtime, &paths).await;
                 let cursor = verify_cursor(&runtime, &paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
                     .await

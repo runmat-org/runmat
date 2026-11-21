@@ -18,6 +18,9 @@ use bytes::Bytes;
 use runmat_filesystem::SelectedPinnedFile;
 use std::{ops::Range, sync::Arc};
 
+mod window;
+pub(in crate::builtins::table) use window::{PhysicalWindow, ReadSelection};
+
 pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
     file: SelectedPinnedFile<'a>,
     options: ParquetReadOptions,
@@ -26,6 +29,7 @@ pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
     group: Option<ParquetRecordBatchReader>,
     emitted: bool,
     finished: bool,
+    physical_window: Option<PhysicalWindow>,
 }
 
 impl<'a> PinnedParquetBatches<'a> {
@@ -84,7 +88,7 @@ impl<'a> PinnedParquetBatches<'a> {
         controls: &DatastoreProjectionOptions,
         binding: &mut Option<ParquetDatastoreBinding>,
         batch_rows: Option<usize>,
-        exact_group: Option<usize>,
+        selection: ReadSelection,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Self> {
         require_ordinary(runtime, allocation)?;
@@ -104,14 +108,29 @@ impl<'a> PinnedParquetBatches<'a> {
             *binding = Some(first);
             result
         };
-        let row_groups = match exact_group {
-            Some(group) if group < decoder.metadata().num_row_groups() => vec![group],
-            Some(_) => return Err(invalid_argument("Parquet row group is no longer selected")),
-            None => selected_row_groups(decoder.metadata().num_row_groups(), &options)?,
+        let (row_groups, selected, physical_window) = match selection {
+            ReadSelection::Rows { group, row, count } => {
+                let planned = window::plan(decoder.metadata(), group, row, count, check)?;
+                (planned.groups, planned.selection, Some(planned.window))
+            }
+            ReadSelection::Group(group) if group < decoder.metadata().num_row_groups() => {
+                (vec![group], None, None)
+            }
+            ReadSelection::Group(_) => {
+                return Err(invalid_argument("Parquet row group is no longer selected"))
+            }
+            ReadSelection::All => (
+                selected_row_groups(decoder.metadata().num_row_groups(), &options)?,
+                None,
+                None,
+            ),
         };
         let mut decoder = decoder
             .with_projection(projection.mask())
             .with_row_groups(row_groups);
+        if let Some(rows) = selected {
+            decoder = decoder.with_row_selection(rows);
+        }
         if let Some(rows) = batch_rows {
             decoder = decoder.with_batch_size(rows);
         }
@@ -124,7 +143,12 @@ impl<'a> PinnedParquetBatches<'a> {
             group: None,
             emitted: false,
             finished: false,
+            physical_window,
         })
+    }
+
+    pub(in crate::builtins::table) fn physical_window(&self) -> Option<PhysicalWindow> {
+        self.physical_window
     }
 
     pub(in crate::builtins::table) async fn next(

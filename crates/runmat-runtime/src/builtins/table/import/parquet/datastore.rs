@@ -194,6 +194,11 @@ impl DatastoreProjectionOptions {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::builtins::table) fn has_row_filter(&self) -> bool {
+        self.row_filter.is_some()
+    }
+
     fn validate(&self) -> BuiltinResult<()> {
         if self.output == Some(ParquetOutputType::Table) && self.row_times.is_some() {
             return Err(invalid_argument(

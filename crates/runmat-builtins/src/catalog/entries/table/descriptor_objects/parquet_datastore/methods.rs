@@ -21,7 +21,7 @@ const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
     arity: BuiltinParamArity::Required,
     default: None,
     description:
-        "Table or timetable from the next row group or file, including an empty filtered result.",
+        "Table or timetable from the next row group, file, or unfiltered numeric row window.",
 };
 const TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PARQUET_DATASTORE.TOO_MANY_OUTPUTS",

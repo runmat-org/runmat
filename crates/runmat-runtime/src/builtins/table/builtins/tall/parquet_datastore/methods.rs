@@ -1,6 +1,9 @@
 //! Operations over the original committed position of a selected receiver.
 use super::*;
 
+#[path = "numeric.rs"]
+mod numeric;
+
 pub(in crate::builtins::table::builtins::tall) async fn preview(
     runtime: Option<RuntimeContext>,
     requested: Option<usize>,
@@ -58,7 +61,8 @@ pub(in crate::builtins::table::builtins::tall) async fn has_data(
             let descriptor = snapshot(receiver.value(), CALLER)?;
             let (transaction, source) = begin(runtime, &allocation, &descriptor, CALLER)?;
             descriptor_batch_rows(runtime, &descriptor, CALLER)?;
-            DatastoreProjectionOptions::from_descriptor(&descriptor)?;
+            let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
+            numeric::admit_mode(read_size(&descriptor, CALLER)?, &controls, CALLER)?;
             let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
             // A physical unit can still be read even when its accepted result
             // is empty. Availability never consumes or materializes it.
@@ -165,119 +169,32 @@ async fn read_selected(
             let descriptor = snapshot(receiver.value(), CALLER)?;
             descriptor_batch_rows(runtime, &descriptor, CALLER)?;
             let mode = read_size(&descriptor, CALLER)?;
-            if matches!(mode, ReadSize::Rows(_)) {
-                return Err(error(
-                    CALLER,
-                    "RunMat:parquetDatastore:NumericReadSizeUnavailable",
-                    "numeric ReadSize batching is not available",
-                ));
-            }
             let descriptor_controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
+            numeric::admit_mode(mode, &descriptor_controls, CALLER)?;
             let (transaction, source) = begin(runtime, allocation, &descriptor, CALLER)?;
             let authority = BatchAuthority::selected(runtime, allocation, &source.generation)?;
             let original = transaction.position();
-            let (path, mut position) = first_group(
-                &authority,
-                &source.paths,
-                locations::Options::parquet(&descriptor, CALLER)?,
-                original,
-                CALLER,
-            )
-            .await?
-            .ok_or_else(|| {
-                error(
-                    CALLER,
-                    "RunMat:parquetDatastore:NoData",
-                    "the datastore is exhausted",
-                )
-            })?;
-            if position.row != 0 {
-                return Err(owner_error(
-                    CALLER,
-                    ParquetDatastoreCursorError::InvalidAdvance,
-                ));
-            }
-            if mode == ReadSize::File && position.file == original.file && original.row_group != 0 {
-                return Err(error(
-                    CALLER,
-                    "RunMat:parquetDatastore:ReadSizeTransition",
-                    "reset the datastore before switching a partially read file to file mode",
-                ));
-            }
-            let file = authority
-                .guard(async {
-                    authority
-                        .input
-                        .file(&path)
-                        .await
-                        .map_err(|source| filesystem(CALLER, source))
-                })
-                .await?;
-            let check = || authority.check();
-            // The first pinned schema owns every read, even when this unit
-            // starts in another file or the first file contains zero rows.
-            let mut binding = if position.file == 0 {
-                None
-            } else {
-                let mut inventory = locations::Cursor::new(
+            let (output, position) = if let ReadSize::Rows(rows) = mode {
+                numeric::read(
+                    &authority,
                     &source.paths,
-                    locations::Options::parquet(&descriptor, CALLER)?,
-                );
-                let first = authority
-                    .guard(inventory.next(&authority.input, runtime))
-                    .await?
-                    .ok_or_else(|| invalid(CALLER))?;
-                let first = authority
-                    .guard(async {
-                        authority
-                            .input
-                            .file(&first)
-                            .await
-                            .map_err(|cause| filesystem(CALLER, cause))
-                    })
-                    .await?;
-                Some(
-                    authority
-                        .guard(PinnedParquetBatches::prepare_binding(
-                            runtime,
-                            allocation,
-                            &first,
-                            &descriptor_controls,
-                            &check,
-                        ))
-                        .await?,
-                )
-            };
-            let mut reader = authority
-                .guard(PinnedParquetBatches::open(
-                    runtime,
-                    allocation,
-                    file,
+                    &descriptor,
                     &descriptor_controls,
-                    &mut binding,
-                    None,
-                    (mode == ReadSize::RowGroup).then_some(position.row_group),
-                    &check,
-                ))
-                .await?;
-            let mut output = Suffix::new(None);
-            while let Some(batch) = authority
-                .guard(reader.next(runtime, allocation, &check))
+                    original,
+                    rows,
+                )
                 .await?
-            {
-                authority
-                    .guard(output.append(runtime, allocation, batch))
-                    .await?;
-            }
-            let output = authority.guard(output.finish(runtime, allocation)).await?;
-            drop(reader);
-            let overflow = || owner_error(CALLER, ParquetDatastoreCursorError::InvalidAdvance);
-            if mode == ReadSize::RowGroup {
-                position.row_group = position.row_group.checked_add(1).ok_or_else(overflow)?;
             } else {
-                position.file = position.file.checked_add(1).ok_or_else(overflow)?;
-                position.row_group = 0;
-            }
+                read_unit(
+                    &authority,
+                    &source.paths,
+                    &descriptor,
+                    &descriptor_controls,
+                    original,
+                    mode,
+                )
+                .await?
+            };
             before_commit();
             before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
             drop(authority);
@@ -287,4 +204,118 @@ async fn read_selected(
             Ok(output)
         })
         .await
+}
+
+async fn read_unit(
+    authority: &BatchAuthority<'_>,
+    paths: &[PathBuf],
+    descriptor: &ObjectInstance,
+    controls: &DatastoreProjectionOptions,
+    original: ParquetDatastorePosition,
+    mode: ReadSize,
+) -> BuiltinResult<(RootedValue, ParquetDatastorePosition)> {
+    const CALLER: &str = "read";
+    let runtime = authority.runtime;
+    let allocation = authority.allocation;
+    let (path, mut position) = first_group(
+        authority,
+        paths,
+        locations::Options::parquet(descriptor, CALLER)?,
+        original,
+        CALLER,
+    )
+    .await?
+    .ok_or_else(|| {
+        error(
+            CALLER,
+            "RunMat:parquetDatastore:NoData",
+            "the datastore is exhausted",
+        )
+    })?;
+    if position.row != 0 {
+        return Err(owner_error(
+            CALLER,
+            ParquetDatastoreCursorError::InvalidAdvance,
+        ));
+    }
+    if mode == ReadSize::File && position.file == original.file && original.row_group != 0 {
+        return Err(error(
+            CALLER,
+            "RunMat:parquetDatastore:ReadSizeTransition",
+            "reset the datastore before switching a partially read file to file mode",
+        ));
+    }
+    let file = authority
+        .guard(async {
+            authority
+                .input
+                .file(&path)
+                .await
+                .map_err(|source| filesystem(CALLER, source))
+        })
+        .await?;
+    let check = || authority.check();
+    // The first pinned schema owns every read, even when this unit
+    // starts in another file or the first file contains zero rows.
+    let mut binding = if position.file == 0 {
+        None
+    } else {
+        let mut inventory =
+            locations::Cursor::new(paths, locations::Options::parquet(descriptor, CALLER)?);
+        let first = authority
+            .guard(inventory.next(&authority.input, runtime))
+            .await?
+            .ok_or_else(|| invalid(CALLER))?;
+        let first = authority
+            .guard(async {
+                authority
+                    .input
+                    .file(&first)
+                    .await
+                    .map_err(|cause| filesystem(CALLER, cause))
+            })
+            .await?;
+        Some(
+            authority
+                .guard(PinnedParquetBatches::prepare_binding(
+                    runtime, allocation, &first, controls, &check,
+                ))
+                .await?,
+        )
+    };
+    let mut reader = authority
+        .guard(PinnedParquetBatches::open(
+            runtime,
+            allocation,
+            file,
+            controls,
+            &mut binding,
+            None,
+            if mode == ReadSize::RowGroup {
+                ReadSelection::Group(position.row_group)
+            } else {
+                ReadSelection::All
+            },
+            &check,
+        ))
+        .await?;
+    let mut output = Suffix::new(None);
+    while let Some(batch) = authority
+        .guard(reader.next(runtime, allocation, &check))
+        .await?
+    {
+        authority
+            .guard(output.append(runtime, allocation, batch))
+            .await?;
+    }
+    let output = authority.guard(output.finish(runtime, allocation)).await?;
+    drop(reader);
+    let overflow = || owner_error(CALLER, ParquetDatastoreCursorError::InvalidAdvance);
+    if mode == ReadSize::RowGroup {
+        position.row_group = position.row_group.checked_add(1).ok_or_else(overflow)?;
+    } else {
+        position.file = position.file.checked_add(1).ok_or_else(overflow)?;
+        position.row_group = 0;
+    }
+    Ok((output, position))
 }

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::builtins::table::{
     builtins::constructors::array_datastore_positive_double_integer,
-    import::{DatastoreProjectionOptions, PinnedParquetBatches},
+    import::{DatastoreProjectionOptions, PinnedParquetBatches, ReadSelection},
     prelude::PARQUET_DATASTORE_CLASS,
 };
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
@@ -165,7 +165,7 @@ async fn scan(
                 prefix
                     .map(|rows| batch_size.map_or(rows, |size| size.min(rows)))
                     .or(batch_size),
-                None,
+                ReadSelection::All,
                 &check,
             ))
             .await?;
