@@ -482,7 +482,7 @@ mod tests {
             run_tail(runmat_value::Value::string("hello\r\n\nthere\n"), 1.0);
             run_tail(
                 runmat_value::Value::StringArray(
-                    runmat_value::StringArray::new(
+                    runmat_value::StringArray::from_elements_unbounded(
                         vec![
                             "a".into(),
                             "🙂".into(),
