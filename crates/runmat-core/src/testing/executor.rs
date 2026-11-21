@@ -212,7 +212,7 @@ impl<'a> CoreTestExecutor<'a> {
         request: &ExecutionRequest,
         unit: ExecutableUnit,
         invocation: ProcedureInvocation,
-        failure_receiver: Option<runmat_value::ObjectInstance>,
+        failure_receiver: Option<RootedValue>,
     ) -> Result<ExecutionResponse, ExecutionFailure> {
         let runtime = self.session.runtime_context().clone();
         let guard = install_test_context_in(
@@ -247,7 +247,7 @@ impl<'a> CoreTestExecutor<'a> {
             handle.bind_local_artifacts(artifacts.clone());
         }
         if let Some(receiver) = failure_receiver {
-            handle.bind_failure_diagnostic_receiver(receiver);
+            handle.bind_selected_case_receiver(receiver);
             handle.bind_shared_fixture_receivers(Rc::clone(&self.shared_fixture_receivers));
         }
         reset_console_output(&runtime);

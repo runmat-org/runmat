@@ -8,8 +8,13 @@ pub(super) fn invocation_for(
     unit: &ExecutableUnit,
     procedure: &ProcedureDescriptor,
     parameters: &[runmat_test::descriptor::ParameterDescriptor],
-) -> Result<(ProcedureInvocation, Option<runmat_value::ObjectInstance>), runmat_runtime::RuntimeError>
-{
+) -> Result<
+    (
+        ProcedureInvocation,
+        Option<runmat_runtime::execution::RootedValue>,
+    ),
+    runmat_runtime::RuntimeError,
+> {
     if procedure.kind == ProcedureKind::ScriptSection {
         return Ok((ProcedureInvocation::entrypoint(), None));
     }
@@ -41,12 +46,8 @@ pub(super) fn invocation_for(
                 .unwrap_or("matlab.unittest.FunctionTestCase"),
             fields.iter().map(|(key, value)| (*key, value)),
         )?;
-        if let Value::Object(receiver) = test_case.value() {
-            failure_receiver = Some(receiver.clone());
-        }
-        // The projected TestCase contains only the admitted scalar text above,
-        // not newly allocated GC identities.
-        arguments.push(test_case.with_owned(|value| value));
+        arguments.push(test_case.value().clone());
+        failure_receiver = Some(test_case);
     }
     for parameter in parameters {
         arguments.push(super::value::from_json(&parameter.value).map_err(projection_error)?);
