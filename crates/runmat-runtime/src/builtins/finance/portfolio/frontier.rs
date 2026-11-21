@@ -302,18 +302,23 @@ impl<'a> Model<'a> {
 
     async fn minimum(
         &mut self,
-        target: Option<f64>,
+        target: Option<(f64, &[f64])>,
         work: &mut Work<'_>,
     ) -> BuiltinResult<Vec<f64>> {
-        let target = target.map(|rhs| ReturnTarget {
-            mean: self.mean,
-            rate: self.risk_free,
-            rhs,
+        let target = target.map(|(rhs, lower)| {
+            (
+                ReturnTarget {
+                    mean: self.mean,
+                    rate: self.risk_free,
+                    rhs,
+                },
+                lower,
+            )
         });
         let p = covariance_upper(
             self.feasible.count,
             self.covariance,
-            target.is_some_and(ReturnTarget::uses_cash),
+            target.is_some_and(|(target, _)| target.uses_cash()),
             work,
         )
         .await?;
@@ -380,7 +385,7 @@ impl<'a> Model<'a> {
                 clamped |= target > max_return;
                 append_weights(&mut weights, &max, work).await?;
             } else {
-                let point = self.minimum(Some(target), work).await?;
+                let point = self.minimum(Some((target, &min)), work).await?;
                 append_weights(&mut weights, &point, work).await?;
             }
         }
@@ -776,17 +781,23 @@ async fn zero_cost(count: usize, work: &mut Work<'_>) -> BuiltinResult<Vec<f64>>
 async fn minimum(
     feasible: &mut FeasibleSet<'_>,
     p: CscMatrix<f64>,
-    target: Option<ReturnTarget<'_>>,
+    target: Option<(ReturnTarget<'_>, &[f64])>,
     costs: Option<&costs::Proportional<'_>>,
     work: &mut Work<'_>,
 ) -> BuiltinResult<Vec<f64>> {
-    let cash = target.is_some_and(ReturnTarget::uses_cash);
+    let cash = target.is_some_and(|(target, _)| target.uses_cash());
     let f = zero_cost(p.n, work).await?;
-    let gross_target = if costs.is_none() { target } else { None };
+    let gross_target = if costs.is_none() {
+        target.map(|(target, _)| target)
+    } else {
+        None
+    };
     let (problem, compact) = feasible.lower(f, cash, gross_target, work).await?;
     work.check()?;
     let outcome = match (target, costs) {
-        (Some(target), Some(costs)) => net::solve_target(p, problem, costs, target, work).await?,
+        (Some((target, lower)), Some(costs)) => {
+            net::solve_target(p, problem, costs, target, lower, work).await?
+        }
         _ => {
             qp::solve(
                 qp::Problem {

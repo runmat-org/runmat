@@ -41,6 +41,11 @@ impl Prepared {
     pub(in crate::builtins::math::optim) fn algorithm(&self) -> runmat_builtins::OptimAlgorithm {
         self.controls.algorithm
     }
+
+    #[cfg(test)]
+    pub(super) fn constraint_tolerance(&self) -> f64 {
+        self.controls.feasibility
+    }
 }
 pub(in crate::builtins::math::optim) async fn prepare(
     problem: Problem,

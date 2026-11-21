@@ -93,6 +93,75 @@ impl TradeLayout {
         Ok(true)
     }
 
+    async fn project_target(
+        self,
+        point: &mut [f64],
+        costs: &costs::Proportional<'_>,
+        target: ReturnTarget<'_>,
+        lower: &[f64],
+        tolerance: f64,
+        cooperation: &mut ScalarCooperation,
+    ) -> BuiltinResult<bool> {
+        let initial = costs.initial();
+        if lower.len() != self.assets || !self.project(point, initial, cooperation).await? {
+            return Ok(false);
+        }
+        let proposal = canonical_return(target, costs, |asset| point[asset], cooperation).await?;
+        if !proposal.is_finite() {
+            return Ok(false);
+        }
+        if (proposal - target.rhs).abs() <= tolerance {
+            return Ok(true);
+        }
+        let low_return = canonical_return(target, costs, |asset| lower[asset], cooperation).await?;
+        if proposal < target.rhs || !low_return.is_finite() || low_return >= target.rhs {
+            return Ok(false);
+        }
+
+        // Net return is continuous and concave for the admitted fees. Along
+        // this segment its >= target region is an interval containing the
+        // proposal. Bisect in binary64 order (at most 62 probes) without
+        // rounding a transaction knot or retaining a trial portfolio.
+        let (mut lo, mut hi) = (0_u64, 1.0_f64.to_bits());
+        while hi - lo > 1 {
+            let middle = lo + (hi - lo) / 2;
+            let fraction = f64::from_bits(middle);
+            let value = canonical_return(
+                target,
+                costs,
+                |asset| interpolate(lower[asset], point[asset], fraction),
+                cooperation,
+            )
+            .await?;
+            if !value.is_finite() {
+                return Ok(false);
+            }
+            if value >= target.rhs {
+                hi = middle;
+            } else {
+                lo = middle;
+            }
+        }
+        let fraction = f64::from_bits(hi);
+        for (prior, proposed) in lower
+            .chunks(Work::CHUNK)
+            .zip(point[..self.assets].chunks_mut(Work::CHUNK))
+        {
+            for (&from, to) in prior.iter().zip(proposed.iter_mut()) {
+                *to = interpolate(from, *to, fraction);
+            }
+            cooperation.completed(prior.len() as u64).await?;
+        }
+        if !self.project(point, initial, cooperation).await? {
+            return Ok(false);
+        }
+        let value = canonical_return(target, costs, |asset| point[asset], cooperation).await?;
+        // Neither the segment nor the public return arithmetic certifies
+        // variance or linear feasibility. The original QP's tight-row and
+        // full KKT checks run next on these same holdings/cash/trades.
+        Ok(value.is_finite() && (value - target.rhs).abs() <= tolerance)
+    }
+
     fn holdings(self, mut point: Vec<f64>) -> BuiltinResult<Vec<f64>> {
         if point.len() != self.columns {
             return Err(failure(
@@ -103,6 +172,96 @@ impl TradeLayout {
         point.truncate(self.original);
         Ok(point)
     }
+}
+
+fn interpolate(from: f64, to: f64, fraction: f64) -> f64 {
+    if fraction == 1. {
+        return to;
+    }
+    if from.is_sign_negative() == to.is_sign_negative() {
+        (to - from).mul_add(fraction, from)
+    } else {
+        from.mul_add(1. - fraction, to * fraction)
+    }
+}
+
+async fn canonical_return(
+    target: ReturnTarget<'_>,
+    costs: &costs::Proportional<'_>,
+    holding: impl Fn(usize) -> f64,
+    cooperation: &mut ScalarCooperation,
+) -> BuiltinResult<f64> {
+    let mut gross = moments::GrossReturn::new(target.rate, None);
+    let mut charge = 0.;
+    for (chunk, means) in target.mean.chunks(Work::CHUNK).enumerate() {
+        for (offset, &mean) in means.iter().enumerate() {
+            let asset = chunk * Work::CHUNK + offset;
+            let weight = holding(asset);
+            gross.add(weight, mean);
+            charge = costs.accumulate(asset, weight, charge);
+        }
+        cooperation.completed(means.len() as u64).await?;
+    }
+    Ok(gross.finish() - charge)
+}
+
+#[test]
+fn net_target_checks_canonical_return_when_the_assembled_row_rounds_differently() {
+    futures::executor::block_on(async {
+        let runtime = RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let mut work = Work::capture_for(&runtime, "estimateFrontierByReturn").unwrap();
+        let holdings = [1.0e8_f64, 1.0e8_f64 + 1.];
+        let mean = [1.0e8_f64, -(1.0e8_f64 - 1.)];
+        let initial = Value::Tensor(Tensor::new_2d(holdings.to_vec(), 2, 1).unwrap());
+        let buy = Value::Tensor(Tensor::new_2d(vec![0.0625; 2], 2, 1).unwrap());
+        let empty = Value::Tensor(Tensor::zeros2(0, 0));
+        let mut fields: Fields<'_> = [None; Property::ALL.len()];
+        fields[Property::BuyCost as usize] = Some(&buy);
+        fields[Property::SellCost as usize] = Some(&empty);
+        fields[Property::InitPort as usize] = Some(&initial);
+        let costs = costs::Proportional::admit(&fields, 2, &mut work)
+            .await
+            .unwrap()
+            .unwrap();
+        let target = ReturnTarget {
+            mean: &mean,
+            rate: 0.,
+            rhs: 0.,
+        };
+        let mut point = [holdings[0], holdings[1], 0., 0., 0., 0.];
+        // The products round to opposite equal numbers in the supplied row.
+        // The actual Portfolio proxy uses FMA and sees one full unit instead.
+        assert_eq!(holdings[0] * mean[0] + holdings[1] * mean[1], 0.);
+        assert_eq!(
+            canonical_return(target, &costs, |asset| point[asset], &mut work.cooperation)
+                .await
+                .unwrap(),
+            1.
+        );
+        // Adjacent risky holdings bracket the target but no representable
+        // portfolio on this segment reaches it within the solver tolerance.
+        let lower = [holdings[0], holdings[1].next_up()];
+        assert!(
+            canonical_return(target, &costs, |asset| lower[asset], &mut work.cooperation)
+                .await
+                .unwrap()
+                < 0.
+        );
+        let layout = TradeLayout::new(2, 2, &work).unwrap();
+        assert!(!layout
+            .project_target(
+                &mut point,
+                &costs,
+                target,
+                &lower,
+                1.0e-8,
+                &mut work.cooperation,
+            )
+            .await
+            .unwrap());
+    });
 }
 
 pub(super) async fn solve_maximum(
@@ -133,10 +292,10 @@ pub(super) async fn solve_target(
     problem: lp::Problem,
     costs: &costs::Proportional<'_>,
     target: ReturnTarget<'_>,
+    minimum_risk: &[f64],
     work: &mut Work<'_>,
 ) -> BuiltinResult<qp::Termination> {
     let target_row = problem.b_ineq.len();
-    let initial = costs.initial();
     let (layout, problem) = lower(problem, costs, Some(target), work).await?;
     // Neither transaction volumes nor cash changes risky-asset variance.
     let p = extend_zeros(hessian, layout.columns, layout.columns, work).await?;
@@ -154,8 +313,10 @@ pub(super) async fn solve_target(
         },
         target_row,
         &mut work.cooperation,
-        async |point: &mut [f64], cooperation: &mut ScalarCooperation| {
-            layout.project(point, initial, cooperation).await
+        async |point: &mut [f64], tolerance: f64, cooperation: &mut ScalarCooperation| {
+            layout
+                .project_target(point, costs, target, minimum_risk, tolerance, cooperation)
+                .await
         },
     )
     .await?;

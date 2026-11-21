@@ -31,8 +31,9 @@ pub(in crate::builtins) async fn solve(
     problem: Problem,
     cooperation: &mut ScalarCooperation,
 ) -> BuiltinResult<Termination> {
+    let prepared = prepare(problem, cooperation).await?;
     solve_selected(
-        problem,
+        prepared,
         cooperation,
         &mut compiled::SuppliedModel::default(),
     )
@@ -43,25 +44,40 @@ pub(in crate::builtins) async fn solve_projected(
     problem: Problem,
     tight_inequality: usize,
     cooperation: &mut ScalarCooperation,
-    projection: impl std::ops::AsyncFnMut(&mut [f64], &mut ScalarCooperation) -> BuiltinResult<bool>,
+    mut projection: impl std::ops::AsyncFnMut(
+        &mut [f64],
+        f64,
+        &mut ScalarCooperation,
+    ) -> BuiltinResult<bool>,
 ) -> BuiltinResult<Termination> {
+    let prepared = prepare(problem, cooperation).await?;
+    let tolerance = prepared.constraint_tolerance();
+    let projection = async move |point: &mut [f64], cooperation: &mut ScalarCooperation| {
+        projection(point, tolerance, cooperation).await
+    };
     solve_selected(
-        problem,
+        prepared,
         cooperation,
         &mut compiled::SuppliedModel::projected(projection, tight_inequality),
     )
     .await
 }
 
-async fn solve_selected(
+async fn prepare(
     problem: Problem,
     cooperation: &mut ScalarCooperation,
-    validation: &mut impl compiled::Validation,
-) -> BuiltinResult<Termination> {
+) -> BuiltinResult<compiled::Prepared> {
     let mut fields = UnboundedStructValueBuilder::new();
     fields.insert("Display", Value::string("off"));
     let options = Value::Struct(fields.finish());
-    let prepared = compiled::prepare(problem, Some(&options), None, cooperation).await?;
+    compiled::prepare(problem, Some(&options), None, cooperation).await
+}
+
+async fn solve_selected(
+    prepared: compiled::Prepared,
+    cooperation: &mut ScalarCooperation,
+    validation: &mut impl compiled::Validation,
+) -> BuiltinResult<Termination> {
     if validation.tight_supplied_inequality().is_some()
         && prepared.algorithm() != runmat_builtins::OptimAlgorithm::InteriorPointConvex
     {

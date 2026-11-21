@@ -149,23 +149,49 @@ pub(super) async fn gross_return(
     if weights.len() != mean.len() {
         return Err(invalid("weights do not match AssetMean"));
     }
-    let mut risky = 0.;
-    let mut invested = 0.;
-    let variable_cash = risk_free != 0. && fixed_budget.is_none();
+    let mut returns = GrossReturn::new(risk_free, fixed_budget);
     for (holdings, means) in weights.chunks(Work::CHUNK).zip(mean.chunks(Work::CHUNK)) {
         for (&weight, &mean) in holdings.iter().zip(means) {
-            risky = weight.mul_add(mean, risky);
-            if variable_cash {
-                invested += weight;
-            }
+            returns.add(weight, mean);
         }
         work.completed(holdings.len()).await?;
     }
-    Ok(if risk_free == 0. {
-        risky
-    } else {
-        risk_free.mul_add(1. - fixed_budget.unwrap_or(invested), risky)
-    })
+    Ok(returns.finish())
+}
+
+/// The same arithmetic drives public measurements and net-target acceptance.
+pub(super) struct GrossReturn {
+    risky: f64,
+    invested: f64,
+    risk_free: f64,
+    fixed_budget: Option<f64>,
+}
+
+impl GrossReturn {
+    pub(super) fn new(risk_free: f64, fixed_budget: Option<f64>) -> Self {
+        Self {
+            risky: 0.,
+            invested: 0.,
+            risk_free,
+            fixed_budget,
+        }
+    }
+
+    pub(super) fn add(&mut self, weight: f64, mean: f64) {
+        self.risky = weight.mul_add(mean, self.risky);
+        if self.risk_free != 0. && self.fixed_budget.is_none() {
+            self.invested += weight;
+        }
+    }
+
+    pub(super) fn finish(self) -> f64 {
+        if self.risk_free == 0. {
+            self.risky
+        } else {
+            self.risk_free
+                .mul_add(1. - self.fixed_budget.unwrap_or(self.invested), self.risky)
+        }
+    }
 }
 
 pub(super) fn get(

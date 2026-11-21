@@ -1372,6 +1372,47 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         [2, 3],
         &[0.8, 0.2, 0.821875, 0.178125, 0.84375, 0.15625],
     );
+    // Zero covariance leaves the entire feasible segment at minimum risk.
+    // Exact net targets lie on opposite sides of the initial-holdings knot.
+    let flat_risk = set_moments(
+        &runtime,
+        &[
+            original.value().clone(),
+            tensor([2, 1], &[0.125, 0.25]),
+            Value::Num(0.),
+        ],
+    )
+    .unwrap();
+    let flat_risk = set_costs(
+        &runtime,
+        &[
+            flat_risk.value().clone(),
+            tensor([2, 1], &[0.015625, 0.0625]),
+            tensor([2, 1], &[0.03125, 0.015625]),
+            tensor([2, 1], &[0.125, 0.875]),
+        ],
+    )
+    .unwrap();
+    let [weights, buys, sells] = block_on(frontier::estimate_by_return(
+        &runtime,
+        flat_risk.value(),
+        &tensor([1, 2], &[0.19140625, 0.236328125]),
+        3,
+    ))
+    .unwrap();
+    let [risk, net] = measure(
+        &runtime,
+        &flat_risk,
+        weights.as_ref().unwrap().value(),
+        evaluation::Measure::Moments,
+        2,
+    )
+    .unwrap();
+    check(weights, [2, 2], &[0.4, 0.6, 0.0625, 0.9375]);
+    check(buys, [2, 2], &[0.275, 0., 0., 0.0625]);
+    check(sells, [2, 2], &[0., 0.275, 0.0625, 0.]);
+    check(risk, [2, 1], &[0., 0.]);
+    check(net, [2, 1], &[0.19140625, 0.236328125]);
     let round_trip_credit = set_costs(
         &runtime,
         &[net_max.value().clone(), tensor([2, 1], &[-0.25, 0.1875])],

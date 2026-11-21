@@ -190,22 +190,26 @@ impl<'a> Proportional<'a> {
         for start in (0..holdings.len()).step_by(Work::CHUNK) {
             let end = holdings.len().min(start.saturating_add(Work::CHUNK));
             for (offset, &holding) in holdings[start..end].iter().enumerate() {
-                let index = start + offset;
-                let initial = self.initial[index];
-                let rates = if holding > initial {
-                    self.buy
-                } else {
-                    self.sell
-                };
-                if let Some(rates) = rates {
-                    let rate = rates[index];
-                    if rate != 0. && holding != initial {
-                        charge = (holding - initial).abs().mul_add(rate, charge);
-                    }
-                }
+                charge = self.accumulate(start + offset, holding, charge);
             }
             work.completed(end - start).await?;
         }
         Ok(charge)
+    }
+
+    pub(super) fn accumulate(&self, index: usize, holding: f64, charge: f64) -> f64 {
+        let initial = self.initial[index];
+        let rates = if holding > initial {
+            self.buy
+        } else {
+            self.sell
+        };
+        if let Some(rates) = rates {
+            let rate = rates[index];
+            if rate != 0. && holding != initial {
+                return (holding - initial).abs().mul_add(rate, charge);
+            }
+        }
+        charge
     }
 }
