@@ -28,7 +28,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Data handling and outputs",
             paragraphs: &[
-                "Predicate construction and filtered Parquet decoding require an unrestricted host workspace. Predicates do not invoke callbacks or execute text. Typed predicates are not yet supported as resident table row subscripts.",
+                "Use a typed predicate as a row subscript on a table or timetable. For a timetable, the first dimension name also identifies its row times. Predicate evaluation requires an unrestricted host workspace. Predicates do not invoke callbacks or execute text.",
             ],
         },
     ],

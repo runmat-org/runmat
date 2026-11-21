@@ -5736,6 +5736,52 @@ fn table_selector_objects_filter_rows_and_variables() {
     );
     assert_eq!(table_height(&filtered).unwrap(), 2);
 
+    let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+        crate::execution::RuntimeExecutionService::new(),
+    ));
+    let typed = block_on(async {
+        use crate::object::{
+            dispatch::call_object_operator_method_in_context,
+            indexing::{ObjectSubscript, ObjectSubscriptPath},
+            protocol::read_subscript_path_in_context,
+        };
+        let scope = crate::call_builtin_async_in_context(
+            &runtime,
+            "rowfilter",
+            &[Value::Object(t_obj.clone())],
+        )
+        .await
+        .unwrap();
+        let column = read_subscript_path_in_context(
+            &runtime,
+            scope.value().clone(),
+            ObjectSubscriptPath::single(ObjectSubscript::member("A")),
+            None,
+        )
+        .await
+        .unwrap();
+        call_object_operator_method_in_context(
+            &runtime,
+            column.value().clone(),
+            "gt",
+            Value::Num(0.0),
+        )
+        .await
+        .unwrap()
+    });
+    let selected = object(
+        table_paren_get_in_context(
+            Some(&runtime),
+            &t_obj,
+            &Value::Cell(
+                CellArray::new(vec![typed.value().clone(), Value::from("A")], 1, 2).unwrap(),
+            ),
+        )
+        .unwrap(),
+    );
+    assert_eq!(table_height(&selected).unwrap(), 2);
+    assert_eq!(table_variable_names_from_object(&selected).unwrap(), ["A"]);
+
     let tt = block_on(timetable_builtin(vec![
         Value::Tensor(Tensor::new(vec![1.0, 2.0, 3.0], vec![3, 1]).unwrap()),
         Value::Tensor(Tensor::new(vec![10.0, 20.0, 30.0], vec![3, 1]).unwrap()),

@@ -43,6 +43,20 @@ pub(in crate::builtins::table) fn predicate(value: &Value) -> BuiltinResult<&[In
     }
 }
 
+pub(in crate::builtins::table) fn program(
+    value: &Value,
+) -> BuiltinResult<runmat_value::RowFilterProgram> {
+    match get(value) {
+        Some(RowFilter::Predicate(predicate)) => {
+            runmat_value::RowFilterProgram::new(predicate.clone())
+                .ok_or_else(|| error("RowFilter: invalid predicate composition"))
+        }
+        _ => Err(error(
+            "RowFilter: expected a typed comparison or composed predicate",
+        )),
+    }
+}
+
 pub(super) async fn variables(
     runtime: Option<&RuntimeContext>,
     source: &Value,
@@ -50,7 +64,14 @@ pub(super) async fn variables(
     require_unbounded_workspace(runtime, "rowfilter", "typed row predicates")?;
     let names = match source {
         Value::Object(object) if is_tabular_object(object) => {
-            table_variable_names_from_object(object)?
+            let mut names = table_variable_names_from_object(object)?;
+            if object.is_class(runmat_types::standard::TIMETABLE) {
+                names.insert(
+                    0,
+                    crate::builtins::table::object::timetable_row_dimension_name(object)?,
+                );
+            }
+            names
         }
         Value::Struct(metadata) => string_list(
             metadata
@@ -209,9 +230,9 @@ fn compare(
 macro_rules! comparison {
     ($function:ident, $name:literal, $operator:ident) => {
         #[runtime_builtin(
-                            name = $name, context = true, binding_variant = "default",
-                            builtin_path = "crate::builtins::table::builtins::row_filter"
-                        )]
+                                    name = $name, context = true, binding_variant = "default",
+                                    builtin_path = "crate::builtins::table::builtins::row_filter"
+                                )]
         pub(crate) fn $function(
             runtime: Option<RuntimeContext>,
             lhs: Value,
@@ -255,9 +276,9 @@ fn compose(
 macro_rules! combine {
     ($function:ident, $name:literal, $operator:ident) => {
         #[runtime_builtin(
-                            name = $name, context = true, binding_variant = "default",
-                            builtin_path = "crate::builtins::table::builtins::row_filter"
-                        )]
+                                    name = $name, context = true, binding_variant = "default",
+                                    builtin_path = "crate::builtins::table::builtins::row_filter"
+                                )]
         pub(crate) fn $function(
             runtime: Option<RuntimeContext>,
             lhs: Value,

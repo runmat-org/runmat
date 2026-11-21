@@ -125,6 +125,9 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
             Some(false),
         ),
     ] {
+        let verify_axis = options
+            .iter()
+            .any(|value| matches!(value, Value::String(text) if text.as_str() == Some("RowTimes")));
         let args = std::iter::once(paths.clone())
             .chain(options)
             .collect::<Vec<_>>();
@@ -176,6 +179,11 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
                         (EPOCH, index as u32 + 3)
                     );
                 }
+                // The resident selector uses the same logical predicate
+                // owner and can resolve the actual timetable row dimension.
+                if verify_axis {
+                    verify_resident_axis(runtime, table).await;
+                }
             }
             Some(false) => {
                 let Some(Value::Object(axis)) = timetable_row_times(table).unwrap() else {
@@ -195,6 +203,65 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
             }
         }
     }
+}
+
+async fn verify_resident_axis(runtime: &RuntimeContext, table: &ObjectInstance) {
+    use crate::builtins::table::object::{
+        table_paren_get_in_context, timetable_row_dimension_name,
+    };
+    use crate::object::{
+        dispatch::call_object_operator_method_in_context,
+        indexing::{ObjectSubscript, ObjectSubscriptPath},
+        protocol::read_subscript_path_in_context,
+    };
+    let namespace =
+        crate::call_builtin_async_in_context(runtime, "rowfilter", &[Value::Object(table.clone())])
+            .await
+            .unwrap();
+    let name = timetable_row_dimension_name(table).unwrap();
+    let axis = read_subscript_path_in_context(
+        runtime,
+        namespace.value().clone(),
+        ObjectSubscriptPath::single(ObjectSubscript::member(name)),
+        None,
+    )
+    .await
+    .unwrap();
+    let cutoff = crate::builtins::datetime::datetime_object_from_zoned_instants(
+        Some(runtime),
+        "UTC",
+        &[runmat_value::zoned_datetime::PosixInstant::new(EPOCH, 4)],
+    )
+    .await
+    .unwrap();
+    let condition =
+        call_object_operator_method_in_context(runtime, axis.value().clone(), "gt", cutoff)
+            .await
+            .unwrap();
+    let selected = table_paren_get_in_context(
+        Some(runtime),
+        table,
+        &Value::Cell(
+            runmat_value::CellArray::new(vec![condition.value().clone(), Value::from("id")], 1, 2)
+                .unwrap(),
+        ),
+    )
+    .unwrap();
+    let Value::Object(selected) = selected else {
+        panic!("typed timetable subset")
+    };
+    assert!(selected.is_class(crate::builtins::table::TIMETABLE_CLASS));
+    let Some(Value::Object(times)) =
+        crate::builtins::table::timetable_row_times(&selected).unwrap()
+    else {
+        panic!("retained result row times");
+    };
+    let times = runmat_value::zoned_datetime::ZonedArray::from_object(&times)
+        .unwrap()
+        .unwrap();
+    assert_eq!(times.shape(), [2, 1]);
+    assert_eq!(times.at(0).unwrap().unwrap().parts(), (EPOCH, 5));
+    assert_eq!(times.at(1).unwrap().unwrap().parts(), (EPOCH, 6));
 }
 
 async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {

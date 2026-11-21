@@ -12,37 +12,32 @@ use arrow_array::{
     UInt8Array,
 };
 use arrow_schema::{DataType, Field, SchemaRef, TimeUnit};
-use runmat_value::{RowFilterComparison, RowFilterInstruction, RowFilterScalar};
+use runmat_value::{RowFilterInstruction, RowFilterProgram, RowFilterScalar};
 
 #[derive(Clone)]
-pub(super) struct BoundFilter(Vec<Instruction>);
+pub(super) struct BoundFilter {
+    program: RowFilterProgram,
+    columns: Vec<Option<Column>>,
+}
 
 #[derive(Clone)]
-enum Instruction {
-    Compare {
-        column: String,
-        data_type: DataType,
-        operator: RowFilterComparison,
-        scalar: RowFilterScalar,
-    },
-    And,
-    Or,
-    Not,
+struct Column {
+    name: String,
+    data_type: DataType,
 }
 
 impl BoundFilter {
     pub(super) fn bind(
         schema: &SchemaRef,
         parquet_schema: &::parquet::schema::types::SchemaDescriptor,
-        predicate: &[RowFilterInstruction],
+        program: RowFilterProgram,
         resolve: impl Fn(&str) -> BuiltinResult<usize>,
         decode_indices: &mut Vec<usize>,
     ) -> BuiltinResult<Self> {
-        let mut instructions = Vec::with_capacity(predicate.len());
-        let mut depth = 0usize;
-        for instruction in predicate {
-            instructions.push(match instruction {
-                RowFilterInstruction::Compare { column, operator, scalar } => {
+        let mut columns = Vec::with_capacity(program.instructions().len());
+        for instruction in program.instructions() {
+            columns.push(match instruction {
+                RowFilterInstruction::Compare { column, scalar, .. } => {
                     let index = resolve(column)?;
                     let field = schema.field(index);
                     if !supports(field, parquet_schema, scalar)? {
@@ -54,26 +49,15 @@ impl BoundFilter {
                     if !decode_indices.contains(&index) {
                         decode_indices.push(index);
                     }
-                    depth += 1;
-                    Instruction::Compare {
-                        column: field.name().clone(),
+                    Some(Column {
+                        name: field.name().clone(),
                         data_type: field.data_type().clone(),
-                        operator: *operator,
-                        scalar: scalar.clone(),
-                    }
+                    })
                 }
-                RowFilterInstruction::And if depth >= 2 => { depth -= 1; Instruction::And }
-                RowFilterInstruction::Or if depth >= 2 => { depth -= 1; Instruction::Or }
-                RowFilterInstruction::Not if depth >= 1 => Instruction::Not,
-                _ => return Err(invalid_argument("RowFilter: invalid predicate composition")),
+                _ => None,
             });
         }
-        if depth != 1 {
-            return Err(invalid_argument(
-                "RowFilter: expected one complete predicate",
-            ));
-        }
-        Ok(Self(instructions))
+        Ok(Self { program, columns })
     }
 
     pub(super) async fn mask(
@@ -85,18 +69,16 @@ impl BoundFilter {
         // Resolve every hidden predicate input before examining any output.
         let source = batch.schema();
         let inputs = self
-            .0
+            .columns
             .iter()
             .map(|instruction| match instruction {
-                Instruction::Compare {
-                    column, data_type, ..
-                } => {
+                Some(Column { name, data_type }) => {
                     let (index, _) = source
-                        .column_with_name(column)
+                        .column_with_name(name)
                         .filter(|(_, field)| field.data_type() == data_type)
                         .ok_or_else(|| {
                             invalid_variable(format!(
-                                "RowFilter: missing or changed input '{column}'"
+                                "RowFilter: missing or changed input '{name}'"
                             ))
                         })?;
                     Ok(Some(batch.column(index).as_ref()))
@@ -104,11 +86,11 @@ impl BoundFilter {
                 _ => Ok(None),
             })
             .collect::<BuiltinResult<Vec<_>>>()?;
-        let mut stack = Vec::with_capacity(self.0.len());
+        let mut evaluation = self.program.start();
         let mut keep = arrow_array::builder::BooleanBuilder::with_capacity(batch.num_rows());
         let mut cooperation = runtime.map(|runtime| runtime.cpu_cooperation());
         for row in 0..batch.num_rows() {
-            for (instruction, input) in self.0.iter().zip(&inputs) {
+            for input in &inputs {
                 check()?;
                 if let Some(cooperation) = &mut cooperation {
                     cooperation
@@ -117,38 +99,17 @@ impl BoundFilter {
                         .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
                     check()?;
                 }
-                match instruction {
-                    Instruction::Compare {
-                        operator, scalar, ..
-                    } => {
-                        let input = input.expect("bound comparison has an input");
-                        stack.push(if input.is_null(row) {
-                            None
-                        } else {
-                            Some(operator.matches(order(input, row, scalar)?))
-                        });
+                if let Some(accepted) = evaluation.step(|scalar| {
+                    let input = input.expect("bound comparison has an input");
+                    if input.is_null(row) {
+                        Ok(None)
+                    } else {
+                        order(input, row, scalar).map(Some)
                     }
-                    Instruction::Not => {
-                        let operand = stack.pop().expect("validated predicate stack");
-                        stack.push(operand.map(|flag| !flag));
-                    }
-                    Instruction::And | Instruction::Or => {
-                        let right = stack.pop().expect("validated right operand");
-                        let left = stack.pop().expect("validated left operand");
-                        let result = match (instruction, left, right) {
-                            (Instruction::And, Some(false), _)
-                            | (Instruction::And, _, Some(false)) => Some(false),
-                            (Instruction::Or, Some(true), _) | (Instruction::Or, _, Some(true)) => {
-                                Some(true)
-                            }
-                            (_, Some(left), Some(_)) => Some(left),
-                            _ => None,
-                        };
-                        stack.push(result);
-                    }
+                })? {
+                    keep.append_value(accepted);
                 }
             }
-            keep.append_value(stack.pop() == Some(Some(true)));
         }
         check()?;
         Ok(keep.finish())

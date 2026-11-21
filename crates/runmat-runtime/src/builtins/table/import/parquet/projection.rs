@@ -111,7 +111,7 @@ impl TableProjection {
             .collect();
         let mut decode_indices = indices;
         let filter = row_filter
-            .map(crate::builtins::table::builtins::row_filter::predicate)
+            .map(crate::builtins::table::builtins::row_filter::program)
             .transpose()?
             .map(|predicate| {
                 filter::BoundFilter::bind(

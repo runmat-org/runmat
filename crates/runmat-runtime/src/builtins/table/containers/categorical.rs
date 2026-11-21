@@ -7,7 +7,7 @@ mod clip;
 mod dictionary;
 mod mat;
 mod row_append;
-pub(crate) use self::labels::categorical_label_view;
+pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
 pub(crate) use clip::clip_categorical;
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,

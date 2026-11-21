@@ -65,7 +65,10 @@ pub use parquet_datastore::{
     ParquetDatastoreSource, ParquetDatastoreTransaction,
 };
 use payload::{ObjectPayload, SharedObjectPayload};
-pub use row_filter::{RowFilter, RowFilterComparison, RowFilterInstruction, RowFilterScalar};
+pub use row_filter::{
+    RowFilter, RowFilterComparison, RowFilterEvaluation, RowFilterInstruction, RowFilterProgram,
+    RowFilterScalar,
+};
 pub use selected_class::{
     SelectedObjectClassFacts, SelectedObjectMethod, SelectedReceiverClassDeclaration,
     SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,

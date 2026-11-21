@@ -1,5 +1,25 @@
 use super::*;
 
+pub(in crate::builtins::table) fn timetable_row_dimension_name(
+    object: &ObjectInstance,
+) -> BuiltinResult<String> {
+    let properties = table_public_properties(object)?;
+    match properties.fields.get(DIMENSION_NAMES) {
+        Some(Value::StringArray(array)) => match array.data().first() {
+            Some(text) => text
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| invalid_variable("table: dimension name must not be missing")),
+            None => Ok("Time".to_owned()),
+        },
+        Some(Value::Cell(cell)) => match cell.data().first() {
+            Some(value) => scalar_text(value, "dimension name"),
+            None => Ok("Time".to_owned()),
+        },
+        _ => Ok("Time".to_owned()),
+    }
+}
+
 pub(in crate::builtins::table) fn default_properties(
     variable_names: Vec<String>,
     row_names: Option<Vec<String>>,
