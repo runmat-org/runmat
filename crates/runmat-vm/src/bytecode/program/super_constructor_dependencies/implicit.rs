@@ -4,6 +4,7 @@ use super::*;
 pub struct RetainedImplicitSuperConstructorTarget {
     pub caller_origin: FunctionBindingOrigin,
     pub caller_declaration: RetainedClassDeclaration,
+    superclass: ClassIdentity,
     pub parent_declaration: Option<RetainedClassDeclaration>,
 }
 
@@ -15,13 +16,19 @@ impl RetainedImplicitSuperConstructorTarget {
         runmat_runtime::RuntimeError,
     > {
         match self.parent_declaration {
-            Some(parent) => runmat_runtime::context::RetainedSuperConstructorBinding::from_admitted_linked_implicit(
+            Some(parent) if parent.class == self.superclass => runmat_runtime::context::RetainedSuperConstructorBinding::from_admitted_linked_implicit(
                 &self.caller_declaration,
                 &parent,
                 self.caller_origin,
             ),
+            Some(_) => Err(runmat_runtime::build_runtime_error(
+                "implicit superclass body disagrees with its exact selected parent",
+            )
+            .with_identifier("RunMat:ConstructorOwnerInvalid")
+            .build()),
             None => runmat_runtime::context::RetainedSuperConstructorBinding::from_admitted_intrinsic(
                 &self.caller_declaration,
+                &self.superclass,
                 self.caller_origin,
             ),
         }
@@ -100,7 +107,7 @@ impl FunctionRegistry {
                     } if name == requesting_class && parent.as_ref() == Some(super_class) => {
                         Some(RetainedClassDeclaration {
                             class: name.clone(),
-                            parent: parent.clone(),
+                            direct_superclasses: parent.iter().cloned().collect(),
                             constructor: None,
                         })
                     }
@@ -127,7 +134,7 @@ impl FunctionRegistry {
                                     ..
                                 } if name == super_class => Some(RetainedClassDeclaration {
                                     class: name.clone(),
-                                    parent: parent.clone(),
+                                    direct_superclasses: parent.iter().cloned().collect(),
                                     constructor: None,
                                 }),
                                 _ => None,
@@ -147,11 +154,13 @@ impl FunctionRegistry {
                 .any(|existing: &RetainedImplicitSuperConstructorTarget| {
                     existing.caller_origin == caller_origin
                         && existing.caller_declaration.class == caller_declaration.class
+                        && &existing.superclass == super_class
                 })
             {
                 targets.push(RetainedImplicitSuperConstructorTarget {
                     caller_origin,
                     caller_declaration,
+                    superclass: super_class.clone(),
                     parent_declaration,
                 });
             }

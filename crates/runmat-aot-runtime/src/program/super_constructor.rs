@@ -66,6 +66,7 @@ pub(super) fn bind_selected(
         } else {
             runmat_runtime::context::RetainedSuperConstructorBinding::from_admitted_intrinsic(
                 &caller_declaration,
+                parent,
                 caller_origin,
             )?
         };
@@ -136,7 +137,7 @@ fn admitted_declaration(
         .transpose()?;
     Ok(RetainedClassDeclaration {
         class: class.class.clone(),
-        parent: class.parent.clone(),
+        direct_superclasses: class.parent.iter().cloned().collect(),
         constructor,
     })
 }

@@ -252,7 +252,7 @@ fn admitted_class_declarations(
                 }
                 caller_declaration = Some(RetainedClassDeclaration {
                     class: name.clone(),
-                    parent: declared_parent.clone(),
+                    direct_superclasses: declared_parent.iter().cloned().collect(),
                     constructor: None,
                 });
             }
@@ -267,7 +267,7 @@ fn admitted_class_declarations(
             }
             let candidate = RetainedClassDeclaration {
                 class: name.clone(),
-                parent: declared_parent.clone(),
+                direct_superclasses: declared_parent.iter().cloned().collect(),
                 constructor: Some(RetainedConstructorDeclaration {
                     name: method.name.clone(),
                     is_static: method.is_static,
@@ -278,7 +278,7 @@ fn admitted_class_declarations(
             if target_declaration
                 .as_ref()
                 .is_some_and(|prior: &RetainedClassDeclaration| {
-                    prior.parent != candidate.parent
+                    prior.direct_superclasses != candidate.direct_superclasses
                         || prior.constructor.as_ref().is_some_and(|prior| {
                             prior.name != method.name || prior.access != method.access
                         })

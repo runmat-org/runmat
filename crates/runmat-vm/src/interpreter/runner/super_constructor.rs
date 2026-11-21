@@ -354,7 +354,7 @@ pub(super) fn bind_selected(
                             } if name == declaration.class() => {
                                 Some(runmat_runtime::context::RetainedClassDeclaration {
                                     class: name.clone(),
-                                    parent: super_class.clone(),
+                                    direct_superclasses: super_class.iter().cloned().collect(),
                                     constructor: None,
                                 })
                             }

@@ -52,7 +52,7 @@ pub(super) fn constructorless_from_units(
             };
             let candidate = RetainedClassDeclaration {
                 class: name.clone(),
-                parent: super_class.clone(),
+                direct_superclasses: super_class.iter().cloned().collect(),
                 constructor: None,
             };
             match declarations.entry(name.clone()) {

@@ -10,8 +10,23 @@ use runmat_value::BoundFunctionBinding;
 #[derive(Clone, Debug)]
 pub struct RetainedClassDeclaration {
     pub class: ClassIdentity,
-    pub parent: Option<ClassIdentity>,
+    pub direct_superclasses: Vec<ClassIdentity>,
     pub constructor: Option<RetainedConstructorDeclaration>,
+}
+
+impl RetainedClassDeclaration {
+    fn admits_direct_superclass(&self, superclass: &ClassIdentity) -> bool {
+        if superclass == &self.class || !self.direct_superclasses.contains(superclass) {
+            return false;
+        }
+        if self.direct_superclasses.len() == 1 {
+            return true;
+        }
+        let mut unique = std::collections::HashSet::new();
+        self.direct_superclasses
+            .iter()
+            .all(|parent| parent != &self.class && unique.insert(parent))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -101,7 +116,7 @@ impl RetainedSuperConstructorBinding {
         let Some(method) = &target.constructor else {
             return Err(invalid_declaration());
         };
-        if caller.parent.as_ref() != Some(&target.class)
+        if !caller.admits_direct_superclass(&target.class)
             || owner.declaring_class != target.class
             || owner.method != method.name
             || owner.role != ClassMethodRole::Constructor
@@ -131,7 +146,7 @@ impl RetainedSuperConstructorBinding {
         parent: &RetainedClassDeclaration,
         caller_origin: FunctionBindingOrigin,
     ) -> Result<Self, crate::RuntimeError> {
-        if caller.parent.as_ref() != Some(&parent.class) || parent.constructor.is_some() {
+        if !caller.admits_direct_superclass(&parent.class) || parent.constructor.is_some() {
             return Err(invalid_declaration());
         }
         Ok(Self {
@@ -145,12 +160,12 @@ impl RetainedSuperConstructorBinding {
 
     pub fn from_admitted_intrinsic(
         caller: &RetainedClassDeclaration,
+        parent: &ClassIdentity,
         caller_origin: FunctionBindingOrigin,
     ) -> Result<Self, crate::RuntimeError> {
-        let Some(parent) = caller.parent.as_ref() else {
-            return Err(invalid_declaration());
-        };
-        if !crate::class_registry::has_intrinsic_implicit_constructor(parent) {
+        if !caller.admits_direct_superclass(parent)
+            || !crate::class_registry::has_intrinsic_implicit_constructor(parent)
+        {
             return Err(invalid_declaration());
         }
         Ok(Self {
@@ -207,12 +222,12 @@ mod tests {
         RetainedSuperConstructorBinding::from_admitted_definition(
             &RetainedClassDeclaration {
                 class: ClassIdentity::new("Derived").expect("derived"),
-                parent: Some(base.clone()),
+                direct_superclasses: vec![base.clone()],
                 constructor: None,
             },
             &RetainedClassDeclaration {
                 class: base.clone(),
-                parent: None,
+                direct_superclasses: Vec::new(),
                 constructor: Some(RetainedConstructorDeclaration {
                     name: MethodName::from("Base"),
                     is_static: false,
@@ -282,12 +297,12 @@ mod tests {
         let binding = RetainedSuperConstructorBinding::from_admitted_definition(
             &RetainedClassDeclaration {
                 class: derived.clone(),
-                parent: Some(base.clone()),
+                direct_superclasses: vec![base.clone()],
                 constructor: None,
             },
             &RetainedClassDeclaration {
                 class: base.clone(),
-                parent: None,
+                direct_superclasses: Vec::new(),
                 constructor: Some(RetainedConstructorDeclaration {
                     name: MethodName::from("Base"),
                     is_static: false,
@@ -331,12 +346,12 @@ mod tests {
         let unrelated = ClassIdentity::new("Other").expect("other");
         let caller = RetainedClassDeclaration {
             class: ClassIdentity::new("Derived").expect("derived"),
-            parent: Some(unrelated),
+            direct_superclasses: vec![unrelated],
             constructor: None,
         };
         let target = RetainedClassDeclaration {
             class: base.clone(),
-            parent: None,
+            direct_superclasses: Vec::new(),
             constructor: Some(RetainedConstructorDeclaration {
                 name: MethodName::from("Base"),
                 is_static: false,
@@ -361,7 +376,7 @@ mod tests {
         )
         .is_err());
         let caller = RetainedClassDeclaration {
-            parent: Some(base),
+            direct_superclasses: vec![base],
             ..caller
         };
         let wrong_owner = ClassMethodOwner {
@@ -382,39 +397,57 @@ mod tests {
     #[test]
     fn linked_implicit_parent_keeps_original_receiver_without_name_lookup() {
         let base = ClassIdentity::new("ImplicitBase").expect("base");
+        let another = ClassIdentity::new("OtherImplicitBase").expect("second parent");
         let derived = ClassIdentity::new("ImplicitDerived").expect("derived");
         let caller = RetainedClassDeclaration {
             class: derived.clone(),
-            parent: Some(base.clone()),
+            direct_superclasses: vec![base.clone(), another.clone()],
             constructor: None,
         };
         let parent = RetainedClassDeclaration {
             class: base.clone(),
-            parent: None,
+            direct_superclasses: Vec::new(),
             constructor: None,
         };
-        let runtime = super::super::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
-            .with_retained_super_constructors(
-                vec![
-                    RetainedSuperConstructorBinding::from_admitted_linked_implicit(
-                        &caller,
-                        &parent,
-                        origin(1),
-                    )
-                    .expect("implicit declaration"),
-                ],
+        let other_parent = RetainedClassDeclaration {
+            class: another.clone(),
+            direct_superclasses: Vec::new(),
+            constructor: None,
+        };
+        assert!(
+            RetainedSuperConstructorBinding::from_admitted_intrinsic(
+                &caller,
+                &runmat_types::standard::HANDLE.owned(),
                 origin(1),
             )
+            .is_err(),
+            "intrinsic classes cannot bypass the exact direct-parent edge"
+        );
+        let bindings = [&parent, &other_parent]
+            .into_iter()
+            .map(|target| {
+                RetainedSuperConstructorBinding::from_admitted_linked_implicit(
+                    &caller,
+                    target,
+                    origin(1),
+                )
+                .expect("implicitly constructed direct parent")
+            })
+            .collect();
+        let runtime = super::super::RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_retained_super_constructors(bindings, origin(1))
             .expect("selected context");
         let original =
             runmat_value::Value::Object(runmat_value::ObjectInstance::new(derived.clone()));
         let _scope = runtime.enter();
-        let result = futures::executor::block_on(crate::with_constructor_receiver(
-            original.clone(),
-            crate::call_super_constructor(&runtime, derived, base, Vec::new()),
-        ))
-        .expect("implicit super call");
-        assert_eq!(result.value(), &original);
+        for superclass in [base, another] {
+            let result = futures::executor::block_on(crate::with_constructor_receiver(
+                original.clone(),
+                crate::call_super_constructor(&runtime, derived.clone(), superclass, Vec::new()),
+            ))
+            .expect("implicit super call");
+            assert_eq!(result.value(), &original);
+        }
     }
 
     #[test]
