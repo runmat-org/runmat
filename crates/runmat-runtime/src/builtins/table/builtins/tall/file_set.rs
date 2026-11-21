@@ -77,7 +77,7 @@ pub(super) async fn open(
                 })?;
             let result = RootedValue::in_captured_context(
                 Value::HandleObject(HandleRef {
-                    class_name: FILE_SET.owned(),
+                    class_name: FILE_SET.owned().into(),
                     target: target.handle(),
                     valid: true,
                 }),
