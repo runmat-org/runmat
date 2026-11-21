@@ -212,7 +212,7 @@ pub fn junit_plugin_settings(plugin: &Value) -> BuiltinResult<Option<JunitPlugin
     if !handle.class_name.is(XML_PLUGIN_CLASS) {
         return Ok(None);
     }
-    if !handle.valid {
+    if !crate::is_handle_valid(handle) {
         return Err(junit_plugin_error("invalid XMLPlugin instance"));
     }
     runmat_gc::gc_with_value(&handle.target, |target| {
@@ -355,7 +355,7 @@ fn recording_plugin_settings(plugin: &Value) -> BuiltinResult<Option<DiagnosticR
             .with_identifier("RunMat:Testing:InvalidRecordingPlugin")
             .build()
     };
-    if !handle.valid {
+    if !crate::is_handle_valid(handle) {
         return Err(invalid());
     }
     runmat_gc::gc_with_value(&handle.target, |target| {
@@ -505,6 +505,72 @@ fn scalar_text(
     crate::call::argument_text::convert(value, runtime)
 }
 
+enum RunnerPluginRole {
+    Junit,
+    Recording(DiagnosticRecordingSettings),
+    Coverage,
+}
+
+/// Recognize a configured lifecycle route, not just a similarly named
+/// object or an authored subclass whose hooks Core cannot execute.
+fn select_runner_plugin(value: &Value) -> BuiltinResult<RunnerPluginRole> {
+    if junit_plugin_settings(value)?.is_some() {
+        return Ok(RunnerPluginRole::Junit);
+    }
+    if let Some(settings) = recording_plugin_settings(value)? {
+        return Ok(RunnerPluginRole::Recording(settings));
+    }
+    if let Value::Object(object) = value {
+        if object.is_class(runmat_types::standard::UNIT_TEST_CODE_COVERAGE_PLUGIN)
+            && object.selected_class().is_none()
+            && matches!(
+                object.property("Folders"),
+                Some(Value::StringArray(folders))
+                    if !folders.data().is_empty()
+                        && folders.data().iter().all(|name| name.as_str().is_some_and(|name| !name.is_empty()))
+            )
+            && matches!(object.property("IncludingSubfolders"), Some(Value::Bool(_)))
+        {
+            return Ok(RunnerPluginRole::Coverage);
+        }
+    }
+    Err(crate::runtime_descriptor_error(
+        "matlab.unittest.TestRunner.addPlugin",
+        &runmat_builtins::TEST_RUNNER_UNSUPPORTED_PLUGIN_ERROR,
+    ))
+}
+
+#[derive(Default)]
+struct RunnerPluginSelection {
+    explicit_recording: Option<DiagnosticRecordingSettings>,
+    coverage: bool,
+}
+
+impl RunnerPluginSelection {
+    fn add(&mut self, role: RunnerPluginRole) -> BuiltinResult<()> {
+        match role {
+            RunnerPluginRole::Junit => {} // each selected destination gets a report
+            RunnerPluginRole::Recording(settings) => {
+                if self.explicit_recording.is_some() {
+                    return Err(runner_error(
+                        "only one explicit diagnostics recording plugin may be selected",
+                    ));
+                }
+                self.explicit_recording = Some(settings);
+            }
+            RunnerPluginRole::Coverage => {
+                if self.coverage {
+                    return Err(runner_error(
+                        "only one folder coverage plugin may be selected",
+                    ));
+                }
+                self.coverage = true;
+            }
+        }
+        Ok(())
+    }
+}
+
 #[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestRunner.addPlugin",
     binding_variant = "default",
@@ -531,31 +597,37 @@ fn add_plugin(
     }) {
         return Err(runner_error("addPlugin requires a TestRunnerPlugin"));
     }
-    let Value::HandleObject(handle) = &runner else {
-        return Err(runner_error("addPlugin requires a TestRunner handle"));
-    };
-    if !crate::class_registry::is_class_or_subclass(&handle.class_name, &TEST_RUNNER_CLASS.owned())
-    {
-        return Err(runner_error("addPlugin requires a TestRunner handle"));
-    }
-    let existing = runmat_gc::gc_with_value(&handle.target, |target| match target {
-        Value::Object(object) => match object.property("Plugins") {
-            Some(Value::Cell(plugins))
-                if plugins.rows == 1
-                    && plugins.cols == plugins.data().len()
-                    && plugins.shape() == [1, plugins.data().len()] =>
-            {
-                Ok(Some(plugins.clone()))
-            }
-            None => Ok(None),
-            _ => Err(runner_error("TestRunner plugin storage is invalid")),
-        },
-        _ => Err(runner_error("TestRunner plugin storage is invalid")),
-    })
-    .map_err(|error| runner_error(format!("addPlugin failed: {error}")))??;
     let runner = crate::execution::RootedValue::in_optional_context(runner, runtime)?;
     let plugin = crate::execution::RootedValue::in_optional_context(plugin, runtime)?;
-    let previous = existing.as_ref().map_or(&[][..], |cell| cell.data());
+    let Value::HandleObject(handle) = runner.value() else {
+        return Err(runner_error("addPlugin requires a TestRunner handle"));
+    };
+    if !handle.class_name.is(TEST_RUNNER_CLASS) {
+        return Err(runner_error("addPlugin requires a TestRunner handle"));
+    }
+    use crate::object::handle_mutation::{HandleMutationError, SelectedHandleMutation};
+    let mutation_error = |error| match error {
+        HandleMutationError::Runtime(error) => error,
+        HandleMutationError::Changed => {
+            runner_error("the TestRunner changed before plugin registration")
+        }
+        _ => runner_error("addPlugin requires a live TestRunner"),
+    };
+    let mutation = SelectedHandleMutation::capture(runtime, handle).map_err(mutation_error)?;
+    if mutation.original().selected_class().is_some() {
+        return Err(runner_error("addPlugin requires a builtin TestRunner"));
+    }
+    let previous = match mutation.original().property("Plugins") {
+        Some(Value::Cell(plugins)) if plugins.shape() == [1, plugins.data().len()] => {
+            plugins.data()
+        }
+        _ => return Err(runner_error("TestRunner plugin storage is invalid")),
+    };
+    let mut selected = RunnerPluginSelection::default();
+    for prior in previous {
+        selected.add(select_runner_plugin(prior)?)?;
+    }
+    selected.add(select_runner_plugin(plugin.value())?)?;
     let count = previous
         .len()
         .checked_add(1)
@@ -565,7 +637,25 @@ fn add_plugin(
         &[1, count],
         previous.iter().chain(std::iter::once(plugin.value())),
     )?;
-    set_runner_property(runtime, runner.value(), "Plugins", &plugins)?;
+    let mut replacement = mutation.original().clone();
+    crate::execution::object::replacement::replace_property(
+        runtime,
+        &mut replacement,
+        "Plugins",
+        plugins.value().clone(),
+        |message, source| {
+            crate::context::host_allocation::host_allocation_runtime_error(
+                runtime,
+                "RunMat:Testing:InvalidRunner",
+                message,
+                source,
+            )
+        },
+        runner_error,
+    )?;
+    mutation
+        .publish_object(replacement, |_| Ok(()))
+        .map_err(mutation_error)?;
     Ok(runner)
 }
 
@@ -667,17 +757,11 @@ async fn run(
             output.artifacts_root = Some(root);
         }
     }
-    let mut explicit_recording = None;
+    let mut selected = RunnerPluginSelection::default();
     for plugin in plugins.iter() {
-        if let Some(recording) = recording_plugin_settings(plugin)? {
-            if explicit_recording.replace(recording).is_some() {
-                return Err(runner_error(
-                    "only one explicit diagnostics recording plugin may be selected",
-                ));
-            }
-        }
+        selected.add(select_runner_plugin(plugin)?)?;
     }
-    if let Some(recording) = explicit_recording {
+    if let Some(recording) = selected.explicit_recording {
         output.recording = Some(recording);
     }
     crate::testing::run_test_suite_in_context(runtime, suite, plugins, output)?.await
@@ -808,11 +892,22 @@ mod tests {
     #[test]
     fn add_plugin_updates_the_public_cell_shape() {
         let runner = block_on(with_text_output(None, Vec::new())).unwrap();
-        let plugin = Value::Object(runmat_value::ObjectInstance::new(
+        let unsupported = Value::Object(runmat_value::ObjectInstance::new(
             runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN.owned(),
         ));
+        let denied = add_plugin(None, runner.value().clone(), unsupported).unwrap_err();
+        assert_eq!(
+            denied.identifier(),
+            Some("RunMat:Testing:UnsupportedRunnerPlugin")
+        );
 
-        let updated = add_plugin(None, runner.value().clone(), plugin).unwrap();
+        let plugin = block_on(super::xml_plugin_for_junit(
+            None,
+            crate::call::BuiltinArguments::from_borrowed(&[Value::string("results.xml")], None)
+                .unwrap(),
+        ))
+        .unwrap();
+        let updated = add_plugin(None, runner.value().clone(), plugin.value().clone()).unwrap();
         assert_eq!(updated.value(), runner.value());
         let plugins = block_on(crate::object::resolve::load_member(
             runner.value().clone(),
@@ -828,5 +923,6 @@ mod tests {
         assert_eq!(plugins.rows, 1);
         assert_eq!(plugins.cols, 1);
         assert_eq!(plugins.data().len(), 1);
+        assert_eq!(plugins.data()[0], *plugin.value());
     }
 }

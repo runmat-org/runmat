@@ -164,7 +164,30 @@ pub const TESTRUNNER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     completion_policy: BuiltinCompletionPolicy::Public,
     ..WITH_TEXT_OUTPUT_DESCRIPTOR
 };
-pub const ADD_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "runner = runner.addPlugin(plugin)", inputs: RUNNER_AND_PLUGIN, outputs: RUNNER_OUTPUT }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::MethodOnly, errors: &[BuiltinErrorDescriptor { code: "RM.TESTING.RUNNER_PLUGIN", identifier: Some("RunMat:Testing:InvalidRunner"), when: "The receiver is not a TestRunner handle, the plugin is incompatible, or plugin storage cannot be updated.", message: "addPlugin requires a TestRunner handle and TestRunnerPlugin" }] };
+pub const TEST_RUNNER_UNSUPPORTED_PLUGIN_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.UNSUPPORTED_RUNNER_PLUGIN",
+    identifier: Some("RunMat:Testing:UnsupportedRunnerPlugin"),
+    when: "The installed runner cannot execute the plugin's lifecycle.",
+    message: "this TestRunner supports XML, diagnostic recording, and folder coverage plugins",
+};
+pub const ADD_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "runner = runner.addPlugin(plugin)",
+        inputs: RUNNER_AND_PLUGIN,
+        outputs: RUNNER_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[
+        TEST_RUNNER_UNSUPPORTED_PLUGIN_ERROR,
+        BuiltinErrorDescriptor {
+            code: "RM.TESTING.RUNNER_PLUGIN",
+            identifier: Some("RunMat:Testing:InvalidRunner"),
+            when: "The receiver is not a TestRunner handle, or the plugin list cannot be updated.",
+            message: "addPlugin requires a TestRunner handle and TestRunnerPlugin",
+        },
+    ],
+};
 pub const TEST_RUNNER_RUN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.TESTING.RUN_RESULT_OUTPUTS",
     identifier: Some("RunMat:Testing:TooManyRunOutputs"),

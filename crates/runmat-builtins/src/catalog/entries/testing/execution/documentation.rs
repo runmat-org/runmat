@@ -60,8 +60,8 @@ const TESTRUNNER_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
 }];
 
 const PLUGIN_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
-    id: "attach-plugin", title: "Attach a plugin to the same runner handle",
-    program: "runner = matlab.unittest.TestRunner.withTextOutput();\nplugin = matlab.unittest.plugins.TestRunnerPlugin();\nrunner = runner.addPlugin(plugin);",
+    id: "attach-plugin", title: "Attach a JUnit reporter to a silent runner",
+    program: "runner = testrunner(\"minimal\");\nplugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(\"results.xml\");\nrunner.addPlugin(plugin);",
     display_output: None, compatibility: BuiltinExampleCompatibility::RunMat,
     harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
     requirements: BuiltinExampleRequirements::NONE,
@@ -111,9 +111,13 @@ pub(super) const WITH_TEXT_OUTPUT: BuiltinDocumentation = BuiltinDocumentation {
 pub(super) const ADD_PLUGIN: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog, title: Some("matlab.unittest.TestRunner.addPlugin"), slug: Some("matlab.unittest.TestRunner.addPlugin"),
     summary: "Attach a TestRunnerPlugin to a runner handle.",
-    description: "`runner.addPlugin(plugin)` mutates the runner's plugin list and returns the same TestRunner handle.",
+    description: "Call `runner.addPlugin(plugin)` to attach a configured plugin to the existing runner.",
     keywords: &["test", "runner", "plugin"], related: &["matlab.unittest.plugins.TestRunnerPlugin", "matlab.unittest.plugins.CodeCoveragePlugin.forFolder", "matlab.unittest.TestRunner.run"],
-    sections: &[BuiltinDocumentationSection { heading: "Plugin execution", paragraphs: &["The plugin must be a TestRunnerPlugin object or subclass. The Core executor recognizes CodeCoveragePlugin folder selection during a run. Arbitrary plugin lifecycle callbacks and report generation are not dispatched yet; storing a custom plugin is not a promise that its hooks execute."] }],
+    sections: &[BuiltinDocumentationSection { heading: "Plugin execution", paragraphs: &[
+        "Attach XMLPlugin to produce a JUnit report, DiagnosticsRecordingPlugin to configure recorded events, or CodeCoveragePlugin.forFolder to select folders for coverage. The runner supports one explicit recording plugin and one folder coverage plugin. Each XML plugin writes to its own selected destination.",
+        "The runner validates the plugin before changing its plugin list. It rejects custom TestRunnerPlugin subclasses until their lifecycle hooks are supported.",
+        "RunMat also accepts an output assignment and returns the same handle. MATLAB documents the call without an output.",
+    ] }],
     examples: PLUGIN_EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB addPlugin", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testrunner.addplugin.html") }], media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
