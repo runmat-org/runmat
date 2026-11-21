@@ -1,59 +1,17 @@
 use super::*;
 
-pub(crate) fn format_integer_complex_value(real: &IntValue, imag: &IntValue) -> String {
-    if imag.is_zero() {
-        return format_integer_value(real);
-    }
-    if real.is_zero() {
-        return format!("{}i", format_integer_value(imag));
-    }
-    if integer_value_is_negative(imag) {
-        return format!(
-            "{}-{}i",
-            format_integer_value(real),
-            format_integer_magnitude(imag)
-        );
-    }
-    format!(
-        "{}+{}i",
-        format_integer_value(real),
-        format_integer_value(imag)
-    )
-}
-
-fn format_integer_value(value: &IntValue) -> String {
-    match value {
-        IntValue::I8(value) => value.to_string(),
-        IntValue::I16(value) => value.to_string(),
-        IntValue::I32(value) => value.to_string(),
-        IntValue::I64(value) => value.to_string(),
-        IntValue::U8(value) => value.to_string(),
-        IntValue::U16(value) => value.to_string(),
-        IntValue::U32(value) => value.to_string(),
-        IntValue::U64(value) => value.to_string(),
-    }
-}
-
-fn integer_value_is_negative(value: &IntValue) -> bool {
-    match value {
-        IntValue::I8(value) => *value < 0,
-        IntValue::I16(value) => *value < 0,
-        IntValue::I32(value) => *value < 0,
-        IntValue::I64(value) => *value < 0,
-        IntValue::U8(_) | IntValue::U16(_) | IntValue::U32(_) | IntValue::U64(_) => false,
-    }
-}
-
-fn format_integer_magnitude(value: &IntValue) -> String {
-    match value {
-        IntValue::I8(value) => value.unsigned_abs().to_string(),
-        IntValue::I16(value) => value.unsigned_abs().to_string(),
-        IntValue::I32(value) => value.unsigned_abs().to_string(),
-        IntValue::I64(value) => value.unsigned_abs().to_string(),
-        IntValue::U8(value) => value.to_string(),
-        IntValue::U16(value) => value.to_string(),
-        IntValue::U32(value) => value.to_string(),
-        IntValue::U64(value) => value.to_string(),
+pub(crate) fn write_integer_complex_value(
+    out: &mut dyn std::fmt::Write,
+    real: &IntValue,
+    imaginary: &IntValue,
+) -> std::fmt::Result {
+    // Every signed and unsigned integer storage class is exact in i128.
+    let (real, imaginary) = (real.to_i128(), imaginary.to_i128());
+    match (real, imaginary) {
+        (real, 0) => write!(out, "{real}"),
+        (0, imaginary) => write!(out, "{imaginary}i"),
+        (real, imaginary) if imaginary < 0 => write!(out, "{real}{imaginary}i"),
+        (real, imaginary) => write!(out, "{real}+{imaginary}i"),
     }
 }
 

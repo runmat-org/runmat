@@ -660,27 +660,29 @@ impl ComplexTensor {
     /// Formats one element using its exact integer components when present.
     ///
     pub fn format_element(&self, index: usize) -> String {
-        match &self.storage {
-            ComplexStorage::Integer(storage) => {
-                let real = storage
-                    .real()
-                    .value_at(index)
-                    .expect("complex integer real storage must match tensor shape");
-                let imag = storage
-                    .imag()
-                    .value_at(index)
-                    .expect("complex integer imaginary storage must match tensor shape");
-                format_integer_complex_value(&real, &imag)
-            }
-            ComplexStorage::F64(values) => {
-                let ComplexElement(real, imag) = values[index];
-                Value::Complex(real, imag).to_string()
-            }
-            ComplexStorage::F32(values) => {
-                let ComplexElement(real, imag) = values[index];
-                Value::Complex(f64::from(real), f64::from(imag)).to_string()
-            }
+        let mut text = String::new();
+        self.write_element(&mut text, index, get_display_format())
+            .expect("complex index within authoritative storage");
+        text
+    }
+
+    /// Write one element directly to a formatting sink.
+    pub fn write_element(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        index: usize,
+        mode: FormatMode,
+    ) -> std::fmt::Result {
+        let (real, imaginary) = self.numeric_value_at(index).ok_or(std::fmt::Error)?;
+        if let (Some(real), Some(imaginary)) = (real.into_int_value(), imaginary.into_int_value()) {
+            return write_integer_complex_value(out, &real, &imaginary);
         }
+        write_complex_number(
+            out,
+            real.materialize_f64(),
+            imaginary.materialize_f64(),
+            mode,
+        )
     }
 }
 

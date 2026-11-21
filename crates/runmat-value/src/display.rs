@@ -279,25 +279,40 @@ fn write_rational(out: &mut dyn fmt::Write, v: f64) -> fmt::Result {
     }
 }
 
+/// Write both components with one selected presentation and no intermediate text.
+pub fn write_complex_number(
+    out: &mut dyn fmt::Write,
+    real: f64,
+    imaginary: f64,
+    mode: FormatMode,
+) -> fmt::Result {
+    if imaginary == 0.0 {
+        return write_number(out, real, mode);
+    }
+    if real == 0.0 {
+        write_number(out, imaginary, mode)?;
+    } else {
+        write_number(out, real, mode)?;
+        out.write_char(if imaginary < 0.0 { '-' } else { '+' })?;
+        write_number(
+            out,
+            if imaginary < 0.0 {
+                imaginary.abs()
+            } else {
+                imaginary
+            },
+            mode,
+        )?;
+    }
+    out.write_char('i')
+}
+
 impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Value::Int(i) => write!(f, "{}", i.decimal_string()),
             Value::Num(n) => write_number(f, *n, get_display_format()),
-            Value::Complex(re, im) => {
-                let mode = get_display_format();
-                if *im == 0.0 {
-                    write_number(f, *re, mode)
-                } else if *re == 0.0 {
-                    write_number(f, *im, mode)?;
-                    f.write_str("i")
-                } else {
-                    write_number(f, *re, mode)?;
-                    f.write_str(if *im < 0.0 { "-" } else { "+" })?;
-                    write_number(f, if *im < 0.0 { im.abs() } else { *im }, mode)?;
-                    f.write_str("i")
-                }
-            }
+            Value::Complex(re, im) => write_complex_number(f, *re, *im, get_display_format()),
             Value::Bool(b) => write!(f, "{}", if *b { 1 } else { 0 }),
             Value::LogicalArray(la) => write!(f, "{la}"),
             Value::String(StringElement::Text(text)) => write!(f, "'{text}'"),

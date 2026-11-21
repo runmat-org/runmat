@@ -418,6 +418,68 @@ mod tests {
         drop(source);
         drop(original);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let policy = Rc::new(Policy {
+            finite: Cell::new(true),
+            ledger: ledger.clone(),
+        });
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(RuntimeServicePorts::default().with_parallel(policy));
+        let entries = {
+            let _scope = runtime.enter();
+            let request = crate::output_count::push_output_count(Some(0)).unwrap();
+            let run_tail = |source, limit| {
+                let control = [runmat_value::Value::Num(limit)];
+                let rest =
+                    crate::call::BuiltinArguments::from_borrowed(&control, Some(&runtime)).unwrap();
+                let result =
+                    futures::executor::block_on(crate::builtins::table::builtins::tail_builtin(
+                        Some(runtime.clone()),
+                        source,
+                        rest,
+                    ))
+                    .unwrap();
+                assert!(
+                    matches!(result, runmat_value::Value::OutputList(ref items) if items.is_empty())
+                );
+            };
+            run_tail(
+                runmat_value::Value::Int(runmat_value::IntValue::U64(u64::MAX)),
+                1.0,
+            );
+            run_tail(
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new(
+                        vec![10.0, 20.0, 30.0, 101.0, 102.0, 103.0],
+                        vec![3, 1, 2],
+                    )
+                    .unwrap(),
+                ),
+                2.0,
+            );
+            runmat_value::set_display_format(runmat_value::FormatMode::Plus);
+            run_tail(
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new(vec![-1.0, 1.0, 0.0], vec![3, 1]).unwrap(),
+                ),
+                2.0,
+            );
+            drop(request);
+            let entries = crate::console::take_thread_buffer();
+            assert_eq!(entries.len(), 3);
+            assert_eq!(entries[0].text, "18446744073709551615\n");
+            assert_eq!(
+                entries[1].text,
+                "(:,:,1) =\n    20\n    30\n\n(:,:,2) =\n   102\n   103\n"
+            );
+            assert_eq!(entries[2].text, "     +\n");
+            assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
+            entries
+        };
+        drop(entries);
+        drop(runtime);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
     #[test]
     fn finite_and_rotated_tabular_work_refuses_before_allocating_or_publishing() {

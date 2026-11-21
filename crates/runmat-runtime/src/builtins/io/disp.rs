@@ -16,6 +16,10 @@ use runmat_value::{
 
 use crate::builtins::common::tensor;
 use crate::console::{record_console_line, ConsoleStream};
+use crate::context::host_allocation::{
+    CapturedHostAllocation, HostAllocationError, HostControlVec,
+};
+use crate::context::RuntimeContext;
 use crate::gather_if_needed_async;
 
 /// Minimum column width (in characters) for numeric and logical displays.
@@ -31,12 +35,6 @@ const STRUCT_CONTINUATION_INDENT: usize = 8;
 enum RenderMode {
     TopLevel,
     Nested,
-}
-
-#[derive(Clone, Copy)]
-enum Align {
-    Left,
-    Right,
 }
 
 fn disp_error(error: &'static BuiltinErrorDescriptor) -> crate::RuntimeError {
@@ -98,7 +96,44 @@ mod render;
 pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;
+use render::{display_atom, DenseDisplayGrid};
 pub(crate) use render::{format_for_disp, format_for_display};
+
+/// Publish a supported preview without allocating ordinary formatting storage
+/// under a finite workspace. Unsupported renderers leave the console alone.
+pub(crate) fn record_managed_preview(
+    runtime: &RuntimeContext,
+    authority: &CapturedHostAllocation,
+    value: &Value,
+) -> crate::BuiltinResult<bool> {
+    let admission = |error| crate::console::console_admission(Some(runtime), error);
+    authority.check(runtime).map_err(admission)?;
+    let _scope = runtime.enter();
+    let presentation = get_display_presentation();
+    if let Some(atom) = display_atom(value, presentation) {
+        crate::console::record_measured_output(runtime, authority, ConsoleStream::Stdout, |out| {
+            atom.write(out, presentation.numeric)?;
+            out.write_char('\n')
+        })?;
+    } else if let Some(grid) = DenseDisplayGrid::from_value(value) {
+        let owner = authority
+            .control_owner()
+            .ok_or_else(|| admission(HostAllocationError::MissingManagedOwner))?;
+        let columns = grid.scratch_columns();
+        let mut widths = HostControlVec::with_capacity(columns, Some(&owner)).map_err(admission)?;
+        for _ in 0..columns {
+            widths
+                .try_push(0)
+                .map_err(|_| admission(HostAllocationError::Overflow))?;
+        }
+        crate::console::record_measured_output(runtime, authority, ConsoleStream::Stdout, |out| {
+            grid.write_console(out, &mut widths, presentation)
+        })?;
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
 
 pub(crate) fn empty_return_value() -> Value {
     Value::Tensor(Tensor::zeros(vec![0, 0]))

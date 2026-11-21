@@ -39,19 +39,30 @@ pub(super) async fn evaluate(
         if object.is_class(runmat_types::standard::TALL) {
             let result = super::super::tall::tail_tall(runtime, object, limit)?;
             if outputs == Some(0) {
-                let preview = super::super::tall::gather_tall(runtime, &result).await?
+                let preview = super::super::tall::gather_tall(runtime, &result)
+                    .await?
                     .ok_or_else(|| invalid("the deferred row selection has no tall plan"))?;
-                return preview.with_owned_async(|value| display(runtime, value)).await;
+                return preview
+                    .with_owned_async(|value| display(runtime, value))
+                    .await;
             }
             return Ok(result);
         }
     }
     if outputs == Some(0) {
-        require_unbounded_workspace(
-            runtime,
-            "tail",
-            "row preview formatting requires an unrestricted workspace",
-        )?;
+        if let Some(runtime) = runtime {
+            let authority = CapturedHostAllocation::capture(runtime).map_err(|cause| {
+                host_allocation_runtime_error(
+                    Some(runtime),
+                    "RunMat:tail:HostAllocation",
+                    "row preview lost the selected workspace",
+                    cause,
+                )
+            })?;
+            if authority.is_managed() {
+                return display_managed(runtime, &authority, select(Some(runtime), value, limit)?);
+            }
+        }
     }
     let selected = select(runtime, value, limit)?;
     if outputs == Some(0) {
@@ -59,6 +70,20 @@ pub(super) async fn evaluate(
     } else {
         Ok(selected)
     }
+}
+
+fn display_managed(
+    runtime: &RuntimeContext,
+    authority: &CapturedHostAllocation,
+    selected: Value,
+) -> BuiltinResult<Value> {
+    if !crate::builtins::io::disp::record_managed_preview(runtime, authority, &selected)? {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:tail:ManagedDisplayUnavailable",
+            "tail: row preview formatting for this type requires an unrestricted workspace",
+        ));
+    }
+    Ok(Value::output_list(Vec::<Value>::new()))
 }
 
 async fn display(runtime: Option<&RuntimeContext>, selected: Value) -> BuiltinResult<Value> {

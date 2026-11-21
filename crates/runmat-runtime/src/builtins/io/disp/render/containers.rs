@@ -73,7 +73,7 @@ pub(super) fn format_string_array(array: &StringArray, mode: RenderMode) -> Vec<
     if shape.len() > 2 {
         return vec![format!("{} string array", dims_to_string(&shape))];
     }
-    format_table(rows, cols, 0, 1, Align::Left, |r, c| {
+    format_table(rows, cols, 0, 1, |r, c| {
         let idx = r + c * rows;
         render_string_element(&array.data()[idx])
     })
@@ -132,7 +132,7 @@ pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
             dims_to_string(&canonical_dims(&cell.shape))
         )];
     }
-    format_table(rows, cols, CELL_ROW_INDENT, 1, Align::Left, |r, c| {
+    format_table(rows, cols, CELL_ROW_INDENT, 1, |r, c| {
         let idx = r * cols + c;
         let handle = cell.data()[idx].clone();
         let value = handle;

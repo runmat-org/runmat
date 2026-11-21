@@ -14,8 +14,8 @@ mod entries;
 mod tests;
 mod text;
 use crate::context::host_allocation::{
-    HostAllocationError, HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
-    HostTextError,
+    CapturedHostAllocation, HostAllocationError, HostAllocationPlan, HostAllocationPolicy,
+    HostAllocationReceipt, HostTextError,
 };
 use crate::context::overlay_storage::AdmittedOverlayVec;
 use buffer::append_buffer_entry;
@@ -177,12 +177,98 @@ fn record_console_text(
         }
         ConsoleText::from(text)
     };
+    publish_console_text(runtime.as_ref(), stream, text, commit_check)
+}
+
+/// Render twice without allocating text in the first pass. The renderer must
+/// be deterministic over the input and must not call out to user or host code.
+pub(crate) fn record_measured_output(
+    runtime: &crate::context::RuntimeContext,
+    authority: &CapturedHostAllocation,
+    stream: ConsoleStream,
+    mut render: impl FnMut(&mut dyn std::fmt::Write) -> std::fmt::Result,
+) -> crate::BuiltinResult<()> {
+    use runmat_execution::console::MAX_CONSOLE_TEXT_BYTES;
+    let check = || authority.check(runtime);
+    let admission = |error| console_admission(Some(runtime), error);
+    check().map_err(admission)?;
+    let limit = runtime
+        .service_ports()
+        .host()
+        .and_then(|host| host.console_limits())
+        .map_or(MAX_CONSOLE_TEXT_BYTES, |limits| {
+            limits.max_text_bytes.min(MAX_CONSOLE_TEXT_BYTES)
+        });
+    check().map_err(admission)?;
+    let mut counter = ConsoleByteCounter {
+        bytes: 0,
+        limit: usize::try_from(limit).map_err(|_| admission(HostAllocationError::Overflow))?,
+        exceeded: false,
+    };
+    let measured = render(&mut counter);
+    if counter.exceeded {
+        return Err(crate::runtime_error::semantic_error(
+            "RunMat:console:TextOutput",
+            "console text exceeds the selected output limit",
+        ));
+    }
+    measured.map_err(|_| console_text_error(runtime, HostTextError::FormattingFailed))?;
+    check().map_err(admission)?;
+    if counter.bytes == 0 {
+        return Ok(());
+    }
+    let retained = ConsoleText::retained_bytes(counter.bytes).map_err(admission)?;
+    let receipt = authority
+        .admit(
+            runtime,
+            HostAllocationPlan::new(0, retained).map_err(admission)?,
+        )
+        .map_err(admission)?
+        .ok_or_else(|| admission(HostAllocationError::MissingManagedOwner))?;
+    let permit = receipt.output_permit(runtime).map_err(admission)?;
+    let text = ConsoleText::try_initialize(counter.bytes, &permit, render)
+        .map_err(|error| console_text_error(runtime, error))?;
+    if text.as_str().len() != counter.bytes {
+        return Err(console_text_error(runtime, HostTextError::FormattingFailed));
+    }
+    let _scope = runtime.enter();
+    publish_console_text(Some(runtime), stream, text, Some(&check))
+}
+
+struct ConsoleByteCounter {
+    bytes: usize,
+    limit: usize,
+    exceeded: bool,
+}
+
+impl std::fmt::Write for ConsoleByteCounter {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        match self.bytes.checked_add(text.len()) {
+            Some(bytes) if !self.exceeded && bytes <= self.limit => {
+                self.bytes = bytes;
+                Ok(())
+            }
+            _ => {
+                self.exceeded = true;
+                Err(std::fmt::Error)
+            }
+        }
+    }
+}
+
+fn publish_console_text(
+    runtime: Option<&crate::context::RuntimeContext>,
+    stream: ConsoleStream,
+    text: ConsoleText,
+    commit_check: ConsoleCommitCheck<'_>,
+) -> crate::BuiltinResult<()> {
+    check_console_commit(commit_check).map_err(|error| console_admission(runtime, error))?;
     let entry = ConsoleEntry {
         stream,
         text,
         timestamp_ms: now_ms(),
     };
-    let entry = if let Some(runtime) = runtime.as_ref() {
+    let entry = if let Some(runtime) = runtime {
         match ConsoleCaptureProjection::record(
             runtime.console_capture_projection(),
             entry,
@@ -197,8 +283,7 @@ fn record_console_text(
     } else {
         entry
     };
-    check_console_commit(commit_check)
-        .map_err(|error| console_admission(runtime.as_ref(), error))?;
+    check_console_commit(commit_check).map_err(|error| console_admission(runtime, error))?;
     let entry = match with_console_state(|state| {
         if let Some(current) = state.captures.last_mut() {
             current.push(entry);
@@ -212,22 +297,19 @@ fn record_console_text(
     };
 
     // A retaining host (remote execution) owns the console inventory itself.
-    let host = crate::context::legacy::active()
-        .and_then(|context| context.service_ports().host().cloned());
+    let host = runtime.and_then(|context| context.service_ports().host().cloned());
     if host
         .as_ref()
         .is_none_or(|host| !host.owns_console_retention())
     {
-        append_buffer_entry(entry.clone(), runtime.as_ref(), commit_check)?;
+        append_buffer_entry(entry.clone(), runtime, commit_check)?;
     } else {
-        check_console_commit(commit_check)
-            .map_err(|error| console_admission(runtime.as_ref(), error))?;
+        check_console_commit(commit_check).map_err(|error| console_admission(runtime, error))?;
     }
     write_diary_entry(&entry);
     // Diary filesystem callbacks can reenter the session. A subsequent live
     // sink must still belong to the original rendering invocation.
-    check_console_commit(commit_check)
-        .map_err(|error| console_admission(runtime.as_ref(), error))?;
+    check_console_commit(commit_check).map_err(|error| console_admission(runtime, error))?;
 
     if let Some(host) = host {
         host.console(entry.stream, entry.text);

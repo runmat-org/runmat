@@ -2,6 +2,54 @@ use super::*;
 
 const MISSING_STRING_TEXT: &str = "<missing>";
 
+pub(crate) enum DisplayAtom<'a> {
+    Text(&'a str),
+    Float(f64),
+    Integer(IntValue),
+    Complex(f64, f64),
+}
+
+impl DisplayAtom<'_> {
+    pub(crate) fn write(
+        &self,
+        writer: &mut dyn std::fmt::Write,
+        mode: FormatMode,
+    ) -> std::fmt::Result {
+        match self {
+            Self::Text(line) => writer.write_str(line),
+            Self::Float(number) => runmat_value::write_number(writer, *number, mode),
+            Self::Integer(number) => write_int(writer, number, mode),
+            Self::Complex(real, imaginary) => {
+                runmat_value::write_complex_number(writer, *real, *imaginary, mode)
+            }
+        }
+    }
+}
+
+pub(crate) fn display_atom(
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> Option<DisplayAtom<'_>> {
+    if let Some(line) = borrowed_capture_line(value, presentation) {
+        return Some(DisplayAtom::Text(line));
+    }
+    Some(match value {
+        Value::Num(number) => DisplayAtom::Float(*number),
+        Value::Int(number) => DisplayAtom::Integer(number.clone()),
+        Value::Complex(real, imaginary) => DisplayAtom::Complex(*real, *imaginary),
+        Value::Tensor(tensor)
+            if tensor.shape().len() <= 2 && tensor::tensor_element_len(tensor) == 1 =>
+        {
+            let number = tensor.numeric_value_at(0)?;
+            match number.into_int_value() {
+                Some(integer) => DisplayAtom::Integer(integer),
+                None => DisplayAtom::Float(number.materialize_f64()),
+            }
+        }
+        _ => return None,
+    })
+}
+
 /// Borrow one complete top-level display line without allocating a line list.
 /// Containers and multiline values remain with the full renderer.
 pub(super) fn borrowed_capture_line(
@@ -68,8 +116,15 @@ fn format_empty_numeric_tensor_for_display(tensor: &Tensor) -> String {
 
 pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
     if matches!(mode, RenderMode::TopLevel) {
-        if let Some(line) = borrowed_capture_line(value, get_display_presentation()) {
-            return vec![line.to_owned()];
+        let presentation = get_display_presentation();
+        if let Some(atom) = display_atom(value, presentation) {
+            let mut line = String::new();
+            atom.write(&mut line, presentation.numeric)
+                .expect("writing to a String");
+            return vec![line];
+        }
+        if let Some(grid) = DenseDisplayGrid::from_value(value) {
+            return grid.lines(presentation);
         }
     }
     match value {
@@ -125,7 +180,7 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         Value::Int(i) => vec![format_int(i)],
         Value::Bool(flag) => vec![get_display_presentation().logical(*flag).to_owned()],
         Value::Tensor(tensor) => match mode {
-            RenderMode::TopLevel => format_numeric_tensor(tensor),
+            RenderMode::TopLevel => split_lines(&tensor.to_string()),
             RenderMode::Nested => format_numeric_tensor_nested(tensor),
         },
         Value::SparseTensor(sparse) => match mode {
@@ -147,11 +202,11 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
         },
         Value::Complex(re, im) => vec![format!("{}", Value::Complex(*re, *im))],
         Value::ComplexTensor(tensor) => match mode {
-            RenderMode::TopLevel => format_complex_tensor(tensor),
+            RenderMode::TopLevel => split_lines(&tensor.to_string()),
             RenderMode::Nested => format_complex_tensor_nested(tensor),
         },
         Value::LogicalArray(logical) => match mode {
-            RenderMode::TopLevel => format_logical_array(logical),
+            RenderMode::TopLevel => split_lines(&logical.to_string()),
             RenderMode::Nested => format_logical_array_nested(logical),
         },
         Value::Struct(struct_value) => match mode {
@@ -194,6 +249,8 @@ pub(super) fn render_value(value: &Value, mode: RenderMode) -> Vec<String> {
 
 mod numeric;
 use numeric::*;
+mod numeric_grid;
+pub(crate) use numeric_grid::DenseDisplayGrid;
 
 mod containers;
 use containers::*;

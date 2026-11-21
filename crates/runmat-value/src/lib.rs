@@ -56,9 +56,9 @@ pub use callable::{
 };
 pub use display::{
     format_number, get_display_format, get_display_presentation, select_display_format_owner,
-    select_optional_display_format_owner, set_display_format, set_display_spacing, write_number,
-    DisplayFormatOwner, DisplayFormatSelectionGuard, DisplayPresentation, DisplaySpacing,
-    FormatMode,
+    select_optional_display_format_owner, set_display_format, set_display_spacing,
+    write_complex_number, write_number, DisplayFormatOwner, DisplayFormatSelectionGuard,
+    DisplayPresentation, DisplaySpacing, FormatMode,
 };
 pub use exact_array_storage::{
     ExactArrayAdoptionError, ExactArrayClaimPromotionError, ExactArrayInitializationError,
