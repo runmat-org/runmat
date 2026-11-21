@@ -11045,7 +11045,7 @@ end
         "{:?}",
         ordinary.diagnostics
     );
-    #[cfg(all(feature = "native-accel", not(target_arch = "wasm32")))]
+    #[cfg(all(feature = "jit", not(target_arch = "wasm32")))]
     {
         let mut native = RunMatSession::with_options(true, false).expect("native session");
         native.set_native_tiering_config_for_testing(runmat_jit::tiering::TieringConfig {
