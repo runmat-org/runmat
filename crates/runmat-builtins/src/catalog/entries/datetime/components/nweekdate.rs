@@ -31,7 +31,7 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         inputs: &[
             control("n", "Occurrence number from 1 to 5.", None),
             control("weekday", "Integer from 1 (Sunday) to 7 (Saturday).", None),
-            control("year", "Calendar year.", None),
+            control("year", "Calendar year from 0 to 9999.", None),
             control("month", "Month number from 1 to 12.", None),
             control("nextDay", "Required companion weekday in the same calendar week. Zero disables the requirement.", Some("0")),
             BuiltinParamDescriptor {
@@ -64,17 +64,21 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("nweekdate"),
     slug: Some("nweekdate"),
     summary: "Find the nth occurrence of a weekday in a month.",
-    description: "Pass an occurrence number, a weekday (Sunday is 1), a year, and a month. nweekdate returns a double serial date by default. To get a datetime value, pass the companion weekday as the fifth argument (0 if none) and 'datetime' as the sixth. For new code that works with datetime values, use dateshift.",
+    description: "Use nweekdate(n, weekday, year, month) to find a date as a double serial number. Number the occurrences from 1 to 5 and the weekdays from Sunday (1) to Saturday (7).",
     keywords: &["weekday", "nweekdate", "datetime", "calendar"],
     related: &["calendar", "dateshift", "datetime", "weekday"],
     sections: &[
         BuiltinDocumentationSection {
+            heading: "Choose the result type",
+            paragraphs: &["To return a datetime, pass 0 as the fifth argument and 'datetime' as the sixth. An explicit 'datenum' returns the same double result as the four-argument form. For new code that works with datetime values, use dateshift."],
+        },
+        BuiltinDocumentationSection {
             heading: "Require another weekday in the same week",
-            paragraphs: &["Set nextDay to a weekday number. The function then counts only weeks in which both days fall in the selected month. Use zero to count all occurrences."],
+            paragraphs: &["Pass a weekday number as the fifth argument. nweekdate counts a week only if both weekdays fall in the selected month. In June 2021 the first Friday was June 4, but the first Friday in a week with a Monday in June was June 11."],
         },
         BuiltinDocumentationSection {
             heading: "Find dates for several months or years",
-            paragraphs: &["Give one or more date arguments as vectors of the same length. Scalar arguments apply to every element. If the requested occurrence is absent, 'datenum' returns 0 and 'datetime' returns December 31, 1 BCE."],
+            paragraphs: &["Use vectors of the same length for any of the first five arguments. Scalars apply to every element. The first vector sets the orientation of the result. For each missing occurrence, 'datenum' returns 0 and 'datetime' returns December 31, 1 BCE."],
         },
     ],
     examples: &[BuiltinExample {
