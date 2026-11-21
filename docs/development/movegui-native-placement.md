@@ -64,8 +64,25 @@ checks, and verification of the primary-relative coordinate conversion.
 On macOS, the window's own screen supplies the visible frame, which excludes
 the Dock and menu bar. The host converts the offsets to 72-per-inch AppKit
 points, independent of backing scale. It records the observed outer frame
-and converts the content rectangle back to Figure coordinates. Live
-acceptance must cover a secondary display and compositor rounding.
+and converts the content rectangle back to Figure coordinates.
+
+When an AppKit window is zoomed, `onscreen` (including the omitted location)
+fits the largest part of its current size in that same screen's visible
+frame with at least one AppKit point of clearance at the top and left. It
+keeps the nearest position that fits. The host submits the whole frame
+to the same window in one call, then checks the observed frame and content
+before returning a receipt. It does not request a separate restore or
+promise a resulting zoom state. MATLAB R2026a specifies the visible
+top-left corner but does not specify the gap in pixels or the resulting
+zoom state.
+
+Live macOS acceptance must distinguish zoom from fullscreen: zoom the
+selected window without entering a fullscreen Space, call
+`movegui(fig, 'onscreen')`, and compare the observed frame against that
+screen's visible frame. Check both clearances, the fitted size, and the
+Figure's observed content `Position`. Repeat on a secondary display and
+record any compositor rounding. A fullscreen window must refuse without
+moving, even if its bounds resemble a zoomed frame.
 
 X11 places the window in physical pixels. With one monitor, the host
 intersects it with the current desktop work area. With multiple monitors,
@@ -75,14 +92,19 @@ the host cannot assign it to a particular monitor. It watches for the
 requested outer frame for up to 750 ms so the window manager can process
 the change. A redirected or ignored move cannot produce a success receipt.
 
-The current implementation moves visible, restored windows without
-requesting a resize, activating them or raising them. It refuses hidden,
-minimized, maximized and full-screen windows, and windows outside the active
-macOS Space or X11 desktop. The browser, a headless session and Wayland
-cannot place a top-level window through this host. MATLAB documents a
-different behavior for maximized windows, including the `onscreen` case.
-That behavior, oversized windows that cannot fit, mixed-DPI Windows
-readback, and live macOS and Windows acceptance remain open.
+The hosts move visible, restored windows without requesting a resize,
+activating them or raising them. They refuse hidden, minimized or
+fullscreen windows and windows outside the active macOS Space or X11
+desktop. Only AppKit's zoomed `onscreen` case is implemented. Other
+maximized calls, including Win32 and X11 `onscreen`, remain gated. The
+MATLAB description does not specify how named and numeric locations
+combine with taskbar-relative displacement. Check MATLAB R2026a with
+named, vector and `onscreen` requests, including final `WindowState`,
+before implementing those transitions. The browser, a headless session
+and Wayland cannot place a top-level window through this host. Oversized
+restored windows that cannot fit, mixed-DPI Windows readback, explicit
+`uifigure` placement on the installed hosts, and live macOS and Windows
+acceptance remain open.
 
 See the [MATLAB R2026a reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/movegui.html),
 [Win32 work area](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmonitorinfow)

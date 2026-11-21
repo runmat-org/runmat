@@ -65,7 +65,7 @@ pub enum NativePlacementError {
     SceneMismatch,
     #[error("native window ingress is full")]
     Full,
-    #[error("placement requires a visible, unmaximized window on an active desktop")]
+    #[error("placement is not supported for the window's current state or desktop")]
     WindowState,
     #[error("native window or work-area geometry does not admit this placement")]
     Geometry,
