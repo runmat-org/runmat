@@ -67,6 +67,14 @@ pub fn topo(reference: &Value) -> &'static str {
     }
 }
 
+/// "a face", "an edge": a topology kind with its article, for messages.
+pub fn a_kind(kind: &str) -> String {
+    match kind {
+        "edge" => "an edge".to_owned(),
+        other => format!("a {other}"),
+    }
+}
+
 /// What a part's picks resolve against: its document, and (when a pick names a body by its
 /// index) its display.
 pub struct Picks<'a> {
@@ -197,6 +205,23 @@ impl<'a> Picks<'a> {
         picks.iter().map(|p| self.reference(p)).collect()
     }
 
+    /// A reference of one of `kinds` (`face`, `edge`, `vertex`, `body`): any other kind is
+    /// refused before the edit is written, with `what` naming what the field wants.
+    pub fn reference_of(
+        &self,
+        pick: &str,
+        kinds: &[&str],
+        what: &str,
+    ) -> Result<Value, EditFailure> {
+        let v = self.reference(pick)?;
+        let kind = topo(&v);
+        if kinds.contains(&kind) {
+            Ok(v)
+        } else {
+            Err(model(format!("`{pick}` is {}; pick {what}", a_kind(kind))))
+        }
+    }
+
     /// A plane: a datum plane, or a planar face.
     pub fn plane(&self, pick: &str) -> Result<Value, EditFailure> {
         let not_a_plane = || {
@@ -209,6 +234,9 @@ impl<'a> Picks<'a> {
             return Ok(v);
         }
         if v.get("ref").is_some() {
+            if matches!(topo(&v), "edge" | "vertex") {
+                return Err(not_a_plane());
+            }
             return Ok(json!({ "on": "face", "face": v }));
         }
         Err(not_a_plane())
@@ -273,7 +301,7 @@ impl<'a> Picks<'a> {
         if v.get("point").is_some() {
             return Ok(v);
         }
-        if v.get("ref").is_some() {
+        if v.get("ref").is_some() && topo(&v) == "vertex" {
             return Ok(json!({ "point": "vertex", "vertex": v }));
         }
         Err(model(format!("`{pick}` isn't a point or a vertex")))

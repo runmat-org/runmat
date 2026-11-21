@@ -132,7 +132,31 @@ impl<'a, 'b> Run<'a, 'b> {
                 }
             }
             FeatureKind::Point(PointDef::CenterOf { of }) => {
-                let h = self.face_handle(i, id, "of", of)?;
+                let r = self.single(i, id, "of", of, None)?;
+                let h = *r.entities().iter().next().expect("exactly one");
+                if h.kind == TopoKind::Edge {
+                    // A circular edge or arc: its centre.
+                    let g = self.st.bodies[h.body as usize].topology.edges[h.index as usize].geom;
+                    let EdgeCurve::Circle { center, .. } = g.curve else {
+                        return Err(self.error(
+                            id,
+                            Some("of"),
+                            DiagCode::RefKindMismatch,
+                            format!("`{of}` isn't circular, so it has no centre; pick a circular edge or arc"),
+                            Vec::new(),
+                        ));
+                    };
+                    return Ok(DatumValue::Point { at: center });
+                }
+                if h.kind != TopoKind::Face {
+                    return Err(self.error(
+                        id,
+                        Some("of"),
+                        DiagCode::RefKindMismatch,
+                        format!("`{of}` is a vertex; pick a circular edge or a face"),
+                        Vec::new(),
+                    ));
+                }
                 let g = self.st.bodies[h.body as usize].topology.faces[h.index as usize].geom;
                 let at = match g.surface {
                     SurfaceKind::Cylinder {

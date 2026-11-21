@@ -512,7 +512,7 @@ This file is generated from the command catalog.
 ## `part.` commands (`.part`)
 
 - `part.axis`: Add a reference axis.
-  - Required: `type` (one of `edge`, `two_planes`, `two_points`, `cylinder`, `point_face`, default `edge`); `references` (picks: edge or plane or face or vertex or point)
+  - Required: `type` (one of `edge`, `two_planes`, `two_points`, `cylinder`, `point_face`, default `edge`); `edge` (pick: edge) when `type` is edge; `planes` (picks: plane or face) when `type` is two_planes; `points` (picks: vertex or point) when `type` is two_points; `face` (pick: face) when `type` is cylinder; `point` (pick: vertex or point) when `type` is point_face; `plane` (pick: plane or face) when `type` is point_face
 - `part.body-combine`: Merge touching bodies into one.
   - Required: `bodies` (picks: body)
 - `part.body-delete`: Delete bodies, or keep only the chosen ones.
@@ -536,7 +536,7 @@ This file is generated from the command catalog.
   - Required: `direction1` (picks: sketch or curve or edge); `op` (one of `add`, `remove`, `intersect`, `new`, default `add`)
   - Optional: `direction2` (picks: sketch or curve or edge); `merge` (pick: body) when `op` is add or remove or intersect
 - `part.chamfer`: Bevel edges, faces, a feature's edges or vertices by distance and angle or two distances.
-  - Required: `type` (one of `distance_angle`, `distance_distance`, `equal`, `vertex`, default `distance_angle`); `edges` (picks: edge or face or feature or vertex); `distance` (number in mm, default 1); `distance2` (number in mm, default 1) when `type` is distance_distance or vertex; `angle` (number in deg, default 45) when `type` is distance_angle
+  - Required: `type` (one of `distance_angle`, `distance_distance`, `equal`, `vertex`, default `distance_angle`); `edges` (picks: edge or face or feature) when `type` is distance_angle or distance_distance or equal; `vertices` (picks: vertex) when `type` is vertex; `distance` (number in mm, default 1); `distance2` (number in mm, default 1) when `type` is distance_distance or vertex; `angle` (number in deg, default 45) when `type` is distance_angle
   - Optional: `flip` (true or false, default false)
 - `part.coordinate-system`: Add a coordinate system from an origin and axes, or on a planar face.
   - Required: `type` (one of `axes`, `face`, default `axes`); `origin` (pick: vertex or point) when `type` is axes; `z` (pick: edge or axis) when `type` is axes; `face` (pick: face) when `type` is face
@@ -599,7 +599,7 @@ This file is generated from the command catalog.
   - Required: `type` (one of `offset`, `angle`, `three_point`, `mid`, `normal_to_curve`, `tangent_to_face`, default `offset`); `base` (pick: plane or face) when `type` is offset or angle or mid; `distance` (number in mm, default 10) when `type` is offset; `count` (whole number, default 1) when `type` is offset; `axis` (pick: axis or edge) when `type` is angle; `angle` (number in deg, default 45) when `type` is angle; `points` (picks: vertex or point or sketch point) when `type` is three_point; `other` (pick: plane or face) when `type` is mid; `curve` (pick: curve or edge) when `type` is normal_to_curve; `at` (pick: vertex or point) when `type` is normal_to_curve; `face` (pick: face) when `type` is tangent_to_face
   - Optional: `flip` (true or false, default false)
 - `part.point`: Add a reference point.
-  - Required: `type` (one of `coordinates`, `center`, `face_center`, `intersection`, `along_curve`, default `coordinates`); `references` (picks: edge or face or vertex or curve) when `type` is center or face_center or intersection or along_curve; `x` (number in mm, default 0) when `type` is coordinates; `y` (number in mm, default 0) when `type` is coordinates; `z` (number in mm, default 0) when `type` is coordinates; `parameter` (number, default 0.5) when `type` is along_curve
+  - Required: `type` (one of `coordinates`, `center`, `face_center`, `intersection`, `along_curve`, default `coordinates`); `edge` (pick: edge) when `type` is center; `face` (pick: face) when `type` is face_center; `axis` (pick: axis or edge) when `type` is intersection; `plane` (pick: plane or face) when `type` is intersection; `curve` (pick: edge or curve) when `type` is along_curve; `x` (number in mm, default 0) when `type` is coordinates; `y` (number in mm, default 0) when `type` is coordinates; `z` (number in mm, default 0) when `type` is coordinates; `parameter` (number, default 0.5) when `type` is along_curve
 - `part.rename`: Rename the item; references follow.
   - Required: `name` (text)
   - Runs on the `selection`: `feature`, `sketch`, `body`, `region`, `input`, `plane`, `mate_connector`

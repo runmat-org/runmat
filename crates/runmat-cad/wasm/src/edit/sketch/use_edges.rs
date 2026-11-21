@@ -310,6 +310,40 @@ pub(super) fn project_edges(
 }
 
 /// Brings the picked edges and faces into the open sketch.
+/// Refuses, before anything is written, a projection that names a feature after sketch
+/// `sketch_id` in the history: the sketch can only use what the history made before it, so an
+/// edge of a later feature would be a forward reference.
+pub(super) fn only_earlier<'p>(
+    document: &runmat_cad::model::PartDocument,
+    sketch_id: &str,
+    from: impl Iterator<Item = &'p SketchProjection>,
+) -> Result<(), EditFailure> {
+    let at = |id: &str| document.features.iter().position(|f| f.id.0 == id);
+    let Some(sketch_at) = at(sketch_id) else {
+        return Ok(());
+    };
+    for p in from {
+        let refs: Vec<&Reference> = match p {
+            SketchProjection::Project { edge } => vec![edge],
+            SketchProjection::Silhouette { face, .. }
+            | SketchProjection::Intersection { face, .. } => vec![face],
+            SketchProjection::OffsetOnSurface { edge, face, .. } => vec![edge, face],
+            SketchProjection::Published { .. } => Vec::new(),
+        };
+        for maker in refs.iter().flat_map(|r| r.makers()) {
+            if at(&maker.0).is_some_and(|m| m > sketch_at) {
+                return Err(model(format!(
+                    "`{0}` comes after sketch `{sketch_id}` in the history, so the sketch can't \
+                     use its edges; pick edges of features before the sketch, or move the sketch \
+                     after `{0}`",
+                    maker.0
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn use_edges(
     path: &str,
     text: &str,
@@ -486,6 +520,7 @@ pub(super) fn use_edges(
     }
     let mut added: Vec<String> = Vec::new();
     let change = edit_part(text, path, |document| {
+        only_earlier(document, &sketch_id, new.iter().map(|n| &n.from))?;
         let sketch = match document.feature_mut(&sketch_id).map(|f| &mut f.kind) {
             Some(FeatureKind::Sketch(s)) => s,
             _ => return Err(model(format!("the part has no sketch `{sketch_id}`"))),

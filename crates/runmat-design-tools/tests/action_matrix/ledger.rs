@@ -2,7 +2,7 @@
 //! command × entity kind × cause, an example of each failure, and every cell's outcome.
 //!
 //! Outcomes are kept compactly: one string per design × command × entity kind, one letter per
-//! entity in the design's entity order (`.` pass, `r` refused, `k` kernel error, `f` feature
+//! entity in the design's entity order (`.` pass, `-` not offered, `r` refused, `k` kernel error, `f` feature
 //! error, `i` invalid result, `m` missing handler, `P` panic, `T` timeout, `C` crash, `?` not
 //! run). The ratchet: a cell that fails where the baseline has it passing is a regression; a
 //! cell the baseline has failing that now passes makes the baseline stale. Both fail the test
@@ -213,10 +213,19 @@ impl Baseline {
             self.pass,
             pct(self.pass, self.cells)
         );
+        let not_offered = self.causes.get("not_offered").copied().unwrap_or(0);
+        let _ = writeln!(
+            s,
+            "{not_offered} cells are not offered: no field of the form takes the pick, so the editor refuses it \
+             up front, which is correct. Of the {} offered cells, {} pass.\n",
+            self.cells - not_offered,
+            pct(self.pass, self.cells - not_offered)
+        );
         let _ = writeln!(s, "## Failures by cause\n\n| Cause | Cells |\n|---|---:|");
         let mut causes: Vec<_> = self.causes.iter().collect();
         causes.sort_by(|a, b| b.1.cmp(a.1));
-        for (c, n) in causes {
+        // A pick the form doesn't offer is a correct refusal, not a failure.
+        for (c, n) in causes.into_iter().filter(|(c, _)| *c != "not_offered") {
             let _ = writeln!(s, "| {c} | {n} |");
         }
         for (title, key) in [
@@ -245,7 +254,7 @@ impl Baseline {
         }
         let mut failures: Vec<(u64, String, String, String)> = Vec::new();
         for g in &self.groups {
-            for (cause, n) in &g.causes {
+            for (cause, n) in g.causes.iter().filter(|(c, _)| *c != "not_offered") {
                 failures.push((*n, g.command.clone(), g.kind.clone(), cause.clone()));
             }
         }

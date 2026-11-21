@@ -651,15 +651,36 @@ pub fn feature_kind(
             )
         }
         "part.fillet" => ("fillet", fillet(values, picks)?),
-        "part.chamfer" => (
-            "chamfer",
-            json!({
-                "feature": "chamfer",
-                "edges": picks.references(&some(values, "edges", "the edges to bevel")?)?,
-                "form": chamfer_form(values)?,
-                "flip": flag(values, "flip"),
-            }),
-        ),
+        "part.chamfer" => {
+            // A vertex chamfer takes vertices (its own field); the other types take edges, faces
+            // or features. A pick of the other kind is refused before the chamfer is written.
+            let edges = if text(values, "type", "distance_angle") == "vertex" {
+                some(values, "vertices", "the vertices to bevel")?
+                    .iter()
+                    .map(|p| picks.reference_of(p, &["vertex"], "a vertex"))
+                    .collect::<Result<Vec<_>, _>>()?
+            } else {
+                some(values, "edges", "the edges to bevel")?
+                    .iter()
+                    .map(|p| {
+                        picks.reference_of(
+                            p,
+                            &["edge", "face", "body"],
+                            "edges, faces or a feature (set Type to Vertex to bevel a vertex)",
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            (
+                "chamfer",
+                json!({
+                    "feature": "chamfer",
+                    "edges": edges,
+                    "form": chamfer_form(values)?,
+                    "flip": flag(values, "flip"),
+                }),
+            )
+        }
         "part.shell" => {
             let open = picks_of(values, "open_faces");
             let body = match picks_of(values, "body").first() {

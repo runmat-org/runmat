@@ -33,6 +33,7 @@ as checked in.
 | Cause | Meaning |
 |---|---|
 | `pass` | The command answered, and the edited design rebuilt with no new errors and passed the volume check. |
+| `not_offered` | No field of the form takes the entity in this variant (an edge for an axis of type Cylindrical face, a vertex for a distance chamfer), so the editor never offers the pick. This is a correct refusal, decided from the catalog; the cell isn't run. |
 | `refused` | The command refused the input. The reason gives its message, for example a missing pick or a value out of range. |
 | `kernel_error` | OCCT failed to build the new feature, or a kernel analysis failed. The reason gives OCCT's message. |
 | `feature_error` | The edit was written, then a feature failed to resolve or build for a non-kernel reason, such as a reference that no longer resolves. |
@@ -95,7 +96,7 @@ A full bless rewrites the baseline from the run. A bless without `full`, or with
 its cells with `RUNMAT_ACTION_MATRIX=full RUNMAT_ACTION_MATRIX_ONLY='|<command>|'`. Review the `baseline.json` diff before committing.
 
 `outcomes` in `baseline.json` has one string per design × command × kind, with one letter per
-entity in the design's entity order: `.` pass, `r` refused, `k` kernel error, `f` feature
+entity in the design's entity order: `.` pass, `-` not offered, `r` refused, `k` kernel error, `f` feature
 error, `i` invalid result, `m` missing handler, `P` panic, `T` timeout, `C` crash and `?` not
 run. In the diff, a `.` that becomes another letter is a cell that stopped working.
 

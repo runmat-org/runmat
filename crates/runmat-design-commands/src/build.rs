@@ -198,6 +198,8 @@ impl Field {
         match &mut self.kind {
             FieldKind::Quantity { max, .. } => *max = Some(value),
             FieldKind::Count { max, .. } => *max = Some(value as i64),
+            // A selection takes at most this many picks.
+            FieldKind::Selection { max, .. } => *max = Some(value as u32),
             _ => {}
         }
         self

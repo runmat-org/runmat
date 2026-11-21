@@ -381,6 +381,9 @@ fn part_edit(
             let document = parsed
                 .document
                 .ok_or(EditFailure::Invalid(parsed.diagnostics))?;
+            if let Some(reason) = unmet_facet(command, &document) {
+                return Err(model(reason));
+            }
             let picks = crate::picks::Picks::new(&document, path, text);
             let values = sketch::with_selection(&request.values, &request.selection);
             if let Some(result) = sketch::sketch_edit(path, text, command, &values, &picks) {
@@ -662,6 +665,38 @@ pub fn edit(
 }
 
 /// `edit` as JSON.
+/// The reason `command` can't run on this part, when its catalog enablement needs sheet metal
+/// and the part has none. The Desktop greys such a command out; the agent and the CLI get the
+/// same reason here, before anything is written. (Weldment joint commands also work on plain
+/// bodies, so their facet isn't enforced here.)
+fn unmet_facet(command: &str, document: &PartDocument) -> Option<String> {
+    use runmat_cad::commands::{Facet, Predicate};
+    use runmat_cad::model::FeatureKind;
+    use std::sync::OnceLock;
+    static CATALOG: OnceLock<runmat_cad::commands::Catalog> = OnceLock::new();
+    let catalog = CATALOG.get_or_init(runmat_cad::commands::catalog);
+    let descriptor = catalog.command(command)?;
+    fn needed(p: &Predicate, out: &mut Vec<(Facet, String)>) {
+        match p {
+            Predicate::Has { facet, reason } => out.push((*facet, reason.clone())),
+            Predicate::All { all } => all.iter().for_each(|q| needed(q, out)),
+            _ => {}
+        }
+    }
+    let mut facets = Vec::new();
+    needed(&descriptor.enabled, &mut facets);
+    facets.into_iter().find_map(|(facet, reason)| {
+        let has = match facet {
+            Facet::SheetMetal => document
+                .features
+                .iter()
+                .any(|f| matches!(f.kind, FeatureKind::SheetMetal(_))),
+            _ => true,
+        };
+        (!has).then_some(reason)
+    })
+}
+
 pub fn edit_json(path: &str, text: &str, files: &Files, request: &str) -> String {
     let request: EditRequest = match serde_json::from_str(request) {
         Ok(r) => r,

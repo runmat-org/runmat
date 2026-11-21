@@ -230,11 +230,11 @@ fn action_matrix() {
         mode
     );
 
-    // Run: missing handlers are known without a worker.
+    // Run: missing handlers and picks the form doesn't offer are known without a worker.
     let mut run: Vec<(Cell, Outcome)> = Vec::with_capacity(chosen.len());
     let mut items = Vec::new();
     for c in &chosen {
-        if c.missing.is_none() {
+        if c.missing.is_none() && c.not_offered.is_none() {
             items.push((items.len(), serde_json::to_value(c).unwrap()));
         }
     }
@@ -259,6 +259,8 @@ fn action_matrix() {
     for c in chosen {
         let outcome = if let Some(reason) = &c.missing {
             Outcome::new(Cause::MissingHandler, reason.clone())
+        } else if let Some(reason) = &c.not_offered {
+            Outcome::new(Cause::NotOffered, reason.clone())
         } else {
             let o = outcome_of(&ran[&next]);
             next += 1;

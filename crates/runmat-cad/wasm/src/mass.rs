@@ -329,6 +329,39 @@ pub fn part_mass(
     Ok(report)
 }
 
+/// The volume (m³) of every solid body the part makes, whichever output it belongs to: the
+/// display's bodies without a flat pattern, a sheet or a surface (a laminar edge). A part with
+/// several outputs (cells, pads and a plate) counts all of them, where [`part_mass`] reports
+/// the first output.
+pub fn solid_volume(path: &str, text: &str) -> Result<f64, String> {
+    let part = regenerate_part_in(path, text, None, &TessellationOptions::default())
+        .map_err(|d| d.first().map(|d| d.message.clone()).unwrap_or_default())?;
+    let display = part_display(
+        &part.result,
+        part.kernel.as_ref(),
+        &TessellationOptions::default(),
+    );
+    let bodies: Vec<_> = display
+        .bodies
+        .iter()
+        .filter(|b| !b.flat_pattern)
+        .filter_map(|b| part.result.state.bodies.get(b.index as usize))
+        .filter(|s| !s.topology.edges.iter().any(|e| e.laminar))
+        .map(|s| &s.handle)
+        .collect();
+    if bodies.is_empty() {
+        return Err("it has no solid body".into());
+    }
+    match part
+        .kernel
+        .analyze(&AnalysisRequest::MassProperties { density: 1.0 }, &bodies)
+    {
+        Ok(AnalysisResult::MassProperties(m)) => Ok(m.volume),
+        Ok(other) => Err(format!("the kernel answered {other:?}")),
+        Err(e) => Err(format!("the kernel could not integrate it: {e:?}")),
+    }
+}
+
 /// What a board's row names as its material: its mass is the layout's, item by item.
 pub const BOARD_MATERIAL: &str = "board stackup and components";
 

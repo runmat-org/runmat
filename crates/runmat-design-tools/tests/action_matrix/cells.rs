@@ -39,6 +39,10 @@ pub struct Cell {
     /// the cell isn't run and counts as a missing handler with this reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missing: Option<String>,
+    /// No field of this form (in this variant) takes the entity, so the editor never offers
+    /// the pick: the cell isn't run and counts as refused up front, with this reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_offered: Option<String>,
 }
 
 /// The matrix's entity kind for a catalog selection kind.
@@ -86,6 +90,9 @@ struct Command {
     id: String,
     descriptor: Value,
     kinds: Vec<String>,
+    /// Kinds the command takes as its selection (enablement or right-click menu) rather than
+    /// through a form field: its default form runs on them whatever its fields take.
+    selection_kinds: Vec<String>,
     file_level: bool,
     missing: Option<String>,
 }
@@ -108,10 +115,14 @@ fn commands_for(editor: EditorKind) -> Vec<Command> {
                 }
             }
         }
-        predicate_kinds(&descriptor["enabled"], &mut kinds);
+        let mut selection_kinds = Vec::new();
+        predicate_kinds(&descriptor["enabled"], &mut selection_kinds);
         for k in descriptor["context"].as_array().into_iter().flatten() {
-            kinds.extend(k.as_str().and_then(kind_name).map(str::to_owned));
+            selection_kinds.extend(k.as_str().and_then(kind_name).map(str::to_owned));
         }
+        selection_kinds.sort();
+        selection_kinds.dedup();
+        kinds.extend(selection_kinds.iter().cloned());
         kinds.sort();
         kinds.dedup();
         let has_selection = descriptor["inputs"]
@@ -132,6 +143,7 @@ fn commands_for(editor: EditorKind) -> Vec<Command> {
             id: c.id.clone(),
             descriptor,
             kinds,
+            selection_kinds,
             file_level,
             missing,
         });
@@ -169,13 +181,15 @@ fn shown(field: &Value, values: &Map<String, Value>) -> bool {
         .any(|v| v.as_str() == Some(text.as_str()))
 }
 
-/// The form's values for `entity` (none for a file cell), with `variant` set first.
+/// The form's values for `entity` (none for a file cell), with `variant` set first, and
+/// whether a shown selection field took the entity as a pick of its own kind.
 fn form_values(
     descriptor: &Value,
     entity: Option<&Entity>,
     variant: Option<(&str, &str)>,
     open_sketch: Option<&str>,
-) -> Map<String, Value> {
+) -> (Map<String, Value>, bool) {
+    let mut taken = false;
     let mut values = Map::new();
     if let Some((field, option)) = variant {
         values.insert(field.to_owned(), json!(option));
@@ -229,6 +243,7 @@ fn form_values(
                     .iter()
                     .any(|k| kind_name(k) == Some(entity.kind.as_str()))
                 {
+                    taken = true;
                     Some(entity.pick.clone())
                 } else if field["required"] == true && accepts.contains(&"body") {
                     entity.body.clone()
@@ -251,7 +266,7 @@ fn form_values(
             .entry("sketch".to_owned())
             .or_insert_with(|| json!(sketch));
     }
-    values
+    (values, taken)
 }
 
 /// The `type` options other than the form's default: one variant cell each.
@@ -313,6 +328,12 @@ pub fn cells(plans: &[Plan]) -> Vec<Cell> {
                     format!("{}[{variant}]", c.id)
                 };
                 let mut push = |kind: &str, pick: &str, pos: usize, entity: Option<&Entity>| {
+                    let (values, taken) = form_values(&c.descriptor, entity, set, open_sketch);
+                    // The editor offers the pick when a shown field takes it, or when the
+                    // command runs on a selection of its kind and the form is the default one.
+                    let offered = entity.is_none()
+                        || taken
+                        || (variant.is_empty() && c.selection_kinds.iter().any(|k| k == kind));
                     out.push(Cell {
                         id: format!("{}|{name}|{kind}|{pick}", plan.file),
                         project: plan.project.clone(),
@@ -322,9 +343,12 @@ pub fn cells(plans: &[Plan]) -> Vec<Cell> {
                         kind: kind.to_owned(),
                         pick: pick.to_owned(),
                         pos,
-                        values: form_values(&c.descriptor, entity, set, open_sketch),
+                        values,
                         selection: entity.map(|e| vec![e.pick.clone()]).unwrap_or_default(),
                         missing: c.missing.clone(),
+                        not_offered: (!offered).then(|| {
+                            format!("no field of this form takes a {}", kind.replace('_', " "))
+                        }),
                     });
                 };
                 if c.file_level {
@@ -346,6 +370,9 @@ pub fn cells(plans: &[Plan]) -> Vec<Cell> {
 #[serde(rename_all = "snake_case")]
 pub enum Cause {
     Pass,
+    /// No field of the form (in this variant) takes the entity, so the editor never offers the
+    /// pick: a correct refusal, decided from the catalog without running the command.
+    NotOffered,
     /// The command refused the input (a pick of the wrong kind, a value out of range, a
     /// required field the defaults leave empty). Its message says why.
     Refused,
@@ -372,6 +399,7 @@ impl Cause {
     pub fn as_str(self) -> &'static str {
         match self {
             Cause::Pass => "pass",
+            Cause::NotOffered => "not_offered",
             Cause::Refused => "refused",
             Cause::KernelError => "kernel_error",
             Cause::FeatureError => "feature_error",
@@ -383,8 +411,9 @@ impl Cause {
         }
     }
 
-    pub const ALL: [Cause; 9] = [
+    pub const ALL: [Cause; 10] = [
         Cause::Pass,
+        Cause::NotOffered,
         Cause::Refused,
         Cause::KernelError,
         Cause::FeatureError,
@@ -399,6 +428,7 @@ impl Cause {
     pub fn letter(self) -> char {
         match self {
             Cause::Pass => '.',
+            Cause::NotOffered => '-',
             Cause::Refused => 'r',
             Cause::KernelError => 'k',
             Cause::FeatureError => 'f',

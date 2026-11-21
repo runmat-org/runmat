@@ -53,10 +53,10 @@ fn is_kernel(text: &str) -> bool {
     .any(|k| t.contains(k))
 }
 
+/// The volume of every solid body of the part, over all its outputs (a multi-body part such as
+/// a cold plate with its cells keeps the edited body in any output, not only the first).
 fn volume(path: &str, text: &str) -> Option<f64> {
-    runmat_cad_wasm::mass::part_mass(path, text, None)
-        .ok()
-        .map(|r| r.volume)
+    runmat_cad_wasm::mass::solid_volume(path, text).ok()
 }
 
 impl Judge {

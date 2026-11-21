@@ -156,3 +156,15 @@ fn a_hole_goes_where_the_face_was_clicked() {
     let want = PLATE - PI * 2.25 * 10.0;
     assert!((v - want).abs() < 0.5, "{v} mm³, want {want}\n{text}");
 }
+
+#[test]
+fn a_point_at_the_centre_of_a_circular_edge() {
+    // A plate with a 6 mm bore: the point sits at the centre of the bore's top rim.
+    let part = format!("{HEAD}    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n        c1 = circle(center = [20 mm, 10 mm], radius = 3 mm)\n    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}}\n");
+    let (text, _) = after(
+        &part,
+        "part.point",
+        json!({ "type": "center", "edge": "edges_between(feature.body.face.side(s1.c1), feature.body.face.end)" }),
+    );
+    assert!(text.contains("point.center_of("), "{text}");
+}

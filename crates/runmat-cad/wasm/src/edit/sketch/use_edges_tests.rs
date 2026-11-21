@@ -267,3 +267,20 @@ fn offset_of_a_model_edge_with_a_sketch_curve_offsets_both() {
     assert_eq!(text.matches("from = project(").count(), 1, "{text}");
     assert!(text.contains("radius = 5 mm"), "{text}");
 }
+
+#[test]
+fn a_sketch_refuses_the_edges_of_a_feature_after_it() {
+    // `s1` comes before `body`: projecting body's edges into it would be a forward reference.
+    let out = run(
+        PLATE,
+        "sketch.use-edges",
+        json!({ "sketch": "s1", "type": "project", "items": ["feature.body.face.end"] }),
+    );
+    assert_eq!(out["ok"], false, "{out}");
+    assert!(
+        out["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("comes after sketch `s1`")),
+        "{out}"
+    );
+}
