@@ -1,11 +1,13 @@
+mod owned;
+
 use super::{
     inventory::{authority, Inventory},
     normalize, InputManifest, InputSnapshotReference, PinnedContent, PinnedEntry,
     RunInputSelection,
 };
 use crate::{
-    AtomicCreateResult, DataManifestDescriptor, DataManifestRequest, DirEntry, FileHandle,
-    FsFileType, FsMetadata, FsProvider, OpenFlags,
+    AtomicCreateResult, AtomicReplaceOutcome, DataManifestDescriptor, DataManifestRequest,
+    DirEntry, FileHandle, FsFileType, FsMetadata, FsProvider, OpenFlags,
 };
 use async_trait::async_trait;
 use std::{
@@ -399,6 +401,16 @@ impl FsProvider for PinnedFsProvider {
         })
     }
 
+    /// Publish directly at the final path, creating it or replacing the
+    /// exact version this execution owns. No temporary path is needed.
+    async fn atomic_replace(&self, path: &Path, bytes: &[u8]) -> io::Result<AtomicReplaceOutcome> {
+        self.write(path, bytes).await?;
+        Ok(AtomicReplaceOutcome {
+            durability: crate::PublicationDurability::AtomicVisibility,
+            durability_diagnostic: None,
+        })
+    }
+
     async fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         #[cfg(windows)]
         if let Some((path, provider)) = self.mounts.native_access(path)? {
@@ -533,14 +545,19 @@ impl FsProvider for PinnedFsProvider {
             .remove(&path);
         Ok(())
     }
-    async fn remove_dir(&self, _path: &Path) -> io::Result<()> {
-        Err(denied("remove directories outside the pinned execution"))
+    async fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        self.remove_owned_dir(path).await
     }
-    async fn remove_dir_all(&self, _path: &Path) -> io::Result<()> {
-        Err(denied("remove directories outside the pinned execution"))
+    async fn remove_dir_all(&self, path: &Path) -> io::Result<()> {
+        self.remove_owned_dir_all(path).await
     }
-    async fn rename(&self, _from: &Path, _to: &Path) -> io::Result<()> {
-        Err(denied("rename files outside the pinned execution"))
+    async fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.rename_owned(from, to).await
+    }
+    /// Owned file destinations are replaced by the exact version this
+    /// execution published; anything else is refused before any change.
+    async fn rename_replace(&self, from: &Path, to: &Path) -> io::Result<()> {
+        self.rename_owned(from, to).await
     }
     async fn set_readonly(&self, _path: &Path, _readonly: bool) -> io::Result<()> {
         Err(denied("input permissions are immutable"))
