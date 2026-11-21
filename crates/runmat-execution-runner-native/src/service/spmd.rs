@@ -75,6 +75,7 @@ pub(super) async fn execute(
             "SPMD gang exceeds the active native process pool".into(),
         ));
     }
+    let attachments = service.pool_attachments_for(Some(&pool.handle))?;
     let requested_outputs = match u16::try_from(call.requested_outputs) {
         Ok(outputs) => outputs,
         Err(_) => return Err(ExecutionServiceError::InvalidOutputContract),
@@ -143,7 +144,7 @@ pub(super) async fn execute(
             state.next_task = next;
             TaskId::derive(&[service.scope_id.bytes(), b"spmd", &sequence.to_be_bytes()])
         };
-        let completion = match service.driver.submit_with_control(
+        let completion = match service.driver.submit_pool_direct(
             crate::driver::LocalProgramSubmission {
                 task_id,
                 callable,
@@ -160,6 +161,7 @@ pub(super) async fn execute(
                 console,
             },
             controls.clone(),
+            attachments.clone(),
         ) {
             Ok(completion) => completion,
             Err(error) => {

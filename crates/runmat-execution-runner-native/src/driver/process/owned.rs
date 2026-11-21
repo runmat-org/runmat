@@ -12,6 +12,9 @@ pub(crate) struct ProcessOwner<'a> {
 pub(crate) trait OwnedProcessControl:
     crate::process_output::OutputDrainControl + Send + Sync
 {
+    fn pool_attachments(&self) -> Option<&crate::pool_attachments::PoolAttachmentSnapshot> {
+        None
+    }
     /// Each caller must provide its original Runtime-managed owner or state
     /// explicitly that its control storage has no such owner.
     fn control_allocation_owner(
@@ -73,6 +76,9 @@ impl crate::process_output::OutputDrainControl for LocalControl<'_> {
     }
 }
 impl OwnedProcessControl for LocalControl<'_> {
+    fn pool_attachments(&self) -> Option<&crate::pool_attachments::PoolAttachmentSnapshot> {
+        self.completion.pool_attachments.as_deref()
+    }
     fn control_allocation_owner(
         &self,
     ) -> Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner> {
@@ -236,6 +242,7 @@ pub(super) async fn run_process(
                 request,
                 console_budget: None,
                 fea_parent_admission: true,
+                pool_attachments: None,
             },
             WorkerLaunchRequest::ReservedConsole {
                 request,
@@ -244,6 +251,7 @@ pub(super) async fn run_process(
                 request,
                 console_budget: Some(console_budget),
                 fea_parent_admission: true,
+                pool_attachments: None,
             },
             WorkerLaunchRequest::StagedGraph(mut graph) => {
                 graph.staged_graph_v10.fea_parent_admission = true;
@@ -252,7 +260,7 @@ pub(super) async fn run_process(
             other => other,
         };
     }
-    let retained_request = if let Some(source) = &fea_parent {
+    let mut retained_request = if let Some(source) = &fea_parent {
         let assignment = request.assignment().ok_or_else(|| {
             TransferFailure::Infrastructure("FEA child lacks an original assignment".into())
         })?;
@@ -309,12 +317,42 @@ pub(super) async fn run_process(
     } else {
         RetainedLaunchStorage::unclaimed(request)
     };
+    let pool_attachments = completion.pool_attachments();
+    let pool_control = completion.control_allocation_owner();
+    let _pool_control_claim = if pool_attachments.is_some() {
+        // The optional reference adds one small boxed descriptor plus its
+        // fixed JSON metadata. Binary data never enters this control frame.
+        pool_control.as_ref()
+            .map(|owner| owner.claim(2048))
+            .transpose()
+            .map_err(super::control_allocation_failure)?
+    } else {
+        None
+    };
+    if let Some(attachments) = pool_attachments {
+        let assignment = retained_request.request.assignment().ok_or_else(|| {
+            TransferFailure::Infrastructure("pool data lacks an original assignment".into())
+        })?;
+        let resources = retained_request.request.resources().ok_or_else(|| {
+            TransferFailure::Infrastructure("pool data lacks its worker reservation".into())
+        })?;
+        attachments.verify_assignment(assignment, resources)
+            .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
+        if driver.config.executable != std::env::current_exe()
+            .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?
+        {
+            return Err(TransferFailure::Infrastructure("pool data requires the paired RunMat worker".into()));
+        }
+        retained_request.request.attach_pool(Box::new(attachments.clone()))
+            .map_err(TransferFailure::Infrastructure)?;
+    }
     let request = &retained_request.request;
+    let requires_scratch = matches!(request, WorkerLaunchRequest::StagedGraph(_)) || pool_attachments.is_some();
     let _fea_proxy_close = fea_proxy
         .as_ref()
         .map(|proxy| crate::fea_proxy::Close(std::sync::Arc::clone(proxy)));
     #[cfg(windows)]
-    if matches!(request, WorkerLaunchRequest::StagedGraph(_)) {
+    if requires_scratch {
         let own_executable = std::env::current_exe()
             .map_err(|error| TransferFailure::Infrastructure(error.to_string()))?;
         let builtin_worker = [runmat_process_host::HiddenMode::ExecutionWorker
@@ -401,7 +439,7 @@ pub(super) async fn run_process(
     if completion.is_cancelled() {
         return Err(TransferFailure::Cancelled);
     }
-    let graph_scratch = if matches!(request, WorkerLaunchRequest::StagedGraph(_)) {
+    let graph_scratch = if requires_scratch {
         Some(
             PrivateArtifactLease::new_attempt_scratch_in(&driver.config.store_root)
                 .map_err(TransferFailure::Infrastructure)?,
@@ -425,7 +463,7 @@ pub(super) async fn run_process(
         // The signed-in person's membership remains Server-authorized.
         command.environment.insert("RUNMAT_ORG_ID".into(), org);
     }
-    if matches!(request, WorkerLaunchRequest::StagedGraph(_)) {
+    if requires_scratch {
         command.environment_policy =
             EnvironmentPolicy::InheritExcept(vec!["RUNMAT_EXECUTION_WORKER_REMOTE".into()]);
     }
@@ -443,7 +481,7 @@ pub(super) async fn run_process(
             .to_string_lossy()
             .into_owned(),
     );
-    if matches!(request, WorkerLaunchRequest::StagedGraph(_)) {
+    if requires_scratch {
         command.environment.insert(
             NATIVE_ARTIFACT_STORE_ROOT_ENV.into(),
             driver.artifacts.root().to_string_lossy().into_owned(),
@@ -507,7 +545,7 @@ pub(super) async fn run_process(
         WorkerLaunchRequest::StagedGraph(_) => completion
             .graph_authority()
             .map(|authority| authority.materialized_scratch_bytes),
-        _ => Some(0),
+        _ => Some(pool_attachments.map_or(0, |attachments| attachments.materialized_bytes())),
     };
     let mut raw_journal = None;
     let mut output_pipes = None;
@@ -848,9 +886,13 @@ pub(super) async fn run_process(
         drop(writer);
         let exit = match tokio::time::timeout(Duration::from_secs(5), child.wait_and_retire_tree()).await {
             Ok(Ok(exit)) => exit,
-            Ok(Err(error)) => return Err(TransferFailure::RetirementUnverified(format!(
-                "worker replied, but its process tree could not be retired: {error}"
-            ))),
+            Ok(Err(error)) => {
+                let message = format!("worker replied, but its process tree could not be retired: {error}");
+                if requires_scratch {
+                    child_preserved_reason = Some(message.clone());
+                }
+                return Err(TransferFailure::RetirementUnverified(message));
+            }
             Err(_) => return Err(TransferFailure::WorkerLost(
                 "worker did not retire after its response".into()
             )),
@@ -972,7 +1014,7 @@ pub(super) async fn run_process(
             let message = format!(
                 "worker process tree could not be retired after bounded retries: {error}; original outcome: {original}"
             );
-            if !matches!(request, WorkerLaunchRequest::StagedGraph(_)) {
+            if !requires_scratch {
                 return Err(TransferFailure::RetirementUnverified(message));
             }
             let AttemptChild::Graph(child) = child else {

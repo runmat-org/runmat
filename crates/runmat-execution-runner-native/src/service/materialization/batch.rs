@@ -195,9 +195,10 @@ pub(in crate::service) fn submit(
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }
+    let attachments = service.pool_attachments_for(Some(pool))?;
     let completions = service
         .driver
-        .submit_local_workers_with_control(submissions, owner)
+        .submit_local_workers_with_control(submissions, owner, attachments)
         .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
     // The canonical atomic publisher returns one completion for each submitted
     // task. There is no fallible handoff between publication and installation.

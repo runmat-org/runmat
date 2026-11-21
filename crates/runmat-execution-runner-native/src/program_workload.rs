@@ -18,6 +18,22 @@ pub(crate) async fn execute_unit(
         .0
 }
 
+pub(crate) async fn execute_unit_with_pool_attachments(
+    request: &ProgramExecutionRequest,
+    project: Option<&runmat_package::FrozenProjectHandoff>,
+    environment: Option<&[(String, String)]>,
+    cancellation: Option<Arc<AtomicBool>>,
+    attachments: Option<std::rc::Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
+) -> ProgramExecutionResponse {
+    let Some(attachments) = attachments else {
+        return execute_unit(request, project, environment, cancellation).await;
+    };
+    match invoke_unit(request, project, environment, cancellation, None, Some(attachments)).await {
+        Ok(outputs) => ProgramExecutionResponse::from_success_outputs(outputs, vec![]),
+        Err(message) => ProgramExecutionResponse::Failure { message },
+    }
+}
+
 pub(crate) async fn execute_unit_with_console(
     request: &ProgramExecutionRequest,
     project: Option<&runmat_package::FrozenProjectHandoff>,
@@ -77,6 +93,7 @@ pub(crate) async fn execute_unit_with_transcript(
         environment,
         cancellation.clone(),
         host.as_ref(),
+        None,
     )
     .await;
     let response = match result {
@@ -106,6 +123,7 @@ async fn invoke_unit(
     environment: Option<&[(String, String)]>,
     cancellation: Option<Arc<AtomicBool>>,
     host: Option<&std::rc::Rc<runmat_runtime::context::PortableConsoleHost>>,
+    attachments: Option<std::rc::Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 ) -> Result<Vec<runmat_execution::value::ValuePayload>, String> {
     let mut session = prepare_session(request, project, environment).await?;
     if let Some(host) = host {
@@ -121,6 +139,7 @@ async fn invoke_unit(
     let runtime = session.execution_runtime_context(request.recipe.program_revision.clone());
     let _assignment = runtime.enter_execution_assignment(request.assignment.clone());
     let _job = runtime.enter_execution_job(request.job_id);
+    let _attachments = attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
     let mut control = runmat_core::InvocationControl::default();
     if let Some(cancellation) = cancellation {
         control = control.with_cancellation(

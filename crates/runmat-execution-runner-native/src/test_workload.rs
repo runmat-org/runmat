@@ -94,6 +94,7 @@ pub(crate) struct HostProgramContext<'a> {
     pub resources: Option<&'a runmat_execution::resource::ResourceRequest>,
     pub console_owner: Option<HostConsoleOwner>,
     pub console_sink: Option<Rc<dyn runmat_runtime::context::PortableConsoleSink>>,
+    pub attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 }
 
 pub(crate) struct HostConsoleOwner {
@@ -263,6 +264,7 @@ async fn execute_host_program_request_inner(
         resources,
         console_owner: _,
         console_sink: _,
+        attachments,
     } = context;
     let project = materialized.and_then(|materialized| materialized.handoff());
     if let Err(error) = request.validate_for_portable_host() {
@@ -276,6 +278,9 @@ async fn execute_host_program_request_inner(
         };
     }
     if request.artifact.form == ExecutableForm::AnalysisWorkload {
+        if attachments.is_some() {
+            return ProgramExecutionResponse::Failure { message: "analysis workloads do not own native pool attachments".into() };
+        }
         // This branch is synchronous: the thread-affine context remains installed
         // throughout the physical solve. Local process cancellation remains owned
         // by the parent guard; callers that supply a token also reach the solver.
@@ -323,6 +328,9 @@ async fn execute_host_program_request_inner(
         };
     }
     if request.artifact.form == ExecutableForm::GeometryWorkload {
+        if attachments.is_some() {
+            return ProgramExecutionResponse::Failure { message: "geometry workloads do not own native pool attachments".into() };
+        }
         let Some(root) = std::env::var_os(crate::NATIVE_OBJECT_STORE_ROOT_ENV) else {
             return ProgramExecutionResponse::Failure {
                 message: "geometry worker object store is not configured".into(),
@@ -349,7 +357,9 @@ async fn execute_host_program_request_inner(
         && collective.is_none()
         && console_host.is_none()
     {
-        return crate::program_workload::execute_unit(&request, project, environment, cancellation)
+        return crate::program_workload::execute_unit_with_pool_attachments(
+            &request, project, environment, cancellation, attachments,
+        )
             .await;
     }
     if request.artifact.form != ExecutableForm::TestAttemptV1 {
@@ -360,8 +370,12 @@ async fn execute_host_program_request_inner(
             bundle,
             console_host,
             cancellation,
+            attachments,
         )
         .await;
+    }
+    if attachments.is_some() {
+        return ProgramExecutionResponse::Failure { message: "TestAttempt workloads do not own native pool attachments".into() };
     }
     match execute_test_attempt(&request, materialized, bundle, cancellation).await {
         Ok(execution) => match runmat_test_runner_execution::encode_execution(&execution) {
@@ -381,6 +395,7 @@ async fn execute_portable_request(
     bundle: Option<Arc<runmat_execution_artifact::ExecutionBundle>>,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     cancellation: Option<Arc<AtomicBool>>,
+    attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 ) -> ProgramExecutionResponse {
     program_host::execute_host_unit_request_with_console(
         HostUnitRequest::Direct(Box::new(request)),
@@ -389,6 +404,7 @@ async fn execute_portable_request(
         bundle,
         console_host,
         cancellation,
+        attachments,
     )
     .await
 }
@@ -414,6 +430,7 @@ pub(crate) async fn execute_host_graph_request(
 pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     request: GraphExecutionRequest,
     attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
+    pool_attachments: Option<(crate::pool_attachments::PoolAttachmentSnapshot, u64)>,
     cancellation: runmat_execution::cancellation::CancellationToken,
     scratch: &Path,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
@@ -422,6 +439,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     execute_host_selected_graph_request(
         request,
         attached_task_hooks,
+        pool_attachments,
         Some(cancellation),
         Some(scratch),
         console_host,
@@ -433,6 +451,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
 async fn execute_host_selected_graph_request(
     request: GraphExecutionRequest,
     attached_task_hooks: Option<(crate::supervisor::ExplicitGraphTaskHooks, u64)>,
+    pool_attachments: Option<(crate::pool_attachments::PoolAttachmentSnapshot, u64)>,
     cancellation: Option<runmat_execution::cancellation::CancellationToken>,
     scratch: Option<&Path>,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
@@ -523,6 +542,33 @@ async fn execute_host_selected_graph_request(
                     message: format!("worker rejected explicit Graph attachments: {message}"),
                 })
             }
+        }
+    } else if let Some((snapshot, scratch_bytes)) = pool_attachments {
+        let result = (|| {
+            let scratch = scratch.ok_or("pool data requires parent-owned attempt scratch")?;
+            let assignment = admitted.request().assignment.clone()
+                .filter(|_| admitted.request().job_id.is_none() && script_grant.is_none())
+                .ok_or("pool data requires an exact nondurable placement")?;
+            let foreign = crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())
+                .map_err(|error| error.to_string())?;
+            let materialized = foreign.checked_add(snapshot.materialized_bytes())
+                .ok_or("pool attachment and foreign scratch size overflows")?;
+            let console = admitted.request().invocation_controls.as_ref().and_then(|controls| controls.console);
+            crate::attempt_scratch::remaining_bytes(scratch_bytes, materialized, console)
+                .map_err(|error| error.to_string())?;
+            let objects = crate::attachment_objects::worker_object_store(snapshot.materialized_bytes())
+                .map_err(|error| error.to_string())?;
+            snapshot.open_from_private_parent().map_err(|error| error.to_string())?
+                .stage_for_pool_attempt(scratch, selected.len(), assignment, snapshot.pool(), &objects, || {
+                    if cancellation.as_ref().is_some_and(|token| token.is_cancelled()) {
+                        return Err(runmat_execution_artifact::ArtifactError::Io(std::io::Error::from(std::io::ErrorKind::Interrupted)));
+                    }
+                    Ok(())
+                })
+        })();
+        match result {
+            Ok(receipt) => Some(receipt),
+            Err(message) => return GraphHostExecution::Completed(ProgramExecutionResponse::Failure { message }),
         }
     } else {
         None

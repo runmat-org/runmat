@@ -52,7 +52,9 @@ pub(super) async fn submit(
     }
     let paths = options
         .attachments
-        .map(|value| attachments::pinned_paths(value, &context.runtime))
+        .map(|value| runmat_runtime::execution::pinned_attachment_paths(
+            value, &context.runtime, runmat_runtime::execution::AttachmentCaller::Batch,
+        ))
         .transpose()?
         .unwrap_or_default();
     let source = context

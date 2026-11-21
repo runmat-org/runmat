@@ -269,6 +269,20 @@ pub trait RuntimeExecutionServices {
     }
     fn current_pool(&self) -> Result<Option<PoolSnapshot>, ExecutionServiceError>;
     fn ensure_pool(&self, request: PoolRequest) -> Result<PoolSnapshot, ExecutionServiceError>;
+    fn ensure_pool_with_attachment_inputs<'a>(
+        &'a self,
+        _request: PoolRequest,
+        _minimum: Option<u32>,
+        _paths: Vec<std::path::PathBuf>,
+        _runtime: &'a crate::context::RuntimeContext,
+    ) -> Result<
+        super::AdmittedExecutionSupervisor<'a, PoolSnapshot, ExecutionServiceError>,
+        ExecutionServiceError,
+    > {
+        Err(ExecutionServiceError::Failed(
+            "this execution backend does not admit pinned native pool attachments".into(),
+        ))
+    }
     /// Select the largest supported size in an inclusive range before opening
     /// or resizing a pool. Adapters without a capacity owner reject ranges.
     /// This host-side operation does not extend the serialized pool request.

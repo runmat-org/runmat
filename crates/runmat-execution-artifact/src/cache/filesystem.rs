@@ -4,7 +4,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use runmat_execution::Digest;
+use runmat_execution::{Digest, DigestStream};
 
 use super::{CacheExport, CacheImport};
 use crate::{ArtifactError, ArtifactResult, LogicalObject};
@@ -13,6 +13,85 @@ use crate::{ArtifactError, ArtifactResult, LogicalObject};
 pub struct FilesystemObjectStore {
     root: PathBuf,
     max_object_bytes: u64,
+}
+
+/// A private incomplete object. Only a completed, exact-length stream can
+/// publish a content name; dropping the writer discards partial bytes.
+pub struct FilesystemObjectWriter<'a> {
+    store: &'a FilesystemObjectStore,
+    temporary: tempfile::NamedTempFile,
+    expected: u64,
+    written: u64,
+    sha256: DigestStream,
+    failed: bool,
+}
+
+/// File I/O scratch bound. The caller may provide a smaller part buffer.
+pub const MAX_VERIFIED_OBJECT_PART_BYTES: usize = 256 * 1024;
+
+impl FilesystemObjectWriter<'_> {
+    pub fn write_part(&mut self, bytes: &[u8]) -> ArtifactResult<()> {
+        if self.failed {
+            return Err(ArtifactError::Identity(
+                "verified object writer failed earlier".into(),
+            ));
+        }
+        let next = self
+            .written
+            .checked_add(bytes.len() as u64)
+            .filter(|next| *next <= self.expected)
+            .filter(|_| !bytes.is_empty() && bytes.len() <= MAX_VERIFIED_OBJECT_PART_BYTES)
+            .ok_or_else(|| ArtifactError::Limit("invalid verified object write part".into()))?;
+        if let Err(error) = self.temporary.write_all(bytes) {
+            self.failed = true;
+            return Err(error.into());
+        }
+        self.sha256.update(bytes);
+        self.written = next;
+        Ok(())
+    }
+
+    /// Publish with the store's existing device barrier and no-replace policy.
+    /// A concurrent winner must authenticate to the same exact byte extent.
+    pub fn finish(
+        self,
+        scratch: &mut [u8],
+        mut checkpoint: impl FnMut() -> ArtifactResult<()>,
+    ) -> ArtifactResult<Digest> {
+        let Self {
+            store,
+            temporary,
+            expected,
+            written,
+            sha256,
+            failed,
+        } = self;
+        validate_scratch(scratch)?;
+        checkpoint()?;
+        if failed || written != expected || temporary.as_file().metadata()?.len() != expected {
+            return Err(ArtifactError::Identity(
+                "verified object write is incomplete".into(),
+            ));
+        }
+        let digest = sha256.finish();
+        send_to_device(temporary.as_file())?;
+        device_barrier(temporary.as_file())?;
+        checkpoint()?;
+        match fs::hard_link(temporary.path(), store.path(digest)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                store.copy_verified_exact(
+                    digest,
+                    expected,
+                    scratch,
+                    &mut std::io::sink(),
+                    checkpoint,
+                )?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(digest)
+    }
 }
 
 impl FilesystemObjectStore {
@@ -39,6 +118,75 @@ impl FilesystemObjectStore {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Start a bounded native upload into this exact existing object store.
+    /// Empty files are first-class and require no write parts.
+    pub fn begin_verified_write(
+        &self,
+        expected: u64,
+    ) -> ArtifactResult<FilesystemObjectWriter<'_>> {
+        self.check_stream_length(expected)?;
+        Ok(FilesystemObjectWriter {
+            store: self,
+            temporary: tempfile::NamedTempFile::new_in(&self.root)?,
+            expected,
+            written: 0,
+            sha256: DigestStream::new(),
+            failed: false,
+        })
+    }
+
+    /// Verify one opened source handle while copying to an unpublished sink.
+    /// Publication of the sink must wait for success; a failed copy may have
+    /// already written some bytes. No whole-object allocation or live fallback.
+    pub fn copy_verified_exact(
+        &self,
+        digest: Digest,
+        expected: u64,
+        scratch: &mut [u8],
+        sink: &mut impl Write,
+        mut checkpoint: impl FnMut() -> ArtifactResult<()>,
+    ) -> ArtifactResult<()> {
+        self.check_stream_length(expected)?;
+        validate_scratch(scratch)?;
+        checkpoint()?;
+        let mut file = OpenOptions::new().read(true).open(self.path(digest))?;
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.len() != expected {
+            return Err(ArtifactError::Identity(
+                "verified object has the wrong extent".into(),
+            ));
+        }
+        let mut remaining = expected;
+        let mut sha256 = DigestStream::new();
+        while remaining != 0 {
+            checkpoint()?;
+            let count = (remaining.min(scratch.len() as u64)) as usize;
+            let part = &mut scratch[..count];
+            file.read_exact(part)?;
+            sha256.update(part);
+            sink.write_all(part)?;
+            remaining -= count as u64;
+        }
+        checkpoint()?;
+        let mut extra = [0];
+        if file.read(&mut extra)? != 0 || sha256.finish() != digest {
+            return Err(ArtifactError::Identity(
+                "streamed filesystem object differs from its verified content".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_stream_length(&self, expected: u64) -> ArtifactResult<()> {
+        if expected > self.max_object_bytes {
+            Err(ArtifactError::Limit(
+                "filesystem object exceeds its configured byte bound".into(),
+            ))
+        } else {
+            Ok(())
+        }
     }
 
     fn path(&self, digest: Digest) -> PathBuf {
@@ -92,6 +240,15 @@ impl FilesystemObjectStore {
         }
         Ok(bytes)
     }
+}
+
+fn validate_scratch(scratch: &[u8]) -> ArtifactResult<()> {
+    if scratch.is_empty() || scratch.len() > MAX_VERIFIED_OBJECT_PART_BYTES {
+        return Err(ArtifactError::Limit(
+            "invalid verified object copy buffer".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl CacheImport for FilesystemObjectStore {

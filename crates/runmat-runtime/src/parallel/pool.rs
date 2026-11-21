@@ -7,11 +7,37 @@ use crate::RuntimeError;
 const IDENT_PARPOOL_INVALID_INPUT: &str = "RunMat:parpool:InvalidInput";
 const IDENT_GCP_INVALID_INPUT: &str = "RunMat:gcp:InvalidInput";
 
-pub fn ensure(
+pub async fn ensure(
     context: &RuntimeContext,
     arguments: crate::call::FunctionArgumentView<'_>,
 ) -> Result<Value, RuntimeError> {
-    let (request, minimum) = parse_pool_request(arguments)?;
+    let (positional, attachments) = match arguments.split_last() {
+        Some((paths, prefix)) if prefix.last().is_some_and(is_attached_files) => {
+            let (_, positional) = prefix.split_last().expect("matched AttachedFiles option");
+            (positional, Some(paths))
+        }
+        _ => (arguments, None),
+    };
+    let (request, minimum) = parse_pool_request(positional)?;
+    let paths = attachments
+        .map(|value| {
+            crate::execution::pinned_attachment_paths(
+                value,
+                context,
+                crate::execution::AttachmentCaller::Pool,
+            )
+        })
+        .transpose()?
+        .unwrap_or_default();
+    if !paths.is_empty() {
+        let snapshot = context
+            .execution()
+            .ensure_pool_with_attachment_inputs(request, minimum, paths, context)
+            .map_err(|error| execution_error("parpool", error))?
+            .await
+            .map_err(|error| execution_error("parpool", error))?;
+        return Ok(Value::Pool(snapshot.handle));
+    }
     let previous = context
         .execution()
         .current_pool()
@@ -29,6 +55,25 @@ pub fn ensure(
         crate::parallel::lease::retire_pool(context, &previous.handle)?;
     }
     Ok(Value::Pool(snapshot.handle))
+}
+
+fn is_attached_files(value: &Value) -> bool {
+    const OPTION: &str = "AttachedFiles";
+    match value {
+        Value::String(text) => text.as_str() == Some(OPTION),
+        Value::StringArray(array) if array.validate_layout().is_ok() => {
+            matches!(array.data(), [text] if text.as_str() == Some(OPTION))
+        }
+        Value::CharArray(row)
+            if row.rows == 1 && row.cols == OPTION.len() && row.validate_layout().is_ok() =>
+        {
+            row.data()
+                .iter()
+                .map(|unit| unit.raw())
+                .eq(OPTION.encode_utf16())
+        }
+        _ => false,
+    }
 }
 
 pub fn current(

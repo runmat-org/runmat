@@ -66,7 +66,26 @@ pub struct SelectedPinnedFile<'a> {
     size: u64,
 }
 
+pub struct SelectedPinnedFileIdentity<'a> {
+    pub snapshot: &'a str,
+    pub path: &'a Path,
+    pub version: &'a str,
+    pub size: u64,
+}
+
 impl<'input> SelectedPinnedFile<'input> {
+    /// Metadata of the same provider selection that serves all file ranges.
+    /// The identifiers do not convey a filesystem or version-read grant.
+    pub fn identity(&self) -> io::Result<SelectedPinnedFileIdentity<'_>> {
+        self.input.revalidate()?;
+        Ok(SelectedPinnedFileIdentity {
+            snapshot: self.input.pinned_provider()?.snapshot_identity(),
+            path: &self.path,
+            version: &self.version_id,
+            size: self.size,
+        })
+    }
+
     pub fn size(&self) -> u64 {
         self.size
     }
@@ -126,20 +145,26 @@ impl<'input> SelectedPinnedFile<'input> {
     /// without an intermediate payload or asynchronous provider allocation.
     pub fn supports_range_into(&self) -> io::Result<bool> {
         self.input.revalidate()?;
-        Ok(self.input.pinned_provider()?.supports_selected_version_range_into())
+        Ok(self
+            .input
+            .pinned_provider()?
+            .supports_selected_version_range_into())
     }
 
     /// Fill a bounded region from the original file receipt. A caller must
     /// not publish the destination if the selected authority changes.
     pub fn read_range_into(&self, offset: u64, destination: &mut [u8]) -> io::Result<()> {
         self.input.revalidate()?;
-        let result = self.input.pinned_provider()?.read_selected_version_range_into(
-            &self.path,
-            &self.version_id,
-            self.size,
-            offset,
-            destination,
-        );
+        let result = self
+            .input
+            .pinned_provider()?
+            .read_selected_version_range_into(
+                &self.path,
+                &self.version_id,
+                self.size,
+                offset,
+                destination,
+            );
         self.input.revalidate()?;
         result
     }

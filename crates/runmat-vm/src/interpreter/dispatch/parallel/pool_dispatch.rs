@@ -18,10 +18,12 @@ async fn dispatch(state: ParallelDispatchState<'_>) -> ParallelDispatchResult {
     match instr {
         Instr::EnsurePool(arg_count) => {
             let arguments = crate::call::builtins::collect_call_args(stack, *arg_count)?;
-            stack.try_push(runmat_runtime::parallel::pool::ensure(
+            let value = runmat_runtime::parallel::pool::ensure(
                 &execution.runtime,
                 runmat_runtime::call::FunctionArgumentView::from_slice(&arguments),
-            )?)?;
+            )
+            .await?;
+            stack.try_push(value)?;
         }
         Instr::CurrentPool(arg_count) => {
             let arguments = crate::call::builtins::collect_call_args(stack, *arg_count)?;

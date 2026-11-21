@@ -257,6 +257,7 @@ pub(super) async fn execute(
                 resources: Some(&resources),
                 console_owner,
                 console_sink: None,
+                attachments: None,
             },
         )
         .await;
@@ -440,6 +441,7 @@ async fn execute_direct(
             resources: Some(&resources),
             console_owner: None,
             console_sink: None,
+            attachments: None,
         },
     )
     .await

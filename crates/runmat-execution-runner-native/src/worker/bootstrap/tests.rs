@@ -79,6 +79,7 @@ fn meshing_bootstrap_accepts_canonical_reserved_paid_and_proxy_envelopes() {
             request: Box::new(request.clone()),
             console_budget: None,
             fea_parent_admission: true,
+            pool_attachments: None,
         },
     ] {
         let decoded =

@@ -8,7 +8,9 @@ use crate::{
 };
 
 mod selected_pinned;
-pub use selected_pinned::{PinnedRangeRevoker, SelectedPinnedFile, SelectedPinnedRangeGrant};
+pub use selected_pinned::{
+    PinnedRangeRevoker, SelectedPinnedFile, SelectedPinnedFileIdentity, SelectedPinnedRangeGrant,
+};
 use std::{
     cell::RefCell,
     future::{poll_fn, Future},

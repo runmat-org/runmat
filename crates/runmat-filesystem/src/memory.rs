@@ -689,6 +689,49 @@ impl FsProvider for MemoryFsProvider {
         Ok(())
     }
 
+    fn supports_sync_version_ranges(&self) -> bool {
+        true
+    }
+
+    fn read_version_range_sync(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        if length > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
+            || offset.checked_add(length as u64).is_none_or(|end| end > size)
+        {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "memory version range exceeds its bound"));
+        }
+        let path = normalize_path(path)?;
+        let tree = self.inner.lock().expect("memory filesystem lock poisoned");
+        match tree.entries.get(&path) {
+            Some(MemoryEntry::File { revision, bytes, .. })
+                if revision == version && bytes.len() as u64 == size => {
+                // A successful size check also proves the indices fit usize.
+                let start = offset as usize;
+                Ok(bytes[start..start + length].to_vec())
+            }
+            _ => Err(io::Error::new(ErrorKind::NotFound, "memory file version is unavailable")),
+        }
+    }
+
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        self.read_version_range_sync(path, version, size, snapshot, offset, length)
+    }
+
     async fn remove_file(&self, path: &Path) -> io::Result<()> {
         let path = normalize_path(path)?;
         let mut guard = self.inner.lock().expect("memory filesystem lock poisoned");

@@ -61,7 +61,7 @@ impl super::super::NativeExecutionService {
             let attachments = if paths.is_empty() {
                 None
             } else {
-                let files = runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_script_data(
+                let files = runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_data(
                     runtime, original, paths,
                 ).await?;
                 Some(crate::durable::PendingGraphAttachments::from_capture(files)?)

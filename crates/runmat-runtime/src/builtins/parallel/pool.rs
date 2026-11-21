@@ -16,7 +16,7 @@ fn active_context(operation: &str) -> crate::BuiltinResult<crate::context::Runti
     builtin_path = "crate::builtins::parallel::pool"
 )]
 async fn parpool_builtin(arguments: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
-    crate::parallel::pool::ensure(&active_context("parpool")?, arguments.view())
+    crate::parallel::pool::ensure(&active_context("parpool")?, arguments.view()).await
 }
 
 #[runtime_builtin(

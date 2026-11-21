@@ -539,6 +539,7 @@ fn staged_graph_launch(
     Ok(WorkerLaunchRequest::StagedGraph(Box::new(
         StagedGraphWorkerLaunch {
             staged_graph_v10: StagedGraphWorkerReference {
+                pool_attachments: None,
                 fea_parent_admission: false,
                 artifact_id: graph.artifact_id,
                 stored_digest: graph.stored_digest,
