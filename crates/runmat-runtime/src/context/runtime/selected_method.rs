@@ -5,7 +5,7 @@ use std::{rc::Rc, sync::Arc};
 
 pub type SelectedMethodBodyOwner = (
     Rc<runmat_value::SelectedObjectClassFacts>,
-    runmat_types::ClassMethodOwner,
+    Arc<runmat_value::SelectedReceiverMethodDeclaration>,
     SelectedMethodDispatch,
 );
 
@@ -84,23 +84,20 @@ impl RuntimeContext {
     pub(crate) fn with_selected_method_body(
         mut self,
         facts: Rc<runmat_value::SelectedObjectClassFacts>,
-        owner: runmat_types::ClassMethodOwner,
-        binding: runmat_value::BoundFunctionBinding,
+        declaration: Arc<runmat_value::SelectedReceiverMethodDeclaration>,
     ) -> Self {
         self.selected_method_frame = None;
-        self.selected_method_body = Some((facts, owner, binding, SelectedMethodDispatch::Virtual));
+        self.selected_method_body = Some((facts, declaration, SelectedMethodDispatch::Virtual));
         self
     }
 
     pub(crate) fn with_selected_super_method_body(
         mut self,
         facts: Rc<runmat_value::SelectedObjectClassFacts>,
-        owner: runmat_types::ClassMethodOwner,
-        binding: runmat_value::BoundFunctionBinding,
+        declaration: Arc<runmat_value::SelectedReceiverMethodDeclaration>,
     ) -> Self {
         self.selected_method_frame = None;
-        self.selected_method_body =
-            Some((facts, owner, binding, SelectedMethodDispatch::Superclass));
+        self.selected_method_body = Some((facts, declaration, SelectedMethodDispatch::Superclass));
         self
     }
 
@@ -108,48 +105,39 @@ impl RuntimeContext {
     /// definition lease and receiver declaration seal.
     pub fn with_admitted_selected_method_frame(
         mut self,
-        owner: runmat_types::ClassMethodOwner,
-        binding: runmat_value::BoundFunctionBinding,
+        declaration: Arc<runmat_value::SelectedReceiverMethodDeclaration>,
+        binding: &runmat_value::BoundFunctionBinding,
         dispatch: SelectedMethodDispatch,
     ) -> Result<Self, crate::RuntimeError> {
         let facts = self.selected_object_class().ok_or_else(|| {
             crate::runtime_error::semantic_error(
                 "ObjectMethodFrameIdentityMismatch",
-                "superclass frame has no receiver product",
+                "selected method frame has no receiver product",
             )
         })?;
-        match dispatch {
-            SelectedMethodDispatch::Virtual => {
-                crate::object::protocol::ObjectAccessContext::from_selected_method_frame(
-                    &owner, facts,
-                )
-            }
-            SelectedMethodDispatch::Superclass => {
-                crate::object::protocol::ObjectAccessContext::from_selected_super_method_frame(
-                    &owner, facts,
-                )
-            }
-        }?;
-        if facts
-            .method_by_owner(&owner)
-            .and_then(|method| method.binding.as_ref())
-            != Some(&binding)
+        let owner = &declaration.owner;
+        let method = match dispatch {
+            SelectedMethodDispatch::Virtual => facts.method(&owner.method),
+            SelectedMethodDispatch::Superclass => facts.method_by_owner(owner),
+        };
+        if owner.role != runmat_types::ClassMethodRole::Ordinary
+            || owner.is_static
+            || declaration.is_abstract
+            || method.is_none_or(|method| {
+                !Arc::ptr_eq(&method.declaration, &declaration)
+                    || method.binding.as_ref() != Some(binding)
+            })
         {
             return Err(crate::runtime_error::semantic_error(
                 "ObjectMethodFrameIdentityMismatch",
-                "superclass frame differs from its receiver's exact method binding",
+                "selected method frame differs from its receiver's exact method binding",
             ));
         }
-        let method = facts
-            .method_by_owner(&owner)
-            .expect("binding and declaration checked");
         self.selected_method_frame = Some(AdmittedSelectedMethodFrame {
             declaration: match dispatch {
-                SelectedMethodDispatch::Virtual => {
-                    AdmittedFrameDeclaration::Virtual(Arc::clone(&method.declaration))
-                }
+                SelectedMethodDispatch::Virtual => AdmittedFrameDeclaration::Virtual(declaration),
                 SelectedMethodDispatch::Superclass => {
-                    AdmittedFrameDeclaration::Superclass(Arc::clone(&method.declaration))
+                    AdmittedFrameDeclaration::Superclass(declaration)
                 }
             },
             facts: Rc::clone(facts),
@@ -290,8 +278,15 @@ impl RuntimeContext {
     ) -> Result<(Self, Option<SelectedMethodBodyOwner>), crate::RuntimeError> {
         match self.selected_method_body.take() {
             None => Ok((self, None)),
-            Some((facts, owner, expected, dispatch)) if &expected == binding => {
-                Ok((self, Some((facts, owner, dispatch))))
+            Some((facts, declaration, dispatch))
+                if facts
+                    .method_by_owner(&declaration.owner)
+                    .is_some_and(|method| {
+                        Arc::ptr_eq(&method.declaration, &declaration)
+                            && method.binding.as_ref() == Some(binding)
+                    }) =>
+            {
+                Ok((self, Some((facts, declaration, dispatch))))
             }
             Some(_) => Err(crate::build_runtime_error(
                 "selected object method dispatch selected a different definition",

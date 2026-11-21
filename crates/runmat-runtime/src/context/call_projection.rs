@@ -304,6 +304,10 @@ impl CallProjection {
         self.class_access.current()
     }
 
+    pub(crate) fn class_access_ref(&self) -> Option<Option<&ClassIdentity>> {
+        self.class_access.current_ref().map(Option::as_deref)
+    }
+
     fn retire(&mut self, field: Field, token: u64) -> Option<CallProjectionRetirement> {
         match field {
             Field::SemanticInvoker => self

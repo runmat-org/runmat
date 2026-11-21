@@ -278,8 +278,8 @@ pub use runtime::{
     ProgramExecutionAssignmentGuard, ProgramExecutionJobGuard, ProgramSourceSelectionError,
     RuntimeContext, RuntimeContextLocalId, RuntimeExecutionStack, RuntimeExecutionStackGuard,
     RuntimeLanguageMode, RuntimeLanguagePolicy, RuntimeStartupMode, SelectedGraphFunction,
-    SelectedGraphFunctionResolver, SelectedMethodDispatch, DEFAULT_CALLSTACK_LIMIT,
-    DEFAULT_ERROR_NAMESPACE,
+    SelectedGraphFunctionResolver, SelectedMethodBodyOwner, SelectedMethodDispatch,
+    DEFAULT_CALLSTACK_LIMIT, DEFAULT_ERROR_NAMESPACE,
 };
 #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
 pub(crate) use scope::with_selected_web_render;

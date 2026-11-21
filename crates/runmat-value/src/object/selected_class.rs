@@ -169,6 +169,10 @@ impl SelectedReceiverDeclarations {
         &self.ancestry
     }
     pub fn method(&self, name: &MethodName) -> Option<&Arc<SelectedReceiverMethodDeclaration>> {
+        self.method_named(name.display_name())
+    }
+
+    pub fn method_named(&self, name: &str) -> Option<&Arc<SelectedReceiverMethodDeclaration>> {
         self.methods.get(name)
     }
     pub fn methods(&self) -> &HashMap<MethodName, Arc<SelectedReceiverMethodDeclaration>> {
@@ -282,7 +286,12 @@ impl SelectedObjectClassFacts {
     }
 
     pub fn method(&self, name: &MethodName) -> Option<&SelectedObjectMethod> {
-        self.methods.get(&self.declarations.method(name)?.owner)
+        self.method_named(name.display_name())
+    }
+
+    pub fn method_named(&self, name: &str) -> Option<&SelectedObjectMethod> {
+        self.methods
+            .get(&self.declarations.method_named(name)?.owner)
     }
 
     pub fn methods(&self) -> impl Iterator<Item = &SelectedObjectMethod> {

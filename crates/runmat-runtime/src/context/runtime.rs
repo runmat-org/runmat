@@ -27,7 +27,7 @@ static NEXT_RUNTIME_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 mod selected_method;
 use selected_method::AdmittedSelectedMethodFrame;
-pub use selected_method::SelectedMethodDispatch;
+pub use selected_method::{SelectedMethodBodyOwner, SelectedMethodDispatch};
 
 pub type SelectedStaticSiteResolver =
     dyn Fn(
@@ -214,12 +214,7 @@ pub struct RuntimeContext {
     constructor_receiver: Option<crate::execution::RootedValue>,
     selected_classes: Option<Rc<crate::class_registry::SelectedClassProjection>>,
     selected_object_class: Option<Rc<runmat_value::SelectedObjectClassFacts>>,
-    selected_method_body: Option<(
-        Rc<runmat_value::SelectedObjectClassFacts>,
-        runmat_types::ClassMethodOwner,
-        runmat_value::BoundFunctionBinding,
-        SelectedMethodDispatch,
-    )>,
+    selected_method_body: Option<SelectedMethodBodyOwner>,
     selected_method_frame: Option<AdmittedSelectedMethodFrame>,
     retained_super_constructors: Option<Rc<[super::RetainedSuperConstructorBinding]>>,
     retained_super_caller_origin: Option<runmat_execution::FunctionBindingOrigin>,
