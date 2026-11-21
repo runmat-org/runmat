@@ -1,5 +1,6 @@
 //! Pad observations through the canonical table generation owner.
 use super::*;
+use crate::context::host_allocation::CapturedHostAllocation;
 use crate::execution::RootedValue;
 
 pub(super) async fn evaluate(
@@ -8,7 +9,9 @@ pub(super) async fn evaluate(
     target: &Value,
     options: controls::Options<'_>,
 ) -> BuiltinResult<RootedValue> {
-    let owner = HostAllocationReceipt::capture_owner(runtime)
+    let owner = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
         .map_err(|cause| allocation(runtime, cause))?;
     let authority = || match &owner {
         Some(owner) => owner
@@ -95,6 +98,7 @@ pub(super) async fn evaluate(
                     names,
                     rows,
                     target_rows,
+                    owner.as_ref(),
                 )
                 .await?,
             )
@@ -114,6 +118,7 @@ pub(super) async fn evaluate(
                 rows,
                 target_rows,
                 options.side.leading_count(target_rows - rows),
+                owner.as_ref(),
             )
             .await?,
         )

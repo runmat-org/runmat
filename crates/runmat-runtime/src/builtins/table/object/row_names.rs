@@ -2,8 +2,8 @@
 use super::*;
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationPolicy, HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan, HostAllocationPolicy, HostAllocationReceipt,
     },
     RuntimeContext,
 };
@@ -113,6 +113,7 @@ pub(crate) async fn append_trailing_default_row_names(
     source: &Value,
     rows: usize,
     target: usize,
+    owner: Option<&CapturedHostAllocation>,
 ) -> BuiltinResult<RootedValue> {
     let allocation = |cause| {
         let mut error = host_allocation_runtime_error(
@@ -124,20 +125,10 @@ pub(crate) async fn append_trailing_default_row_names(
         error.gpu_gather_retry = crate::GpuGatherRetry::Never;
         error
     };
-    let owner = HostAllocationReceipt::capture_owner(runtime).map_err(allocation)?;
-    let authority = || match &owner {
-        Some(owner) => owner
-            .check(runtime.expect("owner has runtime"))
-            .map_err(allocation),
-        None => HostAllocationReceipt::policy(runtime)
-            .and_then(|policy| {
-                if policy == HostAllocationPolicy::Unbounded {
-                    Ok(())
-                } else {
-                    Err(HostAllocationError::StaleAuthority)
-                }
-            })
-            .map_err(allocation),
+    let authority = || match (runtime, owner) {
+        (Some(runtime), Some(owner)) => owner.check(runtime).map_err(allocation),
+        (None, None) => Ok(()),
+        _ => Err(allocation(HostAllocationError::StaleAuthority)),
     };
     authority()?;
     let source = RootedValue::in_optional_context(source.clone(), runtime)?;
@@ -155,11 +146,11 @@ pub(crate) async fn append_trailing_default_row_names(
         2,
     )
     .map_err(allocation)?;
-    let receipt = HostAllocationReceipt::admit(
-        runtime,
-        HostAllocationPlan::new(0, retained).map_err(allocation)?,
-    )
-    .map_err(allocation)?;
+    let plan = HostAllocationPlan::new(0, retained).map_err(allocation)?;
+    let receipt = match runtime.zip(owner) {
+        Some((runtime, owner)) => owner.admit(runtime, plan).map_err(allocation)?,
+        None => None,
+    };
     let permit = receipt
         .as_ref()
         .map(|receipt| receipt.output_permit(runtime.expect("receipt has runtime")))
@@ -171,7 +162,7 @@ pub(crate) async fn append_trailing_default_row_names(
         .transpose()
         .map_err(|cause| allocation(cause.into()))?;
     let mut ordinary = if exact.is_none() {
-        Some(Vec::with_capacity(target))
+        Some(runmat_value::exact_capacity_vec(target).map_err(|cause| allocation(cause.into()))?)
     } else {
         None
     };
@@ -192,11 +183,9 @@ pub(crate) async fn append_trailing_default_row_names(
             if text.is_empty() {
                 return Err(invalid_variable("paddata: row names must not be empty"));
             }
-            if let Some(suffix) = text
-                .as_str()
-                .strip_prefix("Row")
-                .filter(|suffix| !suffix.starts_with('0'))
-            {
+            if let Some(suffix) = text.as_str().strip_prefix("Row").filter(|suffix| {
+                !suffix.starts_with('0') && suffix.bytes().all(|byte| byte.is_ascii_digit())
+            }) {
                 if suffix
                     .parse::<usize>()
                     .ok()

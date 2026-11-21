@@ -63,7 +63,8 @@ async fn paddata_builtin(
     if args.len() < 2 {
         return Err(invalid("expected A and target size m"));
     }
-    if crate::output_count::current_output_count().is_some_and(|count| count > 1) {
+    if crate::output_count::current_output_count_in(runtime.as_ref()).is_some_and(|count| count > 1)
+    {
         return Err(invalid("expected at most one output"));
     }
     let options = controls::Options::parse(args.view().range(2..)?)?;

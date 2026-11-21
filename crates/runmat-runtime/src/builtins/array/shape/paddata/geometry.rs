@@ -1,6 +1,8 @@
 use super::controls::{Options, Pattern, Sizes};
 use super::*;
-use crate::context::host_allocation::{HostAllocationPlan, HostTypedWorkspace};
+use crate::context::host_allocation::{
+    CapturedHostAllocation, HostAllocationPlan, HostTypedWorkspace,
+};
 #[derive(Clone, Copy)]
 struct ShapeSource<'a>(&'a [usize]);
 impl<'a> ShapeSource<'a> {
@@ -24,6 +26,7 @@ pub(super) struct Plan<'a> {
     exact_metadata: Option<HostTypedWorkspace<usize>>,
     ordinary_metadata: Option<Vec<usize>>,
     pub(super) receipt: Option<HostAllocationReceipt>,
+    owner: Option<CapturedHostAllocation>,
     pub(super) count: usize,
     rank: usize,
     pattern: Pattern,
@@ -39,6 +42,7 @@ impl Plan<'_> {
         &self.metadata()[..self.rank]
     }
     pub(super) fn checkpoint(&self, runtime: Option<&RuntimeContext>) -> BuiltinResult<()> {
+        check_owner(runtime, self.owner.as_ref())?;
         check(runtime, self.receipt.as_ref())
     }
     pub(super) async fn source_index(
@@ -91,21 +95,18 @@ pub(super) async fn prepare<'a>(
             "Dimension and m must have the same number of elements",
         ));
     }
-    let owner = HostAllocationReceipt::capture_owner(runtime)
+    let owner = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
         .map_err(|cause| allocation(runtime, cause))?;
-    let authority = || match &owner {
-        Some(owner) => owner
-            .check(runtime.expect("owner has runtime"))
-            .map_err(|cause| allocation(runtime, cause)),
-        None => check(runtime, None),
-    };
+    let authority = || check_owner(runtime, owner.as_ref());
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     for control in [Some(sizes), dimensions].into_iter().flatten() {
         let mut nonunit = 0usize;
-        for &extent in control.shape() {
+        for (axis, &extent) in control.shape().iter().enumerate() {
             authority()?;
             nonunit += usize::from(extent > 1);
-            if nonunit > 1 {
+            if nonunit > 1 || (axis >= 2 && extent != 1) {
                 return Err(invalid("sizes and dimensions must be vectors"));
             }
             if let Some(budget) = &mut budget {
@@ -117,7 +118,8 @@ pub(super) async fn prepare<'a>(
             authority()?;
         }
     }
-    let mut rank = source.shape().len().max(2);
+    let source_rank = source.shape().len().max(2);
+    let mut rank = source_rank;
     let mut first_nonunit = None;
     let mut source_length = Some(1usize);
     for (axis, &extent) in source.shape().iter().enumerate() {
@@ -141,28 +143,26 @@ pub(super) async fn prepare<'a>(
     if source_length != Some(source_len) {
         return Err(invalid("input shape disagrees with its storage"));
     }
-    let mut auto_axis = 0;
-    if sizes.len() == 1 && dimensions.is_none() {
-        auto_axis = first_nonunit.unwrap_or(0);
-        if source.shape().len() == 1 {
-            auto_axis = 1;
-        }
-    }
+    // Rank-one retained data is a row in this runtime, but a physical
+    // one-element row still has no non-singleton MATLAB dimension.
+    let auto_axis =
+        first_nonunit.map_or(0, |axis| if source.shape().len() == 1 { 1 } else { axis });
+    let mut changed = false;
+    let mut trailing_product = Some(1usize);
     for index in 0..sizes.len() {
         authority()?;
-        sizes.at(index)?;
-        let axis = match dimensions {
-            Some(dimensions) => dimensions
-                .at(index)?
-                .checked_sub(1)
-                .ok_or_else(|| invalid("Dimension must contain positive integers"))?,
-            None if sizes.len() == 1 => auto_axis,
-            None => index,
-        };
-        rank = rank.max(
-            axis.checked_add(1)
-                .ok_or_else(|| invalid("dimension rank overflow"))?,
-        );
+        let target = sizes.at(index)?;
+        let axis = selected_axis(sizes.len(), dimensions, auto_axis, index)?;
+        if target > source.extent(axis) {
+            changed = true;
+            rank = rank.max(
+                axis.checked_add(1)
+                    .ok_or_else(|| invalid("dimension rank overflow"))?,
+            );
+            if axis >= source_rank {
+                trailing_product = trailing_product.and_then(|product| product.checked_mul(target));
+            }
+        }
         if let Some(dimensions) = dimensions {
             for previous in 0..index {
                 if dimensions.at(previous)? == axis + 1 {
@@ -185,16 +185,21 @@ pub(super) async fn prepare<'a>(
         }
         authority()?;
     }
+    if !changed {
+        authority()?;
+        return Ok(None);
+    }
     let metadata_len = rank
         .checked_mul(3)
         .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
     let scratch = HostTypedWorkspace::<usize>::quoted_bytes(metadata_len)
         .map_err(|cause| allocation(runtime, cause))?;
-    let mut changed = false;
-    let mut has_zero = false;
-    for axis in 0..rank {
-        authority()?;
-        let size = output_extent(
+    // Implicit singleton axes do not contribute to the extent product. Only
+    // explicitly growing trailing axes can change it. Never walk the full
+    // result rank until the result geometry and its backing are admitted.
+    let mut count = trailing_product;
+    for axis in 0..source_rank {
+        let extent = output_extent(
             runtime,
             source,
             sizes,
@@ -205,53 +210,28 @@ pub(super) async fn prepare<'a>(
             &authority,
         )
         .await?;
-        changed |= size != source.extent(axis);
-        has_zero |= size == 0;
-        if let Some(budget) = &mut budget {
-            budget
-                .checkpoint(1)
-                .await
-                .map_err(|error| error.into_runtime_error_in_context(runtime))?;
-        }
-        authority()?;
+        count = if extent == 0 {
+            Some(0)
+        } else {
+            count.and_then(|count| count.checked_mul(extent))
+        };
     }
-    if !changed {
-        return Ok(None);
-    }
-    let mut count = usize::from(!has_zero);
-    if !has_zero {
-        for axis in 0..rank {
-            count = count
-                .checked_mul(
-                    output_extent(
-                        runtime,
-                        source,
-                        sizes,
-                        dimensions,
-                        auto_axis,
-                        axis,
-                        &mut budget,
-                        &authority,
-                    )
-                    .await?,
-                )
-                .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
-        }
-    }
-    if count != 0
-        && options.pattern != Pattern::Constant
-        && (0..rank).any(|axis| source.extent(axis) == 0)
-    {
+    let count = count.ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
+    let source_empty = source_len == 0;
+    if count != 0 && options.pattern != Pattern::Constant && source_empty {
         return Err(invalid(
             "nonconstant patterns cannot extend an empty source axis",
         ));
     }
     let retained = quote(count, rank).map_err(|cause| allocation(runtime, cause))?;
-    let receipt = HostAllocationReceipt::admit(
-        runtime,
-        HostAllocationPlan::new(scratch, retained).map_err(|cause| allocation(runtime, cause))?,
-    )
-    .map_err(|cause| allocation(runtime, cause))?;
+    let plan =
+        HostAllocationPlan::new(scratch, retained).map_err(|cause| allocation(runtime, cause))?;
+    let receipt = match runtime.zip(owner.as_ref()) {
+        Some((runtime, owner)) => owner
+            .admit(runtime, plan)
+            .map_err(|cause| allocation(Some(runtime), cause))?,
+        None => None,
+    };
     authority()?;
     let mut exact_metadata = receipt
         .as_ref()
@@ -261,7 +241,10 @@ pub(super) async fn prepare<'a>(
         .transpose()
         .map_err(|cause| allocation(runtime, cause))?;
     let mut ordinary_metadata = if receipt.is_none() {
-        Some(vec![0usize; metadata_len])
+        let mut metadata = runmat_value::exact_capacity_vec(metadata_len)
+            .map_err(|cause| allocation(runtime, cause.into()))?;
+        metadata.resize(metadata_len, 0);
+        Some(metadata)
     } else {
         None
     };
@@ -274,27 +257,25 @@ pub(super) async fn prepare<'a>(
     };
     let (shape, rest) = metadata.split_at_mut(rank);
     let (strides, offsets) = rest.split_at_mut(rank);
-    let source_empty = (0..rank).any(|axis| source.extent(axis) == 0);
     let mut stride = usize::from(!source_empty);
     for axis in 0..rank {
-        shape[axis] = output_extent(
-            runtime,
-            source,
-            sizes,
-            dimensions,
-            auto_axis,
-            axis,
-            &mut budget,
-            &authority,
-        )
-        .await?;
+        let extent = source.extent(axis);
+        shape[axis] = extent;
         check(runtime, receipt.as_ref())?;
         strides[axis] = stride;
         stride = stride
-            .checked_mul(source.extent(axis))
+            .checked_mul(extent)
             .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
-        let extra = shape[axis] - source.extent(axis);
-        offsets[axis] = options.side.leading_count(extra);
+        cooperate(runtime, &mut budget, &authority).await?;
+    }
+    for index in 0..sizes.len() {
+        let axis = selected_axis(sizes.len(), dimensions, auto_axis, index)?;
+        let target = sizes.at(index)?;
+        if target > source.extent(axis) {
+            shape[axis] = target;
+            offsets[axis] = options.side.leading_count(target - source.extent(axis));
+        }
+        cooperate(runtime, &mut budget, &authority).await?;
     }
     check(runtime, receipt.as_ref())?;
     Ok(Some(Plan {
@@ -302,10 +283,54 @@ pub(super) async fn prepare<'a>(
         exact_metadata,
         ordinary_metadata,
         receipt,
+        owner,
         count,
         rank,
         pattern: options.pattern,
     }))
+}
+
+fn check_owner(
+    runtime: Option<&RuntimeContext>,
+    owner: Option<&CapturedHostAllocation>,
+) -> BuiltinResult<()> {
+    match (runtime, owner) {
+        (Some(runtime), Some(owner)) => owner
+            .check(runtime)
+            .map_err(|cause| allocation(Some(runtime), cause)),
+        (None, None) => Ok(()),
+        _ => Err(allocation(runtime, HostAllocationError::StaleAuthority)),
+    }
+}
+
+fn selected_axis(
+    count: usize,
+    dimensions: Option<Sizes<'_>>,
+    auto_axis: usize,
+    index: usize,
+) -> BuiltinResult<usize> {
+    match dimensions {
+        Some(dimensions) => dimensions
+            .at(index)?
+            .checked_sub(1)
+            .ok_or_else(|| invalid("Dimension must contain positive integers")),
+        None if count == 1 => Ok(auto_axis),
+        None => Ok(index),
+    }
+}
+
+async fn cooperate(
+    runtime: Option<&RuntimeContext>,
+    budget: &mut Option<crate::execution::CpuCooperationBudget>,
+    authority: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<()> {
+    if let Some(budget) = budget {
+        budget
+            .checkpoint(1)
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+    }
+    authority()
 }
 
 /// Signed coordinates use i128 so every platform-sized extent and doubled
@@ -357,11 +382,7 @@ async fn output_extent(
     let mut extent = source.extent(axis);
     for index in 0..sizes.len() {
         authority()?;
-        let selected = match dimensions {
-            Some(dimensions) => dimensions.at(index)? - 1,
-            None if sizes.len() == 1 => auto_axis,
-            None => index,
-        };
+        let selected = selected_axis(sizes.len(), dimensions, auto_axis, index)?;
         if selected == axis {
             extent = extent.max(sizes.at(index)?);
         }

@@ -98,6 +98,59 @@ fn size_vectors_dimensions_and_smaller_targets_preserve_existing_elements() {
     };
     assert_eq!(page.shape(), &[2, 2, 2]);
     assert_eq!(page.materialize_f64(), [1., 2., 3., 4., 0., 0., 0., 0.]);
+
+    let scalar = Value::Tensor(
+        Tensor::new(vec![5.], runmat_value::SharedShape::new_unmanaged(vec![1])).unwrap(),
+    );
+    let Value::Tensor(column) = run(&scalar, &Value::Num(3.), &[]).unwrap() else {
+        panic!("legacy single slot")
+    };
+    assert_eq!(column.shape(), &[3, 1]);
+    assert_eq!(column.materialize_f64(), [5., 0., 0.]);
+    let far_axis = IntValue::U64(usize::MAX as u64);
+    assert_eq!(
+        run(
+            &x,
+            &Value::Num(1.),
+            &[Value::from("Dimension"), Value::Int(far_axis.clone())]
+        )
+        .unwrap(),
+        x
+    );
+    let axes = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U64(vec![3, 1, usize::MAX as u64]),
+            vec![1, 3],
+        )
+        .unwrap(),
+    );
+    let m = Value::Tensor(Tensor::new(vec![2., 3., 1.], vec![3, 1]).unwrap());
+    let Value::Tensor(extended) = run(&x, &m, &[Value::from("Dimension"), axes]).unwrap() else {
+        panic!("mixed growing and unchanged axes")
+    };
+    assert_eq!(extended.shape(), &[3, 2, 2]);
+    assert_eq!(&extended.materialize_f64()[..6], &[1., 2., 0., 3., 4., 0.]);
+
+    let ledger = ManagedHostEffectLedger::new(65_536);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        );
+    let args = [
+        Value::from("Dimension"),
+        Value::Int(IntValue::U64(100_000_000)),
+    ];
+    let options =
+        controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&args)).unwrap();
+    let error = block_on(numeric::evaluate(
+        Some(&runtime),
+        &x,
+        &Value::Num(2.),
+        options,
+    ))
+    .unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:paddata:AllocationFailed"));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 }
 #[test]
 fn padding_retains_native_integers_logical_and_missing_float_payloads() {
@@ -198,6 +251,17 @@ fn invalid_controls_fail_before_publication() {
             vec![
                 Value::from("Dimension"),
                 Value::Tensor(Tensor::new(vec![1., 1.], vec![1, 2]).unwrap()),
+            ],
+        ),
+        (
+            Value::Tensor(Tensor::new(vec![2., 3.], vec![1, 1, 2]).unwrap()),
+            vec![],
+        ),
+        (
+            Value::Tensor(Tensor::new(vec![2., 3.], vec![2, 1]).unwrap()),
+            vec![
+                Value::from("Dimension"),
+                Value::Tensor(Tensor::new(vec![1., 2.], vec![1, 1, 2]).unwrap()),
             ],
         ),
     ] {
@@ -763,6 +827,18 @@ fn trailing_named_table_padding_uses_default_names_independently_of_data_pattern
     .unwrap_err()
     .message()
     .contains("collision"));
+    let plus = named_table_padding_fixture(&["Row+4", "Row04", "Percy"], true);
+    let result = run_container(&plus, &Value::Num(4.), &[]).unwrap();
+    let Value::Object(table) = result.value() else {
+        panic!("named table")
+    };
+    let Some(Value::Struct(props)) = table.property("Properties") else {
+        panic!("properties")
+    };
+    let Some(Value::StringArray(names)) = props.fields.get("RowNames") else {
+        panic!("row names")
+    };
+    assert_eq!(names.data(), &["Row+4", "Row04", "Percy", "Row4"]);
 }
 #[test]
 fn managed_named_row_extension_refunds_rejected_prefixes() {

@@ -2,8 +2,8 @@
 use super::*;
 use crate::context::{
     host_allocation::{
-        host_allocation_runtime_error, HostAllocationError, HostAllocationPlan,
-        HostAllocationPolicy, HostAllocationReceipt,
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+        HostAllocationPlan,
     },
     RuntimeContext,
 };
@@ -15,6 +15,7 @@ pub(crate) async fn extend_regular_duration_row_times(
     rows: usize,
     target: usize,
     leading: usize,
+    owner: Option<&CapturedHostAllocation>,
 ) -> BuiltinResult<RootedValue> {
     let error = |cause| {
         let mut error = host_allocation_runtime_error(
@@ -26,20 +27,10 @@ pub(crate) async fn extend_regular_duration_row_times(
         error.gpu_gather_retry = crate::GpuGatherRetry::Never;
         error
     };
-    let owner = HostAllocationReceipt::capture_owner(runtime).map_err(error)?;
-    let authority = || match &owner {
-        Some(owner) => owner
-            .check(runtime.expect("owner has runtime"))
-            .map_err(error),
-        None => HostAllocationReceipt::policy(runtime)
-            .and_then(|policy| {
-                if policy == HostAllocationPolicy::Unbounded {
-                    Ok(())
-                } else {
-                    Err(HostAllocationError::StaleAuthority)
-                }
-            })
-            .map_err(error),
+    let authority = || match (runtime, owner) {
+        (Some(runtime), Some(owner)) => owner.check(runtime).map_err(error),
+        (None, None) => Ok(()),
+        _ => Err(error(HostAllocationError::StaleAuthority)),
     };
     authority()?;
     if target as u128 > (1_u128 << 53) {
@@ -79,12 +70,10 @@ pub(crate) async fn extend_regular_duration_row_times(
     let bytes =
         HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape).map_err(error)?;
     let plan = HostAllocationPlan::new(0, bytes).map_err(error)?;
-    let receipt = owner
-        .as_ref()
-        .cloned()
-        .map(|owner| HostAllocationReceipt::admit_captured(owner, plan))
-        .transpose()
-        .map_err(error)?;
+    let receipt = match runtime.zip(owner) {
+        Some((runtime, owner)) => owner.admit(runtime, plan).map_err(error)?,
+        None => None,
+    };
     authority()?;
     let mut exact = receipt
         .as_ref()
