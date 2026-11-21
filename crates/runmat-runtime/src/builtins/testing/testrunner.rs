@@ -1,7 +1,8 @@
 use runmat_builtins::{
     BuiltinDescriptor, DIAGNOSTICS_RECORDING_PLUGIN_DESCRIPTOR, TESTRUNNER_DESCRIPTOR,
-    TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS, WITH_DEFAULT_PLUGINS_DESCRIPTOR,
-    WITH_NO_PLUGINS_DESCRIPTOR, WITH_TEXT_OUTPUT_DESCRIPTOR, XML_PLUGIN_FOR_JUNIT_DESCRIPTOR,
+    TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS, TEST_RUNNER_RUN_DESCRIPTOR, TEST_RUNNER_RUN_OUTPUT_ERROR,
+    WITH_DEFAULT_PLUGINS_DESCRIPTOR, WITH_NO_PLUGINS_DESCRIPTOR, WITH_TEXT_OUTPUT_DESCRIPTOR,
+    XML_PLUGIN_FOR_JUNIT_DESCRIPTOR,
 };
 use runmat_value::Value;
 
@@ -579,17 +580,27 @@ async fn run(
     runner: Value,
     suite: Value,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    crate::output_count::validate_bounded_outputs_in(
+        &TEST_RUNNER_RUN_DESCRIPTOR,
+        &TEST_RUNNER_RUN_OUTPUT_ERROR,
+        "matlab.unittest.TestRunner.run",
+        runtime.as_ref(),
+    )?;
     let Value::HandleObject(handle) = &runner else {
         return Err(runner_error("TestRunner.run requires a TestRunner handle"));
     };
-    if !crate::class_registry::is_class_or_subclass(&handle.class_name, &TEST_RUNNER_CLASS.owned())
-    {
-        return Err(runner_error("TestRunner.run requires a TestRunner handle"));
+    if !handle.class_name.is(TEST_RUNNER_CLASS) || !crate::is_handle_valid(handle) {
+        return Err(runner_error(
+            "TestRunner.run requires a live TestRunner handle",
+        ));
     }
     let selected_runner = runmat_gc::gc_with_value(&handle.target, |target| {
         let Value::Object(object) = target else {
             return Err(runner_error("TestRunner handle target is invalid"));
         };
+        if !object.is_class(TEST_RUNNER_CLASS) || object.selected_class().is_some() {
+            return Err(runner_error("TestRunner handle target is invalid"));
+        }
         let plugins = match object.property("Plugins") {
             Some(Value::Cell(plugins)) => plugins.data_owner().clone(),
             None => runmat_value::OutputListStorage::empty(),
@@ -743,10 +754,16 @@ mod tests {
         let requested = crate::output_count::push_output_count(Some(2)).unwrap();
         let extra =
             block_on(with_text_output(None, vec![Value::string("OutputDetail")])).unwrap_err();
+        let too_many_results =
+            block_on(super::run(None, Value::Num(0.0), Value::Num(0.0))).unwrap_err();
         drop(requested);
         assert_eq!(
             extra.identifier(),
             Some("RunMat:Testing:TooManyRunnerOutputs")
+        );
+        assert_eq!(
+            too_many_results.identifier(),
+            Some("RunMat:Testing:TooManyRunOutputs")
         );
 
         let odd = futures::executor::block_on(with_text_output(

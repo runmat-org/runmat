@@ -11062,6 +11062,32 @@ end
         recorded.diagnostics
     );
     assert!(recorded.streams.iter().next().is_none());
+    let defaults = execute_text_request(
+        &mut session,
+        r#"
+        import matlab.unittest.TestRunner
+        suite = testsuite('selectionTests.m', ProcedureName='testAlpha');
+        bare = testrunner;
+        assert(isa(bare, 'matlab.unittest.TestRunner'));
+        implicitResult = run(bare, suite);
+        implicitRecords = implicitResult.Details.DiagnosticRecord;
+        assert(implicitResult.Failed && ~implicitResult.Incomplete && numel(implicitRecords) == 2);
+        assert(strcmp(implicitRecords(1).LoggedDiagnosticResult.DiagnosticText, 'record-this'));
+        classRunner = TestRunner.withDefaultPlugins(OutputDetail=matlab.automation.Verbosity.None, ...
+                                                     LoggingLevel="Detailed");
+        explicitResult = classRunner.run(suite);
+        explicitRecords = explicitResult.Details.DiagnosticRecord;
+        assert(explicitResult.Failed && ~explicitResult.Incomplete && numel(explicitRecords) == 3);
+        assert(strcmp(explicitRecords(2).LoggedDiagnosticResult.DiagnosticText, ...
+                      'record-only-when-requested'));
+        assert(strcmp(explicitRecords(3).Event, 'VerificationFailed'));
+        "#,
+    )
+    .expect("execute the bare default and equivalent static factory");
+    assert!(defaults.diagnostics.is_empty(), "{:?}", defaults.diagnostics);
+    let visible: String = defaults.streams.iter().map(|event| event.text.as_str()).collect();
+    assert!(visible.contains("record-this"), "{visible:?}");
+    assert!(!visible.contains("record-only-when-requested"), "{visible:?}");
     #[cfg(not(target_arch = "wasm32"))]
     assert!(
         outcome_named_upsert_value(&recorded, "loggedYear").is_some_and(|year| match year {

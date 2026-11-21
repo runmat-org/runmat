@@ -165,6 +165,12 @@ pub const TESTRUNNER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     ..WITH_TEXT_OUTPUT_DESCRIPTOR
 };
 pub const ADD_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor { signatures: &[BuiltinSignatureDescriptor { label: "runner = runner.addPlugin(plugin)", inputs: RUNNER_AND_PLUGIN, outputs: RUNNER_OUTPUT }], output_mode: BuiltinOutputMode::Fixed, completion_policy: BuiltinCompletionPolicy::MethodOnly, errors: &[BuiltinErrorDescriptor { code: "RM.TESTING.RUNNER_PLUGIN", identifier: Some("RunMat:Testing:InvalidRunner"), when: "The receiver is not a TestRunner handle, the plugin is incompatible, or plugin storage cannot be updated.", message: "addPlugin requires a TestRunner handle and TestRunnerPlugin" }] };
+pub const TEST_RUNNER_RUN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.RUN_RESULT_OUTPUTS",
+    identifier: Some("RunMat:Testing:TooManyRunOutputs"),
+    when: "More than one output is requested from TestRunner.run.",
+    message: "TestRunner.run returns at most one result array",
+};
 pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "results = runner.run(suite)",
@@ -174,6 +180,7 @@ pub const TEST_RUNNER_RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[
+        TEST_RUNNER_RUN_OUTPUT_ERROR,
         BuiltinErrorDescriptor {
             code: "RM.TESTING.RUNNER_RUN",
             identifier: Some("RunMat:Testing:InvalidRunner"),
