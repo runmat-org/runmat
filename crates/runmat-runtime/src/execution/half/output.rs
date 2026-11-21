@@ -116,6 +116,25 @@ impl HalfComponents {
     }
 }
 
+pub(crate) async fn map_to_real(
+    runtime: Option<&RuntimeContext>,
+    input: &HalfArray,
+    map_real: impl Fn(Binary16) -> Binary16,
+    map_complex: impl Fn(ComplexElement<Binary16>) -> Binary16,
+) -> BuiltinResult<RootedValue> {
+    if let Some(source) = input.as_real_slice() {
+        return write_same_shape(runtime, input, HalfArray::from_shared_real, |index| {
+            source.get(index).copied().map(&map_real)
+        })
+        .await;
+    }
+    let source = input.as_complex_slice().ok_or_else(invalid_shape)?;
+    write_same_shape(runtime, input, HalfArray::from_shared_real, |index| {
+        source.get(index).copied().map(&map_complex)
+    })
+    .await
+}
+
 async fn write_same_shape<T>(
     runtime: Option<&RuntimeContext>,
     input: &HalfArray,

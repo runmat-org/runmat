@@ -61,6 +61,9 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ValueKindFact::String | ValueKindFact::Character => {
                 class_name(request, &mut diagnostics)
             }
+            _ if super::output::is_half(input) && super::output::supports_half(input) => {
+                super::super::super::intrinsic_half_fact(input.shape.clone())
+            }
             ValueKindFact::Unknown => ValueFact::unknown(DynamicReason::RuntimeValue),
             _ => {
                 diagnostics.push(argument_error(
@@ -119,6 +122,7 @@ fn class_name(
     diagnostics: &mut Vec<runmat_types::InferenceDiagnostic>,
 ) -> ValueFact {
     match request.literals.literal_args.first().and_then(literal_text) {
+        Some(name) if name.trim() == "half" => super::output::half_scalar(),
         Some(name) => match NumericClass::from_class_name(name.trim()) {
             Some(class) if matches!(class, NumericClass::Single | NumericClass::Double) => {
                 super::output::scalar(class, NumericDomain::Real)

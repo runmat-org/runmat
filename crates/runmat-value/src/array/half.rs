@@ -46,6 +46,18 @@ impl Binary16 {
         self.0 & 0x7c00 != 0x7c00
     }
 
+    /// Positive IEEE spacing at the magnitude of this component. Both zero
+    /// signs and the subnormal binade have the least positive spacing.
+    pub const fn spacing(self) -> Self {
+        let exponent = (self.0 >> 10) & 0x1f;
+        match exponent {
+            0 => Self(1),
+            1..=10 => Self(1 << (exponent - 1)),
+            31 => Self(0x7e00),
+            _ => Self((exponent - 10) << 10),
+        }
+    }
+
     /// Round all 53 significand bits directly to binary16, round-to-nearest
     /// ties-to-even. No intermediate single rounding or host FP mode is used.
     pub const fn from_f64(value: f64) -> Self {

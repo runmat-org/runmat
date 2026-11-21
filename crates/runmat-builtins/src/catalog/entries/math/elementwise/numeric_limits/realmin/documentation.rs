@@ -64,7 +64,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("realmin"),
     slug: Some("realmin"),
     summary: "Return the smallest positive normalized floating-point value.",
-    description: "`realmin` returns the smallest positive normalized value in `double` or `single`. The default is `double`; the `like` form derives its representation and applicable placement from a floating-point prototype.",
+    description: "`realmin` returns the smallest positive normalized value in `double`, `single`, or `half`. For half precision this is 2^-14. The default is `double`; the `like` form derives its representation and applicable placement from a floating-point prototype.",
     keywords: &["realmin", "floating point", "limits", "single", "double", "like", "gpu", "distributed"],
     related: &["realmax", "flintmax"],
     sections: SECTIONS,

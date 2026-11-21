@@ -1,8 +1,8 @@
-use crate::catalog::inference::{argument_error, finish_fixed};
+use crate::catalog::inference::{argument_error, finish_fixed, intrinsic_half_fact};
 use crate::*;
 use runmat_types::{
-    standard, CallInference, CallRequest, EffectKind, ExecutionStackRequirement, ObjectFact,
-    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+    standard, CallInference, CallRequest, EffectKind, ExecutionStackRequirement, ResidencyFact,
+    ShapeFact, StorageFact, ValueKindFact,
 };
 
 const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
@@ -77,22 +77,7 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
             ShapeFact::Unknown
         }
     };
-    // The payload is a binary16 intrinsic carried by an object, not one of
-    // the Tensor dtypes. Give inference its class and shape without promising
-    // ordinary numeric tensor layout, serialization, or provider placement.
-    let mut output = ValueFact::proven(
-        ValueKindFact::Object(ObjectFact {
-            class: None,
-            runtime_class: Some(standard::HALF.owned()),
-            properties_complete: false,
-            properties: Default::default(),
-            handle_semantics: Some(false),
-        }),
-        shape,
-        StorageFact::Opaque,
-    );
-    output.residency = ResidencyFact::Host;
-    finish_fixed(entry, request, output, diagnostics)
+    finish_fixed(entry, request, intrinsic_half_fact(shape), diagnostics)
 }
 
 pub const HALF_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
@@ -107,11 +92,12 @@ pub const HALF_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Convert a dense host value to half precision.",
         description: "Use `Y = half(X)` to convert a dense logical, single, double, integer, or half value. Scalars and arrays retain their dimensions. Complex inputs retain both components, even when the imaginary component rounds to zero.",
         keywords: &["half precision", "binary16", "conversion"],
-        related: &["single", "double", "reshape"],
+        related: &["single", "double", "eps", "realmin", "realmax", "flintmax", "reshape"],
         sections: &[BuiltinDocumentationSection {
             heading: "Conversion and storage",
             paragraphs: &[
-                "Conversion rounds directly to IEEE 754 binary16, with ties to even. It preserves signed zero and subnormals and rounds overflow to signed infinity. Use `single` or `double` to widen the result for operations without half support.",
+                "Conversion rounds directly to IEEE 754 binary16, with ties to even. It preserves signed zero and subnormals and rounds overflow to signed infinity. Pass a half value back to `half` to retain its stored components. Use `single` or `double` to widen it, or use `logical` or a fixed-width integer conversion to change its class.",
+                "Use `eps(\"half\")`, `realmin(\"half\")`, `realmax(\"half\")`, and `flintmax(\"half\")` for scalar limits. These functions also accept a half prototype with `like`. Use `eps(H)` for the spacing at each value in a half array.",
                 "The constructor does not gather device values or materialize sparse arrays. MAT files and workspace transport do not yet persist this class. Math support is limited to operations with an explicit half implementation.",
             ],
         }],

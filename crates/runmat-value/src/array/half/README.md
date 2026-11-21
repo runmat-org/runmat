@@ -42,6 +42,15 @@ object into their existing host numeric arrays, preserving shape, zero sign
 and complexity. The host widener cooperates with the selected execution
 service and does not stage a GPU output.
 
+`eps`, `realmin`, `realmax`, and `flintmax` accept the `"half"` class
+name or a half prototype in their `"like"` form. A complex prototype
+produces a complex half scalar with a zero imaginary component. Passing a
+half array to `eps` instead returns a real half array of the same shape;
+spacing for complex input is computed at its half-precision magnitude.
+The [Fixed-Point Designer release notes](https://www.mathworks.com/help/pdf_doc/fixedpoint/rn.pdf)
+and the [simulation support table](https://www.mathworks.com/help/fixedpoint/ug/half-precision-code-generation-support.html)
+document half support for these limits.
+
 `sqrt` applies the principal square root to dense host half values. It keeps
 the input shape and returns half storage. A negative real element promotes
 the entire result to complex half. The implementation uses the ordinary
