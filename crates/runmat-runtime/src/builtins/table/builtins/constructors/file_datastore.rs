@@ -89,6 +89,7 @@ pub(super) async fn construct(
     let mut file_extensions = Value::StringArray(StringArray::new(Vec::new(), vec![0, 1]).unwrap());
     let mut include = false;
     let mut read_mode = Value::from("file");
+    let mut uniform_read = false;
     for index in (1..args.len()).step_by(2) {
         let name = scalar_text(&args[index], "fileDatastore option")?;
         let value = &args[index + 1];
@@ -111,6 +112,20 @@ pub(super) async fn construct(
             }
             Some(FileDatastoreOption::IncludeSubfolders) => {
                 include = include_subfolders(runtime, value)?;
+            }
+            Some(FileDatastoreOption::UniformRead) => {
+                uniform_read = match value {
+                    Value::LogicalArray(values) if values.len() == 1 => values.data[0] != 0,
+                    Value::Bool(_) | Value::Num(_) => zero_one_bool_scalar(value, "UniformRead")?,
+                    Value::Tensor(values) if values.numeric_dtype() == NumericDType::F64 => {
+                        zero_one_bool_scalar(value, "UniformRead")?
+                    }
+                    _ => {
+                        return Err(invalid_argument(
+                            "fileDatastore: UniformRead must be scalar logical or double zero/one",
+                        ))
+                    }
+                };
             }
             Some(FileDatastoreOption::ReadMode) => {
                 let mode = scalar_text(value, "ReadMode")?;
@@ -142,6 +157,7 @@ pub(super) async fn construct(
             ("FileExtensions", file_extensions),
             ("IncludeSubfolders", Value::Bool(include)),
             ("ReadMode", read_mode),
+            ("UniformRead", Value::Bool(uniform_read)),
         ],
     )
 }

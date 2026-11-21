@@ -1,8 +1,9 @@
 //! Typed, session-fenced deferred operations over retained host sources.
 
-use std::sync::Weak;
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
 
-use runmat_types::{standard, StaticClassIdentity};
+use runmat_types::{standard, BuiltinId, StaticClassIdentity};
 
 use crate::Value;
 
@@ -27,12 +28,19 @@ pub enum DeferredTallInput<'a> {
 enum Source {
     InMemory(Value),
     WholeRowArrayDatastore(Value),
+    FileDatastore {
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Arc<[PathBuf]>,
+        builtin_reader: Option<BuiltinId>,
+    },
 }
 
 impl Source {
     fn retained_value(&self) -> &Value {
         match self {
             Self::InMemory(value) | Self::WholeRowArrayDatastore(value) => value,
+            Self::FileDatastore { descriptor, .. } => descriptor,
         }
     }
 
@@ -43,7 +51,7 @@ impl Source {
             // yields the original source, regardless of ReadSize. This
             // immutable descriptor has no cursor or callbacks to replay.
             Self::WholeRowArrayDatastore(Value::Object(datastore)) => datastore.property("Data"),
-            Self::WholeRowArrayDatastore(_) => None,
+            Self::WholeRowArrayDatastore(_) | Self::FileDatastore { .. } => None,
         }
     }
 }
@@ -52,7 +60,7 @@ impl Source {
 pub struct DeferredTallPlan {
     session: Weak<()>,
     source: Source,
-    source_class: StaticClassIdentity,
+    source_class: Option<StaticClassIdentity>,
     projected_logical: Option<bool>,
     steps: Vec<DeferredTallStep>,
 }
@@ -70,6 +78,13 @@ pub enum DeferredTallEvaluation<'a> {
         input: DeferredTallInput<'a>,
         steps: &'a [DeferredTallStep],
     },
+    FileDatastore {
+        descriptor: &'a Value,
+        input_generation: &'a Weak<()>,
+        paths: &'a [PathBuf],
+        builtin_reader: Option<&'a BuiltinId>,
+        suffix_rows: Option<usize>,
+    },
 }
 
 impl DeferredTallPlan {
@@ -77,7 +92,7 @@ impl DeferredTallPlan {
         Self {
             session,
             source: Source::InMemory(source),
-            source_class,
+            source_class: Some(source_class),
             projected_logical: None,
             steps: Vec::new(),
         }
@@ -94,7 +109,32 @@ impl DeferredTallPlan {
         Self {
             session,
             source: Source::WholeRowArrayDatastore(source),
-            source_class,
+            source_class: Some(source_class),
+            projected_logical: None,
+            steps: Vec::new(),
+        }
+    }
+
+    /// Retain a file-mode datastore descriptor. The producer
+    /// authenticates the class, reader, and source generation before issuing
+    /// a plan; execution still has to prove the exact live input authority.
+    pub fn file_datastore(
+        session: Weak<()>,
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Vec<PathBuf>,
+        builtin_reader: Option<BuiltinId>,
+        uniform: bool,
+    ) -> Self {
+        Self {
+            session,
+            source: Source::FileDatastore {
+                descriptor,
+                input_generation,
+                paths: paths.into(),
+                builtin_reader,
+            },
+            source_class: (!uniform).then_some(standard::CELL),
             projected_logical: None,
             steps: Vec::new(),
         }
@@ -102,9 +142,9 @@ impl DeferredTallPlan {
 
     /// Internal planning operation. Public dispatch still needs a pinned
     /// reference result for the carrier and evaluation boundary.
-    pub fn is_tabular_plan(&self) -> Self {
-        let underlying = self.underlying_class();
-        Self {
+    pub fn is_tabular_plan(&self) -> Option<Self> {
+        let underlying = self.underlying_class()?;
+        Some(Self {
             session: self.session.clone(),
             source: self.source.clone(),
             source_class: self.source_class,
@@ -112,14 +152,14 @@ impl DeferredTallPlan {
                 underlying == standard::TABLE || underlying == standard::TIMETABLE,
             ),
             steps: Vec::new(),
-        }
+        })
     }
 
-    pub fn underlying_class(&self) -> StaticClassIdentity {
+    pub fn underlying_class(&self) -> Option<StaticClassIdentity> {
         let class = if self.projected_logical.is_some() {
             standard::LOGICAL
         } else {
-            self.source_class
+            self.source_class?
         };
         if class == standard::LOGICAL
             && self
@@ -127,9 +167,9 @@ impl DeferredTallPlan {
                 .iter()
                 .any(|step| matches!(step, DeferredTallStep::Unary(_)))
         {
-            standard::DOUBLE
+            Some(standard::DOUBLE)
         } else {
-            class
+            Some(class)
         }
     }
 
@@ -156,7 +196,10 @@ impl DeferredTallPlan {
     }
 
     pub fn unary_in(&self, session: &Weak<()>, operation: DeferredTallUnary) -> Option<Self> {
-        if !self.belongs_to(session) {
+        if !self.belongs_to(session)
+            || (self.projected_logical.is_none()
+                && matches!(&self.source, Source::FileDatastore { .. }))
+        {
             return None;
         }
         let mut steps = self.steps.clone();
@@ -173,6 +216,29 @@ impl DeferredTallPlan {
     pub fn evaluation_in(&self, session: &Weak<()>) -> Option<DeferredTallEvaluation<'_>> {
         if !self.belongs_to(session) {
             return None;
+        }
+        if let (
+            Source::FileDatastore {
+                descriptor,
+                input_generation,
+                paths,
+                builtin_reader,
+            },
+            None,
+        ) = (&self.source, self.projected_logical)
+        {
+            let suffix_rows = match self.steps.as_slice() {
+                [] => None,
+                [DeferredTallStep::RowSuffix(count)] => Some(*count),
+                _ => return None,
+            };
+            return Some(DeferredTallEvaluation::FileDatastore {
+                descriptor,
+                input_generation,
+                paths,
+                builtin_reader: builtin_reader.as_ref(),
+                suffix_rows,
+            });
         }
         Some(match (self.projected_logical, self.steps.as_slice()) {
             (None, []) => DeferredTallEvaluation::Borrowed(self.source.gathered_value()?),

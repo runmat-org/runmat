@@ -14,8 +14,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "Text file specifications may be a character row vector, string scalar or array, or cell array of character row vectors. Files retains the original specification; wildcard expansion, path existence checks, directory enumeration, and FileSet/DsFileSet interpretation are not performed.",
                 "MATLAB-compatible construction requires ReadFcn to be a function handle or closure. The supplied callable and its captured values are retained without resolving its name, validating its invocation signature, or executing it. For example, a partial-file reader's state and completion protocol are not exercised during construction.",
-                "Supported name/value options are ReadFcn, FileExtensions, IncludeSubfolders, and ReadMode. Names are case-insensitive. Duplicate options use the last value; each supplied control is validated. FileExtensions accepts text, string arrays, or cellstr and defaults to an empty 0-by-1 string array (no extension restriction). Its original representation is retained.",
-                "IncludeSubfolders accepts a logical scalar or double scalar zero/one and is stored as a logical scalar, default false. ReadMode accepts 'file' (default) or 'partialfile', case-insensitively, and retains the supplied spelling.",
+                "Supported name/value options are ReadFcn, FileExtensions, IncludeSubfolders, ReadMode, and UniformRead. Names are case-insensitive. Duplicate options use the last value; each supplied control is validated. FileExtensions accepts text, string arrays, or cellstr and defaults to an empty 0-by-1 string array (no extension restriction). Its original representation is retained.",
+                "IncludeSubfolders and UniformRead accept a logical scalar or double scalar zero/one and are stored as logical scalars, default false. ReadMode accepts 'file' (default) or 'partialfile', case-insensitively, and retains the supplied spelling.",
                 "There is exactly one descriptor output. Calls without a retained output still validate and construct the descriptor; requests for more than one output reject. Missing files, unpaired options, unsupported names, invalid extension lists, and invalid controls report an argument error.",
             ],
         },
@@ -24,14 +24,14 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &[
                 "RunMat extension mode also permits an omitted ReadFcn (stored as an empty string), a non-callable ReadFcn payload, arbitrary opaque Files metadata, and nested text cells. These forms store values only; an integer or string reader payload is not converted into an executable callback.",
                 "In RunMat extension mode, IncludeSubfolders additionally accepts a native integer scalar (exact zero/nonzero), any finite double scalar, or the case-insensitive text aliases true/on/yes and false/off/no. Non-scalar, non-finite, single-precision, and integer-array controls reject.",
-                "Datastore descriptors are host metadata, not GPU kernels or fused operations. Explicit resident inputs require the resident-input RunMat extension and gather through their owning provider. Retained numeric payloads preserve class, shape, complexity and exact native integer values; IncludeSubfolders alone is converted to logical. No arithmetic precision conversion is performed on Files or ReadFcn payloads.",
+                "Datastore descriptors are host metadata, not GPU kernels or fused operations. Explicit resident inputs require the resident-input RunMat extension and gather through their owning provider. The boolean options use logical storage. No arithmetic precision conversion is performed on Files or ReadFcn payloads.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Current limits",
             paragraphs: &[
-                "This constructor provides metadata only. Generic file datastore read, readall, preview, hasdata, reset, partition, and streaming consumers are not implemented by it. Storing a valid ReadFcn does not enable file iteration or partial-file execution.",
-                "ReadMode 'bytes', BlockSize, PreviewFcn, UniformRead, AlternateFileSystemRoots, CreateLocalCopy, and other unlisted options are not supported and reject. No filesystem service or callback execution capability is required just to construct this descriptor. The host constructor is available on native and WebAssembly targets; it has no distributed execution protocol.",
+                "The constructor only retains metadata. Generic read, readall, preview, hasdata, reset, and partition are unavailable. Under a selected pinned input scope, `tall` can execute selected readers over explicit files. Partial-file execution requires UniformRead=true and native array batches. See `tail` for its output and resource contract.",
+                "ReadMode 'bytes', BlockSize, PreviewFcn, AlternateFileSystemRoots, CreateLocalCopy, and other unlisted options report an error. No filesystem service or callback execution capability is required to construct a descriptor. The host constructor is available on native and WebAssembly targets; it has no distributed execution protocol.",
             ],
         },
     ],

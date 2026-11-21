@@ -1,5 +1,6 @@
 //! Session-owned host tall sources and their explicit evaluation boundary.
 
+use super::super::prelude::FILE_DATASTORE_CLASS;
 use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
@@ -15,6 +16,8 @@ use crate::context::{
 use crate::execution::RootedValue;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
+mod file_datastore;
+
 #[runtime_builtin(
     name = "tall",
     context = true,
@@ -28,6 +31,12 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
         "tall",
     )?;
     let (runtime, captured) = require_unbounded_session(runtime.as_ref(), "tall")?;
+    if let Value::Object(descriptor) = &source {
+        if descriptor.is_class(FILE_DATASTORE_CLASS) {
+            let plan = file_datastore::capture(runtime, &captured, descriptor.clone())?;
+            return publish_plan(runtime, &captured, plan);
+        }
+    }
     let datastore =
         matches!(&source, Value::Object(object) if object.is_class(ARRAY_DATASTORE_CLASS));
     let data = if datastore {
@@ -65,11 +74,19 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
     } else {
         DeferredTallPlan::in_memory(runtime.session_lease(), source, class)
     };
+    publish_plan(runtime, &captured, plan)
+}
+
+fn publish_plan(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    plan: DeferredTallPlan,
+) -> BuiltinResult<Value> {
     let object = ObjectInstance::new(standard::TALL.display_name()).with_deferred_tall(plan);
     let rooted = crate::execution::RootedValue::in_captured_context(
         Value::Object(object),
         runtime,
-        &captured,
+        captured,
     )?;
     Ok(rooted.into_value_and_lease().0)
 }
@@ -169,6 +186,11 @@ pub(crate) async fn gather_tall(
         return Ok(None);
     }
     let (runtime, captured) = require_unbounded_session(runtime, "gather")?;
+    let source =
+        crate::execution::RootedValue::in_captured_context(value.clone(), runtime, &captured)?;
+    let Value::Object(object) = source.value() else {
+        unreachable!("rooted object")
+    };
     let plan = object.deferred_tall().ok_or_else(|| {
         error(
             "gather",
@@ -189,10 +211,38 @@ pub(crate) async fn gather_tall(
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "gather", source))?;
     let materialized = match prepared {
-        DeferredTallEvaluation::Borrowed(value) => value.clone(),
-        DeferredTallEvaluation::Logical(value) => Value::Bool(value),
+        DeferredTallEvaluation::Borrowed(value) => {
+            crate::execution::RootedValue::in_captured_context(value.clone(), runtime, &captured)?
+        }
+        DeferredTallEvaluation::Logical(value) => {
+            crate::execution::RootedValue::in_captured_context(
+                Value::Bool(value),
+                runtime,
+                &captured,
+            )?
+        }
         DeferredTallEvaluation::RowSuffix { source, count } => {
-            super::selectors::select_tail_rows(Some(runtime), source.clone(), count)?
+            let suffix = super::selectors::select_tail_rows(Some(runtime), source.clone(), count)?;
+            crate::execution::RootedValue::in_captured_context(suffix, runtime, &captured)?
+        }
+        DeferredTallEvaluation::FileDatastore {
+            descriptor,
+            input_generation,
+            paths,
+            builtin_reader,
+            suffix_rows,
+        } => {
+            runtime
+                .scope(file_datastore::evaluate(
+                    runtime,
+                    &captured,
+                    descriptor,
+                    input_generation,
+                    paths,
+                    builtin_reader,
+                    suffix_rows,
+                ))
+                .await?
         }
         DeferredTallEvaluation::Pipeline { input, steps } => {
             use crate::unary_arithmetic::{evaluate_in_context, UnaryArithmeticOperation};
@@ -240,13 +290,13 @@ pub(crate) async fn gather_tall(
                 };
             }
             check()?;
-            return Ok(Some(result));
+            result
         }
     };
     captured
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "gather", source))?;
-    RootedValue::in_captured_context(materialized, runtime, &captured).map(Some)
+    Ok(Some(materialized))
 }
 
 pub(crate) fn unary_tall(
@@ -266,15 +316,24 @@ pub(crate) fn unary_tall(
             "the tall value has no deferred execution plan",
         )
     })?;
-    let plan = plan
-        .unary_in(&runtime.session_lease(), operation)
-        .ok_or_else(|| {
-            error(
-                caller,
-                "RunMat:tall:WrongSession",
-                "the tall value belongs to a different or ended execution session",
-            )
-        })?;
+    let session = runtime.session_lease();
+    if matches!(
+        plan.evaluation_in(&session),
+        Some(DeferredTallEvaluation::FileDatastore { .. })
+    ) {
+        return Err(error(
+            caller,
+            "RunMat:tall:UnsupportedSource",
+            "unary arithmetic is not supported for a tall file datastore source",
+        ));
+    }
+    let plan = plan.unary_in(&session, operation).ok_or_else(|| {
+        error(
+            caller,
+            "RunMat:tall:WrongSession",
+            "the tall value belongs to a different or ended execution session",
+        )
+    })?;
     let value =
         Value::Object(ObjectInstance::new(standard::TALL.display_name()).with_deferred_tall(plan));
     RootedValue::in_captured_context(value, runtime, &captured)
@@ -357,6 +416,14 @@ fn error(caller: &'static str, identifier: &'static str, message: &'static str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gather_tall(
+        runtime: Option<&RuntimeContext>,
+        value: &Value,
+    ) -> BuiltinResult<Option<Value>> {
+        futures::executor::block_on(super::gather_tall(runtime, value))
+            .map(|value| value.map(|value| value.into_value_and_lease().0))
+    }
     use crate::context::{
         host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
         RuntimeParallelService, RuntimeServicePorts,
@@ -521,9 +588,9 @@ mod tests {
             panic!("expected the tall plan object")
         };
         let plan = object.deferred_tall().expect("native plan");
-        assert_eq!(plan.underlying_class(), standard::DOUBLE);
-        let predicate = plan.is_tabular_plan();
-        assert_eq!(predicate.underlying_class(), standard::LOGICAL);
+        assert_eq!(plan.underlying_class(), Some(standard::DOUBLE));
+        let predicate = plan.is_tabular_plan().unwrap();
+        assert_eq!(predicate.underlying_class(), Some(standard::LOGICAL));
         assert!(matches!(
             predicate.evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(false))
@@ -542,8 +609,8 @@ mod tests {
             panic!("expected a tall table plan")
         };
         let table_plan = table.deferred_tall().expect("tall table plan");
-        assert_eq!(table_plan.underlying_class(), standard::TABLE);
-        let table_predicate = table_plan.is_tabular_plan();
+        assert_eq!(table_plan.underlying_class(), Some(standard::TABLE));
+        let table_predicate = table_plan.is_tabular_plan().unwrap();
         assert!(matches!(
             table_predicate.evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(true))
@@ -551,6 +618,7 @@ mod tests {
         assert!(matches!(
             table_predicate
                 .is_tabular_plan()
+                .unwrap()
                 .evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(false))
         ));
@@ -656,7 +724,7 @@ mod tests {
             panic!("assigned tail must preserve a deferred tall plan")
         };
         let suffix_plan = suffix_object.deferred_tall().expect("owned tall suffix");
-        assert_eq!(suffix_plan.underlying_class(), standard::UINT64);
+        assert_eq!(suffix_plan.underlying_class(), Some(standard::UINT64));
         let Some(DeferredTallEvaluation::RowSuffix { source, count }) =
             suffix_plan.evaluation_in(&owner.session_lease())
         else {
@@ -688,10 +756,11 @@ mod tests {
             panic!("expected a tall plan for the numeric datastore")
         };
         let numeric_plan = tall_numeric_datastore.deferred_tall().unwrap();
-        assert_eq!(numeric_plan.underlying_class(), standard::UINT64);
+        assert_eq!(numeric_plan.underlying_class(), Some(standard::UINT64));
         assert!(matches!(
             numeric_plan
                 .is_tabular_plan()
+                .unwrap()
                 .evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(false))
         ));
