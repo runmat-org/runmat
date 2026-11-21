@@ -586,12 +586,20 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
             modifiers: Default::default(),
             span: Default::default(),
         };
+        let declared = FunctionInputLayout::checked(
+            function.id,
+            vec![Ignore, Bind(BindingId(0)), Ignore],
+            2,
+            Some(BindingId(1)),
+        )
+        .unwrap();
         let body = runmat_mir::MirBody {
             function: function.id,
             abi: FunctionAbi {
                 fixed_inputs: vec![BindingId(0), BindingId(1)],
                 varargin: Some(BindingId(1)),
                 implicit_nargin: Some(BindingId(2)),
+                ordered_inputs: runmat_types::OrderedFunctionInputs::from_layout(&declared),
                 ..Default::default()
             },
             locals: function
@@ -616,23 +624,50 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
         let mut mir = runmat_mir::MirAssembly::default();
         mir.bodies.insert(function.id, body);
         mir.functions.insert(function.id, metadata);
-        let declared = FunctionInputLayout::checked(
+        let admit = |mir: &runmat_mir::MirAssembly, function: &NativeFunction| {
+            crate::NativeExecutor::verify_ordered_mir(std::slice::from_ref(function), mir)
+        };
+        let order = admit(&mir, function).unwrap();
+        let layout = order.get(&function.id).unwrap();
+        let mut legacy = mir.clone();
+        legacy
+            .bodies
+            .get_mut(&function.id)
+            .unwrap()
+            .abi
+            .ordered_inputs = None;
+        assert!(
+            admit(&legacy, function).is_err(),
+            "cannot lose the ordered body declaration"
+        );
+        let mut moved = mir.clone();
+        let different_layout = FunctionInputLayout::checked(
             function.id,
-            vec![Ignore, Bind(BindingId(0)), Ignore],
-            2,
+            vec![Bind(BindingId(0)), Ignore, Ignore],
+            1,
             Some(BindingId(1)),
         )
         .unwrap();
-        let mir_inputs = mir.project_ordered_function_inputs(&declared).unwrap();
+        moved
+            .bodies
+            .get_mut(&function.id)
+            .unwrap()
+            .abi
+            .ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(&different_layout);
+        moved.verify_retained_ordered_function_inputs().unwrap();
+        assert!(
+            admit(&moved, function).is_err(),
+            "position changes cannot share an old body digest"
+        );
         let mut wrong_body = function.clone();
         wrong_body.mir_body_digest = runmat_execution::Digest::sha256(b"different body");
-        assert!(NativeOrderedFunctionInputs::project(&mir_inputs, &wrong_body).is_err());
+        assert!(admit(&mir, &wrong_body).is_err());
         let mut wrong_local = function.clone();
         wrong_local.locals[0].kind = NativeLocalKind::Temporary;
-        assert!(NativeOrderedFunctionInputs::project(&mir_inputs, &wrong_local).is_err());
+        assert!(admit(&mir, &wrong_local).is_err());
         let mut wrong_validation = function.clone();
         wrong_validation.argument_validations[0].class_name = Some("logical".into());
-        assert!(NativeOrderedFunctionInputs::project(&mir_inputs, &wrong_validation).is_err());
+        assert!(admit(&mir, &wrong_validation).is_err());
 
         let supplied = vec![
             Value::string("ignored first"),
@@ -646,32 +681,32 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
                 .unwrap()
                 .into()
         };
-        let min_error = futures::executor::block_on(NativeFunctionInputs::prepare_ordered_fixture(
+        let min_error = futures::executor::block_on(NativeFunctionInputs::prepare_rooted(
             function,
-            NativeOrderedFunctionInputs::project(&mir_inputs, function).unwrap(),
+            Some(layout.clone()),
             rooted(supplied[..1].to_vec()),
             &runtime,
         ));
         assert!(matches!(min_error, Err(NativeExecutorError::Runtime(error))
             if error.identifier() == Some("RunMat:NotEnoughInputs")));
-        let bad_value = futures::executor::block_on(NativeFunctionInputs::prepare_ordered_fixture(
+        let bad_value = futures::executor::block_on(NativeFunctionInputs::prepare_rooted(
             function,
-            NativeOrderedFunctionInputs::project(&mir_inputs, function).unwrap(),
+            Some(layout.clone()),
             rooted(vec![Value::Num(1.0), Value::string("not double")]),
             &runtime,
         ));
         assert!(matches!(bad_value, Err(NativeExecutorError::Runtime(error))
             if error.message().contains("argument #2")));
 
-        input.inputs = futures::executor::block_on(NativeFunctionInputs::prepare_ordered_fixture(
+        input.inputs = futures::executor::block_on(NativeFunctionInputs::prepare_rooted(
             function,
-            NativeOrderedFunctionInputs::project(&mir_inputs, function).unwrap(),
+            Some(layout.clone()),
             rooted(supplied.clone()),
             &runtime,
         ))
         .unwrap();
         input.functions = Arc::new(vec![function.clone()]);
-        let (state, direct) = HostState::new(input).unwrap();
+        let (mut state, direct) = HostState::new(input).unwrap();
         assert_eq!(state.supplied_inputs, 5);
         assert!(state.missing_input_locals.is_empty());
         assert_eq!(state.locals.len(), 3);
@@ -685,6 +720,11 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
         for (reference, expected) in direct.into_iter().zip(&supplied) {
             assert_eq!(state.arena.get(reference).unwrap(), expected);
         }
+        let end = state.function.blocks[0].terminator.clone();
+        assert!(matches!(
+            state.materialize_deoptimization(&end.frame_state, &end.site),
+            Err(NativeExecutorError::Executable(_))
+        ));
     });
 }
 

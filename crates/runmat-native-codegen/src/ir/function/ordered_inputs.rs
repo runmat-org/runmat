@@ -5,10 +5,9 @@ use runmat_execution::Digest;
 use runmat_mir::{MirFunctionInputLayout, MirLocalId};
 use runmat_types::{FunctionInputLayout, FunctionInputTarget, ProgramFunctionId, ProgramSourceId};
 
-/// Transient projection of a checked MIR layout. This does not admit an
-/// artifact: the current Native IR/body digest does not contain ignored
-/// positions. An execution owner must acquire the MIR layout from its
-/// admitted selected compiler product before inspecting this projection.
+/// Transient projection of a checked MIR layout. It has no Native IR wire
+/// representation. Executable admission must use the retained declaration
+/// in the exact canonical MIR body, not an out-of-band positional layout.
 pub struct NativeOrderedFunctionInputs {
     targets: FunctionInputLayout<NativeLocalId>,
     body: Digest,
@@ -17,6 +16,40 @@ pub struct NativeOrderedFunctionInputs {
 }
 
 impl NativeOrderedFunctionInputs {
+    /// Bind the ordered declaration in the exact canonical MIR. Check the
+    /// body digest even for named-only functions: a partial or older MIR
+    /// cannot reclassify an ordered native function as an ordinary one.
+    pub fn project_retained(
+        mir: &runmat_mir::MirAssembly,
+        native: &NativeFunction,
+    ) -> NativeCodegenResult<Option<Self>> {
+        let error = |message: String| {
+            NativeCodegenError::new("native.ir.ordered_inputs", message).at_function(native.id)
+        };
+        if let Some(layout) = mir
+            .retained_ordered_function_inputs(native.id)
+            .map_err(error)?
+        {
+            return Self::project(&layout, native).map(Some);
+        }
+        let body = mir
+            .bodies
+            .get(&native.id)
+            .filter(|body| body.function == native.id)
+            .ok_or_else(|| error("selected Native function has no canonical MIR body".into()))?;
+        let metadata = mir.functions.get(&native.id).ok_or_else(|| {
+            error("selected Native function has no canonical MIR metadata".into())
+        })?;
+        if native.source != metadata.source
+            || native.mir_body_digest != crate::ir::mir_body_digest(metadata, body)?
+        {
+            return Err(error(
+                "selected Native function does not match canonical MIR".into(),
+            ));
+        }
+        Ok(None)
+    }
+
     pub fn project(
         mir: &MirFunctionInputLayout<'_>,
         native: &NativeFunction,

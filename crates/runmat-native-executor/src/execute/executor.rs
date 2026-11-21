@@ -12,6 +12,7 @@ use super::invocation::{NativeInvocation, NativeInvocationStep};
 use super::state::{HostState, HostStateInput, NativeCaptureInput, NativeFunctionInputs};
 
 mod capture_arguments;
+mod ordered_inputs;
 mod runtime_services;
 
 pub struct NativeExecutor {
@@ -33,6 +34,7 @@ pub struct NativeExecutor {
     selected_clock_invocation: Option<runmat_execution::host::NativeClockInvocationIdentity>,
     selected_local_invocation: Option<runmat_execution::Digest>,
     selected_deterministic: bool,
+    ordered_inputs: BTreeMap<FunctionId, Arc<runmat_native_codegen::NativeOrderedFunctionInputs>>,
 }
 
 struct EntryRepresentationProfile {
@@ -213,7 +215,18 @@ impl NativeExecutor {
             osr_target,
             workspace,
         } = request;
+        if self.is_transient_ordered() && runtime.is_cancelled() {
+            return Err(NativeExecutorError::Cancelled);
+        }
         self.require_runtime_services(&runtime)?;
+        if self.is_transient_ordered() {
+            self.require_ordered_rooted_entry(
+                &runtime,
+                &deoptimization,
+                osr_target.is_some(),
+                workspace.is_some(),
+            )?;
+        }
         let retained_captures = self.retained_capture_arguments(function, &arguments)?;
         // Match the profile's original logical ingress before ABI preparation:
         // interactive entries include their immutable caller workspace after
@@ -239,21 +252,20 @@ impl NativeExecutor {
             .ok_or_else(|| {
                 NativeExecutorError::Host(format!("native function {} is unavailable", function.0))
             })?;
-        let supplied = arguments.into_function_inputs();
-        let specs = super::state::function_input_specs(function_ir)?;
-        let prepared = runmat_runtime::call::function_abi::prepare_function_inputs_rooted(
-            &function_ir.name,
-            supplied,
-            function_ir.abi.fixed_inputs.len(),
-            function_ir.abi.varargin.is_some(),
-            &specs,
-            Some(&runtime),
+        if self.is_transient_ordered() {
+            runtime.admitted_program_source_id(function_ir.source)?;
+        }
+        let inputs = NativeFunctionInputs::prepare_rooted(
+            function_ir,
+            self.ordered_inputs.get(&function).cloned(),
+            arguments.into_function_inputs(),
+            &runtime,
         )
         .await?;
         let request = NativeRequestParts {
             function,
             captures: retained_captures,
-            inputs: NativeFunctionInputs::prepared(prepared),
+            inputs,
             requested_outputs,
             runtime,
             deoptimization,
@@ -278,6 +290,35 @@ impl NativeExecutor {
             false,
             liveness_admission,
         )
+    }
+
+    /// Bind a live, selected compiler product with verified ordered MIR. The
+    /// compiler owner must supply the immutable Native IR and its exact
+    /// canonical MIR together; existing linked/retained paths never do so.
+    /// This is in-process only, with no interpreter continuation, optimized
+    /// profile, or cross-artifact transport.
+    pub fn bind_transient_ordered(
+        assembly: runmat_native_codegen::NativeAssembly,
+        executable: NativeExecutable,
+        canonical_mir: &runmat_mir::MirAssembly,
+        options: NativeExecutorOptions,
+        liveness_admission: runmat_native_codegen::NativeLivenessAdmission,
+    ) -> NativeExecutorResult<Self> {
+        if !executable.owns_executable_memory()
+            || options.program_capture.is_some()
+            || !options.interpreter_resume_points.is_empty()
+            || options.entry_profile.is_some()
+            || options.selected_clock_invocation.is_some()
+            || options.selected_local_invocation.is_some()
+        {
+            return Err(NativeExecutorError::Executable(
+                "ordered native input requires live in-process code without retained or optimized entry metadata".into(),
+            ));
+        }
+        let ordered_inputs = Self::verify_ordered_mir(&assembly.functions, canonical_mir)?;
+        let mut executor = Self::bind(assembly, executable, options, liveness_admission)?;
+        executor.ordered_inputs = ordered_inputs;
+        Ok(executor)
     }
 
     /// Selected entry requires the already verified target-pack product, never
@@ -411,6 +452,7 @@ impl NativeExecutor {
             selected_deterministic,
             selected_clock_invocation: options.selected_clock_invocation,
             selected_local_invocation: options.selected_local_invocation,
+            ordered_inputs: BTreeMap::new(),
             compile_duration_ns: options.compile_duration_ns,
             entry_profile: options
                 .entry_profile
@@ -777,6 +819,11 @@ impl NativeExecutor {
         if request.runtime.is_cancelled() {
             return Err(NativeExecutorError::Cancelled);
         }
+        if self.is_transient_ordered() && request.inputs.legacy_arguments().is_some() {
+            return Err(NativeExecutorError::Executable(
+                "selected ordered native code requires rooted entry".into(),
+            ));
+        }
         let admission_roots = lexical_environment
             .as_ref()
             .map(runmat_runtime::call::lexical::root_environment)
@@ -876,6 +923,7 @@ impl NativeExecutor {
             _admission_roots,
         } = prepared;
         let (mut state, argument_refs) = HostState::new(input)?;
+        state.transient_ordered_product = self.is_transient_ordered();
         state.liveness = Some(self.liveness.clone());
         let resume = runmat_runtime::native::NativeResumeState {
             function: state.function.portable_id.0,

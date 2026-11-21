@@ -512,6 +512,7 @@ impl HostState {
             locals,
             values: BTreeMap::new(),
             liveness: None,
+            transient_ordered_product: ordered_inputs.is_some(),
             roots,
             last_error: None,
             host_failure: None,
@@ -639,7 +640,7 @@ fn prepare_inputs(
     }
 }
 
-pub(in crate::execute) fn function_input_specs(
+pub(super) fn function_input_specs(
     function: &NativeFunction,
 ) -> NativeExecutorResult<Vec<FunctionInputSpec<'_>>> {
     function_input_specs_for_layout(function, None)
