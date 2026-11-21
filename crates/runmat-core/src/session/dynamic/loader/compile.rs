@@ -312,7 +312,7 @@ async fn compile_dynamic_source(
         // compiler even when a later cache observes the same source bytes.
         let contribution = runmat_execution::DomainContribution::new(
             "selected-native-test-plugin-source-v1",
-            runmat_execution::Digest::sha256(source_text.as_bytes()),
+            runmat_execution::Digest::sha256(executable_source.text.as_bytes()),
         )
         .map_err(|error| source_identity_error(error.to_string()))?;
         revision.program_revision = revision

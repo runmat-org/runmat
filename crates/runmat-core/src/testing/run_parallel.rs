@@ -1,5 +1,5 @@
 //! Admit and settle the selected suite on its foreground native process pool.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use runmat_execution::{PoolBackend, PoolRequest, PoolSnapshot, PoolState};
 use runmat_runtime::context::RuntimeContext;

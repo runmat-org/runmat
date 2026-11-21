@@ -744,8 +744,8 @@ fn qualification_already_recorded(commands: &[TestCommand], error: &RunError) ->
     })
 }
 
-fn uncaught(message: String) -> ExecutionFailure {
-    ExecutionFault::Uncaught(message).into()
+fn uncaught(message: impl Into<String>) -> ExecutionFailure {
+    ExecutionFault::Uncaught(message.into()).into()
 }
 
 fn run_error_failure(error: RunError) -> ExecutionFailure {
