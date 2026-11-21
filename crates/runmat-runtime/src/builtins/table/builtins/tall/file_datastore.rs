@@ -1,6 +1,7 @@
 //! Selected immutable inputs and one authored callback observation per file.
 
 use super::{allocation_error, error};
+use crate::builtins::table::prelude::FILE_DATASTORE_CLASS;
 use crate::call::descriptor::{CallableTarget, RepeatableCallable};
 use crate::context::{
     host_allocation::{CapturedHostAllocation, HostAllocationError},
@@ -8,7 +9,7 @@ use crate::context::{
 };
 use crate::execution::{RootedValue, RootedValueSequence, RootedValues};
 use crate::{BuiltinResult, RuntimeError};
-use runmat_builtins::{FileDatastoreReadMode, FILE_DATASTORE_CLASS};
+use runmat_builtins::FileDatastoreReadMode;
 use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::{BuiltinId, EffectKind};
 use runmat_value::{CellArray, CharArray, DeferredTallPlan, ObjectInstance, Tensor, Value};
