@@ -89,6 +89,16 @@ impl Suffix {
         allocation: &CapturedHostAllocation,
         mut value: RootedValue,
     ) -> BuiltinResult<()> {
+        // The conventional [] input is neutral under vertical concatenation.
+        // It contributes no shape/class constraint and no observable row.
+        if matches!(value.value(), Value::Tensor(tensor)
+            if tensor.numeric_dtype() == runmat_value::NumericDType::F64 && tensor.shape() == [0, 0])
+        {
+            if self.schema.is_none() && self.empty.is_none() {
+                self.empty = Some(value);
+            }
+            return Ok(());
+        }
         let (schema, physical) = Schema::read(value.value())?;
         match self.schema.as_ref() {
             Some(previous) if previous != &schema => {
@@ -96,7 +106,10 @@ impl Suffix {
                     "UniformRead batches changed class, complexity or trailing dimensions",
                 ));
             }
-            None => self.schema = Some(schema),
+            None => {
+                self.schema = Some(schema);
+                self.empty = None; // A typed empty can replace a prior [].
+            }
             Some(_) => {}
         }
         if physical == 0 {

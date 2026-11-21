@@ -519,25 +519,34 @@ mod tests {
                     };
                     let path = runmat_value::decode_utf16_code_units(path.data()).unwrap();
                     let index = match args.get(1) {
-                        Some(Value::Tensor(empty)) if empty.shape() == [0, 0] => 0,
-                        Some(Value::Int(runmat_value::IntValue::U32(index))) => *index as usize,
+                        Some(Value::Tensor(empty)) if empty.shape() == [0, 0] => None,
+                        Some(Value::Int(runmat_value::IntValue::U32(index))) => {
+                            Some(*index as usize)
+                        }
                         _ => panic!("exact partial reader state"),
                     };
-                    let content =
-                        std::str::from_utf8(&runmat_filesystem::read_async(&path).await.unwrap())
-                            .unwrap()
-                            .to_owned();
-                    let line = content.lines().nth(index).expect("partial record");
-                    let numbers = line
-                        .split_whitespace()
-                        .map(|number| number.parse::<f64>().unwrap())
-                        .collect();
-                    let data = Value::Tensor(Tensor::new(numbers, vec![1, 2]).unwrap());
-                    let done = index + 1 == content.lines().count();
+                    let (data, next, done) = if let Some(index) = index {
+                        let content = runmat_filesystem::read_async(&path).await.unwrap();
+                        let content = std::str::from_utf8(&content).unwrap();
+                        let line = content.lines().nth(index).expect("partial record");
+                        let numbers = line
+                            .split_whitespace()
+                            .map(|number| number.parse::<f64>().unwrap())
+                            .collect();
+                        (
+                            Tensor::new(numbers, vec![1, 2]).unwrap(),
+                            index + 1,
+                            index + 1 == content.lines().count(),
+                        )
+                    } else {
+                        // Explicit initialization can advance the reader
+                        // without yielding a row or ending the file.
+                        (Tensor::new(Vec::new(), vec![0, 0]).unwrap(), 0, false)
+                    };
                     observed.set(observed.get() + 1);
                     let outputs = runmat_value::ValueSequence::comma_separated(vec![
-                        data,
-                        Value::Int(runmat_value::IntValue::U32((index + 1) as u32)),
+                        Value::Tensor(data),
+                        Value::Int(runmat_value::IntValue::U32(next as u32)),
                         Value::Bool(done),
                     ])
                     .unwrap();
@@ -551,7 +560,7 @@ mod tests {
         let ControlFlow::Continue(result) = result else {
             panic!("partial reader completes normally")
         };
-        assert_eq!(visits.get(), 5);
+        assert_eq!(visits.get(), 7);
         let Value::Tensor(result) = result.value() else {
             panic!("partial rows are concatenated")
         };
