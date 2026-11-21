@@ -264,7 +264,7 @@ pub async fn invoke_resolved_object_method_for_statement_in_context(
     }
 }
 
-pub(super) fn automatic_method_output_count(
+pub(crate) fn automatic_method_output_count(
     method: &ResolvedObjectMethod,
 ) -> Result<usize, RuntimeError> {
     if !super::resolved_method_is_current(method) {

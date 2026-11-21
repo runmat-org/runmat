@@ -5,7 +5,8 @@ use super::{
 };
 use crate::call::BuiltinArguments;
 use crate::context::RuntimeContext;
-use crate::execution::{RootedValueSequence, RuntimeContinuationFuture};
+use crate::execution::rooted_continuation::RootedCompletion;
+use crate::execution::{RootedValue, RootedValueSequence, RuntimeContinuationFuture};
 use crate::RuntimeError;
 
 /// A nonreceiver or absent method requires no continuation allocation and
@@ -17,6 +18,70 @@ pub(super) fn select<'a>(
     output_count: Option<usize>,
     context: Option<&RuntimeContext>,
 ) -> Result<Option<RuntimeContinuationFuture<'a, Option<RootedValueSequence>>>, RuntimeError> {
+    select_with_output_use(
+        method_name,
+        args,
+        OutputUse::Explicit(output_count),
+        context,
+        |result| Ok(result.flatten()),
+    )
+}
+
+/// A miss declines instance dispatch. The successful outer result distinguishes
+/// a declared no-output method from a required scalar method result.
+pub(super) fn select_for_statement<'a>(
+    method_name: &'a str,
+    args: &'a BuiltinArguments,
+    context: &'a RuntimeContext,
+) -> Result<Option<RuntimeContinuationFuture<'a, Option<Option<RootedValue>>>>, RuntimeError> {
+    select_with_output_use(
+        method_name,
+        args,
+        OutputUse::AutomaticStatement,
+        Some(context),
+        move |result| {
+            result
+                .map(|values| {
+                    values
+                        .map(|values| {
+                            super::compatibility_checked_builtin_sequence(
+                                method_name,
+                                args.view(),
+                                values,
+                            )?
+                            .try_into_single()
+                        })
+                        .transpose()
+                })
+                .transpose()
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+enum OutputUse {
+    Explicit(Option<usize>),
+    AutomaticStatement,
+}
+
+impl OutputUse {
+    fn ordinary_count(self) -> Option<usize> {
+        match self {
+            Self::Explicit(count) => count,
+            Self::AutomaticStatement => Some(1),
+        }
+    }
+}
+
+type MethodCompletion = Option<Option<RootedValueSequence>>;
+
+fn select_with_output_use<'a, O: RootedCompletion + 'a>(
+    method_name: &str,
+    args: &'a BuiltinArguments,
+    output_use: OutputUse,
+    context: Option<&RuntimeContext>,
+    project: impl FnOnce(MethodCompletion) -> Result<O, RuntimeError> + 'a,
+) -> Result<Option<RuntimeContinuationFuture<'a, O>>, RuntimeError> {
     let selected = {
         let _entry = context.map(RuntimeContext::enter);
         selection::select_instance_method(method_name, args.view())?
@@ -29,7 +94,10 @@ pub(super) fn select<'a>(
             context.cloned(),
             "instance method",
             crate::execution::rooted_continuation::semantic_control_error,
-            move |context| async move { invoke(selected, args, output_count, context.as_ref()).await },
+            move |context| async move {
+                let result = invoke(selected, args, output_use, context.as_ref()).await?;
+                project(result)
+            },
         ),
     ))
 }
@@ -37,10 +105,11 @@ pub(super) fn select<'a>(
 async fn invoke(
     selected: selection::SelectedInstanceMethod,
     args: &BuiltinArguments,
-    output_count: Option<usize>,
+    output_use: OutputUse,
     context: Option<&RuntimeContext>,
-) -> Result<Option<RootedValueSequence>, RuntimeError> {
+) -> Result<MethodCompletion, RuntimeError> {
     let receiver = args.first().expect("instance method has a receiver");
+    let output_count = output_use.ordinary_count();
     for route in selected.routes {
         match route {
             selection::InstanceMethodRoute::Selected(method) => {
@@ -51,7 +120,7 @@ async fn invoke(
                     output_count.unwrap_or(1),
                 )
                 .await
-                .map(Some);
+                .map(|result| Some(Some(result)));
             }
             selection::InstanceMethodRoute::Bound(binding) => {
                 let requested = output_count.unwrap_or(1);
@@ -79,7 +148,7 @@ async fn invoke(
                     receiver,
                     result,
                 )
-                .map(Some);
+                .map(|result| Some(Some(result)));
             }
             selection::InstanceMethodRoute::SemanticName(name) => {
                 if let std::ops::ControlFlow::Break(result) =
@@ -97,14 +166,16 @@ async fn invoke(
                         receiver,
                         result,
                     )
-                    .map(Some);
+                    .map(|result| Some(Some(result)));
                 }
             }
             selection::InstanceMethodRoute::BuiltinName(name) => {
+                let suppress = matches!(output_use, OutputUse::AutomaticStatement)
+                    && is_exact_void_method(receiver, &selected.method, &name)?;
                 let result = try_call_retained_builtin_sequence_async(
                     &name,
                     args.fork(),
-                    output_count,
+                    if suppress { Some(0) } else { output_count },
                     context.cloned(),
                     None,
                 )
@@ -116,9 +187,40 @@ async fn invoke(
                     receiver,
                     result,
                 )
-                .map(Some);
+                .map(|result| Some((!suppress).then_some(result)));
             }
         }
     }
     Ok(None)
+}
+
+fn is_exact_void_method(
+    receiver: &runmat_value::Value,
+    member: &runmat_types::MethodName,
+    selected_builtin: &str,
+) -> Result<bool, RuntimeError> {
+    // Reuse the selected method's exact registered declaration. The builtin
+    // route sits after semantic/bound method attempts; a private/lexical body
+    // with the same spelling gets its ordinary scalar request.
+    if !runmat_builtins::builtin_declares_zero_outputs(selected_builtin) {
+        return Ok(false);
+    }
+    let access = crate::object::protocol::ObjectAccessContext {
+        caller_class: super::current_class_access_context().as_deref().cloned(),
+        ..Default::default()
+    };
+    let Some(method) =
+        crate::object::protocol::resolve_declared_object_method(receiver, member, &access)?
+    else {
+        return Ok(false);
+    };
+    use crate::object::protocol::ResolvedObjectMethodTarget;
+    if !matches!(
+        &method.target,
+        ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
+            if id.0 == selected_builtin
+    ) {
+        return Ok(false);
+    }
+    Ok(crate::object::protocol::automatic_method_output_count(&method)? == 0)
 }

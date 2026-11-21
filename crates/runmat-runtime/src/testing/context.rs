@@ -890,11 +890,32 @@ mod tests {
         ))
         .unwrap();
         assert!(outcome.is_none(), "declared log must not produce an ans value");
+        let unqualified = crate::call::BuiltinArguments::from_borrowed(
+            &[
+                crate::testing::test_case_object("selected", false),
+                runmat_value::Value::string("unqualified log"),
+            ],
+            Some(&runtime),
+        )
+        .unwrap();
+        let outcome = futures::executor::block_on(
+            crate::dispatcher::try_call_retained_instance_method_for_statement_in_context(
+                "log",
+                &unqualified,
+                &runtime,
+            ),
+        )
+        .unwrap();
+        assert!(matches!(outcome, Some(None)));
         let commands = guard.handle().commands();
-        assert_eq!(commands.len(), 2);
+        assert_eq!(commands.len(), 3);
         assert!(matches!(
-            commands.last(),
+            commands.get(1),
             Some(TestCommand::RecordDiagnostic { diagnostic }) if diagnostic.message == "selected log"
+        ));
+        assert!(matches!(
+            commands.get(2),
+            Some(TestCommand::RecordDiagnostic { diagnostic }) if diagnostic.message == "unqualified log"
         ));
 
         drop(guard);
