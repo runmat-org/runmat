@@ -6,6 +6,7 @@ use url::Url;
 
 pub(crate) const MAX_VIEWER_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
 
+mod demo;
 mod navigation;
 mod document;
 mod invocation;
@@ -64,6 +65,11 @@ impl ExternalWebTarget {
     /// Supply this canonical URL as an argument to the platform opener.
     pub fn as_str(&self) -> &str {
         self.0.as_str()
+    }
+
+    /// Borrow the same validated URL for a native handoff.
+    pub fn url(&self) -> &Url {
+        &self.0
     }
 }
 

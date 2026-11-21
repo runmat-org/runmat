@@ -8,6 +8,9 @@ description = "Native child-process lifecycle and local IPC primitives for RunMa
 homepage = "https://runmat.com"
 repository = "https://github.com/runmat-org/runmat"
 
+[features]
+desktop-portal = ["dep:futures", "dep:uuid", "dep:zbus"]
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -23,8 +26,19 @@ tempfile = "3.20"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.9.4"
+url = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures = { version = "0.3", optional = true }
+url = { workspace = true }
+uuid = { workspace = true, optional = true }
+zbus = { version = "5.18.0", default-features = false, features = ["async-io"], optional = true }
+
 [target.'cfg(windows)'.dependencies]
 libc = "0.2"
+url = { workspace = true }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -34,6 +48,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Console",
     "Win32_System_Performance",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry", # SHELLEXECUTEINFOW contains an HKEY.
+    "Win32_System_StationsAndDesktops",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
