@@ -64,7 +64,26 @@ pub struct SelectedPinnedFile<'a> {
     size: u64,
 }
 
+pub struct SelectedPinnedFileIdentity<'a> {
+    pub snapshot: &'a str,
+    pub path: &'a Path,
+    pub version: &'a str,
+    pub size: u64,
+}
+
 impl SelectedPinnedFile<'_> {
+    /// Metadata of the same provider selection that serves all file ranges.
+    /// The identifiers do not convey a filesystem or version-read grant.
+    pub fn identity(&self) -> io::Result<SelectedPinnedFileIdentity<'_>> {
+        self.input.revalidate()?;
+        Ok(SelectedPinnedFileIdentity {
+            snapshot: self.input.pinned_provider()?.snapshot_identity(),
+            path: &self.path,
+            version: &self.version_id,
+            size: self.size,
+        })
+    }
+
     pub fn size(&self) -> u64 {
         self.size
     }

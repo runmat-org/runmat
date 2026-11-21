@@ -43,6 +43,7 @@ mod workspace_native;
 
 pub use captured_read::{
     CapturedExecutionScope, CapturedPinnedScope, CapturedReadScope, SelectedPinnedFile,
+    SelectedPinnedFileIdentity,
     SelectedPinnedInputView,
 };
 pub use dialog::*;

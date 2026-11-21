@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::{LogicalObject, ObjectDescriptor, ObjectNamespace};
+use crate::{
+    cache::FilesystemObjectStore, ArtifactResult, LogicalObject, ObjectDescriptor, ObjectNamespace,
+};
+use runmat_execution::Digest;
 use runmat_package::ContentDigest;
 use runmat_process_host::private_bytes::{make_private, PrivateByteLease};
 
@@ -90,6 +93,44 @@ impl PrivateArtifactRoot {
         self.write_once(relative, bytes)
     }
 
+    /// Materialize one verified content object with fixed-size caller scratch.
+    /// A failed stream never issues a path or publishes an incomplete leaf.
+    pub fn stage_verified_object(
+        &mut self,
+        relative: &str,
+        store: &FilesystemObjectStore,
+        digest: Digest,
+        size: u64,
+        scratch: &mut [u8],
+        mut checkpoint: impl FnMut() -> ArtifactResult<()>,
+    ) -> Result<PrivateArtifactPath, String> {
+        crate::object::validate_logical_name(relative).map_err(|error| error.to_string())?;
+        let target = self.prepare_target(relative)?;
+        let parent = target.parent().expect("prepared private artifact parent");
+        let mut staged = tempfile::NamedTempFile::new_in(parent)
+            .map_err(|error| format!("create unpublished private artifact: {error}"))?;
+        store
+            .copy_verified_exact(digest, size, scratch, staged.as_file_mut(), &mut checkpoint)
+            .map_err(|error| error.to_string())?;
+        staged
+            .as_file()
+            .sync_all()
+            .map_err(|error| format!("sync verified private artifact {relative:?}: {error}"))?;
+        checkpoint().map_err(|error| error.to_string())?;
+        let file = staged.persist_noclobber(&target).map_err(|error| {
+            format!(
+                "publish verified private artifact {relative:?}: {}",
+                error.error
+            )
+        })?;
+        self.seal(
+            relative,
+            target,
+            &file,
+            ContentDigest::from_sha256(*digest.bytes()),
+        )
+    }
+
     pub fn admitted_path(&self, path: &Path) -> Option<&PrivateArtifactPath> {
         let relative = path
             .strip_prefix(self.root.path())
@@ -104,8 +145,7 @@ impl PrivateArtifactRoot {
     /// Materialize an authenticated directory entry, including empty folders,
     /// inside the same fresh private root as the verified file objects.
     pub fn create_verified_directory(&mut self, relative: &str) -> Result<PathBuf, String> {
-        crate::object::validate_logical_name(relative)
-            .map_err(|error| error.to_string())?;
+        crate::object::validate_logical_name(relative).map_err(|error| error.to_string())?;
         let target = self.root.path().join(relative);
         let parent = target.parent().ok_or("private directory has no parent")?;
         std::fs::create_dir_all(parent)
@@ -117,7 +157,7 @@ impl PrivateArtifactRoot {
         Ok(target)
     }
 
-    fn write_once(&mut self, relative: &str, bytes: &[u8]) -> Result<PrivateArtifactPath, String> {
+    fn prepare_target(&self, relative: &str) -> Result<PathBuf, String> {
         if self.written.contains_key(relative) {
             return Err(format!("private artifact path {relative:?} is duplicated"));
         }
@@ -128,6 +168,11 @@ impl PrivateArtifactRoot {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("create private artifact directory: {error}"))?;
         make_private(parent)?;
+        Ok(target)
+    }
+
+    fn write_once(&mut self, relative: &str, bytes: &[u8]) -> Result<PrivateArtifactPath, String> {
+        let target = self.prepare_target(relative)?;
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -141,6 +186,16 @@ impl PrivateArtifactRoot {
         file.write_all(bytes)
             .and_then(|_| file.sync_all())
             .map_err(|error| format!("write private artifact {relative:?}: {error}"))?;
+        self.seal(relative, target, &file, ContentDigest::sha256(bytes))
+    }
+
+    fn seal(
+        &mut self,
+        relative: &str,
+        target: PathBuf,
+        file: &std::fs::File,
+        content_digest: ContentDigest,
+    ) -> Result<PrivateArtifactPath, String> {
         let mut permissions = file
             .metadata()
             .map_err(|error| format!("inspect private artifact {relative:?}: {error}"))?
@@ -151,7 +206,7 @@ impl PrivateArtifactRoot {
         let issued = PrivateArtifactPath {
             _root: self.root.clone(),
             path: target,
-            content_digest: ContentDigest::sha256(bytes),
+            content_digest,
         };
         self.written.insert(relative.to_owned(), issued.clone());
         Ok(issued)
@@ -161,6 +216,7 @@ impl PrivateArtifactRoot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Seek, SeekFrom};
 
     #[test]
     fn private_root_writes_only_exact_distinct_logical_bytes() {
@@ -190,6 +246,75 @@ mod tests {
         drop(path);
         drop(retained);
         assert!(!location.exists());
+    }
+
+    #[test]
+    fn streamed_store_materializes_large_exact_bytes_and_keeps_failed_leaves_private() {
+        use crate::cache::MAX_VERIFIED_OBJECT_PART_BYTES as PART;
+        use runmat_execution::DigestStream;
+        let source = tempfile::tempdir().unwrap();
+        let store =
+            FilesystemObjectStore::open(source.path().join("objects"), 8 * 1024 * 1024).unwrap();
+        let size = (PART * 21) as u64; // larger than the old inline attachment envelope
+        let mut scratch = vec![0; PART];
+        let mut expected = DigestStream::new();
+        let mut pending = store.begin_verified_write(size).unwrap();
+        for part in 1..=21 {
+            scratch.fill(part);
+            expected.update(&scratch);
+            pending.write_part(&scratch).unwrap();
+        }
+        let digest = pending.finish(&mut scratch, || Ok(())).unwrap();
+        assert_eq!(digest, expected.finish());
+        let mut attempt = PrivateArtifactRoot::new("runmat-streamed-attempt-test-").unwrap();
+        let staged = attempt
+            .stage_verified_object(
+                "nested/asset.bin",
+                &store,
+                digest,
+                size,
+                &mut scratch,
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(staged.content_digest().bytes(), digest.bytes());
+        assert_eq!(std::fs::metadata(staged.as_path()).unwrap().len(), size);
+        let mut reopened = std::fs::File::open(staged.as_path()).unwrap();
+        reopened.seek(SeekFrom::End(-1)).unwrap();
+        let mut last = [0];
+        reopened.read_exact(&mut last).unwrap();
+        assert_eq!(last, [21]);
+
+        let mut polls = 0;
+        let result = attempt.stage_verified_object(
+            "cancelled.bin",
+            &store,
+            digest,
+            size,
+            &mut scratch,
+            || {
+                polls += 1;
+                if polls == 3 {
+                    return Err(crate::ArtifactError::Io(std::io::Error::from(
+                        std::io::ErrorKind::Interrupted,
+                    )));
+                }
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert!(!attempt.path().join("cancelled.bin").exists());
+        assert!(attempt
+            .stage_verified_object(
+                "wrong-size.bin",
+                &store,
+                digest,
+                size - 1,
+                &mut scratch,
+                || Ok(())
+            )
+            .is_err());
+        assert!(!attempt.path().join("wrong-size.bin").exists());
     }
 
     #[test]
