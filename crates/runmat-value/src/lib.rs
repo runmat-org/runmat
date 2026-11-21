@@ -91,10 +91,10 @@ pub use object::zoned_datetime;
 pub use object::LinearRowRole;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
-    BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey, ContainersMapKeyType,
-    ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType, DeferredTallEvaluation,
-    DeferredTallPlan, DynamicPropertyAdmissionError, DynamicPropertyDef, ExactObjectBuilder,
-    ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
+    BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
+    ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,
+    DeferredTallEvaluation, DeferredTallPlan, DynamicPropertyAdmissionError, DynamicPropertyDef,
+    ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
     GraphicsCallbackRolePayload, GraphicsReceiverIssuer, GraphicsReceiverKind,
     GraphicsReceiverOwner, GraphicsReceiverRef, GraphicsSceneLease, HandleRef, Listener,

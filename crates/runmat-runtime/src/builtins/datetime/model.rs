@@ -286,7 +286,11 @@ pub(crate) fn datetime_object_from_captured_scalar(
         DATETIME_CLASS.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
         None,
-        None,
+        Some(
+            crate::execution::object::ObjectNativeInitialization::BootstrappedValueClass(
+                runmat_value::BootstrappedValueClass::Datetime,
+            ),
+        ),
     )
 }
 

@@ -43,25 +43,72 @@ fn release_object_charges_its_finite_result_and_preserves_cancel_origin() {
     let ledger = ManagedHostEffectLedger::new(1024 * 1024);
     let runtime = managed(&ledger);
     let output = construct(runtime.clone()).unwrap();
-    let Value::Object(snapshot) = output.value() else {
-        panic!("finite release value object");
-    };
-    assert_release_date(snapshot.property("Date").unwrap(), (2026, 3, 21));
+    assert!(matches!(output.value(), Value::Object(_)));
     let retained = ledger.snapshot().live_reserved_bytes;
     assert!(retained > 0);
+    let read = |base, field: &str| {
+        block_on(
+            crate::object::resolve::read_member_sequence_text_with_context(
+                Some(&runtime),
+                base,
+                field.into(),
+                true,
+                None,
+            ),
+        )
+        .and_then(crate::execution::RootedValueSequence::try_into_single)
+    };
+    let date = read(output.value().clone(), "Date").unwrap();
+    assert_release_date(date.value(), (2026, 3, 21));
+    let release = read(output.value().clone(), "Release").unwrap();
+    assert_eq!(
+        release.value(),
+        &Value::from(crate::compatibility::MATLAB_COMPATIBILITY_RELEASE)
+    );
+    drop(release);
+    let format = read(date.value().clone(), "Format").unwrap();
+    assert_eq!(format.value(), &Value::from("dd-MMM-yyyy"));
+    drop(format);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+
     let alias = output.value().clone();
     drop(output);
     assert!(ledger.snapshot().live_reserved_bytes > 0);
-    drop(alias);
-    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
-    let original_peak = ledger.snapshot().peak_reserved_bytes;
-    {
+    let replace_class = |identity: runmat_types::StaticClassIdentity| {
         let _scope = runtime.enter();
-        let nominal = crate::class_registry::get_class(&RELEASE_CLASS.owned()).unwrap();
+        let nominal = crate::class_registry::get_class(&identity.owned()).unwrap();
         crate::class_registry::register_class(nominal);
-    }
-    let error = construct(runtime).unwrap_err();
+    };
+    replace_class(RELEASE_CLASS);
+    let error = read(alias.clone(), "Release").unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    let error = block_on(crate::object::resolve::store_member_in_context(
+        &runtime,
+        alias.clone(),
+        "Update".to_owned(),
+        Value::Num(1.0),
+        None,
+        |_, _| panic!("a stale release object cannot publish a replacement"),
+    ))
+    .unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    replace_class(runmat_types::standard::DATETIME);
+    let error = read(date.value().clone(), "Format").unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
+    drop(date);
+    drop(alias);
+    let original_peak = ledger.snapshot().peak_reserved_bytes;
+    let error = construct(runtime.clone()).unwrap_err();
     assert_eq!(
         error.identifier(),
         Some("RunMat:parallel:InfrastructureFailure")

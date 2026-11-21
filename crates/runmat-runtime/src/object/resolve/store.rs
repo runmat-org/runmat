@@ -278,6 +278,15 @@ where
     }
     match base {
         Value::Object(obj) => {
+            if matches!(
+                obj.bootstrapped_value_class(),
+                Some(runmat_value::BootstrappedValueClass::MatlabRelease)
+            ) {
+                return property_store::store_value(
+                    context, obj, field, rhs, caller_function_name, &mut on_write,
+                )
+                .await;
+            }
             let base = Value::Object(obj.clone());
             let access = caller_function_name.protocol_access();
             if let Some(method) =

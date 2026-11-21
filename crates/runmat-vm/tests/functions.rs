@@ -2389,6 +2389,8 @@ fn compiled_compatibility_release_queries_preserve_result_types_and_comparison_d
         assert(isequal(info.Stage, "release") && isa(info.Update, 'double') && info.Update == 0);
         assert(isdatetime(info.Date) && isscalar(info.Date));
         assert(year(info.Date) == 2026 && month(info.Date) == 3 && day(info.Date) == 21);
+        buildDate = info.Date;
+        assert(isequal(buildDate.Format, "dd-MMM-yyyy") && isequal(buildDate.TimeZone, ""));
         newer = isMATLABReleaseOlderThan('R2026b');
         assert(islogical(newer) && isscalar(newer) && newer);
         assert(~isMATLABReleaseOlderThan("R2026a", "prerelease"));

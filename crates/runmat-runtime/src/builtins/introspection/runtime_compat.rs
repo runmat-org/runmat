@@ -18,6 +18,10 @@ use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 const RUNMAT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const RELEASE_CLASS: runmat_types::StaticClassIdentity = runmat_types::standard::MATLAB_RELEASE;
+const RELEASE_LAYOUT: crate::execution::object::ObjectNativeInitialization<'static> =
+    crate::execution::object::ObjectNativeInitialization::BootstrappedValueClass(
+        runmat_value::BootstrappedValueClass::MatlabRelease,
+    );
 
 fn release_error(name: &str, message: &str) -> RuntimeError {
     build_runtime_error(format!("{name}: {message}"))
@@ -136,7 +140,7 @@ fn publish_current_release_in_context(
         RELEASE_CLASS.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
         None,
-        None,
+        Some(RELEASE_LAYOUT),
     )?;
     if crate::class_registry::standard_release_object_revisions(runtime) != Some(revisions) {
         return Err(allocation(HostAllocationError::StaleAuthority));
@@ -162,10 +166,11 @@ fn publish_release(
         ("Update", Value::Num(update)),
         ("Date", date),
     ];
-    crate::execution::object::construct_object_from_borrowed_fields(
+    crate::execution::object::construct_object_from_fields_with_native(
         runtime,
         RELEASE_CLASS.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
+        Some(RELEASE_LAYOUT),
     )
 }
 

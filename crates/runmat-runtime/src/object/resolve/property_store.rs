@@ -11,11 +11,32 @@ enum Store {
 }
 
 fn admit(
+    context: Option<&crate::context::RuntimeContext>,
     obj: &ObjectInstance,
     field: &str,
     caller: MemberCaller<'_>,
 ) -> Result<Store, RuntimeError> {
     crate::object::handle_validity::require_language_property(field)?;
+    if let Some(layout) = obj.bootstrapped_value_class() {
+        let access = crate::class_registry::with_bootstrapped_value_property(
+            context,
+            layout,
+            field,
+            |property| property.map(|property| property.set_access),
+        )?;
+        return match access {
+            Some(runmat_types::MemberAccess::Public) => Ok(Store::Stored),
+            Some(_) => Err(mex(
+                IDENT_PROPERTY_PRIVATE_ACCESS,
+                &format!("Property '{field}' is private"),
+            )),
+            None => Err(format!(
+                "Undefined property '{field}' for class {}",
+                obj.class_name()
+            )
+            .into()),
+        };
+    }
     if obj.deferred_tall().is_some() {
         return Err(crate::object::protocol::deferred_tall_member_error());
     }
@@ -120,7 +141,7 @@ pub(super) async fn store_value(
     caller: MemberCaller<'_>,
     on_write: &mut impl FnMut(&Value, &Value),
 ) -> Result<RootedValue, RuntimeError> {
-    match admit(&obj, &field, caller)? {
+    match admit(context, &obj, &field, caller)? {
         Store::Dependent => {
             let outputs = match context {
                 Some(context) => {
@@ -164,9 +185,10 @@ fn invalid_handle() -> RuntimeError {
 fn publication_error(error: HandleMutationError) -> RuntimeError {
     match error {
         HandleMutationError::Invalid | HandleMutationError::Gc(_) => invalid_handle(),
-        HandleMutationError::Changed => {
-            mex("RunMat:PropertyChanged", "Property changed before assignment")
-        }
+        HandleMutationError::Changed => mex(
+            "RunMat:PropertyChanged",
+            "Property changed before assignment",
+        ),
         HandleMutationError::Runtime(error) => error,
     }
 }
@@ -258,7 +280,7 @@ pub(super) async fn store_handle(
         return Ok(receiver);
     }
     let action = runmat_gc::gc_with_value(&handle.target, |target| {
-        admit(target_object(&handle, target)?, &field, caller)
+        admit(context, target_object(&handle, target)?, &field, caller)
     })
     .map_err(|_| invalid_handle())??;
     match action {
@@ -316,16 +338,17 @@ pub(super) async fn store_handle(
                 SelectedHandleMutation::capture(context, &handle).map_err(publication_error)?;
             let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
-            selected.publish_object(replacement, |live| {
-                if !matches!(admit(live, &field, caller)?, Store::Stored) {
-                    return Err(mex(
-                        "RunMat:PropertyChanged",
-                        "Property changed before assignment",
-                    ));
-                }
-                Ok(())
-            })
-            .map_err(publication_error)?;
+            selected
+                .publish_object(replacement, |live| {
+                    if !matches!(admit(context, live, &field, caller)?, Store::Stored) {
+                        return Err(mex(
+                            "RunMat:PropertyChanged",
+                            "Property changed before assignment",
+                        ));
+                    }
+                    Ok(())
+                })
+                .map_err(publication_error)?;
         }
     }
     RootedValue::in_optional_context(Value::HandleObject(handle), context)

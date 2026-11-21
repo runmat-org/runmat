@@ -44,8 +44,9 @@ pub use selected::{
 };
 mod standard_methods;
 pub(crate) use standard_methods::{
-    ensure_datetime_registered, ensure_matlab_release_registered, standard_release_object_revisions,
-    standard_runtime_methods,
+    ensure_datetime_registered, ensure_matlab_release_registered,
+    standard_release_object_revisions, standard_runtime_methods, validate_bootstrapped_value_class,
+    with_bootstrapped_value_property,
 };
 
 #[derive(Debug, Clone)]
@@ -220,16 +221,22 @@ impl RuntimeClassState {
         // Fixed value metadata belongs to session startup. Keep the separate
         // primitive baseline for checked products and authored class ancestry.
         for definition in standard_methods::bootstrapped_value_definitions() {
-            state.method_bindings.extend(bind_methods_for_class_with_ownership(
-                &definition,
-                ClassRegistryRevision::Current(state.generation),
-                None,
-                true,
-            ));
-            state.builtin_issuances.insert(definition.name.clone(), state.generation);
+            state
+                .method_bindings
+                .extend(bind_methods_for_class_with_ownership(
+                    &definition,
+                    ClassRegistryRevision::Current(state.generation),
+                    None,
+                    true,
+                ));
+            state
+                .builtin_issuances
+                .insert(definition.name.clone(), state.generation);
             state.classes.insert(definition.name.clone(), definition);
         }
-        state.registrations.extend(standard_methods::BOOTSTRAPPED_VALUE_CLASSES);
+        state
+            .registrations
+            .extend(standard_methods::BOOTSTRAPPED_VALUE_CLASSES);
         state
     }
 }
