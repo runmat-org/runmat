@@ -35,6 +35,10 @@ pub(super) async fn evaluate(
     };
     let check = || {
         check()?;
+        // A provider can decline during planning. The revalidation before
+        // host fallback still belongs to the selected invocation, not the
+        // assignment that happens to surround this future's caller.
+        let _selected = runtime.map(RuntimeContext::enter);
         let selected = compute_owner(input)?;
         if !same_provider_instance(provider, selected) {
             return Err(terminal(normal_error(
