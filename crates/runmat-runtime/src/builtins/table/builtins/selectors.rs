@@ -3,6 +3,7 @@ use runmat_builtins::HEAD_GPU_COUNT_EXTENSION;
 use runmat_macros::runtime_builtin;
 
 mod tail;
+pub(super) use tail::select as select_tail_rows;
 
 #[runtime_builtin(
     name = "tail",

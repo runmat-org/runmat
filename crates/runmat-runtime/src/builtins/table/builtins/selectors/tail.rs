@@ -35,6 +35,17 @@ pub(super) async fn evaluate(
     if let Value::Distributed(handle) = value {
         return select_distributed(runtime, handle, limit, outputs).await;
     }
+    if let Value::Object(object) = &value {
+        if object.is_class(runmat_types::standard::TALL) {
+            let result = super::super::tall::tail_tall(runtime, object, limit)?;
+            if outputs == Some(0) {
+                let preview = super::super::tall::gather_tall(runtime, &result)?
+                    .ok_or_else(|| invalid("the deferred row selection has no tall plan"))?;
+                return display(runtime, preview).await;
+            }
+            return Ok(result);
+        }
+    }
     if outputs == Some(0) {
         require_unbounded_workspace(
             runtime,
@@ -44,23 +55,27 @@ pub(super) async fn evaluate(
     }
     let selected = select(runtime, value, limit)?;
     if outputs == Some(0) {
-        let host = if matches!(selected, Value::GpuTensor(_)) {
-            Some(crate::dispatcher::gather_if_needed_in_context_async(&selected, runtime).await?)
-        } else {
-            None
-        };
-        let _scope = runtime.map(RuntimeContext::enter);
-        let lines = crate::builtins::io::disp::format_for_disp(host.as_ref().unwrap_or(&selected));
-        if !lines.is_empty() {
-            crate::console::record_console_line(
-                crate::console::ConsoleStream::Stdout,
-                lines.join("\n"),
-            )?;
-        }
-        Ok(Value::output_list(Vec::<Value>::new()))
+        display(runtime, selected).await
     } else {
         Ok(selected)
     }
+}
+
+async fn display(runtime: Option<&RuntimeContext>, selected: Value) -> BuiltinResult<Value> {
+    let host = if matches!(selected, Value::GpuTensor(_)) {
+        Some(crate::dispatcher::gather_if_needed_in_context_async(&selected, runtime).await?)
+    } else {
+        None
+    };
+    let _scope = runtime.map(RuntimeContext::enter);
+    let lines = crate::builtins::io::disp::format_for_disp(host.as_ref().unwrap_or(&selected));
+    if !lines.is_empty() {
+        crate::console::record_console_line(
+            crate::console::ConsoleStream::Stdout,
+            lines.join("\n"),
+        )?;
+    }
+    Ok(Value::output_list(Vec::<Value>::new()))
 }
 
 async fn select_distributed(
@@ -188,7 +203,11 @@ async fn select_distributed(
         .map(Value::Distributed)
 }
 
-fn select(runtime: Option<&RuntimeContext>, value: Value, limit: usize) -> BuiltinResult<Value> {
+pub(in crate::builtins::table::builtins) fn select(
+    runtime: Option<&RuntimeContext>,
+    value: Value,
+    limit: usize,
+) -> BuiltinResult<Value> {
     let owner = plan::admission::Owner::new(runtime)?;
     if let Some(object) = table_object(&value) {
         let rows = table_height(object)?;

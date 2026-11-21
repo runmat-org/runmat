@@ -92,12 +92,12 @@ pub use object::LinearRowRole;
 pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
     BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey, ContainersMapKeyType,
-    ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType, DeferredTallPlan,
-    DynamicPropertyAdmissionError, DynamicPropertyDef, ExactObjectBuilder, ExactObjectQuote,
-    GraphicsCallbackDisposition, GraphicsCallbackHostFailure, GraphicsCallbackIngressFailure,
-    GraphicsCallbackKind, GraphicsCallbackResult, GraphicsCallbackRolePayload,
-    GraphicsReceiverIssuer, GraphicsReceiverKind, GraphicsReceiverOwner, GraphicsReceiverRef,
-    GraphicsSceneLease, HandleRef, Listener,
+    ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType, DeferredTallEvaluation,
+    DeferredTallPlan, DynamicPropertyAdmissionError, DynamicPropertyDef, ExactObjectBuilder,
+    ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
+    GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
+    GraphicsCallbackRolePayload, GraphicsReceiverIssuer, GraphicsReceiverKind,
+    GraphicsReceiverOwner, GraphicsReceiverRef, GraphicsSceneLease, HandleRef, Listener,
     MemmapElementType, MemmapFieldState, MemmapFormatPresentationState, MemmapReceiverAuthority,
     MemmapReceiverState, ObjectArray, ObjectArrayAdmission, ObjectArrayBuildError,
     ObjectArrayBuilder, ObjectArrayElementError, ObjectArrayQuote, ObjectClassPreparationError,

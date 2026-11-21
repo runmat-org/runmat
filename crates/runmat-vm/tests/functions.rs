@@ -2365,9 +2365,16 @@ fn compiled_tail_preserves_rows_classes_and_the_existing_ans() {
         assert(issparse(R.Reading) && isequal(full(R.Reading), [4; 0]));
         assert(isequal(calmonths(tail(calmonths([1; 2; 3]), 2)), [2; 3]));
         assert(isequal(caldays(tail(caldays([7; 8; 9]), 2)), [8; 9]));
+        deferred = tail(tail(tall(A), 2), 1);
+        assert(isa(deferred, 'tall') && isequal(gather(deferred), A(3,:,:)));
+        tabular = gather(tail(tall(T), 2));
+        assert(istable(tabular) && isequal(tabular.Measurement, [2; 3]));
+        assert(issparse(tabular.Reading) && isequal(full(tabular.Reading), [4; 0]));
         ans = 73;
         printed = evalc("tail([11; 21; 31], 1);");
         assert(contains(printed, "31") && ~contains(printed, "21") && ans == 73);
+        tallPreview = evalc("tail(tall([11; 21; 31]), 1);");
+        assert(contains(tallPreview, "31") && ~contains(tallPreview, "21") && ans == 73);
         "#,
         "/tmp/runmat_vm_tail_forms.m",
     );

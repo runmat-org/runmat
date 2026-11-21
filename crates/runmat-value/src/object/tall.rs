@@ -10,6 +10,7 @@ use crate::Value;
 enum Operation {
     Identity,
     IsTabular,
+    RowSuffix(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -43,6 +44,14 @@ pub struct DeferredTallPlan {
     source: Source,
     source_class: StaticClassIdentity,
     operation: Operation,
+}
+
+/// The value layer admits the original plan and exposes its retained source.
+/// Runtime executes row selection through its ordinary typed indexing owners.
+pub enum DeferredTallEvaluation<'a> {
+    Borrowed(&'a Value),
+    Logical(bool),
+    RowSuffix { source: &'a Value, count: usize },
 }
 
 impl DeferredTallPlan {
@@ -84,21 +93,47 @@ impl DeferredTallPlan {
 
     pub fn underlying_class(&self) -> StaticClassIdentity {
         match self.operation {
-            Operation::Identity => self.source_class,
+            Operation::Identity | Operation::RowSuffix(_) => self.source_class,
             Operation::IsTabular => standard::LOGICAL,
         }
     }
 
-    pub fn evaluate_in(&self, session: &Weak<()>) -> Option<Value> {
-        if self.session.strong_count() == 0 || !self.session.ptr_eq(session) {
+    pub fn row_suffix_in(&self, session: &Weak<()>, count: usize) -> Option<Self> {
+        if count == 0 || !self.belongs_to(session) {
+            return None;
+        }
+        let operation = match self.operation {
+            Operation::Identity => Operation::RowSuffix(count),
+            Operation::RowSuffix(previous) => Operation::RowSuffix(previous.min(count)),
+            // A positive row limit cannot change a scalar predicate result.
+            Operation::IsTabular => Operation::IsTabular,
+        };
+        Some(Self {
+            session: self.session.clone(),
+            source: self.source.clone(),
+            source_class: self.source_class,
+            operation,
+        })
+    }
+
+    pub fn evaluation_in(&self, session: &Weak<()>) -> Option<DeferredTallEvaluation<'_>> {
+        if !self.belongs_to(session) {
             return None;
         }
         Some(match self.operation {
-            Operation::Identity => self.source.gathered_value()?.clone(),
-            Operation::IsTabular => Value::Bool(
+            Operation::Identity => DeferredTallEvaluation::Borrowed(self.source.gathered_value()?),
+            Operation::IsTabular => DeferredTallEvaluation::Logical(
                 self.source_class == standard::TABLE || self.source_class == standard::TIMETABLE,
             ),
+            Operation::RowSuffix(count) => DeferredTallEvaluation::RowSuffix {
+                source: self.source.gathered_value()?,
+                count,
+            },
         })
+    }
+
+    fn belongs_to(&self, session: &Weak<()>) -> bool {
+        self.session.strong_count() > 0 && self.session.ptr_eq(session)
     }
 
     pub(super) fn source(&self) -> &Value {

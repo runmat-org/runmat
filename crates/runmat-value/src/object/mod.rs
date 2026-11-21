@@ -64,7 +64,7 @@ pub use selected_class::{
     SelectedReceiverConstructorDisplay, SelectedReceiverDeclarations,
     SelectedReceiverMethodDeclaration, SelectedReceiverPropertyDeclaration,
 };
-pub use tall::DeferredTallPlan;
+pub use tall::{DeferredTallEvaluation, DeferredTallPlan};
 
 #[cfg(test)]
 #[path = "tests.rs"]

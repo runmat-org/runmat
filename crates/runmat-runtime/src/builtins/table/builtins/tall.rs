@@ -3,7 +3,7 @@
 use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
-use runmat_value::{DeferredTallPlan, ObjectInstance, Value};
+use runmat_value::{DeferredTallEvaluation, DeferredTallPlan, ObjectInstance, Value};
 
 use crate::context::{
     host_allocation::{host_allocation_runtime_error, CapturedHostAllocation},
@@ -172,17 +172,58 @@ pub(crate) fn gather_tall(
             "the tall value has no deferred execution plan",
         )
     })?;
-    let materialized = plan.evaluate_in(&runtime.session_lease()).ok_or_else(|| {
-        error(
-            "gather",
-            "RunMat:tall:WrongSession",
-            "the tall value belongs to a different or ended execution session",
-        )
-    })?;
+    let prepared = plan
+        .evaluation_in(&runtime.session_lease())
+        .ok_or_else(|| {
+            error(
+                "gather",
+                "RunMat:tall:WrongSession",
+                "the tall value belongs to a different or ended execution session",
+            )
+        })?;
+    captured
+        .check(runtime)
+        .map_err(|source| allocation_error(runtime, "gather", source))?;
+    let materialized = match prepared {
+        DeferredTallEvaluation::Borrowed(value) => value.clone(),
+        DeferredTallEvaluation::Logical(value) => Value::Bool(value),
+        DeferredTallEvaluation::RowSuffix { source, count } => {
+            super::selectors::select_tail_rows(Some(runtime), source.clone(), count)?
+        }
+    };
     captured
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "gather", source))?;
     Ok(Some(materialized))
+}
+
+pub(super) fn tail_tall(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    count: usize,
+) -> BuiltinResult<Value> {
+    let (runtime, captured) = require_unbounded_session(runtime, "tail")?;
+    let plan = object.deferred_tall().ok_or_else(|| {
+        error(
+            "tail",
+            "RunMat:tall:MissingPlan",
+            "the tall value has no deferred execution plan",
+        )
+    })?;
+    let suffix = plan
+        .row_suffix_in(&runtime.session_lease(), count)
+        .ok_or_else(|| {
+            error(
+                "tail",
+                "RunMat:tall:WrongSession",
+                "the tall value belongs to a different or ended execution session",
+            )
+        })?;
+    let value = Value::Object(
+        ObjectInstance::new(standard::TALL.display_name()).with_deferred_tall(suffix),
+    );
+    let rooted = crate::execution::RootedValue::in_captured_context(value, runtime, &captured)?;
+    Ok(rooted.into_value_and_lease().0)
 }
 
 fn require_unbounded_session<'a>(
@@ -397,11 +438,11 @@ mod tests {
         assert_eq!(plan.underlying_class(), standard::DOUBLE);
         let predicate = plan.is_tabular_plan();
         assert_eq!(predicate.underlying_class(), standard::LOGICAL);
-        assert_eq!(
-            predicate.evaluate_in(&owner.session_lease()),
-            Some(Value::Bool(false))
-        );
-        assert_eq!(predicate.evaluate_in(&other.session_lease()), None);
+        assert!(matches!(
+            predicate.evaluation_in(&owner.session_lease()),
+            Some(DeferredTallEvaluation::Logical(false))
+        ));
+        assert!(predicate.evaluation_in(&other.session_lease()).is_none());
         let empty_table =
             crate::builtins::table::table_from_columns(Vec::new(), Vec::new()).unwrap();
         let table = tall_builtin(Some(owner.clone()), empty_table).unwrap();
@@ -411,16 +452,16 @@ mod tests {
         let table_plan = table.deferred_tall().expect("tall table plan");
         assert_eq!(table_plan.underlying_class(), standard::TABLE);
         let table_predicate = table_plan.is_tabular_plan();
-        assert_eq!(
-            table_predicate.evaluate_in(&owner.session_lease()),
-            Some(Value::Bool(true))
-        );
-        assert_eq!(
+        assert!(matches!(
+            table_predicate.evaluation_in(&owner.session_lease()),
+            Some(DeferredTallEvaluation::Logical(true))
+        ));
+        assert!(matches!(
             table_predicate
                 .is_tabular_plan()
-                .evaluate_in(&owner.session_lease()),
-            Some(Value::Bool(false))
-        );
+                .evaluation_in(&owner.session_lease()),
+            Some(DeferredTallEvaluation::Logical(false))
+        ));
         let fixture_root = runmat_gc::gc_allocate_rooted(Value::Num(7.0)).unwrap();
         let handle = fixture_root.handle();
         let handles = Value::Cell(
@@ -500,19 +541,53 @@ mod tests {
             .unwrap();
         assert_eq!(
             gather_tall(Some(&owner), &tall_numeric_datastore).unwrap(),
-            Some(exact_source)
+            Some(exact_source.clone())
+        );
+        let select = |value, count| {
+            futures::executor::block_on(super::super::selectors::tail_builtin(
+                Some(owner.clone()),
+                value,
+                crate::call::BuiltinArguments::from_borrowed(&[Value::Num(count)], Some(&owner))
+                    .unwrap(),
+            ))
+            .unwrap()
+        };
+        let suffix = select(select(tall_numeric_datastore.clone(), 1.0), 2.0);
+        let Value::Object(suffix_object) = &suffix else {
+            panic!("assigned tail must preserve a deferred tall plan")
+        };
+        let suffix_plan = suffix_object.deferred_tall().expect("owned tall suffix");
+        assert_eq!(suffix_plan.underlying_class(), standard::UINT64);
+        let Some(DeferredTallEvaluation::RowSuffix { source, count }) =
+            suffix_plan.evaluation_in(&owner.session_lease())
+        else {
+            panic!("suffix plan must retain its unevaluated input")
+        };
+        assert_eq!(count, 1);
+        assert_eq!(source, &exact_source);
+        let expected = Value::Tensor(
+            runmat_value::Tensor::new_integer(
+                runmat_value::IntegerStorage::U64(vec![u64::MAX, 0]),
+                vec![1, 2],
+            )
+            .unwrap(),
+        );
+        assert_eq!(gather_tall(Some(&owner), &suffix).unwrap(), Some(expected));
+        assert_eq!(
+            gather_tall(Some(&other), &suffix).unwrap_err().identifier(),
+            Some("RunMat:tall:WrongSession")
         );
         let Value::Object(tall_numeric_datastore) = tall_numeric_datastore else {
             panic!("expected a tall plan for the numeric datastore")
         };
         let numeric_plan = tall_numeric_datastore.deferred_tall().unwrap();
         assert_eq!(numeric_plan.underlying_class(), standard::UINT64);
-        assert_eq!(
+        assert!(matches!(
             numeric_plan
                 .is_tabular_plan()
-                .evaluate_in(&owner.session_lease()),
-            Some(Value::Bool(false))
-        );
+                .evaluation_in(&owner.session_lease()),
+            Some(DeferredTallEvaluation::Logical(false))
+        ));
         let ledger = ManagedHostEffectLedger::new(1024 * 1024);
         let before = ledger.snapshot().free_bytes();
         let managed = owner.clone().with_service_ports(
@@ -534,6 +609,7 @@ mod tests {
         drop(managed);
         let ended = owner.session_lease();
         drop(owner);
-        assert_eq!(plan.evaluate_in(&ended), None);
+        assert!(plan.evaluation_in(&ended).is_none());
+        assert!(suffix_plan.evaluation_in(&ended).is_none());
     }
 }
