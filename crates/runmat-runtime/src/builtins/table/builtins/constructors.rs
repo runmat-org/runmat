@@ -406,6 +406,10 @@ pub(crate) async fn parquet_datastore_builtin(
             "parquetDatastore: typed-integer constructor arguments are not supported",
         ));
     }
+    let location = args
+        .first()
+        .ok_or_else(|| invalid_argument("parquetDatastore: files location is required"))?;
+    super::tall::input::validate_parquet_constructor_location(location)?;
     let args = gather_retained_values(&args, runtime.as_ref()).await?;
     let Some(files) = args.first().cloned() else {
         return Err(invalid_argument(

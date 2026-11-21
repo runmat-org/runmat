@@ -42,6 +42,27 @@ boundary in `crates/runmat-runtime/src/execution/native_parquet.rs` and reuse
 the measured selected range fixture. None of these results qualifies the
 remaining decoder.
 
+## Keep the dependency change reproducible
+
+Cargo currently resolves registry releases of the Apache-2.0 Arrow crates, with
+no Arrow source overlay. Prefer an upstream change and pin the Parquet and Arrow
+crates together to the reviewed release. For an earlier prototype, apply the
+small reviewable patch to a separate checkout of the exact upstream release
+and pin any adopted source revision in the lockfile. Keep the prototype out of
+the release dependency graph until its allocator and ordinary-path tests pass.
+Preserve Apache license and notice files, identify the files changed, and
+verify the Runtime distribution notice output if a patched dependency ships.
+Do not edit the shared Cargo source cache.
+
+Upstream already [bounds row-group counts by remaining input](https://github.com/apache/arrow-rs/pull/11419)
+in newer releases. Keep that format check; it does not authorize any allocation
+against the workspace ledger. In the locked source, `ParquetMetaData` owns a
+private row-group vector, derives `Clone`, and passes its storage through a
+builder. The prototype must keep the charge with the vector across those moves
+or expose a distinct managed owner with borrowed access. A clone that copies
+the vector must obtain its own charge. Attaching a separate charge to a plain
+`ParquetMetaData` in RunMat cannot enforce those rules.
+
 ## Complete the allocation path before enabling it
 
 - Apply the same admission to the rest of Thrift metadata, strings, nesting

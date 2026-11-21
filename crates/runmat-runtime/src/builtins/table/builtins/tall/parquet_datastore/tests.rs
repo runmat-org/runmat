@@ -888,7 +888,9 @@ async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
     let ds = call(
         runtime,
         "parquetDatastore",
-        &[Value::from("datasets/first.parquet")],
+        &[Value::CharArray(runmat_value::CharArray::new_row(
+            "datasets/first.parquet",
+        ))],
     )
     .await
     .unwrap();
@@ -1178,7 +1180,19 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 verify_empty_file(&runtime).await;
                 verify_files_store(&runtime, &base).await;
                 verify_file_set_input(&runtime).await;
-                let cursor = verify_cursor(&runtime, &paths).await;
+                let cell_paths = Value::Cell(
+                    runmat_value::CellArray::new(
+                        ["datasets/first.parquet", "datasets/second.parq"]
+                            .into_iter()
+                            .map(runmat_value::CharArray::new_row)
+                            .map(Value::CharArray)
+                            .collect(),
+                        2,
+                        1,
+                    )
+                    .unwrap(),
+                );
+                let cursor = verify_cursor(&runtime, &cell_paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
                     .await
                     .unwrap();

@@ -6,7 +6,7 @@ use crate::context::{
 };
 use crate::{BuiltinResult, RuntimeError};
 use runmat_filesystem::SelectedPinnedInputView;
-use runmat_value::ObjectInstance;
+use runmat_value::{CharArray, ObjectInstance, Value};
 pub(in crate::builtins::table) mod locations;
 use std::{
     future::{poll_fn, Future},
@@ -29,6 +29,60 @@ pub(super) fn authored_locations(descriptor: &ObjectInstance) -> BuiltinResult<V
         return Err(invalid_location());
     }
     Ok(locations)
+}
+
+/// Validate the public location carrier without enumerating the filesystem
+/// or copying UTF-8/UTF-16 paths. Source selection interprets the same value.
+pub(in crate::builtins::table) fn validate_parquet_constructor_location(
+    location: &Value,
+) -> BuiltinResult<()> {
+    let valid_text = |name: &str| !name.trim().is_empty() && !name.contains('\0');
+    let valid =
+        match location {
+            Value::String(text) => text.as_str().is_some_and(valid_text),
+            Value::StringArray(names) => {
+                !names.data().is_empty()
+                    && names
+                        .data()
+                        .iter()
+                        .all(|name| name.as_str().is_some_and(valid_text))
+            }
+            Value::CharArray(chars) => valid_path_char_row(chars),
+            Value::Cell(paths) => !paths.data().is_empty()
+                && paths.data().iter().all(
+                    |path| matches!(path, Value::CharArray(chars) if valid_path_char_row(chars)),
+                ),
+            // The native FileSet owner authenticates session, snapshot and cursor
+            // after the constructor admits the class spelling here.
+            Value::HandleObject(handle) if cfg!(not(target_arch = "wasm32")) => {
+                handle.class_name.is(runmat_builtins::FILE_SET_CLASS)
+            }
+            _ => false,
+        };
+    if valid {
+        Ok(())
+    } else {
+        let descriptor = runmat_builtins::PARQUET_DATASTORE_LOCATION_ERROR;
+        Err(error(
+            "parquetDatastore",
+            descriptor.identifier.expect("Parquet location identifier"),
+            descriptor.message,
+        ))
+    }
+}
+
+fn valid_path_char_row(chars: &CharArray) -> bool {
+    if chars.rows != 1 || chars.validate_layout().is_err() {
+        return false;
+    }
+    let mut nonblank = false;
+    for unit in char::decode_utf16(chars.data().iter().map(|unit| unit.raw())) {
+        match unit {
+            Ok('\0') | Err(_) => return false,
+            Ok(character) => nonblank |= !character.is_whitespace(),
+        }
+    }
+    nonblank
 }
 
 pub(super) fn resolve_authored_locations(

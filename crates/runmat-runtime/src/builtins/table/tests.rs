@@ -4306,6 +4306,16 @@ fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_optio
         error.identifier(),
         Some("RunMat:parquetDatastore:TooManyOutputs")
     );
+    for location in [
+        Value::Num(1.0),
+        Value::String(runmat_value::StringElement::Missing),
+        Value::from(""),
+        Value::Cell(CellArray::new(vec![Value::from("sample.parquet")], 1, 1).unwrap()),
+    ] {
+        let error = block_on(parquet_datastore_builtin(vec![location]))
+            .expect_err("invalid location must not produce a datastore descriptor");
+        assert_eq!(error.identifier(), Some("RunMat:parquetDatastore:Location"));
+    }
     let datastore = block_on(parquet_datastore_builtin(vec![
         Value::from("sample.parquet"),
         Value::from("ReadSize"),

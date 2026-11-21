@@ -105,6 +105,13 @@ pub const PARQUET_DATASTORE_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinEr
     when: "The caller requests more outputs than the operation returns.",
     message: "too many output arguments",
 };
+pub const PARQUET_DATASTORE_LOCATION_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.PARQUET_DATASTORE.LOCATION",
+    identifier: Some("RunMat:parquetDatastore:Location"),
+    when: "The location is not a supported nonempty text specification or a native FileSet.",
+    message:
+        "use nonempty text paths, a cell array of character vectors, or a fresh selected FileSet",
+};
 const LOCATION: BuiltinParamDescriptor = BuiltinParamDescriptor {
     name: "location",
     ty: BuiltinParamType::Any,
@@ -140,5 +147,6 @@ pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &[
         super::super::super::shared::TABLE_ERROR_INVALID_ARGUMENT,
         PARQUET_DATASTORE_TOO_MANY_OUTPUTS,
+        PARQUET_DATASTORE_LOCATION_ERROR,
     ],
 };

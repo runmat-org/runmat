@@ -30,6 +30,26 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     use ParquetDatastoreControl::*;
     let mut diagnostics = Vec::new();
     option_pairs(request, &mut diagnostics);
+    if let Some(location) = request.arguments.first() {
+        let possible = match &location.kind {
+            ValueKindFact::Unknown
+            | ValueKindFact::String
+            | ValueKindFact::Character
+            | ValueKindFact::Cell(_) => true,
+            ValueKindFact::Object(object) => object
+                .runtime_class
+                .as_ref()
+                .is_none_or(|class| class.is(crate::FILE_SET_CLASS)),
+            _ => false,
+        };
+        if !possible && !rejected_integer(location) {
+            diagnostics.push(argument_error(
+                "RM-PARQUET-DATASTORE-LOCATION",
+                super::PARQUET_DATASTORE_LOCATION_ERROR.message,
+                0,
+            ));
+        }
+    }
     for (index, value) in request.arguments.iter().enumerate() {
         if rejected_integer(value) {
             diagnostics.push(argument_error(
