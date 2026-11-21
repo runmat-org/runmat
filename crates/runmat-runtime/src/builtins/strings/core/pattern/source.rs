@@ -1,6 +1,7 @@
 //! Canonical source discriminant for scalar Pattern values.
 
-use super::decimal::{DecimalRun, MAXIMUM, MINIMUM, PREFIX, SUFFIX};
+pub(crate) use super::decimal::DecimalRun;
+use super::decimal::{MAXIMUM, MINIMUM, PREFIX, SUFFIX};
 use runmat_value::{IntValue, ObjectInstance, Value};
 
 pub(crate) mod whole;

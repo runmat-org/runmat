@@ -1,17 +1,15 @@
 //! Linear-time literal matching in the selected finite workspace.
 
-use super::{allocation, checkpoint};
+use super::{Steps, Work};
 use crate::context::host_allocation::{
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt, HostTypedWorkspace,
 };
-use crate::context::RuntimeContext;
-use crate::execution::CpuCooperationBudget;
 use crate::BuiltinResult;
 use std::ops::Range;
 
 include!(concat!(env!("OUT_DIR"), "/unicode_simple_case_fold.rs"));
 
-fn fold_key(scalar: char) -> u32 {
+pub(super) fn fold_key(scalar: char) -> u32 {
     if scalar.is_ascii() {
         return u32::from(scalar.to_ascii_uppercase());
     }
@@ -21,7 +19,12 @@ fn fold_key(scalar: char) -> u32 {
         .map_or(key, |index| SIMPLE_CASE_FOLD[index].1)
 }
 
-pub(crate) enum Pattern {
+pub(crate) struct Pattern {
+    keys: Keys,
+    ignore_case: bool,
+}
+
+enum Keys {
     Single(u32),
     Many {
         storage: HostTypedWorkspace<usize>,
@@ -31,91 +34,148 @@ pub(crate) enum Pattern {
 
 impl Pattern {
     pub(super) async fn prepare(
-        name: &'static str,
         literal: &str,
-        runtime: &RuntimeContext,
+        ignore_case: bool,
+        work: &mut Work<'_>,
     ) -> BuiltinResult<Self> {
-        let to_error = |source| allocation(name, Some(runtime), source);
-        let owner = HostAllocationReceipt::capture_owner(Some(runtime))
-            .map_err(to_error)?
-            .ok_or_else(|| to_error(HostAllocationError::StaleAuthority))?;
+        let runtime = work
+            .runtime
+            .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
         let mut chars = literal.chars();
         let first = chars.next().expect("folded literal must be nonempty");
+        let key = |scalar| {
+            if ignore_case {
+                fold_key(scalar)
+            } else {
+                u32::from(scalar)
+            }
+        };
         if chars.as_str().is_empty() {
-            return Ok(Self::Single(fold_key(first)));
+            return Ok(Self {
+                keys: Keys::Single(key(first)),
+                ignore_case,
+            });
         }
 
-        let mut budget = Some(runtime.cpu_cooperation());
-        let mut work = Work::default();
+        let mut steps = Steps::default();
         let mut len = 1usize;
         for _ in chars {
-            work.step(&mut budget, runtime).await?;
+            steps.step(work).await?;
             len += 1; // The byte length of the source bounds its scalar count.
         }
         let entries = len
             .checked_mul(2)
             .ok_or(HostAllocationError::Overflow)
-            .map_err(to_error)?;
-        let bytes = HostTypedWorkspace::<usize>::quoted_bytes(entries).map_err(to_error)?;
-        let plan = HostAllocationPlan::new(bytes, 0).map_err(to_error)?;
-        owner.check(runtime).map_err(to_error)?;
-        let receipt = HostAllocationReceipt::admit(Some(runtime), plan)
-            .map_err(to_error)?
-            .ok_or_else(|| to_error(HostAllocationError::StaleAuthority))?;
+            .map_err(|error| work.allocation(error))?;
+        let bytes = HostTypedWorkspace::<usize>::quoted_bytes(entries)
+            .map_err(|error| work.allocation(error))?;
+        let plan = HostAllocationPlan::new(bytes, 0).map_err(|error| work.allocation(error))?;
+        let receipt = work
+            .admit(plan)?
+            .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
         let mut storage = receipt
             .temporary_typed(runtime, entries)
-            .map_err(to_error)?;
+            .map_err(|error| work.allocation(error))?;
         let (keys, failure) = storage.as_mut_slice().split_at_mut(len);
         for (slot, scalar) in keys.iter_mut().zip(literal.chars()) {
-            work.step(&mut budget, runtime).await?;
-            *slot = fold_key(scalar) as usize;
+            steps.step(work).await?;
+            *slot = key(scalar) as usize;
         }
         for i in 1..len {
-            let prefix = advance(
-                keys,
-                failure,
-                failure[i - 1],
-                keys[i],
-                &mut work,
-                &mut budget,
-                runtime,
-            )
-            .await?;
+            let prefix = advance(keys, failure, failure[i - 1], keys[i], &mut steps, work).await?;
             failure[i] = prefix;
         }
-        work.flush(&mut budget, runtime).await?;
-        owner.check(runtime).map_err(to_error)?;
-        receipt.checkpoint(runtime).map_err(to_error)?;
-        Ok(Self::Many { storage, receipt })
+        steps.flush(work).await?;
+        work.check()?;
+        receipt
+            .checkpoint(runtime)
+            .map_err(|error| work.allocation(error))?;
+        Ok(Self {
+            keys: Keys::Many { storage, receipt },
+            ignore_case,
+        })
+    }
+
+    fn key(&self, scalar: char) -> u32 {
+        if self.ignore_case {
+            fold_key(scalar)
+        } else {
+            u32::from(scalar)
+        }
+    }
+
+    /// Find the next overlapping literal occurrence without walking any
+    /// subject scalar twice. The cursor belongs to one subject visit.
+    pub(super) async fn next_overlapping(
+        &self,
+        subject: &str,
+        cursor: &mut Cursor,
+        steps: &mut Steps,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<Option<Occurrence>> {
+        let (keys, failure): (&[usize], &[usize]);
+        let singleton;
+        match &self.keys {
+            Keys::Single(key) => {
+                singleton = [*key as usize];
+                keys = &singleton;
+                failure = &[0];
+            }
+            Keys::Many { storage, receipt } => {
+                let runtime = work
+                    .runtime
+                    .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
+                receipt
+                    .checkpoint(runtime)
+                    .map_err(|error| work.allocation(error))?;
+                (keys, failure) = storage.as_slice().split_at(storage.as_slice().len() / 2);
+            }
+        }
+        for scalar in subject[cursor.end.byte..].chars() {
+            cursor.end.advance(scalar);
+            cursor.prefix = advance(
+                keys,
+                failure,
+                cursor.prefix,
+                self.key(scalar) as usize,
+                steps,
+                work,
+            )
+            .await?;
+            if cursor.prefix == keys.len() {
+                cursor.prefix = failure[keys.len() - 1];
+                return Ok(Some(Occurrence {
+                    start: cursor.end.scalar - keys.len(),
+                    end: cursor.end,
+                }));
+            }
+        }
+        Ok(None)
     }
 
     pub(super) async fn visit(
         &self,
-        name: &'static str,
         subject: &str,
-        budget: &mut Option<CpuCooperationBudget>,
-        runtime: Option<&RuntimeContext>,
+        work: &mut Work<'_>,
         mut matched: impl FnMut(Range<usize>) -> BuiltinResult<()>,
     ) -> BuiltinResult<()> {
-        let runtime = runtime
-            .ok_or_else(|| allocation(name, runtime, HostAllocationError::StaleAuthority))?;
-        let mut work = Work::default();
-        match self {
-            Self::Single(key) => {
+        let runtime = work
+            .runtime
+            .ok_or_else(|| work.allocation(HostAllocationError::StaleAuthority))?;
+        let mut steps = Steps::default();
+        match &self.keys {
+            Keys::Single(key) => {
                 for (offset, scalar) in subject.char_indices() {
-                    work.step(budget, runtime).await?;
-                    if fold_key(scalar) == *key {
+                    steps.step(work).await?;
+                    if self.key(scalar) == *key {
                         matched(offset..offset + scalar.len_utf8())?;
                     }
                 }
             }
-            Self::Many { storage, receipt } => {
-                let check = || {
-                    receipt
-                        .checkpoint(runtime)
-                        .map_err(|error| allocation(name, Some(runtime), error))
-                };
-                check()?;
+            Keys::Many { storage, receipt } => {
+                receipt
+                    .checkpoint(runtime)
+                    .map_err(|error| work.allocation(error))?;
                 let (keys, failure) = storage.as_slice().split_at(storage.as_slice().len() / 2);
                 let mut prefix = 0;
                 for (offset, scalar) in subject.char_indices() {
@@ -123,10 +183,9 @@ impl Pattern {
                         keys,
                         failure,
                         prefix,
-                        fold_key(scalar) as usize,
-                        &mut work,
-                        budget,
-                        runtime,
+                        self.key(scalar) as usize,
+                        &mut steps,
+                        work,
                     )
                     .await?;
                     if prefix == keys.len() {
@@ -135,20 +194,48 @@ impl Pattern {
                         // source offsets this way adds at most one linear scan.
                         let mut start = offset;
                         for (position, _) in subject[..end].char_indices().rev().take(keys.len()) {
-                            work.step(budget, runtime).await?;
+                            steps.step(work).await?;
                             start = position;
                         }
-                        check()?;
+                        receipt
+                            .checkpoint(runtime)
+                            .map_err(|error| work.allocation(error))?;
                         matched(start..end)?;
                         prefix = 0;
                     }
                 }
-                work.flush(budget, runtime).await?;
-                check()?;
+                receipt
+                    .checkpoint(runtime)
+                    .map_err(|error| work.allocation(error))?;
             }
         }
-        work.flush(budget, runtime).await
+        steps.flush(work).await
     }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Boundary {
+    pub(super) scalar: usize,
+    pub(super) byte: usize,
+}
+
+impl Boundary {
+    pub(super) fn advance(&mut self, scalar: char) {
+        self.scalar += 1;
+        self.byte += scalar.len_utf8();
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Cursor {
+    end: Boundary,
+    prefix: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Occurrence {
+    pub(super) start: usize,
+    pub(super) end: Boundary,
 }
 
 async fn advance(
@@ -156,12 +243,11 @@ async fn advance(
     failure: &[usize],
     mut prefix: usize,
     key: usize,
-    work: &mut Work,
-    budget: &mut Option<CpuCooperationBudget>,
-    runtime: &RuntimeContext,
+    steps: &mut Steps,
+    work: &mut Work<'_>,
 ) -> BuiltinResult<usize> {
     loop {
-        work.step(budget, runtime).await?;
+        steps.step(work).await?;
         if keys[prefix] == key {
             return Ok(prefix + 1);
         }
@@ -169,33 +255,5 @@ async fn advance(
             return Ok(0);
         }
         prefix = failure[prefix - 1];
-    }
-}
-
-#[derive(Default)]
-struct Work(u64);
-
-impl Work {
-    async fn step(
-        &mut self,
-        budget: &mut Option<CpuCooperationBudget>,
-        runtime: &RuntimeContext,
-    ) -> BuiltinResult<()> {
-        self.0 += 1;
-        if self.0 == 256 {
-            self.flush(budget, runtime).await?;
-        }
-        Ok(())
-    }
-
-    async fn flush(
-        &mut self,
-        budget: &mut Option<CpuCooperationBudget>,
-        runtime: &RuntimeContext,
-    ) -> BuiltinResult<()> {
-        if self.0 == 0 {
-            return Ok(());
-        }
-        checkpoint(budget, Some(runtime), std::mem::take(&mut self.0)).await
     }
 }

@@ -3,7 +3,9 @@
 //! the caller stops awaiting after cancellation.
 
 use crate::context::host_allocation::HostAllocationPlan;
-use crate::context::host_allocation::{HostAllocationError, HostAllocationReceipt};
+use crate::context::host_allocation::{
+    CapturedHostAllocation, HostAllocationError, HostAllocationReceipt,
+};
 use crate::context::RuntimeContext;
 use crate::execution::{CpuCooperationBudget, ExecutionServiceError};
 use crate::{BuiltinResult, RuntimeError};
@@ -39,6 +41,7 @@ pub(super) struct QzWork<'a> {
     receipt: Option<&'a HostAllocationReceipt>,
     budget: Option<CpuCooperationBudget>,
     name: &'static str,
+    captured: Option<&'a CapturedHostAllocation>,
 }
 
 #[derive(Clone, Copy)]
@@ -117,10 +120,24 @@ impl<'a> QzWork<'a> {
             receipt,
             budget: runtime.map(RuntimeContext::cpu_cooperation),
             name,
+            captured: None,
         }
     }
 
-    fn check(&self) -> BuiltinResult<()> {
+    pub(super) fn with_captured_allocation(
+        mut self,
+        captured: Option<&'a CapturedHostAllocation>,
+    ) -> Self {
+        self.captured = captured;
+        self
+    }
+
+    pub(super) fn check(&self) -> BuiltinResult<()> {
+        if let (Some(runtime), Some(captured)) = (self.runtime, self.captured) {
+            captured
+                .check(runtime)
+                .map_err(|source| allocation_error(self.name, source))?;
+        }
         if let (Some(runtime), Some(receipt)) = (self.runtime, self.receipt) {
             receipt
                 .checkpoint(runtime)
