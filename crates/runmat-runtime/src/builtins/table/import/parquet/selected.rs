@@ -12,12 +12,15 @@ use ::parquet::{
     arrow::push_decoder::ParquetPushDecoderBuilder, file::metadata::ParquetMetaData,
 };
 use arrow_array::RecordBatch;
-use bytes::Bytes;
 use runmat_filesystem::SelectedPinnedFile;
-use std::{ops::Range, sync::Arc};
+use std::sync::Arc;
 
 mod window;
 mod parallel;
+mod range;
+use range::read_range;
+#[cfg(test)]
+pub(in crate::builtins::table) use range::read_admitted_range;
 pub(in crate::builtins::table) use parallel::ParquetParallelFile;
 pub(in crate::builtins::table) use window::{PhysicalWindow, ReadSelection};
 
@@ -43,7 +46,7 @@ impl<'a> PreparedParquetInput<'a> {
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Self> {
         require_ordinary(runtime, allocation)?;
-        let metadata = footer(&file, check).await?;
+        let metadata = footer(runtime, allocation, &file, check).await?;
         Ok(Self { file, metadata })
     }
 
@@ -100,7 +103,7 @@ impl<'a> PinnedParquetBatches<'a> {
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<ParquetDatastoreBinding> {
         require_ordinary(runtime, allocation)?;
-        let metadata = footer(file, check).await?;
+        let metadata = footer(runtime, allocation, file, check).await?;
         let decoder =
             ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
         check()?;
@@ -116,7 +119,7 @@ impl<'a> PinnedParquetBatches<'a> {
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Vec<String>> {
         require_ordinary(runtime, allocation)?;
-        let metadata = footer(file, check).await?;
+        let metadata = footer(runtime, allocation, file, check).await?;
         let decoder =
             ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
         check()?;
@@ -253,7 +256,7 @@ impl<'a> PinnedParquetBatches<'a> {
                 ParquetArrowStep::RowGroup => {}
                 ParquetArrowStep::Ranges(ranges) => {
                     for range in ranges {
-                        let bytes = read_range(&self.file, &range, check).await?;
+                        let bytes = read_range(runtime, allocation, &self.file, &range, check).await?;
                         self.decoder.push_range(range, bytes).map_err(decode)?;
                     }
                 }
@@ -312,51 +315,19 @@ async fn project_batch(
 }
 
 async fn footer(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
     file: &SelectedPinnedFile<'_>,
     check: &impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<ParquetMetaData> {
     let plan = ParquetFooter::new(file.size()).map_err(decode)?;
-    let trailer = read_range(file, &plan.trailer_range(), check).await?;
+    let trailer = read_range(runtime, allocation, file, &plan.trailer_range(), check).await?;
     let metadata_range = plan.metadata_range(&trailer).map_err(decode)?;
-    let metadata = read_range(file, &metadata_range, check).await?;
+    let metadata = read_range(runtime, allocation, file, &metadata_range, check).await?;
     check()?;
     let result = plan.decode(trailer, metadata).map_err(decode)?;
     check()?;
     Ok(result)
-}
-
-async fn read_range(
-    file: &SelectedPinnedFile<'_>,
-    range: &Range<u64>,
-    check: &impl Fn() -> BuiltinResult<()>,
-) -> BuiltinResult<Bytes> {
-    use runmat_filesystem::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES;
-
-    check()?;
-    let extent = range
-        .end
-        .checked_sub(range.start)
-        .filter(|extent| *extent != 0 && range.end <= file.size())
-        .and_then(|extent| usize::try_from(extent).ok())
-        .ok_or_else(|| decode("Parquet range is outside the immutable file"))?;
-    let (mut grant, _revoker) = file.range_grant(range.clone()).map_err(decode)?;
-    let mut cursor = range.start;
-    if extent <= MAX_WORKSPACE_HOST_PART_BYTES {
-        let bytes = grant.read_range(cursor, extent).await.map_err(decode)?;
-        check()?;
-        return Ok(Bytes::from(bytes));
-    }
-    let mut result = Vec::new();
-    result.try_reserve_exact(extent).map_err(decode)?;
-    while cursor != range.end {
-        check()?;
-        let count = (range.end - cursor).min(MAX_WORKSPACE_HOST_PART_BYTES as u64) as usize;
-        let part = grant.read_range(cursor, count).await.map_err(decode)?;
-        check()?;
-        result.extend(part);
-        cursor += count as u64;
-    }
-    Ok(Bytes::from(result))
 }
 
 fn require_ordinary(

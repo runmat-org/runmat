@@ -141,6 +141,32 @@ impl PinnedFsProvider {
         }
         Ok(data)
     }
+
+    pub(crate) fn supports_selected_version_range_into(&self) -> bool {
+        self.base.supports_version_range_into()
+    }
+
+    /// The selected file receipt has already resolved the version from this
+    /// inventory. A non-admitted provider cannot use the allocating path here.
+    pub(crate) fn read_selected_version_range_into(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        offset: u64,
+        destination: &mut [u8],
+    ) -> io::Result<()> {
+        use io::ErrorKind;
+        if !self.supports_selected_version_range_into() {
+            return Err(ErrorKind::Unsupported.into());
+        }
+        if destination.len() > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
+            || offset.checked_add(destination.len() as u64).is_none_or(|end| end > size)
+        {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        self.base.read_version_range_into(path, version, size, &self.snapshot, offset, destination)
+    }
     /// Read only a file explicitly in the input snapshot. Unlike ordinary
     /// execution reads, this never consults mounts or the output registry.
     pub(crate) async fn read_explicit_input(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {

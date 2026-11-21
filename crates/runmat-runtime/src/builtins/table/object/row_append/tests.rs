@@ -261,4 +261,94 @@ fn measured_parquet_column_fragments_fund_exact_typed_assembly_and_retire() {
         panic!("original input")
     };
     assert!(!original.has_retained_claim());
+
+    #[cfg(not(target_arch = "wasm32"))]
+    futures::executor::block_on(verify_in_place_pinned_range(
+        &ledger, &selected, &tiny, &denied,
+    ));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn verify_in_place_pinned_range(
+    ledger: &ManagedHostEffectLedger,
+    selected: &RuntimeContext,
+    tiny: &ManagedHostEffectLedger,
+    denied: &RuntimeContext,
+) {
+    use crate::builtins::table::import::read_admitted_range;
+    use runmat_filesystem::{
+        pinned::{InputManifest, PinnedContent, PinnedEntry, PinnedFsProvider},
+        workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES,
+        CapturedReadScope, FsProvider, MemoryFsProvider, SelectedPinnedInputView,
+    };
+    use std::{error::Error, io::ErrorKind, path::Path, sync::Arc};
+
+    let _lock = runmat_filesystem::provider_override_lock();
+    let base = Arc::new(MemoryFsProvider::new());
+    let _installed = runmat_filesystem::replace_provider(base.clone());
+    let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
+    let bytes: Vec<u8> = (0..MAX_WORKSPACE_HOST_PART_BYTES + 29)
+        .map(|offset| (offset % 251) as u8)
+        .collect();
+    let path = Path::new("/measured-parquet-range.parquet");
+    let version_id = base.publish_output(path, &bytes, None).await.unwrap();
+    let input = Arc::new(
+        PinnedFsProvider::new(
+            base.clone(),
+            InputManifest {
+                snapshot_id: "measured-parquet-range".into(),
+                entries: vec![PinnedEntry {
+                    path: path.to_str().unwrap().to_owned(),
+                    content: PinnedContent::File {
+                        version_id,
+                        size: bytes.len() as u64,
+                    },
+                }],
+            },
+        )
+        .unwrap(),
+    );
+    let pinned = scope.pinned(input).unwrap();
+    pinned
+        .run(async {
+            let view = SelectedPinnedInputView::capture().unwrap();
+            let file = view.file(path).await.unwrap();
+            let range = 4..(bytes.len() - 8) as u64;
+            let allocation = CapturedHostAllocation::capture(selected).unwrap();
+            let stored = read_admitted_range(selected, &allocation, &file, &range, &|| Ok(()))
+                .await
+                .unwrap();
+            assert_eq!(&*stored, &bytes[4..bytes.len() - 8]);
+            assert!(ledger.snapshot().live_claimed_bytes >= (range.end - range.start));
+            drop(stored);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+            // Retire the original revision while retaining the manifest. A
+            // provider read would now give NotFound, but the small permit must
+            // refuse first. The sufficient permit exercises that exact I/O
+            // refusal and refunds the capacity it reserved before the attempt.
+            base.write(path, &bytes).await.unwrap();
+            let limited = CapturedHostAllocation::capture(denied).unwrap();
+            let refusal = read_admitted_range(denied, &limited, &file, &range, &|| Ok(()))
+                .await
+                .err()
+                .expect("range exceeds finite capacity");
+            assert!(Error::source(&refusal)
+                .and_then(|cause| cause.downcast_ref::<HostAllocationError>())
+                .is_some_and(|cause| cause.is_capacity_denial()));
+            assert_eq!(tiny.snapshot().live_reserved_bytes, 0);
+            let missing = read_admitted_range(selected, &allocation, &file, &range, &|| Ok(()))
+                .await
+                .err()
+                .expect("retired pinned revision");
+            assert_eq!(
+                Error::source(&missing)
+                    .and_then(|cause| cause.downcast_ref::<std::io::Error>())
+                    .map(std::io::Error::kind),
+                Some(ErrorKind::NotFound),
+            );
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        })
+        .await
+        .unwrap();
 }

@@ -236,9 +236,9 @@ pub(super) async fn witness() {
                 .await
                 .unwrap_err();
                 assert!(
-                    refused
-                        .message()
-                        .contains("memory file version is unavailable"),
+                    std::error::Error::source(&refused)
+                        .and_then(|source| source.downcast_ref::<std::io::Error>())
+                        .is_some_and(|source| source.kind() == std::io::ErrorKind::NotFound),
                     "UseParallel={parallel}: {refused}",
                 );
             }

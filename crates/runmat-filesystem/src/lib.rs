@@ -671,6 +671,27 @@ pub trait FsProvider: Send + Sync + 'static {
         Err(version_range_unavailable())
     }
 
+    /// True only if this provider can fill an immutable range without
+    /// allocating request backing or provider scratch. The caller owns and
+    /// admits the destination. This is separate from ordinary sync ranges.
+    fn supports_version_range_into(&self) -> bool {
+        false
+    }
+
+    /// Fill exactly the caller's bounded destination from the named immutable
+    /// version. This operation never falls back to a Vec or a live file.
+    fn read_version_range_into(
+        &self,
+        _path: &Path,
+        _version: &str,
+        _size: u64,
+        _snapshot: &str,
+        _offset: u64,
+        _destination: &mut [u8],
+    ) -> io::Result<()> {
+        Err(ErrorKind::Unsupported.into())
+    }
+
     /// True only when bounded version handles can also serve std::io::Read.
     fn supports_sync_version_ranges(&self) -> bool {
         false

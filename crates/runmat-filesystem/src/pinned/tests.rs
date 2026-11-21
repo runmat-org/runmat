@@ -343,6 +343,13 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
             assert_eq!(file.size(), 8);
             assert_eq!(file.metadata().unwrap(), (Path::new("/source.m"), 8));
             assert_eq!(file.read_range(2, 3).await.unwrap(), b"igi");
+            assert!(!file.supports_range_into().unwrap());
+            let mut destination = [0_u8; 3];
+            assert_eq!(
+                file.read_range_into(2, &mut destination).unwrap_err().kind(),
+                io::ErrorKind::Unsupported
+            );
+            assert_eq!(destination, [0; 3]);
             let (mut grant, revoke) = file.range_grant(2..6).unwrap();
             assert_eq!(grant.read_range(2, 3).await.unwrap(), b"igi");
             assert_eq!(

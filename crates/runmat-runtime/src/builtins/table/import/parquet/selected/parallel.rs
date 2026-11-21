@@ -24,7 +24,7 @@ impl ParquetParallelFile {
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Self> {
         require_ordinary(runtime, allocation)?;
-        let metadata = Arc::new(footer(file, check).await?);
+        let metadata = Arc::new(footer(runtime, allocation, file, check).await?);
         let decoder =
             ParquetPushDecoderBuilder::try_new_decoder(Arc::clone(&metadata)).map_err(decode)?;
         let (projection, options) = match binding {

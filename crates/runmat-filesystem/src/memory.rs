@@ -163,14 +163,22 @@ impl MemoryFsProvider {
     ) -> io::Result<Arc<Vec<u8>>> {
         let path = normalize_path(path)?;
         let tree = self.inner.lock().expect("memory filesystem lock poisoned");
-        match tree.entries.get(&path) {
+        Self::exact_version(&tree, &path, version, size)
+            .cloned()
+            .ok_or_else(|| io::Error::new(ErrorKind::NotFound, "memory file version is unavailable"))
+    }
+
+    fn exact_version<'a>(
+        tree: &'a MemoryTree,
+        path: &Path,
+        version: &str,
+        size: u64,
+    ) -> Option<&'a Arc<Vec<u8>>> {
+        match tree.entries.get(path) {
             Some(MemoryEntry::File {
                 revision, bytes, ..
-            }) if revision == version && bytes.len() as u64 == size => Ok(Arc::clone(bytes)),
-            _ => Err(io::Error::new(
-                ErrorKind::NotFound,
-                "memory file version is unavailable",
-            )),
+            }) if revision == version && bytes.len() as u64 == size => Some(bytes),
+            _ => None,
         }
     }
 
@@ -648,6 +656,37 @@ impl FsProvider for MemoryFsProvider {
             )
         })?;
         Ok(bytes[start..start + length].to_vec())
+    }
+
+    fn supports_version_range_into(&self) -> bool {
+        true
+    }
+
+    fn read_version_range_into(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+        offset: u64,
+        destination: &mut [u8],
+    ) -> io::Result<()> {
+        if destination.len() > crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES
+            || offset.checked_add(destination.len() as u64).is_none_or(|end| end > size)
+        {
+            return Err(ErrorKind::InvalidInput.into());
+        }
+        // A selected receipt supplies the canonical absolute path. Borrow
+        // the version's existing backing; do not normalize into a new path
+        // or allocate an intermediate reply.
+        let start = usize::try_from(offset).map_err(|_| ErrorKind::InvalidInput)?;
+        let end = start.checked_add(destination.len()).ok_or(ErrorKind::InvalidInput)?;
+        let tree = self.inner.lock().map_err(|_| ErrorKind::Other)?;
+        let source = Self::exact_version(&tree, path, version, size)
+            .ok_or(ErrorKind::NotFound)?;
+        let range = source.get(start..end).ok_or(ErrorKind::InvalidInput)?;
+        destination.copy_from_slice(range);
+        Ok(())
     }
 
     async fn remove_file(&self, path: &Path) -> io::Result<()> {

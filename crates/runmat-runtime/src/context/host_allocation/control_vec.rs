@@ -65,6 +65,30 @@ impl<T> HostControlVec<T> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl HostControlVec<u8> {
+    /// Initialize only the next already-allocated part. No implicit growth
+    /// or uninitialized slice is handed to the I/O provider.
+    pub(crate) fn append_zeroed(&mut self, count: usize) -> Result<&mut [u8], HostAllocationError> {
+        let start = self.values.len();
+        let end = start.checked_add(count).ok_or(HostAllocationError::Overflow)?;
+        if end > self.values.capacity() {
+            return Err(HostAllocationError::Overflow);
+        }
+        self.values.resize(end, 0);
+        Ok(&mut self.values[start..end])
+    }
+
+    /// Only an unrestricted allocation may move into a third-party owner
+    /// that cannot retain this backing's exact managed claim.
+    pub(crate) fn into_unmanaged_vec(self) -> Option<Vec<u8>> {
+        if self.owner.is_some() {
+            return None;
+        }
+        Some(self.values)
+    }
+}
+
 impl<T> Deref for HostControlVec<T> {
     type Target = [T];
     fn deref(&self) -> &[T] {

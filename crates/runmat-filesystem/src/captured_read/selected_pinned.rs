@@ -121,6 +121,28 @@ impl<'input> SelectedPinnedFile<'input> {
             ))
             .await
     }
+
+    /// This exact selected provider supports a caller-owned destination
+    /// without an intermediate payload or asynchronous provider allocation.
+    pub fn supports_range_into(&self) -> io::Result<bool> {
+        self.input.revalidate()?;
+        Ok(self.input.pinned_provider()?.supports_selected_version_range_into())
+    }
+
+    /// Fill a bounded region from the original file receipt. A caller must
+    /// not publish the destination if the selected authority changes.
+    pub fn read_range_into(&self, offset: u64, destination: &mut [u8]) -> io::Result<()> {
+        self.input.revalidate()?;
+        let result = self.input.pinned_provider()?.read_selected_version_range_into(
+            &self.path,
+            &self.version_id,
+            self.size,
+            offset,
+            destination,
+        );
+        self.input.revalidate()?;
+        result
+    }
 }
 
 /// One active request at a time on one admitted extent. No caller-supplied
