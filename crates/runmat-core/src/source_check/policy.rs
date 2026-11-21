@@ -5,7 +5,9 @@ mod string_literal;
 
 use runmat_hir::{HirDiagnostic, HirDiagnosticSeverity, LoweringResult, Span};
 use runmat_runtime::context::AnalyzerConfiguration;
-use runmat_static_analysis::source_annotations::{AnalyzedBody, SourceAnnotations};
+use runmat_static_analysis::source_annotations::{
+    AnalyzedBody, SourceAnnotations, WorkspaceDeclaration,
+};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -80,6 +82,10 @@ struct Checks {
     function_output: ToggleSettings,
     #[serde(rename = "STRQUOT", default)]
     string_literal: ToggleSettings,
+    #[serde(rename = "GVMIS", default)]
+    global_declaration: ToggleSettings,
+    #[serde(rename = "DAFPV", default)]
+    persistent_declaration: ToggleSettings,
     #[serde(flatten)]
     custom: BTreeMap<String, custom::Settings>,
 }
@@ -167,6 +173,8 @@ pub(super) struct AnalyzerPolicy {
     script_output: ToggleSettings,
     function_output: ToggleSettings,
     string_literal: ToggleSettings,
+    global_declaration: ToggleSettings,
+    persistent_declaration: ToggleSettings,
     custom: Arc<custom::CustomChecks>,
 }
 
@@ -224,6 +232,12 @@ impl AnalyzerPolicy {
                     script_output: child.script_output.overlay(inherited.script_output),
                     function_output: child.function_output.overlay(inherited.function_output),
                     string_literal: child.string_literal.overlay(inherited.string_literal),
+                    global_declaration: child
+                        .global_declaration
+                        .overlay(inherited.global_declaration),
+                    persistent_declaration: child
+                        .persistent_declaration
+                        .overlay(inherited.persistent_declaration),
                     custom: inherited.custom,
                 }
             });
@@ -236,6 +250,8 @@ impl AnalyzerPolicy {
             script_output: merged.script_output,
             function_output: merged.function_output,
             string_literal: merged.string_literal,
+            global_declaration: merged.global_declaration,
+            persistent_declaration: merged.persistent_declaration,
             custom: Arc::new(custom::CustomChecks::compile(merged.custom)?),
         })
     }
@@ -326,6 +342,31 @@ impl AnalyzerPolicy {
                 &self.function_output,
                 &mut diagnostics,
             );
+            for &(declaration, span) in &annotations.workspace_declarations {
+                let (id, settings, enabled_by_default, message) = match declaration {
+                    WorkspaceDeclaration::Global => (
+                        "GVMIS",
+                        &self.global_declaration,
+                        true,
+                        "Prefer passing values as function inputs instead of declaring globals.",
+                    ),
+                    WorkspaceDeclaration::Persistent => (
+                        "DAFPV",
+                        &self.persistent_declaration,
+                        false,
+                        "This analyzer configuration disallows persistent variables.",
+                    ),
+                };
+                if settings.enabled.unwrap_or(enabled_by_default) {
+                    diagnostics.push(diagnostic(
+                        id,
+                        settings.severity.unwrap_or_default(),
+                        &settings.message_text,
+                        span,
+                        || message.to_owned(),
+                    ));
+                }
+            }
         }
         string_literal::append(text, lowering, &self.string_literal, &mut diagnostics);
         self.custom.append(text, lowering, &mut diagnostics);

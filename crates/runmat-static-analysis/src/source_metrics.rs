@@ -57,11 +57,18 @@ pub struct UnsuppressedAssignment {
     pub in_function: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceDeclaration {
+    Global,
+    Persistent,
+}
+
 #[derive(Default)]
 pub(crate) struct Measurements<'source> {
     pub bodies: Vec<BodyComplexity<'source>>,
     pub controls: Vec<ControlNesting>,
     pub unsuppressed_assignments: Vec<UnsuppressedAssignment>,
+    pub workspace_declarations: Vec<(WorkspaceDeclaration, Span)>,
     in_function: bool,
 }
 
@@ -298,12 +305,13 @@ fn statement<'source>(
                 }
             }
         }
-        Stmt::Global(..)
-        | Stmt::Persistent(..)
-        | Stmt::Break(_)
-        | Stmt::Continue(_)
-        | Stmt::Return(_)
-        | Stmt::Import { .. } => {}
+        Stmt::Global(_, span) => result
+            .workspace_declarations
+            .push((WorkspaceDeclaration::Global, *span)),
+        Stmt::Persistent(_, span) => result
+            .workspace_declarations
+            .push((WorkspaceDeclaration::Persistent, *span)),
+        Stmt::Break(_) | Stmt::Continue(_) | Stmt::Return(_) | Stmt::Import { .. } => {}
     }
 }
 

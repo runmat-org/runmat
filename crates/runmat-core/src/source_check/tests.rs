@@ -41,11 +41,11 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     for (path, content) in [
         (
             "/analyzer/resources/codeAnalyzerConfiguration.json",
-            r#"{"baseConfiguration":"factory","checks":{"LLMNC":{"enabled":true,"limit":20}}}"#,
+            r#"{"baseConfiguration":"factory","checks":{"LLMNC":{"enabled":true,"limit":20},"GVMIS":{"severity":"info"}}}"#,
         ),
         (
             "/analyzer/support/resources/codeAnalyzerConfiguration.json",
-            r#"{"checks":{"LLMNC":{"severity":"info"}}}"#,
+            r#"{"checks":{"LLMNC":{"severity":"info"},"GVMIS":{"messageText":"Pass an input instead."}}}"#,
         ),
         (
             "/analyzer/analysis.json",
@@ -58,6 +58,8 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
                 "FCNOL":{"enabled":true,"limit":0},
                 "FCNLL":{"enabled":true,"limit":4},
                 "MNCSN":{"enabled":true,"limit":1},
+                "GVMIS":{"severity":"error","messageText":"Use inputs, not global variables."},
+                "DAFPV":{"enabled":true},
                 "NoNumericCalls":{"enabled":true,"severity":"error","rule":{"template":"functionCall","functionNames":["abs","median"]}},
                 "NoSizeVariable":{"enabled":true,"rule":{"template":"variableName","variableNames":"size"}},
                 "NoImplicitInputCount":{"enabled":true,"rule":{"template":"variableName","variableNames":"nargin"}}
@@ -75,6 +77,10 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         (
             "/analyzer/support/policy.m",
             "value = abs(-1);\nvalue = abs(-2); %#ok<NoNumericCalls>\nquoted = \"abs(-3)\";\nsize = value;\nmedian = [1, 2, 3];\nvalue = median(1);\nvalue = selected_fixture_helper(size);\n",
+        ),
+        (
+            "/analyzer/support/declarations.m",
+            "function value = declarations()\nglobal sharedValue\npersistent cachedValue\nglobal allowedGlobal %#ok<GVMIS>\npersistent allowedPersistent %#ok<DAFPV>\n% global commentOnly\nvalue = 'persistent textOnly';\nend\n",
         ),
         (
             "/analyzer/support/outputs.m",
@@ -158,6 +164,24 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(sum(strcmp(custom.SuppressedIssues.CheckID, 'NoNumericCalls')) == 1);
         vars = strcmp(custom.Issues.CheckID, 'NoSizeVariable');
         assert(sum(vars) == 1 && custom.Issues.LineStart(vars) == 4);
+        declarations = codeIssues('support/declarations.m');
+        globals = strcmp(declarations.Issues.CheckID, 'GVMIS');
+        assert(sum(globals) == 1 && declarations.Issues.LineStart(globals) == 2);
+        assert(strcmp(declarations.Issues.Severity(globals), 'info'));
+        assert(strcmp(declarations.Issues.Description(globals), 'Pass an input instead.'));
+        assert(sum(strcmp(declarations.SuppressedIssues.CheckID, 'GVMIS')) == 1);
+        assert(~any(strcmp(declarations.Issues.CheckID, 'DAFPV')));
+        factoryDeclarations = codeIssues('support/declarations.m', CodeAnalyzerConfiguration='factory');
+        globals = strcmp(factoryDeclarations.Issues.CheckID, 'GVMIS');
+        assert(sum(globals) == 1 && strcmp(factoryDeclarations.Issues.Severity(globals), 'warning'));
+        assert(~any(strcmp(factoryDeclarations.Issues.CheckID, 'DAFPV')));
+        declarationText = checkcode('support/declarations.m', '-string', '-id', '-config=analysis.json');
+        assert(contains(declarationText, 'Use inputs, not global variables.'));
+        assert(contains(declarationText, 'DAFPV'));
+        configuredDeclarations = codeIssues('support/declarations.m', CodeAnalyzerConfiguration='analysis.json');
+        persistents = strcmp(configuredDeclarations.Issues.CheckID, 'DAFPV');
+        assert(sum(persistents) == 1 && configuredDeclarations.Issues.LineStart(persistents) == 3);
+        assert(sum(strcmp(configuredDeclarations.SuppressedIssues.CheckID, 'DAFPV')) == 1);
         defaults = codeIssues('support/limits.m', CodeAnalyzerConfiguration='factory');
         assert(~any(strcmp(defaults.Issues.CheckID, 'LLMNC')));
         outputs = codeIssues('support/outputs.m', CodeAnalyzerConfiguration='factory');
