@@ -455,20 +455,24 @@ fn parse_calendar_text(
     Ok(parse_datetime_text_with_input_format(text, input_format))
 }
 
+/// Parse one borrowed legacy date input before projecting it to serial days.
+pub(super) fn parse_legacy_date_text_borrowed(
+    text: &str,
+    runtime: Option<&crate::context::RuntimeContext>,
+) -> BuiltinResult<NaiveDateTime> {
+    let trimmed = text.trim();
+    relative_datetime(trimmed, runtime)?
+        .or(parse_calendar_text(trimmed, None, runtime)?.map(|(date, _)| date))
+        .ok_or_else(|| datetime_error(format!("datetime: unable to parse date/time text '{text}'")))
+}
+
 /// Parse one borrowed datenum input without manufacturing a text array,
-/// serial vector, or format string. Character rows are decoded into an
-/// admitted temporary UTF-8 backing by the owning calendar route.
+/// serial vector, or format string.
 pub(super) fn parse_datenum_text_borrowed(
     text: &str,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> BuiltinResult<f64> {
-    let trimmed = text.trim();
-    let parsed = relative_datetime(trimmed, runtime)?
-        .or(parse_calendar_text(trimmed, None, runtime)?.map(|(date, _)| date))
-        .ok_or_else(|| {
-            datetime_error(format!("datetime: unable to parse date/time text '{text}'"))
-        })?;
-    Ok(datenum_from_naive(parsed))
+    parse_legacy_date_text_borrowed(text, runtime).map(datenum_from_naive)
 }
 
 pub(super) fn legacy_date_format_to_strftime(format: &str) -> String {

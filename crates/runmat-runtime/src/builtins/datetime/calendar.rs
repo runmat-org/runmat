@@ -1,6 +1,6 @@
 use super::{
     allocation, current_naive_local, days_in_month, month_name, naive_from_datenum,
-    parse_datenum_text_borrowed, Datelike, NaiveDate, Value,
+    parse_legacy_date_text_borrowed, Datelike, NaiveDate, Value,
 };
 use crate::call::BuiltinArguments;
 use crate::context::{RuntimeContext, ZonedCivilCalendar};
@@ -107,7 +107,9 @@ fn timestamp_month(value: &Value, runtime: Option<&RuntimeContext>) -> BuiltinRe
         }
         Value::String(_) | Value::StringArray(_) | Value::CharArray(_) => {
             let text = crate::call::argument_text::convert(value, runtime)?;
-            parse_datenum_text_borrowed(text.as_str(), runtime)?
+            // Serial-day rounding can move a late timestamp into the next month.
+            let date = parse_legacy_date_text_borrowed(text.as_str(), runtime)?.date();
+            return Ok((date.year(), date.month()));
         }
         value => number(value).ok_or_else(|| error("expected a scalar timestamp"))?,
     };
@@ -171,6 +173,7 @@ fn error(message: &str) -> RuntimeError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builtins::datetime::parse_datenum_text_borrowed;
 
     #[test]
     fn leap_and_six_week_grids_have_sunday_first_and_column_major_storage() {
@@ -192,6 +195,10 @@ mod tests {
         let serial = parse_datenum_text_borrowed("2024-02-29", None).unwrap();
         let (year, month) = timestamp_month(&text, None).unwrap();
         assert_eq!((year, month), (2024, 2));
+        let before_midnight = Value::CharArray(runmat_value::CharArray::new_row(
+            "2024/02/29 23:59:59.999999",
+        ));
+        assert_eq!(timestamp_month(&before_midnight, None).unwrap(), (2024, 2));
         assert_eq!(
             (year, month),
             timestamp_month(&Value::Num(serial), None).unwrap()

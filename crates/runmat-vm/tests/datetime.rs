@@ -148,6 +148,7 @@ fn calendar_script_forms_select_display_or_matrix() {
         assert(isequal(leap, calendar(datetime(2024, 2, 29))));
         assert(isequal(leap, calendar("2024-02-29")));
         assert(isequal(leap, calendar('29-Feb-2024 23:00:00')));
+        assert(isequal(leap, calendar('2024/02/29 23:59:59.999999')));
         assert(isequal(leap, calendar(datenum(2024, 2, 29))));
         stamp = 1709253000; % March 1 at 00:30 UTC, still February in New York.
         ny = datetime(stamp, 'ConvertFrom', 'posixtime', 'TimeZone', 'America/New_York');
