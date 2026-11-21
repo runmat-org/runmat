@@ -99,6 +99,24 @@ impl Coordinator {
     {
         let capabilities = backend.capabilities();
         let queue = build_queue(&submission.plan, &self.config)?;
+        // The existing backend owns one attempt receipt. Check the original
+        // group before sharding/submission trimming could disguise it as an
+        // independent method and make class setup run in another worker.
+        let queued = queue
+            .iter()
+            .map(|group| &group.group_id)
+            .collect::<BTreeSet<_>>();
+        if submission
+            .plan
+            .suites
+            .iter()
+            .flat_map(|suite| &suite.fixture_groups)
+            .any(|group| queued.contains(&group.id) && group.requires_class_owned_attempt())
+        {
+            return Err(RunnerError::InvalidConfiguration(
+                "the selected class fixture requires a worker that owns the entire class activation".into(),
+            ));
+        }
         let lanes = local_lanes(self.config.jobs, capabilities.host.max_workers, queue.len())?;
         if lanes == 1 {
             return self

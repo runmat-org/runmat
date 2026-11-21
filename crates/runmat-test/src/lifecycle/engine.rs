@@ -160,9 +160,12 @@ impl LifecycleEngine {
         };
         let class_setups = class_steps(&first.setups);
         let class_teardowns = class_steps(&first.declared_teardowns);
+        let mut selected_attempts = BTreeSet::new();
         if class_scope.scope != FixtureScope::Class
             || cases.iter().any(|case| {
                 case.context.run_id != first.context.run_id
+                    || case.context.attempt == 0
+                    || !selected_attempts.insert((&case.context.test_id, case.context.attempt))
                     || case
                         .setups
                         .iter()
@@ -211,6 +214,7 @@ impl LifecycleEngine {
         }
 
         let mut methods = Vec::with_capacity(cases.len());
+        let mut method_requested_abort = false;
         for (index, case) in cases.iter().enumerate() {
             if index != 0 {
                 observe(&case.context, true);
@@ -226,7 +230,22 @@ impl LifecycleEngine {
                 method.output = std::mem::take(&mut class.output);
                 method.executed = std::mem::take(&mut class.executed);
             }
-            if !method.state.abort_test {
+            if !method.state.abort_test && (method_requested_abort || cancellation.is_cancelled()) {
+                let reason = if method_requested_abort {
+                    "an earlier class method requested run abort"
+                } else {
+                    "cancelled before the selected test method"
+                };
+                self.record_fault(
+                    case,
+                    ExecutionPhase::TestBody,
+                    None,
+                    ExecutionFault::Cancelled(reason.into()),
+                    &mut method.state,
+                    &mut method.diagnostics,
+                    events,
+                );
+            } else if !method.state.abort_test {
                 let test_scope = FixtureScopeKey {
                     scope: FixtureScope::Test,
                     identity: case.context.test_id.as_str().to_owned(),
@@ -262,13 +281,8 @@ impl LifecycleEngine {
                 .await;
             }
             observe(&case.context, false);
-            let abort = method.state.abort_run;
+            method_requested_abort |= method.state.abort_run && !class.state.abort_run;
             methods.push(method);
-            // A class-level abort still reports every skipped method in its
-            // selected class. A method fatality aborts later executions.
-            if abort && !class.state.abort_run {
-                break;
-            }
         }
 
         observe(&first.context, true);

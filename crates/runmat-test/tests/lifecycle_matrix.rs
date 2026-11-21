@@ -345,6 +345,31 @@ fn class_cleanup_failure_settles_every_selected_method_after_cleanup() {
             TestEventPayload::TestFinished { result } if result.attempt == case.context.attempt
         ));
     }
+
+    let mut executor = FakeExecutor::default().responding(
+        "first",
+        Ok(qualification(QualificationKind::FatalAssertionFailed)),
+    );
+    let mut events = Vec::new();
+    let mut sink = SequencedEventSink::new(cases[0].context.run_id.clone(), &mut events);
+    let aborted = futures::executor::block_on(engine.execute_admitted_class_group(
+        &cases,
+        &mut executor,
+        &NeverCancelled,
+        &mut sink,
+        &class,
+        Ok(()),
+        |_, _| {},
+    ))
+    .unwrap();
+    assert_eq!(executor.calls, ["class-setup", "first", "class-teardown"]);
+    assert_eq!(aborted.len(), 2);
+    assert!(aborted[0].attempt.abort_run);
+    assert_eq!(aborted[1].attempt.attempt, cases[1].context.attempt);
+    assert_eq!(
+        aborted[1].attempt.state.disposition,
+        TerminalDisposition::Cancelled
+    );
 }
 
 #[test]

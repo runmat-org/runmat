@@ -15,6 +15,6 @@ mod snapshot_environment;
 mod value;
 pub(crate) use value::from_json as test_parameter_from_json;
 
-pub use attempt::CoreTestAttempt;
+pub use attempt::{CoreTestAttempt, CoreTestClassGroup};
 pub use executor::CoreTestExecutor;
 pub use run::CoreTestRun;

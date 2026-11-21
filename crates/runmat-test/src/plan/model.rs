@@ -1,7 +1,7 @@
 use runmat_execution::ProgramRevision;
 use serde::{Deserialize, Serialize};
 
-use crate::descriptor::{FixtureDescriptor, TestDescriptor};
+use crate::descriptor::{FixtureDescriptor, FixtureScope, ProcedureKind, TestDescriptor};
 use crate::identity::{FixtureGroupId, RunId, SuiteId};
 use crate::version::TEST_PLAN_SCHEMA_VERSION;
 use crate::TestDomainError;
@@ -47,6 +47,20 @@ pub struct FixtureGroupPlan {
 }
 
 impl FixtureGroupPlan {
+    /// A physical per-test attempt cannot own this class fixture, even
+    /// when a shard contains only one of the group's selected cases.
+    pub fn requires_class_owned_attempt(&self) -> bool {
+        self.tests.len() > 1
+            && self
+                .tests
+                .iter()
+                .any(|test| test.procedure.kind == ProcedureKind::Method)
+            && self.fixtures.iter().any(|fixture| {
+                fixture.scope == FixtureScope::Class
+                    && (fixture.setup.is_some() || fixture.teardown.is_some())
+            })
+    }
+
     /// Portable case execution only understands executable test procedures.
     /// Discovery metadata cannot replace a retained local fixture instance.
     pub fn require_executable_fixtures(&self) -> Result<(), TestDomainError> {

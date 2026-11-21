@@ -1,12 +1,13 @@
 use runmat_execution::cancellation::CancellationToken;
 use std::collections::BTreeMap;
 
-use runmat_test::descriptor::{FixtureScope, ProcedureKind};
+use runmat_test::descriptor::{FixtureScope, ProcedureKind, SourceDescriptor, TestDescriptor};
 use runmat_test::discovery::FrozenTestRunSnapshot;
 use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEvent};
-use runmat_test::identity::TestId;
+use runmat_test::executor::ExecutionFault;
+use runmat_test::identity::{FixtureGroupId, RunId, TestId};
 use runmat_test::lifecycle::{CancellationProbe, FixtureScopeKey, LifecycleEngine};
-use runmat_test::plan::TestPlan;
+use runmat_test::plan::{validate_plan, FixtureGroupPlan, SuitePlan, TestPlan};
 use runmat_test::result::AttemptResult;
 use runmat_test::TestDomainError;
 
@@ -21,6 +22,26 @@ pub struct CoreTestAttempt {
     pub result: AttemptResult,
     pub events: Vec<TestEvent>,
     pub coverage: Vec<runmat_test::coverage::CoverageFragment>,
+}
+
+/// A settled class activation. Per-case attempts and their events are
+/// reported together only after the selected class cleanup has settled.
+#[derive(Clone, Debug)]
+pub struct CoreTestClassGroup {
+    pub run_id: RunId,
+    pub group_id: FixtureGroupId,
+    pub attempt: u32,
+    pub results: Vec<AttemptResult>,
+    pub events: Vec<TestEvent>,
+    pub coverage: Vec<runmat_test::coverage::CoverageFragment>,
+}
+
+struct PlannedSelection<'a> {
+    plan: &'a TestPlan,
+    group: &'a FixtureGroupPlan,
+    tests: &'a [&'a TestDescriptor],
+    class_source: Option<SourceDescriptor>,
+    attempt: u32,
 }
 
 struct AttemptCancellation(CancellationToken);
@@ -43,18 +64,7 @@ impl RunMatSession {
         attempt: u32,
         cancellation: CancellationToken,
     ) -> Result<CoreTestAttempt, TestDomainError> {
-        if snapshot.program_revision != plan.program_revision {
-            return Err(TestDomainError::InvalidField {
-                field: "plan.program_revision",
-                reason: "test plan and frozen source snapshot revisions differ".into(),
-            });
-        }
-        if attempt == 0 {
-            return Err(TestDomainError::InvalidField {
-                field: "attempt",
-                reason: "attempt numbers start at one".into(),
-            });
-        }
+        validate_attempt(snapshot, plan, attempt)?;
         let (suite, group, test) = plan
             .suites
             .iter()
@@ -72,38 +82,150 @@ impl RunMatSession {
                 reason: format!("test '{}' is not present in the plan", test_id.as_str()),
             })?;
         group.require_executable_fixtures()?;
+        let tests = [test];
         let class_source = if test.procedure.kind == ProcedureKind::Method {
-            if group.tests.len() > 1
-                && group.fixtures.iter().any(|fixture| {
-                    fixture.scope == FixtureScope::Class
-                        && (fixture.setup.is_some() || fixture.teardown.is_some())
-                })
-            {
-                return Err(TestDomainError::InvalidField {
-                    field: "fixtures.class",
-                    reason: "a class fixture spanning multiple methods requires one class-owned execution".into(),
-                });
+            if group.requires_class_owned_attempt() {
+                return Err(invalid_class(
+                    "a class fixture spanning multiple methods requires one class-owned execution",
+                ));
             }
-            // Per-attempt transport carries a test ID, not constructor
-            // authority. Recover it from this exact frozen discovery and
-            // compare the selected procedures before acquiring any receiver.
-            let discover = self.discover_tests(snapshot)?;
-            let selected = discover.suites.into_iter().find(|candidate| {
-                candidate.id == suite.id && candidate.fixture_group_id == group.id
-                    && candidate.tests.iter().any(|candidate| candidate == test)
-                    && candidate.fixtures == group.fixtures
-            }).ok_or_else(|| TestDomainError::InvalidField {
-                field: "fixtures.class",
-                reason: "the selected class test or fixture declarations differ from frozen discovery".into(),
-            })?;
-            Some(selected.source)
+            Some(self.planned_class_source(snapshot, suite, group, &tests)?)
         } else {
             None
         };
+        let settled = self
+            .execute_planned_selection(
+                snapshot,
+                PlannedSelection {
+                    plan,
+                    group,
+                    tests: &tests,
+                    class_source,
+                    attempt,
+                },
+                cancellation,
+            )
+            .await?;
+        Ok(CoreTestAttempt {
+            result: settled
+                .results
+                .into_iter()
+                .next()
+                .expect("validated one attempt"),
+            events: settled.events,
+            coverage: settled.coverage,
+        })
+    }
+
+    /// Internal portable executor for a worker that owns a whole class
+    /// assignment. The current per-test native/Web/distributed protocols
+    /// do not call this entry. A group retry is one fresh activation with
+    /// a new shared attempt ordinal, never a replay of a partial result.
+    #[doc(hidden)]
+    pub async fn execute_planned_test_class(
+        &mut self,
+        snapshot: &FrozenTestRunSnapshot,
+        plan: &TestPlan,
+        group_id: &FixtureGroupId,
+        attempt: u32,
+        cancellation: CancellationToken,
+    ) -> Result<CoreTestClassGroup, TestDomainError> {
+        validate_attempt(snapshot, plan, attempt)?;
+        validate_plan(plan)?;
+        let (suite, group) = plan
+            .suites
+            .iter()
+            .find_map(|suite| {
+                suite
+                    .fixture_groups
+                    .iter()
+                    .find(|group| group.id == *group_id)
+                    .map(|group| (suite, group))
+            })
+            .ok_or_else(|| {
+                invalid_class("the assigned class fixture group is not in the selected plan")
+            })?;
+        if !group.requires_class_owned_attempt()
+            || group
+                .tests
+                .iter()
+                .any(|test| test.procedure.kind != ProcedureKind::Method)
+        {
+            return Err(invalid_class(
+                "only multiple methods with one declared class fixture are class-owned work",
+            ));
+        }
+        if group.tests.len()
+            > runmat_test::protocol::ProtocolLimits::default().max_tests_per_plan as usize
+        {
+            return Err(invalid_class(
+                "the selected class exceeds the test plan limit",
+            ));
+        }
+        let tests = group.tests.iter().collect::<Vec<_>>();
+        let class_source = Some(self.planned_class_source(snapshot, suite, group, &tests)?);
+        self.execute_planned_selection(
+            snapshot,
+            PlannedSelection {
+                plan,
+                group,
+                tests: &tests,
+                class_source,
+                attempt,
+            },
+            cancellation,
+        )
+        .await
+    }
+
+    fn planned_class_source(
+        &self,
+        snapshot: &FrozenTestRunSnapshot,
+        suite: &SuitePlan,
+        group: &FixtureGroupPlan,
+        tests: &[&TestDescriptor],
+    ) -> Result<SourceDescriptor, TestDomainError> {
+        group.require_executable_fixtures()?;
+        // An installed plan selects cases, not constructor authority. Match
+        // every case and fixture to the frozen discovery before construction.
+        let selected = self
+            .discover_tests(snapshot)?
+            .suites
+            .into_iter()
+            .find(|candidate| candidate.id == suite.id && candidate.fixture_group_id == group.id)
+            .ok_or_else(|| invalid_class("the assigned class is absent from frozen discovery"))?;
+        let indexed = selected
+            .tests
+            .iter()
+            .map(|test| (&test.id, test))
+            .collect::<BTreeMap<_, _>>();
+        if selected.fixtures != group.fixtures
+            || tests.iter().any(|test| indexed.get(&test.id) != Some(test))
+        {
+            return Err(invalid_class(
+                "the selected class test or fixture declarations differ from frozen discovery",
+            ));
+        }
+        Ok(selected.source)
+    }
+
+    async fn execute_planned_selection(
+        &mut self,
+        snapshot: &FrozenTestRunSnapshot,
+        selection: PlannedSelection<'_>,
+        cancellation: CancellationToken,
+    ) -> Result<CoreTestClassGroup, TestDomainError> {
+        let PlannedSelection {
+            plan,
+            group,
+            tests,
+            class_source,
+            attempt,
+        } = selection;
         self.configure_test_snapshot(snapshot)?;
         let _admission = self.admit_execution(Some(&cancellation));
-        let parameters = plan
-            .tests()
+        let parameters = tests
+            .iter()
             .map(|test| (test.id.clone(), test.parameters.clone()))
             .collect::<BTreeMap<_, _>>();
         let catalog = TestSourceCatalog::from_snapshot(snapshot);
@@ -119,58 +241,119 @@ impl RunMatSession {
             identity: group.id.as_str().to_owned(),
         };
         let mut fixtures = group.fixtures.iter().collect::<Vec<_>>();
-        let mut admission = executor
-            .prepare_class_case(class_source.as_ref(), &class_scope)
-            .await;
+        let mut admission = if class_source.is_some() && cancellation.is_cancelled() {
+            Err(ExecutionFault::Cancelled(
+                "cancelled before class construction".into(),
+            ))
+        } else {
+            executor
+                .prepare_class_case(class_source.as_ref(), &class_scope)
+                .await
+                .map_err(|failure| failure.fault)
+        };
         if class_source.is_some() && admission.is_ok() {
-            admission = executor.order_class_fixtures(&mut fixtures);
+            admission = executor
+                .order_class_fixtures(&mut fixtures)
+                .map_err(|failure| failure.fault);
         }
-        let case = lifecycle_case(
-            &plan.run_id,
-            &fixtures,
-            test,
-            class_source.is_some().then_some(&class_scope),
-            attempt,
-        );
+        let cases = tests
+            .iter()
+            .map(|test| {
+                lifecycle_case(
+                    &plan.run_id,
+                    &fixtures,
+                    test,
+                    class_source.is_some().then_some(&class_scope),
+                    attempt,
+                )
+            })
+            .collect::<Vec<_>>();
         let mut events = Vec::new();
         let mut sink = SequencedEventSink::new(plan.run_id.clone(), &mut events);
         let cancellation = AttemptCancellation(cancellation);
-        let outcome = if class_source.is_some() {
+        let outcomes = if class_source.is_some() {
             lifecycle
                 .execute_admitted_class_group(
-                    &[case],
+                    &cases,
                     &mut executor,
                     &cancellation,
                     &mut sink,
                     &class_scope,
-                    admission.map_err(|failure| failure.fault),
+                    admission,
                     |_, _| {},
                 )
-                .await?
-                .pop()
-                .expect("selected single-class attempt")
+                .await
         } else {
             debug_assert!(admission.is_ok());
-            lifecycle
-                .execute(&case, &mut executor, &cancellation, &mut sink)
-                .await
+            Ok(vec![
+                lifecycle
+                    .execute(&cases[0], &mut executor, &cancellation, &mut sink)
+                    .await,
+            ])
         };
         executor.retire_class_case();
         drop(sink);
+        let results = outcomes?
+            .into_iter()
+            .map(|outcome| outcome.attempt)
+            .collect::<Vec<_>>();
+        if results.len() != tests.len()
+            || results
+                .iter()
+                .zip(tests)
+                .any(|(result, test)| result.test_id != test.id || result.attempt != attempt)
+        {
+            return Err(invalid_class(
+                "lifecycle results differ from the ordered selected attempts",
+            ));
+        }
         let coverage = executor.coverage_fragments(&coverage.counts());
-        Ok(CoreTestAttempt {
-            result: outcome.attempt,
+        Ok(CoreTestClassGroup {
+            run_id: plan.run_id.clone(),
+            group_id: group.id.clone(),
+            attempt,
+            results,
             events,
             coverage,
         })
     }
 }
 
+fn validate_attempt(
+    snapshot: &FrozenTestRunSnapshot,
+    plan: &TestPlan,
+    attempt: u32,
+) -> Result<(), TestDomainError> {
+    if snapshot.program_revision != plan.program_revision {
+        return Err(TestDomainError::InvalidField {
+            field: "plan.program_revision",
+            reason: "test plan and frozen source snapshot revisions differ".into(),
+        });
+    }
+    if attempt == 0 {
+        return Err(TestDomainError::InvalidField {
+            field: "attempt",
+            reason: "attempt numbers start at one".into(),
+        });
+    }
+    Ok(())
+}
+
+fn invalid_class(reason: &str) -> TestDomainError {
+    TestDomainError::InvalidField {
+        field: "fixtures.class",
+        reason: reason.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use runmat_execution::cancellation::CancellationSource;
+    use runmat_execution::CancellationReason;
     use runmat_test::descriptor::TestSelector;
     use runmat_test::discovery::SavedRunSource;
+    use runmat_test::event::TestEventPayload;
+    use runmat_test::result::TerminalDisposition;
 
     use super::*;
 
@@ -204,6 +387,7 @@ end"#,
     function prepare(testCase)
       assert(testCase.State == 10);
       testCase.State = 20;
+      disp('portable-class-setup');
     end
   end
   methods(Test)
@@ -242,9 +426,14 @@ end"#,
         )
         .unwrap();
         let mut session = RunMatSession::with_options(false, false).unwrap();
-        let all = session
+        let mut all = session
             .prepare_tests(&snapshot, &TestSelector::default())
             .unwrap();
+        let group = &mut all.plan.suites[0].fixture_groups[0];
+        group
+            .tests
+            .sort_by(|left, right| left.display_name.cmp(&right.display_name));
+        let group_id = group.id.clone();
         let id = all
             .plan
             .tests()
@@ -268,6 +457,52 @@ end"#,
                 ..
             }
         ));
+
+        let grouped = futures::executor::block_on(session.execute_planned_test_class(
+            &snapshot,
+            &all.plan,
+            &group_id,
+            2,
+            cancellation.token(),
+        ))
+        .expect("settle one portable class activation");
+        assert_eq!(grouped.run_id, all.plan.run_id);
+        assert_eq!(grouped.group_id, group_id);
+        assert_eq!(grouped.attempt, 2);
+        assert_eq!(grouped.results.len(), 2);
+        for (actual, planned) in grouped.results.iter().zip(all.plan.tests()) {
+            assert_eq!(actual.test_id, planned.id);
+            assert_eq!(actual.attempt, 2);
+            assert!(actual.state.is_success(), "{:?}", actual.diagnostics);
+        }
+        for marker in ["portable-class-setup", "portable-base-finish"] {
+            assert_eq!(
+                grouped
+                    .results
+                    .iter()
+                    .map(|result| result.output.matches(marker).count())
+                    .sum::<usize>(),
+                1
+            );
+        }
+        let retired = CancellationSource::new();
+        retired.cancel(CancellationReason::User);
+        let cancelled = futures::executor::block_on(session.execute_planned_test_class(
+            &snapshot,
+            &all.plan,
+            &group_id,
+            3,
+            retired.token(),
+        ))
+        .expect("settle an already cancelled class assignment without running it");
+        assert_eq!(cancelled.results.len(), 2);
+        assert!(cancelled.results.iter().all(|result| {
+            result.attempt == 3 && result.state.disposition == TerminalDisposition::Cancelled
+        }));
+        assert!(!cancelled
+            .events
+            .iter()
+            .any(|event| matches!(event.payload, TestEventPayload::PhaseStarted { .. })));
 
         let selected = session
             .prepare_tests(
