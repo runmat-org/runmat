@@ -12,6 +12,48 @@ async fn call(runtime: &RuntimeContext, name: &str, args: &[Value]) -> BuiltinRe
     crate::call_builtin_async_in_context(runtime, name, args).await
 }
 
+// This fixture has no authored user functions. Like an actual selected source
+// program, it can complete name lookup and select an exact catalog target. It
+// issues no portable snapshot or worker authority.
+struct DatastoreTestProgram;
+
+impl crate::call::descriptor::FunctionNameResolver for DatastoreTestProgram {
+    fn resolve_function(&self, _: &str) -> Option<runmat_types::FunctionId> {
+        None
+    }
+
+    fn name_resolution_completeness(&self) -> crate::call::descriptor::NameResolutionCompleteness {
+        crate::call::descriptor::NameResolutionCompleteness::Complete
+    }
+}
+
+impl crate::execution::DeferredGraphSnapshot for DatastoreTestProgram {
+    fn select_repeatable_callable(
+        &self,
+        runtime: &RuntimeContext,
+        target: RootedValue,
+    ) -> BuiltinResult<RepeatableCallable> {
+        RepeatableCallable::select_rooted(Some(runtime), target, self)
+    }
+
+    fn snapshot(
+        &self,
+        _: &crate::execution::DeferredInvocation,
+        _: runmat_execution::value::ValueLimits,
+        _: Option<&crate::execution::value_codec::ValidationWorkspaceOwner>,
+    ) -> Result<
+        crate::execution::DeferredGraphCapture,
+        crate::execution::value_codec::ValueCodecError,
+    > {
+        Err(
+            crate::execution::value_codec::ValueCodecError::Unsupported {
+                path: "$".into(),
+                rule: "datastore fixture has no portable program".into(),
+            },
+        )
+    }
+}
+
 async fn verify_pinned_folders(runtime: &RuntimeContext) {
     for (recurse, extension, expected) in [
         (false, None, &["direct file", "different extension"][..]),
@@ -324,7 +366,10 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
     let base = Arc::new(MemoryFsProvider::with_current_dir("/data"));
     let _provider = runmat_filesystem::replace_provider(base.clone());
     let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
-    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_selected_graph_program(crate::execution::DeferredGraphProgram::new(Rc::new(
+            DatastoreTestProgram,
+        )));
     let tail = block_on(async {
         let mut entries = Vec::new();
         for (path, content) in [
@@ -389,6 +434,11 @@ fn pinned_file_datastore_tail_defers_reads_and_retains_only_trailing_cells() {
                 )
                 .await
                 .unwrap();
+                let unselected = runtime.clone().without_selected_graph_program();
+                let failure = call(&unselected, "tall", &[store.value().clone()])
+                    .await
+                    .unwrap_err();
+                assert_eq!(failure.identifier(), Some("RunMat:tall:UnboundReader"));
                 let source = call(&runtime, "tall", &[store.value().clone()])
                     .await
                     .unwrap();

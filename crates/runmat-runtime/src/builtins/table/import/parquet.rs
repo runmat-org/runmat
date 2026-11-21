@@ -561,19 +561,21 @@ fn selected_columns<'a>(
     let Some(selected) = &options.selected_variable_names else {
         return Ok(((0..all_names.len()).collect(), all_names));
     };
-    let requested = selected.iter().cloned().collect::<HashSet<_>>();
-    for name in selected {
-        if !all_names.iter().any(|candidate| candidate == name) {
-            return Err(invalid_argument(format!(
-                "parquetread: SelectedVariableNames contains unknown variable '{name}'"
-            )));
-        }
-    }
-    let projection_indices = all_names
+    // The physical mask can read columns in file order, but the retained
+    // field types and output names must follow the same requested order.
+    let projection_indices = selected
         .iter()
-        .enumerate()
-        .filter_map(|(idx, name)| requested.contains(name).then_some(idx))
-        .collect();
+        .map(|name| {
+            all_names
+                .iter()
+                .position(|candidate| candidate == name)
+                .ok_or_else(|| {
+                    invalid_argument(format!(
+                        "parquetread: SelectedVariableNames contains unknown variable '{name}'"
+                    ))
+                })
+        })
+        .collect::<BuiltinResult<Vec<_>>>()?;
     Ok((projection_indices, selected.clone()))
 }
 
