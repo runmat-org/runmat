@@ -67,7 +67,7 @@ pub const RUN_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescr
     message: "run: too many output arguments",
 };
 
-pub const RUN_ERRORS: [BuiltinErrorDescriptor; 8] = [
+pub const RUN_ERRORS: &[BuiltinErrorDescriptor] = &[
     RUN_ERROR_REQUIRES_VM,
     RUN_ERROR_ARG_TYPE,
     RUN_ERROR_EMPTY_SCRIPT,
@@ -83,5 +83,5 @@ pub const RUN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &RUN_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
-    errors: &RUN_ERRORS,
+    errors: RUN_ERRORS,
 };
