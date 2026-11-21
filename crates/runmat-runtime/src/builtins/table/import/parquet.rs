@@ -1,5 +1,5 @@
 use super::*;
-use runmat_value::{IntValue, IntegerStorage, NumericScalar};
+use runmat_value::{IntValue, IntegerStorage, NumericScalar, StringElement};
 
 mod controls;
 mod datastore;
@@ -350,7 +350,7 @@ enum ParquetColumnBuilder {
         values: Vec<u8>,
     },
     Text {
-        values: Vec<String>,
+        values: Vec<StringElement>,
     },
     #[cfg(not(target_arch = "wasm32"))]
     Categorical(CategoryColumn),
@@ -466,8 +466,8 @@ impl ParquetColumnBuilder {
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
             Self::Text { values, .. } => match cell {
-                Some(ParquetCell::Text(value)) => values.push(value),
-                None => values.push(String::new()),
+                Some(ParquetCell::Text(value)) => values.push(StringElement::text(value)),
+                None => values.push(StringElement::Missing),
                 _ => unreachable!("parquetread column kind changed within one Arrow array"),
             },
             #[cfg(not(target_arch = "wasm32"))]
@@ -507,9 +507,12 @@ impl ParquetColumnBuilder {
             Self::Logical { values } => LogicalArray::new(values.clone(), vec![values.len(), 1])
                 .map(Value::LogicalArray)
                 .map_err(|err| invalid_variable(format!("parquetread: {err}"))),
-            Self::Text { values } => StringArray::new(values.clone(), vec![values.len(), 1])
-                .map(Value::StringArray)
-                .map_err(|err| invalid_variable(format!("parquetread: {err}"))),
+            Self::Text { values } => {
+                let len = values.len();
+                StringArray::from_elements_unbounded(values, vec![len, 1])
+                    .map(Value::StringArray)
+                    .map_err(|err| invalid_variable(format!("parquetread: {err}")))
+            }
             #[cfg(not(target_arch = "wasm32"))]
             Self::Categorical(column) => column.finish(runtime),
             Self::DateTime { values } => {

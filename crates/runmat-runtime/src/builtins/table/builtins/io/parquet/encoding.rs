@@ -1,14 +1,14 @@
 use super::controls::{Encoding, Options, RowGroups};
-use super::{invalid, BuiltinResult, StructValue, Value, NAME};
+use super::{invalid, scalar_text, BuiltinResult, StructValue, Value, NAME};
 use crate::builtins::table::import::parquet_category;
 use crate::builtins::table::import::parquet_temporal::{
     duration_days_to_micros, instant_to_micros,
 };
 use crate::builtins::table::import::{ParquetWriteAxis, PARQUET_AXIS_METADATA};
 use arrow_array::{
-    ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
-    Int8Array, RecordBatch, StringArray, Time64MicrosecondArray, TimestampMicrosecondArray,
-    UInt16Array, UInt32Array, UInt64Array, UInt8Array,
+    builder::LargeStringBuilder, ArrayRef, BooleanArray, Float32Array, Float64Array, Int16Array,
+    Int32Array, Int64Array, Int8Array, LargeStringArray, RecordBatch, Time64MicrosecondArray,
+    TimestampMicrosecondArray, UInt16Array, UInt32Array, UInt64Array, UInt8Array,
 };
 use arrow_schema::{DataType, Field, Schema};
 use parquet::arrow::ArrowWriter;
@@ -175,21 +175,41 @@ fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef>
                     .collect::<Vec<_>>(),
             ))
         }
-        Value::String(value) if height == 1 => Arc::new(StringArray::from(vec![value.as_str()])),
+        Value::String(value) if height == 1 => {
+            Arc::new(LargeStringArray::from(vec![value.as_str()]))
+        }
         Value::StringArray(value) if column_shape(value.shape(), height) => Arc::new(
             value
                 .data()
                 .iter()
                 .map(|value| value.as_str())
-                .collect::<StringArray>(),
+                .collect::<LargeStringArray>(),
         ),
         Value::CharArray(value) if value.rows == height => {
+            value.validate_layout().map_err(invalid)?;
+            if value.shape.iter().skip(2).any(|&extent| extent != 1) {
+                return Err(invalid("character columns must contain one matrix of rows"));
+            }
             let rows = super::super::char_rows(value)?;
             Arc::new(
                 rows.iter()
                     .map(|row| Some(row.as_str()))
-                    .collect::<StringArray>(),
+                    .collect::<LargeStringArray>(),
             )
+        }
+        Value::Cell(value) if column_shape(&value.shape, height) => {
+            let mut text = LargeStringBuilder::new();
+            for item in value.data() {
+                let Value::CharArray(chars) = item else {
+                    return Err(invalid("cellstr columns require character vectors"));
+                };
+                chars.validate_layout().map_err(invalid)?;
+                if chars.rows != 1 || chars.shape.iter().skip(2).any(|&extent| extent != 1) {
+                    return Err(invalid("cellstr columns require character row vectors"));
+                }
+                text.append_value(scalar_text(item, "cellstr entry")?);
+            }
+            Arc::new(text.finish())
         }
         _ if crate::builtins::duration::is_duration_object(value) => {
             duration_column(value, height)?
@@ -199,7 +219,7 @@ fn column(value: &Value, height: usize, legacy: bool) -> BuiltinResult<ArrayRef>
         }
         _ => {
             return Err(invalid(
-                "expected a host real numeric, logical, character, string, duration, or datetime column",
+                "expected a host real numeric, logical, character, string, cellstr, duration, or datetime column",
             ))
         }
     };
@@ -575,7 +595,102 @@ mod tests {
                 Err(error) if error.identifier() == Some("RunMat:parquetwrite:InvalidArgument")
             ));
         }
+        check_text_round_trip(directory.path());
         check_timetable_forms(directory.path(), &path);
+    }
+
+    fn check_text_round_trip(directory: &std::path::Path) {
+        use crate::builtins::table::{
+            object::table_from_retained_columns_with_class_and_height, table_variables_ref,
+            TABLE_CLASS,
+        };
+        use runmat_value::{CellArray, CharArray};
+
+        let strings = Value::StringArray(
+            runmat_value::StringArray::from_elements_unbounded(
+                vec![
+                    StringElement::text("é"),
+                    StringElement::text(""),
+                    StringElement::Missing,
+                ],
+                vec![3, 1],
+            )
+            .unwrap(),
+        );
+        let characters = Value::CharArray(
+            CharArray::from_unicode_scalars(vec!['α', ' ', 'B', 'B', ' ', ' '], 3, 2).unwrap(),
+        );
+        let cellstr = Value::Cell(
+            CellArray::new(
+                ["𐍈", " ", ""]
+                    .into_iter()
+                    .map(CharArray::new_row)
+                    .map(Value::CharArray)
+                    .collect(),
+                3,
+                1,
+            )
+            .unwrap(),
+        );
+        let columns = [strings, characters, cellstr];
+        let names = ["strings", "characters", "cellstr"];
+        let source = table_from_retained_columns_with_class_and_height(
+            None,
+            TABLE_CLASS,
+            names.map(str::to_owned).to_vec(),
+            columns.iter(),
+            None,
+            Some(3),
+        )
+        .unwrap();
+        let path = directory.join("text.parquet");
+        let args: BuiltinArguments = RootedValues::new(vec![source]).unwrap().into();
+        futures::executor::block_on(super::super::parquetwrite_builtin(
+            None,
+            Value::string(path.to_string_lossy().into_owned()),
+            args,
+        ))
+        .unwrap();
+        let bytes = bytes::Bytes::from(std::fs::read(&path).unwrap());
+        let reader = ParquetRecordBatchReaderBuilder::try_new(bytes).unwrap();
+        for index in 0..names.len() {
+            assert_eq!(
+                reader.schema().field(index).data_type(),
+                &DataType::LargeUtf8
+            );
+            assert_eq!(
+                reader.parquet_schema().column(index).logical_type_ref(),
+                Some(&LogicalType::String)
+            );
+        }
+        let Value::Object(imported) = futures::executor::block_on(read_parquet_table(
+            None,
+            &path,
+            &ParquetReadOptions::default(),
+        ))
+        .unwrap() else {
+            panic!("expected an imported text table");
+        };
+        let variables = table_variables_ref(&imported).unwrap().unwrap();
+        for (name, expected) in [
+            ("strings", [Some("é"), Some(""), None]),
+            ("characters", [Some("α "), Some("BB"), Some("  ")]),
+            ("cellstr", [Some("𐍈"), Some(" "), Some("")]),
+        ] {
+            let Value::StringArray(values) = &variables.fields[name] else {
+                panic!("expected text in {name}");
+            };
+            assert_eq!(values.shape(), &[3, 1]);
+            assert_eq!(
+                [0, 1, 2].map(|index| values.data()[index].as_str()),
+                expected
+            );
+        }
+        let wrong_element = Value::Cell(CellArray::new(vec![Value::Num(1.0)], 1, 1).unwrap());
+        assert!(matches!(
+            column(&wrong_element, 1, false),
+            Err(error) if error.identifier() == Some("RunMat:parquetwrite:InvalidArgument")
+        ));
     }
 
     fn check_timetable_forms(directory: &std::path::Path, ordinary_file: &std::path::Path) {
