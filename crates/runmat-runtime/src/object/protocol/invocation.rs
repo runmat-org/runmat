@@ -1,5 +1,7 @@
 use super::ResolvedObjectMethodTarget;
-use super::{ObjectProtocolCallingConvention, ProtocolResolution, ResolvedObjectMethod};
+use super::{
+    ObjectProtocolCallingConvention, ProtocolResolution, ResolvedObjectMethod, RetainedObjectMethod,
+};
 use crate::call::descriptor::{CallableCallKind, CallableDescriptor};
 use crate::context::RuntimeContext;
 use crate::execution::{RootedValue, RootedValueSequence};
@@ -9,6 +11,7 @@ use crate::RuntimeError;
 use runmat_value::Value;
 use std::future::Future;
 use std::rc::Rc;
+use std::sync::Arc;
 mod deferred_native;
 
 pub fn invoke_resolved_object_protocol<'resolution>(
@@ -285,6 +288,49 @@ pub(crate) fn invoke_resolved_object_method_retained<'a>(
         invoke_resolved_object_method_in_scope(runtime, method, arguments, requested_outputs),
     )
 }
+
+/// Admit the already selected declaration under the existing instance-method
+/// continuation and send it to the same bound body executor as ordinary calls.
+pub(crate) fn invoke_retained_instance_method<'a>(
+    runtime: &RuntimeContext,
+    method: RetainedObjectMethod<'a>,
+    requested_outputs: usize,
+) -> crate::execution::RuntimeContinuationFuture<'a, RootedValueSequence> {
+    crate::execution::rooted_continuation::admit_rooted_future_with(
+        Some(runtime.clone()),
+        "instance method",
+        crate::execution::rooted_continuation::semantic_control_error,
+        move |runtime| async move {
+            let runtime = runtime.as_ref().ok_or_else(stale_selected_method)?;
+            let arguments = crate::call::BuiltinArguments::from_borrowed(
+                std::slice::from_ref(method.receiver),
+                Some(runtime),
+            )?;
+            let selected = super::selected_receiver_facts(method.receiver)?;
+            if selected.is_none_or(|facts| !Rc::ptr_eq(&facts, &method.facts)) {
+                return Err(stale_selected_method());
+            }
+            let binding = method
+                .facts
+                .method_by_owner(&method.declaration.owner)
+                .filter(|entry| Arc::ptr_eq(&entry.declaration, &method.declaration))
+                .and_then(|entry| entry.binding.as_ref())
+                .ok_or_else(stale_selected_method)?;
+            super::context::scope(
+                Some(runtime),
+                invoke_retained_object_body(
+                    Some(runtime),
+                    &method.facts,
+                    &method.declaration,
+                    binding,
+                    arguments,
+                    requested_outputs,
+                ),
+            )
+            .await
+        },
+    )
+}
 fn retained_arguments(
     runtime: Option<&RuntimeContext>,
     arguments: Vec<Value>,
@@ -329,28 +375,17 @@ async fn invoke_resolved_object_method_in_scope(
     }
     match &method.target {
         ResolvedObjectMethodTarget::Selected(facts, owner, binding) => {
-            let selected = runtime
-                .cloned()
-                .or_else(crate::context::legacy::active)
-                .ok_or_else(|| {
-                    semantic_error(
-                        "SelectedObjectMethodContextMissing",
-                        "selected object method has no issuing runtime context",
-                    )
-                })?;
-            let selected = selected
-                .with_selected_object_class(Rc::clone(facts))
-                .with_selected_method_body(Rc::clone(facts), owner.clone(), binding.clone());
-            let descriptor = CallableDescriptor::bound(
-                binding.clone(),
-                Vec::new(),
+            let method = facts
+                .method_by_owner(owner)
+                .filter(|method| method.binding.as_ref() == Some(binding))
+                .ok_or_else(stale_selected_method)?;
+            invoke_retained_object_body(
+                runtime,
+                facts,
+                &method.declaration,
+                binding,
+                arguments,
                 requested_outputs,
-                CallableCallKind::Direct,
-            )
-            .with_retained_arguments(arguments)?;
-            crate::call::descriptor::execute_retained_callable_descriptor(
-                Some(&selected),
-                descriptor,
             )
             .await
         }
@@ -400,6 +435,42 @@ async fn invoke_resolved_object_method_in_scope(
             }
         }
     }
+}
+
+fn stale_selected_method() -> RuntimeError {
+    semantic_error(
+        "StaleObjectProtocolResolution",
+        "the exact selected receiver and method body are no longer admitted",
+    )
+}
+
+async fn invoke_retained_object_body(
+    runtime: Option<&RuntimeContext>,
+    facts: &Rc<runmat_value::SelectedObjectClassFacts>,
+    declaration: &Arc<runmat_value::SelectedReceiverMethodDeclaration>,
+    binding: &runmat_value::BoundFunctionBinding,
+    arguments: crate::call::BuiltinArguments,
+    requested_outputs: usize,
+) -> Result<RootedValueSequence, RuntimeError> {
+    let selected = runtime
+        .cloned()
+        .or_else(crate::context::legacy::active)
+        .ok_or_else(|| {
+            semantic_error(
+                "SelectedObjectMethodContextMissing",
+                "selected object method has no issuing runtime context",
+            )
+        })?
+        .with_selected_object_class(Rc::clone(facts))
+        .with_selected_method_body(Rc::clone(facts), Arc::clone(declaration));
+    let descriptor = CallableDescriptor::bound(
+        binding.clone(),
+        Vec::new(),
+        requested_outputs,
+        CallableCallKind::Direct,
+    )
+    .with_retained_arguments(arguments)?;
+    crate::call::descriptor::execute_retained_callable_descriptor(Some(&selected), descriptor).await
 }
 
 /// Invoke an object-defined `end(obj, k, n)` selector exactly once. `k` and

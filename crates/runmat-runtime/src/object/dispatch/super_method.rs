@@ -53,8 +53,7 @@ pub(crate) async fn call_selected_super_method(
     })?;
     let selected = runtime.clone().with_selected_super_method_body(
         Rc::clone(&facts),
-        method.owner.clone(),
-        binding.clone(),
+        std::sync::Arc::clone(&method.declaration),
     );
     let descriptor = CallableDescriptor::bound(binding, args, 1, CallableCallKind::Direct);
     crate::call::descriptor::execute_callable_descriptor_in_context(&selected, descriptor)

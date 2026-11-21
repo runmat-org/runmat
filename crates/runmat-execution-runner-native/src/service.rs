@@ -123,6 +123,7 @@ struct State {
     durable_jobs: HashMap<runmat_execution::JobId, Rc<DurableJobReceipt>>,
     pool_generation: u64,
     pool_open: bool,
+    pool_attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
 }
 
 pub struct NativeExecutionService {
@@ -150,7 +151,7 @@ impl NativeExecutionService {
         call: &DeferredCall,
         options: DurableJobOptions,
         outputs: OutputContract,
-        attachments: Option<crate::durable::PendingGraphTaskHooks>,
+        attachments: Option<crate::durable::PendingGraphAttachments>,
     ) -> Result<JobHandle, ExecutionServiceError> {
         let target = runmat_execution_artifact::ProgramTarget::portable(format!(
             "{}-{}-interpreter-bytecode-v2",
@@ -250,6 +251,7 @@ impl NativeExecutionService {
                 durable_jobs: HashMap::new(),
                 pool_generation: 1,
                 pool_open: false,
+                pool_attachments: None,
             }),
         })
     }
@@ -260,6 +262,25 @@ impl NativeExecutionService {
         } else {
             Err(ExecutionServiceError::ForeignScope)
         }
+    }
+
+    fn pool_attachments_for(
+        &self,
+        handle: Option<&PoolHandle>,
+    ) -> Result<Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>, ExecutionServiceError>
+    {
+        let Some(handle) = handle else {
+            return Ok(None);
+        };
+        self.validate_scope(handle.scope_id)?;
+        let state = self.state.lock().expect("native service poisoned");
+        if !state.pool_open
+            || handle.id != self.driver.pool_id()
+            || handle.generation != state.pool_generation
+        {
+            return Err(ExecutionServiceError::UnknownHandle);
+        }
+        Ok(state.pool_attachments.clone())
     }
 
     fn future_for_value(
@@ -351,7 +372,24 @@ impl RuntimeExecutionServices for NativeExecutionService {
         >,
         ExecutionServiceError,
     > {
-        self.submit_script_capture_in_context(capture, options, runtime)
+        self.submit_script_capture_in_context(capture, options, Vec::new(), runtime)
+    }
+
+    fn submit_script_with_attachment_inputs_in_context<'a>(
+        &'a self,
+        capture: Box<dyn runmat_runtime::execution::SelectedScriptSubmission>,
+        options: DurableJobOptions,
+        paths: Vec<std::path::PathBuf>,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            JobHandle,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        self.submit_script_capture_in_context(capture, options, paths, runtime)
     }
 
     fn poll_named_job_in_context(
@@ -477,9 +515,9 @@ impl RuntimeExecutionServices for NativeExecutionService {
             }
         }
         let workers = request.workers.unwrap_or_else(|| self.driver.max_workers());
-        let previous_workers = {
+        let (previous_workers, generation, attachments) = {
             let state = self.state.lock().expect("native service poisoned");
-            if state.pool_open {
+            let workers = if state.pool_open {
                 Some(
                     self.driver
                         .active_workers()
@@ -487,14 +525,34 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 )
             } else {
                 None
-            }
+            };
+            (
+                workers,
+                state.pool_generation,
+                state.pool_attachments.clone(),
+            )
+        };
+        let resized = previous_workers.is_some_and(|previous| previous != workers);
+        let successor = if resized {
+            let generation = generation
+                .checked_add(1)
+                .ok_or(ExecutionServiceError::UnknownHandle)?;
+            let next = attachments
+                .as_deref()
+                .map(|data| self.driver.reissue_pool_attachments(data, generation))
+                .transpose()
+                .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+            Some((generation, next.map(Arc::new)))
+        } else {
+            None
         };
         self.driver
             .resize_pool(request.workers)
             .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         let mut state = self.state.lock().expect("native service poisoned");
-        if previous_workers.is_some_and(|previous| previous != workers) {
-            state.pool_generation = state.pool_generation.wrapping_add(1);
+        if let Some((generation, attachments)) = successor {
+            state.pool_generation = generation;
+            state.pool_attachments = attachments;
         }
         state.pool_open = true;
         Ok(PoolSnapshot {
@@ -506,6 +564,108 @@ impl RuntimeExecutionServices for NativeExecutionService {
             backend: PoolBackend::LocalProcesses,
             workers,
             state: PoolState::Ready,
+        })
+    }
+
+    fn ensure_pool_with_attachment_inputs<'a>(
+        &'a self,
+        request: PoolRequest,
+        minimum: Option<u32>,
+        paths: Vec<std::path::PathBuf>,
+        runtime: &'a runmat_runtime::context::RuntimeContext,
+    ) -> Result<
+        runmat_runtime::execution::AdmittedExecutionSupervisor<
+            'a,
+            PoolSnapshot,
+            ExecutionServiceError,
+        >,
+        ExecutionServiceError,
+    > {
+        if request
+            .backend
+            .is_some_and(|backend| backend != PoolBackend::LocalProcesses)
+        {
+            return Err(ExecutionServiceError::Failed(
+                "AttachedFiles requires a local process pool".into(),
+            ));
+        }
+        let workers = request.workers.unwrap_or_else(|| self.driver.max_workers());
+        let workers = match minimum {
+            Some(minimum)
+                if minimum > 0 && minimum <= workers && minimum <= self.driver.max_workers() =>
+            {
+                workers.min(self.driver.max_workers())
+            }
+            Some(_) => {
+                return Err(ExecutionServiceError::Failed(
+                    "the requested worker range exceeds this session's process pool capacity"
+                        .into(),
+                ))
+            }
+            None if workers > 0 && workers <= self.driver.max_workers() => workers,
+            None => {
+                return Err(ExecutionServiceError::Failed(
+                    "the requested worker count exceeds this session's process pool capacity"
+                        .into(),
+                ))
+            }
+        };
+        let pool = {
+            let state = self.state.lock().expect("native service poisoned");
+            if state.pool_open {
+                return Err(ExecutionServiceError::Failed(
+                    "AttachedFiles can only be specified when opening a new local process pool"
+                        .into(),
+                ));
+            }
+            PoolHandle {
+                id: self.driver.pool_id(),
+                scope_id: self.scope_id,
+                generation: state.pool_generation,
+            }
+        };
+        let original = runtime.cancellation();
+        runmat_runtime::execution::admit_execution_supervisor_with(runtime, move || async move {
+            let sink = crate::attachment_objects::NativeAttachmentSink {
+                store: self.driver.object_store(),
+                total: self.local_job_resources.scratch_bytes,
+            };
+            let captured =
+                runmat_runtime::execution::CapturedExplicitGraphAttachments::capture_streamed_data(
+                    runtime, original, paths, &sink,
+                )
+                .await?;
+            let (original, files) = captured.into_sources();
+            let files = crate::supervisor::ExplicitGraphTaskHooks::from_capture(files)
+                .map_err(ExecutionServiceError::Failed)?;
+            {
+                let state = self.state.lock().expect("native service poisoned");
+                if state.pool_open || state.pool_generation != pool.generation {
+                    return Err(ExecutionServiceError::UnknownHandle);
+                }
+            }
+            let selected = self
+                .driver
+                .prepare_pool_attachments(pool.clone(), files)
+                .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+            if original.is_cancelled() {
+                return Err(ExecutionServiceError::Cancelled);
+            }
+            let mut state = self.state.lock().expect("native service poisoned");
+            if state.pool_open || state.pool_generation != pool.generation {
+                return Err(ExecutionServiceError::UnknownHandle);
+            }
+            self.driver
+                .resize_pool(Some(workers))
+                .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
+            state.pool_attachments = Some(Arc::new(selected));
+            state.pool_open = true;
+            Ok(PoolSnapshot {
+                handle: pool,
+                backend: PoolBackend::LocalProcesses,
+                workers,
+                state: PoolState::Ready,
+            })
         })
     }
 
@@ -536,15 +696,25 @@ impl RuntimeExecutionServices for NativeExecutionService {
         {
             return Err(ExecutionServiceError::UnknownHandle);
         }
+        let successor = state
+            .pool_generation
+            .checked_add(1)
+            .ok_or(ExecutionServiceError::UnknownHandle)?;
+        let retirement = self
+            .driver
+            .prepare_pool_retirement(CancellationReason::User)
+            .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
+        state.pool_generation = successor;
         state.pool_open = false;
-        state.pool_generation = state.pool_generation.wrapping_add(1);
+        let old_attachments = state.pool_attachments.take();
         for future in state.futures.values_mut() {
             if let FutureState::Materializing(reservation) = future {
                 reservation.cancelled = true;
             }
         }
         drop(state);
-        self.driver.cancel_all(CancellationReason::User);
+        self.driver.publish_cancellation(retirement);
+        drop(old_attachments);
         Ok(())
     }
 
@@ -727,7 +897,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
 
     fn spawn(&self, future: &FutureHandle) -> Result<TaskHandle, ExecutionServiceError> {
         self.sweep_completed_graph_cancellations();
-        materialization::spawn(self, future, None)
+        materialization::spawn(self, future, None, None)
     }
 
     fn spawn_in_context(
@@ -760,7 +930,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                     )
                 })?;
         self.sweep_completed_graph_cancellations();
-        materialization::spawn(self, future, owner)
+        materialization::spawn(self, future, owner, pool)
     }
 
     fn inspect_future(
@@ -1152,12 +1322,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 "explicit attachments require native retained Graph execution".into(),
             ));
         }
-        let (original, files) = files.into_sources();
-        if original.is_cancelled() {
-            return Err(ExecutionServiceError::Cancelled);
-        }
-        let files = crate::supervisor::ExplicitGraphTaskHooks::from_capture(files)
-            .map_err(ExecutionServiceError::Failed)?;
+        let attachments = crate::durable::PendingGraphAttachments::from_capture(files)?;
         let _ = self.prune_expired_job_receipts();
         let requested_outputs = u16::try_from(call.invocation.requested_outputs())
             .map_err(|_| ExecutionServiceError::InvalidOutputContract)?;
@@ -1168,7 +1333,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
                 requested_outputs,
                 owned_work: None,
             },
-            Some(crate::durable::PendingGraphTaskHooks { files, original }),
+            Some(attachments),
         )
     }
 

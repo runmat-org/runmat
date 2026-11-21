@@ -84,6 +84,14 @@ pub enum DriverCommand {
         reason: CancellationReason,
         now_millis: u64,
     },
+    /// Cancel the work already admitted for this pool and scope in one
+    /// scheduling turn. Unlike CancelScope, this does not revoke admission.
+    CancelPoolWork {
+        scope_id: ExecutionScopeId,
+        pool_id: PoolId,
+        reason: CancellationReason,
+        now_millis: u64,
+    },
     CancelGang {
         gang: GangHandle,
         reason: CancellationReason,

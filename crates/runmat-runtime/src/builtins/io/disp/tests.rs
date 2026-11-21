@@ -107,9 +107,10 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
         vec![Value::Num(12.5), Value::Bool(true)],
     )
     .unwrap();
-    let capture = |suppress, spacing: &str| {
+    let capture = |runtime: Option<RuntimeContext>, suppress, spacing: &str| {
+        let managed = runtime.is_some();
         let result = futures::executor::block_on(formatted_text::formatted_display_text_builtin(
-            None,
+            runtime,
             table.clone(),
             test_support::builtin_arguments(vec![
                 Value::string("NumericFormat"),
@@ -126,11 +127,17 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
         let Value::String(text) = result else {
             panic!("expected a string scalar")
         };
+        assert_eq!(text.has_retained_claim(), managed);
         text.as_str().unwrap().to_owned()
     };
     crate::console::reset_thread_buffer();
-    let rich = capture(false, "loose");
-    let plain = capture(true, "compact");
+    let rich = capture(None, false, "loose");
+    let plain = capture(None, true, "compact");
+    let (runtime, ledger) = managed_display_context(16_384);
+    assert_eq!(capture(Some(runtime.clone()), false, "loose"), rich);
+    assert_eq!(capture(Some(runtime.clone()), true, "compact"), plain);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert!(rich.contains("<b>Amount"), "{rich}");
     assert!(rich.contains("\n\n"), "{rich}");
     assert!(!plain.contains("<b>"), "{plain}");
@@ -138,6 +145,45 @@ fn formatted_display_text_scopes_all_options_and_does_not_emit_console_output() 
     assert!(plain.contains("12.50") && plain.contains("true"), "{plain}");
     assert_eq!(get_display_format(), FormatMode::Long);
     assert_eq!(get_display_presentation().spacing, DisplaySpacing::Compact);
+    assert!(crate::console::take_thread_buffer().is_empty());
+
+    let matrix = Value::Tensor(Tensor::new(vec![1.0, 3.0, 2.0, 4.0], vec![2, 2]).unwrap());
+    for value in [
+        matrix,
+        Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap()),
+        Value::string("line α\r\nline 🙂\n\n"),
+        Value::Tensor(Tensor::zeros(vec![0, 0])),
+    ] {
+        let capture = |runtime| {
+            futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+                runtime,
+                value.clone(),
+                test_support::builtin_arguments(vec![]),
+            ))
+            .unwrap()
+        };
+        let result = capture(Some(runtime.clone()));
+        assert_eq!(result, capture(None));
+        let Value::String(text) = &result else {
+            panic!("expected captured text")
+        };
+        let bytes = text.as_str().unwrap().len();
+        if bytes != 0 {
+            assert!(text.has_retained_claim());
+            let physical = runmat_value::Utf8Text::requested_bytes_for_capacity(bytes).unwrap();
+            assert_eq!(
+                ledger.snapshot().live_claimed_bytes,
+                crate::context::host_allocation::HostAllocationPlan::retained_exact_output_bytes(
+                    physical as u64,
+                    1
+                )
+                .unwrap()
+            );
+        }
+        drop(result);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    }
     assert!(crate::console::take_thread_buffer().is_empty());
 }
 
@@ -236,6 +282,67 @@ fn formatted_display_text_admits_exact_scalar_text_and_retires_last_alias() {
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         assert_eq!(get_display_format(), FormatMode::Long);
     }
+
+    // Exercise the capture owner itself under managed policy. Formatting the
+    // completed entries must not run either producer again or disturb the
+    // parent presentation and capture stack.
+    let authority = CapturedHostAllocation::capture(&runtime).unwrap();
+    let (outer, captured) = runtime
+        .with_formatted_display_capture(
+            DisplayPresentation {
+                numeric: FormatMode::Bank,
+                ..Default::default()
+            },
+            &authority,
+        )
+        .unwrap();
+    let calls = std::cell::Cell::new(0);
+    let (inner_text, outer_calls) =
+        futures::executor::block_on(outer.construct_result_unboxed(|selected| {
+            let calls = &calls;
+            async move {
+                calls.set(calls.get() + 1);
+                assert_eq!(get_display_format(), FormatMode::Bank);
+                crate::console::record_console_output(ConsoleStream::Stdout, "outer é\n")?;
+                disp_builtin(
+                    Value::Num(12.5),
+                    test_support::builtin_arguments(Vec::new()),
+                )
+                .await?;
+                let inner_authority = CapturedHostAllocation::capture(&selected).unwrap();
+                let (inner, captured) = selected.with_formatted_display_capture(
+                    DisplayPresentation {
+                        numeric: FormatMode::ShortE,
+                        ..Default::default()
+                    },
+                    &inner_authority,
+                )?;
+                inner
+                    .construct_result_unboxed(|_| async {
+                        calls.set(calls.get() + 1);
+                        assert_eq!(get_display_format(), FormatMode::ShortE);
+                        crate::console::record_console_output(ConsoleStream::Stderr, "inner 🙂\n")?;
+                        Ok(())
+                    })
+                    .await?;
+                let text =
+                    formatted_text::finish_captured_display(&selected, &inner_authority, captured)?;
+                assert_eq!(get_display_format(), FormatMode::Bank);
+                crate::console::record_console_output(ConsoleStream::Stdout, "outer resume\n")?;
+                Ok((text, calls.get()))
+            }
+        }))
+        .unwrap();
+    let outer_text =
+        formatted_text::finish_captured_display(&runtime, &authority, captured).unwrap();
+    assert_eq!(outer_calls, 2);
+    assert_eq!(calls.get(), 2);
+    assert_eq!(inner_text, Value::string("inner 🙂\n"));
+    assert_eq!(outer_text, Value::string("outer é\n12.50\nouter resume\n"));
+    assert_eq!(get_display_format(), FormatMode::Long);
+    drop((inner_text, outer_text));
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert!(crate::console::take_thread_buffer().is_empty());
 }
 
@@ -257,22 +364,18 @@ fn formatted_display_text_scalar_admission_refuses_capacity_cancel_and_unowned_r
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
     let (runtime, ledger) = managed_display_context(16_384);
-    for value in [
-        Value::string("first\nsecond"),
-        Value::Num(12.5),
-        Value::LogicalArray(LogicalArray::new(vec![1, 0], vec![1, 2]).unwrap()),
-    ] {
-        assert!(
-            futures::executor::block_on(formatted_text::formatted_display_text_builtin(
-                Some(runtime.clone()),
-                value,
-                test_support::builtin_arguments(Vec::new()),
-            ))
-            .is_err()
-        );
-        assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
-        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    }
+    let error = futures::executor::block_on(formatted_text::formatted_display_text_builtin(
+        Some(runtime.clone()),
+        Value::Symbolic(SymbolicExpr::variable("not_a_measured_text_renderer")),
+        test_support::builtin_arguments(Vec::new()),
+    ))
+    .unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:Placement:InsufficientResourceEvidence")
+    );
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     let source = runmat_execution::cancellation::CancellationSource::new();
     let runtime = runtime.with_cancellation_token(source.token());
     source.cancel(runmat_execution::CancellationReason::User);

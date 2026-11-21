@@ -198,6 +198,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     let rejected = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         changed_request,
         None,
+        None,
         cancellation.token(),
         scratch.path(),
         None,
@@ -216,6 +217,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     assert!(receipt.is_some());
     let executed = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         stored.request,
+        None,
         None,
         cancellation.token(),
         scratch.path(),
@@ -293,7 +295,7 @@ async fn selected_profile_ipc(
         "actual V15 config alone cannot opt an ordinary client in"
     );
     assert!(ordinary
-        .submit_selected_script_graph(submission.clone())
+        .submit_selected_script_graph(submission.clone(), None)
         .await
         .is_err());
     let mut unconfigured = config.clone();
@@ -329,7 +331,7 @@ async fn selected_profile_ipc(
         .unwrap();
         assert!(
             mismatched
-                .submit_selected_script_graph(submission.clone())
+                .submit_selected_script_graph(submission.clone(), None)
                 .await
                 .is_err(),
             "mismatched profile cannot rebootstrap or publish"
@@ -339,7 +341,7 @@ async fn selected_profile_ipc(
             "profile mismatch must not bootstrap a replacement authority"
         );
         let (returned, disposition) = selected
-            .submit_selected_script_graph(submission.clone())
+            .submit_selected_script_graph(submission.clone(), None)
             .await
             .unwrap();
         assert_eq!(returned.handle.id, job);

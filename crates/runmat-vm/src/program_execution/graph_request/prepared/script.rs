@@ -1,8 +1,11 @@
 //! One selected Script uses the existing Runtime fork, Base projection,
 //! interpreter completion ticket and lifecycle host. No caller workspace or
 //! source service is retained by this worker scope.
+use super::super::worker_admission::ScriptWorkerPorts;
 use super::*;
-use runmat_runtime::context::{RuntimeLifecycleHost, RuntimeWorkspaceService};
+use runmat_runtime::context::{
+    RuntimeLifecycleHost, RuntimeWorkspaceService, WorkerAttachmentsGuard,
+};
 use runmat_runtime::workspace::{
     BaseWorkspaceOwner, BaseWorkspaceProjectionService, BaseWorkspaceService,
     WorkspaceProjectionPublication,
@@ -25,6 +28,7 @@ pub(super) struct ScriptWorkerHost {
     projection: Rc<BaseWorkspaceProjectionService>,
     pub(super) runtime: RuntimeContext,
     _base: BaseRetirement,
+    _attachments: Option<WorkerAttachmentsGuard>,
 }
 
 struct BaseRetirement {
@@ -44,9 +48,16 @@ impl Drop for BaseRetirement {
 impl ScriptWorkerHost {
     pub(super) fn prepare(
         parent: &RuntimeContext,
-        console: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
+        ports: ScriptWorkerPorts,
     ) -> Result<Self, runmat_runtime::RuntimeError> {
+        let ScriptWorkerPorts {
+            console,
+            attachments,
+        } = ports;
         let runtime = parent.fork_selected_script_worker()?;
+        let attachments = attachments
+            .map(|receipt| runtime.enter_selected_script_attachments(receipt))
+            .transpose()?;
         let owner = BaseWorkspaceOwner::new();
         let projection = Rc::new(BaseWorkspaceProjectionService::new_for_context(
             owner
@@ -96,6 +107,7 @@ impl ScriptWorkerHost {
                 runtime: runtime.clone(),
                 owner,
             },
+            _attachments: attachments,
             runtime,
         })
     }

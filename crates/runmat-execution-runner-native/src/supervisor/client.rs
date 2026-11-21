@@ -74,7 +74,9 @@ impl LocalSupervisorClient {
     pub(crate) async fn submit_selected_script_graph(
         &self,
         submission: GraphBatchSubmission,
+        original: Option<&CancellationToken>,
     ) -> NativeExecutionResult<(LocalJobRecord, JobSubmissionDisposition)> {
+        require_live_submission(original)?;
         self.check_script_profile()?;
         if !submission.is_script_workspace() {
             return Err(NativeExecutionError::Protocol(
@@ -89,9 +91,12 @@ impl LocalSupervisorClient {
         let outputs = submission.request.recipe.outputs.clone();
         self.connect_or_start().await?;
         let result = submitted(
-            self.request(SupervisorCommand::SubmitGraph {
-                submission: Box::new(submission),
-            })
+            self.request_before_publish(
+                SupervisorCommand::SubmitGraph {
+                    submission: Box::new(submission),
+                },
+                original,
+            )
             .await?,
         )?;
         validate_script_acceptance(&result.0, expected, &outputs, self.local_fea_organization)?;

@@ -198,17 +198,21 @@ impl FunctionRegistry {
         binding: &BoundFunctionBinding,
     ) -> Result<(runmat_runtime::context::RuntimeContext, bool), runmat_runtime::RuntimeError> {
         let (runtime, selected) = runtime.take_selected_method_body_for(binding)?;
-        let Some((facts, expected, dispatch)) = selected else {
+        let Some((facts, declaration, dispatch)) = selected else {
             let admitted = runtime.has_admitted_selected_method_frame_for(binding);
             return Ok((runtime, admitted));
         };
-        let product =
-            self.validate_selected_receiver_method_dispatch(binding, &facts, &expected, dispatch)?;
+        let product = self.validate_selected_receiver_method_dispatch(
+            binding,
+            &facts,
+            &declaration.owner,
+            dispatch,
+        )?;
         let runtime = product
             .invocation_runtime(runtime)?
             .with_selected_object_class(facts);
         let runtime =
-            runtime.with_admitted_selected_method_frame(expected, binding.clone(), dispatch)?;
+            runtime.with_admitted_selected_method_frame(declaration, binding, dispatch)?;
         Ok((runtime, true))
     }
 

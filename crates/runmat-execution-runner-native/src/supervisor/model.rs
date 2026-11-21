@@ -287,10 +287,18 @@ impl GraphBatchSubmission {
             ));
         }
         if let Some(attachments) = &self.attached_task_hooks {
-            if self.task.is_none() || self.is_script_workspace() {
-                return Err(NativeExecutionError::Configuration(
-                    "explicit Graph attachments require a retained scheduled callable".into(),
+            if attachments.has_streamed_entries() {
+                return Err(NativeExecutionError::Protocol(
+                    "streamed attachment objects lack a selected durable staging admission".into(),
                 ));
+            }
+            if self.task.is_none() {
+                return Err(NativeExecutionError::Configuration(
+                    "explicit Graph attachments require a retained scheduled task".into(),
+                ));
+            }
+            if self.is_script_workspace() {
+                attachments.require_data_only().map_err(NativeExecutionError::Protocol)?;
             }
             attachments
                 .validate()

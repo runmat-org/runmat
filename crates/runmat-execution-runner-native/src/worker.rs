@@ -64,6 +64,7 @@ async fn run_parquet_worker(
         request,
         scope,
         host,
+        pool_attachments,
     } = bootstrap.take_launch()?;
     let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request else {
         return Err(NativeExecutionError::Protocol(
@@ -73,6 +74,11 @@ async fn run_parquet_worker(
     if scope.is_some() || host.is_some() {
         return Err(NativeExecutionError::Protocol(
             "Parquet selected process must not install a program host".into(),
+        ));
+    }
+    if pool_attachments.is_some() {
+        return Err(NativeExecutionError::Protocol(
+            "Parquet selected process cannot receive program pool attachments".into(),
         ));
     }
     parquet::run(*selected_parquet_v1, &bootstrap.channel).await
@@ -85,6 +91,7 @@ async fn run_program_worker(
         request,
         scope: fea_scope,
         host: independent_fea_host,
+        pool_attachments,
     } = bootstrap.take_launch()?;
     // No provider is initialized before the private parent supplied and
     // validated its launch. Meshing uses the same bootstrap without GPU setup.
@@ -138,15 +145,15 @@ async fn run_program_worker(
 
     let response = match &fea_scope {
         Some(scope) => scope
-            .run_checked_future(execute_launch(request, channel.clone(), collective))
+            .run_checked_future(execute_launch(request, channel.clone(), collective, pool_attachments))
             .await
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?,
         None => match independent_fea_host {
             Some(host) => {
-                host.run_future(execute_launch(request, channel.clone(), collective))
+                host.run_future(execute_launch(request, channel.clone(), collective, pool_attachments))
                     .await
             }
-            None => execute_launch(request, channel.clone(), collective).await,
+            None => execute_launch(request, channel.clone(), collective, pool_attachments).await,
         },
     };
     let fea_outcome = match &response {
@@ -205,6 +212,7 @@ async fn execute_launch(
     request: WorkerLaunchRequest,
     channel: collective::WorkerControlChannel,
     collective: Option<std::rc::Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
+    pool_attachments: Option<Box<crate::pool_attachments::PoolAttachmentSnapshot>>,
 ) -> NativeExecutionResult<WorkerExecutionOutcome> {
     match request {
         WorkerLaunchRequest::ReservedFeaProxy { .. } => Err(NativeExecutionError::Protocol(
@@ -233,7 +241,7 @@ async fn execute_launch(
         },
         WorkerLaunchRequest::Reserved(reserved) => {
             let (response, captured) =
-                console::execute_reserved(*reserved, None, channel.writer().clone(), collective)
+                console::execute_reserved(*reserved, None, channel.writer().clone(), collective, pool_attachments)
                     .await?;
             let console = captured
                 .as_ref()
@@ -255,6 +263,7 @@ async fn execute_launch(
                 Some(console_budget),
                 channel.writer().clone(),
                 collective,
+                pool_attachments,
             )
             .await?;
             let console = captured
@@ -269,7 +278,7 @@ async fn execute_launch(
             })
         }
         WorkerLaunchRequest::StagedGraph(staged) => {
-            execute_staged_graph(staged.staged_graph_v10, channel).await
+            execute_staged_graph(staged.staged_graph_v10, channel, pool_attachments).await
         }
         WorkerLaunchRequest::SelectedParquet { .. } => Err(NativeExecutionError::Protocol(
             "Parquet partition cannot be invoked as a language program".into(),
@@ -280,6 +289,7 @@ async fn execute_launch(
 async fn execute_staged_graph(
     reference: StagedGraphWorkerReference,
     channel: collective::WorkerControlChannel,
+    pool_attachments: Option<Box<crate::pool_attachments::PoolAttachmentSnapshot>>,
 ) -> NativeExecutionResult<WorkerExecutionOutcome> {
     let attempt_id = reference.assignment.attempt_id;
     reference
@@ -304,6 +314,11 @@ async fn execute_staged_graph(
         },
         script_grant,
     ) = open_staged_graph(reference)?;
+    if pool_attachments.is_some() && (request.job_id.is_some() || attached_task_hooks.is_some() || script_grant.is_some()) {
+        return Err(NativeExecutionError::Protocol(
+            "pool attachments cannot share a durable Graph invocation".into(),
+        ));
+    }
     let attached_bytes = attached_task_hooks
         .as_ref()
         .map(crate::supervisor::ExplicitGraphTaskHooks::validate)
@@ -314,11 +329,13 @@ async fn execute_staged_graph(
         .invocation_controls
         .as_ref()
         .and_then(|controls| controls.console);
-    if console_budget.is_some() || attached_task_hooks.is_some() {
+    if console_budget.is_some() || attached_task_hooks.is_some() || pool_attachments.is_some() {
+        let pool_memory = pool_attachments.as_ref().map(|data| data.memory_bytes()).transpose()?.unwrap_or_default();
         let original_floor = request
             .input_allocation_floor_bytes(wire_bytes)
             .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?
             .checked_add(attached_bytes)
+            .and_then(|bytes| bytes.checked_add(pool_memory))
             .ok_or_else(|| {
                 NativeExecutionError::Protocol("Graph attachment memory floor overflows".into())
             })?;
@@ -360,6 +377,7 @@ async fn execute_staged_graph(
     let execution = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         request,
         attached_task_hooks.map(|hooks| (hooks, resources.scratch_bytes)),
+        pool_attachments.map(|data| (*data, resources.scratch_bytes)),
         cancellation.token(),
         std::path::Path::new(&scratch),
         console_host.clone(),
@@ -468,11 +486,7 @@ pub(crate) fn open_staged_graph_in_store(
     if stored.request.assignment.is_some()
         || (stored.attached_task_hooks.is_some()
             && (stored.request.job_id.is_none()
-                || reference.assignment.backend != runmat_execution::PoolBackend::LocalProcesses
-                || matches!(
-                    &stored.request.roots,
-                    runmat_execution_artifact::GraphInvocationRoots::ScriptWorkspace { .. }
-                )))
+                || reference.assignment.backend != runmat_execution::PoolBackend::LocalProcesses))
         || stored.request.context != reference.context
         || stored.request.requested_outputs != reference.requested_outputs
     {
@@ -497,6 +511,7 @@ pub(crate) fn open_staged_graph_in_store(
         Some(VerifiedStagedScriptGrant::from_private_parent(
             &stored.request,
             &reference,
+            stored.attached_task_hooks.as_ref(),
         )?)
     } else {
         None

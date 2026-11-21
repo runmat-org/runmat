@@ -138,24 +138,43 @@ impl<'a> FinitePreview<'a> {
         widths: &mut [usize],
         presentation: runmat_value::DisplayPresentation,
     ) -> std::fmt::Result {
+        self.write_preview(out, widths, presentation, PreviewEnding::Console)
+    }
+
+    pub(super) fn write_capture(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        widths: &mut [usize],
+        presentation: runmat_value::DisplayPresentation,
+    ) -> std::fmt::Result {
+        self.write_preview(out, widths, presentation, PreviewEnding::Capture)
+    }
+
+    fn write_preview(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        widths: &mut [usize],
+        presentation: runmat_value::DisplayPresentation,
+        ending: PreviewEnding,
+    ) -> std::fmt::Result {
         match self {
             Self::Atom(atom) => {
                 atom.write(out, presentation.numeric)?;
                 out.write_char('\n')
             }
-            Self::Dense(grid) => grid.write_console(out, widths, presentation),
+            Self::Dense(grid) => grid.write_preview(out, widths, presentation, ending),
             Self::Sparse(value) => value.write_display(out, presentation.numeric),
-            Self::Text(text) => text.write_console(out, widths),
-            Self::Cell(cell) => cell.write_console(out, widths, presentation),
+            Self::Text(text) => text.write_preview(out, widths, ending),
+            Self::Cell(cell) => cell.write_preview(out, widths, presentation, ending),
             Self::Table(table) => {
-                with_console_text(out, |out| table.write(out, widths, presentation))
+                with_preview_text(out, ending, |out| table.write(out, widths, presentation))
             }
-            Self::Datetime(dates) => with_console_text(out, |out| {
+            Self::Datetime(dates) => with_preview_text(out, ending, |out| {
                 dates
                     .write_display(out, widths)
                     .map_err(|_| std::fmt::Error)
             }),
-            Self::Duration(duration) => with_console_text(out, |out| {
+            Self::Duration(duration) => with_preview_text(out, ending, |out| {
                 duration
                     .write_display(out, widths)
                     .map_err(|_| std::fmt::Error)
@@ -165,7 +184,7 @@ impl<'a> FinitePreview<'a> {
             Self::StructArray(value) => writeln!(out, "{value}"),
             Self::ObjectArray(value) => writeln!(out, "{value}"),
             Self::ObjectSummary(value) => writeln!(out, "{value}"),
-            Self::Struct(value) => value.write_console(out, presentation),
+            Self::Struct(value) => value.write_preview(out, presentation, ending),
         }
     }
 }

@@ -15,7 +15,7 @@ pub(super) async fn submit(
             "batch Script must be nonempty nonmissing scalar text",
         ));
     }
-    let (profile, workspace) = script_options(&values[1..], explicit_cluster)?;
+    let options = script_options(&values[1..], explicit_cluster)?;
     if !matches!(
         target,
         runmat_runtime::parallel::cluster::BatchJobTarget::Local
@@ -36,7 +36,7 @@ pub(super) async fn submit(
         "batch",
         "Script capture and native transport require unrestricted workspace",
     )?;
-    if let Some(profile) = profile {
+    if let Some(profile) = options.profile {
         let text = String::try_from(profile).map_err(|_| {
             crate::interpreter::errors::mex(
                 "RunMat:batch:InvalidProfile",
@@ -50,23 +50,38 @@ pub(super) async fn submit(
             ));
         }
     }
+    let paths = options
+        .attachments
+        .map(|value| runmat_runtime::execution::pinned_attachment_paths(
+            value, &context.runtime, runmat_runtime::execution::AttachmentCaller::Batch,
+        ))
+        .transpose()?
+        .unwrap_or_default();
     let source = context
         .runtime
         .service_ports()
         .require_source_evaluation("batch Script capture")
         .map_err(runmat_runtime::context::RuntimeCapabilityError::into_runtime_error)?;
     let capture = source
-        .capture_batch_script(&context.runtime, script, workspace)?
+        .capture_batch_script(&context.runtime, script, options.workspace)?
         .await?;
     let options = context
         .runtime
         .execution()
         .local_job_options()
         .map_err(execution_error)?;
-    let job = context
-        .runtime
-        .execution()
-        .submit_script_in_context(capture, options, &context.runtime)
+    let execution = context.runtime.execution();
+    let pending = if paths.is_empty() {
+        execution.submit_script_in_context(capture, options, &context.runtime)
+    } else {
+        execution.submit_script_with_attachment_inputs_in_context(
+            capture,
+            options,
+            paths,
+            &context.runtime,
+        )
+    };
+    let job = pending
         .map_err(execution_error)?
         .await
         .map_err(execution_error)?;
@@ -74,33 +89,41 @@ pub(super) async fn submit(
     Ok(())
 }
 
+#[derive(Default)]
+struct ScriptOptions<'a> {
+    profile: Option<&'a Value>,
+    workspace: Option<&'a Value>,
+    attachments: Option<&'a Value>,
+}
+
 fn script_options(
     values: &[Value],
     explicit_cluster: bool,
-) -> Result<(Option<&Value>, Option<&Value>), RuntimeError> {
+) -> Result<ScriptOptions<'_>, RuntimeError> {
     if values.len() % 2 != 0 {
         return Err(crate::interpreter::errors::mex(
             "RunMat:batch:UnsupportedSignature",
             "batch Script options require name-value pairs",
         ));
     }
-    let mut profile = None;
-    let mut workspace = None;
+    let mut options = ScriptOptions::default();
     for pair in values.chunks_exact(2) {
-        if batch_option_name(&pair[0], "Profile") && profile.is_none() {
-            profile = batch_profile_option(pair, explicit_cluster)?;
-        } else if batch_option_name(&pair[0], "Workspace") && workspace.is_none() {
+        if batch_option_name(&pair[0], "Profile") && options.profile.is_none() {
+            options.profile = batch_profile_option(pair, explicit_cluster)?;
+        } else if batch_option_name(&pair[0], "Workspace") && options.workspace.is_none() {
             if !matches!(pair[1], Value::Struct(_)) {
                 return Err(crate::interpreter::errors::mex(
                     "RunMat:batch:InvalidWorkspace",
                     "batch Workspace must be a scalar Struct",
                 ));
             }
-            workspace = Some(&pair[1]);
+            options.workspace = Some(&pair[1]);
+        } else if batch_option_name(&pair[0], "AttachedFiles") && options.attachments.is_none() {
+            options.attachments = Some(&pair[1]);
         } else {
             return Err(crate::interpreter::errors::mex("RunMat:batch:UnsupportedSignature",
-                "batch Script accepts one Workspace and one Profile option; other or repeated options are unsupported"));
+                "batch Script accepts one Workspace, one Profile, and one AttachedFiles option; other or repeated options are unsupported"));
         }
     }
-    Ok((profile, workspace))
+    Ok(options)
 }

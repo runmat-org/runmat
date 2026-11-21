@@ -3,7 +3,9 @@
 use super::{
     materialize_call, FutureState, NativeExecutionService, RunningCompletion, State, TaskRecord,
 };
-use crate::driver::{LocalDriver, LocalGraphSubmission, LocalProgramSubmission};
+use crate::driver::{
+    LocalDriver, LocalGraphSubmission, LocalPoolSubmission, LocalProgramSubmission,
+};
 use runmat_execution::{CancellationReason, FutureHandle, TaskHandle, TaskId};
 use runmat_runtime::execution::{
     DeferredCall, DeferredProgram, ExecutionServiceError, GraphResultReceipt,
@@ -214,8 +216,10 @@ pub(super) fn spawn(
     service: &NativeExecutionService,
     future: &FutureHandle,
     owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
+    pool: Option<&runmat_execution::PoolHandle>,
 ) -> Result<TaskHandle, ExecutionServiceError> {
     service.validate_scope(future.scope_id)?;
+    let pool_epoch = service.driver.pool_work_epoch();
     let (reservation_id, call) = reserve(&service.state, future)?;
     let mut guard = MaterializationGuard {
         state: &service.state,
@@ -259,6 +263,10 @@ pub(super) fn spawn(
     };
 
     guard.task_id = Some(task_id);
+    let pool = LocalPoolSubmission {
+        epoch: pool_epoch,
+        attachments: service.pool_attachments_for(pool)?,
+    };
     guard.submitting = true;
     let submitted = match prepared {
         PreparedSubmission::Direct(prepared) => {
@@ -271,7 +279,7 @@ pub(super) fn spawn(
             } = *prepared;
             service
                 .driver
-                .submit_with_control(
+                .submit_pool_direct(
                     LocalProgramSubmission {
                         task_id,
                         callable,
@@ -285,6 +293,7 @@ pub(super) fn spawn(
                         console: call.console,
                     },
                     owner,
+                    pool,
                 )
                 .map(|completion| (completion, None))
         }
@@ -292,7 +301,7 @@ pub(super) fn spawn(
             let PreparedGraphSubmission { request, receipt } = *prepared;
             service
                 .driver
-                .submit_graph_with_control(
+                .submit_pool_graph(
                     LocalGraphSubmission {
                         task_id,
                         request,
@@ -300,6 +309,7 @@ pub(super) fn spawn(
                         task: None,
                     },
                     owner,
+                    pool,
                 )
                 .map(|completion| (completion, Some(receipt)))
         }

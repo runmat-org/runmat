@@ -420,8 +420,7 @@ pub(crate) fn prepare_mat_preflighted_element<'a>(
                     .with_selected_object_class(std::rc::Rc::clone(&facts))
                     .with_selected_method_body(
                         std::rc::Rc::clone(&facts),
-                        method.owner.clone(),
-                        binding.clone(),
+                        std::sync::Arc::clone(&method.declaration),
                     );
                 let arguments = crate::execution::RootedValues::copy_leased_arguments(
                     std::slice::from_ref(&value),
@@ -728,8 +727,7 @@ pub(crate) async fn restore_mat_object_element(
                 .with_selected_object_class(std::rc::Rc::clone(facts))
                 .with_selected_method_body(
                     std::rc::Rc::clone(facts),
-                    method.owner.clone(),
-                    binding.clone(),
+                    std::sync::Arc::clone(&method.declaration),
                 );
             return payload
                 .with_owned_async(|value| async move {

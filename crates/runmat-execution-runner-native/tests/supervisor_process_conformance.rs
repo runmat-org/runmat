@@ -98,6 +98,10 @@ async fn wait_for_stop(path: PathBuf) {
 }
 
 async fn run_parent() {
+    if std::env::args().any(|argument| argument == "--selected-script-only") {
+        selected_script::run().await;
+        return;
+    }
     fixture::verify_unwind().await;
     let stop = SupervisorFixture::new("custom-authority");
     let root = stop.root().to_path_buf();

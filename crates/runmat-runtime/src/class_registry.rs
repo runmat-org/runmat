@@ -823,6 +823,18 @@ pub fn lookup_method(
     lookup_member(class_name, |class| class.methods.get(method).cloned())
 }
 
+/// Test whether ordinary dispatch would need instance-method selection,
+/// without cloning or admitting any method metadata.
+pub(crate) fn has_named_instance_method(class: &ClassIdentity, method: &str) -> bool {
+    with_lookup_member(class, |_, definition| {
+        definition
+            .methods
+            .get(method)
+            .map(|method| !method.is_static)
+    })
+    .unwrap_or(false)
+}
+
 pub fn lookup_event(
     class_name: &ClassIdentity,
     event: &MemberName,
@@ -1012,19 +1024,32 @@ fn lookup_member<T>(
     class_name: &ClassIdentity,
     mut member: impl FnMut(&RuntimeClass) -> Option<T>,
 ) -> Option<(T, ClassIdentity)> {
+    with_lookup_member(class_name, |name, class| {
+        member(class).map(|value| (value, name.clone()))
+    })
+}
+
+fn with_lookup_member<T>(
+    class_name: &ClassIdentity,
+    mut member: impl FnMut(&ClassIdentity, &RuntimeClass) -> Option<T>,
+) -> Option<T> {
     let selected = selected_projection();
     with_state(|state| {
-        let mut current = Some(class_name.clone());
-        let mut visited = HashSet::new();
-        while let Some(name) = current {
-            if !visited.insert(name.clone()) {
-                break;
+        let mut current = class_name;
+        // Every effective definition comes from one of these two owner maps.
+        // Following one parent per definition cannot discover a new member
+        // beyond this bound, even if a legacy registration carries a cycle.
+        let maximum = state.classes.len().saturating_add(
+            selected
+                .as_ref()
+                .map_or(0, |projection| projection.classes.len()),
+        );
+        for _ in 0..maximum {
+            let class = effective_class(state, selected.as_deref(), current)?;
+            if let Some(value) = member(current, class) {
+                return Some(value);
             }
-            let class = effective_class(state, selected.as_deref(), &name)?;
-            if let Some(value) = member(class) {
-                return Some((value, name));
-            }
-            current = class.parent.clone();
+            current = class.parent.as_ref()?;
         }
         None
     })

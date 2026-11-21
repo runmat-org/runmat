@@ -5,11 +5,14 @@
 //! them in a separate retained root. Program/foreign staging is not evidence
 //! of a job attachment root.
 use super::{RuntimeContext, RuntimeContextState};
-use runmat_execution::{JobId, ProgramExecutionAssignment};
+use runmat_execution::{cancellation::CancellationToken, JobId, ProgramExecutionAssignment};
+use runmat_filesystem::InvocationFilesystem;
 use std::{
     collections::BTreeMap,
+    io,
     path::{Component, Path, PathBuf},
     rc::Rc,
+    sync::{Arc, Weak},
 };
 
 mod task_hooks;
@@ -60,6 +63,20 @@ pub struct WorkerAttachedFile {
 pub trait RuntimeWorkerAttachmentRoot: std::fmt::Debug {
     fn root(&self) -> &Path;
     fn top_level_entries(&self) -> &[WorkerAttachedFile];
+
+    /// Isolated durable Scripts may only read the files in this host-issued
+    /// attempt root. Implementations must bind the exact staged inventory and
+    /// refuse acquisition/read after the private lease or cancellation ends.
+    fn script_read_filesystem(
+        &self,
+        _lifetime: Weak<()>,
+        _cancellation: CancellationToken,
+    ) -> io::Result<InvocationFilesystem> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "attachment host has no isolated Script read service",
+        ))
+    }
 }
 
 #[derive(Debug)]
@@ -70,6 +87,18 @@ pub struct CapturedWorkerAttachments {
 }
 
 impl CapturedWorkerAttachments {
+    /// Verify an ordinary data receipt before passing it into an isolated
+    /// Script Runtime whose assignment has not been installed yet.
+    pub fn is_script_data_for(
+        &self,
+        assignment: &ProgramExecutionAssignment,
+        job: JobId,
+    ) -> bool {
+        self.invocation.assignment.as_ref() == Some(assignment)
+            && self.invocation.job == Some(job)
+            && self.task_hooks.is_empty()
+    }
+
     /// Called by the host after captured-byte admission and private staging.
     /// These structural checks do not authenticate an arbitrary filesystem root.
     pub fn from_host_root(
@@ -153,9 +182,26 @@ fn normal_absolute(path: &Path) -> bool {
 pub struct WorkerAttachmentsGuard {
     state: Rc<RuntimeContextState>,
     previous: Option<Rc<CapturedWorkerAttachments>>,
+    previous_filesystem: Option<ScriptAttachmentFilesystem>,
+    lifetime: Option<Arc<()>>,
 }
+
+pub(super) struct ScriptAttachmentFilesystem {
+    filesystem: InvocationFilesystem,
+    cancellation: CancellationToken,
+}
+
+impl std::fmt::Debug for ScriptAttachmentFilesystem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ScriptAttachmentFilesystem")
+            .finish_non_exhaustive()
+    }
+}
+
 impl Drop for WorkerAttachmentsGuard {
     fn drop(&mut self) {
+        drop(self.lifetime.take());
+        *self.state.script_attachment_filesystem.borrow_mut() = self.previous_filesystem.take();
         *self.state.worker_attachments.borrow_mut() = self.previous.take();
     }
 }
@@ -170,7 +216,75 @@ impl RuntimeContext {
         WorkerAttachmentsGuard {
             state: Rc::clone(self.state()),
             previous: self.state().worker_attachments.replace(attachments),
+            previous_filesystem: self.state().script_attachment_filesystem.replace(None),
+            lifetime: None,
         }
+    }
+
+    /// Adopt the already-verified Script data receipt before publishing the
+    /// child frame. The resolver exposes it only inside its matched assignment.
+    pub fn enter_selected_script_attachments(
+        &self,
+        attachments: Rc<CapturedWorkerAttachments>,
+    ) -> Result<WorkerAttachmentsGuard, crate::RuntimeError> {
+        let invalid = |message: String| {
+            crate::build_runtime_error(message)
+                .with_identifier("RunMat:GraphScriptWorkerAuthority")
+                .build()
+        };
+        if !self.service_ports().accepts_script_attachment_filesystem()
+            || !attachments.task_hooks.is_empty()
+            || attachments.invocation.job.is_none()
+            || !attachments
+                .invocation
+                .assignment
+                .as_ref()
+                .is_some_and(|assignment| {
+                    assignment.backend == runmat_execution::PoolBackend::LocalProcesses
+                })
+        {
+            return Err(invalid(
+                "invalid isolated Script attachment filesystem owner".into(),
+            ));
+        }
+        let lifetime = Arc::new(());
+        let cancellation = self.cancellation();
+        let cancelled = || {
+            crate::execution::ExecutionServiceError::Cancelled.into_runtime_error_in_context(Some(self))
+        };
+        if cancellation.is_cancelled() {
+            return Err(cancelled());
+        }
+        let filesystem = attachments
+            .root
+            .script_read_filesystem(Arc::downgrade(&lifetime), cancellation.clone());
+        if cancellation.is_cancelled() {
+            return Err(cancelled());
+        }
+        let filesystem = filesystem.map_err(|error| invalid(error.to_string()))?;
+        let mut guard = self.enter_worker_attachments(Some(attachments));
+        *self.state().script_attachment_filesystem.borrow_mut() =
+            Some(ScriptAttachmentFilesystem {
+                filesystem,
+                cancellation,
+            });
+        guard.lifetime = Some(lifetime);
+        Ok(guard)
+    }
+
+    pub(super) fn selected_script_attachment_filesystem(&self) -> Option<InvocationFilesystem> {
+        if self.is_cancelled()
+            || !self.service_ports().accepts_script_attachment_filesystem()
+            || self.worker_attachments().is_none()
+        {
+            return None;
+        }
+        self.state()
+            .script_attachment_filesystem
+            .borrow()
+            .as_ref()
+            .filter(|owner| owner.cancellation.same_generation(&self.cancellation()))
+            .map(|owner| owner.filesystem.clone())
     }
     pub(crate) fn worker_attachments(&self) -> Option<Rc<CapturedWorkerAttachments>> {
         self.state()

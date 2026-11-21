@@ -33,12 +33,13 @@ enum Command {
     SubmitGraph {
         program: Box<runmat_execution_artifact::GraphExecutionRequest>,
         options: runmat_runtime::execution::DurableJobOptions,
-        attachments: Option<PendingGraphTaskHooks>,
+        attachments: Option<PendingGraphAttachments>,
         response: mpsc::Sender<Result<SubmittedJob, ExecutionServiceError>>,
     },
     SubmitScript {
         program: Box<runmat_execution_artifact::GraphExecutionRequest>,
         options: runmat_runtime::execution::DurableJobOptions,
+        attachments: Option<PendingGraphAttachments>,
         response: mpsc::Sender<Result<SubmittedJob, ExecutionServiceError>>,
     },
     /// One non-blocking inspection. No bridge command waits for task lifetime,
@@ -88,9 +89,23 @@ pub(crate) struct SubmittedJob {
 
 /// Retain the submitting invocation's token until the authenticated request
 /// begins publication. It is local control state, never worker wire data.
-pub(crate) struct PendingGraphTaskHooks {
+pub(crate) struct PendingGraphAttachments {
     pub files: ExplicitGraphTaskHooks,
     pub original: CancellationToken,
+}
+
+impl PendingGraphAttachments {
+    pub(crate) fn from_capture(
+        capture: runmat_runtime::execution::CapturedExplicitGraphAttachments,
+    ) -> Result<Self, ExecutionServiceError> {
+        let (original, files) = capture.into_sources();
+        if original.is_cancelled() {
+            return Err(ExecutionServiceError::Cancelled);
+        }
+        let files = ExplicitGraphTaskHooks::from_capture(files)
+            .map_err(ExecutionServiceError::Failed)?;
+        Ok(Self { files, original })
+    }
 }
 
 pub(crate) const AWAIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -151,7 +166,7 @@ impl DurableJobBridge {
         &self,
         program: runmat_execution_artifact::GraphExecutionRequest,
         options: runmat_runtime::execution::DurableJobOptions,
-        attachments: Option<PendingGraphTaskHooks>,
+        attachments: Option<PendingGraphAttachments>,
     ) -> Result<SubmittedJob, ExecutionServiceError> {
         self.request(|response| Command::SubmitGraph {
             program: Box::new(program),
@@ -165,10 +180,12 @@ impl DurableJobBridge {
         &self,
         program: runmat_execution_artifact::GraphExecutionRequest,
         options: runmat_runtime::execution::DurableJobOptions,
+        attachments: Option<PendingGraphAttachments>,
     ) -> Result<SubmittedJob, ExecutionServiceError> {
         self.request(|response| Command::SubmitScript {
             program: Box::new(program),
             options,
+            attachments,
             response,
         })
     }
@@ -373,11 +390,12 @@ fn bridge_main(commands: mpsc::Receiver<Command>, selected: Option<LocalSupervis
             Command::SubmitScript {
                 program,
                 options,
+                attachments,
                 response,
             } => {
                 let result = runtime
                     .block_on(submit_original_graph(
-                        &client, *program, options, true, None,
+                        &client, *program, options, true, attachments,
                     ))
                     .map(|(record, disposition)| SubmittedJob {
                         handle: record.handle,
@@ -547,21 +565,16 @@ async fn submit_original_graph(
     program: runmat_execution_artifact::GraphExecutionRequest,
     options: runmat_runtime::execution::DurableJobOptions,
     script: bool,
-    attachments: Option<PendingGraphTaskHooks>,
+    attachments: Option<PendingGraphAttachments>,
 ) -> crate::NativeExecutionResult<(crate::supervisor::LocalJobRecord, JobSubmissionDisposition)> {
     use runmat_execution::task::{Callable, RetryPolicy, TaskRequest};
     if attachments
         .as_ref()
-        .is_some_and(|hooks| hooks.original.is_cancelled())
+        .is_some_and(|attachments| attachments.original.is_cancelled())
     {
         return Err(crate::NativeExecutionError::Cancelled);
     }
     let script_target = if script {
-        if attachments.is_some() {
-            return Err(crate::NativeExecutionError::Protocol(
-                "retained Graph attachments cannot use the Script provider admission".into(),
-            ));
-        }
         client.check_script_profile()?;
         Some(
             program
@@ -633,7 +646,9 @@ async fn submit_original_graph(
         retention_millis: options.retention_millis,
     };
     if script {
-        client.submit_selected_script_graph(submission).await
+        client
+            .submit_selected_script_graph(submission, original.as_ref())
+            .await
     } else {
         client
             .submit_graph_with_cancellation(submission, original.as_ref())

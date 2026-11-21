@@ -15,6 +15,7 @@ use crate::user_functions::{
     BoundFunctionInvoker, ExecutionSourceResolver, FunctionInvoker, FunctionResolver,
     ScopedNameTargetResolver, SemanticNameCandidates, SourceFunctionInfo,
 };
+use runmat_types::ClassIdentity;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -302,6 +303,10 @@ impl CallProjection {
     }
     pub(crate) fn class_access(&self) -> Option<Option<ClassAccessIdentity>> {
         self.class_access.current()
+    }
+
+    pub(crate) fn class_access_ref(&self) -> Option<Option<&ClassIdentity>> {
+        self.class_access.current_ref().map(Option::as_deref)
     }
 
     fn retire(&mut self, field: Field, token: u64) -> Option<CallProjectionRetirement> {

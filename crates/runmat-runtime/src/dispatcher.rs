@@ -1,3 +1,4 @@
+use crate::context::RuntimeContext;
 use crate::sequence::ResolveValueSequence;
 use crate::{build_runtime_error, make_cell_with_shape, RuntimeError};
 use runmat_accelerate_api::GpuTensorHandle;
@@ -143,6 +144,19 @@ fn current_class_access_context() -> Option<ClassAccessIdentity> {
 
 pub fn class_access_context() -> Option<ClassAccessIdentity> {
     current_class_access_context()
+}
+
+pub(crate) fn with_selected_class_access<T>(
+    runtime: &RuntimeContext,
+    read: impl FnOnce(Option<&ClassIdentity>) -> T,
+) -> T {
+    let projection = runtime.selected_call_projection();
+    let projection = projection.borrow();
+    if let Some(access) = projection.class_access_ref() {
+        return read(access);
+    }
+    drop(projection);
+    read(runtime.state().call.borrow().class_access.as_ref())
 }
 
 /// Return `true` when the passed value is a GPU-resident tensor handle.

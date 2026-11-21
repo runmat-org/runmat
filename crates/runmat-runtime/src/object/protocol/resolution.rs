@@ -5,9 +5,11 @@ use crate::RuntimeError;
 use runmat_types::{
     CallableFallbackPolicy, CallableIdentity, ClassIdentity, MemberAccess, MethodName,
 };
-use runmat_value::SelectedObjectClassFacts;
 use runmat_value::Value;
-use std::rc::Rc;
+use runmat_value::{
+    SelectedObjectClassFacts, SelectedObjectMethod, SelectedReceiverMethodDeclaration,
+};
+use std::{rc::Rc, sync::Arc};
 
 mod intra_class;
 
@@ -42,6 +44,50 @@ pub enum ResolvedObjectMethodTarget {
         runmat_types::ClassMethodOwner,
         runmat_value::BoundFunctionBinding,
     ),
+}
+
+/// A use of the receiver's immutable declaration, without constructing a
+/// second owned class identity, name or dispatch route list.
+pub(crate) struct RetainedObjectMethod<'a> {
+    pub(super) receiver: &'a Value,
+    pub(super) facts: Rc<SelectedObjectClassFacts>,
+    pub(super) declaration: Arc<SelectedReceiverMethodDeclaration>,
+}
+
+pub(crate) enum RetainedInstanceSelection<'a> {
+    Unselected,
+    Absent,
+    Selected(RetainedObjectMethod<'a>),
+}
+
+pub(crate) fn select_retained_instance_method<'a>(
+    runtime: &crate::context::RuntimeContext,
+    value: &'a Value,
+    name: &str,
+) -> Result<RetainedInstanceSelection<'a>, RuntimeError> {
+    let _entry = runtime.enter();
+    let Some(facts) = selected_receiver_facts(value)? else {
+        return Ok(RetainedInstanceSelection::Unselected);
+    };
+    let projection = crate::class_registry::checked_receiver_facts(&facts)?;
+    let declaration = crate::dispatcher::with_selected_class_access(runtime, |caller| {
+        resolve_retained_method(
+            &facts,
+            &projection,
+            name,
+            caller,
+            DeclaredMethodKind::Instance,
+        )
+        .map(|method| method.map(|method| Arc::clone(&method.declaration)))
+    })?;
+    Ok(match declaration {
+        Some(declaration) => RetainedInstanceSelection::Selected(RetainedObjectMethod {
+            receiver: value,
+            facts,
+            declaration,
+        }),
+        None => RetainedInstanceSelection::Absent,
+    })
 }
 
 /// A resolved object override, or default indexing when no override applies.
@@ -203,7 +249,7 @@ enum DeclaredMethodKind {
 }
 
 impl DeclaredMethodKind {
-    fn validate(self, is_static: bool, name: &MethodName) -> Result<(), RuntimeError> {
+    fn validate(self, is_static: bool, name: &str) -> Result<(), RuntimeError> {
         match (self, is_static) {
             (Self::Instance, false) | (Self::Static, true) => Ok(()),
             (Self::Instance, true) => Err(semantic_error(
@@ -224,37 +270,25 @@ fn selected_method_kind(
     access: &ObjectAccessContext,
     kind: DeclaredMethodKind,
 ) -> Result<Option<ResolvedObjectMethod>, RuntimeError> {
-    let Some(method) = facts.method(method_name) else {
+    if facts.method(method_name).is_none() {
         return Ok(None);
-    };
-    kind.validate(method.owner.is_static, method_name)?;
-    if method.is_abstract {
-        return Err(semantic_error(
-            "MethodAbstract",
-            format!("Method '{}' is abstract", method_name.0),
-        ));
     }
     let projection = crate::class_registry::checked_receiver_facts(facts)?;
-    if !projection.receiver_member_accessible(
-        &method.owner.declaring_class,
-        method.access,
+    let Some(method) = resolve_retained_method(
+        facts,
+        &projection,
+        method_name.display_name(),
         access.caller_class.as_ref(),
-    ) {
-        let (identifier, visibility) = match method.access {
-            MemberAccess::Protected => ("MethodProtected", "protected"),
-            _ => ("MethodPrivate", "private"),
-        };
-        return Err(semantic_error(
-            identifier,
-            format!("Method '{}' is {visibility}", method_name.0),
-        ));
-    }
-    let binding = facts.method_binding(method_name).ok_or_else(|| {
-        semantic_error(
-            "SelectedObjectMethodMissing",
-            "selected class method has no admitted body",
-        )
-    })?;
+        kind,
+    )?
+    else {
+        return Ok(None);
+    };
+    let binding = method
+        .binding
+        .as_ref()
+        .cloned()
+        .ok_or_else(missing_selected_body)?;
     Ok(Some(ResolvedObjectMethod {
         registry_generation: None,
         class: facts.class().clone(),
@@ -273,6 +307,50 @@ fn selected_method_kind(
         },
         access: method.access,
     }))
+}
+
+fn resolve_retained_method<'a>(
+    facts: &'a SelectedObjectClassFacts,
+    projection: &crate::class_registry::SelectedReceiverView,
+    name: &str,
+    caller_class: Option<&ClassIdentity>,
+    kind: DeclaredMethodKind,
+) -> Result<Option<&'a SelectedObjectMethod>, RuntimeError> {
+    let Some(method) = facts.method_named(name) else {
+        return Ok(None);
+    };
+    kind.validate(method.owner.is_static, name)?;
+    if method.is_abstract {
+        return Err(semantic_error(
+            "MethodAbstract",
+            format!("Method '{name}' is abstract"),
+        ));
+    }
+    if !projection.receiver_member_accessible(
+        &method.owner.declaring_class,
+        method.access,
+        caller_class,
+    ) {
+        let (identifier, visibility) = match method.access {
+            MemberAccess::Protected => ("MethodProtected", "protected"),
+            _ => ("MethodPrivate", "private"),
+        };
+        return Err(semantic_error(
+            identifier,
+            format!("Method '{name}' is {visibility}"),
+        ));
+    }
+    if method.binding.is_none() {
+        return Err(missing_selected_body());
+    }
+    Ok(Some(method))
+}
+
+fn missing_selected_body() -> RuntimeError {
+    semantic_error(
+        "SelectedObjectMethodMissing",
+        "selected class method has no admitted body",
+    )
 }
 
 pub fn resolve_object_protocol(
@@ -443,7 +521,7 @@ fn resolve_declared_object_method_kind(
         return Ok(None);
     };
     let method = &bound.declaration;
-    kind.validate(method.is_static, method_name)?;
+    kind.validate(method.is_static, method_name.display_name())?;
     if method.is_abstract {
         return Err(semantic_error(
             "MethodAbstract",

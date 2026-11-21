@@ -207,17 +207,15 @@ execute it. Stored Script validation checks the complete V15 product and exact
 original task; it does not issue execution authority. A nonserialized grant
 borrows the physical attempt lease and checks the persisted full batch digest,
 immutable assignment, exact selected configuration and pending revocation.
-Staging checks this seal again before adding the lease-owned job ID and hashing
-the complete Graph projection. The child verifies the existing private launch's
-stored digest, length, assignment and resource linkage, then binds a local
-receipt to the complete assigned Graph. The batch digest and staged Graph digest
-cover different envelopes; the private parent launch transfers authority between
-them. The child does not infer host support from arbitrary resource data.
-It passes the verified receipt and original console host into the opt-in VM
-preparation and existing workspace/cleanup owners. No ordinary client command or
-default capability advertisement enables this path. Selected producer and
-result-consumer paths below use this owner; native process-launch qualification
-remains required on the combined source.
+Staging checks this seal and the optional pinned-data manifest before adding the
+lease-owned job ID. The child verifies the existing private launch's stored
+digest, length, assignment and resource linkage, and checks the manifest again
+before materializing files. The durable batch and staged Graph digests cover
+different envelopes; both bind the attachments when present. The worker passes
+the verified Script receipt, original console host and optional data receipt
+into the opted-in VM preparation. Only the isolated Script workspace gets the
+attachment view for that exact job and assignment. Plain Script submissions
+leave the optional attachment field absent.
 
 The caller-side durable receipt has a separate private Script result role and
 rooted named cache. Its poll reuses the existing output cursor and adopted
@@ -296,6 +294,24 @@ retains the actual caller's generation and epoch before source selection and
 checks both afterward. The original workspace service must remain active and
 effect-authorized across that await.
 
+On this selected native path, `batch(script,'AttachedFiles',paths)` captures
+ordinary files or directory trees from the same pinned project. You can
+combine it with the explicit local-cluster form or with a local `Profile`,
+and with `Workspace`. The worker stages the exact captured bytes in attempt
+scratch. Call `getAttachedFilesFolder()` for its root or pass a suffix to
+look up an explicitly attached file or folder. To read a child of an
+attached directory, join its relative path to the returned directory.
+
+The existing inline retained payload admits up to 64 selected paths, 256
+entries including folder descendants, and 4 MiB of attachment bytes. These
+bounds apply to the attachment manifest and are independent of Script source
+and named workspace admission. Larger payloads require an artifact-backed
+transport. The selected pinned provider already exposes exact file sizes,
+paginated inventory, and immutable version range reads; a future transport
+can use those to publish verified content to the existing attempt artifact
+owner without embedding file contents in the job request. Script jobs do
+not admit executable task hooks.
+
 Publishing VM frames return a retained read-only view through their exact
 delegate, after their existing context, lifecycle and detach checks. The view
 does not retain a lower Base mutation issuer. Isolated frames return no view;
@@ -324,14 +340,15 @@ These assertions still require native qualification.
 The full MATLAB forms remain incomplete. Default isolated caller capture and
 isolated caller completion,
 expressions, job wildcard/regular-expression selection, other batch
-options, saved profiles, global and task-hook compatibility, attachment staging
+options, saved profiles, global and task-hook compatibility, streamed attachments,
 and remote Script execution remain pending. Default worker V15 advertisement
 is unchanged. The host controller's separate explicit wait-and-load method
 does not replace the terminal-only language `load` contract.
 
 The selected service accepts `batch(script,'Workspace',S)` with a scalar struct.
 Its fields replace the default client inputs; they are not merged with caller
-variables. A single local `Profile` option can accompany it in either order.
+variables. One local `Profile` option and one `AttachedFiles` option can
+accompany it in any order.
 Repeated options remain explicitly unsupported. The original argument is rooted
 and its container, activation, binding and data-leaf snapshot completes before
 the file chooser awaits. Immutable exception metadata alone retains its existing
@@ -358,6 +375,35 @@ assertions require native qualification.
 future = parfeval(pool, @calculate, 1, input);
 result = fetchOutputs(future);
 ```
+
+### Attach pinned files to a native process pool
+
+Open a new local process pool with
+`pool = parpool('Processes',2,'AttachedFiles',{'data.bin','tables'})` while
+running with pinned project inputs. Inside a pool task, call
+`getAttachedFilesFolder('data.bin')` for the staged file. When attaching a
+directory, look up the directory name and join the relative path of its child.
+The compiler still selects executable code through the program's normal source
+and dependency rules.
+
+The process pool registers scheduler slots and launches a fresh worker for each
+attempt. Pool creation and explicit resizing verify the immutable attachment
+manifest for the selected pool generation before returning the handle. Each
+assigned process verifies the same manifest through its private launch grant,
+stages a fresh copy in attempt scratch, and exposes the receipt only in that
+assignment. Closing the pool retires its selection. Running attempts keep their
+own scratch until their process trees retire. This route does not grant a pool
+task a durable job identity.
+
+The native pool accepts up to 64 paths and 256 entries including descendants.
+It copies each file from the selected pinned version in parts of at most
+256 KiB and records the exact snapshot, source path, version, length and
+content digest in the manifest. The configured object size and worker scratch
+limit the bytes staged. Worker copies use the existing session object store
+and a bounded buffer. Native durable batch attachments still use their inline
+payload limits. The pool does not add attached directories to the worker
+search path. Remote and Browser pools and live `addAttachedFiles` or
+`updateAttachedFiles` remain unsupported.
 
 Omit the pool to use the current or automatic pool:
 

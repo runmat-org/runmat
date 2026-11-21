@@ -8,7 +8,6 @@ use runmat_value::Value;
 
 use super::{execution_error, pop};
 
-mod attachments;
 mod outputs;
 mod script;
 use outputs::{fetch_next_outputs, root_join_outputs, select_outputs, split_outputs};
@@ -268,7 +267,9 @@ pub(super) async fn submit_batch(
     let profile = options.profile.cloned();
     let attached_paths = options
         .attachments
-        .map(|value| attachments::pinned_paths(value, &context.runtime))
+        .map(|value| runmat_runtime::execution::pinned_attachment_paths(
+            value, &context.runtime, runmat_runtime::execution::AttachmentCaller::Batch,
+        ))
         .transpose()?
         .unwrap_or_default();
     let callable = values.remove(0);

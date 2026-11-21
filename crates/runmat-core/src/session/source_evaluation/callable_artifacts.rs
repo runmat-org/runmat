@@ -17,6 +17,7 @@ use super::{
 
 #[path = "callable_artifacts/errors.rs"]
 mod errors;
+pub(super) use errors::unavailable_binding;
 use errors::*;
 #[path = "callable_artifacts/source_facts.rs"]
 mod source_facts;
@@ -310,8 +311,10 @@ pub(in crate::session) fn install_bound_invoker(
                 let generation = evaluator.current_generation();
                 let registry = generation.registry()?;
                 let function = runmat_hir::FunctionId(binding.function);
-                let selected = registry
-                    .owned_view(function, &binding.authority)
+                let direct = evaluator.direct_receiver_view(&runtime, &binding)?;
+                let from_direct = direct.is_some();
+                let selected = direct
+                    .or_else(|| registry.owned_view(function, &binding.authority))
                     .ok_or_else(|| unavailable_binding(binding.function))?;
                 // The constructor receiver is poll-local. Capture its exact
                 // admitted owner while this caller is still selected, before
@@ -323,14 +326,30 @@ pub(in crate::session) fn install_bound_invoker(
                     evaluator.dynamic_admission_port_for_selected_body(selected_body)?;
                 let source_evaluation = evaluator
                     .source_evaluation_for_selected_body(dynamic_admission.clone());
-                let owner = selected_body.class_method_owner.clone();
+                let owner = selected_body.class_method_owner.as_ref();
                 let selected_product = selected_body.selected_class_product.clone();
+                let runtime = if from_direct {
+                    // The later caller keeps its execution grant and ports;
+                    // only the callee's original admitted source is reentered.
+                    let source = selected_body
+                        .selected_source_owner
+                        .as_ref()
+                        .ok_or_else(|| unavailable_binding(binding.function))?;
+                    source.bind_runtime(runtime).map_err(|error| {
+                        build_runtime_error(error.to_string())
+                            .with_identifier("RunMat:BoundFunction:Unavailable")
+                            .with_source(error)
+                            .build()
+                    })?
+                } else {
+                    runtime
+                };
                 let (runtime, selected_method) =
                     selected.prepare_selected_receiver_method(runtime, &binding)?;
                 let (runtime, super_body_owner) =
                     runtime.take_retained_super_body_for(&binding)?;
                 let super_body = if let Some(expected) = super_body_owner {
-                    if owner.as_ref() != Some(&expected)
+                    if owner != Some(&expected)
                         || expected.role != runmat_types::ClassMethodRole::Constructor
                         || expected.is_static
                     {
@@ -371,12 +390,12 @@ pub(in crate::session) fn install_bound_invoker(
                     .clone()
                     .with_source_evaluation(source_evaluation);
                 let runtime = runtime.with_service_ports(ports);
-                let runtime = if owner.as_ref().is_some_and(|owner| {
+                let runtime = if owner.is_some_and(|owner| {
                     owner.role == runmat_types::ClassMethodRole::Constructor
                 }) {
                     runtime
                 } else {
-                    runtime.with_constructor_receiver_for_method(owner.as_ref())?
+                    runtime.with_constructor_receiver_for_method(owner)?
                 };
                 let receipt = selected_body
                     .selected_executable_product
@@ -466,7 +485,8 @@ pub(in crate::session) fn install_bound_invoker(
                 } else {
                     runtime
                 };
-                let runtime = registry.bind_selected_body_sites(
+                let site_owner = if from_direct { &selected } else { registry.as_ref() };
+                let runtime = site_owner.bind_selected_body_sites(
                     runtime,
                     &binding,
                     selected_body,
@@ -476,7 +496,7 @@ pub(in crate::session) fn install_bound_invoker(
                 } else if let Some(owner) = owner.filter(|owner| {
                     owner.role == runmat_types::ClassMethodRole::Constructor
                 }) {
-                    BoundInvocationKind::Constructor(owner)
+                    BoundInvocationKind::Constructor(owner.clone())
                 } else {
                     BoundInvocationKind::Ordinary
                 };

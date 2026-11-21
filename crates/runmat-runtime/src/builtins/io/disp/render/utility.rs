@@ -10,10 +10,18 @@ pub(super) fn write_spaces(out: &mut dyn Write, mut count: usize) -> fmt::Result
     out.write_str(&BLOCK[..count])
 }
 
-/// A renderer emits its logical rows with terminators. Match the ordinary
-/// console by appending a final newline only if the joined rows need one.
-pub(super) fn with_console_lines(
+#[derive(Clone, Copy)]
+pub(super) enum PreviewEnding {
+    Console,
+    Capture,
+}
+
+/// A renderer emits its logical rows with terminators. Console emission
+/// deduplicates a terminal newline already in its body; language capture
+/// retains the terminator of every rendered row.
+pub(super) fn with_preview_lines(
     out: &mut dyn Write,
+    ending: PreviewEnding,
     render: impl FnOnce(&mut dyn Write) -> fmt::Result,
 ) -> fmt::Result {
     let mut console = ConsoleLines {
@@ -22,7 +30,9 @@ pub(super) fn with_console_lines(
         ends_with_newline: false,
     };
     render(&mut console)?;
-    if console.pending_newline && !console.ends_with_newline {
+    if console.pending_newline
+        && (matches!(ending, PreviewEnding::Capture) || !console.ends_with_newline)
+    {
         console.out.write_char('\n')?;
     }
     Ok(())
@@ -30,11 +40,12 @@ pub(super) fn with_console_lines(
 
 /// Stream the equivalent of joining `str::lines()` and recording a console
 /// line. A CRLF pair can span writes from an individual cell or row renderer.
-pub(super) fn with_console_text(
+pub(super) fn with_preview_text(
     out: &mut dyn Write,
+    ending: PreviewEnding,
     render: impl FnOnce(&mut dyn Write) -> fmt::Result,
 ) -> fmt::Result {
-    with_console_lines(out, |out| {
+    with_preview_lines(out, ending, |out| {
         let mut text = DisplayText {
             out,
             pending_cr: false,

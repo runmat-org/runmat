@@ -232,6 +232,49 @@ impl Driver {
                     )?;
                 }
             }
+            DriverCommand::CancelPoolWork {
+                scope_id,
+                pool_id,
+                reason,
+                now_millis,
+            } => {
+                if !self.snapshot.cancellation.contains(scope_id) {
+                    return Err(RunnerError::Invalid(
+                        "pool work scope is not registered".into(),
+                    ));
+                }
+                self.pool_record(pool_id)?;
+                self.advance_clock(now_millis)?;
+                let tasks = self
+                    .snapshot
+                    .tasks
+                    .iter()
+                    .filter_map(|(id, task)| {
+                        let request = &task.submission.request;
+                        (request.scope_id == scope_id
+                            && request.pool_id == pool_id
+                            && task.cancellation.is_none()
+                            && (!super::state::task_state_is_terminal(task.state)
+                                || task.active_attempt.is_some()))
+                        .then_some(*id)
+                    })
+                    .collect::<Vec<_>>();
+                for task_id in tasks {
+                    // Use the existing durable task-cancellation event and
+                    // original process retirement protocol for every member.
+                    self.emit(DriverEventKind::TaskCancellationRequested {
+                        task_id,
+                        reason,
+                        now_millis,
+                    });
+                    self.cancel_task(
+                        task_id,
+                        now_millis,
+                        crate::TaskCancellationCause::Task { task_id, reason },
+                        &mut actions,
+                    )?;
+                }
+            }
             DriverCommand::CancelGang {
                 gang,
                 reason,

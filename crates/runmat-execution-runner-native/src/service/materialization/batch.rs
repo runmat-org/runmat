@@ -76,6 +76,7 @@ pub(in crate::service) fn submit(
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }
+    let pool_epoch = service.driver.pool_work_epoch();
     let current = service.inspect_pool(pool)?;
     if current.backend != runmat_execution::PoolBackend::LocalProcesses
         || calls.len() > current.workers as usize
@@ -195,10 +196,17 @@ pub(in crate::service) fn submit(
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
     }
+    let pool = LocalPoolSubmission {
+        epoch: pool_epoch,
+        attachments: service.pool_attachments_for(Some(pool))?,
+    };
     let completions = service
         .driver
-        .submit_local_workers_with_control(submissions, owner)
-        .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
+        .submit_local_workers_with_control(submissions, owner, pool)
+        .map_err(|error| match error {
+            crate::NativeExecutionError::Cancelled => ExecutionServiceError::Cancelled,
+            other => ExecutionServiceError::Infrastructure(other.to_string()),
+        })?;
     // The canonical atomic publisher returns one completion for each submitted
     // task. There is no fallible handoff between publication and installation.
     // Publication is atomic; observers can now see only this whole admitted

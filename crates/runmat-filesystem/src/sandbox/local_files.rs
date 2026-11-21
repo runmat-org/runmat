@@ -94,9 +94,30 @@ impl LocalFiles {
         path: &Path,
     ) -> io::Result<Option<FsBoundedInput>> {
         let _guard = self.guard(false)?;
+        let Some((file, metadata)) = self.open_checked_file(path)? else {
+            return Ok(None);
+        };
+        // Use the extent of the same retained file, not the path inventory.
+        // An atomic replacement cannot redirect this cursor to a new inode.
+        FsBoundedInput::new(Box::new(file), metadata.into(), self.clone()).map(Some)
+    }
+
+    /// Private read-only mounts have no workspace publication journal.
+    pub(super) fn checked_metadata(&self, path: &Path) -> io::Result<fs::Metadata> {
         crate::workspace_native::ensure_no_symlink(&self.root, path)?;
-        self.check_parent(path)?;
-        let before = fs::symlink_metadata(path)?;
+        if path == self.root {
+            self.check()?;
+        } else {
+            self.check_parent(path)?;
+        }
+        fs::symlink_metadata(path)
+    }
+
+    pub(super) fn open_checked_file(
+        &self,
+        path: &Path,
+    ) -> io::Result<Option<(fs::File, fs::Metadata)>> {
+        let before = self.checked_metadata(path)?;
         if !before.is_file() {
             return Ok(None);
         }
@@ -106,9 +127,7 @@ impl LocalFiles {
             return Err(replaced());
         }
         self.check_parent(path)?;
-        // Use the extent of the same retained file, not the path inventory.
-        // An atomic replacement cannot redirect this cursor to a new inode.
-        FsBoundedInput::new(Box::new(file), metadata.into(), self.clone()).map(Some)
+        Ok(Some((file, metadata)))
     }
 }
 

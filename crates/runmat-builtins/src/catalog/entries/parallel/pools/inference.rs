@@ -11,10 +11,16 @@ fn pool() -> ValueFact {
 }
 
 pub(super) fn infer_parpool(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
-    let diagnostics = if request.arguments.len() > 2 {
+    let count = request.arguments.len();
+    let bad_option = count > 2
+        && request
+            .literals
+            .literal_string_at(count - 2)
+            .is_some_and(|name| name != "AttachedFiles");
+    let diagnostics = if count > 4 || bad_option {
         vec![argument_error(
             "RM-CATALOG-PARPOOL-ARITY",
-            "parpool accepts at most a pool kind and worker count",
+            "parpool accepts a pool kind, worker count, and one AttachedFiles option",
             2,
         )]
     } else {
@@ -100,7 +106,22 @@ mod tests {
         assert!(!infer_parpool(
             &request(
                 vec![unknown.clone(), unknown.clone(), unknown.clone()],
-                Vec::new()
+                vec![
+                    LiteralValue::Unknown,
+                    LiteralValue::String("NotARealOption".into())
+                ]
+            ),
+            &PARPOOL_CATALOG_ENTRY,
+        )
+        .diagnostics
+        .is_empty());
+        assert!(infer_parpool(
+            &request(
+                vec![ValueFact::unknown(DynamicReason::RuntimeValue); 3],
+                vec![
+                    LiteralValue::Unknown,
+                    LiteralValue::String("AttachedFiles".into())
+                ],
             ),
             &PARPOOL_CATALOG_ENTRY,
         )
