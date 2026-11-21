@@ -43,7 +43,10 @@ pub use selected::{
     SelectedClassProjection, SelectedReceiverMethodDeclaration, SelectedReceiverView,
 };
 mod standard_methods;
-pub(crate) use standard_methods::{ensure_datetime_registered, standard_runtime_methods};
+pub(crate) use standard_methods::{
+    ensure_datetime_registered, ensure_matlab_release_registered, standard_release_object_revisions,
+    standard_runtime_methods,
+};
 
 #[derive(Debug, Clone)]
 pub struct RuntimeProperty {
@@ -168,7 +171,7 @@ impl ClassRegistration {
 }
 
 thread_local! {
-    static FALLBACK_STATE: RefCell<RuntimeClassState> = RefCell::new(RuntimeClassState::default());
+    static FALLBACK_STATE: RefCell<RuntimeClassState> = RefCell::new(RuntimeClassState::for_session());
     static CONTEXT_STATES: RefCell<Vec<std::rc::Weak<crate::context::RuntimeContextState>>> =
         const { RefCell::new(Vec::new()) };
     static STATIC_VALUE_THREAD_REGISTRATION: StaticValueThreadRegistration =
@@ -208,6 +211,26 @@ impl Default for RuntimeClassState {
             registrations: HashSet::new(),
             builtin_issuances,
         }
+    }
+}
+
+impl RuntimeClassState {
+    pub(crate) fn for_session() -> Self {
+        let mut state = Self::default();
+        // Fixed value metadata belongs to session startup. Keep the separate
+        // primitive baseline for checked products and authored class ancestry.
+        for definition in standard_methods::bootstrapped_value_definitions() {
+            state.method_bindings.extend(bind_methods_for_class_with_ownership(
+                &definition,
+                ClassRegistryRevision::Current(state.generation),
+                None,
+                true,
+            ));
+            state.builtin_issuances.insert(definition.name.clone(), state.generation);
+            state.classes.insert(definition.name.clone(), definition);
+        }
+        state.registrations.extend(standard_methods::BOOTSTRAPPED_VALUE_CLASSES);
+        state
     }
 }
 

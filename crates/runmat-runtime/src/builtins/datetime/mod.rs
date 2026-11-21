@@ -106,8 +106,8 @@ use self::model::*;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::nweekdate::__runmat_wasm_register_builtin_nweekdate_builtin;
 pub(crate) use self::model::{
-    datenum_from_naive, datetime_from_observed_epoch_millis, datetime_object_from_serial_tensor,
-    naive_from_datenum, serial_tensor_for_object,
+    datenum_from_naive, datetime_from_observed_epoch_millis, datetime_object_from_captured_scalar,
+    datetime_object_from_serial_tensor, naive_from_datenum, serial_tensor_for_object,
 };
 #[cfg(target_arch = "wasm32")]
 pub(crate) use self::operators::{
