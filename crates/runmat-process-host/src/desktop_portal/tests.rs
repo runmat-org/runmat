@@ -1,7 +1,10 @@
 use super::*;
 use futures::executor::block_on;
 use std::cell::Cell;
-use std::{ffi::OsStr, os::unix::net::UnixListener};
+use std::{
+    ffi::OsStr,
+    os::unix::{fs::PermissionsExt, net::UnixListener},
+};
 
 #[test]
 fn linux_desktop_rejects_forwarded_displays_and_non_socket_paths() {
@@ -48,7 +51,11 @@ fn linux_desktop_rejects_forwarded_displays_and_non_socket_paths() {
         ));
     }
 
-    let directory = tempfile::tempdir().unwrap();
+    // Model the owner-only permissions of an actual XDG runtime directory.
+    let directory = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let bus = directory.path().join("bus");
     let _listener = UnixListener::bind(&bus).unwrap();
     let socket_uid = fs::symlink_metadata(&bus).unwrap().uid();
