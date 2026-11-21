@@ -14,6 +14,7 @@ pub(crate) async fn extend_regular_duration_row_times(
     source: &Value,
     rows: usize,
     target: usize,
+    leading: usize,
 ) -> BuiltinResult<RootedValue> {
     let error = |cause| {
         let mut error = host_allocation_runtime_error(
@@ -54,6 +55,9 @@ pub(crate) async fn extend_regular_duration_row_times(
     if !object.is_class(runmat_types::standard::DURATION) || rows < 2 || target <= rows {
         return Err(invalid_argument("paddata: row-time extension requires at least two regular duration times and a larger target"));
     }
+    if leading > target - rows {
+        return Err(invalid_argument("paddata: invalid leading row-time count"));
+    }
     let Some(Value::Tensor(tensor)) = object.property(runmat_builtins::DURATION_DAYS_PROPERTY)
     else {
         return Err(invalid_argument(
@@ -74,9 +78,13 @@ pub(crate) async fn extend_regular_duration_row_times(
     let shape = [target, 1];
     let bytes =
         HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &shape).map_err(error)?;
-    let receipt =
-        HostAllocationReceipt::admit(runtime, HostAllocationPlan::new(0, bytes).map_err(error)?)
-            .map_err(error)?;
+    let plan = HostAllocationPlan::new(0, bytes).map_err(error)?;
+    let receipt = owner
+        .as_ref()
+        .cloned()
+        .map(|owner| HostAllocationReceipt::admit_captured(owner, plan))
+        .transpose()
+        .map_err(error)?;
     authority()?;
     let mut exact = receipt
         .as_ref()
@@ -90,21 +98,33 @@ pub(crate) async fn extend_regular_duration_row_times(
         .transpose()
         .map_err(error)?;
     let mut ordinary = if exact.is_none() {
-        Some(Vec::with_capacity(target))
+        Some(runmat_value::exact_capacity_vec(target).map_err(|cause| error(cause.into()))?)
     } else {
         None
     };
+    let mut previous = None;
     for index in 0..target {
-        let value = if index < rows {
-            at(index)
+        let value = if index < leading {
+            start - step * (leading - index) as f64
         } else {
-            start + step * index as f64
+            let source_index = index - leading;
+            if source_index < rows {
+                at(source_index)
+            } else {
+                start + step * source_index as f64
+            }
         };
         if !value.is_finite() {
             return Err(invalid_argument(
                 "paddata: extended duration row times exceed finite range",
             ));
         }
+        if previous.is_some_and(|time_before| value <= time_before) {
+            return Err(invalid_argument(
+                "paddata: extended duration row times must remain strictly increasing",
+            ));
+        }
+        previous = Some(value);
         if let Some(exact) = &mut exact {
             exact
                 .set_value(index, runmat_value::NumericScalar::F64(value))

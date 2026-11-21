@@ -916,7 +916,16 @@ fn timetable_padding_fixture(times: &[f64], shape: &[usize]) -> Value {
 #[test]
 fn regular_duration_timetable_padding_extends_times_independently_of_data_pattern() {
     for managed in [false, true] {
-        for pattern in ["constant", "edge", "circular", "flip", "reflect"] {
+        for (pattern, side, target, leading) in [
+            ("constant", "trailing", 6, 0),
+            ("edge", "trailing", 6, 0),
+            ("circular", "trailing", 6, 0),
+            ("flip", "trailing", 6, 0),
+            ("reflect", "trailing", 6, 0),
+            ("edge", "leading", 6, 3),
+            ("constant", "both", 6, 1),
+            ("circular", "both", 7, 2),
+        ] {
             let source = timetable_padding_fixture(&[0., 1. / 12., 1. / 6.], &[3, 1]);
             let ledger = ManagedHostEffectLedger::new(1024 * 1024);
             let runtime =
@@ -925,11 +934,16 @@ fn regular_duration_timetable_padding_extends_times_independently_of_data_patter
                         RuntimeServicePorts::default()
                             .with_parallel(Rc::new(Finite(ledger.clone()))),
                     );
-            let options = [Value::from("Pattern"), Value::from(pattern)];
+            let options = [
+                Value::from("Pattern"),
+                Value::from(pattern),
+                Value::from("Side"),
+                Value::from(side),
+            ];
             let result = block_on(evaluate(
                 if managed { Some(&runtime) } else { None },
                 &source,
-                &Value::Num(6.),
+                &Value::Num(target as f64),
                 controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options))
                     .unwrap(),
             ))
@@ -947,11 +961,20 @@ fn regular_duration_timetable_padding_extends_times_independently_of_data_patter
             else {
                 panic!("days")
             };
-            assert_eq!(days.shape(), &[6, 1]);
+            assert_eq!(days.shape(), &[target, 1]);
             assert_eq!(
                 days.materialize_f64(),
-                (0..6).map(|n| (1. / 12.) * n as f64).collect::<Vec<_>>()
+                (0..target)
+                    .map(|n| (1. / 12.) * (n as f64 - leading as f64))
+                    .collect::<Vec<_>>()
             );
+            let columns = crate::builtins::table::table_variables_ref(output)
+                .unwrap()
+                .unwrap();
+            let Some(Value::Tensor(data)) = columns.fields.get("Data") else {
+                panic!("padded data")
+            };
+            assert_eq!(&data.materialize_f64()[leading..leading + 3], &[1., 2., 3.]);
             assert_eq!(
                 times.property("Format"),
                 Some(&Value::from("retained format"))
@@ -965,13 +988,16 @@ fn regular_duration_timetable_padding_extends_times_independently_of_data_patter
             assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         }
     }
+    let stride_limit = (1_u64 << 53) as f64;
     for (times, shape) in [
         (vec![], vec![0, 1]),
         (vec![0.], vec![1, 1]),
         (vec![0., 1., 3.], vec![3, 1]),
         (vec![0., 2., 1.], vec![3, 1]),
         (vec![0., 1., f64::NAN], vec![3, 1]),
+        (vec![0., f64::MAX, f64::INFINITY], vec![3, 1]),
         (vec![0., 1., 2., 3.], vec![2, 2]),
+        (vec![stride_limit - 1., stride_limit, stride_limit], vec![3, 1]),
     ] {
         assert!(run_container(
             &timetable_padding_fixture(&times, &shape),
@@ -980,14 +1006,28 @@ fn regular_duration_timetable_padding_extends_times_independently_of_data_patter
         )
         .is_err());
     }
-    let source = timetable_padding_fixture(&[0., 1., 2.], &[3, 1]);
-    for side in ["leading", "both"] {
-        assert!(run_container(
+    for (times, side) in [
+        ([-stride_limit, -stride_limit + 1.], "leading"),
+        ([stride_limit - 1., stride_limit], "trailing"),
+    ] {
+        let source = timetable_padding_fixture(&times, &[2, 1]);
+        let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+        let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+            .with_service_ports(
+                RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+            );
+        let options = [Value::from("Side"), Value::from(side)];
+        let error = block_on(evaluate(
+            Some(&runtime),
             &source,
-            &Value::Num(6.),
-            &[Value::from("Side"), Value::from(side)]
-        )
-        .is_err());
+            &Value::Num(3.),
+            controls::Options::parse(crate::call::FunctionArgumentView::from_slice(&options))
+                .unwrap(),
+        ))
+        .unwrap_err();
+        assert!(error.message().contains("strictly increasing"));
+        drop(source);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
 }
 #[test]
