@@ -7,10 +7,20 @@ use runmat_types::{standard, StaticClassIdentity};
 use crate::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Operation {
-    Identity,
-    IsTabular,
+pub enum DeferredTallStep {
     RowSuffix(usize),
+    Unary(DeferredTallUnary),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeferredTallUnary {
+    Plus,
+    Minus,
+}
+
+pub enum DeferredTallInput<'a> {
+    Borrowed(&'a Value),
+    Logical(bool),
 }
 
 #[derive(Clone, Debug)]
@@ -43,7 +53,8 @@ pub struct DeferredTallPlan {
     session: Weak<()>,
     source: Source,
     source_class: StaticClassIdentity,
-    operation: Operation,
+    projected_logical: Option<bool>,
+    steps: Vec<DeferredTallStep>,
 }
 
 /// The value layer admits the original plan and exposes its retained source.
@@ -51,7 +62,14 @@ pub struct DeferredTallPlan {
 pub enum DeferredTallEvaluation<'a> {
     Borrowed(&'a Value),
     Logical(bool),
-    RowSuffix { source: &'a Value, count: usize },
+    RowSuffix {
+        source: &'a Value,
+        count: usize,
+    },
+    Pipeline {
+        input: DeferredTallInput<'a>,
+        steps: &'a [DeferredTallStep],
+    },
 }
 
 impl DeferredTallPlan {
@@ -60,7 +78,8 @@ impl DeferredTallPlan {
             session,
             source: Source::InMemory(source),
             source_class,
-            operation: Operation::Identity,
+            projected_logical: None,
+            steps: Vec::new(),
         }
     }
 
@@ -76,25 +95,41 @@ impl DeferredTallPlan {
             session,
             source: Source::WholeRowArrayDatastore(source),
             source_class,
-            operation: Operation::Identity,
+            projected_logical: None,
+            steps: Vec::new(),
         }
     }
 
     /// Internal planning operation. Public dispatch still needs a pinned
     /// reference result for the carrier and evaluation boundary.
     pub fn is_tabular_plan(&self) -> Self {
+        let underlying = self.underlying_class();
         Self {
             session: self.session.clone(),
             source: self.source.clone(),
-            source_class: self.underlying_class(),
-            operation: Operation::IsTabular,
+            source_class: self.source_class,
+            projected_logical: Some(
+                underlying == standard::TABLE || underlying == standard::TIMETABLE,
+            ),
+            steps: Vec::new(),
         }
     }
 
     pub fn underlying_class(&self) -> StaticClassIdentity {
-        match self.operation {
-            Operation::Identity | Operation::RowSuffix(_) => self.source_class,
-            Operation::IsTabular => standard::LOGICAL,
+        let class = if self.projected_logical.is_some() {
+            standard::LOGICAL
+        } else {
+            self.source_class
+        };
+        if class == standard::LOGICAL
+            && self
+                .steps
+                .iter()
+                .any(|step| matches!(step, DeferredTallStep::Unary(_)))
+        {
+            standard::DOUBLE
+        } else {
+            class
         }
     }
 
@@ -102,17 +137,36 @@ impl DeferredTallPlan {
         if count == 0 || !self.belongs_to(session) {
             return None;
         }
-        let operation = match self.operation {
-            Operation::Identity => Operation::RowSuffix(count),
-            Operation::RowSuffix(previous) => Operation::RowSuffix(previous.min(count)),
-            // A positive row limit cannot change a scalar predicate result.
-            Operation::IsTabular => Operation::IsTabular,
-        };
+        let mut steps = self.steps.clone();
+        // A positive row limit cannot change a projected scalar.
+        if self.projected_logical.is_none() {
+            if let Some(DeferredTallStep::RowSuffix(previous)) = steps.last_mut() {
+                *previous = (*previous).min(count);
+            } else {
+                steps.push(DeferredTallStep::RowSuffix(count));
+            }
+        }
         Some(Self {
             session: self.session.clone(),
             source: self.source.clone(),
             source_class: self.source_class,
-            operation,
+            projected_logical: self.projected_logical,
+            steps,
+        })
+    }
+
+    pub fn unary_in(&self, session: &Weak<()>, operation: DeferredTallUnary) -> Option<Self> {
+        if !self.belongs_to(session) {
+            return None;
+        }
+        let mut steps = self.steps.clone();
+        steps.push(DeferredTallStep::Unary(operation));
+        Some(Self {
+            session: self.session.clone(),
+            source: self.source.clone(),
+            source_class: self.source_class,
+            projected_logical: self.projected_logical,
+            steps,
         })
     }
 
@@ -120,14 +174,19 @@ impl DeferredTallPlan {
         if !self.belongs_to(session) {
             return None;
         }
-        Some(match self.operation {
-            Operation::Identity => DeferredTallEvaluation::Borrowed(self.source.gathered_value()?),
-            Operation::IsTabular => DeferredTallEvaluation::Logical(
-                self.source_class == standard::TABLE || self.source_class == standard::TIMETABLE,
-            ),
-            Operation::RowSuffix(count) => DeferredTallEvaluation::RowSuffix {
+        Some(match (self.projected_logical, self.steps.as_slice()) {
+            (None, []) => DeferredTallEvaluation::Borrowed(self.source.gathered_value()?),
+            (Some(value), []) => DeferredTallEvaluation::Logical(value),
+            (None, [DeferredTallStep::RowSuffix(count)]) => DeferredTallEvaluation::RowSuffix {
                 source: self.source.gathered_value()?,
-                count,
+                count: *count,
+            },
+            (projected_logical, steps) => DeferredTallEvaluation::Pipeline {
+                input: match projected_logical {
+                    Some(value) => DeferredTallInput::Logical(value),
+                    None => DeferredTallInput::Borrowed(self.source.gathered_value()?),
+                },
+                steps,
             },
         })
     }

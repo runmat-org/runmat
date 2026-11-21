@@ -119,11 +119,12 @@ const fn documentation(name: &'static str, minus: bool) -> BuiltinDocumentation 
         sections: &[
             BuiltinDocumentationSection { heading: "Integer and object behavior", paragraphs: &["All eight integer classes retain exact native storage. Unary minus saturates at class bounds: the signed minimum negates to the signed maximum, and unsigned values negate to zero. Complex integer inputs are rejected.", "Registered object and handle methods run before numeric fallback. Method errors propagate once. Objects without a corresponding unary method and string, cell or structure inputs report an unsupported-input error."] },
             BuiltinDocumentationSection {
-                heading: "Tables, time values, and distributed arrays",
+                heading: "Tables, time values, and deferred arrays",
                 paragraphs: &[
                     "Duration and calendarDuration arrays keep their class, shape, and metadata. Unary minus negates the stored components. Unary plus returns the original value.",
                     "For a table or timetable, the operation acts on each variable. It keeps the variable order, row names, row times, and Properties. Every variable must support the operation and keep the same number of rows. A failed operation leaves the input unchanged.",
-                    "Distributed numeric and logical arrays keep their partitioning. The operator and function forms both return a distributed array. Use `gather` to bring that result back to the host. This path covers numeric and logical arrays; it does not cover distributed tables, timetables, or time values."
+                    "Distributed numeric and logical arrays keep their partitioning. The operator and function forms both return a distributed array. Use `gather` to bring that result back to the host. This path covers numeric and logical arrays; it does not cover distributed tables, timetables, or time values.",
+                    "With a tall host array, table, or timetable, the operation is recorded in the current session. Call `gather` to compute the value. This also works with a row-wise `arrayDatastore` that uses `OutputType='same'`. Tall plans require an unbounded host workspace.",
                 ]
             },
         ],

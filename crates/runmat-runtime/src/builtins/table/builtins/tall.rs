@@ -3,12 +3,16 @@
 use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
-use runmat_value::{DeferredTallEvaluation, DeferredTallPlan, ObjectInstance, Value};
+use runmat_value::{
+    DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan, DeferredTallStep,
+    DeferredTallUnary, ObjectInstance, Value,
+};
 
 use crate::context::{
     host_allocation::{host_allocation_runtime_error, CapturedHostAllocation},
     RuntimeContext,
 };
+use crate::execution::RootedValue;
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 #[runtime_builtin(
@@ -154,10 +158,10 @@ fn source_class(source: &Value) -> Option<StaticClassIdentity> {
     .find(|class| class.display_name() == actual)
 }
 
-pub(crate) fn gather_tall(
+pub(crate) async fn gather_tall(
     runtime: Option<&RuntimeContext>,
     value: &Value,
-) -> Result<Option<Value>, RuntimeError> {
+) -> Result<Option<RootedValue>, RuntimeError> {
     let Value::Object(object) = value else {
         return Ok(None);
     };
@@ -190,11 +194,90 @@ pub(crate) fn gather_tall(
         DeferredTallEvaluation::RowSuffix { source, count } => {
             super::selectors::select_tail_rows(Some(runtime), source.clone(), count)?
         }
+        DeferredTallEvaluation::Pipeline { input, steps } => {
+            use crate::unary_arithmetic::{evaluate_in_context, UnaryArithmeticOperation};
+            use std::{future::Future, task::Poll};
+
+            let source = match input {
+                DeferredTallInput::Borrowed(value) => value.clone(),
+                DeferredTallInput::Logical(value) => Value::Bool(value),
+            };
+            let mut result = RootedValue::in_captured_context(source, runtime, &captured)?;
+            let check = || {
+                captured
+                    .check(runtime)
+                    .map_err(|err| allocation_error(runtime, "gather", err))
+            };
+            for step in steps {
+                check()?;
+                result = match step {
+                    DeferredTallStep::RowSuffix(count) => {
+                        let selected = super::selectors::select_tail_rows(
+                            Some(runtime),
+                            result.value().clone(),
+                            *count,
+                        )?;
+                        RootedValue::in_captured_context(selected, runtime, &captured)?
+                    }
+                    DeferredTallStep::Unary(operation) => {
+                        let operation = match operation {
+                            DeferredTallUnary::Plus => UnaryArithmeticOperation::Plus,
+                            DeferredTallUnary::Minus => UnaryArithmeticOperation::Minus,
+                        };
+                        let mut future = std::pin::pin!(evaluate_in_context(
+                            Some(runtime),
+                            operation,
+                            result.value().clone(),
+                        ));
+                        std::future::poll_fn(|cx| {
+                            if let Err(error) = check() {
+                                return Poll::Ready(Err(error));
+                            }
+                            future.as_mut().poll(cx).map(|output| check().and(output))
+                        })
+                        .await?
+                    }
+                };
+            }
+            check()?;
+            return Ok(Some(result));
+        }
     };
     captured
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "gather", source))?;
-    Ok(Some(materialized))
+    RootedValue::in_captured_context(materialized, runtime, &captured).map(Some)
+}
+
+pub(crate) fn unary_tall(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+    operation: DeferredTallUnary,
+) -> BuiltinResult<RootedValue> {
+    let caller = match operation {
+        DeferredTallUnary::Plus => "uplus",
+        DeferredTallUnary::Minus => "uminus",
+    };
+    let (runtime, captured) = require_unbounded_session(runtime, caller)?;
+    let plan = object.deferred_tall().ok_or_else(|| {
+        error(
+            caller,
+            "RunMat:tall:MissingPlan",
+            "the tall value has no deferred execution plan",
+        )
+    })?;
+    let plan = plan
+        .unary_in(&runtime.session_lease(), operation)
+        .ok_or_else(|| {
+            error(
+                caller,
+                "RunMat:tall:WrongSession",
+                "the tall value belongs to a different or ended execution session",
+            )
+        })?;
+    let value =
+        Value::Object(ObjectInstance::new(standard::TALL.display_name()).with_deferred_tall(plan));
+    RootedValue::in_captured_context(value, runtime, &captured)
 }
 
 pub(super) fn tail_tall(
@@ -279,6 +362,7 @@ mod tests {
         RuntimeParallelService, RuntimeServicePorts,
     };
     use crate::execution::{value_codec, RuntimeExecutionService};
+    use futures::executor::block_on;
     use runmat_gc_api::{GcHandle, Trace, Tracer};
     use std::rc::Rc;
 
@@ -385,7 +469,9 @@ mod tests {
         );
         let stub = Value::Object(ObjectInstance::new(standard::TALL.display_name()));
         assert_eq!(
-            gather_tall(Some(owner), &stub).unwrap_err().identifier(),
+            block_on(gather_tall(Some(owner), &stub))
+                .unwrap_err()
+                .identifier(),
             Some("RunMat:tall:MissingPlan")
         );
 
@@ -443,6 +529,12 @@ mod tests {
             Some(DeferredTallEvaluation::Logical(false))
         ));
         assert!(predicate.evaluation_in(&other.session_lease()).is_none());
+        assert_eq!(
+            unary_tall(Some(&other), object, DeferredTallUnary::Minus)
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:tall:WrongSession")
+        );
         let empty_table =
             crate::builtins::table::table_from_columns(Vec::new(), Vec::new()).unwrap();
         let table = tall_builtin(Some(owner.clone()), empty_table).unwrap();
@@ -492,9 +584,11 @@ mod tests {
         tall_with_handle.trace(&mut marks);
         assert!(marks.0.contains(&handle));
         let alias = tall.clone();
-        let materialized = gather_tall(Some(&owner), &alias).unwrap().unwrap();
-        assert_eq!(materialized, source);
-        let (Value::Tensor(before), Value::Tensor(after)) = (&source, &materialized) else {
+        let materialized = block_on(gather_tall(Some(&owner), &alias))
+            .unwrap()
+            .unwrap();
+        assert_eq!(materialized.value(), &source);
+        let (Value::Tensor(before), Value::Tensor(after)) = (&source, materialized.value()) else {
             panic!("expected dense tensors")
         };
         assert_eq!(
@@ -502,7 +596,9 @@ mod tests {
             after.as_f64_slice().unwrap().as_ptr()
         );
         assert_eq!(
-            gather_tall(Some(&other), &alias).unwrap_err().identifier(),
+            block_on(gather_tall(Some(&other), &alias))
+                .unwrap_err()
+                .identifier(),
             Some("RunMat:tall:WrongSession")
         );
         assert!(matches!(
@@ -540,8 +636,11 @@ mod tests {
             .with_owned(|value| tall_builtin(Some(owner.clone()), value))
             .unwrap();
         assert_eq!(
-            gather_tall(Some(&owner), &tall_numeric_datastore).unwrap(),
-            Some(exact_source.clone())
+            block_on(gather_tall(Some(&owner), &tall_numeric_datastore))
+                .unwrap()
+                .as_ref()
+                .map(RootedValue::value),
+            Some(&exact_source)
         );
         let select = |value, count| {
             futures::executor::block_on(super::super::selectors::tail_builtin(
@@ -572,9 +671,17 @@ mod tests {
             )
             .unwrap(),
         );
-        assert_eq!(gather_tall(Some(&owner), &suffix).unwrap(), Some(expected));
         assert_eq!(
-            gather_tall(Some(&other), &suffix).unwrap_err().identifier(),
+            block_on(gather_tall(Some(&owner), &suffix))
+                .unwrap()
+                .as_ref()
+                .map(RootedValue::value),
+            Some(&expected)
+        );
+        assert_eq!(
+            block_on(gather_tall(Some(&other), &suffix))
+                .unwrap_err()
+                .identifier(),
             Some("RunMat:tall:WrongSession")
         );
         let Value::Object(tall_numeric_datastore) = tall_numeric_datastore else {
@@ -600,7 +707,7 @@ mod tests {
             Some("RunMat:tall:ManagedUnsupported")
         );
         assert_eq!(
-            gather_tall(Some(&managed), &alias)
+            block_on(gather_tall(Some(&managed), &alias))
                 .unwrap_err()
                 .identifier(),
             Some("RunMat:tall:ManagedUnsupported")

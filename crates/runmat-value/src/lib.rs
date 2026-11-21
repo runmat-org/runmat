@@ -93,7 +93,8 @@ pub use object::{AnalyzerReportEvidence, AnalyzerSourceRevision};
 pub use object::{
     BootstrappedValueClass, BuiltinObjectArrayFamily, ContainersMapEntry, ContainersMapKey,
     ContainersMapKeyType, ContainersMapStorage, ContainersMapValueClass, ContainersMapValueType,
-    DeferredTallEvaluation, DeferredTallPlan, DynamicPropertyAdmissionError, DynamicPropertyDef,
+    DeferredTallEvaluation, DeferredTallInput, DeferredTallPlan, DeferredTallStep, DeferredTallUnary,
+    DynamicPropertyAdmissionError, DynamicPropertyDef,
     ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
     GraphicsCallbackRolePayload, GraphicsReceiverIssuer, GraphicsReceiverKind,

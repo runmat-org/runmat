@@ -39,9 +39,9 @@ pub(super) async fn evaluate(
         if object.is_class(runmat_types::standard::TALL) {
             let result = super::super::tall::tail_tall(runtime, object, limit)?;
             if outputs == Some(0) {
-                let preview = super::super::tall::gather_tall(runtime, &result)?
+                let preview = super::super::tall::gather_tall(runtime, &result).await?
                     .ok_or_else(|| invalid("the deferred row selection has no tall plan"))?;
-                return display(runtime, preview).await;
+                return preview.with_owned_async(|value| display(runtime, value)).await;
             }
             return Ok(result);
         }

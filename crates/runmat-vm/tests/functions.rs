@@ -2370,6 +2370,17 @@ fn compiled_tail_preserves_rows_classes_and_the_existing_ans() {
         tabular = gather(tail(tall(T), 2));
         assert(istable(tabular) && isequal(tabular.Measurement, [2; 3]));
         assert(issparse(tabular.Reading) && isequal(full(tabular.Reading), [4; 0]));
+        signed = tall(int8([-128; 2; 3]));
+        signedPlus = uplus(signed);
+        signedMinus = -signed;
+        assert(isa(signedPlus, 'tall') && isa(signedMinus, 'tall'));
+        assert(isequal(gather(+signedPlus), int8([-128; 2; 3])));
+        assert(isequal(gather(uminus(signedMinus)), int8([-127; 2; 3])));
+        assert(isequal(gather(tail(uminus(signed), 2)), int8([-2; -3])));
+        assert(isequal(gather(+tall([true; false])), [1; 0]));
+        negativeTable = gather(tail(-tall(T), 2));
+        assert(istable(negativeTable) && isequal(negativeTable.Measurement, [-2; -3]));
+        assert(issparse(negativeTable.Reading) && isequal(full(negativeTable.Reading), [-4; 0]));
         ans = 73;
         printed = evalc("tail([11; 21; 31], 1);");
         assert(contains(printed, "31") && ~contains(printed, "21") && ans == 73);

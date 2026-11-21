@@ -4,6 +4,7 @@ use crate::builtins::common::spec::{
     BroadcastSemantics, BuiltinFusionSpec, BuiltinGpuSpec, ConstantStrategy, GpuOpKind,
     ProviderHook, ReductionNaN, ResidencyPolicy, ScalarType, ShapeRequirements,
 };
+use crate::execution::{RootedValue, RootedValueLease};
 use crate::{build_runtime_error, RuntimeError};
 use runmat_builtins::BuiltinErrorDescriptor;
 use runmat_builtins::{
@@ -66,42 +67,42 @@ fn gather_error_with_message(
 async fn gather_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<Value> {
+) -> crate::BuiltinResult<RootedValue> {
     let eval = evaluate_arguments(args.view(), runtime.as_ref()).await?;
-    let len = eval.len();
-    if let Some(out_count) = crate::output_count::current_output_count() {
-        if out_count == 0 {
-            return Ok(Value::output_list(Vec::new()));
-        }
-        if len == 1 {
-            if out_count > 1 {
-                return Err(gather_error(&GATHER_ERROR_TOO_MANY_OUTPUTS).into());
+    let GatherResult {
+        mut outputs,
+        tall_roots,
+    } = eval;
+    let len = outputs.len();
+    let value =
+        if let Some(out_count) = crate::output_count::current_output_count_in(runtime.as_ref()) {
+            if out_count == 0 {
+                Value::output_list(Vec::new())
+            } else if len == 1 && out_count > 1 {
+                return Err(gather_error(&GATHER_ERROR_TOO_MANY_OUTPUTS));
+            } else if out_count != len {
+                return Err(gather_error(&GATHER_ERROR_OUTPUT_COUNT_MISMATCH));
+            } else {
+                Value::output_list(outputs)
             }
-            return Ok(Value::output_list(vec![eval.into_first()]));
-        }
-        if out_count != len {
-            return Err(gather_error(&GATHER_ERROR_OUTPUT_COUNT_MISMATCH).into());
-        }
-        return Ok(Value::output_list(eval.into_outputs()));
-    }
-    if len == 1 {
-        Ok(eval.into_first())
-    } else {
-        Ok(Value::output_list(eval.into_outputs()))
-    }
+        } else if len == 1 {
+            outputs.pop().expect("one gathered output")
+        } else {
+            Value::output_list(outputs)
+        };
+    let published = RootedValue::in_optional_context(value, runtime.as_ref());
+    drop(tall_roots);
+    published
 }
 
 /// Combined gather result used by single- and multi-output call sites.
 #[derive(Debug, Clone)]
 pub struct GatherResult {
     outputs: Vec<Value>,
+    tall_roots: Vec<RootedValueLease>,
 }
 
 impl GatherResult {
-    fn new(outputs: Vec<Value>) -> Self {
-        Self { outputs }
-    }
-
     /// Number of gathered outputs.
     pub fn len(&self) -> usize {
         self.outputs.len()
@@ -148,26 +149,34 @@ async fn evaluate_arguments(
         return Err(gather_error(&GATHER_ERROR_NOT_ENOUGH_INPUTS).into());
     }
     let mut outputs = Vec::with_capacity(args.len());
+    let mut tall_roots = Vec::new();
     for value in args {
-        outputs.push(gather_argument(value, runtime).await?);
+        if let Some(rooted) = crate::builtins::table::builtins::gather_tall(runtime, value).await? {
+            let (value, roots) = rooted.into_value_and_lease();
+            outputs.push(value);
+            tall_roots.push(roots);
+        } else {
+            outputs.push(gather_argument(value, runtime).await?);
+        }
     }
-    Ok(GatherResult::new(outputs))
+    Ok(GatherResult {
+        outputs,
+        tall_roots,
+    })
 }
 
 async fn gather_argument(
     value: &Value,
     runtime: Option<&crate::context::RuntimeContext>,
 ) -> crate::BuiltinResult<Value> {
-    if let Some(materialized) = crate::builtins::table::builtins::gather_tall(runtime, value)? {
-        return Ok(materialized);
-    }
     if !matches!(value, Value::GpuTensor(_)) && crate::dispatcher::value_contains_gpu(value) {
-        crate::compatibility::ensure_builtin_extension_enabled(
+        crate::compatibility::ensure_builtin_extension_enabled_in_optional_context(
+            runtime,
             &GATHER_CONTAINER_EXTENSION,
             BUILTIN_NAME,
         )?;
     }
-    crate::dispatcher::gather_if_needed_async(value).await
+    crate::dispatcher::gather_if_needed_in_context_async(value, runtime).await
 }
 
 #[cfg(test)]
@@ -176,7 +185,9 @@ pub(crate) mod tests {
     use crate::builtins::common::test_support;
     use futures::executor::block_on;
 
-    async fn gather_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
+    async fn gather_builtin(
+        args: crate::call::BuiltinArguments,
+    ) -> crate::BuiltinResult<RootedValue> {
         super::gather_builtin(crate::context::legacy::active(), args).await
     }
     use runmat_accelerate_api::HostTensorView;
@@ -215,7 +226,7 @@ pub(crate) mod tests {
                 )]),
             ))
             .expect("gather");
-            match result {
+            match result.value() {
                 Value::Tensor(host) => {
                     assert_eq!(host.shape(), tensor.shape());
                     assert_eq!(host.materialize_f64(), tensor.materialize_f64());
@@ -251,7 +262,7 @@ pub(crate) mod tests {
                 )]),
             ))
             .expect("gather");
-            match result {
+            match result.value() {
                 Value::LogicalArray(logical) => {
                     assert_eq!(logical.shape, vec![2, 2]);
                     assert_eq!(logical.data, vec![0, 1, 1, 0]);
@@ -279,7 +290,7 @@ pub(crate) mod tests {
                 crate::builtins::common::test_support::builtin_arguments(vec![Value::Cell(cell)]),
             ))
             .expect("gather");
-            let Value::Cell(gathered) = result else {
+            let Value::Cell(gathered) = result.value() else {
                 panic!("expected cell result");
             };
             let first = gathered.get(0, 0).expect("first element");
@@ -316,7 +327,7 @@ pub(crate) mod tests {
                 )]),
             ))
             .expect("gather");
-            let Value::Struct(gathered) = result else {
+            let Value::Struct(gathered) = result.value() else {
                 panic!("expected struct result");
             };
             let Some(Value::Tensor(host)) = gathered.fields.get("data") else {
@@ -341,7 +352,7 @@ pub(crate) mod tests {
             ]),
         ))
         .expect("gather outputs");
-        let Value::OutputList(outputs) = result else {
+        let Value::OutputList(outputs) = result.value() else {
             panic!("expected output list for multiple inputs");
         };
         assert_eq!(outputs.as_slice(), &[Value::Num(1.0), Value::from("two")]);

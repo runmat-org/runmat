@@ -49,12 +49,13 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         summary: "Retain a host array or row-wise arrayDatastore until you gather it.",
         description: "`T = tall(A)` retains a host value in the current session. Use `gather(T)` to recover its class, shape, and values.",
         keywords: &["tall", "deferred", "gather", "table"],
-        related: &["gather", "arrayDatastore", "table", "timetable"],
+        related: &["gather", "arrayDatastore", "table", "timetable", "tail", "uplus", "uminus"],
         sections: &[BuiltinDocumentationSection {
             heading: "Supported inputs and operations",
             paragraphs: &[
                 "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
-                "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order without changing its class.",
+                "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gathering `T` returns the source in row order without changing its class.",
+                "Use `+T`, `-T`, or `tail(T,k)` to record operations without computing them. For example, `gather(tail(-T,4))` negates the values and returns the last four rows. Each operation uses the same class rules as it does on an ordinary array.",
                 "Gather the value before saving it, querying its size, or applying a table predicate. Other datastore inputs and finite-managed execution are unsupported.",
             ],
         }],
