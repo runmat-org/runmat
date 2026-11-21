@@ -1,3 +1,7 @@
+use runmat_builtins::{
+    BuiltinDescriptor, TESTRUNNER_DESCRIPTOR, TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
+    WITH_DEFAULT_PLUGINS_DESCRIPTOR, WITH_NO_PLUGINS_DESCRIPTOR, WITH_TEXT_OUTPUT_DESCRIPTOR,
+};
 use runmat_value::Value;
 
 use crate::testing::{RunnerTextOutput, TestRunnerOutput, TestVerbosity};
@@ -19,6 +23,7 @@ async fn testrunner(
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     let runtime = runtime.as_ref();
+    validate_constructor_outputs(runtime, &TESTRUNNER_DESCRIPTOR, "testrunner")?;
     let output = if options.len().is_multiple_of(2) {
         TestRunnerOutput::with_default_plugins(parse_text_options(runtime, &options)?)
     } else {
@@ -49,6 +54,11 @@ async fn with_default_plugins(
     runtime: Option<crate::context::RuntimeContext>,
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    validate_constructor_outputs(
+        runtime.as_ref(),
+        &WITH_DEFAULT_PLUGINS_DESCRIPTOR,
+        "matlab.unittest.TestRunner.withDefaultPlugins",
+    )?;
     let settings = parse_text_options(runtime.as_ref(), &options)?;
     new_runner(
         runtime.as_ref(),
@@ -67,6 +77,11 @@ async fn with_text_output(
     runtime: Option<crate::context::RuntimeContext>,
     options: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    validate_constructor_outputs(
+        runtime.as_ref(),
+        &WITH_TEXT_OUTPUT_DESCRIPTOR,
+        "matlab.unittest.TestRunner.withTextOutput",
+    )?;
     let text_output = parse_text_options(runtime.as_ref(), &options)?;
     new_runner(
         runtime.as_ref(),
@@ -87,7 +102,25 @@ async fn with_text_output(
 async fn with_no_plugins(
     runtime: Option<crate::context::RuntimeContext>,
 ) -> BuiltinResult<crate::execution::RootedValue> {
+    validate_constructor_outputs(
+        runtime.as_ref(),
+        &WITH_NO_PLUGINS_DESCRIPTOR,
+        "matlab.unittest.TestRunner.withNoPlugins",
+    )?;
     new_runner(runtime.as_ref(), TestRunnerOutput::default()).await
+}
+
+fn validate_constructor_outputs(
+    runtime: Option<&crate::context::RuntimeContext>,
+    descriptor: &'static BuiltinDescriptor,
+    builtin: &str,
+) -> BuiltinResult<()> {
+    crate::output_count::validate_bounded_outputs_in(
+        descriptor,
+        &TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
+        builtin,
+        runtime,
+    )
 }
 
 async fn new_runner(
@@ -383,6 +416,17 @@ mod tests {
 
     #[test]
     fn text_runner_accepts_known_options_and_rejects_unknown_or_incomplete_pairs() {
+        // Dynamic callers may bypass static inference. Reject two outputs
+        // before processing constructor parameters or allocating a runner.
+        let requested = crate::output_count::push_output_count(Some(2)).unwrap();
+        let extra =
+            block_on(with_text_output(None, vec![Value::string("OutputDetail")])).unwrap_err();
+        drop(requested);
+        assert_eq!(
+            extra.identifier(),
+            Some("RunMat:Testing:TooManyRunnerOutputs")
+        );
+
         let odd = futures::executor::block_on(with_text_output(
             None,
             vec![Value::String("OutputDetail".into())],

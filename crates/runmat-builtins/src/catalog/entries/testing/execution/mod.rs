@@ -99,6 +99,13 @@ pub const FUNCTIONTESTS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         message: "functiontests requires a cell array of named function handles",
     }],
 };
+pub const TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.RUNNER_OUTPUTS",
+    identifier: Some("RunMat:Testing:TooManyRunnerOutputs"),
+    when: "More than one output is requested from a TestRunner constructor.",
+    message: "a TestRunner constructor returns at most one output",
+};
+
 pub const WITH_TEXT_OUTPUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {
         label: "runner = matlab.unittest.TestRunner.withTextOutput(nameValue...)",
@@ -108,6 +115,7 @@ pub const WITH_TEXT_OUTPUT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[
+        TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
         BuiltinErrorDescriptor {
             code: "RM.TESTING.RUNNER_OPTIONS",
             identifier: Some("RunMat:Testing:InvalidRunner"),
@@ -130,7 +138,7 @@ pub const WITH_NO_PLUGINS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
-    errors: &[],
+    errors: &[TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS],
 };
 pub const WITH_DEFAULT_PLUGINS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: &[BuiltinSignatureDescriptor {

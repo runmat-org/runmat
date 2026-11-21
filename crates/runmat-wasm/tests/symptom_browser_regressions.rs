@@ -80,7 +80,7 @@ end
         &runtime,
         r#"
 suite = testsuite('/browserRunnerTest.m', 'Name', 'testFailure');
-runner = testrunner('OutputDetail', 'None');
+runner = testrunner(OutputDetail="None");
 results = runner.run(suite);
 records = results.Details.DiagnosticRecord;
 assert(results.Failed && ~results.Incomplete, 'Verification failure stays complete');
@@ -106,7 +106,7 @@ assert(strcmp(kept.Event, 'VerificationFailed'));
     let printed = shared::execute_script_with_runtime(
         &runtime,
         r#"
-runner = testrunner('textoutput', 'LoggingLevel', 'Terse');
+runner = testrunner("textoutput", LoggingLevel="Terse");
 results = runner.run(suite);
 assert(results.Failed && isempty(fieldnames(results.Details)));
 "#,
@@ -118,7 +118,7 @@ assert(results.Failed && isempty(fieldnames(results.Details)));
     let minimal = shared::execute_script_with_runtime(
         &runtime,
         r#"
-runner = testrunner('minimal');
+runner = testrunner("minimal", OutputDetail="Verbose", LoggingLevel=4);
 results = runner.run(suite);
 assert(results.Failed && isempty(fieldnames(results.Details)));
 "#,
