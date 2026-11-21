@@ -859,9 +859,16 @@ mod tests {
         assert!(bytecode.layout.is_some());
         let error = runmat_vm::encode_interpreter_program_v2(&bytecode.function_registry)
             .expect_err("standalone encoding must refuse the checked function inputs");
-        assert!(error
-            .to_string()
-            .contains("ordered inputs require the enclosing compiler product"));
+        assert!(
+            matches!(
+                error,
+                runmat_vm::InterpreterPayloadError::InvalidEnvelope {
+                    form: runmat_vm::InterpreterPayloadForm::ProgramV2,
+                    ref reason
+                } if reason == "legacy bytecode cannot carry a checked ordered input declaration"
+            ),
+            "unexpected standalone refusal: {error}"
+        );
     }
 
     #[test]
