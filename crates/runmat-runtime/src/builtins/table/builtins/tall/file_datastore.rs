@@ -2,7 +2,10 @@
 
 use super::{allocation_error, error};
 use crate::call::descriptor::{CallableTarget, RepeatableCallable};
-use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
+use crate::context::{
+    host_allocation::{CapturedHostAllocation, HostAllocationError},
+    RuntimeContext,
+};
 use crate::execution::{RootedValue, RootedValueSequence, RootedValues};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_builtins::{FileDatastoreReadMode, FILE_DATASTORE_CLASS};
@@ -206,13 +209,22 @@ impl<'a> SelectedFileBatches<'a> {
 
     async fn guard<T>(&self, future: impl Future<Output = BuiltinResult<T>>) -> BuiltinResult<T> {
         let mut future = std::pin::pin!(future);
-        poll_fn(|cx| {
+        let work = std::pin::pin!(poll_fn(|cx| {
             self.check()?;
             let result = future.as_mut().poll(cx);
             self.check()?;
             result
-        })
-        .await
+        }));
+        let original = self.allocation.cancellation_token();
+        let cancelled = std::pin::pin!(original.cancelled());
+        match futures::future::select(work, cancelled).await {
+            futures::future::Either::Left((result, _)) => result,
+            futures::future::Either::Right((_, _)) => Err(allocation_error(
+                self.runtime,
+                "gather",
+                HostAllocationError::Cancelled,
+            )),
+        }
     }
 
     async fn next(&mut self) -> BuiltinResult<Option<RootedValue>> {
