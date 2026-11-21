@@ -1,6 +1,6 @@
 //! Parts go into an assembly through `design.seat_part`. A proposed edit to an assembly that
 //! already places parts is refused when it adds, by hand, what a seating writes: a part
-//! occurrence (`use part … as name`), a connector, or a fasten, coincident (`planar`) or
+//! occurrence (`instance name : <part>`), a connector, or a fasten, coincident (`planar`) or
 //! concentric (`cylindrical`) mate. The refusal names what the edit adds and gives an example
 //! seating call.
 //!
@@ -9,7 +9,8 @@
 //! - removing them;
 //! - a new assembly, or the first parts of one that places none yet (the base part is placed by
 //!   hand and the rest seated on it);
-//! - subassembly occurrences (`use assembly`), which a seating doesn't insert;
+//! - subassembly occurrences (an `instance` of an imported `.assembly`), which a seating doesn't
+//!   insert;
 //! - mates of the kinds a seating doesn't write (revolute, slider, gear, distance, …), with the
 //!   connectors they join.
 
@@ -36,15 +37,37 @@ fn name_after(rest: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The names the file's imports give, each with its path (`import { a, b as c } from "…"`).
+fn imports(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.trim().strip_prefix("import {") else {
+            continue;
+        };
+        let Some((specs, tail)) = rest.split_once('}') else {
+            continue;
+        };
+        let path = tail.split('"').nth(1).unwrap_or_default().to_string();
+        for spec in specs.split(',') {
+            let local = spec.rsplit(" as ").next().unwrap_or_default().trim();
+            if !local.is_empty() {
+                out.push((local.to_string(), path.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// The declarations at the start of each line: part occurrences, connectors and mates.
 fn declared(text: &str) -> Declared {
     let mut out = Declared::default();
+    let imports = imports(text);
     // Byte offsets of every declaration line, so a mate's kind is read before the next one.
     let mut starts: Vec<usize> = Vec::new();
     let mut at = 0;
     for line in text.split_inclusive('\n') {
         let t = line.trim_start();
-        if t.starts_with("use ") || t.starts_with("connector ") || t.starts_with("mate ") {
+        if t.starts_with("instance ") || t.starts_with("connector ") || t.starts_with("mate ") {
             starts.push(at);
         }
         at += line.len();
@@ -53,10 +76,16 @@ fn declared(text: &str) -> Declared {
         let end = starts.get(i + 1).copied().unwrap_or(text.len());
         let block = &text[s..end];
         let t = block.trim_start();
-        if let Some(rest) = t.strip_prefix("use part ") {
+        if let Some(rest) = t.strip_prefix("instance ") {
             let head = rest.lines().next().unwrap_or_default();
-            if let Some(name) = head.rsplit_once(" as ").and_then(|(_, n)| name_after(n)) {
-                out.parts.insert(name);
+            if let Some((name, design)) = head.split_once(':') {
+                let design = name_after(design).unwrap_or_default();
+                let assembly = imports
+                    .iter()
+                    .any(|(local, path)| *local == design && path.ends_with(".assembly"));
+                if let (Some(name), false) = (name_after(name), assembly) {
+                    out.parts.insert(name);
+                }
             }
         } else if let Some(rest) = t.strip_prefix("connector ") {
             if let Some(name) = name_after(rest) {
@@ -147,7 +176,7 @@ pub fn refuse_hand_placement(path: &str, before: &str, after: &str) -> Result<()
 mod tests {
     use super::*;
 
-    const BASE: &str = "assembly drone {\n    use part body as body\n    use part arm from \"./arms\" as arm {\n        fixed = false\n    }\n    connector arm_on = { occurrence = [{ name = body }], at = [0 mm, 0 mm, 0 mm] }\n    connector arm_at = { occurrence = [{ name = arm }], at = [0 mm, 0 mm, 0 mm] }\n    mate arm_fixed = { kind = { mate = fasten }, a = arm_on, b = arm_at }\n}\n";
+    const BASE: &str = "import { body } from \"./body.part\"\nimport { arm } from \"./arms\"\n\nassembly drone {\n    instance body : body\n    instance arm : arm = {\n        fixed = false\n    }\n    connector arm_on = { occurrence = [{ name = body }], at = [0 mm, 0 mm, 0 mm] }\n    connector arm_at = { occurrence = [{ name = arm }], at = [0 mm, 0 mm, 0 mm] }\n    mate arm_fixed = { kind = { mate = fasten }, a = arm_on, b = arm_at }\n}\n";
 
     fn with(extra: &str) -> String {
         BASE.replace("\n}\n", &format!("\n{extra}}}\n"))
@@ -158,7 +187,7 @@ mod tests {
         let e = refuse_hand_placement(
             "/d.assembly",
             BASE,
-            &with("    use part clamp as clamp_a {\n        fixed = false\n    }\n"),
+            &with("    instance clamp_a : clamp = {\n        fixed = false\n    }\n"),
         )
         .unwrap_err();
         assert_eq!(e.code, "use_seat_part");
@@ -201,7 +230,10 @@ mod tests {
         assert!(refuse_hand_placement(
             "/d.assembly",
             BASE,
-            &with("    use assembly gimbal as gimbal\n")
+            &with("    instance gimbal : gimbal\n").replace(
+                "\n\nassembly",
+                "\nimport { gimbal } from \"./gimbal.assembly\"\n\nassembly"
+            )
         )
         .is_ok());
         let hinge = with("    connector h1 = { occurrence = [{ name = arm }] }\n    connector h2 = { occurrence = [{ name = body }] }\n    mate hinge = { kind = { mate = revolute }, a = h1, b = h2 }\n");
@@ -211,7 +243,7 @@ mod tests {
         assert!(refuse_hand_placement(
             "/s.assembly",
             empty,
-            "assembly skid {\n    use part tube as left\n    use part tube as right\n}\n"
+            "import { tube } from \"./tube.part\"\n\nassembly skid {\n    instance left : tube\n    instance right : tube\n}\n"
         )
         .is_ok());
     }

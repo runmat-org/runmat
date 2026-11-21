@@ -831,7 +831,7 @@ mod tests {
 
     #[test]
     fn assembly_components_delete_and_suppress_by_their_outline_ids() {
-        let assembly = "assembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
+        let assembly = "import { plate } from \".\"\n\nassembly rig {\n    instance a : plate\n    instance b : plate = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
         let files: Files = [("/p/plate.part".to_owned(), PLATE.to_owned())].into();
         let (index, _, _) = compile_assembly("/p/rig.assembly", assembly, &files).unwrap();
         let b = index["occurrences"]
@@ -855,7 +855,10 @@ mod tests {
         .unwrap();
         assert_eq!(out["ok"], true, "{out}");
         let text = out["files"][0]["text"].as_str().unwrap();
-        assert!(text.contains(" as a") && !text.contains(" as b"), "{text}");
+        assert!(
+            text.contains("instance a : plate") && !text.contains("instance b"),
+            "{text}"
+        );
         let out: Value = serde_json::from_str(&edit_json(
             "/p/rig.assembly",
             assembly,

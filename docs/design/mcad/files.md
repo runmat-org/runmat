@@ -4,7 +4,7 @@ keywords: [.part file, .assembly file, .drawing file, MCAD file format, text CAD
 ---
 # MCAD file reference
 
-RunMat MCAD keeps each part, assembly and drawing in its own text file. This page lists every statement each file kind takes; the linked pages hold the full reference with examples. The [design language](/docs/design-language) pages cover what all design files share: the header, values and units, names, folders and `use`.
+RunMat MCAD keeps each part, assembly and drawing in its own text file. This page lists every statement each file kind takes; the linked pages hold the full reference with examples. The [design language](/docs/design-language) pages cover what all design files share: the header, values and units, names, folders and imports.
 
 ## `.part`
 
@@ -35,7 +35,7 @@ An assembly file declares one assembly: `assembly <name> { … }`.
 | Statement | Declares | Reference |
 |---|---|---|
 | `input`, `let` | parameters and values, which occurrences can pass to their designs | [Values and units](/docs/design-language/values-and-units) |
-| `use part <design> as <occurrence> { … }`, `use assembly …` | an occurrence: a placed part or sub-assembly | [Occurrences and mates](/docs/mcad/assembly/mates#occurrences) |
+| `instance <occurrence> : <design> = { … }`, with the design imported | an occurrence: a placed part or sub-assembly | [Occurrences and mates](/docs/mcad/assembly/mates#occurrences) |
 | `connector <name> = { occurrence, anchor, offset, flip }` | a frame that mates join | [Connectors](/docs/mcad/assembly/mates#connectors) |
 | `mate <name> = { kind, a, b }` | a joint between two connectors | [Mates](/docs/mcad/assembly/mates#mates) |
 | `sketch <name> on <plane> { … }` | a sketch on an origin plane or on a connector (`plane.<connector>`) | [Sketches in an assembly](/docs/mcad/assembly/sketches) |
@@ -74,27 +74,32 @@ part engine_b {
 ```
 
 ```assembly fragment
-use part engine_a as engine {
-    when = is(axis = engine, value = a)
-    required = true
-}
-use part engine_b as engine {
-    when = is(axis = engine, value = b)
-    required = true
-}
+import { engine_a } from "./engine_a.part"
+import { engine_b } from "./engine_b.part"
 
-options = {
-    axes = [
-        { name = engine, domain = enum(values = [a, b]), default = a },
-        { name = freighter, domain = bool, default = false },
-    ]
-    rules = [
-        {
-            name = freighter_needs_engine_b
-            condition = { when = any, of = [{ when = not, of = { when = is, axis = freighter, value = true } }, { when = is, axis = engine, value = b }] }
-        },
-    ]
-    configurations = [{ name = freighter, values = { engine = b, freighter = true } }]
+assembly airliner {
+    instance engine : engine_a = {
+        when = is(axis = engine, value = a)
+        required = true
+    }
+    instance engine : engine_b = {
+        when = is(axis = engine, value = b)
+        required = true
+    }
+
+    options = {
+        axes = [
+            { name = engine, domain = enum(values = [a, b]), default = a },
+            { name = freighter, domain = bool, default = false },
+        ]
+        rules = [
+            {
+                name = freighter_needs_engine_b
+                condition = { when = any, of = [{ when = not, of = { when = is, axis = freighter, value = true } }, { when = is, axis = engine, value = b }] }
+            },
+        ]
+        configurations = [{ name = freighter, values = { engine = b, freighter = true } }]
+    }
 }
 ```
 

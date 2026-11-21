@@ -21,9 +21,11 @@ const PLATE: &str = r#"part plate {
 }
 "#;
 
-const PAIR: &str = r#"assembly pair {
-    use part plate as lower
-    use part plate as upper {
+const PAIR: &str = r#"import { plate } from "."
+
+assembly pair {
+    instance lower : plate
+    instance upper : plate = {
         placement = offset(translation = [0 mm, 0 mm, 10 mm])
     }
 }

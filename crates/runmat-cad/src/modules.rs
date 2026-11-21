@@ -37,7 +37,7 @@ pub mod file_form;
 mod written;
 pub use file_form::relative;
 use written::from_text;
-pub use written::{file_text, with_written_froms, written_froms};
+pub use written::{file_text, import_path, with_written_froms, written_froms};
 
 /// The workspace paths every design file type names files by.
 pub use runmat_language::semantic::workspace_path::{
@@ -204,6 +204,16 @@ impl ModuleScope {
             let folder = folder_of(&path).to_string();
             for u in header.uses {
                 let target = s.module_folder(&folder, &u.from).unwrap_or(u.from.clone());
+                // An import of one file depends on that file's folder, for the cycle check.
+                if is_file_path(&u.from) {
+                    let file_folder = folder_of(&target).to_string();
+                    if file_folder != folder {
+                        s.occurrence_edges
+                            .entry(folder.clone())
+                            .or_default()
+                            .insert(file_folder);
+                    }
+                }
                 s.row(&folder).uses.push(UseDecl { from: target, ..u });
             }
             for from in header.occurrence_froms {
@@ -416,6 +426,10 @@ fn site(key: &str, obj: &[(String, Json)]) -> Option<(Site, String, String)> {
         }
     }
     if key == "model" {
+        // A model imported from a folder: its kind is the declaration's.
+        if let Some(n) = text(get("design")) {
+            return Some((Site::Model, String::new(), n));
+        }
         for (k, _) in DESIGN_KINDS {
             if let Some(n) = text(get(k)) {
                 return Some((Site::Model, (*k).into(), n));
@@ -576,6 +590,13 @@ pub fn bind(json: &mut Json, doc: &str, scope: &ModuleScope) -> Vec<(String, Str
         take(obj, "from");
         match site {
             Site::Definition => {
+                // A folder import gives the name without its kind; the file gives it.
+                if kind.is_empty() {
+                    if let Some(found) = kind_of_file(&file) {
+                        take(obj, "kind");
+                        put_first(obj, None, "kind", Json::String(found.into()));
+                    }
+                }
                 take(obj, "name");
                 put_first(obj, Some("kind"), "file", Json::String(file.clone()));
                 if name != stem_name(&file) {
@@ -587,7 +608,7 @@ pub fn bind(json: &mut Json, doc: &str, scope: &ModuleScope) -> Vec<(String, Str
                 put_first(obj, Some("frame"), "file", Json::String(file));
             }
             Site::Model => {
-                take(obj, &kind);
+                take(obj, if kind.is_empty() { "design" } else { &kind });
                 put_first(obj, None, "file", Json::String(file));
             }
         }

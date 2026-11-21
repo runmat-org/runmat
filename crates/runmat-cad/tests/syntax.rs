@@ -168,16 +168,17 @@ fn rich() -> PartDocument {
     d
 }
 
+/// The file's imports. An import names a design without its kind, so the kind is empty.
 fn uses() -> Vec<UseDecl> {
     vec![
         UseDecl {
-            symbol: Some(("material".into(), "aluminum".into())),
+            symbol: Some((String::new(), "aluminum".into())),
             from: "./materials".into(),
             alias: None,
             revision: None,
         },
         UseDecl {
-            symbol: Some(("part".into(), "skeleton".into())),
+            symbol: Some((String::new(), "skeleton".into())),
             from: "//wing/skeleton".into(),
             alias: Some("sk".into()),
             revision: Some("R3".into()),
@@ -377,7 +378,7 @@ fn parts_round_trip_through_text() {
     round_trip_part(&bracket(), &[]);
     let text = round_trip_part(&rich(), &uses());
     assert!(
-        text.starts_with("use material aluminum from \"./materials\"\n"),
+        text.starts_with("import { aluminum } from \"./materials\"\n"),
         "{text}"
     );
     assert!(text.contains("\npart bracket {\n"), "{text}");
@@ -593,7 +594,11 @@ fn drawings_round_trip_through_text() {
         parsed.diagnostics
     );
     assert_eq!(parsed.document, Some(document), "{text}");
-    assert!(text.starts_with("drawing rig {\n"), "{text}");
+    // The model's design comes in through an import at the head of the file.
+    assert!(
+        text.starts_with("import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n"),
+        "{text}"
+    );
     assert!(
         text.contains("    sheet 1") || text.contains("    sheet "),
         "{text}"
@@ -886,10 +891,12 @@ fn a_section_view_keeps_its_title_offset_and_sides_through_text() {
 
 #[test]
 fn assembly_view_annotations_name_their_occurrences_through_text() {
-    let text = r#"drawing plans {
+    let text = r#"import { house } from "./house.assembly"
+
+drawing plans {
     format d = { size = { size = ansi, name = D }, title_block = [], units = ft_in }
     sheet "1" = { format = d, scale = [1, 48], projection = third_angle }
-    view plan = standard(orientation = top, sheet = "1", model = { assembly = house }, at = [300, 300], display = visible_lines)
+    view plan = standard(orientation = top, sheet = "1", model = house, at = [300, 300], display = visible_lines)
     annotation overall = dimension(style = linear, references = [feature.body.face.side(s.e0), feature.body.face.side(s.e2)], occurrences = [[{ name = framing }, { name = wall_1 }], [{ name = framing }, { name = wall_5 }]], view = plan)
     annotation slab = level(label = "T.O. SLAB", on = feature.body.face.end, occurrence = [{ name = slab }], view = plan, at = [40, 200])
     annotation floor2 = level(label = "2ND FLOOR", datum = second_floor, occurrence = [{ name = skeleton }], view = plan)

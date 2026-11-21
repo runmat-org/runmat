@@ -35,12 +35,15 @@ part peg {
 ```
 
 ```assembly file=pegboard.assembly
+import { tray } from "./tray.part"
+import { peg } from "./peg.part"
+
 assembly pegboard {
-    use part tray as tray
-    use part tray as lid {
+    instance tray : tray
+    instance lid : tray = {
         placement = offset(translation = [0 mm, 0 mm, 30 mm])
     }
-    use part peg as peg {
+    instance peg : peg = {
         placement = offset(translation = [15 mm, 20 mm, 10 mm])
     }
 

@@ -442,7 +442,7 @@ fn cost_lists_each_line_from_the_rates_entered() {
 
 const SMALL: &str = "part small {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output small = { body = feature.body.body, material = material.aluminum }\n}\n";
 
-const PAIR: &str = "assembly pair {\n    use part block as big\n    use part small as a {\n        placement = offset(translation = [0 mm, 30 mm, 0 mm])\n    }\n    use part small as b {\n        placement = offset(translation = [20 mm, 30 mm, 0 mm])\n    }\n}\n";
+const PAIR: &str = "import { block, small } from \".\"\n\nassembly pair {\n    instance big : block\n    instance a : small = {\n        placement = offset(translation = [0 mm, 30 mm, 0 mm])\n    }\n    instance b : small = {\n        placement = offset(translation = [20 mm, 30 mm, 0 mm])\n    }\n}\n";
 
 #[test]
 fn assembly_visualization_sorts_and_colors_components_by_mass_and_count() {

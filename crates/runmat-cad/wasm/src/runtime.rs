@@ -1147,7 +1147,7 @@ mod tests {
 
     #[test]
     fn an_assembly_draws_its_parts_from_their_text() {
-        let assembly = "assembly rig {\n    use part bracket as a\n    use part bracket as b {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
+        let assembly = "import { bracket } from \".\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
         // The parts are named in the assembly's folder: the host lists `/p/` and reads them, and
         // the release store beside them, which pinned revisions are read from.
         assert_eq!(
@@ -1173,9 +1173,9 @@ mod tests {
     #[test]
     fn nested_assemblies_resolve_through_the_files_map() {
         let block = "part block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n    output block = { body = feature.box.body }\n}\n";
-        let unit = "assembly unit {\n    input gap : length = 10 mm\n    use part block from \"../lib\" as a\n    use part block from \"../lib\" as b {\n        placement = offset(translation = [input.gap, 0 mm, 0 mm])\n    }\n}\n";
-        let station = "assembly station {\n    use assembly unit as u {\n        configuration = { select = inputs, values = { gap = 50 mm } }\n    }\n}\n";
-        let top = "assembly rig {\n    use assembly station from \"./sub\" as left\n    use assembly station from \"./sub\" as right {\n        placement = offset(translation = [0 mm, 200 mm, 0 mm])\n    }\n    use assembly unit from \"./sub\" as loose\n}\n";
+        let unit = "import { block } from \"../lib\"\n\nassembly unit {\n    input gap : length = 10 mm\n    instance a : block\n    instance b : block = {\n        placement = offset(translation = [input.gap, 0 mm, 0 mm])\n    }\n}\n";
+        let station = "import { unit } from \".\"\n\nassembly station {\n    instance u : unit = {\n        configuration = { select = inputs, values = { gap = 50 mm } }\n    }\n}\n";
+        let top = "import { station, unit } from \"./sub\"\n\nassembly rig {\n    instance left : station\n    instance right : station = {\n        placement = offset(translation = [0 mm, 200 mm, 0 mm])\n    }\n    instance loose : unit\n}\n";
         let files: Files = [
             ("/p/lib/block.part".to_owned(), block.to_owned()),
             ("/p/sub/unit.assembly".to_owned(), unit.to_owned()),

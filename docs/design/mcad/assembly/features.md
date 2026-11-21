@@ -34,9 +34,11 @@ part plate {
 ```
 
 ```assembly file=stack.assembly
+import { plate } from "./plate.part"
+
 assembly stack {
-    use part plate as lower
-    use part plate as upper {
+    instance lower : plate
+    instance upper : plate = {
         placement = offset(translation = [0 mm, 0 mm, 20 mm])
     }
     sketch pocket on origin.xy {

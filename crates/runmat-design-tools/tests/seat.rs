@@ -12,7 +12,7 @@ const PLATE: &str = "part plate {\n    sketch s on origin.xy {\n        l1 = lin
 const BLOCK: &str = "part block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
 
 /// The plate lifted to z = 100 mm, fixed.
-const RIG: &str = "assembly rig {\n    use part plate as plate {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
+const RIG: &str = "import { plate } from \".\"\n\nassembly rig {\n    instance plate : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
 
 fn files(rig: &str) -> Files {
     [
@@ -103,7 +103,8 @@ fn a_block_seats_under_a_plate_by_a_ray_in_one_call() {
     assert_eq!(out["ok"], true, "{:#}", out["diagnostics"]);
     let text = staged_text(&out, "/p/rig.assembly");
     assert!(
-        text.contains("use part block from \"./mech\" as foot {\n        fixed = false\n    }"),
+        text.contains("import { block } from \"./mech/block.part\"\n")
+            && text.contains("instance foot : block = {\n        fixed = false\n    }"),
         "{text}"
     );
     assert!(text.contains("connector foot_seat_on = { occurrence = [{ name = plate }], at = [40 mm, 25 mm, -0.5 mm], z = [0, 0, -1], x = [1, 0, 0] }"), "{text}");
@@ -164,7 +165,7 @@ fn seating_again_on_a_named_face_replaces_the_seat_and_turns_it_along() {
         1,
         "{text}"
     );
-    assert_eq!(text.matches("as foot {").count(), 1, "{text}");
+    assert_eq!(text.matches("instance foot : ").count(), 1, "{text}");
 }
 
 #[test]
@@ -227,7 +228,7 @@ fn a_hand_placement_edit_is_refused_and_points_to_seat_part() {
     );
     let text = staged_text(&seated, "/p/rig.assembly");
     let kept = files(&text);
-    let add = "    use part block from \"./mech\" as foot2 {\n        fixed = false\n    }\n}\n";
+    let add = "    instance foot2 : block = {\n        fixed = false\n    }\n}\n";
     let by_hand = text.replacen("\n}\n", &format!("\n{add}"), 1);
     let e = call(
         "design.propose_edit",
@@ -272,7 +273,7 @@ const CLAMP: &str = "part skid_clamp {\n    sketch s on origin.yz {\n        l1 
 
 /// Two plates whose undersides differ by 4 mm: `high` at z = 100 mm over x 0..80, `low` at
 /// z = 96 mm over x 100..180.
-const STEP: &str = "assembly rig {\n    use part plate as high {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n    use part plate as low {\n        placement = offset(translation = [100 mm, 0 mm, 96 mm])\n    }\n}\n";
+const STEP: &str = "import { plate } from \".\"\n\nassembly rig {\n    instance high : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n    instance low : plate = {\n        placement = offset(translation = [100 mm, 0 mm, 96 mm])\n    }\n}\n";
 
 /// Clamps for one straight tube under undersides at two heights share one bore axis with
 /// `levelWith`: the later clamp under the higher underside stops short of it, level with the

@@ -44,6 +44,8 @@ part motor_plate {
 A `format` sets the sheet size and the title block's fields. A field reads literal text or a property of the model, so the part number and material come from the part's `output`, and each configuration's drawing shows its own.
 
 ```drawing file=motor_plate.drawing
+import { motor_plate } from "./motor_plate.part"
+
 drawing motor_plate {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -58,10 +60,10 @@ drawing motor_plate {
     }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
 
-    view front = standard(orientation = top, sheet = "1", model = { part = motor_plate }, at = [120, 180], display = hidden_lines)
-    view side = projected(from = front, direction = right, sheet = "1", model = { part = motor_plate }, at = [260, 180], display = hidden_lines)
-    view a_a = section(from = front, plane = feature.bore.face.wall(c), label = A, sheet = "1", model = { part = motor_plate }, at = [120, 70], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = { part = motor_plate }, at = [320, 80], scale = [1, 1], display = shaded)
+    view front = standard(orientation = top, sheet = "1", model = motor_plate, at = [120, 180], display = hidden_lines)
+    view side = projected(from = front, direction = right, sheet = "1", model = motor_plate, at = [260, 180], display = hidden_lines)
+    view a_a = section(from = front, plane = feature.bore.face.wall(c), label = A, sheet = "1", model = motor_plate, at = [120, 70], display = hidden_lines)
+    view iso = standard(orientation = isometric, sheet = "1", model = motor_plate, at = [320, 80], scale = [1, 1], display = shaded)
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(outline.left), feature.body.face.side(outline.right)], view = front)
     annotation thickness = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = side)
@@ -97,21 +99,24 @@ Moving a view on the canvas writes its new `at`. Views of an assembly add `exclu
 
 ### A drawing in its own folder
 
-A drawing can sit in a subfolder, such as `drawings/`, and reach the part one level up. Its `model` names the part's file (`from = "../motor_plate.part"`) or the part's folder (`from = ".."`). Both views below show the same part:
+A drawing can sit in a subfolder, such as `drawings/`, and reach the part one level up. The drawing imports the part from its file (`"../motor_plate.part"`) or from its folder (`".."`), and `model` names the imported part. Both views below show the same part:
 
 ```drawing file=drawings/motor_plate_shop.drawing
+import { motor_plate } from "../motor_plate.part"
+import { motor_plate as motor_plate_2 } from ".."
+
 drawing motor_plate_shop {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = [{ label = "Sheet", source = { source = sheet_number } }]
     }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
-    view front = standard(orientation = top, sheet = "1", model = { part = motor_plate, from = "../motor_plate.part" }, at = [120, 180], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = { part = motor_plate, from = ".." }, at = [320, 80], scale = [1, 1], display = shaded)
+    view front = standard(orientation = top, sheet = "1", model = motor_plate, at = [120, 180], display = hidden_lines)
+    view iso = standard(orientation = isometric, sheet = "1", model = motor_plate_2, at = [320, 80], scale = [1, 1], display = shaded)
 }
 ```
 
-With the file form, `part =` is optional: `model = { from = "../motor_plate.part" }` shows the part that file declares. A path that names no design file or folder is an error that suggests the nearest one, and a `part` the file doesn't declare is an error that lists the parts it holds.
+An import path that names no design file or folder is an error that suggests the nearest one, and a name the file doesn't declare is an error that lists the designs it holds.
 
 ## 4. Dimensions and annotations
 

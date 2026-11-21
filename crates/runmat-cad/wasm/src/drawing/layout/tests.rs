@@ -607,7 +607,7 @@ const RING: &str = "part ring {\n    sketch s on origin.xy {\n        ol1 = line
 
 /// The ring drawing with its note's arguments after the text.
 pub(super) fn ring_drawing_with(note_args: &str) -> Value {
-    let drawing = format!("drawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 2], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = {{ part = ring }}, at = [200, 150], display = visible_lines)\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
+    let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 2], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = ring, at = [200, 150], display = visible_lines)\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
     compile_ring(&drawing)
 }
 
@@ -659,7 +659,7 @@ fn a_leadered_note_placed_by_hand_keeps_its_leader() {
 #[test]
 fn a_full_size_view_reads_full_size_in_inches_and_feet_and_inches() {
     let scale_lines = |units: &str| {
-        let drawing = format!("drawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, units = {units}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = {{ part = ring }}, at = [200, 150], display = visible_lines, title = \"RING\")\n}}\n");
+        let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, units = {units}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = ring, at = [200, 150], display = visible_lines, title = \"RING\")\n}}\n");
         let layout = sheet(&compile_ring(&drawing), "1").to_string();
         (
             layout.contains("\"FULL SIZE\""),

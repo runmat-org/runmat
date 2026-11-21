@@ -75,6 +75,8 @@ struct Imported {
     name: String,
     name_at: (usize, usize),
     local_at: Span,
+    /// Whether the line gives the name a local alias (`import { a as b }`).
+    aliased: bool,
     from: String,
 }
 
@@ -100,6 +102,7 @@ fn imported(syntax: &SourceSyntax) -> Vec<Imported> {
                 name: spec.name.text(),
                 name_at: (span.start, span.end),
                 local_at,
+                aliased: spec.alias.is_some(),
                 from: from.clone(),
             });
         }
@@ -220,11 +223,17 @@ pub fn design_references(
     name: &str,
     file: &str,
     files: &DesignFiles,
-) -> BTreeMap<String, Vec<(usize, usize)>> {
-    let mut out: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+) -> BTreeMap<String, Vec<DesignReference>> {
+    let mut out: BTreeMap<String, Vec<DesignReference>> = BTreeMap::new();
     if let Some(text) = files.get(file) {
-        if let Some(at) = declaration_at(text, kind, name) {
-            out.entry(file.to_string()).or_default().push(at);
+        if let Some((start, end)) = declaration_at(text, kind, name) {
+            out.entry(file.to_string())
+                .or_default()
+                .push(DesignReference {
+                    start,
+                    end,
+                    keeps_local: None,
+                });
         }
     }
     let scope = runmat_cad::modules::ModuleScope::from_files(
@@ -241,7 +250,13 @@ pub fn design_references(
                 && i.name == name
                 && scope.locate(path, kind, &i.name, Some(&i.from)).as_deref() == Ok(file)
             {
-                out.entry(path.clone()).or_default().push(i.name_at);
+                // An import without an alias keeps the file's local name, so the file's other
+                // references to it stay as written: `import { seat_base as seat_frame }`.
+                out.entry(path.clone()).or_default().push(DesignReference {
+                    start: i.name_at.0,
+                    end: i.name_at.1,
+                    keeps_local: (!i.aliased).then(|| i.name.clone()),
+                });
             }
         }
         for node in syntax.syntax().descendants() {
@@ -260,12 +275,25 @@ pub fn design_references(
             {
                 continue;
             }
-            if let Some(at) = name_span(&u, text, &k, &n) {
-                out.entry(path.clone()).or_default().push(at);
+            if let Some((start, end)) = name_span(&u, text, &k, &n) {
+                out.entry(path.clone()).or_default().push(DesignReference {
+                    start,
+                    end,
+                    keeps_local: None,
+                });
             }
         }
     }
     out
+}
+
+/// Where a design's name is written, for a rename.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesignReference {
+    pub start: usize,
+    pub end: usize,
+    /// The local name an unaliased import keeps: the rename writes `<new> as <local>`.
+    pub keeps_local: Option<String>,
 }
 
 /// The design `(kind, name, file)` the cursor at `offset` names: the design name on a `use`
@@ -319,8 +347,8 @@ pub fn design_at(
     None
 }
 
-/// Completions on a `use` line: after `use <kind> `, the designs of that kind in this folder;
-/// after `from "`, the other folders as this file names them; after `from `, the packages.
+/// Completions on an `import` line: inside `import { `, the designs in this folder; after
+/// `from "`, the other folders as this file names them.
 pub fn use_completions(
     before: &str,
     path: &str,
@@ -328,7 +356,7 @@ pub fn use_completions(
     files: &DesignFiles,
 ) -> Option<Vec<lsp_types::CompletionItem>> {
     let t = before.trim_start();
-    let rest = t.strip_prefix("use ")?;
+    let rest = t.strip_prefix("import ")?;
     let scope = super::compile::module_scope(path, text, files);
     let folder = workspace_path::folder_of(path).to_string();
     let item = |label: String, detail: String, kind| lsp_types::CompletionItem {
@@ -337,45 +365,51 @@ pub fn use_completions(
         kind: Some(kind),
         ..Default::default()
     };
-    let words: Vec<&str> = rest.split(' ').collect();
-    match words.as_slice() {
-        [kind, partial] if workspace_path::DESIGN_KINDS.iter().any(|(k, _)| k == kind) => {
-            let row = scope.scope.folders.get(&folder)?;
-            Some(
-                row.declarations
-                    .iter()
-                    .filter(|((k, n), _)| k == kind && n.starts_with(partial))
-                    .map(|((_, n), files)| {
-                        item(
-                            n.clone(),
-                            files.first().map(|f| f.0.clone()).unwrap_or_default(),
-                            lsp_types::CompletionItemKind::MODULE,
-                        )
-                    })
-                    .collect(),
-            )
+    if let Some((_, partial)) = rest.split_once("} from ") {
+        if !partial.starts_with('"') {
+            return None;
         }
-        [_, _, "from", partial] => {
-            let quoted = partial.starts_with('"');
-            let mut out = Vec::new();
-            for (f, row) in &scope.scope.folders {
-                if *f == folder || row.declarations.is_empty() {
-                    continue;
-                }
-                let Some(module) = runmat_cad::modules::module_text(path, &format!("{f}/_")) else {
-                    continue;
-                };
-                let is_path = module.starts_with('.');
-                if is_path == quoted {
-                    out.push(item(
-                        module,
-                        f.clone(),
-                        lsp_types::CompletionItemKind::FOLDER,
-                    ));
-                }
+        let mut out = Vec::new();
+        for (f, row) in &scope.scope.folders {
+            if *f == folder || row.declarations.is_empty() {
+                continue;
             }
-            Some(out)
+            let Some(module) = runmat_cad::modules::module_text(path, &format!("{f}/_")) else {
+                continue;
+            };
+            if module.starts_with('.') {
+                out.push(item(
+                    module,
+                    f.clone(),
+                    lsp_types::CompletionItemKind::FOLDER,
+                ));
+            }
         }
-        _ => None,
+        return Some(out);
     }
+    let specs = rest.strip_prefix('{')?;
+    if specs.contains('}') {
+        return None;
+    }
+    let partial = specs.rsplit(',').next().unwrap_or_default().trim();
+    if partial.contains(' ') {
+        return None;
+    }
+    let row = scope.scope.folders.get(&folder)?;
+    Some(
+        row.declarations
+            .iter()
+            .filter(|((_, n), _)| n.starts_with(partial))
+            .map(|((k, n), files)| {
+                item(
+                    n.clone(),
+                    format!(
+                        "{k} in {}",
+                        files.first().map(|f| f.0.clone()).unwrap_or_default()
+                    ),
+                    lsp_types::CompletionItemKind::MODULE,
+                )
+            })
+            .collect(),
+    )
 }

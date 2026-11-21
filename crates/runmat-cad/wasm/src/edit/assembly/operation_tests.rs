@@ -105,7 +105,7 @@ fn a_cut_through_all_both_ways_cuts_the_components_it_names_only() {
         &text,
         json!({ "command": "assembly.suppress", "selection": ["operation:cut1"] }),
     );
-    assert!(text.contains("both, suppressed = true)"), "{text}");
+    assert!(text.contains("both = true, suppressed = true)"), "{text}");
     assert_eq!(faces(&compile(&text), "plate"), plate);
     let text = run(
         &text,

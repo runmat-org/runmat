@@ -9,8 +9,9 @@
 //!   Without `file=`, a block is `<its declared name>.<ext>` in a folder of its own, seen only by
 //!   itself.
 //! - `fragment`: a few statements, not a whole file. The block is wrapped in a
-//!   `<kind> fragment { … }` declaration (unless it has its own) and must parse into the
-//!   model with no diagnostics; its references are not resolved. With `pending=<id>` it must not
+//!   `<kind> fragment { … }` declaration (unless it has its own), after its leading `import`
+//!   lines, and must parse into the model with no diagnostics; its references are not
+//!   resolved. With `pending=<id>` it must not
 //!   parse yet.
 //! - `pending=<id>`: the example uses a feature not in the current release (an id in
 //!   docs/design/ledger.json). It must fail its check; once it passes, remove the flag.
@@ -175,18 +176,31 @@ fn fragment_source(block: &Block) -> String {
         "circuit.layout" => "layout",
         other => other,
     };
-    // A whole file: one that starts with its `import` lines or a library's `use "<path>"`.
-    if ["runmat ", "use \"", "import "]
+    // A library's `use "<path>"` starts a whole file.
+    if ["runmat ", "use \""]
         .iter()
         .any(|start| code.starts_with(start))
     {
         return block.code.clone();
     }
-    if code.starts_with(&format!("{declaration} ")) {
+    // Leading `import` lines stay at the head of the file; the statements after them are
+    // wrapped unless they are the declaration itself.
+    let mut head = String::new();
+    let mut rest = code;
+    while let Some(line) = rest.lines().next() {
+        if !(line.starts_with("import ") || line.trim().is_empty()) {
+            break;
+        }
+        head.push_str(line);
+        head.push('\n');
+        rest = rest[line.len()..]
+            .strip_prefix('\n')
+            .unwrap_or(&rest[line.len()..]);
+    }
+    if rest.starts_with(&format!("{declaration} ")) {
         block.code.clone()
     } else {
-        let indented: Vec<String> = block
-            .code
+        let indented: Vec<String> = rest
             .lines()
             .map(|l| {
                 if l.is_empty() {
@@ -196,7 +210,10 @@ fn fragment_source(block: &Block) -> String {
                 }
             })
             .collect();
-        format!("{declaration} fragment {{\n{}\n}}\n", indented.join("\n"))
+        format!(
+            "{head}{declaration} fragment {{\n{}\n}}\n",
+            indented.join("\n")
+        )
     }
 }
 

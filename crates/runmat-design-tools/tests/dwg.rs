@@ -237,11 +237,13 @@ const BRACKET: &str = r#"part bracket {
 
 /// The bracket's production drawing: frames, a datum, a finish mark, a hole callout, a
 /// diameter dimension, a notes block and a revision table.
-const PRODUCTION: &str = r#"drawing production {
+const PRODUCTION: &str = r#"import { bracket } from "."
+
+drawing production {
     format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = "Title", source = { source = literal, text = "Bracket" } }] }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [115, 85], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = bracket }, at = [115, 185], display = hidden_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [115, 85], display = hidden_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [115, 185], display = hidden_lines)
     annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top)
     annotation hole_size = dimension(style = diameter, references = [feature.h.face.wall(a)], view = top)
     annotation flat = gdt(tolerance = top_flat, view = front)
@@ -253,7 +255,9 @@ const PRODUCTION: &str = r#"drawing production {
 }
 "#;
 
-const DRAWING: &str = r#"drawing standard {
+const DRAWING: &str = r#"import { bracket } from "."
+
+drawing standard {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = [
@@ -262,8 +266,8 @@ const DRAWING: &str = r#"drawing standard {
         ]
     }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [115, 85], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = bracket }, at = [115, 185], display = hidden_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [115, 85], display = hidden_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [115, 185], display = hidden_lines)
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
     annotation hole = hole_callout(hole = feature.h.face.wall(a), view = top)
 }
@@ -463,10 +467,12 @@ fn a_part_without_a_flat_pattern_says_so() {
 #[test]
 fn a_weldment_drawing_exports_its_cut_list() {
     let frame = include_str!("../../runmat-cad/tests/corpus/documents/part07.part");
-    let drawing = r#"drawing frame {
+    let drawing = r#"import { frame } from "."
+
+drawing frame {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view top = standard(orientation = top, sheet = "1", model = { part = frame }, at = [150, 180], display = visible_lines)
+    view top = standard(orientation = top, sheet = "1", model = frame, at = [150, 180], display = visible_lines)
     table cuts = cut_list(view = top, sheet = "1", at = [20, 100])
 }
 "#;
@@ -610,8 +616,8 @@ fn the_hand_built_drawing_exports_every_annotation_kind_from_the_one_layout() {
 #[test]
 fn a_plan_s_grid_lines_export_as_center_lines_beside_their_dimension_row() {
     let skeleton = "part skel {\n    feature g1 = plane.offset(base = origin.yz, distance = 0 mm)\n    feature g2 = plane.offset(base = origin.yz, distance = 40 mm)\n    feature g3 = plane.offset(base = origin.yz, distance = 80 mm)\n    export grid_1 = datum(datum = { datum = feature, feature = g1 })\n    export grid_2 = datum(datum = { datum = feature, feature = g2 })\n    export grid_3 = datum(datum = { datum = feature, feature = g3 })\n}\n";
-    let rig = "assembly rig {\n    use part skel as skeleton\n    use part bracket as a\n}\n";
-    let drawing = "drawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view top = standard(orientation = top, sheet = \"1\", model = { assembly = rig }, at = [150, 150], display = visible_lines)\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n}\n";
+    let rig = "import { skel, bracket } from \".\"\n\nassembly rig {\n    instance skeleton : skel\n    instance a : bracket\n}\n";
+    let drawing = "import { rig } from \".\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view top = standard(orientation = top, sheet = \"1\", model = rig, at = [150, 150], display = visible_lines)\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n}\n";
     let mut files = files();
     files.insert("/p/skel.part".into(), skeleton.into());
     files.insert("/p/rig.assembly".into(), rig.into());

@@ -86,7 +86,7 @@ These statement forms are shared by every design file kind:
 |---|---|---|
 | `input <name> : <kind> = <default>` | A parameter that configurations, runs and sweeps may set. | [Values and units](/docs/design-language/values-and-units) |
 | `let <name> = <value>` | A private named value. | [Values and units](/docs/design-language/values-and-units) |
-| `use <kind> <name> [from <folder>] [as <alias>]` | Brings a design from another folder or package into scope. | [Folders, modules and use](/docs/design-language/modules) |
+| `import { <name> [as <alias>] } from "<path>" [@ "<pin>"]`, `import * as <alias> from "<folder>"` | Brings designs and materials from another file or folder into scope. | [Folders, modules and imports](/docs/design-language/modules) |
 | `export <name> = <value>` | A value, region or frame other files may read. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish) |
 | `link <kind> <item> to "<target>"` | A traceable link to another file: `derived_from`, `verifies`, `supersedes`, `supplier_doc`. | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#links) |
 | `constrain <relation>` | A sketch constraint. | [Sketches and constraints](/docs/mcad/part/sketches) |
@@ -101,7 +101,7 @@ Values are numbers with units (`80 mm`, `30 deg`, `10 kohm ± 1 %`), strings, wo
 
 ## Folders are modules
 
-A folder is the unit of scope. Every design in a folder can name every other design in it with no import: an assembly writes `use part bracket as left` for the `bracket` part anywhere in its folder. Designs in other folders and `+package` folders come in with `use … from`. See [Folders, modules and use](/docs/design-language/modules).
+A design file imports every design it names: an assembly writes `import { bracket } from "./bracket.part"` at the top and `instance left : bracket` to place it. A path may name the file or the folder that holds the design. See [Folders, modules and imports](/docs/design-language/modules).
 
 ## Checking a design
 

@@ -317,7 +317,8 @@ impl DesignDocumentAnalysis {
     }
 
     /// Renames the design under the cursor in every file the host supplied: its declaration
-    /// and each `use` line that resolves to it.
+    /// and each `use` or `import` line that resolves to it. An import without an alias gains
+    /// one, so the importing file's references keep their local name.
     fn rename_design(
         &self,
         offset: usize,
@@ -339,12 +340,15 @@ impl DesignDocumentAnalysis {
             uri.set_path(&at);
             let edits = spans
                 .into_iter()
-                .map(|(start, end)| TextEdit {
+                .map(|r| TextEdit {
                     range: Range::new(
-                        offset_to_position(text, start),
-                        offset_to_position(text, end),
+                        offset_to_position(text, r.start),
+                        offset_to_position(text, r.end),
                     ),
-                    new_text: new_name.to_string(),
+                    new_text: match r.keeps_local {
+                        Some(local) => format!("{new_name} as {local}"),
+                        None => new_name.to_string(),
+                    },
                 })
                 .collect();
             changes.insert(uri, edits);

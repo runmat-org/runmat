@@ -558,7 +558,7 @@ mod tests {
         // 100 × 10 × 10 mm of steel: 1e-5 m³ at 7850 kg/m³.
         let one = part.total.clone().expect("steel has a density");
         assert!((one.mass - 0.0785).abs() < 1e-3, "{one:?}");
-        let assembly = "assembly pair {\n    use part block as a\n    use part block as b {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
+        let assembly = "import { block } from \".\"\n\nassembly pair {\n    instance a : block\n    instance b : block = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
         let mut files = Files::new();
         files.insert("/p/block.part".into(), BLOCK.into());
         let report = assembly_mass("/p/pair.assembly", assembly, &files, None).unwrap();
@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn a_part_without_a_material_has_an_unknown_mass() {
-        let text = BLOCK.replace(", material = \"material.steel\"", "");
+        let text = BLOCK.replace(", material = material.steel", "");
         let report = part_mass("/p/block.part", &text, None).unwrap();
         assert!(!report.complete());
         assert_eq!(
@@ -608,8 +608,8 @@ mod tests {
             .contains("material.unobtainium"));
         // A `density` property on the same part gives it a mass.
         let stated = text.replace(
-            "material = \"material.unobtainium\" }",
-            "material = \"material.unobtainium\", properties = [{ name = density, value = { type = quantity, value = 2000 kg/m^3 } }] }",
+            "material = material.unobtainium }",
+            "material = material.unobtainium, properties = [{ name = density, value = { type = quantity, value = 2000 kg/m^3 } }] }",
         );
         let report = part_mass("/p/block.part", &stated, None).unwrap();
         assert!(report.complete(), "{:?}", report.problems);
@@ -626,7 +626,7 @@ mod tests {
                 .replace("block", "odd")
                 .replace("material.steel", "material.unobtainium"),
         );
-        let text = "assembly pair {\n    use part block as a\n    use part odd as b {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
+        let text = "import { block, odd } from \".\"\n\nassembly pair {\n    instance a : block\n    instance b : odd = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n}\n";
         let report = assembly_mass("/p/pair.assembly", text, &files, None).unwrap();
         assert_eq!(report.parts.len(), 2, "{report:?}");
         // The steel copy's mass is not passed off as the assembly's.
@@ -655,7 +655,7 @@ mod tests {
                 std::fs::read_to_string(format!("{daq}/{name}")).unwrap(),
             );
         }
-        let text = "assembly box {\n    use circuit daq as board {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n    }\n}\n";
+        let text = "import { daq } from \".\"\n\nassembly box {\n    instance board : daq = {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n    }\n}\n";
         files.insert("/p/box.assembly".into(), text.into());
         let report = assembly_mass("/p/box.assembly", text, &files, None).unwrap();
         assert!(report.complete(), "{:?}", report.problems);

@@ -12,7 +12,7 @@ const SKELETON: &str = "part house_skeleton {\n    feature building = frame(fram
 
 const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum_6061 }\n}\n";
 
-const HOUSE: &str = "assembly house {\n    use part house_skeleton as skeleton\n    use part block as slab {\n        placement = attach(own = { anchor = origin }, to = { frame = interface, part = house_skeleton, name = building })\n    }\n}\n";
+const HOUSE: &str = "import { house_skeleton, block } from \".\"\n\nassembly house {\n    instance skeleton : house_skeleton\n    instance slab : block = {\n        placement = attach(own = { anchor = origin }, to = { frame = interface, part = house_skeleton, name = building })\n    }\n}\n";
 
 const TOML: &str = "[package]\nname = \"house\"\nversion = \"0.1.0\"\n\n[sources]\nroots = [\".\"]\n\n[entrypoints.main]\npath = \"house.assembly\"\n";
 

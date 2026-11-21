@@ -34,7 +34,7 @@ const TUBE: &str = r#"part tube {
 fn skid(sink: f64) -> String {
     let z = 5.0 - sink;
     format!(
-        "assembly skid {{\n    use part plate as plate\n    use part tube as left {{\n        fixed = false\n        placement = offset(translation = [0 mm, 10 mm, -20 mm])\n    }}\n    use part tube as right {{\n        fixed = false\n        placement = offset(translation = [0 mm, 40 mm, -20 mm])\n    }}\n    connector under_left = {{ occurrence = [{{ name = plate }}], anchor = explicit(offset = {{ translation = [-20 mm, 10 mm, 0 mm] }}) }}\n    connector under_right = {{ occurrence = [{{ name = plate }}], anchor = explicit(offset = {{ translation = [-20 mm, 40 mm, 0 mm] }}) }}\n    connector left_top = {{ occurrence = [{{ name = left }}], anchor = explicit(offset = {{ translation = [0 mm, 0 mm, {z} mm] }}) }}\n    connector right_top = {{ occurrence = [{{ name = right }}], anchor = explicit(offset = {{ translation = [0 mm, 0 mm, {z} mm] }}) }}\n    mate left_mount = {{ kind = {{ mate = fasten }}, a = under_left, b = left_top }}\n    mate right_mount = {{ kind = {{ mate = fasten }}, a = under_right, b = right_top }}\n}}\n"
+        "import {{ plate }} from \"./plate.part\"\nimport {{ tube }} from \"./tube.part\"\n\nassembly skid {{\n    instance plate : plate\n    instance left : tube = {{\n        fixed = false\n        placement = offset(translation = [0 mm, 10 mm, -20 mm])\n    }}\n    instance right : tube = {{\n        fixed = false\n        placement = offset(translation = [0 mm, 40 mm, -20 mm])\n    }}\n    connector under_left = {{ occurrence = [{{ name = plate }}], anchor = explicit(offset = {{ translation = [-20 mm, 10 mm, 0 mm] }}) }}\n    connector under_right = {{ occurrence = [{{ name = plate }}], anchor = explicit(offset = {{ translation = [-20 mm, 40 mm, 0 mm] }}) }}\n    connector left_top = {{ occurrence = [{{ name = left }}], anchor = explicit(offset = {{ translation = [0 mm, 0 mm, {z} mm] }}) }}\n    connector right_top = {{ occurrence = [{{ name = right }}], anchor = explicit(offset = {{ translation = [0 mm, 0 mm, {z} mm] }}) }}\n    mate left_mount = {{ kind = {{ mate = fasten }}, a = under_left, b = left_top }}\n    mate right_mount = {{ kind = {{ mate = fasten }}, a = under_right, b = right_top }}\n}}\n"
     )
 }
 
@@ -135,7 +135,7 @@ fn mates_place_the_tubes_and_inspect_finds_a_sunk_tube_overlapping() {
 
 #[test]
 fn an_overview_here_lists_the_drawing_and_assembly_that_use_a_part_without_regenerating_them() {
-    let drawing = "drawing tube {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Title\", source = { source = literal, text = \"Tube\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { part = tube }, at = [200, 150], display = hidden_lines)\n}\n";
+    let drawing = "import { tube } from \".\"\n\ndrawing tube {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [{ label = \"Title\", source = { source = literal, text = \"Tube\" } }] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = tube, at = [200, 150], display = hidden_lines)\n}\n";
     let clear = skid(0.0);
     let files = [
         ("/p/plate.part", PLATE),
@@ -556,7 +556,7 @@ fn on_the_drone_two_tubes_in_four_levelled_clamps_overlap_nothing_and_each_seati
 fn a_block_seated_under_a_plate_stops_its_offset_short_and_pressed_in_reports_the_overlap_volume() {
     const BLOCK: &str = "part block {\n    sketch s on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = l1.end, end = [20 mm, 10 mm])\n        l3 = line(start = l2.end, end = [0 mm, 10 mm])\n        l4 = line(start = l3.end, end = l1.start)\n    }\n    feature box = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
     // The plate lifted to z = 100 mm, fixed.
-    const RIG: &str = "assembly rig {\n    use part plate as plate {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
+    const RIG: &str = "import { plate } from \".\"\n\nassembly rig {\n    instance plate : plate = {\n        placement = offset(translation = [0 mm, 0 mm, 100 mm])\n    }\n}\n";
     let files = [
         ("/p/plate.part", PLATE),
         ("/p/mech/block.part", BLOCK),

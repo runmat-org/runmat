@@ -11,7 +11,7 @@ const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = li
 
 const PIN: &str = "part pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 30 mm)\n    output pin = { body = feature.body.body }\n}\n";
 
-const RIG: &str = "assembly rig {\n    use part plate as plate\n    use part block as block {\n        placement = offset(translation = [30 mm, 10 mm, 40 mm])\n    }\n    use part pin as pin {\n        placement = offset(translation = [60 mm, 30 mm, 25 mm])\n    }\n}\n";
+const RIG: &str = "import { plate } from \"./plate.part\"\nimport { block } from \"./block.part\"\nimport { pin } from \"./pin.part\"\n\nassembly rig {\n    instance plate : plate\n    instance block : block = {\n        placement = offset(translation = [30 mm, 10 mm, 40 mm])\n    }\n    instance pin : pin = {\n        placement = offset(translation = [60 mm, 30 mm, 25 mm])\n    }\n}\n";
 
 const TOP: &str = "/p/rig.assembly";
 
@@ -340,7 +340,7 @@ fn a_subassembly_forms_dissolves_and_turns_flexible() {
         "{parent}"
     );
     assert!(
-        hinge.contains("use part block") && hinge.contains("use part pin"),
+        hinge.contains(": block") && hinge.contains(": pin"),
         "{hinge}"
     );
     let mut with = files();

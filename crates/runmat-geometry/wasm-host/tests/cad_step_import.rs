@@ -85,17 +85,21 @@ fn a_part_exports_exact_ap242_and_imports_back_from_the_requests_files() {
     );
 }
 
-const PAIR: &str = r#"assembly pair {
-    use part plate as lower
-    use part plate as upper {
+const PAIR: &str = r#"import { plate } from "."
+
+assembly pair {
+    instance lower : plate
+    instance upper : plate = {
         placement = offset(translation = [0 mm, 0 mm, 10 mm])
     }
 }
 "#;
 
-const STACK: &str = r#"assembly stack {
-    use assembly pair as base
-    use assembly pair as top {
+const STACK: &str = r#"import { pair } from "."
+
+assembly stack {
+    instance base : pair
+    instance top : pair = {
         placement = offset(translation = [0 mm, 0 mm, 20 mm])
     }
 }
@@ -252,8 +256,10 @@ const TILTED: &str = r#"part tilted {
 }
 "#;
 
-const TILTED_STUDY: &str = r#"assembly study {
-    use part tilted as arm {
+const TILTED_STUDY: &str = r#"import { tilted } from "."
+
+assembly study {
+    instance arm : tilted = {
         configuration = { select = inputs, values = { depth = 12 mm, tilt = -20 deg } }
     }
 }

@@ -160,13 +160,20 @@ pub trait EntryForms {
         None
     }
 
-    /// A `use` statement inside the declaration (`use part bracket from "…" as left { … }`).
-    fn lower_use(
+    /// A value statement in the front end's own form (`instance left : bracket = { … }`), or
+    /// `None` for the engine's collection forms.
+    fn lower_value(
         &self,
-        _use: &ast::UseDeclaration,
+        _value: &ast::ValueStatement,
         _hook: &dyn ValueSyntax,
     ) -> Option<Result<BlockEntry, LowerError>> {
         None
+    }
+
+    /// Resolves the local names the lowered model holds (an instance's type, a drawing's model)
+    /// through the file's imports. Each failure is `(json path, message)`.
+    fn resolve_imports(&self, _json: &mut Json, _imports: &[UseItem]) -> Vec<(String, String)> {
+        Vec::new()
     }
 
     /// Prints an entry as a whole statement in the front end's own form, or `None` for the
@@ -388,10 +395,16 @@ pub fn parse_document(
     let mut seen_declaration = false;
     for item in file.items() {
         match item {
-            Item::Use(declaration) => match use_item(&declaration) {
-                Ok(item) => uses.push(item),
-                Err(error) => parse.diagnostics.push(error),
-            },
+            Item::Use(declaration) => parse.diagnostics.push(diagnostic(
+                declaration.span(),
+                match use_item(&declaration) {
+                    Ok(item) => format!(
+                        "`use` is replaced by `import`: write `{}`",
+                        print_imports(&[item]).join("\n")
+                    ),
+                    Err(_) => "`use` is replaced by `import { <name> } from \"<path>\"`".into(),
+                },
+            )),
             Item::Import(import) if import.is_list_form() && !import.is_export() => {
                 uses.extend(import_items(&import))
             }
@@ -450,7 +463,7 @@ pub fn parse_document(
         let entries = parse.collections.remove(links.field).unwrap_or_default();
         fields.push((links.field.to_string(), Json::Array(entries)));
     }
-    DocumentSyntax {
+    let mut syntax = DocumentSyntax {
         json: Json::Object(fields),
         uses,
         spans: parse.spans,
@@ -459,7 +472,14 @@ pub fn parse_document(
         declaration: declaration_span,
         block: parse.block,
         entries: parse.entries,
+    };
+    if let Some(forms) = hook.entry_forms() {
+        for (at, message) in forms.resolve_imports(&mut syntax.json, &syntax.uses) {
+            let span = syntax.span_of_json_path(&at);
+            syntax.diagnostics.push(diagnostic(span, message));
+        }
     }
+    syntax
 }
 
 /// The kind of design a file path names, by its extension (`./arm.part` → `part`); `None` for a
@@ -630,6 +650,15 @@ impl Parse<'_> {
         match statement {
             Statement::Value(value) => {
                 let word = value.keyword();
+                let lowered = self
+                    .hook
+                    .entry_forms()
+                    .and_then(|forms| forms.lower_value(value, self.hook));
+                match lowered {
+                    Some(Ok(entry)) => return self.block_entry(entry, span),
+                    Some(Err(error)) => return self.diagnostics.push(lower_error(error)),
+                    None => {}
+                }
                 let Some(collection) = self.collection(&word).filter(|c| c.id.is_some()) else {
                     self.diagnostics.push(diagnostic(
                         span,
@@ -675,21 +704,18 @@ impl Parse<'_> {
                 }
             }
             Statement::Use(declaration) => {
-                let lowered = self
-                    .hook
-                    .entry_forms()
-                    .and_then(|forms| forms.lower_use(declaration, self.hook));
-                match lowered {
-                    Some(Ok(entry)) => self.block_entry(entry, span),
-                    Some(Err(error)) => self.diagnostics.push(lower_error(error)),
-                    None => self.diagnostics.push(diagnostic(
-                        span,
-                        format!(
-                            "`use` inside a {} declaration is not part of this dialect",
-                            self.label()
-                        ),
-                    )),
-                }
+                let message = match (declaration.symbol(), declaration.alias()) {
+                    (Some((_, symbol)), Some(alias)) => format!(
+                        "`use` is replaced by `instance`: import `{}` at the top of the file and write `instance {} : {} = {{ … }}`",
+                        symbol.text(),
+                        alias.text(),
+                        symbol.text()
+                    ),
+                    _ => "`use` is replaced by `import` and `instance <name> : <type> = { … }`"
+                        .to_string(),
+                };
+                let _ = &declaration;
+                self.diagnostics.push(diagnostic(span, message));
             }
             Statement::Assignment(assignment) => {
                 let target = assignment.target();
@@ -1479,14 +1505,8 @@ pub fn print_document(
         .normalize(json)
         .ok_or_else(|| PrintError("the model does not deserialise".into()))?
         .to_value();
+    let _imports = ImportsGuard::begin(uses);
     let mut out = String::new();
-    for item in uses {
-        out.push_str(&item.print());
-        out.push('\n');
-    }
-    if !uses.is_empty() {
-        out.push('\n');
-    }
     let declaration_name = match grammar.name_field.and_then(|field| json.get(field)) {
         Some(Json::String(text)) => text.clone(),
         Some(_) => return Err(PrintError("the declaration name is not text".into())),
@@ -1563,7 +1583,113 @@ pub fn print_document(
         out.push('\n');
     }
     out.push_str("}\n");
-    Ok(out)
+    let imports = print_imports(&ImportsGuard::take());
+    if imports.is_empty() {
+        return Ok(out);
+    }
+    Ok(format!("{}\n\n{out}", imports.join("\n")))
+}
+
+thread_local! {
+    /// While a document prints: its imports (the parsed ones first, then those the body names),
+    /// each with whether the body named it.
+    static IMPORTS: std::cell::RefCell<Option<Vec<(UseItem, bool)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Keeps the import list of the document being printed; clears it when dropped.
+struct ImportsGuard;
+
+impl ImportsGuard {
+    fn begin(uses: &[UseItem]) -> Self {
+        IMPORTS.with(|cell| {
+            *cell.borrow_mut() = Some(uses.iter().map(|u| (u.clone(), false)).collect())
+        });
+        ImportsGuard
+    }
+
+    /// The imports to print: a parsed import of a design the body no longer names is left out.
+    fn take() -> Vec<UseItem> {
+        IMPORTS
+            .with(|cell| cell.borrow_mut().take().unwrap_or_default())
+            .into_iter()
+            .filter(|(item, named)| {
+                *named || item.symbol.is_none() || kind_of_path(&item.from).is_none()
+            })
+            .map(|(item, _)| item)
+            .collect()
+    }
+}
+
+impl Drop for ImportsGuard {
+    fn drop(&mut self) {
+        IMPORTS.with(|cell| *cell.borrow_mut() = None);
+    }
+}
+
+/// The local name a printed document writes for the design `name` that `from` holds (pinned to
+/// `revision`), with its import added to the head of the file. A local name another printed
+/// import already gives takes a numbered alias (`bracket_2`); a parsed import the body no
+/// longer names gives up its name. Outside a document print: `name`.
+pub fn import_name(name: &str, from: &str, revision: Option<&str>) -> String {
+    IMPORTS.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let Some(items) = cell.as_mut() else {
+            return name.to_string();
+        };
+        let local = |item: &UseItem| {
+            item.alias
+                .clone()
+                .or_else(|| item.symbol.as_ref().map(|(_, n)| n.clone()))
+        };
+        // A local name is taken by an import that prints: one the body names, or one `take`
+        // keeps unnamed (a namespace, or an import from a folder).
+        let taken = |items: &[(UseItem, bool)], alias: &str, except: Option<usize>| {
+            items.iter().enumerate().any(|(i, (item, named))| {
+                Some(i) != except
+                    && (*named || item.symbol.is_none() || kind_of_path(&item.from).is_none())
+                    && local(item).as_deref() == Some(alias)
+            })
+        };
+        let fresh = |items: &[(UseItem, bool)], except: Option<usize>| {
+            let mut alias = name.to_string();
+            let mut n = 2;
+            while taken(items, &alias, except) {
+                alias = format!("{name}_{n}");
+                n += 1;
+            }
+            alias
+        };
+        if let Some(at) = items.iter().position(|(item, _)| {
+            item.symbol.as_ref().is_some_and(|(_, n)| n == name)
+                && item.from == from
+                && item.revision.as_deref() == revision
+        }) {
+            let current = local(&items[at].0).unwrap_or_else(|| name.to_string());
+            if !items[at].1 && taken(items, &current, Some(at)) {
+                // Another import already prints this local name: this one takes an alias.
+                let alias = fresh(items, Some(at));
+                items[at].0.alias = (alias != name).then(|| alias.clone());
+            }
+            items[at].1 = true;
+            return local(&items[at].0).unwrap_or_else(|| name.to_string());
+        }
+        let alias = fresh(items, None);
+        items.push((
+            UseItem {
+                symbol: Some((
+                    kind_of_path(from).unwrap_or_default().to_string(),
+                    name.to_string(),
+                )),
+                from: from.to_string(),
+                alias: (alias != name).then(|| alias.clone()),
+                revision: revision.map(str::to_string),
+                span: Span::default(),
+            },
+            true,
+        ));
+        alias
+    })
 }
 
 #[derive(Debug, Clone)]

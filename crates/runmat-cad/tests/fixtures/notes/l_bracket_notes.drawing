@@ -1,5 +1,7 @@
 // The L bracket with its sheet notes in the general notes: a numbered list above the title
 // block, each note wrapping with a hanging indent under its number.
+import { l_bracket } from "./l_bracket.part"
+
 drawing l_bracket_notes {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -13,10 +15,10 @@ drawing l_bracket_notes {
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
 
-    view front = standard(orientation = front, sheet = "1", model = { part = l_bracket }, at = [90, 150], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = l_bracket }, at = [90, 225], display = hidden_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = { part = l_bracket }, at = [200, 150], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = { part = l_bracket }, at = [310, 170], display = visible_lines)
+    view front = standard(orientation = front, sheet = "1", model = l_bracket, at = [90, 150], display = hidden_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = l_bracket, at = [90, 225], display = hidden_lines)
+    view right = projected(from = front, direction = right, sheet = "1", model = l_bracket, at = [200, 150], display = hidden_lines)
+    view iso = standard(orientation = isometric, sheet = "1", model = l_bracket, at = [310, 170], display = visible_lines)
 
     annotation base_holes = hole_callout(hole = feature.base_holes.face.wall(a), view = top)
     annotation base_pos = gdt(tolerance = base_position, view = top)

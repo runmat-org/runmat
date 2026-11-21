@@ -134,6 +134,8 @@ feature sheet = sheet_metal.convert_to_sheet_metal(
 A `flat_pattern` view draws the developed outline with its bend lines and a note on each bend (direction, angle, radius and allowance). A `bend` table lists the bends in the order of their lines.
 
 ```drawing file=vent_cover_flat.drawing
+import { vent_cover } from "./vent_cover.part"
+
 drawing vent_cover_flat {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -144,7 +146,7 @@ drawing vent_cover_flat {
         ]
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view flat = flat_pattern(feature = flat, sheet = "1", model = { part = vent_cover }, at = [200, 170], display = visible_lines)
+    view flat = flat_pattern(feature = flat, sheet = "1", model = vent_cover, at = [200, 170], display = visible_lines)
     table bends = bend(view = flat, sheet = "1", at = [20, 120])
 }
 ```

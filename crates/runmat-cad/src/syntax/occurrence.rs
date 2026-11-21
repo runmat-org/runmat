@@ -1,48 +1,45 @@
-//! Assembly occurrences as `use` statements.
+//! Assembly occurrences as `instance` statements.
 //!
 //! ```text
-//! use part bracket from "parts/bracket.part" as left {
-//!     configuration = named(name = light)
-//!     fixed = false
-//! }
-//! use assembly wing from "wing.assembly" @ "R3" as port {
-//!     override "rib@ribs[3]/clip" {
-//!         configuration = named(name = heavy)
-//!         input.thickness = 2 mm
+//! import { bracket } from "./parts/bracket.part"
+//! import { wing } from "./wing.assembly" @ "R3"
+//!
+//! assembly a {
+//!     instance left : bracket = {
+//!         configuration = named(name = light)
+//!         fixed = false
 //!     }
-//!     override spar {
-//!         replace = part("parts/spar_b.part", revision = "B")
-//!     }
-//!     override "rib@ribs[7]" {
-//!         suppressed = true
+//!     instance port : wing = {
+//!         overrides = {
+//!             "rib@ribs[3]/clip" = { configuration = named(name = heavy), inputs = { thickness = 2 mm } }
+//!             spar = { replace = part("parts/spar_b.part", revision = "B") }
+//!             "rib@ribs[7]" = { suppressed = true }
+//!         }
 //!     }
 //! }
 //! ```
 //!
-//! The kind word is the definition's kind and the name after it is the part the file
-//! defines; for a file that defines one part it is the file's stem, each character a name
-//! cannot hold written `_` (`use part engine_a from "propulsion/engine-a.part" as left`). `as` names the occurrence;
-//! `@ "<revision>"` pins it to a released revision. The block holds every other occurrence
-//! field that is not at its default, as `<field> = <value>`.
+//! The type after `:` is the design an import gives (`bracket`), or a name in a namespace
+//! import (`lib.bracket`). A revision pin goes on the import line. The record holds every
+//! other occurrence field that is not at its default, as `<field> = <value>`.
 //!
-//! `override <target> { … }` sets typed overrides on a descendant. The target is a name, or
-//! a quoted path (`"box/rib@ribs[3]/clip"`: `/` between levels, `@<pattern>[<key>]` for a
-//! pattern instance, the key written `3`, `1,2`, `@3` (circular), `"row"`, `mirror`,
-//! `point:p1`, `~3`, `lattice:-1,2` or `ring:1@4`).
-//! Each line sets one override, in order:
+//! `overrides` sets typed overrides on descendants. Each key is a target: a name, or a quoted
+//! path (`"box/rib@ribs[3]/clip"`: `/` between levels, `@<pattern>[<key>]` for a pattern
+//! instance, the key written `3`, `1,2`, `@3` (circular), `"row"`, `mirror`, `point:p1`, `~3`,
+//! `lattice:-1,2` or `ring:1@4`). Its record sets overrides, in order:
 //!
-//! | line | override |
+//! | entry | override |
 //! |---|---|
 //! | `configuration = <selection>` | the configuration |
-//! | `input.<name> = <value>` | one input value on top of the configuration |
+//! | `inputs = { <name> = <value>, … }` | input values on top of the configuration |
 //! | `suppressed = true` | suppression |
 //! | `replace = <kind>("<file>"[, part = <name>][, revision = "<rev>"])` | another definition |
 //! | `placement = …`, `representation = …`, `material = …`, `property = …`, `flexible = …` | the same fields as on an occurrence |
-//! | `when = <condition>` | the condition every override of the block takes |
+//! | `when = <condition>` | the condition every override of the target takes |
 
 use crate::refs::reference::XrefContext;
-use runmat_language::ast::{self, Expr, Statement, UseSource};
-use runmat_language::document::BlockEntry;
+use runmat_language::ast::{self, Expr};
+use runmat_language::document::{import_name, BlockEntry, UseItem};
 use runmat_language::json::{
     is_identifier, lower_field, print_field, quote, Json, LowerError, ValueSyntax, INDENT,
 };
@@ -89,8 +86,8 @@ fn error(span: Span, message: impl Into<String>) -> LowerError {
     LowerError::new(span, message)
 }
 
-/// The occurrence as a `use` statement, or `None` when it has no text (a name or file that
-/// cannot be written).
+/// The occurrence as an `instance` statement, its design imported at the head of the file
+/// (`runmat_language::document::import_name`), or `None` when it has no text.
 pub fn print(name: &str, fields: &[(String, Json)], hook: &dyn ValueSyntax) -> Option<String> {
     let source = fields.iter().find(|(k, _)| k == "source")?.1.clone();
     let definition = source.get("definition")?;
@@ -99,36 +96,15 @@ pub fn print(name: &str, fields: &[(String, Json)], hook: &dyn ValueSyntax) -> O
         return None;
     }
     let pin = match source.get("context") {
-        None => String::new(),
+        None => None,
         Some(context) => match context.decode::<XrefContext>().ok()? {
-            XrefContext::Live => String::new(),
-            XrefContext::Pinned { revision } => format!(" @ {}", quote(&revision.0)),
+            XrefContext::Live => None,
+            XrefContext::Pinned { revision } => Some(revision.0),
         },
     };
-    // In a known document, a design prints by symbol (`crate::modules::unbound`).
-    let definition = &hook
-        .document_path()
-        .and_then(|doc| crate::modules::unbound("definition", definition, doc))
-        .unwrap_or_else(|| definition.clone());
-    let head = match definition.get("file") {
-        Some(file) => file_form(kind, file.as_str()?, definition, &pin, name)?,
-        // The module form (`crate::modules::unbound` wrote the symbol).
-        None => {
-            let symbol = definition.get("name")?.as_str()?;
-            if !is_identifier(symbol) {
-                return None;
-            }
-            let from = match definition.get("from").map(|f| f.as_str()) {
-                None => String::new(),
-                Some(Some(f)) if f.starts_with('.') || f.starts_with('/') => {
-                    format!(" from {}", quote(f))
-                }
-                Some(Some(package)) => format!(" from {package}"),
-                Some(None) => return None,
-            };
-            format!("use {kind} {symbol}{from}{pin} as {name}")
-        }
-    };
+    let (symbol, from) = import_of(kind, definition, hook)?;
+    let local = import_name(&symbol, &from, pin.as_deref());
+    let head = format!("instance {name} : {local}");
     match hook.document_path() {
         // Interface frames in the occurrence's fields print by symbol too.
         Some(doc) => {
@@ -146,25 +122,38 @@ pub fn print(name: &str, fields: &[(String, Json)], hook: &dyn ValueSyntax) -> O
     }
 }
 
-fn file_form(kind: &str, file: &str, definition: &Json, pin: &str, name: &str) -> Option<String> {
-    let symbol = match definition.get("part") {
-        Some(Json::String(part)) if *part != stem_name(file) && is_identifier(part) => part.clone(),
-        Some(_) => return None,
-        None if is_identifier(&stem_name(file)) => stem_name(file),
-        None => return None,
-    };
-    if let Json::Object(entries) = definition {
-        if entries
-            .iter()
-            .any(|(k, _)| !["kind", "file", "part"].contains(&k.as_str()))
-        {
-            return None;
-        }
+/// The design a definition names, as an import gives it: `(name, path)`. In a known document
+/// the path is the one the source writes, else the file relative to the document; with no
+/// document, the definition's own file or folder.
+pub fn import_of(
+    kind: &str,
+    definition: &Json,
+    hook: &dyn ValueSyntax,
+) -> Option<(String, String)> {
+    let file = definition.get("file").and_then(Json::as_str);
+    if let (Some(doc), Some(file)) = (hook.document_path(), file) {
+        let name = match definition.get("part") {
+            Some(Json::String(part)) => part.clone(),
+            Some(_) => return None,
+            None => stem_name(file),
+        };
+        return Some((name, crate::modules::import_path(doc, file)));
     }
-    Some(format!(
-        "use {kind} {symbol} from {}{pin} as {name}",
-        quote(file)
-    ))
+    if let Some(file) = file {
+        let name = match definition.get("part") {
+            Some(Json::String(part)) => part.clone(),
+            Some(_) => return None,
+            None => stem_name(file),
+        };
+        return Some((name, file.to_string()));
+    }
+    let name = definition.get("name")?.as_str()?.to_string();
+    let from = match definition.get("from").map(|f| f.as_str()) {
+        None => format!("./{name}.{kind}"),
+        Some(Some(f)) => f.to_string(),
+        Some(None) => return None,
+    };
+    Some((name, from))
 }
 
 fn print_rest(
@@ -174,23 +163,18 @@ fn print_rest(
 ) -> Option<String> {
     let rest: Vec<&(String, Json)> = fields.iter().filter(|(k, _)| k != "source").collect();
     if !rest.is_empty() {
-        out.push_str(" {\n");
+        out.push_str(" = {\n");
         for (key, value) in rest {
             if !is_identifier(key) {
                 return None;
             }
-            if key == "overrides" {
+            let text = if key == "overrides" {
                 // Overrides have no other form: a model whose overrides cannot be written
-                // as blocks has no text.
-                let blocks = print_overrides(value, hook)?;
-                for line in blocks.lines() {
-                    out.push_str(INDENT);
-                    out.push_str(line);
-                    out.push('\n');
-                }
-                continue;
-            }
-            let text = print_field(key, value, hook, None, 1);
+                // as a record has no text.
+                print_overrides(value, hook)?
+            } else {
+                print_field(key, value, hook, None, 1)
+            };
             out.push_str(&format!("{INDENT}{key} = {text}\n"));
         }
         out.push('}');
@@ -455,8 +439,9 @@ fn override_line(set: &Json, hook: &dyn ValueSyntax) -> Option<String> {
     (name == field).then(|| format!("{key} = {}", print_field(key, value, hook, None, 2)))
 }
 
-/// The occurrence's overrides as `override <target> { … }` blocks, one per run of overrides
-/// with the same target and condition; `None` when one has no block form.
+/// The occurrence's overrides as the `overrides = { <target> = { … } }` record: one entry
+/// per run of overrides with the same target and condition; `None` when they have no record
+/// form (a target set in two runs, or an override with no entry form).
 fn print_overrides(overrides: &Json, hook: &dyn ValueSyntax) -> Option<String> {
     let Json::Array(items) = overrides else {
         return None;
@@ -464,7 +449,9 @@ fn print_overrides(overrides: &Json, hook: &dyn ValueSyntax) -> Option<String> {
     if items.is_empty() {
         return None;
     }
-    let mut blocks: Vec<(String, Option<&Json>, Vec<String>)> = Vec::new();
+    // (target, when, entries; the input values gathered under `inputs`).
+    type Run<'a> = (String, Option<&'a Json>, Vec<(String, String)>);
+    let mut runs: Vec<Run<'_>> = Vec::new();
     for item in items {
         let Json::Object(entries) = item else {
             return None;
@@ -477,28 +464,71 @@ fn print_overrides(overrides: &Json, hook: &dyn ValueSyntax) -> Option<String> {
         }
         let target = path_text(item.get("target")?)?;
         let when = item.get("when");
-        let line = override_line(item.get("set")?, hook)?;
-        match blocks.last_mut() {
-            Some((t, w, lines)) if *t == target && *w == when => lines.push(line),
-            _ => blocks.push((target, when, vec![line])),
+        let set = item.get("set")?;
+        let (key, text) = if set.get("set").and_then(Json::as_str) == Some("input") {
+            let name = set.get("name")?.as_str()?;
+            if !is_identifier(name) {
+                return None;
+            }
+            (
+                "inputs".to_string(),
+                format!(
+                    "{name} = {}",
+                    print_field("value", set.get("value")?, hook, None, 3)
+                ),
+            )
+        } else {
+            let line = override_line(set, hook)?;
+            let (key, value) = line.split_once(" = ")?;
+            (key.to_string(), value.to_string())
+        };
+        match runs.last_mut() {
+            Some((t, w, lines)) if *t == target && *w == when => {
+                let continues_inputs =
+                    key == "inputs" && lines.last().is_some_and(|(k, _)| k == "inputs");
+                if continues_inputs {
+                    if let Some((_, text_so_far)) = lines.last_mut() {
+                        text_so_far.push_str(", ");
+                        text_so_far.push_str(&text);
+                    }
+                } else if lines.iter().any(|(k, _)| *k == key) {
+                    return None;
+                } else {
+                    lines.push((key, text));
+                }
+            }
+            _ => {
+                if runs.iter().any(|(t, _, _)| *t == target) {
+                    return None;
+                }
+                runs.push((target, when, vec![(key, text)]))
+            }
         }
     }
-    let mut out = String::new();
-    for (target, when, lines) in blocks {
-        out.push_str(&format!("override {} {{\n", target_head(&target)));
+    let mut out = String::from("{\n");
+    for (target, when, lines) in runs {
+        let mut entries: Vec<String> = Vec::new();
         if let Some(when) = when {
-            out.push_str(&format!(
-                "{INDENT}when = {}\n",
-                print_field("when", when, hook, None, 2)
+            entries.push(format!(
+                "when = {}",
+                print_field("when", when, hook, None, 3)
             ));
         }
-        for line in lines {
-            out.push_str(INDENT);
-            out.push_str(&line.replace('\n', &format!("\n{INDENT}")));
-            out.push('\n');
+        for (key, text) in lines {
+            entries.push(if key == "inputs" {
+                format!("inputs = {{ {text} }}")
+            } else {
+                format!("{key} = {text}")
+            });
         }
-        out.push_str("}\n");
+        out.push_str(&format!(
+            "{INDENT}{INDENT}{} = {{ {} }}\n",
+            target_head(&target),
+            entries.join(", ")
+        ));
     }
+    out.push_str(INDENT);
+    out.push('}');
     Some(out)
 }
 
@@ -592,46 +622,34 @@ fn lower_replace(expr: &Expr) -> Result<Json, LowerError> {
     Ok(Json::Object(source))
 }
 
-/// Reads one `override <target> { … }` block into its overrides.
+/// Reads one entry of an `overrides` record (`"<target>" = { … }`) into its overrides.
 fn lower_override(
-    block: &ast::BlockStatement,
+    entry: &ast::RecordEntry,
     hook: &dyn ValueSyntax,
     spans: &mut Vec<(String, Span)>,
     first: usize,
 ) -> Result<Vec<Json>, LowerError> {
-    use runmat_language::ast::Headed;
-    let span = block.span();
-    let usage = "an override is `override <target> { <line> … }`";
-    let target_text = block
-        .name()
-        .ok_or_else(|| error(block.keyword_span(), usage))?
-        .text();
-    if !block.clauses().is_empty() {
-        return Err(error(span, usage));
-    }
+    let span = entry.span();
+    let usage = "an override is `<target> = { <what> = <value>, … }`";
+    let target_text = entry.name().ok_or_else(|| error(span, usage))?.text();
     let target = path_json(&target_text).ok_or_else(|| {
         error(
             span,
             format!("`{target_text}` is not a path such as \"box/rib@ribs[3]/clip\""),
         )
     })?;
-    let body = block.block().ok_or_else(|| error(span, usage))?;
+    let Some(Expr::Record(record)) = entry.value() else {
+        return Err(error(span, usage));
+    };
     let mut when = None;
     let mut sets: Vec<(Json, Span)> = Vec::new();
-    for statement in body.statements() {
-        let at = statement.span();
-        let Statement::Assignment(assignment) = &statement else {
-            return Err(error(
-                at,
-                "an override block holds `<what> = <value>` lines",
-            ));
-        };
-        let Some(value) = assignment.value() else {
+    for item in record.entries() {
+        let at = item.span();
+        let (Some(word), Some(value)) = (item.name().map(|n| n.text()), item.value()) else {
             return Err(error(at, "expected `<what> = <value>`"));
         };
-        let target = assignment.target();
-        let set = match target.as_slice() {
-            [word] if word == "when" => {
+        let set = match word.as_str() {
+            "when" => {
                 if when.is_some() {
                     return Err(error(at, "`when` is given twice"));
                 }
@@ -645,24 +663,38 @@ fn lower_override(
                 )?);
                 continue;
             }
-            [word] if word == "replace" => Json::Object(vec![
+            "replace" => Json::Object(vec![
                 ("set".into(), Json::String("replace".into())),
                 ("source".into(), lower_replace(&value)?),
             ]),
-            [input, name] if input == "input" => Json::Object(vec![
-                ("set".into(), Json::String("input".into())),
-                ("name".into(), Json::String(name.clone())),
-                (
-                    "value".into(),
-                    lower_field("value", &value, hook, None, "value", &mut Vec::new())?,
-                ),
-            ]),
-            [word] => {
-                let Some((key, tag, field)) = PLAIN_OVERRIDES.iter().find(|(k, _, _)| k == word)
+            "inputs" => {
+                let Expr::Record(inputs) = &value else {
+                    return Err(error(at, "expected `inputs = { <name> = <value>, … }`"));
+                };
+                for input in inputs.entries() {
+                    let (Some(name), Some(value)) = (input.name(), input.value()) else {
+                        return Err(error(input.span(), "expected `<name> = <value>`"));
+                    };
+                    sets.push((
+                        Json::Object(vec![
+                            ("set".into(), Json::String("input".into())),
+                            ("name".into(), Json::String(name.text())),
+                            (
+                                "value".into(),
+                                lower_field("value", &value, hook, None, "value", &mut Vec::new())?,
+                            ),
+                        ]),
+                        input.span(),
+                    ));
+                }
+                continue;
+            }
+            word => {
+                let Some((key, tag, field)) = PLAIN_OVERRIDES.iter().find(|(k, _, _)| *k == word)
                 else {
                     return Err(error(
-                        assignment.target_span(),
-                        format!("`{word}` is not an override; see `override` in the CAD docs"),
+                        at,
+                        format!("`{word}` is not an override; see `overrides` in the CAD docs"),
                     ));
                 };
                 Json::Object(vec![
@@ -673,17 +705,11 @@ fn lower_override(
                     ),
                 ])
             }
-            _ => {
-                return Err(error(
-                    assignment.target_span(),
-                    "expected `<what> = <value>` or `input.<name> = <value>`",
-                ))
-            }
         };
         sets.push((set, at));
     }
     if sets.is_empty() {
-        return Err(error(span, "an override block sets at least one override"));
+        return Err(error(span, "an override sets at least one override"));
     }
     let mut out = Vec::new();
     for (index, (set, at)) in sets.into_iter().enumerate() {
@@ -698,131 +724,130 @@ fn lower_override(
     Ok(out)
 }
 
-/// Reads `use <kind> <name> from "<file>" [@ "<pin>"] as <occurrence> [{ … }]`.
+/// Reads `instance <name> : <design> [= { … }]`. The design is a local name an import gives
+/// (`bracket`) or a name in a namespace import (`lib.bracket`); [`resolve`] maps it through the
+/// file's imports.
 pub fn lower(
-    declaration: &ast::UseDeclaration,
+    statement: &ast::ValueStatement,
     hook: &dyn ValueSyntax,
 ) -> Result<BlockEntry, LowerError> {
-    let span = declaration.span();
-    let form = "an occurrence is `use <kind> <name> as <name>` (this folder), \
-                `use <kind> <name> from \"<folder or file>\" as <name>`, or `use <alias>.<kind>.<name> as <name>`";
-    // (kind, name, the folder, package or design file it is in).
-    let (kind, symbol, module) = match (declaration.symbol(), declaration.source()) {
-        (Some((kind, symbol)), Some(UseSource::Path(path))) => {
-            let path = if path.starts_with('.') || path.starts_with('/') {
-                path
-            } else {
-                format!("./{path}")
-            };
-            (kind.text(), symbol.text(), Some(path))
-        }
-        (Some((kind, symbol)), Some(UseSource::Package(segments))) => {
-            (kind.text(), symbol.text(), Some(segments.join(".")))
-        }
-        (Some((kind, symbol)), None) => (kind.text(), symbol.text(), None),
-        (None, Some(UseSource::Package(segments))) if segments.len() == 3 => (
-            segments[1].clone(),
-            segments[2].clone(),
-            Some(segments[0].clone()),
-        ),
-        _ => return Err(error(span, form)),
-    };
-    if !KINDS.contains(&kind.as_str()) {
-        return Err(error(
-            span,
-            format!("`{kind}` is not part, assembly or circuit"),
-        ));
+    let span = statement.span();
+    let form = "an occurrence is `instance <name> : <design> = { … }`, with the design imported";
+    let name = statement.name().ok_or_else(|| error(span, form))?.text();
+    let local = statement.type_text().ok_or_else(|| error(span, form))?;
+    let segments: Vec<&str> = local.split('.').collect();
+    if !segments.iter().all(|s| is_identifier(s)) || segments.len() > 2 {
+        return Err(error(span, form));
     }
-    let alias = declaration
-        .alias()
-        .ok_or_else(|| error(span, "an occurrence needs `as <name>`"))?
-        .text();
-    let mut definition = vec![("kind".to_string(), Json::String(kind))];
-    // A symbol: `crate::modules::bind` resolves it to its file through the folder scope.
-    definition.push(("name".into(), Json::String(symbol)));
-    if let Some(module) = module {
-        definition.push(("from".into(), Json::String(module)));
-    }
-    let mut source = vec![("definition".to_string(), Json::Object(definition))];
-    if let Some(revision) = declaration.pin() {
-        source.push((
-            "context".into(),
-            Json::Object(vec![
-                ("context".into(), Json::String("pinned".into())),
-                ("revision".into(), Json::String(revision)),
-            ]),
-        ));
-    }
-    let source = Json::Object(source);
+    let definition = Json::Object(vec![
+        ("kind".to_string(), Json::String(String::new())),
+        ("import".to_string(), Json::String(local)),
+    ]);
+    let source = Json::Object(vec![("definition".to_string(), definition)]);
     let mut fields = vec![("source".to_string(), source.clone())];
     let mut written = vec![("source".to_string(), source, span)];
     let mut spans = Vec::new();
-    let head_end = declaration
-        .overrides()
-        .map_or(span.end, |block| block.span().start);
-    let value_span = declaration.overrides().map(|block| block.span());
-    if let Some(block) = declaration.overrides() {
-        let mut overrides: Vec<Json> = Vec::new();
-        let mut override_span: Option<Span> = None;
-        let mut override_blocks = 0usize;
-        for statement in block.statements() {
-            let at = statement.span();
-            if let Statement::Block(inner) = &statement {
-                use runmat_language::ast::Headed;
-                if inner.keyword() == "override" {
-                    let read = lower_override(inner, hook, &mut spans, overrides.len())?;
-                    override_blocks += 1;
+    let value = statement.value();
+    let head_end = value.as_ref().map_or(span.end, |v| v.span().start);
+    let value_span = value.as_ref().map(|v| v.span());
+    match &value {
+        None => {}
+        Some(Expr::Record(record)) => {
+            let mut overrides: Vec<Json> = Vec::new();
+            for entry in record.entries() {
+                let at = entry.span();
+                let (Some(key), Some(item)) = (entry.name().map(|n| n.text()), entry.value())
+                else {
+                    return Err(error(at, "expected `<field> = <value>`"));
+                };
+                if key == "overrides" {
+                    let Expr::Record(targets) = &item else {
+                        return Err(error(
+                            at,
+                            "overrides are `overrides = { <target> = { … }, … }`",
+                        ));
+                    };
+                    for target in targets.entries() {
+                        let read = lower_override(&target, hook, &mut spans, overrides.len())?;
+                        overrides.extend(read);
+                    }
                     written.push((
-                        format!("override[{override_blocks}]"),
-                        Json::Array(read.clone()),
-                        at,
+                        "overrides".into(),
+                        Json::Array(overrides.clone()),
+                        item.span(),
                     ));
-                    overrides.extend(read);
-                    override_span = Some(match override_span {
-                        Some(s) => Span {
-                            start: s.start.min(at.start),
-                            end: s.end.max(at.end),
-                        },
-                        None => at,
-                    });
+                    spans.push(("overrides".into(), item.span()));
                     continue;
                 }
+                if key == "source" || key == "name" || fields.iter().any(|(k, _)| *k == key) {
+                    return Err(error(at, format!("`{key}` cannot be set here")));
+                }
+                let lowered = lower_field(&key, &item, hook, None, &key, &mut spans)?;
+                written.push((key.clone(), lowered.clone(), item.span()));
+                fields.push((key, lowered));
             }
-            let Statement::Assignment(assignment) = &statement else {
-                return Err(error(
-                    at,
-                    "an occurrence's block holds `<field> = <value>` lines and `override` blocks",
-                ));
-            };
-            let target = assignment.target();
-            let (Some(value), [key]) = (assignment.value(), target.as_slice()) else {
-                return Err(error(at, "expected `<field> = <value>`"));
-            };
-            if key == "overrides" {
-                return Err(error(
-                    assignment.target_span(),
-                    "overrides are `override <target> { … }` blocks",
-                ));
+            if !overrides.is_empty() {
+                fields.push(("overrides".into(), Json::Array(overrides)));
             }
-            if key == "source" || key == "name" || fields.iter().any(|(k, _)| k == key) {
-                return Err(error(at, format!("`{key}` cannot be set here")));
-            }
-            let item = lower_field(key, &value, hook, None, key, &mut spans)?;
-            written.push((key.clone(), item.clone(), value.span()));
-            fields.push((key.clone(), item));
         }
-        if let Some(at) = override_span {
-            spans.push(("overrides".into(), at));
-            fields.push(("overrides".into(), Json::Array(overrides)));
+        Some(other) => {
+            return Err(error(
+                other.span(),
+                "an instance's settings are a record: `= { <field> = <value> … }`",
+            ))
         }
     }
     Ok(BlockEntry {
         word: "occurrence".into(),
-        name: Some(alias),
+        name: Some(name),
         fields,
         spans,
         written,
         head_end,
         value_span,
+    })
+}
+
+/// The import a local name stands for: `bracket` (`import { bracket } from …`, or `as bracket`)
+/// or `lib.bracket` (`import * as lib from …`). Gives `(kind, name, from, pin)`; the kind is
+/// empty when the path is a folder.
+pub fn imported(
+    local: &str,
+    imports: &[UseItem],
+) -> Result<(String, String, String, Option<String>), String> {
+    let found = match local.split_once('.') {
+        Some((namespace, name)) => imports
+            .iter()
+            .find(|u| u.symbol.is_none() && u.alias.as_deref() == Some(namespace))
+            .map(|u| {
+                let kind = runmat_language::document::kind_of_path(&u.from).unwrap_or_default();
+                (
+                    kind.to_string(),
+                    name.to_string(),
+                    u.from.clone(),
+                    u.revision.clone(),
+                )
+            }),
+        None => imports
+            .iter()
+            .find(|u| {
+                u.symbol.is_some()
+                    && u.alias
+                        .as_deref()
+                        .or(u.symbol.as_ref().map(|(_, n)| n.as_str()))
+                        == Some(local)
+            })
+            .and_then(|u| {
+                let (kind, name) = u.symbol.clone()?;
+                Some((kind, name, u.from.clone(), u.revision.clone()))
+            }),
+    };
+    found.ok_or_else(|| match local.split_once('.') {
+        Some((namespace, _)) => {
+            format!("`{namespace}` is not imported: add `import * as {namespace} from \"<folder>\"`")
+        }
+        None => format!(
+            "`{local}` is not imported: add `import {{ {local} }} from \"./{local}.part\"` (or the file that declares it)"
+        ),
     })
 }

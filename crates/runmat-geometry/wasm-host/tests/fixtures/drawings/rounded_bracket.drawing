@@ -1,3 +1,5 @@
+import { bracket } from "./bracket.part"
+
 drawing bracket {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -10,10 +12,10 @@ drawing bracket {
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
 
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [95, 185], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = bracket }, at = [95, 100], display = hidden_lines)
-    view side = projected(from = front, direction = right, sheet = "1", model = { part = bracket }, at = [205, 185], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = { part = bracket }, at = [315, 100], display = visible_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [95, 185], display = hidden_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [95, 100], display = hidden_lines)
+    view side = projected(from = front, direction = right, sheet = "1", model = bracket, at = [205, 185], display = hidden_lines)
+    view iso = standard(orientation = isometric, sheet = "1", model = bracket, at = [315, 100], display = visible_lines)
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(angle_profile.back), feature.body.face.side(angle_profile.toe)], view = front, at = [95, 145])
     annotation height = dimension(style = linear, references = [feature.body.face.side(angle_profile.bottom), feature.body.face.side(angle_profile.top)], view = side, at = [245, 185])

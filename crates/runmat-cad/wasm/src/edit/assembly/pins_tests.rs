@@ -208,5 +208,10 @@ fn an_emptied_components_field_updates_every_component_whatever_is_selected() {
     );
     assert_eq!(out["ok"], true, "{out}");
     let text = out["files"][0]["text"].as_str().unwrap();
-    assert_eq!(text.matches("@ \"R1\"").count(), 4, "{text}");
+    // Pins go on the imports: one for each of the three designs, under their own names.
+    assert_eq!(text.matches("@ \"R1\"").count(), 3, "{text}");
+    assert!(
+        text.contains("import { plate } from \"./plate.part\" @ \"R1\"\n") && !text.contains("_2"),
+        "{text}"
+    );
 }

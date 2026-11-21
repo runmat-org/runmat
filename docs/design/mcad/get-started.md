@@ -67,12 +67,16 @@ part standoff {
 ```
 
 ```assembly file=base.assembly
+import { plate } from "./plate.part"
+import { standoff } from "./+hardware"
+import { tab } from "./tab.part"
+
 assembly base {
-    use part plate as plate
-    use part standoff from hardware as post {
+    instance plate : plate
+    instance post : standoff = {
         placement = offset(translation = [10 mm, 10 mm, 6 mm])
     }
-    use part tab as tab {
+    instance tab : tab = {
         configuration = { select = inputs, values = { width = 30 mm } }
         placement = offset(translation = [40 mm, 20 mm, 6 mm])
     }

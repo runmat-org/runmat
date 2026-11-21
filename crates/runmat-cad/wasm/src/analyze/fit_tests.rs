@@ -10,9 +10,9 @@ fn plate(x: f64) -> String {
     )
 }
 
-const STACK: &str = "assembly stack {\n    use part plate as lower\n    use part upper as upper {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n    }\n}\n";
+const STACK: &str = "import { plate, upper } from \".\"\n\nassembly stack {\n    instance lower : plate\n    instance upper : upper = {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n    }\n}\n";
 
-const MATED: &str = "assembly stack {\n    use part plate as lower\n    use part upper as upper {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 12 mm])\n    }\n\n    connector deck = { occurrence = [{ name = lower }], anchor = published(name = top) }\n    connector seat = { occurrence = [{ name = upper }] }\n\n    mate rest = { kind = { mate = fasten }, a = deck, b = seat }\n}\n";
+const MATED: &str = "import { plate, upper } from \".\"\n\nassembly stack {\n    instance lower : plate\n    instance upper : upper = {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 12 mm])\n    }\n\n    connector deck = { occurrence = [{ name = lower }], anchor = published(name = top) }\n    connector seat = { occurrence = [{ name = upper }] }\n\n    mate rest = { kind = { mate = fasten }, a = deck, b = seat }\n}\n";
 
 fn files(upper_x: f64) -> Files {
     let upper = plate(upper_x)

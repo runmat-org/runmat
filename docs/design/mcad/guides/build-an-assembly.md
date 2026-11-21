@@ -47,19 +47,23 @@ part standoff {
 
 ## 2. Place the parts
 
-`use part <design> as <occurrence>` places a design. The occurrence's block sets where it goes and how it is configured. An occurrence is fixed at its placement unless it says `fixed = false`, which makes the placement a starting pose that mates move.
+`instance <occurrence> : <design>` places a design that the file imports. The occurrence's record sets where it goes and how it is configured. An occurrence is fixed at its placement unless it says `fixed = false`, which makes the placement a starting pose that mates move.
 
 ```assembly file=stage.assembly
+import { base } from "./base.part"
+import { turntable } from "./turntable.part"
+import { standoff } from "./standoff.part"
+
 assembly stage {
     input angle : angle = 0 deg
 
-    use part base as base
-    use part turntable as table {
+    instance base : base
+    instance table : turntable = {
         fixed = false
         configuration = { select = inputs, values = { radius = 40 mm } }
         placement = offset(translation = [50 mm, 50 mm, 8 mm])
     }
-    use part standoff as post {
+    instance post : standoff = {
         placement = offset(translation = [10 mm, 10 mm, 8 mm])
     }
 
@@ -114,8 +118,12 @@ A component's representation sets what the assembly draws and checks for it. Rig
 - **Defeatured**, **Mid-surface** and **Beam** draw the part's own analysis representation of that kind, which the part declares (see [Analysis representations](/docs/mcad/part/regions-and-publish#analysis-representations)). A part that declares none of that kind is refused with its file named. When the part declares several of one kind, the component draws the first.
 
 ```assembly fragment
-use part base as base {
-    representation = envelope
+import { base } from "./base.part"
+
+assembly stage {
+    instance base : base = {
+        representation = envelope
+    }
 }
 ```
 
@@ -141,8 +149,12 @@ part layout {
 ```
 
 ```assembly fragment
-use part layout as layout {
-    reference = true
+import { layout } from "./layout.part"
+
+assembly stage {
+    instance layout : layout = {
+        reference = true
+    }
 }
 ```
 
@@ -179,8 +191,12 @@ A component follows its part file live: every edit to the part shows in the asse
 - **Latest released** pins each one to its file's latest released revision.
 - **Latest** sets each one to follow its file live again.
 
+The pin is written on the import line, so every component placed from that import follows it:
+
 ```assembly fragment
-use part turntable @ "R1" as turntable
+import { turntable } from "./turntable.part" @ "R1"
+
+instance turntable : turntable
 ```
 
 A pinned component regenerates from the released text, so it keeps its shape, mass and connectors while the part file changes. A pin to a revision the project does not hold is reported on the component.

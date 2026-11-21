@@ -61,6 +61,15 @@ fn item(item: &Item) -> Value {
             "import_kind": import.kind(),
             "name": import.name().map(|name| name.text()),
             "path": import.path(),
+            "pin": import.pin(),
+            // `import * as lib from …`: the namespace the file's names go under.
+            "alias": import.namespace().map(|namespace| namespace.text()),
+            // `import { a, b as c } from …`: each name and its local alias.
+            "names": import
+                .specs()
+                .into_iter()
+                .map(|spec| json!({ "name": spec.name.text(), "alias": spec.alias.map(|a| a.text()) }))
+                .collect::<Vec<_>>(),
             "span": span(import.span()),
         }),
         Item::Declaration(declaration) => json!({
@@ -166,7 +175,7 @@ mod tests {
 
     #[test]
     fn the_projection_outlines_items_and_nested_statements() {
-        let source = "use \"./lib\" as lib\npart p {\n    input w : length = 8 mm\n    construct {\n        plane base = origin.xy\n    }\n    link verifies feature.body to \"a.fea#check.c\"\n}\n";
+        let source = "import * as lib from \"./lib\"\npart p {\n    input w : length = 8 mm\n    construct {\n        plane base = origin.xy\n    }\n    link verifies feature.body to \"a.fea#check.c\"\n}\n";
         let projection = syntax_projection(&parse_source(Dialect::Part, source));
         assert_eq!(projection["format"], SYNTAX_PROJECTION_FORMAT);
         assert_eq!(projection["version"], 1);

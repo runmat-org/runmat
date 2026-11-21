@@ -10,7 +10,7 @@ const BLOCK: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = li
 /// A radius 10 mm, 8 mm tall cylinder on the origin.
 const BOSS: &str = "part boss {\n    sketch s1 on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 8 mm)\n}\n";
 /// The boss 50 mm along X and 30 mm up from the block.
-const RIG: &str = "assembly rig {\n    use part block as block\n    use part boss as boss {\n        placement = offset(translation = [150 mm, 5 mm, 30 mm])\n    }\n}\n";
+const RIG: &str = "import { block, boss } from \".\"\n\nassembly rig {\n    instance block : block\n    instance boss : boss = {\n        placement = offset(translation = [150 mm, 5 mm, 30 mm])\n    }\n}\n";
 
 fn files() -> Files {
     [("/p/block.part", BLOCK), ("/p/boss.part", BOSS)]

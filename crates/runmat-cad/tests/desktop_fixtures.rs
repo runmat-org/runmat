@@ -639,8 +639,12 @@ fn drawing() -> DrawingDocument {
 fn the_drawing_fixture_round_trips_through_text() {
     let document = drawing();
     let text = runmat_cad::syntax::print_drawing(&document, &[]).unwrap();
-    // The drawing names its model by symbol: `model = { assembly = rig }` in its folder.
-    assert!(text.contains("model = { assembly = rig }"), "{text}");
+    // The drawing imports its model's design and names it by its local name.
+    assert!(
+        text.starts_with("import { rig } from \"./rig.assembly\"\n")
+            && text.contains("model = rig"),
+        "{text}"
+    );
     let rig = "assembly rig {\n}\n";
     let scope = runmat_cad::modules::ModuleScope::from_files([
         (document.path.0.as_str(), text.as_str()),

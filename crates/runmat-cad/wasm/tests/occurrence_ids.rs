@@ -158,7 +158,7 @@ fn an_edit_elsewhere_keeps_every_occurrence_id() {
     let text = files[path].clone();
     // A second copy of the first rivet's block, as a new occurrence `spare_rivet`.
     let start = text
-        .find("    use part rivet")
+        .find("    instance rivet_front_upper : rivet")
         .expect("the wing places rivets");
     let end = start + text[start..].find("\n    }\n").expect("the rivet's block") + 7;
     let spare = text[start..end].replacen("rivet_front_upper", "spare_rivet", 1);

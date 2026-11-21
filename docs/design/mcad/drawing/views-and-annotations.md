@@ -46,6 +46,8 @@ part bracket {
 ```
 
 ```drawing file=bracket.drawing
+import { bracket } from "./bracket.part"
+
 drawing bracket {
     format a3 = {
         size = { size = iso, name = A3 }
@@ -61,9 +63,9 @@ drawing bracket {
 
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
 
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [150, 200], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = { part = bracket }, at = [150, 100], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = { part = bracket }, at = [330, 120], display = visible_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [150, 200], display = hidden_lines)
+    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [150, 100], display = hidden_lines)
+    view iso = standard(orientation = isometric, sheet = "1", model = bracket, at = [330, 120], display = visible_lines)
 
     annotation thickness = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)
     annotation bore_size = hole_callout(hole = feature.mount.face.wall(a), view = top)
@@ -88,7 +90,7 @@ drawing bracket {
 
 ## Views
 
-`view <name> = <kind>(…, sheet, model, at, scale, display)`. Every view names its sheet, its model (`model = { part = bracket }`, `model = { assembly = drone, from = ".." }`, `model = { part = bracket, from = "../bracket.part" }`), its position on the sheet in millimeters and its display (`visible_lines`, `hidden_lines` or `shaded`), and optionally its own scale. `exclude` leaves occurrences out of an assembly view, and `exploded` shows a named exploded state.
+`view <name> = <kind>(…, sheet, model, at, scale, display)`. Every view names its sheet, its model (`model = bracket`, a design the drawing imports), its position on the sheet in millimeters and its display (`visible_lines`, `hidden_lines` or `shaded`), and optionally its own scale. `exclude` leaves occurrences out of an assembly view, and `exploded` shows a named exploded state.
 
 | Kind | Parameters | Shows |
 |---|---|---|
@@ -99,23 +101,28 @@ drawing bracket {
 | `auxiliary` | `from`, `edge`, `label` | a view perpendicular to a model edge |
 | `broken_out` | `from`, `boundary`, `depth` | material removed inside a boundary |
 
-A view's `from` names the folder that holds the design (`".."`) or the design's file (`"../bracket.part"`). With the file form, `part =` is optional, and the view shows the part that file declares. A drawing kept in a `drawings/` folder reaches the bracket one level up either way:
+A view's `model` names a design the drawing imports. The import names the design's file (`"../bracket.part"`) or the folder that holds it (`".."`). A drawing kept in a `drawings/` folder reaches the bracket one level up either way:
 
 ```drawing file=drawings/bracket_shop.drawing
+import { bracket } from "../bracket.part"
+import { bracket as bracket_2 } from ".."
+
 drawing bracket_shop {
     format a3 = {
         size = { size = iso, name = A3 }
         title_block = [{ label = "Sheet", source = { source = sheet_number } }]
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = { part = bracket, from = "../bracket.part" }, at = [150, 165], display = hidden_lines)
-    view top = standard(orientation = top, sheet = "1", model = { part = bracket, from = ".." }, at = [150, 80], display = hidden_lines)
+    view front = standard(orientation = front, sheet = "1", model = bracket, at = [150, 165], display = hidden_lines)
+    view top = standard(orientation = top, sheet = "1", model = bracket_2, at = [150, 80], display = hidden_lines)
 }
 ```
 
 ```drawing fragment
-view a_a = section(from = front, plane = feature.body.face.start, label = A, sheet = "1", model = { part = bracket }, at = [100, 100], display = hidden_lines)
-view b = detail(from = a_a, center = feature.body.face.end, radius = 20 mm, label = B, sheet = "1", model = { part = bracket }, at = [300, 100], scale = [2, 1], display = hidden_lines)
+import { bracket } from "./bracket.part"
+
+view a_a = section(from = front, plane = feature.body.face.start, label = A, sheet = "1", model = bracket, at = [100, 100], display = hidden_lines)
+view b = detail(from = a_a, center = feature.body.face.end, radius = 20 mm, label = B, sheet = "1", model = bracket, at = [300, 100], scale = [2, 1], display = hidden_lines)
 ```
 
 ### Edit a view

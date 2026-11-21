@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths } from './convert-074.mjs';
+import { convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -177,4 +177,52 @@ test('designs named from another file name that file', () => {
 test('a BOM column with no settings is a call', () => {
   const text = convertDesignSource('drawing d {\n    table parts = bom(view = front, spec = { columns = [{ column = { column = item } }] })\n}\n', 'drawing').text;
   assert.match(text, /columns = \[\{ column = item\(\) \}\]/);
+});
+
+test('use lines become imports and occurrences become instances', () => {
+  const disk = {
+    'w/plate.part': 'part plate {\n}\n',
+    'w/parts/multi.part': 'part multi {\n    output arm = { body = feature.a.body }\n}\n',
+    'w/+hardware/rivet.part': 'part rivet {\n}\n',
+  };
+  const folders = {
+    list: (folder) => Object.entries(disk)
+      .filter(([file]) => file.slice(0, file.lastIndexOf('/')) === folder)
+      .map(([file, text]) => [file.slice(file.lastIndexOf('/') + 1), text]),
+    isDir: (folder) => Object.keys(disk).some((file) => file.startsWith(`${folder}/`)),
+  };
+  const text = importsRule([
+    'use material aluminum from "./materials"',
+    'use "./lib" as lib',
+    '',
+    'assembly top {',
+    '    use part plate as p {',
+    '        fixed = true',
+    '        override "rib@ribs[7]" {',
+    '            suppressed = true',
+    '            input.thickness = 2 mm',
+    '        }',
+    '    }',
+    '    use part arm from "./parts/multi.part" @ "R2" as a',
+    '    use part rivet from hardware as r',
+    '    use lib.part.bolt as b',
+    '    fasteners f = { fastener = { family = { kind = part, name = plate } } }',
+    '    mate m = { a = { frame = interface, part = plate, name = top } }',
+    '}',
+  ].join('\n'), 'w/top.assembly', folders);
+  assert.match(text, /^import \{ aluminum \} from "\.\/materials"\nimport \* as lib from "\.\/lib"\nimport \{ plate \} from "\.\/plate\.part"\nimport \{ arm \} from "\.\/parts\/multi\.part" @ "R2"\nimport \{ rivet \} from "\.\/\+hardware\/rivet\.part"\n\nassembly top/);
+  assert.match(text, /    instance p : plate = \{\n        fixed = true\n        overrides = \{\n            "rib@ribs\[7\]" = \{ suppressed = true, inputs = \{ thickness = 2 mm \} \}\n        \}\n    \}/);
+  assert.match(text, /instance a : arm\n/);
+  assert.match(text, /instance r : rivet\n/);
+  assert.match(text, /instance b : lib\.bolt\n/);
+  assert.match(text, /family = plate \}/);
+  assert.match(text, /frame = interface, part = plate, name = top/);
+  const drawing = importsRule('drawing d {\n    view f = standard(model = { part = plate, from = "../plate.part" })\n}\n', 'w/sub/d.drawing', folders);
+  assert.equal(drawing, 'import { plate } from "../plate.part"\n\ndrawing d {\n    view f = standard(model = plate)\n}\n');
+});
+
+test('a design imported twice under one name takes an alias', () => {
+  const text = convertDesignSource('assembly a {\n    use part arm from "./x/arm.part" as l\n    use part arm from "./y/arm.part" as r\n}\n', 'assembly').text;
+  assert.match(text, /import \{ arm \} from "\.\/x\/arm\.part"\nimport \{ arm as arm_2 \} from "\.\/y\/arm\.part"/);
+  assert.match(text, /instance r : arm_2/);
 });

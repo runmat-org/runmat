@@ -87,8 +87,8 @@ fn an_analysis_representation_the_part_doesnt_declare_is_refused_and_an_unknown_
 
 #[test]
 fn a_sub_assembly_at_envelope_draws_one_box_around_its_parts_and_weighs_them() {
-    let sub = "assembly pins {\n    use part pin as a\n    use part pin as b {\n        placement = offset(translation = [40 mm, 0 mm, 0 mm])\n    }\n}\n";
-    let top = "assembly rig {\n    use part plate as plate\n    use assembly pins as s {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n        representation = envelope\n    }\n}\n";
+    let sub = "import { pin } from \".\"\n\nassembly pins {\n    instance a : pin\n    instance b : pin = {\n        placement = offset(translation = [40 mm, 0 mm, 0 mm])\n    }\n}\n";
+    let top = "import { plate, pins } from \".\"\n\nassembly rig {\n    instance plate : plate\n    instance s : pins = {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n        representation = envelope\n    }\n}\n";
     let mut all = files();
     all.insert("/p/pins.assembly".into(), sub.into());
     let (index, display, _) = compile_assembly("/p/rig.assembly", top, &all).unwrap();

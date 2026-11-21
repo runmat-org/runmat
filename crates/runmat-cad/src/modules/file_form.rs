@@ -66,16 +66,26 @@ impl ModuleScope {
                     None => folder.clone(),
                     Some(f) => self.module_folder(&folder, f)?,
                 };
-                self.scope
-                    .folders
-                    .get(&target)
-                    .into_iter()
-                    .flat_map(|row| row.declarations.keys())
-                    .filter(|(_, n)| n == name)
-                    .map(|(k, _)| k.clone())
+                // A folder that is not in the workspace says so (and names the nearest one).
+                let row = self.scope.folders.get(&target);
+                if let (None, Some(f)) = (row, from) {
+                    return Err(self.missing(&folder, f, &target));
+                }
+                // A file never imports its own design: `import { ring } from "."` in
+                // `ring.drawing` names the folder's `part ring`.
+                row.into_iter()
+                    .flat_map(|row| row.declarations.iter())
+                    .filter(|((_, n), files)| n == name && files.iter().any(|f| f.0 != doc))
+                    .map(|((k, _), _)| k.clone())
                     .collect()
             }
         };
+        // Nothing places or draws a drawing, so a part or assembly beside a drawing of the
+        // same name (`bracket.part`, `bracket.drawing`) is the design the name means.
+        let mut kinds = kinds;
+        if kinds.len() > 1 {
+            kinds.remove("drawing");
+        }
         let place = from.map_or("this folder".to_string(), |f| format!("`{f}`"));
         match kinds.len() {
             1 => Ok(kinds.into_iter().next().unwrap_or_default()),

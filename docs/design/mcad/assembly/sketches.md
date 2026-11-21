@@ -22,9 +22,11 @@ part plate {
 ```
 
 ```assembly file=stack.assembly
+import { plate } from "./plate.part"
+
 assembly stack {
-    use part plate as lower
-    use part plate as upper {
+    instance lower : plate
+    instance upper : plate = {
         placement = offset(translation = [0 mm, 0 mm, 20 mm])
     }
 
@@ -69,9 +71,11 @@ A mate can pick a point, line, circle or arc of an assembly sketch as one of its
 In this assembly the point `p1` of the sketch `marks` places the cover: a ball mate puts the cover's origin on the point.
 
 ```assembly file=marked.assembly
+import { plate } from "./plate.part"
+
 assembly marked {
-    use part plate as base
-    use part plate as cover {
+    instance base : plate
+    instance cover : plate = {
         fixed = false
         placement = offset(translation = [0 mm, 0 mm, 30 mm])
     }

@@ -94,7 +94,7 @@ fn the_drone_has_an_assembly_mass_and_centre_of_gravity() {
 
 #[test]
 fn interference_and_clearance_between_placed_blocks() {
-    let assembly = "assembly row {\n    use part block as a\n    use part block as near {\n        placement = offset(translation = [0 mm, 20.5 mm, 0 mm])\n    }\n    use part block as into {\n        placement = offset(translation = [0 mm, -10 mm, 0 mm])\n    }\n}\n";
+    let assembly = "import { block } from \".\"\n\nassembly row {\n    instance a : block\n    instance near : block = {\n        placement = offset(translation = [0 mm, 20.5 mm, 0 mm])\n    }\n    instance into : block = {\n        placement = offset(translation = [0 mm, -10 mm, 0 mm])\n    }\n}\n";
     let files = json!({ "/p/block.part": BLOCK }).to_string();
     let run = |command: &str| {
         let request = json!({ "command": command, "values": { "minimum": 1.0 } }).to_string();
@@ -139,7 +139,7 @@ fn an_envelope_checks_interference_as_its_box() {
     let pin = "part pin {\n    sketch s1 on origin.xy {\n        c1 = circle(center = [30 mm, 10 mm], radius = 1 mm)\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
     let files = json!({ "/p/plate.part": plate, "/p/pin.part": pin }).to_string();
     let overlaps = |representation: &str| {
-        let assembly = format!("assembly fit {{\n    use part plate as plate {{\n        representation = {representation}\n    }}\n    use part pin as pin\n}}\n");
+        let assembly = format!("import {{ plate, pin }} from \".\"\n\nassembly fit {{\n    instance plate : plate = {{\n        representation = {representation}\n    }}\n    instance pin : pin\n}}\n");
         let request = json!({ "command": "evaluate.interference", "values": {} }).to_string();
         let out = call("analyze", &["/p/fit.assembly", &assembly, &files, &request]);
         assert_eq!(out["ok"], true, "{out}");
@@ -159,7 +159,7 @@ fn an_envelope_checks_interference_as_its_box() {
 /// A keep-out envelope the assembly declares lists every component inside it except its owner.
 #[test]
 fn a_keep_out_envelope_lists_what_intrudes_except_its_owner() {
-    let assembly = "assembly row {\n    use part block as a\n    use part block as b {\n        placement = offset(translation = [0 mm, 30 mm, 0 mm])\n    }\n    envelope zone = { owner = a, min = [-5 mm, -5 mm, -5 mm], max = [105 mm, 35 mm, 15 mm], keep_out = true }\n}\n";
+    let assembly = "import { block } from \".\"\n\nassembly row {\n    instance a : block\n    instance b : block = {\n        placement = offset(translation = [0 mm, 30 mm, 0 mm])\n    }\n    envelope zone = { owner = a, min = [-5 mm, -5 mm, -5 mm], max = [105 mm, 35 mm, 15 mm], keep_out = true }\n}\n";
     let files = json!({ "/p/block.part": BLOCK }).to_string();
     let request = json!({ "command": "evaluate.interference", "values": {} }).to_string();
     let out = call("analyze", &["/p/row.assembly", assembly, &files, &request]);
@@ -200,7 +200,7 @@ fn a_board_interferes_and_clears_as_its_outline_and_component_bodies() {
     }
     let files = serde_json::to_string(&all).unwrap();
     let run = |offset: &str, command: &str| {
-        let assembly = format!("assembly enclosure {{\n    use part block as wall\n    use circuit daq as board {{\n        placement = offset(translation = {offset})\n    }}\n}}\n");
+        let assembly = format!("import {{ block, daq }} from \".\"\n\nassembly enclosure {{\n    instance wall : block\n    instance board : daq = {{\n        placement = offset(translation = {offset})\n    }}\n}}\n");
         let request = json!({ "command": command, "values": { "minimum": 1.0 } }).to_string();
         let out = call(
             "analyze",
@@ -239,11 +239,11 @@ fn study_checks_stop_on_overlaps_and_missing_densities_and_warn_on_open_contacts
     // `near` stands 0.05 mm off `a`, inside the 0.1 mm contact gap; `into` overlaps `a`.
     let assembly = |into: bool| {
         let third = if into {
-            "    use part block as into {\n        placement = offset(translation = [0 mm, -10 mm, 0 mm])\n    }\n"
+            "    instance into : block = {\n        placement = offset(translation = [0 mm, -10 mm, 0 mm])\n    }\n"
         } else {
             ""
         };
-        format!("assembly row {{\n    use part block as a\n    use part block as near {{\n        placement = offset(translation = [0 mm, 20.05 mm, 0 mm])\n    }}\n{third}}}\n")
+        format!("import {{ block }} from \".\"\n\nassembly row {{\n    instance a : block\n    instance near : block = {{\n        placement = offset(translation = [0 mm, 20.05 mm, 0 mm])\n    }}\n{third}}}\n")
     };
     let run = |text: &str, block: &str| {
         let files = json!({ "/p/block.part": block }).to_string();
@@ -496,7 +496,7 @@ fn every_body_of_a_part_is_checked_and_fill_is_left_out() {
     let cable = "part cable {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 50 mm], radius = 5 mm)\n    }\n    feature body = extrude(profile = sketch.s, distance = 100 mm)\n}\n";
     let files = json!({ "/p/wall.part": wall, "/p/cable.part": cable }).to_string();
     let run = |x: &str| {
-        let assembly = format!("assembly w {{\n    use part wall as wall\n    use part cable as cable {{\n        placement = offset(translation = [{x}, 0 mm, 0 mm])\n    }}\n}}\n");
+        let assembly = format!("import {{ wall, cable }} from \".\"\n\nassembly w {{\n    instance wall : wall\n    instance cable : cable = {{\n        placement = offset(translation = [{x}, 0 mm, 0 mm])\n    }}\n}}\n");
         let request = json!({ "command": "evaluate.interference", "values": {} }).to_string();
         let out = call("analyze", &["/p/w.assembly", &assembly, &files, &request]);
         assert_eq!(out["ok"], true, "{out}");

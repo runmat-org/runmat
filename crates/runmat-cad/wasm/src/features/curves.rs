@@ -326,7 +326,7 @@ mod tests {
         assert!(
             t.contains("feature helix1 = curve.helix(")
                 && t.contains("pitch = 2 mm")
-                && t.contains("left_hand,")
+                && t.contains("left_hand = true,")
                 && t.contains("taper = 0.5 mm"),
             "{t}"
         );
@@ -416,7 +416,7 @@ mod tests {
             t.contains("feature bore = mate_connector(")
                 && t.contains("on = center")
                 && t.contains("rotation = 30 deg")
-                && t.contains(", flip = true)"),
+                && t.contains("flip = true,"),
             "{t}"
         );
         let (t, _) = added("part.mate-connector", json!({ "name": "", "on": [E1] }));

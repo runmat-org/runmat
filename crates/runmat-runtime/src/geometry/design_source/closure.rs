@@ -107,7 +107,7 @@ mod tests {
         let files = [
             (
                 "/p/sim/study.assembly",
-                "assembly study {\n    use part arm from \"../mech/arm\" as arm\n}\n",
+                "import { arm } from \"../mech/arm\"\n\nassembly study {\n    instance arm : arm\n}\n",
             ),
             (
                 "/p/mech/arm/arm.part",

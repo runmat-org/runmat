@@ -303,15 +303,19 @@ fn conflicting_short_forms_are_diagnosed() {
 }
 
 #[test]
-fn occurrences_are_use_statements_with_overrides() {
-    let text = r#"assembly rig {
-    use part bracket from "./parts" as left {
+fn occurrences_are_instances_of_imported_designs() {
+    let text = r#"import { bracket } from "./parts"
+import { plate } from "./parts" @ "R3"
+import { gearbox } from "./gearbox.assembly"
+
+assembly rig {
+    instance left : bracket = {
         configuration = { select = named, name = light }
         fixed = false
         suppressed = true
     }
-    use part plate from "./parts" @ "R3" as right
-    use assembly gearbox as gb
+    instance right : plate
+    instance gb : gearbox
 }
 "#;
     let parsed = parse_rig(text);
@@ -325,12 +329,15 @@ fn occurrences_are_use_statements_with_overrides() {
     );
     assert!(d.occurrences[0].source.definition.part.is_none());
     let printed = runmat_cad::syntax::print_assembly(&d, &[]).unwrap();
+    // A model prints each design's import by its file.
     assert!(
-        printed.contains("    use part bracket from \"./parts/bracket.part\" as left {\n"),
+        printed.contains("import { bracket } from \"./parts/bracket.part\"\n")
+            && printed.contains("    instance left : bracket = {\n"),
         "{printed}"
     );
     assert!(
-        printed.contains("    use part plate from \"./parts/bracket.part\" @ \"R3\" as right\n"),
+        printed.contains("import { plate } from \"./parts/bracket.part\" @ \"R3\"\n")
+            && printed.contains("    instance right : plate\n"),
         "{printed}"
     );
     let back = parse_rig(&printed);
@@ -338,15 +345,14 @@ fn occurrences_are_use_statements_with_overrides() {
     assert!(back.spans.spans.contains_key("occurrence.left"));
 }
 
-/// A fastener rule's family names its design as an occurrence does (`{ kind = part, name,
-/// from }`), resolves to the declaring file, and prints back with that file.
+/// A fastener rule's family names an imported design (`family = hi_lok`), resolves to the
+/// declaring file, and prints back by its local name with the import.
 #[test]
 fn a_fastener_family_names_its_design() {
     let source = std::fs::read_to_string(corpus().join("documents/synth2.assembly")).unwrap();
+    let import = "import { hi_lok } from \"../library/fasteners/hi-lok.part\"\n";
     assert!(
-        source.contains(
-            "family = { kind = part, name = hi_lok, from = \"../library/fasteners/hi-lok.part\" }"
-        ),
+        source.contains(import) && source.contains("family = hi_lok,"),
         "{source}"
     );
     let model: serde_json::Value = serde_json::from_str(
@@ -362,9 +368,7 @@ fn a_fastener_family_names_its_design() {
     );
     let printed = syntax::print_assembly(&document, &parsed.uses).unwrap();
     assert!(
-        printed.contains(
-            "family = { kind = part, name = hi_lok, from = \"../library/fasteners/hi-lok.part\" }"
-        ),
+        printed.contains(import) && printed.contains("family = hi_lok,"),
         "{printed}"
     );
 }
@@ -451,11 +455,11 @@ fn record_forms_of_call_form_entries_are_refused() {
         ),
         (
             "rig.assembly",
-            "assembly rig {\n    use part clip from \"c.part\" as clip\n    pattern clips = { seeds = [clip], layout = { layout = linear, direction = [1, 0, 0], spacing = 10 mm, count = 2 } }\n}\n",
+            "import { clip } from \"c.part\"\n\nassembly rig {\n    instance clip : clip\n    pattern clips = { seeds = [clip], layout = { layout = linear, direction = [1, 0, 0], spacing = 10 mm, count = 2 } }\n}\n",
         ),
         (
             "rig.assembly",
-            "assembly rig {\n    use part b from \"b.part\" as left {\n        overrides = []\n    }\n}\n",
+            "import { b } from \"b.part\"\n\nassembly rig {\n    instance left : b = {\n        overrides = []\n    }\n}\n",
         ),
     ] {
         let diagnostics = if path.ends_with(".part") {
@@ -572,8 +576,10 @@ fn edits_on_the_surface_forms_change_only_what_they_must() {
 
 #[test]
 fn occurrence_patterns_read_and_print_in_their_call_form() {
-    let text = r#"assembly rig {
-    use part clip from "./parts" as clip
+    let text = r#"import { clip } from "./parts"
+
+assembly rig {
+    instance clip : clip
     pattern clips = linear(seeds = [clip], direction = [0, 1, 0], spacing = 750 mm, count = 4)
     pattern ring = circular(seeds = [clip], axis_point = [0 mm, 0 mm, 0 mm], axis = [0, 0, 1], count = 6, angle = 360 deg, skip = [{ instance = circular, step = 2 }])
     pattern old = linear(count = 2, spacing = 10 mm, direction = [1, 0, 0], seeds = [clip])
@@ -605,30 +611,24 @@ fn occurrence_patterns_read_and_print_in_their_call_form() {
     assert_eq!(back.document.as_ref(), Some(&d), "{printed}");
 }
 
-const OVERRIDES: &str = r#"assembly rig {
-    use assembly wing @ "R3" as port {
+const OVERRIDES: &str = r#"import { wing } from "./wing.assembly" @ "R3"
+
+assembly rig {
+    instance port : wing = {
         fixed = false
         // The heavy clip on the third rib.
-        override "rib@ribs[3]/clip" {
-            configuration = { select = named, name = heavy }
-            input.thickness = 2 mm
-        }
-        override spar {
-            replace = part(spar, from = "./parts", revision = "B")
-        }
-        override "rib@ribs[7]" {
-            suppressed = true
-        }
-        override "box@grid[1,2]/lid" {
-            representation = envelope
-            flexible = true
+        overrides = {
+            "rib@ribs[3]/clip" = { configuration = { select = named, name = heavy }, inputs = { thickness = 2 mm } }
+            spar = { replace = part(spar, from = "./parts", revision = "B") }
+            "rib@ribs[7]" = { suppressed = true }
+            "box@grid[1,2]/lid" = { representation = envelope, flexible = true }
         }
     }
 }
 "#;
 
 #[test]
-fn occurrence_overrides_read_and_print_as_override_blocks() {
+fn occurrence_overrides_read_and_print_as_an_overrides_record() {
     use runmat_cad::assembly::{OverrideKind, RelPath};
     let parsed = parse_rig(OVERRIDES);
     assert!(parsed.is_valid(), "{:#?}", parsed.diagnostics);
@@ -657,26 +657,22 @@ fn occurrence_overrides_read_and_print_as_override_blocks() {
     assert_eq!(o.overrides[4].target.to_string(), "box@grid[1,2]/lid");
     let printed = runmat_cad::syntax::print_assembly(&d, &[]).unwrap();
     for line in [
-        "        override \"rib@ribs[3]/clip\" {\n",
-        "            input.thickness = 2 mm\n",
-        "        override spar {\n            replace = part(spar, from = \"./parts/spar_b.part\", revision = \"B\")\n        }\n",
-        "        override \"rib@ribs[7]\" {\n            suppressed = true\n        }\n",
+        "            \"rib@ribs[3]/clip\" = { configuration = ",
+        "inputs = { thickness = 2 mm } }\n",
+        "            spar = { replace = part(spar, from = \"./parts/spar_b.part\", revision = \"B\") }\n",
+        "            \"rib@ribs[7]\" = { suppressed = true }\n",
     ] {
         assert!(printed.contains(line), "{line}\n---\n{printed}");
     }
-    assert!(!printed.contains("overrides ="), "{printed}");
     let back = parse_rig(&printed);
     assert_eq!(back.document.as_ref(), Some(&d), "{printed}");
     for bad in [
-        "override \"rib@ribs[x]\" {\n            suppressed = true\n        }",
-        "override spar {\n            colour = red\n        }",
-        "override spar {\n        }",
-        "override spar {\n            replace = part(spar)\n        }",
+        "\"rib@ribs[x]\" = { suppressed = true }",
+        "spar = { colour = red }",
+        "spar = { }",
+        "spar = { replace = part(spar) }",
     ] {
-        let text = OVERRIDES.replace(
-            "override \"rib@ribs[7]\" {\n            suppressed = true\n        }",
-            bad,
-        );
+        let text = OVERRIDES.replace("\"rib@ribs[7]\" = { suppressed = true }", bad);
         assert!(!parse_rig(&text).diagnostics.is_empty(), "{bad}");
     }
 }
@@ -701,8 +697,8 @@ fn an_override_edit_keeps_the_comments_of_the_occurrence() {
     assert_eq!(
         change.source,
         OVERRIDES.replace(
-            "override \"rib@ribs[7]\" {\n            suppressed = true",
-            "override \"rib@ribs[7]\" {\n            suppressed = false"
+            "\"rib@ribs[7]\" = { suppressed = true }",
+            "\"rib@ribs[7]\" = { suppressed = false }"
         )
     );
 }
@@ -791,7 +787,7 @@ fn adding_or_removing_a_sketch_line_changes_only_that_line() {
     edited(&change);
 }
 
-const TWO_PLATES: &str = "assembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
+const TWO_PLATES: &str = "import { plate } from \"./plate.part\"\n\nassembly rig {\n    instance a : plate\n    instance b : plate = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
 
 #[test]
 fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrence() {
@@ -813,7 +809,7 @@ fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrenc
     assert!(!change.reprinted, "{}", change.source);
     assert_eq!(
         change.source,
-        "assembly rig {\n    use part plate as a\n}\n"
+        "import { plate } from \"./plate.part\"\n\nassembly rig {\n    instance a : plate\n}\n"
     );
     // Suppress `b`: only its block changes.
     let mut d = original.clone();
@@ -834,9 +830,13 @@ fn removing_or_suppressing_an_occurrence_with_a_body_changes_only_that_occurrenc
     )
     .expect("an edit");
     assert!(!change.reprinted, "{}", change.source);
-    assert!(change
-        .source
-        .starts_with("assembly rig {\n    use part plate as a\n    use part plate as b {\n"));
+    assert!(
+        change.source.starts_with(
+            "import { plate } from \"./plate.part\"\n\nassembly rig {\n    instance a : plate\n    instance b : plate = {\n"
+        ),
+        "{}",
+        change.source
+    );
     assert!(
         change.source.contains("suppressed = true"),
         "{}",

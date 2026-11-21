@@ -1,7 +1,8 @@
-//! The airliner's folders: which folder holds each design, and the `from` each occurrence needs
-//! to reach a design in another folder. The generators write occurrences in the same-folder form
-//! (`use part frame as frame`); [`into_folders`] places each file and adds `from "../cabin"` or
-//! `from hardware` where the design lives elsewhere.
+//! The airliner's folders: which folder holds each design, and the import each design it names
+//! needs. The generators write occurrences as `use part frame as frame { … }` lines;
+//! [`into_folders`] places each file, imports every design it names from its file
+//! (`import { frame } from "../fuselage/frame.part"`) and writes each occurrence as
+//! `instance frame : frame = { … }`, its override blocks gathered into `overrides`.
 
 /// The folder of the design `stem` (`""` is the project root).
 fn folder(stem: &str) -> &'static str {
@@ -40,33 +41,13 @@ fn folder(stem: &str) -> &'static str {
     }
 }
 
-/// How a file in `here` names the folder `there`: none for its own, the package name for a
-/// `+pkg` folder at the root, else a relative path.
-fn from(here: &str, there: &str) -> Option<String> {
-    if here == there {
-        return None;
-    }
-    if let Some(package) = there.strip_prefix('+') {
-        return Some(package.to_string());
-    }
-    Some(match (here, there) {
-        ("", t) => format!("\"./{t}\""),
-        (_, "") => "\"..\"".to_string(),
-        (_, t) => format!("\"../{t}\""),
-    })
-}
-
-/// The flat files, each in its folder, with `from` added to every occurrence of a design in
-/// another folder (its head `use <kind> <name> as`, and a mirror's opposite-hand source).
+/// Places each generated file in its folder and writes it with imports and `instance` lines.
 pub fn into_folders(flat: Vec<(String, String)>) -> Vec<(String, String)> {
     flat.into_iter()
         .map(|(name, text)| {
             let stem = name.split('.').next().unwrap();
             let here = folder(stem);
-            let mut out = String::with_capacity(text.len());
-            for line in text.split_inclusive('\n') {
-                out += &with_from(line, here);
-            }
+            let out = with_imports(&text, here);
             let path = if here.is_empty() {
                 name
             } else {
@@ -77,31 +58,98 @@ pub fn into_folders(flat: Vec<(String, String)>) -> Vec<(String, String)> {
         .collect()
 }
 
-fn with_from(line: &str, here: &str) -> String {
-    let t = line.trim_start();
-    for kind in ["part", "assembly"] {
-        // `use <kind> <name> as <alias>`
-        if let Some(rest) = t.strip_prefix(&format!("use {kind} ")) {
-            let name = rest.split(' ').next().unwrap();
-            if let Some(f) = from(here, folder(name)) {
-                return line.replacen(
-                    &format!("use {kind} {name} as "),
-                    &format!("use {kind} {name} from {f} as "),
-                    1,
-                );
-            }
-            return line.to_string();
-        }
-        // `definition = { kind = <kind>, name = <name> }` in a mirror's hand.
-        let key = format!("definition = {{ kind = {kind}, name = ");
-        if let Some(at) = line.find(&key) {
-            let name = line[at + key.len()..].split(' ').next().unwrap();
-            // A mirror's opposite hand is the seed's own design, in the seed's folder.
-            assert!(
-                from(here, folder(name)).is_none(),
-                "a mirror in `{here}` names `{name}` in another folder"
-            );
-        }
+/// The path a file in `here` imports the design `name` of `kind` by.
+fn import_path(here: &str, name: &str, kind: &str) -> String {
+    let there = folder(name);
+    let file = format!("{name}.{kind}");
+    match (here, there) {
+        (h, t) if h == t => format!("./{file}"),
+        ("", t) => format!("./{t}/{file}"),
+        (_, "") => format!("../{file}"),
+        (_, t) => format!("../{t}/{file}"),
     }
-    line.to_string()
+}
+
+fn with_imports(text: &str, here: &str) -> String {
+    let mut imports: Vec<(String, String)> = Vec::new();
+    let mut import = |name: &str, kind: &str| {
+        let entry = (name.to_string(), import_path(here, name, kind));
+        if !imports.contains(&entry) {
+            imports.push(entry);
+        }
+    };
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut body = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let t = line.trim_start();
+        let indent = &line[..line.len() - t.len()];
+        let head = ["part", "assembly"].iter().find_map(|kind| {
+            let rest = t.strip_prefix(&format!("use {kind} "))?;
+            let (name, rest) = rest.split_once(" as ")?;
+            Some((*kind, name.to_string(), rest.trim_end().to_string()))
+        });
+        let Some((kind, name, rest)) = head else {
+            body += line;
+            i += 1;
+            continue;
+        };
+        import(&name, kind);
+        let Some(alias) = rest.strip_suffix(" {") else {
+            body += &format!("{indent}instance {rest} : {name}\n");
+            i += 1;
+            continue;
+        };
+        body += &format!("{indent}instance {alias} : {name} = {{\n");
+        let inner = format!("{indent}    ");
+        let mut overrides: Vec<String> = Vec::new();
+        i += 1;
+        while i < lines.len() && !lines[i].starts_with(&format!("{indent}}}")) {
+            let l = lines[i];
+            if let Some(target) = l
+                .strip_prefix(&format!("{inner}override "))
+                .and_then(|r| r.trim_end().strip_suffix(" {"))
+            {
+                let mut entries = Vec::new();
+                i += 1;
+                while !lines[i].starts_with(&format!("{inner}}}")) {
+                    entries.push(lines[i].trim().to_string());
+                    i += 1;
+                }
+                overrides.push(format!("{target} = {{ {} }}", entries.join(", ")));
+            } else {
+                body += l;
+            }
+            i += 1;
+        }
+        if !overrides.is_empty() {
+            body += &format!("{inner}overrides = {{\n");
+            for o in overrides {
+                body += &format!("{inner}    {o}\n");
+            }
+            body += &format!("{inner}}}\n");
+        }
+        body += lines.get(i).copied().unwrap_or("}\n");
+        i += 1;
+    }
+    // Interface frames name the skeleton through its import.
+    if body.contains("frame = interface, part = airliner_skeleton") {
+        import("airliner_skeleton", "part");
+    }
+    if imports.is_empty() {
+        return body;
+    }
+    let mut head = String::new();
+    for (name, path) in &imports {
+        head += &format!("import {{ {name} }} from \"{path}\"\n");
+    }
+    head += "\n";
+    // Above the declaration, after the comments that lead into it.
+    let at = body
+        .find("\nassembly ")
+        .or_else(|| body.find("\npart "))
+        .map_or(0, |at| at + 1);
+    body.insert_str(at, &head);
+    body
 }

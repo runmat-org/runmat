@@ -35,12 +35,15 @@ part spoke {
 ```
 
 ```assembly file=frame.assembly
+import { rib } from "./rib.part"
+import { spoke } from "./spoke.part"
+
 assembly frame {
     input pitch : length = 50 mm
     input rib_count : count = 6
 
-    use part rib as rib
-    use part spoke as spoke {
+    instance rib : rib
+    instance spoke : spoke = {
         placement = offset(translation = [0 mm, 100 mm, 0 mm])
     }
 
@@ -108,6 +111,8 @@ part hi_lok {
 ```
 
 ```assembly fragment
+import { hi_lok } from "./hi_lok.part"
+
 fasteners lap0 = {
     layout = along(
         occurrence = [{ name = skin }],
@@ -118,7 +123,7 @@ fasteners lap0 = {
         rows = [{ key = r0, offset = 0 mm }, { key = r1, offset = 25 mm }],
     )
     fastener = {
-        family = { kind = part, name = hi_lok }
+        family = hi_lok
         diameter = 4.8 mm
         grip = auto
     }
@@ -135,7 +140,7 @@ fasteners lap0 = {
 | Field | Meaning |
 |---|---|
 | `layout` | Where the fasteners go: `along(…)` a published path, with a spacing, an edge distance and rows. |
-| `fastener` | The family: a fastener part by name, with `from = "<folder>"` when it lives in another folder such as a shared library. The diameter, and the grip (`auto` reads it from the stack). |
+| `fastener` | The family: a fastener part the assembly imports, such as one from a shared library (`family = hi_lok`). The diameter, and the grip (`auto` reads it from the stack). |
 | `stack` | The occurrences each fastener passes through, top to bottom. |
 | `exceptions` | Changes at given stations: an oversize fastener, a skipped one. |
 
