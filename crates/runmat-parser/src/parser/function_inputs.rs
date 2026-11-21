@@ -2,21 +2,9 @@ use runmat_lexer::Token;
 
 use super::Parser;
 use crate::{
-    ast::{FunctionArgumentDeclaration, FunctionInputDeclaration},
-    FunctionArgValidationDecl, FunctionArgumentsBlockKind, Span, SyntaxError,
+    FunctionArgumentBlock, FunctionArgumentDeclaration, FunctionArgumentsBlockKind,
+    FunctionInputDeclaration, FunctionInputDeclarations, Span, SyntaxError,
 };
-
-pub(super) struct FunctionArgumentBlock {
-    pub(super) kind: FunctionArgumentsBlockKind,
-    pub(super) declarations: Vec<FunctionArgumentDeclaration>,
-}
-
-/// The executable AST currently carries lexical names, not input positions.
-pub(super) struct LegacyFunctionInputs {
-    pub(super) params: Vec<String>,
-    pub(super) argument_validations: Vec<FunctionArgValidationDecl>,
-    pub(super) argument_block_kinds: Vec<FunctionArgumentsBlockKind>,
-}
 
 impl Parser {
     pub(super) fn parse_function_inputs(
@@ -107,54 +95,45 @@ fn input_error(span: Span, name: Option<&str>, message: &str) -> SyntaxError {
     }
 }
 
-impl LegacyFunctionInputs {
-    pub(super) fn project(
-        inputs: Vec<FunctionInputDeclaration>,
-        blocks: Vec<FunctionArgumentBlock>,
-    ) -> Result<Self, SyntaxError> {
-        let ignored = inputs
+impl FunctionInputDeclarations {
+    /// Validate agreement between the signature and the fixed input block
+    /// when either contains an ignored position. Named-only signatures
+    /// retain the established validation rules.
+    pub fn validate_ignored_positions(&self) -> Result<Option<Span>, SyntaxError> {
+        let ignored = self
+            .signature
             .iter()
             .find(|input| input.name().is_none())
             .map(FunctionInputDeclaration::span);
-        let ignored_declaration = blocks
-            .iter()
-            .flat_map(|block| &block.declarations)
-            .find(|decl| decl.name().is_none())
-            .map(FunctionArgumentDeclaration::span);
-        if let Some(span) = ignored.or(ignored_declaration) {
-            check_ignored_positions(&inputs, &blocks)?;
+        let mut ignored_declaration = None;
+        for block in &self.argument_blocks {
+            if let Some(decl) = block.declarations.iter().find(|decl| decl.name().is_none()) {
+                if block.kind != FunctionArgumentsBlockKind::Input {
+                    return Err(input_error(
+                        decl.span(),
+                        None,
+                        "ignored inputs require an input arguments block",
+                    ));
+                }
+                ignored_declaration.get_or_insert(decl.span());
+            }
+        }
+        let span = ignored.or(ignored_declaration);
+        if span.is_some() {
+            check_ignored_positions(&self.signature, &self.argument_blocks)?;
+        }
+        Ok(span)
+    }
+
+    pub(super) fn require_executable_inputs(&self) -> Result<(), SyntaxError> {
+        if let Some(span) = self.validate_ignored_positions()? {
             return Err(input_error(
                 span,
                 None,
                 "ignored function inputs are not supported by the executable input layout yet",
             ));
         }
-
-        let params = inputs
-            .into_iter()
-            .map(|input| match input {
-                FunctionInputDeclaration::Named { name, .. } => name,
-                FunctionInputDeclaration::Ignored(_) => {
-                    unreachable!("ignored signature gated above")
-                }
-            })
-            .collect();
-        let mut argument_validations = Vec::new();
-        let mut argument_block_kinds = Vec::with_capacity(blocks.len());
-        for block in blocks {
-            argument_block_kinds.push(block.kind);
-            argument_validations.extend(block.declarations.into_iter().map(|decl| match decl {
-                FunctionArgumentDeclaration::Named { validation, .. } => validation,
-                FunctionArgumentDeclaration::Ignored(_) => {
-                    unreachable!("ignored declaration gated above")
-                }
-            }));
-        }
-        Ok(Self {
-            params,
-            argument_validations,
-            argument_block_kinds,
-        })
+        Ok(())
     }
 }
 
@@ -264,8 +243,11 @@ mod tests {
                 declarations: vec![repeated],
             },
         ];
-        check_ignored_positions(&inputs, &blocks).unwrap();
-        let Err(disabled) = LegacyFunctionInputs::project(inputs, Vec::from(blocks)) else {
+        let declarations = FunctionInputDeclarations {
+            signature: inputs,
+            argument_blocks: Vec::from(blocks),
+        };
+        let Err(disabled) = declarations.require_executable_inputs() else {
             panic!("a named-only Program must not acquire an ignored input");
         };
         assert_eq!(disabled.position, source.find('~').unwrap());

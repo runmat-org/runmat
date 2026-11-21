@@ -248,15 +248,14 @@ fn statement<'source>(
         }
         Stmt::Function {
             name,
-            params,
+            inputs,
             outputs,
             body,
-            argument_validations,
             span,
             ..
         } => {
             let mut counts = DecisionCounts::BASE;
-            for argument in argument_validations {
+            for argument in inputs.named_argument_validations() {
                 if let Some(default) = &argument.default_value {
                     expression(default, false, &mut counts, bodies);
                 }
@@ -272,7 +271,7 @@ fn statement<'source>(
                 span: *span,
                 counts,
                 declared_arity: Some(DeclaredArity {
-                    inputs: params.len(),
+                    inputs: inputs.signature.len(),
                     outputs: outputs.len(),
                 }),
             });

@@ -2,11 +2,10 @@ use runmat_lexer::Token;
 
 use crate::ast::{
     Attr, FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
-    FunctionArgumentsBlockKind,
+    FunctionArgumentBlock, FunctionArgumentsBlockKind, FunctionInputDeclarations,
 };
 use crate::{Expr, Stmt, SyntaxError};
 
-use super::function_inputs::{FunctionArgumentBlock, LegacyFunctionInputs};
 use super::{Parser, TokenInfo};
 
 impl Parser {
@@ -417,7 +416,7 @@ impl Parser {
             let member = self.expect_ident()?;
             name = format!("{name}.{member}");
         }
-        let inputs = self.parse_function_inputs()?;
+        let signature = self.parse_function_inputs()?;
         if let Some(idx) = outputs.iter().position(|o| o == "varargout") {
             if idx != outputs.len() - 1 {
                 return Err(self.error("'varargout' must be the last output parameter"));
@@ -464,11 +463,11 @@ impl Parser {
             argument_blocks.push(FunctionArgumentBlock { kind, declarations });
         }
 
-        let LegacyFunctionInputs {
-            params,
-            argument_validations,
-            argument_block_kinds,
-        } = LegacyFunctionInputs::project(inputs, argument_blocks)?;
+        let inputs = FunctionInputDeclarations {
+            signature,
+            argument_blocks,
+        };
+        inputs.require_executable_inputs()?;
         // A leading receiver@Superclass(...) is constructor assignment only
         // inside the class's own instance constructor and for its output.
         // Ordinary method statements use the same superclass expression as
@@ -502,10 +501,8 @@ impl Parser {
         self.record_function_help_line(span, function_help);
         Ok(Stmt::Function {
             name,
-            params,
+            inputs,
             outputs,
-            argument_validations,
-            argument_block_kinds,
             body,
             isolated,
             is_async,

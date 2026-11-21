@@ -21,12 +21,15 @@ fn simple_varargs_function_parses() {
     match &program.body[0] {
         Stmt::Function {
             name,
-            params,
+            inputs,
             outputs,
             ..
         } => {
             assert_eq!(name, "f");
-            assert_eq!(params.as_slice(), ["varargin"]);
+            let [input] = inputs.signature.as_slice() else {
+                panic!("expected only varargin");
+            };
+            assert_eq!(input.name(), Some("varargin"));
             assert_eq!(outputs.as_slice(), ["varargout"]);
         }
         _ => panic!("expected function stmt"),

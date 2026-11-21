@@ -12,6 +12,10 @@ pub use ast::{
     FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
     FunctionArgumentsBlockKind, LValue, MultiAssignTarget, Program, ScriptSection, SpmdHeader,
     Stmt, UnOp,
+    FunctionArgumentBlock,
+    FunctionArgumentDeclaration,
+    FunctionInputDeclaration,
+    FunctionInputDeclarations,
 };
 pub use error::SyntaxError;
 pub use options::{CompatMode, ParserOptions};

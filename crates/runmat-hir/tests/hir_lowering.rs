@@ -1377,9 +1377,23 @@ fn varargin_varargout_populate_function_abi() {
     let function = &assembly.functions[0];
 
     assert_eq!(function.abi.fixed_inputs.len(), 2);
+    assert_eq!(function.params, function.abi.fixed_inputs);
     assert_eq!(function.abi.varargin, Some(function.abi.fixed_inputs[1]));
     assert_eq!(function.abi.fixed_outputs.len(), 1);
     assert_eq!(function.abi.varargout, Some(function.abi.fixed_outputs[0]));
+    assert_eq!(
+        serde_json::to_string(&function.abi).unwrap(),
+        format!(
+            "{{\"fixed_inputs\":[{},{}],\"varargin\":{},\"fixed_outputs\":[{}],\"varargout\":{},\"implicit_nargin\":{},\"implicit_nargout\":{}}}",
+            function.params[0].0,
+            function.params[1].0,
+            function.params[1].0,
+            function.outputs[0].0,
+            function.outputs[0].0,
+            function.abi.implicit_nargin.unwrap().0,
+            function.abi.implicit_nargout.unwrap().0,
+        )
+    );
 }
 
 #[test]
