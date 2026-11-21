@@ -119,7 +119,7 @@ impl CapturedExplicitGraphAttachments {
         }
         let argument_names = paths
             .iter()
-            .map(|path| attachment_name(path))
+            .map(|path| attachment_name(path).map(str::to_owned))
             .collect::<Result<Vec<_>, _>>()?;
         let input =
             SelectedPinnedInputView::capture().map_err(|cause| refused(&cause.to_string()))?;
@@ -145,9 +145,10 @@ impl CapturedExplicitGraphAttachments {
                     "attach task hook source explicitly, outside an attached folder",
                 ));
             }
-            let name = role
-                .map_or(name.as_str(), WorkerTaskHook::file_name)
-                .to_owned();
+            let name = match role {
+                Some(role) => role.file_name().to_owned(),
+                None => name,
+            };
             if !names.insert(name.to_ascii_lowercase()) {
                 return Err(refused("attachment destinations overlap"));
             }
