@@ -16,7 +16,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
+#[path = "test_source_authority/authored_constructor.rs"]
 mod authored_constructor;
+#[path = "test_source_authority/default_constructor.rs"]
 mod default_constructor;
 
 pub(in crate::session) struct CapturedTestSourceAuthority<'a> {
