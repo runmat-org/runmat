@@ -403,6 +403,45 @@ fn verify_function(
     let mut all_safepoints = BTreeSet::new();
     let mut actual_sites = BTreeSet::new();
     for block in &function.blocks {
+        for (position, instruction) in block.instructions.iter().enumerate() {
+            use runmat_mir::{MirStatementOutputLabel, MirStatementOutputSource, MirStmtKind};
+            let expected_producer = |producer: &NativeInstruction, consumer: &NativeInstruction| {
+                producer.site.point.function == consumer.site.point.function
+                    && producer.site.point.block == consumer.site.point.block
+                    && producer.site.point.position.checked_add(1)
+                        == Some(consumer.site.point.position)
+                    && producer.source == consumer.source
+            };
+            match &instruction.operation {
+                NativeOperation::Rvalue { result: NativeRvalueResult::AutomaticStatement, .. } => {
+                    if !block.instructions.get(position + 2).is_some_and(|consumer| {
+                        expected_producer(instruction, consumer)
+                            && matches!(&consumer.operation, NativeOperation::Statement(
+                                MirStmtKind::StatementOutput(output)
+                            ) if matches!(output.source, MirStatementOutputSource::AutomaticCall { .. }))
+                    }) {
+                        return Err(error("native.ir.automatic_statement", "automatic call has no exact following output consumer"));
+                    }
+                }
+                NativeOperation::Statement(MirStmtKind::StatementOutput(output)) => {
+                    if let MirStatementOutputSource::AutomaticCall { ans } = output.source {
+                        let producer = position.checked_sub(2).and_then(|index| block.instructions.get(index));
+                        if output.label != MirStatementOutputLabel::Ans
+                            || function.locals.get(ans.0).and_then(|local| local.name.as_deref()) != Some("ans")
+                            || !producer.is_some_and(|producer| {
+                                expected_producer(producer, instruction)
+                                    && matches!(&producer.operation, NativeOperation::Rvalue {
+                                        result: NativeRvalueResult::AutomaticStatement, ..
+                                    })
+                            })
+                        {
+                            return Err(error("native.ir.automatic_statement", "automatic output has no exact producing call and lexical ans slot"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
         let mut seen_scopes = BTreeSet::new();
         if block.catch_scopes.iter().enumerate().any(|(depth, scope)| {
             !seen_scopes.insert(*scope)
@@ -1659,7 +1698,7 @@ fn expected_output_locals(
     containing_statement: Option<&runmat_mir::MirStmtKind>,
 ) -> NativeCodegenResult<impl Iterator<Item = Option<NativeLocalId>>> {
     let locals = match (&instruction.site.phase, &instruction.operation) {
-        (NativeSitePhase::Rvalue, NativeOperation::Rvalue { .. }) => {
+        (NativeSitePhase::Rvalue, NativeOperation::Rvalue { result, .. }) => {
             let statement = containing_statement.ok_or_else(|| {
                 NativeCodegenError::new(
                     "native.ir.output_local_identity",
@@ -1667,7 +1706,20 @@ fn expected_output_locals(
                 )
                 .at_point(instruction.site.point)
             })?;
-            rvalue_output_locals(statement)?
+            if matches!(result, NativeRvalueResult::AutomaticStatement) {
+                if !matches!(statement, runmat_mir::MirStmtKind::Expr(value)
+                    if value.may_have_automatic_statement_result())
+                {
+                    return Err(NativeCodegenError::new(
+                        "native.ir.output_local_identity",
+                        "automatic call is not owned by its terminal expression statement",
+                    )
+                    .at_point(instruction.site.point));
+                }
+                Vec::new()
+            } else {
+                rvalue_output_locals(statement)?
+            }
         }
         (NativeSitePhase::TerminatorRvalue, NativeOperation::Rvalue { .. }) => vec![None],
         (NativeSitePhase::Statement, NativeOperation::Statement(statement)) => {
@@ -1768,9 +1820,11 @@ fn statement_output_locals(
         MirStmtKind::CaptureSequence { .. } => Vec::new(),
         MirStmtKind::PlaceMutation(mutation) => root_local(&mutation.place).into_iter().collect(),
         MirStmtKind::WorkspaceEffect { bindings, .. } => bindings.clone(),
-        MirStmtKind::Expr(_)
-        | MirStmtKind::StatementOutput(_)
-        | MirStmtKind::EnvironmentEffect(_) => Vec::new(),
+        MirStmtKind::StatementOutput(output) => match output.source {
+            runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => vec![ans],
+            _ => Vec::new(),
+        },
+        MirStmtKind::Expr(_) | MirStmtKind::EnvironmentEffect(_) => Vec::new(),
     };
     let mut seen = BTreeSet::new();
     roots
@@ -1814,6 +1868,15 @@ fn expected_output_count(instruction: &NativeInstruction) -> NativeCodegenResult
                     NativeRvalueResult::SequenceAssignment(_) => 0,
                     NativeRvalueResult::Expression => 1,
                     NativeRvalueResult::Discard => 0,
+                    NativeRvalueResult::AutomaticStatement => {
+                        if !value.may_have_automatic_statement_result() {
+                            return Err(NativeCodegenError::new(
+                                "native.ir.call_output_arity",
+                                "automatic statement role requires a selected method-shaped call",
+                            ));
+                        }
+                        0
+                    }
                     NativeRvalueResult::Terminator => {
                         return Err(NativeCodegenError::new(
                             "native.ir.operation_phase",
@@ -1821,15 +1884,17 @@ fn expected_output_count(instruction: &NativeInstruction) -> NativeCodegenResult
                         ))
                     }
                 };
-            let runtime_cardinality = matches!(result, NativeRvalueResult::SequenceAssignment(_))
-                || matches!(
-                    result,
-                    NativeRvalueResult::MultiAssignment(targets)
-                        if targets.targets.iter().any(|target| matches!(
-                            target,
-                            runmat_mir::MirOutputTarget::Sequence(_)
-                        ))
-                );
+            let runtime_cardinality = matches!(
+                result,
+                NativeRvalueResult::SequenceAssignment(_) | NativeRvalueResult::AutomaticStatement
+            ) || matches!(
+                result,
+                NativeRvalueResult::MultiAssignment(targets)
+                    if targets.targets.iter().any(|target| matches!(
+                        target,
+                        runmat_mir::MirOutputTarget::Sequence(_)
+                    ))
+            );
             if !runtime_cardinality {
                 if let runmat_mir::MirRvalue::Call(call) = value {
                     let Some(requested) = call.requested_outputs.known_count() else {
@@ -1894,8 +1959,14 @@ fn expected_output_count(instruction: &NativeInstruction) -> NativeCodegenResult
                 runmat_mir::MirStmtKind::WorkspaceEffect { bindings, .. } => {
                     roots.extend(bindings.iter().copied());
                 }
+                runmat_mir::MirStmtKind::StatementOutput(output) => {
+                    if let runmat_mir::MirStatementOutputSource::AutomaticCall { ans } =
+                        output.source
+                    {
+                        roots.insert(ans);
+                    }
+                }
                 runmat_mir::MirStmtKind::Expr(_)
-                | runmat_mir::MirStmtKind::StatementOutput(_)
                 | runmat_mir::MirStmtKind::EnvironmentEffect(_) => {}
             }
             Ok(roots.len())

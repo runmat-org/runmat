@@ -74,7 +74,7 @@ const RUNNER_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     ty: BuiltinParamType::Any,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "TestRunner handle; addPlugin returns the same handle.",
+    description: "TestRunner handle for the selected test configuration.",
 }];
 const RESULT_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
     name: "results",
@@ -170,15 +170,29 @@ pub const TEST_RUNNER_UNSUPPORTED_PLUGIN_ERROR: BuiltinErrorDescriptor = Builtin
     when: "The installed runner cannot execute the plugin's lifecycle.",
     message: "this TestRunner supports XML, diagnostic recording, and folder coverage plugins",
 };
+pub const TEST_RUNNER_PLUGIN_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.ADD_PLUGIN_OUTPUTS",
+    identifier: Some("RunMat:Testing:AddPluginOutputs"),
+    when: "An explicit output is requested from addPlugin.",
+    message: "TestRunner.addPlugin does not return an output",
+};
 pub const ADD_PLUGIN_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
-    signatures: &[BuiltinSignatureDescriptor {
-        label: "runner = runner.addPlugin(plugin)",
-        inputs: RUNNER_AND_PLUGIN,
-        outputs: RUNNER_OUTPUT,
-    }],
+    signatures: &[
+        BuiltinSignatureDescriptor {
+            label: "runner.addPlugin(plugin)",
+            inputs: RUNNER_AND_PLUGIN,
+            outputs: &[],
+        },
+        BuiltinSignatureDescriptor {
+            label: "addPlugin(runner, plugin)",
+            inputs: RUNNER_AND_PLUGIN,
+            outputs: &[],
+        },
+    ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: &[
+        TEST_RUNNER_PLUGIN_OUTPUT_ERROR,
         TEST_RUNNER_UNSUPPORTED_PLUGIN_ERROR,
         BuiltinErrorDescriptor {
             code: "RM.TESTING.RUNNER_PLUGIN",

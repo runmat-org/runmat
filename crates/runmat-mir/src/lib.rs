@@ -52,4 +52,5 @@ pub use terminator::*;
 /// newly declared locals so their entry initialization survives serialization.
 /// Version 16 adds external deferred targets (`MirRvalue::ExternalFuture`).
 /// Version 18 retains original program-source ownership on class declarations.
-pub const MIR_SCHEMA_VERSION: u16 = 18;
+/// Version 20 carries optional results for bare selected method statements.
+pub const MIR_SCHEMA_VERSION: u16 = 20;

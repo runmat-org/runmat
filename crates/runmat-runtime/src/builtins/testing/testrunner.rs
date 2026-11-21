@@ -581,7 +581,13 @@ fn add_plugin(
     runtime: Option<crate::context::RuntimeContext>,
     runner: Value,
     plugin: Value,
-) -> BuiltinResult<crate::execution::RootedValue> {
+) -> BuiltinResult<Value> {
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::ADD_PLUGIN_DESCRIPTOR,
+        &runmat_builtins::TEST_RUNNER_PLUGIN_OUTPUT_ERROR,
+        "matlab.unittest.TestRunner.addPlugin",
+        runtime.as_ref(),
+    )?;
     let runtime = runtime.as_ref();
     crate::testing::ensure_testing_classes();
     let plugin_class = match &plugin {
@@ -656,7 +662,7 @@ fn add_plugin(
     mutation
         .publish_object(replacement, |_| Ok(()))
         .map_err(mutation_error)?;
-    Ok(runner)
+    Ok(Value::output_list(Vec::new()))
 }
 
 #[runmat_macros::runtime_builtin(
@@ -907,8 +913,8 @@ mod tests {
                 .unwrap(),
         ))
         .unwrap();
-        let updated = add_plugin(None, runner.value().clone(), plugin.value().clone()).unwrap();
-        assert_eq!(updated.value(), runner.value());
+        let result = add_plugin(None, runner.value().clone(), plugin.value().clone()).unwrap();
+        assert!(matches!(result, Value::OutputList(values) if values.is_empty()));
         let plugins = block_on(crate::object::resolve::load_member(
             runner.value().clone(),
             "Plugins".into(),

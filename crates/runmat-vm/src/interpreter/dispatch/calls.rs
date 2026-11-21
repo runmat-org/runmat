@@ -328,6 +328,14 @@ pub async fn handle_prepared_user_function_call(
     ctx: UserCallContext<'_>,
     args: Vec<Value>,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    handle_prepared_user_call_with_output_use(ctx, args, false).await
+}
+
+async fn handle_prepared_user_call_with_output_use(
+    ctx: UserCallContext<'_>,
+    args: Vec<Value>,
+    automatic_statement: bool,
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let _roots = root_values(&args)?;
     let UserCallContext {
         runtime,
@@ -380,10 +388,12 @@ pub async fn handle_prepared_user_function_call(
         // The descriptor owns its target and arguments. Polling it as a sibling
         // keeps a nested semantic callback off the caller's interpreter stack.
         match driver.enqueue_scoped_in_context(runtime, prepared_scope, move || async move {
-            let descriptor_future =
-                execute_callable_descriptor_owned(selected_runtime, prepared.descriptor);
             let call = async move {
-                let output = descriptor_future.await?;
+                let output = if automatic_statement {
+                    execute_automatic_descriptor(&selected_runtime, prepared.descriptor).await?
+                } else {
+                    execute_callable_descriptor_owned(selected_runtime, prepared.descriptor).await?
+                };
                 let captures = runmat_runtime::execution::RootedValues::new(Vec::new())
                     .map_err(|error| error.into_runtime_error())?;
                 Ok((output, captures))
@@ -420,13 +430,42 @@ pub async fn handle_prepared_user_function_call(
                 .map(|class_name| runmat_runtime::push_class_access_context(Some(class_name)))
                 .transpose()?
         };
-        execute_callable_descriptor(runtime, prepared.descriptor).await
+        if automatic_statement {
+            execute_automatic_descriptor(runtime, prepared.descriptor).await
+        } else {
+            execute_callable_descriptor(runtime, prepared.descriptor).await
+        }
     }
+}
+
+async fn execute_automatic_descriptor(
+    runtime: &runmat_runtime::context::RuntimeContext,
+    mut descriptor: runmat_runtime::call::descriptor::CallableDescriptor,
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    use runmat_runtime::call::descriptor::{
+        execute_retained_callable_for_statement_in_context, rooted_automatic_output_sequence,
+    };
+    let arguments = std::mem::take(&mut descriptor.args);
+    let arguments = runmat_runtime::execution::RootedValues::in_context(arguments, runtime)?;
+    let output = execute_retained_callable_for_statement_in_context(
+        runtime,
+        descriptor.with_retained_arguments(arguments.into())?,
+    )
+    .await?;
+    rooted_automatic_output_sequence(runtime, output)
 }
 
 pub async fn handle_workspace_first_prepared_call(
     ctx: WorkspaceFirstCallContext<'_>,
     args: Vec<Value>,
+) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
+    handle_workspace_first_prepared_call_with_output_use(ctx, args, false).await
+}
+
+async fn handle_workspace_first_prepared_call_with_output_use(
+    ctx: WorkspaceFirstCallContext<'_>,
+    args: Vec<Value>,
+    automatic_statement: bool,
 ) -> Result<runmat_runtime::execution::RootedValueSequence, RuntimeError> {
     let _roots = root_values(&args)?;
     let WorkspaceFirstCallContext {
@@ -490,7 +529,7 @@ pub async fn handle_workspace_first_prepared_call(
         }
     }
 
-    handle_prepared_user_function_call(
+    handle_prepared_user_call_with_output_use(
         UserCallContext {
             runtime,
             process_driver,
@@ -505,6 +544,7 @@ pub async fn handle_workspace_first_prepared_call(
             imports,
         },
         args,
+        automatic_statement,
     )
     .await
 }

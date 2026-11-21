@@ -10981,6 +10981,18 @@ end
     assert!(!text.contains("UnexpectedSelection"), "{text:?}");
     let report_path = tmp.path().join("selection-results.xml");
     std::fs::write(&report_path, "replace this report").expect("old report");
+    std::fs::write(
+        tmp.path().join("OrdinaryPluginMethod.m"),
+        r#"classdef OrdinaryPluginMethod
+    methods
+        function value = addPlugin(obj, amount)
+            value = amount + 5;
+        end
+    end
+end
+"#,
+    )
+    .expect("write ordinary method with the same name");
     let junit = execute_text_request(
         &mut session,
         r#"
@@ -10989,7 +11001,19 @@ end
         runner = testrunner("minimal");
         plugin = XMLPlugin.producingJUnitFormat('selection-results.xml', 'OutputDetail', 0);
         assert(isa(plugin, 'matlab.unittest.plugins.XMLPlugin'));
-        runner.addPlugin(plugin);
+        ans = 73;
+        runner.addPlugin(plugin)
+        assert(ans == 73 && numel(runner.Plugins) == 1);
+        secondRunner = testrunner("minimal");
+        addPlugin(secondRunner, plugin)
+        assert(ans == 73 && numel(secondRunner.Plugins) == 1);
+        try
+            unexpected = addPlugin(secondRunner, plugin);
+            error('RunMat:Fixture:UnexpectedOutput', 'addPlugin unexpectedly returned a value');
+        catch err
+            assert(strcmp(err.identifier, 'RunMat:Testing:AddPluginOutputs'));
+        end
+        assert(numel(secondRunner.Plugins) == 1);
         results = runner.run(suite);
         assert(results.Failed && isempty(fieldnames(results.Details)));
         "#,
@@ -11003,6 +11027,52 @@ end
         "{xml}"
     );
     assert!(!xml.contains("alpha-failed") && !xml.contains("replace this report"), "{xml}");
+    let ordinary = execute_text_request(
+        &mut session,
+        r#"
+        receiver = OrdinaryPluginMethod();
+        receiver.addPlugin(41)
+        assert(ans == 46);
+        addPlugin(receiver, 44)
+        assert(ans == 49);
+        explicit = receiver.addPlugin(10);
+        assert(explicit == 15);
+        "#,
+    )
+    .expect("ordinary selected scalar methods still execute");
+    assert!(
+        ordinary.diagnostics.is_empty(),
+        "{:?}",
+        ordinary.diagnostics
+    );
+    #[cfg(all(feature = "native-accel", not(target_arch = "wasm32")))]
+    {
+        let mut native = RunMatSession::with_options(true, false).expect("native session");
+        native.set_native_tiering_config_for_testing(runmat_jit::tiering::TieringConfig {
+            generic_hot_threshold: 1,
+            specialized_hot_threshold: u64::MAX,
+            deterministic: true,
+            ..Default::default()
+        });
+        native.use_generic_ready_route_for_testing();
+        let registration = r#"
+            plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('native-results.xml');
+            first = testrunner("minimal");
+            second = testrunner("minimal");
+            ans = 79;
+            first.addPlugin(plugin)
+            addPlugin(second, plugin)
+            assert(ans == 79 && numel(first.Plugins) == 1 && numel(second.Plugins) == 1);
+        "#;
+        let mut used_native = false;
+        for _ in 0..3 {
+            let result = crate::execute_text_request_for_testing(&mut native, registration)
+                .expect("qualify native plugin registration");
+            assert!(result.error.is_none(), "{:?}", result.error);
+            used_native |= result.used_jit;
+        }
+        assert!(used_native, "plugin statement qualification must reach generic native execution");
+    }
     let recorded = execute_text_request(
         &mut session,
         r#"

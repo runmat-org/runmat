@@ -24,6 +24,7 @@ macro_rules! with_instruction_function_references {
                 $external_direct($context, function);
             }
             crate::bytecode::Instr::CallFunctionMulti { identity, .. }
+            | crate::bytecode::Instr::CallAutomaticStatement { identity, .. }
             | crate::bytecode::Instr::CallFunctionMultiUsingOutputSlot { identity, .. }
             | crate::bytecode::Instr::CallFunctionExpandMultiOutput { identity, .. }
             | crate::bytecode::Instr::CallWorkspaceFirstMulti { identity, .. }
@@ -207,6 +208,7 @@ macro_rules! with_instruction_function_references {
             | crate::bytecode::Instr::DeclarePersistentNamed(..)
             | crate::bytecode::Instr::EmitStackTop { .. }
             | crate::bytecode::Instr::EmitVar { .. }
+            | crate::bytecode::Instr::PublishAutomaticStatement { .. }
             | crate::bytecode::Instr::EmitLocalScriptSecretMask
             | crate::bytecode::Instr::LoadVarForStructAssignment(..) => {}
         }

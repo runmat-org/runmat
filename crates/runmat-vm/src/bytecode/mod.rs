@@ -26,13 +26,15 @@ pub use wire_revision::InstructionWireRevision;
 /// (`CreateExternalFuture`).
 /// Version 28 carries optional class/property/method display facts. Legacy
 /// version 27 is readable only with those fields absent.
-pub const BYTECODE_SCHEMA_VERSION: u16 = 28;
+/// Version 30 carries verified automatic statement producers and publication.
+pub const BYTECODE_SCHEMA_VERSION: u16 = 30;
 /// Portable schema for serialized [`FunctionRegistry`] payloads. Version 18
 /// carries the borrowed stochastic opcode in retained function bodies.
 /// Version 19 retains external deferred targets in function bodies.
 /// Version 20 pairs with bytecode 28 and retains the same display facts in
-/// function bodies. Only exact pairs 27/19 and 28/20 are admitted.
-pub const FUNCTION_REGISTRY_SCHEMA_VERSION: u16 = 20;
+/// function bodies. Version 22 pairs with bytecode 30. Only exact pairs
+/// 27/19, 28/20, and 30/22 are admitted.
+pub const FUNCTION_REGISTRY_SCHEMA_VERSION: u16 = 22;
 
 pub use artifact::{
     decode_interpreter_program_v2, decode_interpreter_script_v2, encode_interpreter_program_v2,

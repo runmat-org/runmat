@@ -287,8 +287,17 @@ pub(super) fn lower_function(
             let after = ctx.point(block.id, position + 1)?;
             let source = ctx.source_location(statement.span)?;
             let mut produced = Vec::new();
-            if let Some((value, output_locals)) = statement_rvalue_outputs(&statement.kind) {
-                let result = rvalue_result(&statement.kind)?;
+            if let Some((value, mut output_locals)) = statement_rvalue_outputs(&statement.kind) {
+                let automatic = block.statements.get(position + 1).is_some_and(|statement| {
+                    matches!(&statement.kind, MirStmtKind::StatementOutput(output)
+                        if matches!(output.source, runmat_mir::MirStatementOutputSource::AutomaticCall { .. }))
+                });
+                let result = if automatic {
+                    output_locals.clear();
+                    NativeRvalueResult::AutomaticStatement
+                } else {
+                    rvalue_result(&statement.kind)?
+                };
                 let operation_site = NativeMirSite {
                     point: before,
                     phase: NativeSitePhase::Rvalue,
@@ -608,8 +617,11 @@ fn statement_output_roots(statement: &MirStmtKind) -> Vec<MirLocalId> {
             .into_iter()
             .collect(),
         MirStmtKind::WorkspaceEffect { bindings, .. } => bindings.clone(),
+        MirStmtKind::StatementOutput(output) => match output.source {
+            runmat_mir::MirStatementOutputSource::AutomaticCall { ans } => vec![ans],
+            _ => Vec::new(),
+        },
         MirStmtKind::Expr(_)
-        | MirStmtKind::StatementOutput(_)
         | MirStmtKind::CaptureSequence { .. }
         | MirStmtKind::EnvironmentEffect(_) => Vec::new(),
     };

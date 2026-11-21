@@ -17,14 +17,21 @@ impl Compiler {
         chain: &MirSubscriptChain,
         capture_slot: Option<usize>,
     ) -> Result<(), CompileError> {
-        self.compile_subscript_chain_inner(chain, capture_slot, false)
+        self.compile_subscript_chain_inner(chain, capture_slot, false, false)
     }
 
     pub(super) fn compile_subscript_chain_to_register(
         &mut self,
         chain: &MirSubscriptChain,
     ) -> Result<(), CompileError> {
-        self.compile_subscript_chain_inner(chain, None, true)
+        self.compile_subscript_chain_inner(chain, None, true, false)
+    }
+
+    pub(super) fn compile_automatic_statement_subscript_chain(
+        &mut self,
+        chain: &MirSubscriptChain,
+    ) -> Result<(), CompileError> {
+        self.compile_subscript_chain_inner(chain, None, true, true)
     }
 
     fn compile_subscript_chain_inner(
@@ -32,6 +39,7 @@ impl Compiler {
         chain: &MirSubscriptChain,
         capture_slot: Option<usize>,
         to_sequence_register: bool,
+        automatic_statement: bool,
     ) -> Result<(), CompileError> {
         chain.validate().map_err(|error| {
             let identifier = match error {
@@ -208,6 +216,7 @@ impl Compiler {
                             path,
                             capture_slot,
                             to_sequence_register,
+                            automatic_statement,
                         );
                     } else {
                         self.emit(Instr::ReadSubscriptPath {
@@ -221,7 +230,13 @@ impl Compiler {
             }
         }
         if !steps.is_empty() {
-            self.emit_terminal_subscript_path(chain, steps, capture_slot, to_sequence_register);
+            self.emit_terminal_subscript_path(
+                chain,
+                steps,
+                capture_slot,
+                to_sequence_register,
+                automatic_statement,
+            );
         }
         Ok(())
     }
@@ -232,6 +247,7 @@ impl Compiler {
         steps: Vec<BytecodeSubscriptStep>,
         capture_slot: Option<usize>,
         to_sequence_register: bool,
+        automatic_statement: bool,
     ) {
         if let Some(sequence_slot) = capture_slot {
             self.emit(Instr::CaptureSubscriptPath {
@@ -243,7 +259,11 @@ impl Compiler {
             self.emit(Instr::ReadSubscriptPath {
                 steps,
                 selection: chain.sequence_use,
-                context: chain.context,
+                context: if automatic_statement {
+                    runmat_types::ObjectIndexingContext::AutomaticStatement
+                } else {
+                    chain.context
+                },
                 to_sequence_register,
             });
         }

@@ -5,8 +5,9 @@ use super::{Bytecode, FunctionRegistry, Instr};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InstructionWireRevision {
     Legacy,
-    #[default]
     DisplayFacts,
+    #[default]
+    AutomaticStatement,
 }
 
 impl InstructionWireRevision {
@@ -14,6 +15,7 @@ impl InstructionWireRevision {
         match (bytecode, registry) {
             (27, 19) => Some(Self::Legacy),
             (28, 20) => Some(Self::DisplayFacts),
+            (30, 22) => Some(Self::AutomaticStatement),
             _ => None,
         }
     }
@@ -22,6 +24,7 @@ impl InstructionWireRevision {
         match self {
             Self::Legacy => 27,
             Self::DisplayFacts => 28,
+            Self::AutomaticStatement => 30,
         }
     }
 
@@ -29,6 +32,7 @@ impl InstructionWireRevision {
         match self {
             Self::Legacy => 19,
             Self::DisplayFacts => 20,
+            Self::AutomaticStatement => 22,
         }
     }
 
@@ -55,7 +59,24 @@ impl InstructionWireRevision {
             ) {
                 return Err("interpreter transport cannot carry local script vault instructions");
             }
-            if self == Self::DisplayFacts {
+            if self != Self::AutomaticStatement
+                && matches!(
+                    instruction,
+                    Instr::CallAutomaticStatement { .. }
+                        | Instr::PublishAutomaticStatement { .. }
+                        | Instr::ReadSubscriptPath {
+                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                            ..
+                        }
+                        | Instr::CaptureSubscriptPath {
+                            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                            ..
+                        }
+                )
+            {
+                return Err("older interpreter transport cannot carry automatic statement results");
+            }
+            if self != Self::Legacy {
                 continue;
             }
             if let Instr::RegisterClass {

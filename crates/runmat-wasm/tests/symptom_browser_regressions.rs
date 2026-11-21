@@ -127,7 +127,9 @@ assert(isempty(fieldnames(results(1).Details)) && isempty(fieldnames(results(2).
         r#"
 runner = testrunner("minimal", OutputDetail="Verbose", LoggingLevel=4);
 plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('/browser-results.xml');
-runner.addPlugin(plugin);
+ans = 89;
+runner.addPlugin(plugin)
+assert(ans == 89 && numel(runner.Plugins) == 1);
 results = runner.run(suite);
 assert(results.Failed && isempty(fieldnames(results.Details)));
 xml = fileread('/browser-results.xml');
@@ -145,7 +147,9 @@ assert(~contains(xml, 'browser diagnostic'));
 runner = testrunner("minimal");
 plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin( ...
     IncludingPassingDiagnostics=true, LoggingLevel=0, OutputDetail="None");
-runner.addPlugin(plugin);
+ans = 97;
+addPlugin(runner, plugin)
+assert(ans == 97 && numel(runner.Plugins) == 1);
 result = runner.run(suite);
 records = result.Details.DiagnosticRecord;
 assert(numel(records) == 2);
