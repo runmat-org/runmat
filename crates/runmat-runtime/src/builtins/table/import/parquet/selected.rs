@@ -133,6 +133,18 @@ impl<'a> PinnedParquetBatches<'a> {
         allocation: &CapturedHostAllocation,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Option<RootedValue>> {
+        self.next_with_limit(runtime, allocation, None, check).await
+    }
+
+    /// Restrict the already filtered batch before constructing tabular
+    /// output. The caller owns the cross-batch row limit.
+    pub(in crate::builtins::table) async fn next_with_limit(
+        &mut self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        rows: Option<usize>,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Option<RootedValue>> {
         require_ordinary(runtime, allocation)?;
         if self.finished {
             return Ok(None);
@@ -149,7 +161,7 @@ impl<'a> PinnedParquetBatches<'a> {
                 if let Some(batch) = group.next() {
                     let batch = batch.map_err(decode)?;
                     let value = self
-                        .convert(runtime, allocation, Some(&batch), check)
+                        .convert(runtime, allocation, Some(&batch), rows, check)
                         .await?;
                     self.emitted = true;
                     return Ok(Some(value));
@@ -174,7 +186,7 @@ impl<'a> PinnedParquetBatches<'a> {
                         return Ok(None);
                     }
                     // A zero-row file still contributes its table schema.
-                    let empty = self.convert(runtime, allocation, None, check).await?;
+                    let empty = self.convert(runtime, allocation, None, rows, check).await?;
                     return Ok(Some(empty));
                 }
             }
@@ -186,6 +198,7 @@ impl<'a> PinnedParquetBatches<'a> {
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
         batch: Option<&RecordBatch>,
+        rows: Option<usize>,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<RootedValue> {
         check()?;
@@ -195,6 +208,11 @@ impl<'a> PinnedParquetBatches<'a> {
                 .projection
                 .retain_matching(Some(runtime), batch, check)
                 .await?;
+            let batch = if let Some(rows) = rows.filter(|rows| *rows < batch.num_rows()) {
+                std::borrow::Cow::Owned(batch.slice(0, rows))
+            } else {
+                batch
+            };
             self.projection.append(&batch, &mut columns)?;
             batch.num_rows()
         } else {

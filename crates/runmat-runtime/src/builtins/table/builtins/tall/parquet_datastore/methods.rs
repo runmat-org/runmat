@@ -1,6 +1,47 @@
 //! Operations over the original committed position of a selected receiver.
 use super::*;
 
+pub(in crate::builtins::table::builtins::tall) async fn preview(
+    runtime: Option<RuntimeContext>,
+    requested: Option<usize>,
+    receiver: Value,
+) -> BuiltinResult<RootedValue> {
+    const CALLER: &str = "preview";
+    let (runtime, allocation) = admit_method(runtime.as_ref(), requested, 1, CALLER)?;
+    let receiver = RootedValue::in_captured_context(receiver, runtime, &allocation)?;
+    runtime
+        .scope(async {
+            let descriptor = snapshot(receiver.value(), CALLER)?;
+            let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
+            if controls.output_class() != runmat_types::standard::TABLE {
+                return Err(error(
+                    CALLER,
+                    "RunMat:parquetDatastore:TimetablePreviewUnavailable",
+                    "the selected timetable preview row policy is not supported",
+                ));
+            }
+            let (transaction, source) = begin(runtime, &allocation, &descriptor, CALLER)?;
+            let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+            let output = scan(
+                runtime,
+                &allocation,
+                &descriptor,
+                &source.generation,
+                &source.paths,
+                ScanSelection::Prefix(8),
+                CALLER,
+            )
+            .await?;
+            before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
+            drop(authority);
+            transaction
+                .observe(source)
+                .map_err(|cause| owner_error(CALLER, cause))?;
+            Ok(output)
+        })
+        .await
+}
+
 pub(in crate::builtins::table::builtins::tall) async fn has_data(
     runtime: Option<RuntimeContext>,
     requested: Option<usize>,

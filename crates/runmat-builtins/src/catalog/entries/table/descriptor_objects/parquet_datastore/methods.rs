@@ -85,6 +85,36 @@ pub const PARQUET_DATASTORE_HASDATA_ENTRY: BuiltinCatalogEntry = method(
     ],
 );
 
+pub const PARQUET_DATASTORE_PREVIEW_ENTRY: BuiltinCatalogEntry = {
+    let mut entry = method(
+        "parquetDatastore.preview",
+        &BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor {
+                label: "data = preview(ds)",
+                inputs: &[RECEIVER],
+                outputs: &[BuiltinParamDescriptor {
+                    description:
+                        "The first eight matching rows as a table, without advancing the cursor.",
+                    ..DATA
+                }],
+            }],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::MethodOnly,
+            errors: &[TOO_MANY_OUTPUTS],
+        },
+        infer_read,
+        &[
+            EffectKind::FilesystemRead,
+            EffectKind::EnvironmentRead,
+            EffectKind::EnvironmentWrite,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+    );
+    entry.contract.maturity = BuiltinContractMaturity::Incomplete;
+    entry
+};
+
 pub const PARQUET_DATASTORE_RESET_ENTRY: BuiltinCatalogEntry = method(
     "parquetDatastore.reset",
     &BuiltinDescriptor {

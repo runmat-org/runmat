@@ -107,22 +107,52 @@ pub(super) async fn evaluate(
     paths: &[PathBuf],
     suffix_rows: Option<usize>,
 ) -> BuiltinResult<RootedValue> {
-    runtime
-        .service_ports()
-        .require_selected_local_effect(EffectKind::FilesystemRead)?;
     let Value::Object(descriptor) = descriptor else {
         return Err(invalid("gather"));
     };
-    let batch_size = descriptor_batch_rows(runtime, descriptor, "gather")?;
+    scan(
+        runtime,
+        allocation,
+        descriptor,
+        generation,
+        paths,
+        ScanSelection::Suffix(suffix_rows),
+        "gather",
+    )
+    .await
+}
+
+enum ScanSelection {
+    Suffix(Option<usize>),
+    Prefix(usize),
+}
+
+async fn scan(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    descriptor: &ObjectInstance,
+    generation: &Weak<()>,
+    paths: &[PathBuf],
+    selection: ScanSelection,
+    caller: &'static str,
+) -> BuiltinResult<RootedValue> {
+    runtime
+        .service_ports()
+        .require_selected_local_effect(EffectKind::FilesystemRead)?;
+    let batch_size = descriptor_batch_rows(runtime, descriptor, caller)?;
     let controls = DatastoreProjectionOptions::from_descriptor(descriptor)?;
     let authority = BatchAuthority::selected(runtime, allocation, generation)?;
     let check = || authority.check();
+    let (mut prefix, suffix_rows) = match selection {
+        ScanSelection::Suffix(rows) => (None, rows),
+        ScanSelection::Prefix(rows) => (Some(rows), None),
+    };
     let mut suffix = Suffix::new(suffix_rows);
     let mut binding = None;
     let mut locations =
-        locations::Cursor::new(paths, locations::Options::parquet(descriptor, "gather")?);
-    while let Some(file) = authority
-        .guard(locations.next_file(&authority.input, runtime, "gather"))
+        locations::Cursor::new(paths, locations::Options::parquet(descriptor, caller)?);
+    'files: while let Some(file) = authority
+        .guard(locations.next_file(&authority.input, runtime, caller))
         .await?
     {
         let mut reader = authority
@@ -132,18 +162,31 @@ pub(super) async fn evaluate(
                 file,
                 &controls,
                 &mut binding,
-                batch_size,
+                prefix
+                    .map(|rows| batch_size.map_or(rows, |size| size.min(rows)))
+                    .or(batch_size),
                 None,
                 &check,
             ))
             .await?;
         while let Some(batch) = authority
-            .guard(reader.next(runtime, allocation, &check))
+            .guard(reader.next_with_limit(runtime, allocation, prefix, &check))
             .await?
         {
+            if let Some(remaining) = prefix.as_mut() {
+                let Value::Object(table) = batch.value() else {
+                    return Err(invalid(caller));
+                };
+                *remaining = remaining
+                    .checked_sub(crate::builtins::table::table_height(table)?)
+                    .ok_or_else(|| invalid(caller))?;
+            }
             authority
                 .guard(suffix.append(runtime, allocation, batch))
                 .await?;
+            if prefix == Some(0) {
+                break 'files;
+            }
         }
     }
     authority.guard(suffix.finish(runtime, allocation)).await
@@ -161,14 +204,14 @@ pub(super) async fn read_all(
     descriptor_batch_rows(runtime, &descriptor, "readall")?;
     let (transaction, captured) = cursor::begin(runtime, allocation, &descriptor, "readall")?;
     let authority = BatchAuthority::selected(runtime, allocation, &captured.generation)?;
-    let retained = Value::Object(descriptor.clone());
-    let table = evaluate(
+    let table = scan(
         runtime,
         allocation,
-        &retained,
+        &descriptor,
         &captured.generation,
         &captured.paths,
-        None,
+        ScanSelection::Suffix(None),
+        "readall",
     )
     .await?;
     cursor::before_publication(&authority, source.value(), &descriptor, "readall")?;

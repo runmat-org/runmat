@@ -340,6 +340,7 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
     let all = call(runtime, "readall", &[filtered.value().clone()])
         .await
         .unwrap();
+    let preview = preview_table(runtime, &filtered).await;
     let tall = call(runtime, "tall", &[filtered.value().clone()])
         .await
         .unwrap();
@@ -349,7 +350,11 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
     let suffix = call(runtime, "gather", &[suffix.value().clone()])
         .await
         .unwrap();
-    for (result, expected) in [(&all, &[4, 6][..]), (&suffix, &[6][..])] {
+    for (result, expected) in [
+        (&all, &[4, 6][..]),
+        (&preview, &[4, 6][..]),
+        (&suffix, &[6][..]),
+    ] {
         let Value::Object(table) = result.value() else {
             panic!("filtered table")
         };
@@ -554,6 +559,73 @@ async fn verify_cursor(runtime: &RuntimeContext, paths: &Value) -> RootedValue {
     owner
 }
 
+async fn preview_table(runtime: &RuntimeContext, receiver: &RootedValue) -> RootedValue {
+    crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+        runtime,
+        receiver.value().clone(),
+        "preview".into(),
+        Vec::new(),
+        1,
+        None,
+        None,
+    )
+    .await
+    .unwrap()
+    .try_into_single()
+    .unwrap()
+}
+
+async fn verify_preview(runtime: &RuntimeContext) {
+    let paths = names(&[
+        "datasets/first.parquet",
+        "datasets/second.parq",
+        "preview-extra.parquet",
+    ]);
+    let ds = crate::call_builtin_async_in_context(runtime, "parquetDatastore", &[paths])
+        .await
+        .unwrap();
+    let read = || cursor::methods::read_group(runtime, &ds, || {});
+    let find_ids = |result: &RootedValue| {
+        let Value::Object(table) = result.value() else {
+            panic!("preview table");
+        };
+        let variables = crate::builtins::table::table_variables_ref(table)
+            .unwrap()
+            .unwrap();
+        let Some(Value::Tensor(ids)) = variables.fields.get("id") else {
+            panic!("typed ids");
+        };
+        (0..ids.len())
+            .map(|i| ids.numeric_value_at(i).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let first = read().await.unwrap();
+    assert_eq!(find_ids(&first), [FIRST, FIRST + 1].map(NumericScalar::U64));
+    let preview = preview_table(runtime, &ds).await;
+    assert_eq!(
+        find_ids(&preview),
+        (FIRST..FIRST + 8)
+            .map(NumericScalar::U64)
+            .collect::<Vec<_>>()
+    );
+    let next = read().await.unwrap();
+    assert_eq!(
+        find_ids(&next),
+        [FIRST + 2, FIRST + 3].map(NumericScalar::U64)
+    );
+    for _ in 0..3 {
+        read().await.unwrap();
+    }
+    assert_eq!(
+        find_ids(&preview_table(runtime, &ds).await),
+        find_ids(&preview)
+    );
+    assert_eq!(
+        read().await.unwrap_err().identifier(),
+        Some("RunMat:parquetDatastore:NoData")
+    );
+}
+
 #[test]
 fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types() {
     let _lock = runmat_filesystem::provider_override_lock();
@@ -583,6 +655,10 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
         .project(&[0])
         .unwrap()]);
     let archive = encoded(&[group(&[FIRST + 8], vec!["archive".to_owned()])]);
+    let extra = encoded(&[group(
+        &[FIRST + 7, FIRST + 8, FIRST + 9],
+        vec!["extra".to_owned(); 3],
+    )]);
     block_on(async {
         let mut entries = Vec::new();
         for (path, bytes) in [
@@ -591,6 +667,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             ("/data/datasets/ignore.txt", b"not a dataset".to_vec()),
             ("/data/datasets/sub/archive.rmparq", archive),
             ("/data/mismatched.parquet", mismatched),
+            ("/data/preview-extra.parquet", extra),
         ] {
             let version = base
                 .publish_output(Path::new(path), &bytes, None)
@@ -665,6 +742,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 }
                 verify_projection(&runtime, &paths).await;
                 verify_filter(&runtime, &paths).await;
+                verify_preview(&runtime).await;
                 let cursor = verify_cursor(&runtime, &paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
                     .await

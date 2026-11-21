@@ -2912,6 +2912,7 @@ mod tests {
                 "open",
                 "openfig",
                 "parquetDatastore.hasdata",
+                "parquetDatastore.preview",
                 "parquetDatastore.read",
                 "parquetDatastore.reset",
                 "pathsep",

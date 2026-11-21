@@ -45,7 +45,7 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
                     },
                 })
                 .collect(),
-            methods: ["hasdata", "read", "reset"]
+            methods: ["hasdata", "preview", "read", "reset"]
                 .into_iter()
                 .map(|method| {
                     public_instance_method(

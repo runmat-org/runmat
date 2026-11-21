@@ -64,6 +64,27 @@ pub(crate) async fn parquet_hasdata_builtin(
 }
 
 #[runtime_builtin(
+    name = "parquetDatastore.preview",
+    context = true,
+    requested_outputs = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins::tall"
+)]
+pub(crate) async fn parquet_preview_builtin(
+    runtime: Option<RuntimeContext>,
+    requested: Option<usize>,
+    receiver: Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return parquet_datastore::cursor::methods::preview(runtime, requested, receiver).await;
+    #[cfg(target_arch = "wasm32")]
+    {
+        drop((runtime, requested, receiver));
+        Err(parquet_native_required("preview"))
+    }
+}
+
+#[runtime_builtin(
     name = "parquetDatastore.reset",
     context = true,
     requested_outputs = true,
