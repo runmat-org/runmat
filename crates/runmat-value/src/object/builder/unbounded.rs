@@ -11,6 +11,7 @@ pub struct UnboundedObjectBuilder {
     properties: UnboundedOrderedMapBuilder<Value>,
     dynamic_properties: UnboundedOrderedMapBuilder<DynamicPropertyDef>,
     selected_class: Option<std::rc::Rc<SelectedObjectClassFacts>>,
+    bootstrapped_value_class: Option<crate::BootstrappedValueClass>,
     native_payload: Option<NativeObjectPayload>,
 }
 impl UnboundedObjectBuilder {
@@ -26,6 +27,7 @@ impl UnboundedObjectBuilder {
             properties: UnboundedOrderedMapBuilder::with_capacity(property_capacity),
             dynamic_properties: UnboundedOrderedMapBuilder::with_capacity(0),
             selected_class: None,
+            bootstrapped_value_class: None,
             native_payload: None,
         }
     }
@@ -73,11 +75,16 @@ impl UnboundedObjectBuilder {
             .map(|(name, value)| (name.into_string_unbounded(), value))
     }
     pub fn finish(self) -> ObjectInstance {
+        assert!(
+            self.bootstrapped_value_class.is_none()
+                || (self.native_payload.is_none() && self.selected_class.is_none())
+        );
         ObjectInstance::from_payload(SharedObjectPayload::unbounded(ObjectPayload {
             class_name: self.class_name,
             properties: self.properties.finish(),
             dynamic_properties: self.dynamic_properties.finish(),
             selected_class: self.selected_class,
+            bootstrapped_value_class: self.bootstrapped_value_class,
             native_payload: self.native_payload,
             payload_claim: None,
         }))
@@ -95,6 +102,7 @@ impl UnboundedObjectBuilder {
             properties,
             dynamic_properties,
             selected_class,
+            bootstrapped_value_class,
             native_payload,
             payload_claim: None,
         } = payload
@@ -121,6 +129,7 @@ impl UnboundedObjectBuilder {
             properties: property_builder,
             dynamic_properties: dynamic_builder,
             selected_class,
+            bootstrapped_value_class,
             native_payload,
         }
     }
@@ -140,6 +149,7 @@ impl UnboundedObjectBuilder {
             properties,
             dynamic_properties,
             selected_class: payload.selected_class.clone(),
+            bootstrapped_value_class: payload.bootstrapped_value_class,
             native_payload: payload
                 .native_payload
                 .as_ref()

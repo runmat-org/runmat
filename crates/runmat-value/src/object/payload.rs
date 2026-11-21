@@ -1,7 +1,9 @@
 use runmat_execution::resource::ExactShared;
 use std::rc::Rc;
 
-use super::{DynamicPropertyDef, NativeObjectPayload, SelectedObjectClassFacts};
+use super::{
+    BootstrappedValueClass, DynamicPropertyDef, NativeObjectPayload, SelectedObjectClassFacts,
+};
 use crate::{ExactHostAllocationClaim, ExactOrderedMap, SharedClassIdentity, Value};
 
 /// One immutable object generation. Every public `ObjectInstance` alias
@@ -13,6 +15,7 @@ pub(super) struct ObjectPayload {
     pub(super) properties: ExactOrderedMap<Value>,
     pub(super) dynamic_properties: ExactOrderedMap<DynamicPropertyDef>,
     pub(super) selected_class: Option<Rc<SelectedObjectClassFacts>>,
+    pub(super) bootstrapped_value_class: Option<BootstrappedValueClass>,
     pub(super) native_payload: Option<NativeObjectPayload>,
     // Retire all physical children and the independently shared class owner
     // before refunding the payload claim. ExactShared releases its header
@@ -34,6 +37,7 @@ impl ObjectPayload {
 
 impl PartialEq for ObjectPayload {
     fn eq(&self, other: &Self) -> bool {
+        // The builtin declaration selects member dispatch, not the value's contents.
         self.class_name == other.class_name
             && self.properties == other.properties
             && self.dynamic_properties == other.dynamic_properties

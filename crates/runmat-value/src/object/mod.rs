@@ -45,6 +45,7 @@ pub use graphics_receiver::{
 };
 pub use graphics_scene::GraphicsSceneLease;
 pub use handle::HandleRef;
+pub use instance::BootstrappedValueClass;
 pub use instance::ObjectInstance;
 pub use listener::Listener;
 pub use memmap::{
@@ -52,7 +53,7 @@ pub use memmap::{
     MemmapReceiverState,
 };
 use native::NativeObjectPayload;
-pub use native::{BootstrappedValueClass, ObjectPersistencePayloadKind};
+pub use native::ObjectPersistencePayloadKind;
 pub use numeric_factor::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,
