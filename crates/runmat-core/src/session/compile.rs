@@ -1,5 +1,7 @@
 use super::*;
 use crate::fusion::FusionPlannerMetadata;
+use runmat_parser::ParseProfile;
+use runmat_static_analysis::frontend::FrontendProfile;
 pub(super) use runmat_static_analysis::project::composition::qualify_companion_classdefs;
 use runmat_static_analysis::project::composition::{
     function_leaf_name, function_owner_scope_from_qualified_name, is_class_source_body,
@@ -20,6 +22,8 @@ use test_source_authority::{CapturedTestSourceAuthority, TestSourceSelection};
 
 enum ExecutableComposition<'a> {
     Default,
+    #[cfg(test)]
+    SelectedOrdered,
     Test(&'a CapturedTestSourceAuthority<'a>),
     Snapshot(
         &'a runmat_package::FrozenProjectHandoff,
@@ -696,13 +700,13 @@ async fn is_captured_primary_alias(companion: &Path, primary: &Path) -> Result<b
 async fn compose_frozen_project_async(
     context: &ProjectCompilationContext,
     frozen: &runmat_package::FrozenProject,
-    compat_mode: runmat_parser::CompatMode,
+    profile: ParseProfile,
     test_authority: Option<&CapturedTestSourceAuthority<'_>>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     compose_frozen_source_view_async(
         context,
         frozen,
-        compat_mode,
+        profile,
         test_authority,
         FrozenSourceInput::Live {
             verify_content: false,
@@ -716,11 +720,10 @@ async fn compose_frozen_project_async(
 async fn compose_frozen_source_view_async(
     context: &ProjectCompilationContext,
     frozen: &runmat_package::FrozenProject,
-    compat_mode: runmat_parser::CompatMode,
+    profile: ParseProfile,
     test_authority: Option<&CapturedTestSourceAuthority<'_>>,
     input: FrozenSourceInput<'_>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
-    let options = ParserOptions::new(compat_mode);
     let mut out = CompanionSourceDiscovery::default();
     out.source_catalog = context.source_catalog.clone();
     out.project_symbol_aliases = project_symbol_aliases(out.source_catalog.as_ref());
@@ -837,7 +840,7 @@ async fn compose_frozen_source_view_async(
         if !contents.contains("classdef") && !contents.contains("function") {
             continue;
         }
-        let program = parse_with_options(&contents, options).map_err(|error| {
+        let program = runmat_parser::parse_with_profile(&contents, profile).map_err(|error| {
             format!(
                 "failed to parse graph-declared source {}: {error}",
                 file_path.display()
@@ -918,7 +921,7 @@ async fn compose_frozen_source_view_async(
 async fn compose_loose_project_async(
     context: &ProjectCompilationContext,
     source_index: &runmat_config::project::ProjectSourceIndex,
-    compat_mode: runmat_parser::CompatMode,
+    profile: ParseProfile,
     selected_capture: bool,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let mut out = CompanionSourceDiscovery {
@@ -926,7 +929,6 @@ async fn compose_loose_project_async(
         project_symbol_aliases: project_symbol_aliases(context.source_catalog.as_ref()),
         ..Default::default()
     };
-    let options = ParserOptions::new(compat_mode);
     let Some(parent) = context.primary_source_path.parent() else {
         return Ok(out);
     };
@@ -972,7 +974,7 @@ async fn compose_loose_project_async(
         if !contents.contains("classdef") && !contents.contains("function") {
             continue;
         }
-        let Ok(program) = parse_with_options(&contents, options) else {
+        let Ok(program) = runmat_parser::parse_with_profile(&contents, profile) else {
             continue;
         };
         let is_class_source = is_class_source_body(&program.body);
@@ -1025,10 +1027,21 @@ pub(super) async fn compose_project_compilation_context_async(
     context: &ProjectCompilationContext,
     compat_mode: runmat_parser::CompatMode,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    compose_project_compilation_context_with_profile(
+        context,
+        ParserOptions::new(compat_mode).into(),
+    )
+    .await
+}
+
+async fn compose_project_compilation_context_with_profile(
+    context: &ProjectCompilationContext,
+    profile: ParseProfile,
+) -> Result<CompanionSourceDiscovery, RuntimeError> {
     if let Some(frozen) = context.frozen.as_ref() {
-        compose_frozen_project_async(context, frozen, compat_mode, None).await
+        compose_frozen_project_async(context, frozen, profile, None).await
     } else if let Some(loose_index) = context.loose_index.as_ref() {
-        compose_loose_project_async(context, loose_index, compat_mode, false).await
+        compose_loose_project_async(context, loose_index, profile, false).await
     } else {
         Ok(CompanionSourceDiscovery::default())
     }
@@ -1039,12 +1052,13 @@ pub(in crate::session) async fn compose_captured_build_file_context(
     context: &ProjectCompilationContext,
     compat_mode: runmat_parser::CompatMode,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    let profile = ParserOptions::new(compat_mode).into();
     match context.frozen.as_ref() {
         Some(frozen) => {
             compose_frozen_source_view_async(
                 context,
                 frozen,
-                compat_mode,
+                profile,
                 None,
                 FrozenSourceInput::Live {
                     verify_content: true,
@@ -1053,20 +1067,28 @@ pub(in crate::session) async fn compose_captured_build_file_context(
             .await
         }
         None => match context.loose_index.as_ref() {
-            Some(index) => compose_loose_project_async(context, index, compat_mode, true).await,
+            Some(index) => compose_loose_project_async(context, index, profile, true).await,
             None => Ok(CompanionSourceDiscovery::default()),
         },
     }
 }
 
-pub(super) async fn discover_companion_source_statements_async(
+#[cfg(test)]
+async fn discover_companion_source_statements_async(
     source_name: &str,
     compat_mode: runmat_parser::CompatMode,
+) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    discover_companions_with_profile(source_name, ParserOptions::new(compat_mode).into()).await
+}
+
+async fn discover_companions_with_profile(
+    source_name: &str,
+    profile: ParseProfile,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let Some(context) = discover_project_compilation_context_async(source_name).await? else {
         return Ok(CompanionSourceDiscovery::default());
     };
-    compose_project_compilation_context_async(&context, compat_mode).await
+    compose_project_compilation_context_with_profile(&context, profile).await
 }
 
 /// A diagnostic name never grants filesystem access. Inline input can use an
@@ -1077,30 +1099,43 @@ pub(super) async fn companion_source_statements_for_input_async(
     compat_mode: runmat_parser::CompatMode,
     handoff: Option<&runmat_package::FrozenProjectHandoff>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
+    companion_source_statements_for_input_with_profile(
+        primary_access_path,
+        ParserOptions::new(compat_mode).into(),
+        handoff,
+    )
+    .await
+}
+
+async fn companion_source_statements_for_input_with_profile(
+    primary_access_path: Option<&str>,
+    profile: ParseProfile,
+    handoff: Option<&runmat_package::FrozenProjectHandoff>,
+) -> Result<CompanionSourceDiscovery, RuntimeError> {
     if let Some(handoff) = handoff {
         let anchor = handoff.project.manifest_path.to_string_lossy();
         companion_source_statements_from_handoff_async(
             primary_access_path.unwrap_or(anchor.as_ref()),
-            compat_mode,
+            profile,
             handoff,
             None,
         )
         .await
     } else if let Some(path) = primary_access_path {
-        discover_companion_source_statements_async(path, compat_mode).await
+        discover_companions_with_profile(path, profile).await
     } else {
         Ok(CompanionSourceDiscovery::default())
     }
 }
 
-pub(super) async fn companion_source_statements_from_handoff_async(
+async fn companion_source_statements_from_handoff_async(
     source_name: &str,
-    compat_mode: runmat_parser::CompatMode,
+    profile: ParseProfile,
     handoff: &runmat_package::FrozenProjectHandoff,
     test_authority: Option<&CapturedTestSourceAuthority<'_>>,
 ) -> Result<CompanionSourceDiscovery, RuntimeError> {
     let context = project_compilation_context_from_handoff(source_name, handoff)?;
-    compose_frozen_project_async(&context, &handoff.project, compat_mode, test_authority).await
+    compose_frozen_project_async(&context, &handoff.project, profile, test_authority).await
 }
 
 impl RunMatSession {
@@ -1115,6 +1150,19 @@ impl RunMatSession {
             source.into(),
             program_revision,
             ExecutableComposition::Default,
+        )
+        .await
+    }
+
+    #[cfg(test)]
+    pub(super) async fn compile_selected_ordered_executable_unit(
+        &mut self,
+        source: crate::ExecutableSource,
+    ) -> Result<crate::ExecutableUnit, RunError> {
+        self.compile_executable_unit_inner(
+            Cow::Owned(source),
+            None,
+            ExecutableComposition::SelectedOrdered,
         )
         .await
     }
@@ -1279,8 +1327,16 @@ impl RunMatSession {
         program_revision: Option<runmat_execution::ProgramRevision>,
         composition: ExecutableComposition<'_>,
     ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        let frontend = match &composition {
+            #[cfg(test)]
+            ExecutableComposition::SelectedOrdered => FrontendProfile::selected_ordered_inputs(),
+            _ => FrontendProfile::default(),
+        };
+        let parse_profile = frontend.parse_profile(ParserOptions::new(self.compat_mode));
         let (test_authority, captured_snapshot, retained_primary) = match composition {
             ExecutableComposition::Default => (None, None, false),
+            #[cfg(test)]
+            ExecutableComposition::SelectedOrdered => (None, None, false),
             ExecutableComposition::Test(authority) => (Some(authority), None, false),
             ExecutableComposition::Snapshot(handoff, captured) => {
                 (None, Some((handoff, captured)), false)
@@ -1353,7 +1409,7 @@ impl RunMatSession {
                         compose_frozen_source_view_async(
                             &context,
                             &handoff.project,
-                            session.compat_mode,
+                            parse_profile,
                             None,
                             FrozenSourceInput::Captured(captured),
                         )
@@ -1368,7 +1424,7 @@ impl RunMatSession {
                         .active_source_fullpath_name
                         .as_deref()
                         .unwrap_or(anchor.as_ref()),
-                    session.compat_mode,
+                    parse_profile,
                     handoff,
                     test_authority,
                 )
@@ -1376,9 +1432,9 @@ impl RunMatSession {
             } else if test_authority.is_some() {
                 Ok(CompanionSourceDiscovery::default())
             } else {
-                companion_source_statements_for_input_async(
+                companion_source_statements_for_input_with_profile(
                     session.active_source_fullpath_name.as_deref(),
-                    session.compat_mode,
+                    parse_profile,
                     None,
                 )
                 .await
@@ -1405,6 +1461,7 @@ impl RunMatSession {
                             WorkspaceBindings::Session
                         },
                         runmat_hir::ScriptVaultCallPolicy::Denied,
+                        frontend,
                     )
                 }
                 Err(error) => Err(RunError::Runtime(
@@ -1679,6 +1736,7 @@ impl RunMatSession {
             None,
             WorkspaceBindings::Session,
             script_vault_calls,
+            FrontendProfile::default(),
         )
     }
 
@@ -1746,6 +1804,7 @@ impl RunMatSession {
         test_authority: Option<&CapturedTestSourceAuthority<'_>>,
         bindings: WorkspaceBindings,
         script_vault_calls: runmat_hir::ScriptVaultCallPolicy,
+        frontend: FrontendProfile,
     ) -> std::result::Result<PreparedExecution, RunError> {
         let workspace_bindings = match bindings {
             WorkspaceBindings::Session => {
@@ -1783,7 +1842,10 @@ impl RunMatSession {
             frozen_initializers,
         ) = {
             let _span = info_span!("runtime.parse").entered();
-            let mut ast = parse_with_options(input, ParserOptions::new(self.compat_mode))?;
+            let mut ast = runmat_parser::parse_with_profile(
+                input,
+                frontend.parse_profile(ParserOptions::new(self.compat_mode)),
+            )?;
             if let Some(authority) = test_authority {
                 authority
                     .select_program(&mut ast, input, self.compat_mode)
@@ -1966,7 +2028,7 @@ impl RunMatSession {
             } else {
                 None
             };
-            let frontend = runmat_static_analysis::frontend::analyze_program_with_catalog_and_frozen_initializers(
+            let frontend = runmat_static_analysis::frontend::analyze_program_with_profile_and_initializers(
                 &ast,
                 &LoweringContext::new(&workspace_bindings)
                     .with_bound_functions(&function_names)
@@ -1986,6 +2048,7 @@ impl RunMatSession {
                     .with_runmat_extensions_enabled(self.compat_mode.allows_runmat_extensions())
                     .with_top_level_await_enabled(self.top_level_await_enabled),
                 source_catalog.as_ref(),
+                frontend,
                 &frozen_initializers,
             );
             if let Some(error) = frontend.lowering_failure {
@@ -2581,6 +2644,58 @@ mod source_discovery_tests {
                     unit.mir().functions[function].source
                 );
             }
+        }
+
+        let path = temp.path().join("buildfile.m");
+        let text = "function plan = buildfile()\nplan = buildplan(localfunctions);\nend\n\
+                    function observeTask(~)\nhelper('ignored', 7);\nend";
+        fs::write(&path, text).unwrap();
+        fs::write(
+            temp.path().join("helper.m"),
+            "function y = helper(~, x)\ny = x;\nend",
+        )
+        .unwrap();
+        let source = crate::ExecutableSource::frozen(
+            "source-attribution",
+            path.to_str().unwrap(),
+            path.to_str().unwrap(),
+            text,
+        );
+        assert!(
+            futures::executor::block_on(session.compile_executable_unit(&source, None,)).is_err()
+        );
+        let unit =
+            futures::executor::block_on(session.compile_selected_ordered_executable_unit(source))
+                .expect("compile through the selected Core frontend");
+        let primary = unit.primary_source_id().unwrap();
+        for (name, fixed, named, source_is_primary) in
+            [("observeTask", 1, 0, true), ("helper", 2, 1, false)]
+        {
+            let (&function, body) = unit
+                .mir()
+                .functions
+                .iter()
+                .find(|(_, metadata)| metadata.name.0 == name)
+                .expect("selected ordered source");
+            let layout = unit
+                .mir()
+                .retained_ordered_function_inputs(function)
+                .unwrap()
+                .expect("retained ordered declaration");
+            assert_eq!(layout.targets().fixed().len(), fixed);
+            assert_eq!(layout.targets().bound_positions().count(), named);
+            assert_eq!(body.source == primary, source_is_primary);
+            let code = unit.functions().get_current(function).unwrap();
+            assert_eq!(
+                code.binding_origin,
+                Some(
+                    runmat_execution::FunctionBindingOrigin::from_revision(
+                        &unit.revision().program_revision,
+                        code.portable_function,
+                    )
+                    .unwrap()
+                ),
+            );
         }
     }
 

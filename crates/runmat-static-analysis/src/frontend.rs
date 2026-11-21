@@ -269,7 +269,9 @@ pub fn analyze_program_with_catalog_profile(
     )
 }
 
-fn analyze_program_with_profile_and_initializers(
+/// Run the canonical frontend under one selected compiler profile and the
+/// explicitly selected frozen constructors.
+pub fn analyze_program_with_profile_and_initializers(
     ast: &runmat_parser::Program,
     lowering_context: &LoweringContext<'_>,
     source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
