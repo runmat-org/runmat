@@ -625,3 +625,49 @@ fn standard_three_view_leaves_no_layout_findings() {
         );
     }
 }
+
+/// A projected view placed by a click looks the way it lies from its parent, whatever the
+/// Direction field held: left of the front view is a left view, below it a bottom view. A
+/// Limit tolerance writes its deviations as Bilateral does.
+#[test]
+fn a_placed_projected_view_looks_the_way_it_lies_from_its_parent() {
+    use runmat_cad::drawing::{ProjectDirection, ViewKind};
+    let mut b = Bench::new();
+    b.run(
+        "drawing.standard-3",
+        json!({ "model": "bracket.part", "projection": "third" }),
+        &[],
+    );
+    let f = b.document().view("front").unwrap().at;
+    let at = |dx: f64, dy: f64| json!([format!("point:{},{}", f[0] + dx, f[1] + dy)]);
+    b.run(
+        "drawing.projected",
+        json!({ "parent": ["view:front"], "direction": "up", "at": at(-120.0, 5.0) }),
+        &[],
+    );
+    b.run(
+        "drawing.projected",
+        json!({ "parent": ["view:front"], "direction": "right", "at": at(4.0, -90.0) }),
+        &[],
+    );
+    let d = b.document();
+    let directions: Vec<ProjectDirection> = d
+        .views
+        .iter()
+        .filter_map(|v| match &v.kind {
+            ViewKind::Projected { from, direction } if from == "front" => Some(*direction),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        directions.contains(&ProjectDirection::Left)
+            && directions.contains(&ProjectDirection::Down),
+        "{directions:?}\n{}",
+        b.text
+    );
+    b.run(
+        "drawing.smart-dimension",
+        json!({ "items": [edge("front", LEFT), edge("front", RIGHT)], "tolerance": "limit", "plus": 0.2, "minus": 0.1 }),
+        &[],
+    );
+}

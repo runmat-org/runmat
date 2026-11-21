@@ -43,6 +43,14 @@ pub(super) fn add(c: &mut Catalog) {
         .desc("Make the previous copper layer up the stack active.")
         .kw(&["board", "pcb", "layer up"])
         .edit(view_action("previous_layer")),
+        cmd("circuit.finer-grid", "Finer grid", "grid", CIRCUIT)
+            .desc("Step the grid clicked points snap to down to the next finer preset (n).")
+            .kw(&["grid", "snap", "spacing"])
+            .edit(view_action("next_grid")),
+        cmd("circuit.coarser-grid", "Coarser grid", "grid", CIRCUIT)
+            .desc("Step the grid clicked points snap to up to the next coarser preset (Shift+N).")
+            .kw(&["grid", "snap", "spacing"])
+            .edit(view_action("previous_grid")),
         on_board(cmd(
             "circuit.layer-visibility",
             "Layer visibility",

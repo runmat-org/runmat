@@ -128,6 +128,26 @@ fn round(p: [f64; 2]) -> [f64; 2] {
     p.map(|v| (v * 10.0).round() / 10.0)
 }
 
+/// The direction from a parent view's centre to `at`: up or down when the vertical offset is the
+/// larger, else left or right; `None` on the centre itself.
+fn placed_direction(parent: [f64; 2], at: [f64; 2]) -> Option<ProjectDirection> {
+    let (dx, dy) = (at[0] - parent[0], at[1] - parent[1]);
+    if dx == 0.0 && dy == 0.0 {
+        return None;
+    }
+    Some(if dy.abs() >= dx.abs() {
+        if dy > 0.0 {
+            ProjectDirection::Up
+        } else {
+            ProjectDirection::Down
+        }
+    } else if dx > 0.0 {
+        ProjectDirection::Right
+    } else {
+        ProjectDirection::Left
+    })
+}
+
 /// The `at` point pick, if any.
 fn placed(values: &Values) -> Result<Option<[f64; 2]>, EditFailure> {
     Ok(points(values, "at")?.into_iter().next())
@@ -358,7 +378,13 @@ pub fn edit(
             }
             "drawing.projected" => {
                 let parent = parent_of(&d, values)?.clone();
-                let dir = direction(text(values, "direction", "right"))?;
+                // A placed view looks the way it lies from its parent (above: a top view), as
+                // the place click sets Direction; unplaced, Direction says.
+                let dir = match placed(values)? {
+                    Some(at) => placed_direction(parent.at, at)
+                        .map_or_else(|| direction(text(values, "direction", "right")), Ok)?,
+                    None => direction(text(values, "direction", "right"))?,
+                };
                 let step = match dir {
                     ProjectDirection::Up => [0.0, 1.0],
                     ProjectDirection::Down => [0.0, -1.0],

@@ -294,6 +294,8 @@ pub enum Suggest {
     Profiles,
     /// Library features and parts in the project's `library/` folder.
     Library,
+    /// The board's copper layers, top to bottom (`F.Cu`, `In1.Cu`, …).
+    Layers,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

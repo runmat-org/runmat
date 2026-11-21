@@ -529,7 +529,7 @@ fn drawn_board_commands_take_canvas_points() {
     added(&out, "pour");
     let out = run(
         "board.keepout",
-        json!({ "points": square, "applies": "vias" }),
+        json!({ "points": square, "tracks": false, "vias": true, "pads": false, "pours": false, "components": false }),
         vec![],
     );
     added(&out, "keepout");
@@ -783,4 +783,68 @@ fn the_pair_and_tuning_commands_run_on_the_layout() {
         ),
     );
     assert!(shorter.is_err_and(|e| e.message.contains("longer than")));
+}
+
+/// A via takes the net of the copper it is clicked onto (a pad here) when no net is picked, and
+/// lands on no net in empty space. Keepouts keep out any combination of item kinds, and refuse
+/// none at all. A layer field takes the stack's own names (`In1.Cu` on four layers).
+#[test]
+fn a_via_takes_the_net_under_it_and_a_keepout_any_mix_of_items() {
+    use runmat_circuit::drawn::{copper_net_at, drawn_edit};
+    use runmat_circuit::layout::KeepoutRules;
+    use runmat_circuit::syntax::board_edit::BoardEdit;
+    let files = files();
+    let board = parse_board(LAYOUT, &files[LAYOUT]).board.unwrap();
+    let pad = board
+        .all_pads()
+        .into_iter()
+        .find(|p| p.net.is_some())
+        .expect("a pad on a net");
+    let net = board.net_name(pad.net.unwrap()).to_owned();
+    let (x, y) = (pad.center.x as f64 / 1e6, pad.center.y as f64 / 1e6);
+    assert_eq!(
+        copper_net_at(&board, pad.center).as_deref(),
+        Some(net.as_str())
+    );
+    let via = |values: Value| match drawn_edit(
+        &board,
+        "board.place-via",
+        values.as_object().unwrap(),
+        &[],
+    ) {
+        Ok(BoardEdit::Via { net, .. }) => net,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        via(json!({ "points": [[x, y]] })).as_deref(),
+        Some(net.as_str())
+    );
+    assert_eq!(via(json!({ "points": [[-500.0, -500.0]] })), None);
+    let keepout =
+        |values: Value| drawn_edit(&board, "board.keepout", values.as_object().unwrap(), &[]);
+    let square = json!([[2.0, 2.0], [12.0, 2.0], [12.0, 9.0], [2.0, 9.0]]);
+    match keepout(
+        json!({ "points": square, "tracks": true, "vias": false, "pads": true, "pours": false, "components": false }),
+    ) {
+        Ok(BoardEdit::Keepout { rules, .. }) => assert_eq!(
+            rules,
+            KeepoutRules {
+                tracks: true,
+                vias: false,
+                pads: true,
+                pours: false,
+                footprints: false,
+                max_height: None
+            }
+        ),
+        other => panic!("{other:?}"),
+    }
+    match keepout(json!({ "points": square })) {
+        Ok(BoardEdit::Keepout { rules, .. }) => {
+            assert!(rules.tracks && rules.vias && rules.pads && rules.pours && rules.footprints)
+        }
+        other => panic!("{other:?}"),
+    }
+    let none = keepout(json!({ "points": square, "tracks": false, "vias": false, "pads": false, "pours": false, "components": false })).unwrap_err();
+    assert!(none.contains("at least one"), "{none}");
 }

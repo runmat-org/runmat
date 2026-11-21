@@ -236,7 +236,7 @@ pub fn edit(
                         let t = number(values, "plus", 0.1).abs();
                         Some(Tolerance::Deviation { plus: t, minus: t })
                     }
-                    "bilateral" => Some(Tolerance::Deviation {
+                    "bilateral" | "limit" => Some(Tolerance::Deviation {
                         plus: number(values, "plus", 0.1).abs(),
                         minus: number(values, "minus", 0.1).abs(),
                     }),
