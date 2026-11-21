@@ -108,8 +108,6 @@ async fn read_parquet_table_impl(
     let projection =
         projection::TableProjection::new(builder.schema(), builder.parquet_schema(), options)?;
     let row_groups = selected_row_groups(builder.metadata().num_row_groups(), options)?;
-    let mut columns = projection.columns()?;
-    let zoned = projection.supports_zoned(&columns);
     let categorical = projection.categorical();
     if categorical {
         crate::context::host_allocation::require_unbounded_workspace(
@@ -118,6 +116,8 @@ async fn read_parquet_table_impl(
             "categorical Parquet decoding requires an unrestricted Arrow workspace",
         )?;
     }
+    let mut columns = projection.columns()?;
+    let zoned = projection.supports_zoned(&columns);
     let selected = if timetable_requested {
         timetable_workspace
     } else if zoned || categorical {
