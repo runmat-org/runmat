@@ -118,7 +118,7 @@ pub(super) async fn get_object_field(
             )));
         }
         if let Some(handle) = receiver {
-            if let Some(value) = crate::builtins::table::builtins::tall::try_read_parquet_inventory(
+            if let Some(value) = crate::builtins::table::builtins::tall::try_read_parquet_metadata(
                 runtime, obj, handle, name,
             )
             .await

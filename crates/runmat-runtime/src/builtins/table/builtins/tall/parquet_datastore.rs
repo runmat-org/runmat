@@ -26,46 +26,97 @@ pub(in crate::builtins::table::builtins) async fn variable_names(
     runtime: &RuntimeContext,
     receiver: &Value,
 ) -> BuiltinResult<Vec<String>> {
-    const CALLER: &str = "rowfilter";
+    projected_variable_names(runtime, receiver, false, "rowfilter", |_, _, names| {
+        Ok(names)
+    })
+    .await
+}
+
+async fn projected_variable_names<T>(
+    runtime: &RuntimeContext,
+    receiver: &Value,
+    selected_only: bool,
+    caller: &'static str,
+    prepare_output: impl FnOnce(
+        &ObjectInstance,
+        &CapturedHostAllocation,
+        Vec<String>,
+    ) -> BuiltinResult<T>,
+) -> BuiltinResult<T> {
     runtime
         .service_ports()
         .require_selected_local_effect(EffectKind::FilesystemRead)?;
     let allocation = CapturedHostAllocation::capture(runtime)
-        .map_err(|cause| allocation_error(runtime, CALLER, cause))?;
+        .map_err(|cause| allocation_error(runtime, caller, cause))?;
     let receiver = RootedValue::in_captured_context(receiver.clone(), runtime, &allocation)?;
     runtime
         .scope(async {
-            let descriptor = cursor::snapshot(receiver.value(), CALLER)?;
+            let descriptor = cursor::snapshot(receiver.value(), caller)?;
             let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
-            let (transaction, source) = cursor::begin(runtime, &allocation, &descriptor, CALLER)?;
+            let (transaction, source) = cursor::begin(runtime, &allocation, &descriptor, caller)?;
             let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
             let mut paths = locations::Cursor::new(
                 &source.paths,
-                locations::Options::parquet(&descriptor, CALLER)?,
+                locations::Options::parquet(&descriptor, caller)?,
             );
             let file = authority
-                .guard(paths.next_file(&authority.input, runtime, CALLER))
+                .guard(paths.next_file(&authority.input, runtime, caller))
                 .await?
-                .ok_or_else(|| invalid(CALLER))?;
+                .ok_or_else(|| invalid(caller))?;
             let names = authority
                 .guard(PinnedParquetBatches::variable_names(
                     runtime,
                     &allocation,
                     &file,
                     &controls,
+                    selected_only,
                     &|| authority.check(),
                 ))
                 .await?;
-            cursor::before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
+            let output = prepare_output(&descriptor, &allocation, names)?;
+            cursor::before_publication(&authority, receiver.value(), &descriptor, caller)?;
             drop(file);
             drop(paths);
             drop(authority);
             transaction
                 .observe(source)
-                .map_err(|cause| cursor::owner_error(CALLER, cause))?;
-            Ok(names)
+                .map_err(|cause| cursor::owner_error(caller, cause))?;
+            Ok(output)
         })
         .await
+}
+
+pub(super) async fn read_variable_property(
+    runtime: Option<&RuntimeContext>,
+    handle: &runmat_value::HandleRef,
+    field: &'static str,
+) -> BuiltinResult<RootedValue> {
+    const CALLER: &str = "parquetDatastore";
+    let runtime = runtime.ok_or_else(|| {
+        error(
+            CALLER,
+            "RunMat:parquetDatastore:InventoryContextRequired",
+            "Parquet variable names require the original selected native workspace",
+        )
+    })?;
+    let receiver = Value::HandleObject(handle.clone());
+    let selected_only = field == "SelectedVariableNames";
+    projected_variable_names(
+        runtime,
+        &receiver,
+        selected_only,
+        CALLER,
+        |descriptor, allocation, names| {
+            let cell = !selected_only
+                || !matches!(
+                    descriptor.property(field),
+                    Some(Value::String(_) | Value::StringArray(_))
+                );
+            let value = files_store::names_array(&names, cell, false)?;
+            RootedValue::in_captured_context(value, runtime, allocation)
+        },
+    )
+    .await
 }
 
 pub(super) fn capture(

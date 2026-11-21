@@ -17,6 +17,28 @@ pub(in crate::builtins::table) struct ParquetDatastoreBinding {
 }
 
 impl ParquetDatastoreBinding {
+    fn ordinal(names: &[String], name: &str) -> BuiltinResult<usize> {
+        names
+            .iter()
+            .position(|candidate| candidate == name)
+            .ok_or_else(|| invalid_argument(format!("parquetDatastore: unknown variable '{name}'")))
+    }
+
+    pub(super) fn selected_variable_names(
+        schema: &SchemaRef,
+        controls: &DatastoreProjectionOptions,
+    ) -> BuiltinResult<Vec<String>> {
+        let names = Self::variable_names(schema, controls)?;
+        if let Some(selected) = &controls.selected {
+            selected
+                .iter()
+                .map(|name| Self::ordinal(&names, name).map(|i| names[i].clone()))
+                .collect()
+        } else {
+            Ok(names)
+        }
+    }
+
     pub(super) fn variable_names(
         schema: &SchemaRef,
         controls: &DatastoreProjectionOptions,
@@ -58,14 +80,7 @@ impl ParquetDatastoreBinding {
         controls: &DatastoreProjectionOptions,
     ) -> BuiltinResult<Self> {
         let names = Self::variable_names(schema, controls)?;
-        let ordinal = |name: &str| {
-            names
-                .iter()
-                .position(|candidate| candidate == name)
-                .ok_or_else(|| {
-                    invalid_argument(format!("parquetDatastore: unknown variable '{name}'"))
-                })
-        };
+        let ordinal = |name: &str| Self::ordinal(&names, name);
         let mut indices = if let Some(selected) = &controls.selected {
             selected
                 .iter()

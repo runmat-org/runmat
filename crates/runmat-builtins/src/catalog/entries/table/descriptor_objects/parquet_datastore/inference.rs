@@ -98,11 +98,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             Some(control @ (VariableNames | SelectedVariableNames)) => {
                 projection.insert(
                     control.label(),
-                    ValueFact::proven(
-                        ValueKindFact::String,
-                        ShapeFact::Unknown,
-                        StorageFact::Dense,
-                    ),
+                    ValueFact::unknown(DynamicReason::RuntimeValue),
                 );
             }
             Some(control @ (OutputType | VariableNamingRule)) => {
@@ -149,6 +145,11 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ("BlockSize", double()),
         ("PartitionMethod", string()),
     ]);
+    for control in [VariableNames, SelectedVariableNames] {
+        projection
+            .entry(control.label())
+            .or_insert_with(|| ValueFact::unknown(DynamicReason::RuntimeValue));
+    }
     let mut fact = object(
         super::PARQUET_DATASTORE_CLASS,
         &projection.into_iter().collect::<Vec<_>>(),

@@ -27,7 +27,7 @@ pub(crate) use parquet_datastore::{
 pub(crate) mod read_all;
 mod suffix;
 
-pub(crate) async fn try_read_parquet_inventory(
+pub(crate) async fn try_read_parquet_metadata(
     runtime: Option<&RuntimeContext>,
     object: &ObjectInstance,
     handle: &runmat_value::HandleRef,
@@ -36,13 +36,20 @@ pub(crate) async fn try_read_parquet_inventory(
     let field = match field {
         "Files" => "Files",
         "Folders" => "Folders",
+        "VariableNames" => "VariableNames",
+        "SelectedVariableNames" => "SelectedVariableNames",
         _ => return None,
     };
     if !object.is_class(PARQUET_DATASTORE_CLASS) || object.parquet_datastore_cursor().is_none() {
         return None;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    return Some(parquet_datastore::read_inventory_property(runtime, handle, field).await);
+    return Some(match field {
+        "Files" | "Folders" => {
+            parquet_datastore::read_inventory_property(runtime, handle, field).await
+        }
+        _ => parquet_datastore::read_variable_property(runtime, handle, field).await,
+    });
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (runtime, handle);

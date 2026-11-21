@@ -265,26 +265,30 @@ impl InventoryReadback {
     }
 
     fn files(&self, cell: bool) -> BuiltinResult<Value> {
-        if cell {
-            char_column(&self.files)
-        } else {
-            StringArray::new(self.files.clone(), vec![self.files.len(), 1])
-                .map(Value::StringArray)
-                .map_err(|_| invalid_files())
-        }
+        names_array(&self.files, cell, true)
     }
 
     fn folders(&self) -> BuiltinResult<Value> {
-        char_column(&self.folders)
+        names_array(&self.folders, true, true)
     }
 }
 
-fn char_column(names: &[String]) -> BuiltinResult<Value> {
+pub(super) fn names_array(names: &[String], cell: bool, column: bool) -> BuiltinResult<Value> {
+    let (rows, cols) = if column {
+        (names.len(), 1)
+    } else {
+        (1, names.len())
+    };
+    if !cell {
+        return StringArray::new(names.to_vec(), vec![rows, cols])
+            .map(Value::StringArray)
+            .map_err(|_| invalid_files());
+    }
     let values = names
         .iter()
         .map(|name| Value::CharArray(CharArray::new_row(name)))
         .collect();
-    CellArray::new(values, names.len(), 1)
+    CellArray::new(values, rows, cols)
         .map(Value::Cell)
         .map_err(|_| invalid_files())
 }

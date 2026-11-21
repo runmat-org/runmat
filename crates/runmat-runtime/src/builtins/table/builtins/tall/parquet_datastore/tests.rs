@@ -132,6 +132,16 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
             .chain(options)
             .collect::<Vec<_>>();
         let ds = call(runtime, "parquetDatastore", &args).await.unwrap();
+        let selected = inventory_property(runtime, &ds, "SelectedVariableNames")
+            .await
+            .unwrap();
+        let option = args[1..].chunks_exact(2).find(|pair| {
+            matches!(&pair[0], Value::String(name) if name.as_str() == Some("SelectedVariableNames"))
+        }).unwrap();
+        assert_eq!(
+            crate::builtins::table::parsing::string_list(selected.value()).unwrap(),
+            crate::builtins::table::parsing::string_list(&option[1]).unwrap(),
+        );
         let tall = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
         let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(4.0)])
             .await
@@ -798,6 +808,21 @@ async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
         crate::builtins::table::parsing::string_list(folders.value()).unwrap(),
         ["/data/datasets"]
     );
+    let variables = inventory_property(runtime, &ds, "VariableNames")
+        .await
+        .unwrap();
+    let Value::Cell(cells) = variables.value() else {
+        panic!("VariableNames must be a cell array of character vectors");
+    };
+    assert_eq!((cells.rows, cells.cols), (1, 5));
+    assert_eq!(
+        crate::builtins::table::parsing::string_list(variables.value()).unwrap(),
+        ["id", "note", "event_time", "clock", "flag"]
+    );
+    let default_selected = inventory_property(runtime, &ds, "SelectedVariableNames")
+        .await
+        .unwrap();
+    assert_eq!(variables.value(), default_selected.value());
     let original_plan = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
     let alias = RootedValue::in_context(ds.value().clone(), runtime).unwrap();
     let store = |field: &'static str, value| {

@@ -60,6 +60,7 @@ impl<'a> PinnedParquetBatches<'a> {
         allocation: &CapturedHostAllocation,
         file: &SelectedPinnedFile<'_>,
         controls: &DatastoreProjectionOptions,
+        selected_only: bool,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Vec<String>> {
         require_ordinary(runtime, allocation)?;
@@ -67,7 +68,11 @@ impl<'a> PinnedParquetBatches<'a> {
         let decoder =
             ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
         check()?;
-        ParquetDatastoreBinding::variable_names(decoder.schema(), controls)
+        if selected_only {
+            ParquetDatastoreBinding::selected_variable_names(decoder.schema(), controls)
+        } else {
+            ParquetDatastoreBinding::variable_names(decoder.schema(), controls)
+        }
     }
 
     pub(in crate::builtins::table) async fn first_available_unit(
