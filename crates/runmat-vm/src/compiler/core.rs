@@ -5225,6 +5225,11 @@ classdef StagedParallelPlugin < matlab.unittest.plugins.TestRunnerPlugin & matla
             tf = plugin.Allow;
         end
     end
+    methods (Access=protected)
+        function runTestSuite(plugin, data)
+            runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin, data);
+        end
+    end
 end
 "#;
         assert!(
@@ -5291,6 +5296,11 @@ end
                 .declaring_class,
             identity,
         );
+        let around_suite = facts
+            .method(&runmat_types::MethodName::from("runTestSuite"))
+            .unwrap();
+        assert_eq!(around_suite.owner.declaring_class, identity);
+        assert_eq!(around_suite.access, runmat_types::MemberAccess::Protected);
         // Install the checked framework declarations in the same invocation
         // before entering its fresh compiled method registry. The interpreter
         // binds function bodies during entry; a projection built before that

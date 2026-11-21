@@ -1,6 +1,6 @@
-//! The invocation-local rendezvous for a protected TestRunnerPlugin method.
-//! Only the selected source method can continue an admitted case. The case's
-//! scheduler remains the sole owner of test execution and fixture teardown.
+//! Invocation-local rendezvous for protected TestRunnerPlugin lifecycle methods.
+//! Only the selected source method can continue an admitted case or suite
+//! group. Its scheduler owns test execution and teardown.
 
 use std::cell::{Cell, RefCell};
 use std::future::Future;
@@ -8,7 +8,10 @@ use std::rc::Rc;
 
 use futures::channel::oneshot;
 use futures::future::{select, Either};
+use runmat_execution::{PoolBackend, ProgramExecutionAssignment};
 use runmat_test::context::TestExecutionContext;
+use runmat_test::identity::RunId;
+use runmat_test::result::ParallelTestAssignment;
 use runmat_types::{ClassIdentity, ClassMethodOwner, MemberAccess, MethodName};
 use runmat_value::{BoundFunctionBinding, SelectedObjectClassFacts, Value, ValueSequence};
 
@@ -19,15 +22,86 @@ use crate::runtime_error::semantic_error;
 use crate::RuntimeError;
 
 const METHOD: &str = "runTest";
+const SUITE_METHOD: &str = "runTestSuite";
 const PLUGIN: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN;
 const RUNNER: runmat_types::StaticClassIdentity = runmat_types::standard::UNIT_TEST_RUNNER;
 const DATA: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.plugins.plugindata.RunPluginData");
+const SUITE_DATA: runmat_types::StaticClassIdentity = runmat_types::StaticClassIdentity::new(
+    "matlab.unittest.plugins.plugindata.TestSuiteRunPluginData",
+);
+
+fn is_locally_selected(runtime: &RuntimeContext, binding: &BoundFunctionBinding) -> bool {
+    binding.authority.admits_local(&runtime.session_lease())
+        && binding.authority.local_lease(binding.function).is_some()
+}
+
+#[doc(hidden)]
+pub fn selected_worker_plugin_receiver(
+    runtime: &RuntimeContext,
+    plugin: &Value,
+) -> Result<Rc<SelectedObjectClassFacts>, RuntimeError> {
+    let Value::HandleObject(handle) = plugin else {
+        return Err(hook_error("the selected plugin is not a handle instance"));
+    };
+    if !crate::is_handle_valid(handle) {
+        return Err(hook_error("the selected plugin instance is no longer live"));
+    }
+    crate::object::protocol::selected_graph_receiver_facts(plugin)?
+        .filter(|class| {
+            class.ancestry().iter().any(|parent| parent.is(PLUGIN))
+                && class
+                    .ancestry()
+                    .iter()
+                    .any(|parent| parent.is(runmat_types::standard::UNIT_TEST_PARALLELIZABLE))
+                && is_locally_selected(runtime, class.constructor())
+        })
+        .ok_or_else(|| hook_error("the plugin has no local selected parallel definition"))
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+enum LifecycleSelection {
+    Case(TestExecutionContext),
+    WorkerSuite {
+        worker: ProgramExecutionAssignment,
+        run: RunId,
+        suite: ParallelTestAssignment,
+    },
+}
+
+impl LifecycleSelection {
+    fn method(&self) -> &'static str {
+        match self {
+            Self::Case(_) => METHOD,
+            Self::WorkerSuite { .. } => SUITE_METHOD,
+        }
+    }
+
+    fn data_class(&self) -> runmat_types::StaticClassIdentity {
+        match self {
+            Self::Case(_) => DATA,
+            Self::WorkerSuite { .. } => SUITE_DATA,
+        }
+    }
+
+    fn verify_worker(&self, runtime: &RuntimeContext) -> Result<(), RuntimeError> {
+        if let Self::WorkerSuite { worker, .. } = self {
+            if worker.backend != PoolBackend::LocalProcesses
+                || runtime.execution_assignment().as_ref() != Some(worker)
+            {
+                return Err(hook_error(
+                    "the selected suite continuation is not on its original worker assignment",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
 
 pub(crate) struct ProtectedRunTestHook {
     session: RuntimeContextLocalId,
-    attempt: TestExecutionContext,
-    runner: RootedValue,
+    selection: LifecycleSelection,
+    runner: Option<RootedValue>,
     plugin: RootedValue,
     data: RootedValue,
     class: Rc<SelectedObjectClassFacts>,
@@ -40,7 +114,7 @@ pub(crate) struct ProtectedRunTestHook {
 /// A one-shot request to execute exactly the method scope represented by the
 /// scheduler's original attempt. It carries no executable program or source.
 struct RunTestMethodRequest {
-    attempt: TestExecutionContext,
+    selection: LifecycleSelection,
     completion: oneshot::Sender<()>,
     alive: Rc<Cell<bool>>,
 }
@@ -48,10 +122,10 @@ struct RunTestMethodRequest {
 impl RunTestMethodRequest {
     /// Acknowledge only after the existing scheduler has settled the selected
     /// setup, body, teardown, and corresponding result projection.
-    fn complete(self, attempt: &TestExecutionContext) -> Result<(), RuntimeError> {
-        if !self.alive.get() || &self.attempt != attempt {
+    fn complete(self, selection: &LifecycleSelection) -> Result<(), RuntimeError> {
+        if !self.alive.get() || &self.selection != selection {
             return Err(hook_error(
-                "the superclass continuation names a different test attempt",
+                "the superclass continuation names a different scheduler selection",
             ));
         }
         self.completion.send(()).map_err(|()| {
@@ -90,21 +164,34 @@ impl SelectedRunTestHook {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<(), RuntimeError>>,
     {
+        self.drive_selection(&LifecycleSelection::Case(attempt.clone()), drive_method)
+            .await
+    }
+
+    async fn drive_selection<F, Fut>(
+        self,
+        selection: &LifecycleSelection,
+        drive_method: F,
+    ) -> Result<(), RuntimeError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(), RuntimeError>>,
+    {
         let Self {
             callback,
             request,
             lifetime,
         } = self;
-        if attempt != &lifetime.0.attempt {
+        if selection != &lifetime.0.selection {
             return Err(hook_error(
-                "the selected plugin belongs to a different test attempt",
+                "the selected plugin belongs to a different scheduler selection",
             ));
         }
         match select(callback, request).await {
             Either::Left((result, _)) => {
                 result?;
                 Err(hook_error(
-                    "the selected plugin returned without calling runTest on its superclass",
+                    "the selected plugin returned without delegating to its superclass",
                 ))
             }
             Either::Right((request, callback)) => {
@@ -112,13 +199,47 @@ impl SelectedRunTestHook {
                     hook_error("the selected plugin retired before delegating to its superclass")
                 })?;
                 drive_method().await?;
-                request.complete(attempt)?;
+                request.complete(selection)?;
                 // Resume this exact callback after the original method has
                 // settled. Do not re-enter the class method or replay tests.
                 callback.await?;
                 Ok(())
             }
         }
+    }
+}
+
+/// One already-restored authored plugin around exactly one admitted worker
+/// group. This does not create, pick, or run a worker assignment.
+#[doc(hidden)]
+pub struct SelectedWorkerSuiteHook(SelectedRunTestHook);
+
+impl SelectedWorkerSuiteHook {
+    pub async fn drive<F, Fut>(
+        self,
+        runtime: &RuntimeContext,
+        run: &RunId,
+        suite: &ParallelTestAssignment,
+        drive_suite: F,
+    ) -> Result<(), RuntimeError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = Result<(), RuntimeError>>,
+    {
+        let worker = runtime.execution_assignment().ok_or_else(|| {
+            hook_error("the selected suite continuation has no worker assignment")
+        })?;
+        if runtime.local_identity() != self.0.lifetime.0.session || runtime.is_cancelled() {
+            return Err(hook_error(
+                "the selected suite continuation belongs to a different or retired runtime",
+            ));
+        }
+        let selection = LifecycleSelection::WorkerSuite {
+            worker,
+            run: run.clone(),
+            suite: suite.clone(),
+        };
+        self.0.drive_selection(&selection, drive_suite).await
     }
 }
 
@@ -134,7 +255,43 @@ pub fn prepare_selected_run_test_hook(
     data: RootedValue,
 ) -> Result<SelectedRunTestHook, RuntimeError> {
     require_framework_handle(runner.value(), RUNNER)?;
-    require_framework_handle(data.value(), DATA)?;
+    prepare_lifecycle_hook(
+        runtime,
+        LifecycleSelection::Case(attempt),
+        Some(runner),
+        plugin,
+        data,
+    )
+}
+
+#[doc(hidden)]
+pub fn prepare_selected_worker_suite_hook(
+    runtime: &RuntimeContext,
+    worker: ProgramExecutionAssignment,
+    run: RunId,
+    suite: ParallelTestAssignment,
+    plugin: RootedValue,
+    data: RootedValue,
+) -> Result<SelectedWorkerSuiteHook, RuntimeError> {
+    prepare_lifecycle_hook(
+        runtime,
+        LifecycleSelection::WorkerSuite { worker, run, suite },
+        None,
+        plugin,
+        data,
+    )
+    .map(SelectedWorkerSuiteHook)
+}
+
+fn prepare_lifecycle_hook(
+    runtime: &RuntimeContext,
+    selection: LifecycleSelection,
+    runner: Option<RootedValue>,
+    plugin: RootedValue,
+    data: RootedValue,
+) -> Result<SelectedRunTestHook, RuntimeError> {
+    selection.verify_worker(runtime)?;
+    require_framework_handle(data.value(), selection.data_class())?;
     let Value::HandleObject(handle) = plugin.value() else {
         return Err(hook_error("the registered plugin is not a handle instance"));
     };
@@ -143,12 +300,23 @@ pub fn prepare_selected_run_test_hook(
             "the registered plugin instance is no longer live",
         ));
     }
-    require_registered_plugin(runner.value(), handle)?;
-    let class = crate::object::protocol::selected_graph_receiver_facts(plugin.value())?
-        .filter(|class| class.ancestry().iter().any(|parent| parent.is(PLUGIN)))
-        .ok_or_else(|| hook_error("the plugin has no selected TestRunnerPlugin definition"))?;
+    if let Some(runner) = &runner {
+        require_registered_plugin(runner.value(), handle)?;
+    }
+    let class = match &selection {
+        LifecycleSelection::Case(_) => {
+            crate::object::protocol::selected_graph_receiver_facts(plugin.value())?
+                .filter(|class| class.ancestry().iter().any(|parent| parent.is(PLUGIN)))
+                .ok_or_else(|| {
+                    hook_error("the plugin has no selected TestRunnerPlugin definition")
+                })?
+        }
+        LifecycleSelection::WorkerSuite { .. } => {
+            selected_worker_plugin_receiver(runtime, plugin.value())?
+        }
+    };
     let method = class
-        .method(&MethodName::from(METHOD))
+        .method(&MethodName::from(selection.method()))
         .filter(|method| {
             method.access == MemberAccess::Protected
                 && !method.owner.is_static
@@ -156,16 +324,13 @@ pub fn prepare_selected_run_test_hook(
                 && &method.owner.declaring_class == class.class()
         })
         .ok_or_else(|| {
-            hook_error("the registered plugin has no selected protected runTest override")
+            hook_error("the registered plugin has no selected protected lifecycle override")
         })?;
     let binding = method
         .binding
         .clone()
-        .filter(|binding| {
-            binding.authority.admits_local(&runtime.session_lease())
-                && binding.authority.local_lease(binding.function).is_some()
-        })
-        .ok_or_else(|| hook_error("the protected runTest body belongs to a different runtime"))?;
+        .filter(|binding| is_locally_selected(runtime, binding))
+        .ok_or_else(|| hook_error("the protected lifecycle body belongs to a different runtime"))?;
     let owner = method.owner.clone();
     let arguments = crate::call::BuiltinArguments::from_borrowed(
         &[plugin.value().clone(), data.value().clone()],
@@ -177,7 +342,7 @@ pub fn prepare_selected_run_test_hook(
     let (resume, request) = oneshot::channel();
     let hook = Rc::new(ProtectedRunTestHook {
         session: runtime.local_identity(),
-        attempt,
+        selection,
         runner,
         plugin,
         data,
@@ -194,7 +359,7 @@ pub fn prepare_selected_run_test_hook(
         .with_protected_run_test_hook(Rc::clone(&hook));
     let callback = crate::execution::rooted_continuation::admit_rooted_future_with(
         Some(selected),
-        "protected TestRunnerPlugin.runTest override",
+        "protected TestRunnerPlugin lifecycle override",
         crate::execution::rooted_continuation::semantic_control_error,
         move |selected| async move {
             crate::call::descriptor::execute_retained_callable_descriptor(
@@ -222,17 +387,20 @@ pub(crate) async fn resume_selected_run_test_hook(
     class: &Rc<SelectedObjectClassFacts>,
     requested_outputs: usize,
 ) -> Option<Result<RootedValueSequence, RuntimeError>> {
-    if !superclass.is(PLUGIN) || name.0 != METHOD {
+    if !superclass.is(PLUGIN) {
         return None;
     }
     let Some(hook) = runtime.protected_run_test_hook() else {
         return None;
     };
+    if name.0 != hook.selection.method() {
+        return None;
+    }
     Some(
         async {
             if requested_outputs != 0 || !hook.alive.get() || runtime.is_cancelled() {
                 return Err(hook_error(
-                    "runTest requires a live no-output superclass call",
+                    "the test lifecycle requires a live no-output superclass call",
                 ));
             }
             if runtime.local_identity() != hook.session
@@ -248,17 +416,20 @@ pub(crate) async fn resume_selected_run_test_hook(
                     "the current method frame does not own this test continuation",
                 ));
             }
-            require_framework_handle(hook.runner.value(), RUNNER)?;
+            hook.selection.verify_worker(runtime)?;
+            if let Some(runner) = &hook.runner {
+                require_framework_handle(runner.value(), RUNNER)?;
+            }
             let [plugin, data] = args else {
                 return Err(hook_error(
-                    "runTest requires the original plugin and PluginData",
+                    "the test lifecycle requires the original plugin and PluginData",
                 ));
             };
             if !same_live_handle(plugin, hook.plugin.value())
                 || !same_live_handle(data, hook.data.value())
             {
                 return Err(hook_error(
-                    "runTest must receive the original plugin and PluginData instances",
+                    "the test lifecycle must receive the original plugin and PluginData instances",
                 ));
             }
             let request = hook.resume.borrow_mut().take().ok_or_else(|| {
@@ -267,7 +438,7 @@ pub(crate) async fn resume_selected_run_test_hook(
             let (complete, completion) = oneshot::channel();
             request
                 .send(RunTestMethodRequest {
-                    attempt: hook.attempt.clone(),
+                    selection: hook.selection.clone(),
                     completion: complete,
                     alive: Rc::clone(&hook.alive),
                 })
@@ -275,6 +446,7 @@ pub(crate) async fn resume_selected_run_test_hook(
             completion
                 .await
                 .map_err(|_| hook_error("the selected test was not settled by its scheduler"))?;
+            hook.selection.verify_worker(runtime)?;
             if !hook.alive.get() || runtime.is_cancelled() {
                 return Err(hook_error("the selected test continuation was retired"));
             }

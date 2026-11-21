@@ -139,7 +139,7 @@ pub use program_execution::{
     prepare_graph_request_with_worker_admission_recording, runtime_failure_response,
     GraphFailureSourceRecorder, PreparedSelectedGraph, RestoredSelectedGraph,
     SelectedGraphCleanupContexts, SelectedGraphForeignPorts, SelectedGraphTaskHooks,
-    SelectedScriptWorkerAdmission,
+    SelectedScriptWorkerAdmission, SelectedWorkerPluginGraph,
 };
 pub use runtime::workspace::{
     take_updated_workspace_assigned_report, take_updated_workspace_state, workspace_admission,

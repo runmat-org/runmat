@@ -209,6 +209,43 @@ impl DeferredGraphSnapshot for SelectedGraphSnapshot {
         self.capture_prepared(prepared, None, limits)
     }
 
+    fn capture_test_plugin_receivers(
+        &self,
+        runtime: &runmat_runtime::context::RuntimeContext,
+        receivers: &runmat_runtime::execution::RootedValues,
+        limits: ValueLimits,
+        workspace: Option<&runmat_runtime::execution::value_codec::ValidationWorkspaceOwner>,
+    ) -> Result<runmat_execution::value::PortableSelectedCode, ValueCodecError> {
+        if !self.primary.source_owner().is_bound_in(runtime) || runtime.is_cancelled() {
+            return Err(invalid(
+                "test plugin capture requires its live selected source invocation",
+            ));
+        }
+        if receivers.is_empty()
+            || receivers.len() > runmat_execution::value::PortableSelectedCode::MAX_CALLABLE_ROOTS
+        {
+            return Err(invalid(
+                "test plugin receiver count is outside the graph bound",
+            ));
+        }
+        for receiver in receivers.iter() {
+            runmat_runtime::testing::selected_worker_plugin_receiver(runtime, receiver)
+                .map_err(|error| invalid(error.to_string()))?;
+        }
+        let preliminary = GraphSourceIssuer::capture_owner(self.primary.source_owner());
+        let prepared = runmat_runtime::execution::value_codec::prepare_payload_graph(
+            receivers,
+            &preliminary,
+            limits,
+            workspace,
+        )?;
+        let code = self.capture_prepared(prepared, None, limits)?;
+        if runtime.is_cancelled() {
+            return Err(invalid("test plugin receiver capture was cancelled"));
+        }
+        Ok(code.into_portable())
+    }
+
     fn select_repeatable_callable(
         &self,
         runtime: &runmat_runtime::context::RuntimeContext,

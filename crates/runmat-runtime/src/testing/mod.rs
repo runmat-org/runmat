@@ -67,7 +67,10 @@ pub(crate) use records::{
 #[doc(hidden)]
 pub use portable_exception::{decode_observed_test_exception, encode_observed_test_exception};
 #[doc(hidden)]
-pub use run_test_hook::{prepare_selected_run_test_hook, SelectedRunTestHook};
+pub use run_test_hook::{
+    prepare_selected_run_test_hook, prepare_selected_worker_suite_hook,
+    selected_worker_plugin_receiver, SelectedRunTestHook, SelectedWorkerSuiteHook,
+};
 pub(crate) use run_test_hook::{resume_selected_run_test_hook, ProtectedRunTestHook};
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
 pub use runner_text::{

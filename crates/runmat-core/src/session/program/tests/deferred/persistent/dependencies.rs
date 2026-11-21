@@ -219,6 +219,11 @@ async fn original_transitive_dependencies_survive_cold_native_execution_and_rede
 
         // Restoring code issues current-session sources without retaining the
         // admission call's cancellation generation. Later calls use B, not A.
+        let plugin_error =
+            runmat_execution_artifact::CapturedGraphCode::new(portable_capture.clone())
+                .into_validated_worker_plugin_receivers()
+                .unwrap_err();
+        assert!(plugin_error.to_string().contains("authored handle objects"));
         let admitted = runmat_execution_artifact::CapturedGraphCode::new(portable_capture.clone())
             .into_validated()
             .unwrap();

@@ -36,7 +36,7 @@ mod invocation;
 use invocation::invoke_selected_root;
 #[path = "graph_request/restored.rs"]
 mod restored;
-pub use restored::RestoredSelectedGraph;
+pub use restored::{RestoredSelectedGraph, SelectedWorkerPluginGraph};
 #[path = "graph_request/prepared.rs"]
 mod prepared;
 pub use prepared::{

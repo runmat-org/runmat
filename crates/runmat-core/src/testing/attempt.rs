@@ -275,6 +275,70 @@ impl RunMatSession {
         Ok(receipt)
     }
 
+    /// Execute the same observed group as the ordinary native worker, while
+    /// its admitted authored lifecycle override is suspended at its explicit
+    /// superclass call. The hook cannot select a case or create a new worker.
+    /// No receipt is published if the selected callback fails after delegation.
+    #[doc(hidden)]
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn execute_observed_test_assignment_with_hook(
+        &mut self,
+        snapshot: &FrozenTestRunSnapshot,
+        plan: &TestPlan,
+        assignment: &ParallelTestAssignment,
+        cancellation: CancellationToken,
+        options: TestEvidenceOptions,
+        hook: runmat_runtime::testing::SelectedWorkerSuiteHook,
+        project_settlement: impl FnOnce(&ObservedTestAssignment) -> runmat_runtime::BuiltinResult<()>,
+    ) -> runmat_runtime::BuiltinResult<ObservedTestAssignment> {
+        let runtime = self.runtime_context().clone();
+        let cancelled = || {
+            runmat_runtime::execution::ExecutionServiceError::Cancelled
+                .into_runtime_error_in_context(None)
+        };
+        if cancellation.is_cancelled() || runtime.is_cancelled() {
+            return Err(cancelled());
+        }
+        // Fail before polling user code if the selected case or class group
+        // cannot be executed by this same scheduler.
+        options
+            .validate()
+            .and_then(|()| assignment.validate(plan))
+            .map_err(|message| {
+                super::runtime_adapter::domain_error(invalid_observation(message))
+            })?;
+        validate_plan(plan).map_err(super::runtime_adapter::domain_error)?;
+        let mut receipt = None;
+        let receipt_slot = &mut receipt;
+        let driver_cancellation = cancellation.clone();
+        hook.drive(&runtime, &plan.run_id, assignment, || async move {
+            let observed = self
+                .execute_observed_test_assignment(
+                    snapshot,
+                    plan,
+                    assignment,
+                    driver_cancellation,
+                    options,
+                )
+                .await
+                .map_err(super::runtime_adapter::domain_error)?;
+            // The same live PluginData gets its settlement before the exact
+            // authored override resumes. A result receipt is still private.
+            project_settlement(&observed)?;
+            *receipt_slot = Some(observed);
+            Ok(())
+        })
+        .await?;
+        if cancellation.is_cancelled() || runtime.is_cancelled() {
+            return Err(cancelled());
+        }
+        receipt.ok_or_else(|| {
+            runmat_runtime::build_runtime_error("the selected test group did not settle")
+                .with_identifier("RunMat:Testing:ParallelSuite")
+                .build()
+        })
+    }
+
     fn planned_class_source(
         &self,
         snapshot: &FrozenTestRunSnapshot,
