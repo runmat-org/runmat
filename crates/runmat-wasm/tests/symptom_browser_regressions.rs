@@ -389,9 +389,25 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         .attach_graphics_surface(surface)
         .expect("explicitly restore the language owner for close/reset checks");
 
+    let table_written = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+dataTable = uitable(fig, 'Data', [1 2; 3 4]);
+assert(isgraphics(dataTable), 'UITable must belong to the live Figure');
+setappdata(dataTable, 'scale', int16([12; 34]));
+assert(isequal(getappdata(dataTable, 'scale'), int16([12; 34])));
+assert(isequal(getappdata(ax, 'scale'), int16([5; 6])), 'Table write changed the axes');
+"#,
+    )
+    .await;
+    assert!(table_written.error.is_none(), "{:?}", table_written.error);
+
     let closed = shared::execute_script_with_runtime(
         &runtime,
         r#"
+stored = getappdata(dataTable);
+assert(isequal(stored.scale, int16([12; 34])), 'Retained UITable data lost its type or shape');
+assert(isequal(getappdata(dataTable, 'scale'), stored.scale));
 cla(ax, 'reset');
 assert(isvalid(ax), 'Reset preserves the axes handle');
 assert(isequal(getappdata(ax, 'scale'), int16([5;6])), 'Reset preserves axes AppData');
@@ -407,6 +423,14 @@ catch
     retiredAppData = true;
 end
 assert(retiredAppData, 'Retired axes cannot expose AppData');
+assert(~isgraphics(dataTable), 'Closing a Figure must retire its UITable handle');
+retiredTableData = false;
+try
+    ignored = getappdata(dataTable);
+catch err
+    retiredTableData = strcmp(err.identifier, 'RunMat:graphics:ReceiverRetired');
+end
+assert(retiredTableData, 'Closing a Figure must retire its UITable AppData');
 "#,
     )
     .await;
