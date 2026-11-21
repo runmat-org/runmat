@@ -299,13 +299,11 @@ fn set_properties_for_target(
                 super::state::axes_metadata_snapshot_for_property(authority, handle, axes_index)
                     .map_err(|err| map_figure_error(builtin, err))?;
             let mut style = snapshot.legend_style;
-            let mut enabled = snapshot.legend_enabled;
             let mut labels: Option<Vec<String>> = None;
             for pair in args.chunks_exact(2) {
                 let key = property_name(&pair[0], builtin)?;
                 apply_legend_property(
                     &mut style,
-                    &mut enabled,
                     &mut labels,
                     &key,
                     &pair[1],
@@ -316,7 +314,7 @@ fn set_properties_for_target(
                 authority,
                 handle,
                 axes_index,
-                enabled,
+                super::state::LegendEdit::Update,
                 labels.as_deref(),
                 Some(style),
             )
@@ -490,7 +488,6 @@ pub fn split_legend_style_pairs<'a>(
     args: crate::call::FunctionArgumentView<'a>,
 ) -> BuiltinResult<(crate::call::FunctionArgumentView<'a>, LegendStyle)> {
     let mut style = LegendStyle::default();
-    let mut enabled = true;
     let mut labels = None;
     let mut split = args.len();
     while split >= 2 {
@@ -516,7 +513,6 @@ pub fn split_legend_style_pairs<'a>(
         }
         apply_legend_property(
             &mut style,
-            &mut enabled,
             &mut labels,
             &key,
             &args[key_idx + 1],
@@ -1311,7 +1307,6 @@ fn text_alignment(
 
 fn apply_legend_property(
     style: &mut LegendStyle,
-    enabled: &mut bool,
     labels: &mut Option<Vec<String>>,
     key: &str,
     value: &Value,
@@ -1359,7 +1354,6 @@ fn apply_legend_property(
             let visible = value_as_bool(value)
                 .ok_or_else(|| plotting_error(builtin, "legend: Visible must be logical"))?;
             style.visible = visible;
-            *enabled = visible;
         }
         "box" => {
             style.box_visible = Some(
@@ -1411,7 +1405,16 @@ fn apply_axes_property(
                 plotting_error(builtin, format!("{builtin}: LegendVisible must be logical"))
             })?;
             super::state::set_legend_for_axes_for_property(
-                authority, handle, axes_index, visible, None, None,
+                authority,
+                handle,
+                axes_index,
+                if visible {
+                    super::state::LegendEdit::Show
+                } else {
+                    super::state::LegendEdit::Hide
+                },
+                None,
+                None,
             )
             .map_err(|err| map_figure_error(builtin, err))?;
             Ok(())

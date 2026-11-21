@@ -176,7 +176,10 @@ fn render(
                     PlotObjectKind::YAxis,
                 )),
             );
-            st.insert("LegendVisible", Value::Bool(meta.legend_enabled));
+            st.insert(
+                "LegendVisible",
+                Value::Bool(meta.legend_enabled && meta.legend_style.visible),
+            );
             st.insert("Type", Value::String("axes".into()));
             st.insert("Parent", parent()?);
             st.insert("Position", figure_position_value(meta.position));
@@ -402,7 +405,7 @@ fn render(
             Ok(figure_position_value(meta.position))
         }
         Some("units") => Ok(Value::string(meta.units)),
-        Some("legendvisible") => Ok(Value::Bool(meta.legend_enabled)),
+        Some("legendvisible") => Ok(Value::Bool(meta.legend_enabled && meta.legend_style.visible)),
         Some("children") => Ok(children()),
         Some(other) => Err(plotting_error(
             builtin,

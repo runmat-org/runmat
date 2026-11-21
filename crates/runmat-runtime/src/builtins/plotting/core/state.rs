@@ -3062,10 +3062,20 @@ pub fn set_color_limits_for_axes(
     )
 }
 
+/// Separate a legend's existence from whether the renderer displays it.
+#[derive(Clone, Copy, Debug)]
+pub enum LegendEdit {
+    Upsert,
+    Update,
+    Show,
+    Hide,
+    Remove,
+}
+
 pub fn set_legend_for_axes(
     handle: FigureHandle,
     axes_index: usize,
-    enabled: bool,
+    edit: LegendEdit,
     labels: Option<&[String]>,
     style: Option<LegendStyle>,
 ) -> Result<f64, FigureError> {
@@ -3073,7 +3083,7 @@ pub fn set_legend_for_axes(
         &PropertyMutationTarget::alias(),
         handle,
         axes_index,
-        enabled,
+        edit,
         labels,
         style,
     )

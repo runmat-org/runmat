@@ -5,7 +5,7 @@ use runmat_value::Value;
 
 use crate::builtins::plotting::properties::{parse_text_style_pairs, split_legend_style_pairs};
 use crate::builtins::plotting::state::{
-    axes_handle_exists, current_axes_state, decode_axes_handle, FigureError, FigureHandle,
+    axes_handle_exists, current_axes_state, decode_axes_handle, FigureError, FigureHandle, LegendEdit,
 };
 use crate::builtins::plotting::style::value_as_string;
 use crate::builtins::plotting::{plotting_error, plotting_error_with_source};
@@ -31,7 +31,7 @@ impl TextCommand {
 #[derive(Clone, Debug)]
 pub struct LegendCommand {
     pub target: (FigureHandle, usize),
-    pub enabled: bool,
+    pub edit: LegendEdit,
     pub labels: Option<Vec<String>>,
     pub style: LegendStyle,
 }
@@ -217,7 +217,7 @@ pub fn parse_legend_command(
     if rest.is_empty() {
         return Ok(LegendCommand {
             target,
-            enabled: true,
+            edit: LegendEdit::Upsert,
             labels: None,
             style,
         });
@@ -231,11 +231,12 @@ pub fn parse_legend_command(
                 source,
             )
         })? {
-            match mode.trim().to_ascii_lowercase().as_str() {
+            let mode = mode.trim().to_ascii_lowercase();
+            match mode.as_str() {
                 "on" | "show" => {
                     return Ok(LegendCommand {
                         target,
-                        enabled: true,
+                        edit: LegendEdit::Show,
                         labels: None,
                         style,
                     });
@@ -243,7 +244,11 @@ pub fn parse_legend_command(
                 "off" | "hide" => {
                     return Ok(LegendCommand {
                         target,
-                        enabled: false,
+                        edit: if mode == "off" {
+                            LegendEdit::Remove
+                        } else {
+                            LegendEdit::Hide
+                        },
                         labels: None,
                         style,
                     });
@@ -253,7 +258,7 @@ pub fn parse_legend_command(
                     style.box_visible = Some(true);
                     return Ok(LegendCommand {
                         target,
-                        enabled: true,
+                        edit: LegendEdit::Upsert,
                         labels: None,
                         style,
                     });
@@ -263,7 +268,7 @@ pub fn parse_legend_command(
                     style.box_visible = Some(false);
                     return Ok(LegendCommand {
                         target,
-                        enabled: true,
+                        edit: LegendEdit::Upsert,
                         labels: None,
                         style,
                     });
@@ -279,7 +284,7 @@ pub fn parse_legend_command(
     }
     Ok(LegendCommand {
         target,
-        enabled: true,
+        edit: LegendEdit::Upsert,
         labels: Some(labels),
         style,
     })
