@@ -226,7 +226,7 @@ pub trait RuntimeExecutionServices {
         _inputs: Vec<super::native_parquet::ParquetWorkInput<'a>>,
         _runtime: &'a crate::context::RuntimeContext,
     ) -> Result<
-        super::AdmittedExecutionSupervisor<'a, Vec<Vec<super::native_parquet::RecordBatch>>, ExecutionServiceError>,
+        super::AdmittedExecutionSupervisor<'a, Vec<Vec<super::RootedValue>>, ExecutionServiceError>,
         ExecutionServiceError,
     > {
         Err(ExecutionServiceError::Infrastructure(

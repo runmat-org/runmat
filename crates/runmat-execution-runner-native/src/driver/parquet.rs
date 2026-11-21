@@ -6,7 +6,7 @@ use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_execution::{Digest, PoolBackend, ProgramExecutionAssignment, TaskExecutableIdentity};
 use runmat_execution_runner::AttemptRequest;
 use runmat_runtime::execution::native_parquet::{
-    ParquetPartitionPlan, ParquetPartitionResults, RecordBatch,
+    ParquetPartitionPlan, ParquetPartitionResults,
 };
 use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
@@ -31,7 +31,6 @@ pub(crate) struct ParquetAssignment {
 
 pub(super) struct ParquetTaskCompletion {
     origin: Mutex<Option<oneshot::Sender<ParquetAssignment>>>,
-    batches: Mutex<Option<Vec<RecordBatch>>>,
 }
 
 impl ParquetTaskCompletion {
@@ -98,38 +97,11 @@ impl ParquetTaskCompletion {
         }
         Ok(work)
     }
-
-    pub(super) fn retain(&self, batches: Vec<RecordBatch>) {
-        *self.batches.lock().expect("Parquet result poisoned") = Some(batches);
-    }
 }
 
 pub(crate) struct SelectedParquetTask {
     pub(crate) assignment: oneshot::Receiver<ParquetAssignment>,
     pub(crate) completion: Arc<TaskCompletion>,
-}
-
-impl SelectedParquetTask {
-    /// Return batches only after the scheduler publishes the exact settled
-    /// successful result. The process owner must already have reaped its tree.
-    pub(crate) fn take_verified_batches(
-        &self,
-    ) -> Option<Result<Vec<RecordBatch>, TransferFailure>> {
-        let terminal = self.completion.try_value()?;
-        let selected = self.completion.parquet.as_ref()?;
-        let batches = selected
-            .batches
-            .lock()
-            .expect("Parquet result poisoned")
-            .take();
-        Some(terminal.and_then(|_| {
-            batches.ok_or_else(|| {
-                TransferFailure::Infrastructure(
-                    "settled Parquet task had no verified local buffers".into(),
-                )
-            })
-        }))
-    }
 }
 
 impl LocalDriver {
@@ -158,7 +130,6 @@ impl LocalDriver {
             let mut completion = TaskCompletion::new();
             completion.parquet = Some(ParquetTaskCompletion {
                 origin: Mutex::new(Some(origin)),
-                batches: Mutex::new(None),
             });
             let completion = Arc::new(completion);
             handles.push(SelectedParquetTask {

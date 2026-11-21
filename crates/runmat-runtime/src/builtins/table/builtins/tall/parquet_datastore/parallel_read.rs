@@ -2,16 +2,41 @@
 //! the original selected inventory; no worker callback can reorder them.
 use super::*;
 use crate::builtins::table::import::{partition_method, ParquetParallelFile};
-use crate::execution::native_parquet::ParquetWorkInput;
+use crate::execution::native_parquet::{ParquetBatchProjection, ParquetWorkInput, RecordBatch};
 use runmat_builtins::ParquetPartitionMethod;
 use runmat_filesystem::SelectedPinnedFile;
-use std::{rc::Rc, sync::Arc};
+use std::{future::Future, pin::Pin, rc::Rc, sync::Arc};
 
 struct FileScan<'input> {
     file: Arc<SelectedPinnedFile<'input>>,
     projection: Rc<ParquetParallelFile>,
     ordinal: u64,
     group: usize,
+}
+
+struct ProjectOnOrigin<'a, 'selection> {
+    authority: &'a BatchAuthority<'selection>,
+    projection: Rc<ParquetParallelFile>,
+}
+
+impl ParquetBatchProjection for ProjectOnOrigin<'_, '_> {
+    fn project<'a>(
+        &'a self,
+        batch: &'a RecordBatch,
+    ) -> Pin<Box<dyn Future<Output = BuiltinResult<RootedValue>> + 'a>> {
+        Box::pin(async move {
+            let authority = self.authority;
+            let check = || authority.check();
+            authority
+                .guard(self.projection.convert(
+                    authority.runtime,
+                    authority.allocation,
+                    Some(batch),
+                    &check,
+                ))
+                .await
+        })
+    }
 }
 
 pub(super) async fn scan(
@@ -118,6 +143,10 @@ pub(super) async fn scan(
                 file_ordinal: file.ordinal,
                 schema: file.projection.schema(),
                 partition,
+                projection: Box::new(ProjectOnOrigin {
+                    authority,
+                    projection: Rc::clone(&file.projection),
+                }),
             });
             projections.push(Rc::clone(&file.projection));
         }
@@ -146,10 +175,7 @@ pub(super) async fn scan(
                     .await?;
                 continue;
             }
-            for batch in batches {
-                let table = authority
-                    .guard(projection.convert(runtime, allocation, Some(&batch), &check))
-                    .await?;
+            for table in batches {
                 authority
                     .guard(suffix.append(runtime, allocation, table))
                     .await?;

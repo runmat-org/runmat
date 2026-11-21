@@ -5,6 +5,7 @@ use crate::driver::{
     parquet::{physical_plan_digest, LocalParquetPlan, ParquetOriginWork, SelectedParquetTask},
     LocalDriver, TransferFailure,
 };
+use crate::parquet_range::{ParquetOriginStep, PendingBatchDelivery};
 use runmat_execution::{
     resource::Capability,
     task::{Callable, RetryPolicy, TaskRequest, TASK_REQUEST_SCHEMA_VERSION},
@@ -15,11 +16,16 @@ use runmat_execution_runner::TaskSubmission;
 use runmat_runtime::{
     context::{host_allocation::HostControlAllocationOwner, RuntimeContext},
     execution::{
-        native_parquet::{ParquetPartitionResults, ParquetWorkInput, RecordBatch},
-        ExecutionServiceError, RuntimeExecutionServices,
+        native_parquet::{ParquetPartitionResults, ParquetWorkInput},
+        ExecutionServiceError, RootedValue, RuntimeExecutionServices,
     },
 };
-use std::{collections::BTreeSet, io, sync::Arc};
+use std::{
+    collections::BTreeSet,
+    future::{poll_fn, Future},
+    io,
+    sync::Arc,
+};
 
 pub(super) fn pool(
     service: &NativeExecutionService,
@@ -42,7 +48,7 @@ pub(super) async fn run<'a>(
     pool: PoolSnapshot,
     inputs: Vec<ParquetWorkInput<'a>>,
     runtime: &'a RuntimeContext,
-) -> Result<Vec<Vec<RecordBatch>>, ExecutionServiceError> {
+) -> Result<Vec<Vec<RootedValue>>, ExecutionServiceError> {
     if inputs.is_empty() || inputs.len() > pool.workers as usize {
         return Err(unavailable(
             "Parquet wave exceeds the selected process pool",
@@ -188,14 +194,17 @@ async fn drive_partition(
     output_budget: usize,
     runtime: &RuntimeContext,
     check_pool: &impl Fn() -> io::Result<()>,
-) -> Result<Vec<RecordBatch>, ExecutionServiceError> {
+) -> Result<Vec<RootedValue>, ExecutionServiceError> {
     let cancellation = runtime.cancellation();
     let terminal = Arc::clone(&task.completion).wait_terminal();
     let mut terminal = std::pin::pin!(terminal);
     let assigned = tokio::select! {
         biased;
         _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
-        _ = &mut terminal => return settled(&task),
+        _ = &mut terminal => {
+            settled(&task)?;
+            return Err(unavailable("Parquet process settled without its selected source"));
+        }
         assignment = &mut task.assignment => assignment.map_err(unavailable)?,
     };
     check_pool().map_err(unavailable)?;
@@ -217,24 +226,71 @@ async fn drive_partition(
             results,
         })
         .map_err(|_| unavailable("the exact Parquet attempt retired before source binding"))?;
+    // These are provisional selected-session values, not scheduler output.
+    // Keep them on this local future, in physical order, until the exact
+    // process exits successfully and the scheduler confirms retirement.
+    let mut projected = Vec::new();
     loop {
-        tokio::select! {
+        let step = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
-            _ = &mut terminal => return settled(&task),
-            range = origin.serve_next(check_pool) => {
-                if !range.map_err(unavailable)? {
-                    terminal.await;
-                    return settled(&task);
+            _ = &mut terminal => {
+                settled(&task)?;
+                return Ok(projected);
+            }
+            event = origin.serve_next(check_pool) => event.map_err(unavailable)?,
+        };
+        match step {
+            ParquetOriginStep::RangeServed => {}
+            ParquetOriginStep::Closed => {
+                terminal.await;
+                settled(&task)?;
+                return Ok(projected);
+            }
+            ParquetOriginStep::Batch(PendingBatchDelivery { batch, mut consumed }) => {
+                if cancellation.is_cancelled() {
+                    return Err(ExecutionServiceError::Cancelled);
                 }
+                if consumed.is_closed() {
+                    return Err(unavailable("Parquet attempt retired before batch decoding"));
+                }
+                input.file.metadata().map_err(unavailable)?;
+                let batch = batch.decode().map_err(unavailable)?;
+                let table = {
+                    let mut project = input.projection.project(&batch);
+                    tokio::select! {
+                        biased;
+                        _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
+                        _ = consumed.closed() => return Err(unavailable("Parquet attempt retired while a batch was being projected")),
+                        result = poll_fn(|cx| {
+                            check_pool().map_err(unavailable)?;
+                            let result = project.as_mut().poll(cx);
+                            check_pool().map_err(unavailable)?;
+                            result.map(|output| output.map_err(ExecutionServiceError::from))
+                        }) => result?,
+                    }
+                };
+                // The transport decoder and Arrow backing both retire before
+                // acknowledgement. Projection copied into owned RunMat columns.
+                drop(batch);
+                check_pool().map_err(unavailable)?;
+                input.file.metadata().map_err(unavailable)?;
+                projected.try_reserve(1).map_err(unavailable)?;
+                projected.push(table);
+                consumed.send(()).map_err(|_| {
+                    unavailable("Parquet projected batch lost its original attempt")
+                })?;
             }
         }
     }
 }
 
-fn settled(task: &SelectedParquetTask) -> Result<Vec<RecordBatch>, ExecutionServiceError> {
-    task.take_verified_batches()
+fn settled(task: &SelectedParquetTask) -> Result<(), ExecutionServiceError> {
+    task
+        .completion
+        .try_value()
         .ok_or_else(|| unavailable("Parquet process settled without its exact result"))?
+        .map(|_| ())
         .map_err(|error| match error {
             TransferFailure::Cancelled => ExecutionServiceError::Cancelled,
             other => unavailable(other),

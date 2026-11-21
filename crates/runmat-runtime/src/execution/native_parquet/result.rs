@@ -54,6 +54,7 @@ pub struct ParquetPartitionResults {
     schema: SchemaRef,
     remaining_rows: u64,
     next_batch: u64,
+    pending_rows: Option<u64>,
     max_batch_bytes: usize,
 }
 
@@ -63,33 +64,78 @@ impl ParquetPartitionResults {
             schema,
             remaining_rows: rows,
             next_batch: 0,
+            pending_rows: None,
             max_batch_bytes,
         }
     }
 
-    pub fn next_batch_ordinal(&self) -> u64 {
-        self.next_batch
+    pub fn next_batch_ordinal(&self) -> Option<u64> {
+        self.pending_rows.is_none().then_some(self.next_batch)
     }
 
     pub fn max_batch_bytes(&self) -> usize {
         self.max_batch_bytes
     }
 
-    /// Reject missing/replayed ordinals, wrong schemas, or impossible
-    /// extents before making this batch visible to selected table projection.
-    pub fn accept(&mut self, ordinal: u64, input: &[u8]) -> io::Result<RecordBatch> {
-        if ordinal != self.next_batch {
+    /// Stage exactly the next wire batch. The driver must wait for selected
+    /// decoding and projection to acknowledge it before reading another batch
+    /// or accepting a successful terminal frame.
+    pub fn prepare(&mut self, ordinal: u64, input: Vec<u8>) -> io::Result<PreparedParquetBatch> {
+        if self.next_batch_ordinal() != Some(ordinal) {
             return Err(invalid(
                 "Parquet worker batch ordinal is not the next planned ordinal",
             ));
         }
-        if input.len() > self.max_batch_bytes {
+        if input.capacity() > self.max_batch_bytes {
             return Err(invalid(
-                "Parquet worker batch exceeds its admitted output extent",
+                "Parquet worker batch backing exceeds its admitted output extent",
             ));
         }
-        let rows = inspect_batch_extent(input, self.remaining_rows)?;
-        let mut reader = StreamReader::try_new(input, None).map_err(invalid)?;
+        let rows = inspect_batch_extent(&input, self.remaining_rows)?;
+        self.pending_rows = Some(rows);
+        Ok(PreparedParquetBatch {
+            input,
+            schema: self.schema.clone(),
+            rows,
+        })
+    }
+
+    /// Advance only after the original caller has accepted the typed batch.
+    pub fn confirm(&mut self) -> io::Result<()> {
+        let next = self
+            .next_batch
+            .checked_add(1)
+            .ok_or_else(|| invalid("Parquet worker batch ordinal overflow"))?;
+        let rows = self
+            .pending_rows
+            .take()
+            .ok_or_else(|| invalid("Parquet worker batch is not staged"))?;
+        self.next_batch = next;
+        self.remaining_rows -= rows;
+        Ok(())
+    }
+
+    /// A terminal result cannot skip rows, omit batches or certify a prefix.
+    /// The caller must also prove that every staged batch was acknowledged.
+    pub fn finish(self, batch_count: u64) -> io::Result<()> {
+        if self.pending_rows.is_some() || self.next_batch != batch_count || self.remaining_rows != 0 {
+            return Err(invalid("Parquet worker partition is incomplete"));
+        }
+        Ok(())
+    }
+}
+
+/// One immutable, preflighted IPC stream. Move it to the original caller
+/// instead of retaining decoded Arrow arrays on the process driver.
+pub struct PreparedParquetBatch {
+    input: Vec<u8>,
+    schema: SchemaRef,
+    rows: u64,
+}
+
+impl PreparedParquetBatch {
+    pub fn decode(self) -> io::Result<RecordBatch> {
+        let mut reader = StreamReader::try_new(self.input.as_slice(), None).map_err(invalid)?;
         let received_schema = reader.schema();
         if received_schema.as_ref() != self.schema.as_ref()
             || received_schema
@@ -108,25 +154,12 @@ impl ParquetPartitionResults {
             .next()
             .ok_or_else(|| invalid("Parquet worker response omitted its declared batch"))?
             .map_err(invalid)?;
-        if batch.num_rows() as u64 != rows || reader.next().is_some() {
+        if batch.num_rows() as u64 != self.rows || reader.next().is_some() {
             return Err(invalid(
                 "Parquet worker response differs from its batch manifest",
             ));
         }
-        self.next_batch = self
-            .next_batch
-            .checked_add(1)
-            .ok_or_else(|| invalid("Parquet worker batch ordinal overflow"))?;
-        self.remaining_rows -= rows;
         Ok(batch)
-    }
-
-    /// A terminal result cannot skip rows, omit batches or certify a prefix.
-    pub fn finish(self, batch_count: u64) -> io::Result<()> {
-        if self.next_batch != batch_count || self.remaining_rows != 0 {
-            return Err(invalid("Parquet worker partition is incomplete"));
-        }
-        Ok(())
     }
 }
 

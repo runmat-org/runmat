@@ -4,31 +4,19 @@ use super::{ParquetRangeDriver, ParquetResultAssembler, MAX_REPLY_FRAME, MAX_REQ
 use crate::protocol::{WorkerDriverMessage, WorkerProcessMessage};
 use crate::{NativeExecutionError, NativeExecutionResult};
 use runmat_process_host::ipc::{read_payload, write_payload, FrameLimits};
-use runmat_runtime::execution::native_parquet::RecordBatch;
 use std::{future::Future, time::Duration};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-pub struct StagedParquetPartition {
-    pub(crate) batches: Vec<RecordBatch>,
-}
-
-impl StagedParquetPartition {
-    /// Number of complete physical batches held behind the retirement fence.
-    pub fn batch_count(&self) -> usize {
-        self.batches.len()
-    }
-}
-
 /// Drive only the dedicated local Parquet process protocol. The launch
 /// owner closes the control pipe and verifies full process-tree retirement
-/// before moving the staged buffers into selected table assembly.
+/// before the original caller can use its provisional typed tables.
 pub async fn receive_selected_parquet_partition(
     control_in: &mut (impl AsyncRead + Unpin),
     control_out: &mut (impl AsyncWrite + Unpin),
     port: &ParquetRangeDriver,
     mut assembler: ParquetResultAssembler,
     work_should_stop: impl Fn() -> bool,
-) -> NativeExecutionResult<StagedParquetPartition> {
+) -> NativeExecutionResult<()> {
     if !assembler.owns(port.task()) {
         return Err(protocol(
             "selected Parquet input and output belong to different attempts",
@@ -37,16 +25,17 @@ pub async fn receive_selected_parquet_partition(
     let frame = FrameLimits {
         max_message_bytes: MAX_REPLY_FRAME as u32,
     };
-    let mut batches = Vec::new();
     loop {
         let payload = until_stopped(port, &work_should_stop, async {
             Ok(read_payload(control_in, frame).await?)
         })
         .await?;
+        let frame_len = payload.len() as u64;
         let message: WorkerProcessMessage = serde_json::from_slice(&payload).map_err(protocol)?;
+        drop(payload);
         match message {
             WorkerProcessMessage::ParquetRange { request }
-                if payload.len() as u64 <= MAX_REQUEST_FRAME =>
+                if frame_len <= MAX_REQUEST_FRAME =>
             {
                 let reply = until_stopped(port, &work_should_stop, async {
                     port.exchange(port.task().assignment(), request)
@@ -65,12 +54,15 @@ pub async fn receive_selected_parquet_partition(
             }
             WorkerProcessMessage::ParquetResultPart { part } => {
                 if let Some(batch) = assembler.accept(part).map_err(protocol)? {
-                    batches.try_reserve(1).map_err(protocol)?;
-                    batches.push(batch);
+                    until_stopped(port, &work_should_stop, async {
+                        port.deliver_batch(batch).await.map_err(protocol)
+                    })
+                    .await?;
+                    assembler.confirm().map_err(protocol)?;
                 }
             }
             WorkerProcessMessage::ParquetPartitionComplete { terminal }
-                if payload.len() as u64 <= MAX_REQUEST_FRAME =>
+                if frame_len <= MAX_REQUEST_FRAME =>
             {
                 assembler.finish(terminal).map_err(protocol)?;
                 if work_should_stop() || port.is_cancelled() {
@@ -78,7 +70,7 @@ pub async fn receive_selected_parquet_partition(
                         "selected Parquet process stopped before terminal delivery",
                     ));
                 }
-                return Ok(StagedParquetPartition { batches });
+                return Ok(());
             }
             WorkerProcessMessage::InfrastructureFailure { message } => {
                 return Err(protocol(message))

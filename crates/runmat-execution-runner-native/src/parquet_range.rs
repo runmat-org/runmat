@@ -17,13 +17,14 @@ use runmat_filesystem::{
 use runmat_runtime::context::{
     host_allocation::HostControlAllocationOwner, RuntimeContext, RuntimeWorkspaceService,
 };
+use runmat_runtime::execution::native_parquet::PreparedParquetBatch;
 use runmat_types::EffectKind;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod results;
 mod parent;
-pub use parent::{receive_selected_parquet_partition, StagedParquetPartition};
+pub use parent::receive_selected_parquet_partition;
 pub use results::{
     ParquetPartitionTerminal, ParquetResultAssembler, ParquetResultPart, SelectedParquetLaunch,
 };
@@ -174,11 +175,27 @@ struct PendingRange {
     reply: oneshot::Sender<io::Result<Vec<u8>>>,
 }
 
-/// A driver can send one outstanding request to the original selected poll.
+pub(crate) struct PendingBatchDelivery {
+    pub(crate) batch: PreparedParquetBatch,
+    pub(crate) consumed: oneshot::Sender<()>,
+}
+
+enum PendingOperation {
+    Range(PendingRange),
+    Batch(PendingBatchDelivery),
+}
+
+pub(crate) enum ParquetOriginStep {
+    Closed,
+    RangeServed,
+    Batch(PendingBatchDelivery),
+}
+
+/// A driver can send one outstanding operation to the original selected poll.
 /// It cannot construct or poll an immutable-file capability itself.
 pub struct ParquetRangeDriver {
     task: ParquetRangeTask,
-    requests: mpsc::Sender<PendingRange>,
+    requests: mpsc::Sender<PendingOperation>,
     sequence: Mutex<u64>,
     cancellation: CancellationToken,
 }
@@ -190,7 +207,7 @@ pub struct SelectedParquetRangeOrigin<'runtime, 'file, 'input> {
     workspace: Option<Rc<dyn RuntimeWorkspaceService>>,
     grant: SelectedPinnedRangeGrant<'file, 'input>,
     _revoker: PinnedRangeRevoker,
-    requests: mpsc::Receiver<PendingRange>,
+    requests: mpsc::Receiver<PendingOperation>,
     cancellation: CancellationToken,
 }
 
@@ -273,10 +290,10 @@ impl ParquetRangeDriver {
         request.validate_for(&self.task, next)?;
         let (reply, result) = oneshot::channel();
         self.requests
-            .try_send(PendingRange {
+            .try_send(PendingOperation::Range(PendingRange {
                 request: request.clone(),
                 reply,
-            })
+            }))
             .map_err(|_| denied("Parquet selected range origin is unavailable"))?;
         *sequence = next;
         let bytes = tokio::select! {
@@ -295,6 +312,32 @@ impl ParquetRangeDriver {
             bytes: STANDARD.encode(bytes),
         })
     }
+
+    /// Backpressure on the same attempt channel as the immutable input reads.
+    /// The driver will not read a second output frame while the original
+    /// caller still holds this transport/Arrow batch.
+    pub(crate) async fn deliver_batch(&self, batch: PreparedParquetBatch) -> io::Result<()> {
+        if self.is_cancelled() {
+            return Err(cancelled());
+        }
+        let _round_trip = self
+            .sequence
+            .try_lock()
+            .map_err(|_| denied("Parquet already has an outstanding operation"))?;
+        let (consumed, result) = oneshot::channel();
+        self.requests
+            .try_send(PendingOperation::Batch(PendingBatchDelivery { batch, consumed }))
+            .map_err(|_| denied("Parquet selected origin is unavailable"))?;
+        tokio::select! {
+            biased;
+            _ = self.cancellation.cancelled() => return Err(cancelled()),
+            result = result => result.map_err(|_| denied("Parquet output was not consumed by its selected origin"))?,
+        }
+        if self.is_cancelled() {
+            return Err(cancelled());
+        }
+        Ok(())
+    }
 }
 
 impl SelectedParquetRangeOrigin<'_, '_, '_> {
@@ -302,7 +345,10 @@ impl SelectedParquetRangeOrigin<'_, '_, '_> {
     /// live Runtime/workspace check is evaluated before and after every
     /// provider poll, as well as immediately before returning bytes to IPC.
     /// A dropped process reply abandons an in-flight provider future.
-    pub async fn serve_next(&mut self, check: impl Fn() -> io::Result<()>) -> io::Result<bool> {
+    pub(crate) async fn serve_next(
+        &mut self,
+        check: impl Fn() -> io::Result<()>,
+    ) -> io::Result<ParquetOriginStep> {
         let cancellation = &self.cancellation;
         let runtime = self.runtime;
         let workspace = self.workspace.as_ref();
@@ -324,8 +370,13 @@ impl SelectedParquetRangeOrigin<'_, '_, '_> {
             _ = cancellation.cancelled() => return Err(cancelled()),
             pending = self.requests.recv() => pending,
         };
-        let Some(PendingRange { request, mut reply }) = pending else {
-            return Ok(false);
+        let PendingRange { request, mut reply } = match pending {
+            Some(PendingOperation::Range(range)) => range,
+            Some(PendingOperation::Batch(delivery)) => {
+                check()?;
+                return Ok(ParquetOriginStep::Batch(delivery));
+            }
+            None => return Ok(ParquetOriginStep::Closed),
         };
         let mut read = std::pin::pin!(self
             .grant
@@ -333,7 +384,7 @@ impl SelectedParquetRangeOrigin<'_, '_, '_> {
         let result = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(cancelled()),
-            _ = reply.closed() => return Ok(false),
+            _ = reply.closed() => return Ok(ParquetOriginStep::Closed),
             result = poll_fn(|context| {
                 check()?;
                 let result = read.as_mut().poll(context);
@@ -344,7 +395,11 @@ impl SelectedParquetRangeOrigin<'_, '_, '_> {
         check()?;
         let keep_serving = result.is_ok();
         let sent = reply.send(result).is_ok();
-        Ok(sent && keep_serving)
+        Ok(if sent && keep_serving {
+            ParquetOriginStep::RangeServed
+        } else {
+            ParquetOriginStep::Closed
+        })
     }
 }
 
@@ -457,7 +512,9 @@ mod tests {
             panic!("wrong worker frame");
         };
         let (reply, ()) = tokio::join!(driver.exchange(task.assignment(), received), async {
-            let pending = receiver.recv().await.unwrap();
+            let PendingOperation::Range(pending) = receiver.recv().await.unwrap() else {
+                panic!("expected the selected range request");
+            };
             assert_eq!(pending.request, request);
             pending.reply.send(Ok(b"abc".to_vec())).unwrap();
         });
@@ -481,7 +538,9 @@ mod tests {
         let request = ParquetRangeRequest::new(&task, 2, 3, 1).unwrap();
         let mut exchange = Box::pin(driver.exchange(task.assignment(), request));
         assert!(futures::poll!(exchange.as_mut()).is_pending());
-        let pending = receiver.recv().await.unwrap();
+        let PendingOperation::Range(pending) = receiver.recv().await.unwrap() else {
+            panic!("expected the selected range request");
+        };
         assert!(stop.cancel(CancellationReason::User));
         assert_eq!(
             exchange.await.unwrap_err().kind(),

@@ -5,7 +5,7 @@ use super::*;
 use crate::driver::parquet::ParquetTaskCompletion;
 use crate::parquet_range::{
     receive_selected_parquet_partition, ParquetResultAssembler, SelectedParquetLaunch,
-    StagedParquetPartition, MAX_REPLY_FRAME,
+    MAX_REPLY_FRAME,
 };
 use runmat_process_host::ipc::private_control::PrivateControlListener;
 
@@ -22,10 +22,9 @@ pub(super) fn execute(
         .map_err(infrastructure)
         .and_then(|host| host.block_on(run(driver, request, completion, selected, &mut evidence)));
     evidence.finish_with(request, |wall_millis| {
-        let records = result?;
+        result?;
         let accounting = AttemptSuccess::new(request, Vec::new(), Vec::new(), wall_millis, 0, 0)
             .map_err(infrastructure)?;
-        selected.retain(records.batches);
         Ok(accounting)
     })
 }
@@ -36,7 +35,7 @@ async fn run(
     completion: &TaskCompletion,
     selected: &ParquetTaskCompletion,
     evidence: &mut ProcessAttemptEvidence,
-) -> Result<StagedParquetPartition, TransferFailure> {
+) -> Result<(), TransferFailure> {
     request.validate().map_err(infrastructure)?;
     driver
         .ensure_no_graph_quarantine()
@@ -156,7 +155,7 @@ async fn run(
                 .map_err(infrastructure)
         })
         .await?;
-        let staged = receive_selected_parquet_partition(
+        receive_selected_parquet_partition(
             &mut reader,
             &mut writer,
             &port,
@@ -173,13 +172,13 @@ async fn run(
         })?;
         drop(writer);
         drop(reader);
-        Ok::<_, TransferFailure>(staged)
+        Ok::<_, TransferFailure>(())
     }
     .await;
     let (result, exit) = match outcome {
-        Ok(staged) => {
+        Ok(()) => {
             match tokio::time::timeout(Duration::from_secs(5), child.wait_and_retire_tree()).await {
-                Ok(Ok(exit)) => (Ok(staged), Ok(exit)),
+                Ok(Ok(exit)) => (Ok(()), Ok(exit)),
                 Ok(Err(error)) => (Err(infrastructure(&error)), Err(infrastructure(error))),
                 Err(error) => (Err(infrastructure(error)), retire(&mut child).await),
             }

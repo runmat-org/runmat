@@ -3,7 +3,7 @@ use super::{
 };
 use base64::Engine;
 use runmat_runtime::execution::native_parquet::{
-    ParquetPartitionPlan, ParquetPartitionResults, RecordBatch,
+    ParquetPartitionPlan, ParquetPartitionResults, PreparedParquetBatch,
 };
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -88,7 +88,8 @@ struct PendingBatch {
 }
 
 /// Assemble only the next batch for the exact original partition. The
-/// caller stages returned records until it proves the child has retired.
+/// caller sends each returned frame to the selected origin for decoding
+/// before accepting another; terminal success still requires retirement.
 /// Schedule consumers in admitted inventory order, not completion order.
 pub struct ParquetResultAssembler {
     task: ParquetRangeTask,
@@ -111,8 +112,11 @@ impl ParquetResultAssembler {
         })
     }
 
-    pub fn accept(&mut self, part: ParquetResultPart) -> io::Result<Option<RecordBatch>> {
-        let ordinal = self.results.next_batch_ordinal();
+    pub fn accept(&mut self, part: ParquetResultPart) -> io::Result<Option<PreparedParquetBatch>> {
+        let ordinal = self
+            .results
+            .next_batch_ordinal()
+            .ok_or_else(|| denied("Parquet batch still awaits selected acknowledgement"))?;
         if part.task != self.task || part.batch != ordinal {
             return Err(denied(
                 "Parquet result part belongs to a different attempt or batch",
@@ -139,8 +143,7 @@ impl ParquetResultAssembler {
             .ok_or_else(|| invalid("Parquet result part is outside the batch"))?;
         let part = decode_exact_part(part.bytes, tail.min(MAX_WORKSPACE_HOST_PART_BYTES))?;
         if self.pending.is_none() {
-            let mut bytes = Vec::new();
-            bytes.try_reserve_exact(size).map_err(io::Error::other)?;
+            let bytes = runmat_value::exact_capacity_vec(size).map_err(io::Error::other)?;
             self.pending = Some(PendingBatch {
                 declared_size: size,
                 bytes,
@@ -155,11 +158,15 @@ impl ParquetResultAssembler {
             .pending
             .take()
             .expect("observed completed Parquet batch");
-        self.results.accept(ordinal, &completed.bytes).map(Some)
+        self.results.prepare(ordinal, completed.bytes).map(Some)
     }
 
     pub(super) fn owns(&self, task: &ParquetRangeTask) -> bool {
         &self.task == task
+    }
+
+    pub(super) fn confirm(&mut self) -> io::Result<()> {
+        self.results.confirm()
     }
 
     /// A worker terminal frame alone does not prove process retirement.

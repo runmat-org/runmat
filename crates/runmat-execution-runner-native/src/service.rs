@@ -314,7 +314,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
     ) -> Result<
         runmat_runtime::execution::AdmittedExecutionSupervisor<
             'a,
-            Vec<Vec<runmat_runtime::execution::native_parquet::RecordBatch>>,
+            Vec<Vec<runmat_runtime::execution::RootedValue>>,
             ExecutionServiceError,
         >,
         ExecutionServiceError,

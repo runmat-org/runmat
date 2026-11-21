@@ -45,6 +45,12 @@ pub(super) async fn witness() {
     let call = call_builtin_async_in_context;
     let mut selected = Vec::new();
     for (file, data) in [("a", vec![1.0, 2.0, 3.0]), ("b", vec![101.0, 102.0])] {
+        // Each file-mode partition has multiple physical batches. The real
+        // parent must consume them in order and still settle both workers.
+        let row_groups = Value::Tensor(
+            runmat_value::Tensor::new(vec![1.0, (data.len() - 1) as f64], vec![1, 2])
+                .unwrap(),
+        );
         let shape = vec![data.len(), 1];
         let column = Value::Tensor(runmat_value::Tensor::new(data, shape).unwrap());
         let table = call(&runtime, "table", &[column]).await.unwrap();
@@ -52,10 +58,22 @@ pub(super) async fn witness() {
         call(
             &runtime,
             "parquetwrite",
-            &[Value::from(temp.as_str()), table.value().clone()],
+            &[
+                Value::from(temp.as_str()),
+                table.value().clone(),
+                Value::from("RowGroupHeights"),
+                row_groups,
+            ],
         )
         .await
         .unwrap();
+        let info = call(&runtime, "parquetinfo", &[Value::from(temp.as_str())])
+            .await
+            .unwrap();
+        let Value::Struct(info) = info.value() else {
+            panic!("expected Parquet metadata");
+        };
+        assert_eq!(info.fields.get("NumRowGroups"), Some(&Value::Num(2.0)));
         let bytes = base.read(Path::new(&temp)).await.unwrap();
         let path = format!("/parquet/{file}.parquet");
         let version_id = base

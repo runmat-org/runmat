@@ -10,10 +10,10 @@ use ::parquet::{
 pub use arrow_array::RecordBatch;
 pub use arrow_schema::SchemaRef;
 use bytes::Bytes;
-use std::ops::Range;
+use std::{future::Future, ops::Range, pin::Pin};
 
 mod result;
-pub use result::{encode_parquet_arrow_batch, ParquetPartitionResults};
+pub use result::{encode_parquet_arrow_batch, ParquetPartitionResults, PreparedParquetBatch};
 
 /// The originating Runtime owns this exact immutable file receipt. Native
 /// services do not serialize it or resolve its name again in a worker.
@@ -22,6 +22,16 @@ pub struct ParquetWorkInput<'a> {
     pub file_ordinal: u64,
     pub partition: ParquetPartitionPlan,
     pub schema: SchemaRef,
+    pub projection: Box<dyn ParquetBatchProjection + 'a>,
+}
+
+/// Project verified physical batches only on the original selected caller.
+/// The process service keeps these typed values provisional until retirement.
+pub trait ParquetBatchProjection {
+    fn project<'a>(
+        &'a self,
+        batch: &'a RecordBatch,
+    ) -> Pin<Box<dyn Future<Output = crate::BuiltinResult<super::RootedValue>> + 'a>>;
 }
 
 /// Exact unfiltered physical source admitted for one native partition.
