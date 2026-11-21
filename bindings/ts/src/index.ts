@@ -341,6 +341,8 @@ export type {
   RunMatFilesystemMetadata,
   RunMatFilesystemProvider,
   RunMatWorkspaceTransfer,
+  RunMatWorkspaceScratch,
+  RunMatWorkspaceScratchBacking,
   RunMatWorkspaceDownload,
   RunMatWorkspaceUpload,
   RunMatOpenFileDialogFilter,

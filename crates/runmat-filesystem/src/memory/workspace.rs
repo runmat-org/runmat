@@ -37,7 +37,7 @@ impl crate::workspace_access::LocalWorkspaceAuthority for MemoryFsProvider {
         &self,
         request: WorkspacePublicationRequest,
     ) -> io::Result<WorkspacePublicationOutcome> {
-        publish_tree(self, request, None, true)
+        publish_tree(self, request, None, true, None)
     }
 
     fn lookup_local(
@@ -230,7 +230,19 @@ pub(super) fn publish_with_lease(
     request: WorkspacePublicationRequest,
     lease: Option<&crate::execution::ExecutionLease>,
 ) -> io::Result<WorkspacePublicationOutcome> {
-    publish_tree(provider, request, lease, false)
+    publish_tree(provider, request, lease, false, None)
+}
+
+/// A private Browser staging index stores extent records rather than file
+/// bytes. Its metadata CAS and receipt must still use the original request
+/// digest, not the arena offsets allocated for those bytes.
+#[cfg(target_arch = "wasm32")]
+pub(super) fn publish_scratch_index(
+    provider: &MemoryFsProvider,
+    request: WorkspacePublicationRequest,
+    digest: [u8; 32],
+) -> io::Result<WorkspacePublicationOutcome> {
+    publish_tree(provider, request, None, false, Some(digest))
 }
 
 fn publish_tree(
@@ -238,6 +250,7 @@ fn publish_tree(
     request: WorkspacePublicationRequest,
     lease: Option<&crate::execution::ExecutionLease>,
     local: bool,
+    original_digest: Option<[u8; 32]>,
 ) -> io::Result<WorkspacePublicationOutcome> {
     if request.edits.is_empty() || request.edits.len() > MAX_WORKSPACE_PUBLICATION_EDITS {
         return Err(invalid(
@@ -257,7 +270,10 @@ fn publish_tree(
     if size > MAX_WORKSPACE_PUBLICATION_BYTES {
         return Err(invalid("workspace publication exceeds its byte budget"));
     }
-    let digest = publication_digest(&request)?;
+    let digest = match original_digest {
+        Some(digest) => digest,
+        None => publication_digest(&request)?,
+    };
     let mut tree = provider
         .inner
         .lock()

@@ -53,12 +53,25 @@ pub(crate) fn next_transaction_file(
     after: &Path,
 ) -> io::Result<Option<PathBuf>> {
     use std::ops::Bound::{Excluded, Unbounded};
-    let tree = provider.inner.lock().map_err(|_| io::Error::other("staging snapshot lock poisoned"))?;
-    Ok(tree.entries
+    let tree = provider
+        .inner
+        .lock()
+        .map_err(|_| io::Error::other("staging snapshot lock poisoned"))?;
+    Ok(tree
+        .entries
         .range::<Path, _>((Excluded(after), Unbounded))
         .take_while(|(path, _)| path.starts_with(root))
         .find(|(_, entry)| matches!(entry, MemoryEntry::File { .. }))
         .map(|(path, _)| path.clone()))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn publish_scratch_index(
+    index: &MemoryFsProvider,
+    request: WorkspacePublicationRequest,
+    original_digest: [u8; 32],
+) -> io::Result<WorkspacePublicationOutcome> {
+    workspace::publish_scratch_index(index, request, original_digest)
 }
 
 pub(super) fn open(
