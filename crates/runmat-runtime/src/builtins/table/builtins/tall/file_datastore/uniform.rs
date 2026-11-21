@@ -1,61 +1,19 @@
 //! Retain a row suffix of compatible host batches and concatenate it once.
 
 use super::error;
+use crate::builtins::table::object::{
+    row_append::{NativeRows, TabularRowAppend},
+    table_object,
+};
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
 use crate::execution::RootedValue;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::Value;
 use std::collections::VecDeque;
 
-#[derive(PartialEq, Eq)]
-struct Schema {
-    class: String,
-    complex: bool,
-    trailing: Vec<usize>,
-}
-
-impl Schema {
-    fn read(value: &Value) -> BuiltinResult<(Self, usize)> {
-        if !matches!(
-            value,
-            Value::Num(_)
-                | Value::Int(_)
-                | Value::Tensor(_)
-                | Value::Complex(_, _)
-                | Value::ComplexTensor(_)
-                | Value::Bool(_)
-                | Value::LogicalArray(_)
-                | Value::CharArray(_)
-                | Value::String(_)
-                | Value::StringArray(_)
-                | Value::Cell(_)
-        ) || crate::dispatcher::value_contains_gpu(value)
-        {
-            return Err(incompatible(
-                "UniformRead requires compatible native host array batches",
-            ));
-        }
-        let dimensions = crate::builtins::common::shape::value_dimensions_borrowed(value)?;
-        let shape = dimensions.as_slice();
-        let mut trailing = shape.get(1..).unwrap_or_default().to_vec();
-        // Ordinal row selection and concatenation use implicit singleton
-        // axes. A trailing singleton cannot cause a false schema change.
-        while trailing.len() > 1 && trailing.last() == Some(&1) {
-            trailing.pop();
-        }
-        if trailing.is_empty() {
-            trailing.push(1);
-        }
-        Ok((
-            Self {
-                class: crate::builtins::introspection::class_identity::class_name_view(value)
-                    .to_owned(),
-                complex: matches!(value, Value::Complex(..) | Value::ComplexTensor(_)),
-                trailing,
-            },
-            shape.first().copied().unwrap_or(1),
-        ))
-    }
+enum Schema {
+    Native(NativeRows),
+    Tabular(TabularRowAppend),
 }
 
 struct Segment {
@@ -99,19 +57,38 @@ impl Suffix {
             }
             return Ok(());
         }
-        let (schema, physical) = Schema::read(value.value())?;
-        match self.schema.as_ref() {
-            Some(previous) if previous != &schema => {
+        let table = table_object(value.value());
+        let physical = match (self.schema.as_mut(), table) {
+            (Some(Schema::Tabular(schema)), Some(table)) => {
+                schema.observe(runtime, allocation, table)?
+            }
+            (Some(Schema::Native(schema)), None) => {
+                let (actual, physical) = NativeRows::read(value.value())?;
+                if actual != *schema {
+                    return Err(incompatible(
+                        "UniformRead batches changed class, complexity or trailing dimensions",
+                    ));
+                }
+                physical
+            }
+            (None, Some(table)) => {
+                let (schema, physical) = TabularRowAppend::start(runtime, allocation, table)?;
+                self.schema = Some(Schema::Tabular(schema));
+                self.empty = None;
+                physical
+            }
+            (None, None) => {
+                let (schema, physical) = NativeRows::read(value.value())?;
+                self.schema = Some(Schema::Native(schema));
+                self.empty = None;
+                physical
+            }
+            _ => {
                 return Err(incompatible(
-                    "UniformRead batches changed class, complexity or trailing dimensions",
+                    "UniformRead batches changed between tabular and native arrays",
                 ));
             }
-            None => {
-                self.schema = Some(schema);
-                self.empty = None; // A typed empty can replace a prior [].
-            }
-            Some(_) => {}
-        }
+        };
         if physical == 0 {
             if self.rows == 0 && self.empty.is_none() {
                 self.empty = Some(value);
@@ -155,13 +132,21 @@ impl Suffix {
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
     ) -> BuiltinResult<RootedValue> {
-        if let Some(empty) = self.empty {
-            return Ok(empty);
-        }
         if let Some(front) = self.segments.front_mut() {
             if front.physical_rows != front.retained_rows {
                 front.value = select(runtime, allocation, &front.value, front.retained_rows)?;
             }
+        }
+        if let Some(Schema::Tabular(schema)) = self.schema {
+            let batches = self
+                .empty
+                .iter()
+                .chain(self.segments.iter().map(|segment| &segment.value))
+                .collect();
+            return schema.finish(runtime, allocation, batches, self.rows);
+        }
+        if let Some(empty) = self.empty {
+            return Ok(empty);
         }
         let output = crate::builtins::array::shape::vertcat::concatenate_host_values(
             self.segments

@@ -10,6 +10,7 @@ pub(crate) use row_names::append_trailing_default_row_names;
 mod selectors;
 mod structure;
 mod observations;
+pub(in crate::builtins::table) mod row_append;
 mod geometry;
 pub(crate) use geometry::validate_persisted_tabular_geometry;
 pub(crate) use geometry::validate_tabular_geometry;

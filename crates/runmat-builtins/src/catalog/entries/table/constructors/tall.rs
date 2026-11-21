@@ -22,7 +22,7 @@ pub const TALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "Dense host numeric or logical array, table, timetable, or row-wise arrayDatastore over one of these sources with OutputType='same'.",
+            description: "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', or a fileDatastore over explicitly selected immutable files.",
         }],
         outputs: &[BuiltinParamDescriptor {
             name: "T",
@@ -46,18 +46,19 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         authority: BuiltinDocumentationAuthority::Catalog,
         title: Some("tall"),
         slug: Some("tall"),
-        summary: "Retain a host array or row-wise arrayDatastore until you gather it.",
+        summary: "Defer work on a host array or selected datastore until you gather it.",
         description: "`T = tall(A)` retains a host value in the current session. Use `gather(T)` to recover its class, shape, and values.",
         keywords: &["tall", "deferred", "gather", "table"],
-        related: &["gather", "arrayDatastore", "table", "timetable"],
+        related: &["gather", "tail", "arrayDatastore", "fileDatastore", "table", "timetable"],
         sections: &[BuiltinDocumentationSection {
             heading: "Supported inputs and operations",
             paragraphs: &[
                 "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
                 "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order without changing its class.",
                 "In an unrestricted session with an existing pinned input selection, a file-mode `fileDatastore` over explicit files can use its selected reader. With default nonuniform output, each file contributes one cell. `tall(ds)` does not read the files or invoke the reader; `gather(tail(T,k))` reads every file and keeps only the trailing `k` cells.",
-                "For UniformRead=true, native host array batches must have compatible trailing dimensions, class and complexity. Gather concatenates retained rows using the native array concatenation engine. The result class is unknown before executing the reader. With ReadMode='partialfile', the selected reader receives file name and userdata and returns a batch, next userdata and a scalar logical done flag. The initial userdata is an empty double matrix for each file.",
-                "Gather the value before saving it, querying its size, or applying a table predicate. Uniform tabular or custom-object batches, nonuniform partial-file output, other datastore sources, and finite-managed tall execution remain unsupported.",
+                "With `UniformRead=true`, each reader result must have compatible class, complexity and trailing dimensions. A table or timetable matches columns by variable name; the first batch sets the variable order. Tables need unnamed rows. Timetables need compatible civil datetime or duration row times. Use native host array columns or matching built-in temporal columns. RunMat learns the batch class when it runs the reader.",
+                "With `ReadMode='partialfile'` and `UniformRead=true`, the reader receives a file name and userdata. It returns the batch, the next userdata, and a scalar logical done flag. RunMat starts each file with an empty double matrix as userdata. Keep returning `false` to read another batch from the same file.",
+                "Gather the value before saving it, querying its size, or applying a table predicate. Nonuniform partial-file output, other datastore sources, custom-object batches, and finite-managed file datastore execution are unavailable.",
             ],
         }],
         examples: &[BuiltinExample {

@@ -86,7 +86,8 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "For categorical arrays, the selected rows retain the category dictionary and its ordering. With finite host memory, RunMat selects the codes through the same indexed path for standalone categorical arrays and categorical table variables.",
                 "Display still requires an unrestricted workspace. The finite tabular route requires canonical property storage and datetime or duration timetable axes. Nested table variables and variables without an indexing or temporal row owner remain unsupported.",
                 "For a tall array backed by an in-memory source or a row-wise `arrayDatastore`, `B = tail(A, k)` creates a deferred suffix. Call `gather(B)` to read those rows, or call `tail(A, k)` without an output to display them.",
-                "An explicitly pinned `fileDatastore` in file mode with its default nonuniform output yields one cell per file. UniformRead=true accepts compatible native host array batches in file or partial-file mode. Assigned `tail` defers reading. At gather or display, the selected reader processes every batch in source order and RunMat collects only the requested trailing rows. The reader controls each batch's contents and memory use. This route requires an unrestricted session and the original pinned input selection. Uniform tabular and custom-object batches, nonuniform partial-file output, and Parquet datastore sources are unavailable.",
+                "For an explicitly pinned `fileDatastore` in file mode, the default nonuniform output yields one cell per file. `UniformRead=true` accepts compatible native host array batches, unnamed tables, and timetables with compatible civil datetime or duration row times. These uniform batches also work with `ReadMode='partialfile'`.",
+                "An assigned `tail` defers reading. When you gather or display the result, the selected reader processes every batch in source order. RunMat retains the requested suffix and the table metadata needed for that result; the reader controls how much data each batch uses. This route requires an unrestricted session and the original pinned input selection. Nonuniform partial-file output and Parquet datastore sources are unavailable.",
                 "From the client, use `B = tail(D, k)` to select the last global rows of a distributed numeric or logical array whose native owner retains every partition. The result stays distributed. This form requires an unrestricted workspace and supports replicated arrays and one-dimensional block and cyclic distributions. Two-dimensional block-cyclic and custom distributions do not support this form.",
                 "Call `tail(D, k)` without an output to display just the selected rows if the owner permits materialization and they fit the console preview budget. The call leaves `ans` unchanged and creates no distributed value.",
             ],
@@ -122,6 +123,10 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 kind: BuiltinEvidenceKind::IntegrationTest,
                 label: "Client distributed row suffix and partition geometry",
                 location: "crates/runmat-core/src/tests.rs",
+            }, BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::IntegrationTest,
+                label: "Selected file datastore callback batches and tabular row-axis preservation",
+                location: "crates/runmat-runtime/src/builtins/table/builtins/tall/file_datastore.rs",
             }],
             ..BuiltinDocumentationEvidence::EMPTY
         },

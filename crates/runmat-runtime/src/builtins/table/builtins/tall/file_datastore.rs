@@ -471,7 +471,29 @@ mod tests {
         crate::call_builtin_async_in_context(runtime, name, args).await
     }
 
-    async fn verify_partial_reader(runtime: &RuntimeContext) {
+    #[derive(Clone, Copy)]
+    enum ReaderRows {
+        Numeric,
+        Table,
+        Timetable,
+    }
+
+    async fn verify_partial_readers(runtime: &RuntimeContext) {
+        for rows in [
+            ReaderRows::Numeric,
+            ReaderRows::Table,
+            ReaderRows::Timetable,
+        ] {
+            verify_partial_reader(runtime, rows).await;
+        }
+    }
+
+    async fn verify_partial_reader(runtime: &RuntimeContext, rows: ReaderRows) {
+        use crate::builtins::table::{
+            object::{replace_struct_fields, sync_table_properties, table_public_properties},
+            prelude::{DESCRIPTION, TABLE_CLASS, TIMETABLE_CLASS, VARIABLE_UNITS},
+            table_variable_names_from_object, table_variables_ref, timetable_row_times,
+        };
         let original = runtime.cancellation();
         let mut reader =
             crate::execution::scoped_callable::Scope::new(Some(runtime), Some(&original)).unwrap();
@@ -529,23 +551,86 @@ mod tests {
                         let content = runmat_filesystem::read_async(&path).await.unwrap();
                         let content = std::str::from_utf8(&content).unwrap();
                         let line = content.lines().nth(index).expect("partial record");
-                        let numbers = line
+                        let mut numbers: Vec<f64> = line
                             .split_whitespace()
                             .map(|number| number.parse::<f64>().unwrap())
                             .collect();
+                        let data = match rows {
+                            ReaderRows::Numeric => {
+                                Value::Tensor(Tensor::new(numbers, vec![1, 2]).unwrap())
+                            }
+                            ReaderRows::Table | ReaderRows::Timetable => {
+                                let observation = numbers[0];
+                                let names = if observation != 1.0 {
+                                    numbers.reverse();
+                                    ["B", "A"]
+                                } else {
+                                    ["A", "B"]
+                                };
+                                let names = Value::StringArray(
+                                    StringArray::new(
+                                        names.into_iter().map(str::to_owned).collect(),
+                                        vec![1, 2],
+                                    )
+                                    .unwrap(),
+                                );
+                                let mut args = numbers.into_iter().map(Value::Num).collect::<Vec<_>>();
+                                args.extend([Value::from("VariableNames"), names]);
+                                let name = if matches!(rows, ReaderRows::Timetable) {
+                                    let times = crate::builtins::duration::duration_object_from_days_tensor(
+                                        Some(runtime),
+                                        Tensor::new(vec![observation], vec![1, 1]).unwrap(),
+                                        "d",
+                                    )?;
+                                    args.extend([Value::from("RowTimes"), times]);
+                                    "timetable"
+                                } else {
+                                    "table"
+                                };
+                                let value = call(runtime, name, &args).await?;
+                                if observation == 1.0 || observation == 4.0 {
+                                    let Value::Object(mut table) = value.value().clone() else {
+                                        panic!("tabular callback output");
+                                    };
+                                    let updates = if observation == 1.0 {
+                                        vec![(DESCRIPTION, Value::string("first batch"))]
+                                    } else {
+                                        let units = StringArray::new(
+                                            vec!["s".to_owned(), "m".to_owned()],
+                                            vec![1, 2],
+                                        )
+                                        .unwrap();
+                                        vec![
+                                            (DESCRIPTION, Value::string("later batch")),
+                                            (VARIABLE_UNITS, Value::StringArray(units)),
+                                        ]
+                                    };
+                                    let properties = table_public_properties(&table)?;
+                                    let (properties, _lease) = replace_struct_fields(
+                                        Some(runtime),
+                                        &properties,
+                                        &updates,
+                                    )?;
+                                    sync_table_properties(Some(runtime), &mut table, properties)?;
+                                    Value::Object(table)
+                                } else {
+                                    value.value().clone()
+                                }
+                            }
+                        };
                         (
-                            Tensor::new(numbers, vec![1, 2]).unwrap(),
+                            data,
                             index + 1,
                             index + 1 == content.lines().count(),
                         )
                     } else {
                         // Explicit initialization can advance the reader
                         // without yielding a row or ending the file.
-                        (Tensor::new(Vec::new(), vec![0, 0]).unwrap(), 0, false)
+                        (Value::Tensor(Tensor::zeros(vec![0, 0])), 0, false)
                     };
                     observed.set(observed.get() + 1);
                     let outputs = runmat_value::ValueSequence::comma_separated(vec![
-                        Value::Tensor(data),
+                        data,
                         Value::Int(runmat_value::IntValue::U32(next as u32)),
                         Value::Bool(done),
                     ])
@@ -561,14 +646,62 @@ mod tests {
             panic!("partial reader completes normally")
         };
         assert_eq!(visits.get(), 7);
-        let Value::Tensor(result) = result.value() else {
-            panic!("partial rows are concatenated")
-        };
-        assert_eq!(result.shape(), [4, 2]);
-        assert_eq!(
-            result.materialize_f64(),
-            [2., 3., 4., 5., 12., 13., 14., 15.]
-        );
+        match rows {
+            ReaderRows::Numeric => {
+                let Value::Tensor(result) = result.value() else {
+                    panic!("partial rows are concatenated")
+                };
+                assert_eq!(result.shape(), [4, 2]);
+                assert_eq!(
+                    result.materialize_f64(),
+                    [2., 3., 4., 5., 12., 13., 14., 15.]
+                );
+            }
+            ReaderRows::Table | ReaderRows::Timetable => {
+                let Value::Object(result) = result.value() else {
+                    panic!("partial tabular rows retain their class")
+                };
+                assert!(result.is_class(if matches!(rows, ReaderRows::Timetable) {
+                    TIMETABLE_CLASS
+                } else {
+                    TABLE_CLASS
+                }));
+                assert_eq!(
+                    table_variable_names_from_object(result).unwrap(),
+                    ["A", "B"]
+                );
+                let columns = table_variables_ref(result).unwrap().unwrap();
+                for (name, expected) in [("A", [2., 3., 4., 5.]), ("B", [12., 13., 14., 15.])] {
+                    let Some(Value::Tensor(values)) = columns.fields.get(name) else {
+                        panic!("tabular numeric column")
+                    };
+                    assert_eq!(values.shape(), [4, 1]);
+                    assert_eq!(values.materialize_f64(), expected);
+                }
+                let metadata = table_public_properties(result).unwrap();
+                assert_eq!(
+                    metadata.fields.get(DESCRIPTION),
+                    Some(&Value::string("first batch"))
+                );
+                let Some(Value::StringArray(units)) = metadata.fields.get(VARIABLE_UNITS) else {
+                    panic!("tabular variable units")
+                };
+                assert_eq!(units.data()[0].as_str(), Some("m"));
+                assert_eq!(units.data()[1].as_str(), Some("s"));
+                if matches!(rows, ReaderRows::Timetable) {
+                    let Some(Value::Object(times)) = timetable_row_times(result).unwrap() else {
+                        panic!("timetable retains its typed row axis")
+                    };
+                    assert!(times.is_class(runmat_types::standard::DURATION));
+                    let Some(Value::Tensor(times)) =
+                        times.property(runmat_builtins::DURATION_DAYS_PROPERTY)
+                    else {
+                        panic!("duration payload")
+                    };
+                    assert_eq!(times.materialize_f64(), [2., 3., 4., 5.]);
+                }
+            }
+        }
     }
 
     #[test]
@@ -707,7 +840,7 @@ mod tests {
                         grouped.materialize_f64(),
                         [2., 3., 4., 5., 12., 13., 14., 15.]
                     );
-                    verify_partial_reader(&runtime).await;
+                    verify_partial_readers(&runtime).await;
                     tail
                 })
                 .await
