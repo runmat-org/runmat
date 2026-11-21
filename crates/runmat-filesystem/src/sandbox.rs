@@ -1024,24 +1024,49 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[test]
     fn local_capability_will_not_follow_a_replaced_mount() {
+        use std::io::Read;
+
         let temp = tempdir().unwrap();
         let selected = temp.path().join("selected");
+        let previous = temp.path().join("previous");
         let provider: Arc<dyn FsProvider> =
             Arc::new(SandboxFsProvider::new(selected.clone()).unwrap());
         let path = Path::new("/index.json");
         executor::block_on(provider.atomic_replace(path, b"old")).unwrap();
-        let mut input = executor::block_on(provider.open_bounded_input(path)).unwrap().unwrap();
+        let mut input = executor::block_on(provider.open_bounded_input(path))
+            .unwrap()
+            .unwrap();
         let lease = crate::capture_resource_lease_for_effect(provider.clone())
             .unwrap()
             .unwrap();
-        fs::rename(&selected, temp.path().join("previous")).unwrap();
+        assert!(lease.is_valid());
+        assert!(provider.supports_atomic_replace());
+        assert_eq!(input.resource_revision(), lease.contract().revision);
+        let mut prefix = [0; 1];
+        input.read_exact(&mut prefix).unwrap();
+        assert_eq!(&prefix, b"o");
+
+        // NTFS checks for open descendants when renaming a directory, even
+        // when the child cursor shares delete access. Retire just that cursor;
+        // keep the captured lease and the original directory identity handle.
+        #[cfg(windows)]
+        drop(input);
+        fs::rename(&selected, &previous).expect("move the still-leased original root");
         fs::create_dir(&selected).unwrap();
         fs::write(selected.join("index.json"), b"replacement mount").unwrap();
 
         assert!(!lease.is_valid());
         assert!(!provider.supports_atomic_replace());
+        #[cfg(unix)]
         assert_eq!(
-            std::io::Read::read(&mut input, &mut [0; 3]).unwrap_err().kind(),
+            input.read(&mut [0; 3]).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            executor::block_on(provider.open_bounded_input(path))
+                .err()
+                .expect("old authority cannot open a cursor in the replacement root")
+                .kind(),
             ErrorKind::PermissionDenied
         );
         assert_eq!(
@@ -1050,8 +1075,18 @@ mod tests {
                 .kind(),
             ErrorKind::PermissionDenied
         );
-        assert_eq!(fs::read(selected.join("index.json")).unwrap(), b"replacement mount");
-        assert!(!selected.join(".artifacts").exists(), "no journal is created in the substituted root");
+        assert_eq!(fs::read(previous.join("index.json")).unwrap(), b"old");
+        assert!(
+            !selected.join(".artifacts").exists(),
+            "no journal is created in the substituted root"
+        );
+        let fresh = SandboxFsProvider::new(selected).unwrap();
+        let mut rebound = executor::block_on(fresh.open_bounded_input(path))
+            .unwrap()
+            .expect("newly selected root supplies an ordinary cursor");
+        let mut bytes = [0; b"replacement mount".len()];
+        rebound.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"replacement mount");
     }
 
     #[test]
