@@ -1,10 +1,11 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use runmat_hir::FunctionId;
 use runmat_runtime::source_context::SelectedProgramSourceOwner;
-use runmat_types::ClassIdentity;
+use runmat_types::{ClassIdentity, ClassMethodOwner, ClassMethodRole};
 
 use super::{checked_class_instruction, mex, selected_declarations_from, Instr};
 use crate::FunctionRegistry;
@@ -165,6 +166,39 @@ impl SelectedDeclarationProduct {
 }
 
 impl SelectedClassProduct {
+    /// Inherited instance bodies are a receiver dependency even when a
+    /// superclass has no authored constructor to call. The compiler's
+    /// declaration stream selects the ancestry; the caller must still admit
+    /// each method against its exact executable and source owners.
+    pub(crate) fn declared_instance_method_owners(
+        instructions: &[Instr],
+        selected_class: &ClassIdentity,
+    ) -> Result<HashSet<ClassMethodOwner>, runmat_runtime::RuntimeError> {
+        let (declarations, _) = selected_declarations_from(instructions, selected_class)?;
+        Ok(declarations
+            .into_iter()
+            .filter_map(|instruction| match instruction {
+                Instr::RegisterClass { name, methods, .. } => Some((name, methods)),
+                _ => None,
+            })
+            .flat_map(|(class, methods)| {
+                methods
+                    .iter()
+                    .filter(|method| {
+                        method.role == ClassMethodRole::Ordinary
+                            && !method.is_static
+                            && !method.is_abstract
+                    })
+                    .map(move |method| ClassMethodOwner {
+                        declaring_class: class.clone(),
+                        method: method.name.clone(),
+                        is_static: false,
+                        role: ClassMethodRole::Ordinary,
+                    })
+            })
+            .collect())
+    }
+
     /// Capture class-only ancestry from the exact generation selected at
     /// constructor publication. Each retained declaration includes only
     /// immutable code/source/foreign facts and port-free static target

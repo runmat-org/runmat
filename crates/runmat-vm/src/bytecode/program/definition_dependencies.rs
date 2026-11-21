@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use runmat_execution::executable::{ExecutableStaticCaller, ExecutableStaticImportKind};
 use runmat_hir::FunctionId;
+use runmat_types::ClassMethodRole;
 use runmat_value::FunctionDefinitionOwner;
 
 use super::{
     function_remap::{self, FunctionReferenceKind},
-    super_constructor_dependencies, FunctionRegistry, SuperConstructorDependencyError,
+    super_constructor_dependencies, BytecodeSourceRef, FunctionBytecode, FunctionRegistry,
+    SuperConstructorDependencyError,
 };
 
 pub(super) fn owners(
@@ -48,6 +50,7 @@ pub(super) fn owners_with_capture(
         if let Some(parent) = body.lexical_parent {
             pending.push(parent);
         }
+        extend_selected_receiver_methods(registry, body, &mut pending)?;
         // A selected import is keyed by the compiler's instruction site.
         // Its counted target lease is issued separately with the bound
         // callable; pushing its numeric ID here could retain a newer body
@@ -164,6 +167,71 @@ pub(super) fn owners_with_capture(
         }
     }
     Ok(owners)
+}
+
+fn extend_selected_receiver_methods(
+    registry: &FunctionRegistry,
+    constructor: &FunctionBytecode,
+    pending: &mut Vec<FunctionId>,
+) -> Result<(), SuperConstructorDependencyError> {
+    let Some(owner) = constructor
+        .class_method_owner
+        .as_ref()
+        .filter(|owner| owner.role == ClassMethodRole::Constructor && !owner.is_static)
+    else {
+        return Ok(());
+    };
+    let Some(product) = constructor.selected_executable_product.as_ref() else {
+        // Unissued compiler/provisional registries have no authority to
+        // select source bodies from this declaration-only dependency.
+        return Ok(());
+    };
+    let is_same_product = |body: &FunctionBytecode| {
+        body.selected_executable_product
+            .as_ref()
+            .is_some_and(|candidate| Rc::ptr_eq(candidate, product))
+            && body.selected_source_owner.as_ref().is_some_and(|issuer| {
+                issuer.is_live()
+                    && issuer.same_issuance(product.source_owner())
+                    && body
+                        .source_id
+                        .and_then(BytecodeSourceRef::runtime)
+                        .is_some_and(|source| issuer.owns_source(source))
+            })
+    };
+    if !is_same_product(constructor) {
+        return Err(SuperConstructorDependencyError::MissingOrigin);
+    }
+    let methods = crate::SelectedClassProduct::declared_instance_method_owners(
+        &constructor.instructions,
+        &owner.declaring_class,
+    )
+    .map_err(|_| SuperConstructorDependencyError::ConflictingDeclaration)?;
+    if methods.is_empty() {
+        return Ok(());
+    }
+    let first = pending.len();
+    let mut seen = HashSet::new();
+    for candidate in registry.functions.values() {
+        let Some(owner) = candidate
+            .class_method_owner
+            .as_ref()
+            .filter(|owner| methods.contains(*owner))
+        else {
+            continue;
+        };
+        // Only this exact compilation can supply an implicit edge. Explicitly
+        // admitted dependencies in another product keep their existing route.
+        if !is_same_product(candidate) {
+            continue;
+        }
+        if !seen.insert(owner) {
+            return Err(SuperConstructorDependencyError::AmbiguousTarget);
+        }
+        pending.push(candidate.function);
+    }
+    pending[first..].sort_unstable();
+    Ok(())
 }
 
 #[cfg(test)]
