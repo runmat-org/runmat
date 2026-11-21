@@ -160,7 +160,9 @@ async fn await_row_preview_stage<T>(
         runtime.execution().clone(),
         authority.cancellation_token(),
     );
-    let mut stage = std::pin::pin!(runtime.scope(stage));
+    check()?;
+    let scope = runtime.prepare_poll_scope()?;
+    let mut stage = std::pin::pin!(scope.construct_result_unboxed(|_| stage));
     budget
         .await_cancellable(std::future::poll_fn(|cx| {
             let _scope = runtime.enter();
