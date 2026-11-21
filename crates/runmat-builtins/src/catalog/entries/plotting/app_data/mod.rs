@@ -109,8 +109,9 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Choose an object and name",
         paragraphs: &[
-            "Use a live graphics handle, such as a figure, axes, chart, legend, text object, or axis ruler. Use `groot` to share data at the graphics root within your session.",
-            "Start the name with an ASCII letter and use ASCII letters, digits, or underscores up to `namelengthmax`. Names are case sensitive. Storing a value under the same object and name replaces the previous value.",
+            "Pass a single live handle, such as a figure, axes, chart, legend, text object, axis ruler, or app control. Use `groot` to share data at the graphics root within your session.",
+            "Use a character vector or string scalar as the name. Start with an ASCII letter, then use ASCII letters, digits, or underscores up to `namelengthmax`. Names are case sensitive. Writing the same name on the same object replaces the value.",
+            "Read the value by name or read the fields of the struct returned by `getappdata(obj)`. These names do not become graphics properties. RunMat retains GPU and distributed values as handles without gathering their data.",
         ],
     },
     BuiltinDocumentationSection {
@@ -118,7 +119,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         paragraphs: &[
             "Deleting an object retires its data. For example, hiding a legend preserves its data, but deleting it with `legend('off')` does not. Clearing a figure keeps the figure's data and retires the data on removed children.",
             "An overwrite or close in the originating session releases revoked values before returning. Closure from another context can revoke the handle immediately, but physical cleanup must run in the originating session.",
-            "Pass a scalar handle returned by RunMat. Axes and chart handles retire with their objects and never refer to a later replacement. In a session with a finite host-memory limit, RunMat charges storage and readback to that session.",
+            "Use the handle returned for the object. Retired axes and chart handles cannot address a replacement at the same position. When the session has a finite host-memory limit, RunMat charges storage and readback to it.",
         ],
     },
 ];
@@ -189,6 +190,11 @@ pub const SETAPPDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             runmat_types::EffectKind::MayThrow,
         ],
         ..crate::GROOT_CATALOG_ENTRY.contract
+    },
+    placement: BuiltinPlacementContract {
+        residency: BuiltinResidencyPolicy::PreserveInputs,
+        distributed: BuiltinDistributedPolicy::InspectHandles,
+        ..crate::GROOT_CATALOG_ENTRY.placement
     },
     suppress_auto_output: true,
     ..crate::GROOT_CATALOG_ENTRY
