@@ -209,6 +209,11 @@ impl DatastoreProjectionOptions {
         self.row_filter.is_some()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::builtins::table) fn naming_rule(&self) -> ParquetVariableNamingRule {
+        self.naming.unwrap_or_default()
+    }
+
     fn validate(&self) -> BuiltinResult<()> {
         if self.output == Some(ParquetOutputType::Table) && self.row_times.is_some() {
             return Err(invalid_argument(

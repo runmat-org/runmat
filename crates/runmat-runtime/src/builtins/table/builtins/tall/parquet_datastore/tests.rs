@@ -839,6 +839,35 @@ async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
         typed_ids(&read().await.unwrap()),
         [FIRST, FIRST + 1].map(NumericScalar::U64)
     );
+    store("VariableNamingRule", Value::from("preserve"))
+        .await
+        .unwrap();
+    let preserved = inventory_property(runtime, &ds, "VariableNames")
+        .await
+        .unwrap();
+    assert_eq!(preserved.value(), variables.value());
+    assert!(store("VariableNames", names(&["not_enough"]))
+        .await
+        .is_err());
+    assert!(store("SelectedVariableNames", names(&["unknown_column"]))
+        .await
+        .is_err());
+    store(
+        "VariableNames",
+        names(&["id", "note", "When", "clock", "flag"]),
+    )
+    .await
+    .unwrap();
+    store("SelectedVariableNames", names(&["flag", "id"]))
+        .await
+        .unwrap();
+    let selection = inventory_property(runtime, &ds, "SelectedVariableNames")
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::builtins::table::parsing::string_list(selection.value()).unwrap(),
+        ["flag", "id"]
+    );
 
     let original = cursor::snapshot(ds.value(), "test").unwrap();
     let active = original

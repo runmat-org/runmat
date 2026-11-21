@@ -315,11 +315,14 @@ pub(super) async fn store_handle(
             let selected =
                 SelectedHandleMutation::capture(context, &handle).map_err(publication_error)?;
             #[cfg(not(target_arch = "wasm32"))]
-            if crate::builtins::table::builtins::tall::replaces_files(selected.original(), &field) {
+            if crate::builtins::table::builtins::tall::needs_prepared_store(
+                selected.original(),
+                &field,
+            ) {
                 let original = selected.original().clone();
                 let (replacement, fence) =
-                    crate::builtins::table::builtins::tall::prepare_files_store(
-                        context, &original, &rhs,
+                    crate::builtins::table::builtins::tall::prepare_metadata_store(
+                        context, &original, &field, &rhs,
                     )
                     .await?;
                 let replacement =

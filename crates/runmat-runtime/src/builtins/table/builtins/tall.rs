@@ -22,7 +22,7 @@ pub(in crate::builtins::table) mod input;
 pub(super) mod parquet_datastore;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use parquet_datastore::{
-    prepare_files_store, replaces_files, rewind_read_size_store, scalar_store_rewinds,
+    needs_prepared_store, prepare_metadata_store, rewind_read_size_store, scalar_store_rewinds,
 };
 pub(crate) mod read_all;
 mod suffix;

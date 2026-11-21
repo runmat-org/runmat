@@ -9,9 +9,11 @@ use std::{collections::HashSet, path::Path, sync::Arc};
 
 const CALLER: &str = "parquetDatastore";
 
-pub(crate) fn replaces_files(object: &ObjectInstance, field: &str) -> bool {
-    field == "Files"
-        && object.is_class(PARQUET_DATASTORE_CLASS)
+pub(crate) fn needs_prepared_store(object: &ObjectInstance, field: &str) -> bool {
+    matches!(
+        field,
+        "Files" | "VariableNames" | "SelectedVariableNames" | "VariableNamingRule"
+    ) && object.is_class(PARQUET_DATASTORE_CLASS)
         && object.parquet_datastore_cursor().is_some()
 }
 
@@ -83,30 +85,31 @@ pub(in crate::builtins::table::builtins::tall) async fn read_property(
         .await
 }
 
-pub(crate) struct FilesStoreFence<'a> {
+pub(crate) struct MetadataStoreFence<'a> {
     runtime: &'a RuntimeContext,
     allocation: CapturedHostAllocation,
     generation: Weak<()>,
     _original: ParquetDatastoreTransaction<'a>,
 }
 
-impl FilesStoreFence<'_> {
+impl MetadataStoreFence<'_> {
     pub(crate) fn check(&self) -> BuiltinResult<()> {
         let _scope = self.runtime.enter();
         BatchAuthority::selected(self.runtime, &self.allocation, &self.generation)?.check()
     }
 }
 
-pub(crate) async fn prepare_files_store<'a>(
+pub(crate) async fn prepare_metadata_store<'a>(
     runtime: Option<&'a RuntimeContext>,
     original: &'a ObjectInstance,
+    field: &str,
     value: &Value,
-) -> BuiltinResult<(ObjectInstance, FilesStoreFence<'a>)> {
+) -> BuiltinResult<(ObjectInstance, MetadataStoreFence<'a>)> {
     let runtime = runtime.ok_or_else(|| {
         error(
             CALLER,
-            "RunMat:parquetDatastore:SelectedFilesStore",
-            "assigning Files requires the original selected native workspace",
+            "RunMat:parquetDatastore:MetadataContextRequired",
+            "assigning Parquet file or variable metadata requires the original selected native workspace",
         )
     })?;
     runtime
@@ -119,15 +122,30 @@ pub(crate) async fn prepare_files_store<'a>(
             descriptor_batch_rows(runtime, original, CALLER)?;
             let (transaction, source) = cursor::begin(runtime, &allocation, original, CALLER)?;
             let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
-            let replacement =
-                prepare(&authority, original, value, source.generation.clone()).await?;
+            let replacement = if field == "Files" {
+                prepare_inventory(&authority, original, value, source.generation.clone()).await?
+            } else {
+                let mut replacement =
+                    prepare_variable_metadata(&authority, original, field, value, &source.paths)
+                        .await?;
+                if transaction.source().is_none() {
+                    let session = runtime.session_lease();
+                    let owner = ParquetDatastoreCursor::new(Some(session.clone()));
+                    owner
+                        .begin(&session)
+                        .and_then(|prepared| prepared.observe(source.clone()))
+                        .map_err(|cause| cursor::owner_error(CALLER, cause))?;
+                    replacement = replacement.with_parquet_datastore_cursor(owner);
+                }
+                replacement
+            };
             authority.check()?;
             Ok::<_, crate::RuntimeError>((replacement, transaction, source.generation.clone()))
         })
         .await?;
     Ok((
         replacement,
-        FilesStoreFence {
+        MetadataStoreFence {
             runtime,
             allocation,
             generation,
@@ -136,7 +154,7 @@ pub(crate) async fn prepare_files_store<'a>(
     ))
 }
 
-async fn prepare(
+async fn prepare_inventory(
     authority: &BatchAuthority<'_>,
     original: &ObjectInstance,
     value: &Value,
@@ -209,29 +227,8 @@ async fn prepare(
     }
     let projected = inventory.files(cell)?;
     let folders = inventory.folders()?;
-    let mut replacement = original.clone();
     let updates = [("Files", &projected), ("Folders", &folders)];
-    crate::execution::object::replacement::replace_properties_captured(
-        runtime,
-        allocation,
-        &mut replacement,
-        updates.into_iter(),
-        |message, cause| {
-            host_allocation_runtime_error(
-                Some(runtime),
-                "RunMat:parquetDatastore:Files",
-                message,
-                cause,
-            )
-        },
-        |message| {
-            crate::build_runtime_error(message)
-                .with_builtin(CALLER)
-                .with_identifier("RunMat:parquetDatastore:Files")
-                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-                .build()
-        },
-    )?;
+    let replacement = replace_metadata(authority, original, updates.into_iter())?;
     let cursor = ParquetDatastoreCursor::bound(
         runtime.session_lease(),
         Arc::new(ParquetDatastoreSource {
@@ -243,6 +240,93 @@ async fn prepare(
     Ok(replacement.with_parquet_datastore_cursor(cursor))
 }
 
+async fn prepare_variable_metadata(
+    authority: &BatchAuthority<'_>,
+    original: &ObjectInstance,
+    field: &str,
+    value: &Value,
+    paths: &[PathBuf],
+) -> BuiltinResult<ObjectInstance> {
+    use runmat_builtins::{ParquetDatastoreControl, ParquetVariableNamingRule};
+    let control = ParquetDatastoreControl::parse(field).ok_or_else(|| invalid(CALLER))?;
+    let original_controls = DatastoreProjectionOptions::from_descriptor(original)?;
+    let mut controls = original_controls.clone();
+    controls.set(control, value)?;
+    let runtime = authority.runtime;
+    let allocation = authority.allocation;
+    let check = || authority.check();
+    let mut locations =
+        locations::Cursor::new(paths, locations::Options::parquet(original, CALLER)?);
+    let file = authority
+        .guard(locations.next_file(&authority.input, runtime, CALLER))
+        .await?
+        .ok_or_else(|| invalid(CALLER))?;
+    let preserve_names = if control == ParquetDatastoreControl::VariableNamingRule
+        && original_controls.naming_rule() == ParquetVariableNamingRule::Modify
+        && controls.naming_rule() == ParquetVariableNamingRule::Preserve
+    {
+        let names = authority
+            .guard(PinnedParquetBatches::variable_names(
+                runtime,
+                allocation,
+                &file,
+                &original_controls,
+                false,
+                &check,
+            ))
+            .await?;
+        Some(names_array(&names, true, false)?)
+    } else {
+        None
+    };
+    let replacement = replace_metadata(
+        authority,
+        original,
+        std::iter::once((field, value)).chain(
+            preserve_names
+                .as_ref()
+                .map(|value| ("VariableNames", value)),
+        ),
+    )?;
+    let controls = DatastoreProjectionOptions::from_descriptor(&replacement)?;
+    authority
+        .guard(PinnedParquetBatches::prepare_binding(
+            runtime, allocation, &file, &controls, &check,
+        ))
+        .await?;
+    Ok(replacement)
+}
+
+fn replace_metadata<'a>(
+    authority: &BatchAuthority<'_>,
+    original: &ObjectInstance,
+    updates: impl Iterator<Item = (&'a str, &'a Value)> + Clone,
+) -> BuiltinResult<ObjectInstance> {
+    let runtime = authority.runtime;
+    let mut replacement = original.clone();
+    crate::execution::object::replacement::replace_properties_captured(
+        runtime,
+        authority.allocation,
+        &mut replacement,
+        updates,
+        |message, cause| {
+            host_allocation_runtime_error(
+                Some(runtime),
+                "RunMat:parquetDatastore:Metadata",
+                message,
+                cause,
+            )
+        },
+        |message| {
+            crate::build_runtime_error(message)
+                .with_builtin(CALLER)
+                .with_identifier("RunMat:parquetDatastore:Metadata")
+                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+                .build()
+        },
+    )?;
+    Ok(replacement)
+}
 #[derive(Default)]
 struct InventoryReadback {
     files: Vec<String>,
