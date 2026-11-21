@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "parquet_ranges.rs"]
+mod ranges;
+
 pub(super) async fn witness() {
     if !cfg!(any(target_os = "linux", windows)) {
         let root = tempfile::tempdir().unwrap();
@@ -8,7 +11,7 @@ pub(super) async fn witness() {
         let service = NativeExecutionService::new(config)
             .unwrap()
             .with_selected_parquet_worker();
-        assert!(service.selected_parquet_worker_count().is_err());
+        assert!(service.selected_parquet_pool().is_err());
         return;
     }
     use runmat_filesystem::{
@@ -35,16 +38,18 @@ pub(super) async fn witness() {
             workers: Some(2),
         })
         .unwrap();
-    assert_eq!(execution.selected_parquet_worker_count().unwrap(), 2);
+    assert_eq!(execution.selected_parquet_pool().unwrap(), pool);
     let runtime = RuntimeContext::new(execution.clone());
     let _lock = runmat_filesystem::provider_override_lock();
     let base = Arc::new(MemoryFsProvider::with_current_dir("/parquet"));
     base.create_dir_all(Path::new("/parquet")).await.unwrap();
     let _selected_provider = runmat_filesystem::replace_provider(base.clone());
-    let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
     let call = call_builtin_async_in_context;
     let mut selected = Vec::new();
-    for (file, data) in [("a", vec![1.0, 2.0, 3.0]), ("b", vec![101.0, 102.0])] {
+    for (file, data, days) in [
+        ("a", vec![1.0, 2.0, 3.0], vec![0.375, 0.125, 0.375]),
+        ("b", vec![101.0, 102.0], vec![0.625, 0.25]),
+    ] {
         // Each file-mode partition has multiple physical batches. The real
         // parent must consume them in order and still settle both workers.
         let row_groups = Value::Tensor(
@@ -74,11 +79,17 @@ pub(super) async fn witness() {
         );
         category.insert("Ordinal".into(), Value::Bool(true));
         category.insert("Protected".into(), Value::Bool(true));
+        let axis = Value::Tensor(runmat_value::Tensor::new(days, shape.clone()).unwrap());
+        let axis = call(&runtime, "days", &[axis]).await.unwrap();
         let column = Value::Tensor(runmat_value::Tensor::new(data, shape).unwrap());
         let table = call(
             &runtime,
             "table",
-            &[column, Value::Object(category.finish())],
+            &[
+                column,
+                Value::Object(category.finish()),
+                axis.value().clone(),
+            ],
         )
         .await
         .unwrap();
@@ -116,9 +127,15 @@ pub(super) async fn witness() {
             },
         });
     }
+    let ranges = Arc::new(ranges::RangeProvider {
+        base: base.clone(),
+        pause: Default::default(),
+    });
+    let _range_only_provider = runmat_filesystem::replace_provider(ranges.clone());
+    let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
     let input = Arc::new(
         PinnedFsProvider::new(
-            base.clone(),
+            ranges.clone(),
             InputManifest {
                 snapshot_id: "parquet-native-conformance".into(),
                 entries: selected,
@@ -222,20 +239,121 @@ pub(super) async fn witness() {
                     Some(runmat_value::NumericScalar::F64(expected))
                 );
             }
+            let selected_variables = Value::StringArray(
+                runmat_value::StringArray::new(vec!["Var2".into(), "Var1".into()], vec![1, 2])
+                    .unwrap(),
+            );
+            let timed = call(
+                &runtime,
+                "parquetDatastore",
+                &[
+                    file_set.value().clone(),
+                    Value::from("OutputType"),
+                    Value::from("timetable"),
+                    Value::from("RowTimes"),
+                    Value::from("Var3"),
+                    Value::from("SelectedVariableNames"),
+                    selected_variables,
+                ],
+            )
+            .await
+            .unwrap();
+            let read_timed = |parallel| {
+                let runtime = &runtime;
+                let args = [
+                    timed.value().clone(),
+                    Value::from("UseParallel"),
+                    Value::Bool(parallel),
+                ];
+                async move { call(runtime, "readall", &args).await.unwrap() }
+            };
+            let serial = read_timed(false).await;
+            let parallel = read_timed(true).await;
+            assert_eq!(parallel.value(), serial.value());
+            let Value::Object(timetable) = parallel.value() else {
+                panic!("typed timetable");
+            };
+            assert!(timetable.is_class(runmat_types::standard::TIMETABLE));
+            let Some(Value::Struct(properties)) = timetable.property("Properties") else {
+                panic!("timetable properties");
+            };
+            let Some(Value::StringArray(names)) = properties.fields.get("VariableNames") else {
+                panic!("selected variables");
+            };
+            assert_eq!(names.data().iter().map(|name| name.as_str()).collect::<Vec<_>>(), [Some("Var2"), Some("Var1")]);
+            let axis = call(&runtime, "days", &[properties.fields["RowTimes"].clone()])
+                .await
+                .unwrap();
+            let Value::Tensor(days) = axis.value() else {
+                panic!("typed duration row times");
+            };
+            assert_eq!(days.shape(), &[5, 1]);
+            assert_eq!(days.as_f64_slice().unwrap(), &[0.625, 0.25, 0.375, 0.125, 0.375]);
             datastore
         })
         .await
         .unwrap();
+    let parallel_args = [
+        datastore.value().clone(),
+        Value::from("UseParallel"),
+        Value::Bool(true),
+    ];
+    let (retired, smaller) = ranges::during_worker_reads(
+        &ranges,
+        pinned.run(call(&runtime, "readall", &parallel_args)),
+        async {
+            // Resize retires the handle generation without cancelling the
+            // entire scheduler scope. An old read must not join the new pool.
+            execution
+                .ensure_pool(PoolRequest {
+                    backend: Some(runmat_execution::PoolBackend::LocalProcesses),
+                    workers: Some(1),
+                })
+                .unwrap()
+        },
+    )
+    .await;
+    assert_eq!(smaller.workers, 1);
+    assert_ne!(smaller.handle, pool.handle);
+    let error = retired.unwrap().unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:parallel:UnknownHandle"));
+    // A new invocation may use the replacement once the original attempts
+    // have settled. It receives the same exact inputs, not a partial result.
+    let replacement = execution
+        .ensure_pool(PoolRequest {
+            backend: Some(runmat_execution::PoolBackend::LocalProcesses),
+            workers: Some(2),
+        })
+        .unwrap();
+    assert_ne!(replacement.handle, pool.handle);
+    assert_eq!(replacement.workers, 2);
+    pinned
+        .run(call(&runtime, "readall", &parallel_args))
+        .await
+        .unwrap()
+        .unwrap();
     // MemoryFs exposes only the current revision. Retire b's exact captured
     // version after both reads succeed. The live replacement is valid
     // Parquet with the same schema, so a live fallback would succeed wrongly.
-    let replacement = base
+    let new_bytes = base
         .read(Path::new("/parquet/stage-a.parquet"))
         .await
         .unwrap();
-    base.write(Path::new("/parquet/b.parquet"), &replacement)
-        .await
-        .unwrap();
+    let (failed_range, ()) = ranges::during_worker_reads(
+        &ranges,
+        pinned.run(call(&runtime, "readall", &parallel_args)),
+        async {
+            base.write(Path::new("/parquet/b.parquet"), &new_bytes)
+                .await
+                .unwrap()
+        },
+    )
+    .await;
+    let error = failed_range.unwrap().unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:readall:ParquetInput"));
+    assert!(std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .is_some_and(|source| source.kind() == std::io::ErrorKind::NotFound));
     pinned
         .run(async {
             for parallel in [false, true] {
@@ -260,5 +378,5 @@ pub(super) async fn witness() {
         })
         .await
         .unwrap();
-    execution.close_pool(&pool.handle).unwrap();
+    execution.close_pool(&replacement.handle).unwrap();
 }

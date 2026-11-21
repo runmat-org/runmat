@@ -5,11 +5,11 @@ use crate::driver::{
     parquet::{physical_plan_digest, LocalParquetPlan, ParquetOriginWork, SelectedParquetTask},
     LocalDriver, TransferFailure,
 };
-use crate::parquet_range::{ParquetOriginStep, PendingBatchDelivery};
+use crate::parquet_range::{origin_error, ParquetOriginStep, PendingBatchDelivery};
 use runmat_execution::{
     resource::Capability,
     task::{Callable, RetryPolicy, TaskRequest, TASK_REQUEST_SCHEMA_VERSION},
-    CancellationReason, OutputContract, PoolBackend, PoolSnapshot, ProgramCallable,
+    CancellationReason, OutputContract, PoolBackend, PoolHandle, PoolSnapshot, ProgramCallable,
     TaskExecutableIdentity, TaskId,
 };
 use runmat_execution_runner::TaskSubmission;
@@ -20,7 +20,7 @@ use runmat_runtime::{
         ExecutionServiceError, RootedValue, RuntimeExecutionServices,
     },
 };
-use std::{collections::BTreeSet, future::poll_fn, io, sync::Arc};
+use std::{collections::BTreeSet, future::poll_fn, sync::Arc};
 
 pub(super) fn pool(
     service: &NativeExecutionService,
@@ -36,6 +36,21 @@ pub(super) fn pool(
         .ok_or_else(|| {
             unavailable("readall requires a selected local process pool for parallel decoding")
         })
+}
+
+pub(super) fn check_handle(
+    service: &NativeExecutionService,
+    pool: &PoolHandle,
+) -> Result<(), ExecutionServiceError> {
+    service.validate_scope(pool.scope_id)?;
+    let state = service.state.lock().expect("native service poisoned");
+    if !state.pool_open
+        || pool.id != service.driver.pool_id()
+        || pool.generation != state.pool_generation
+    {
+        return Err(ExecutionServiceError::UnknownHandle);
+    }
+    Ok(())
 }
 
 pub(super) async fn run<'a>(
@@ -60,6 +75,9 @@ pub(super) async fn run<'a>(
     let cancellation = runtime.cancellation();
     if cancellation.is_cancelled() {
         return Err(ExecutionServiceError::Cancelled);
+    }
+    for input in &inputs {
+        input.projection.check_authority()?;
     }
     let mut resources = service.local_job_resources.clone();
     resources.accelerators.clear();
@@ -153,12 +171,7 @@ pub(super) async fn run<'a>(
         .iter()
         .map(|task| Arc::clone(&task.completion))
         .collect::<Vec<_>>();
-    let check_pool = || {
-        service
-            .inspect_pool(&pool.handle)
-            .map(|_| ())
-            .map_err(|error| io::Error::other(error.to_string()))
-    };
+    let check_pool = || service.check_selected_parquet_pool(&pool.handle);
     // try_join_all drives every live origin concurrently and returns typed
     // partitions in the original submitted (inventory/physical) order.
     let result =
@@ -179,7 +192,9 @@ pub(super) async fn run<'a>(
     for task in &cleanup.tasks {
         service.driver.release_completed_callback(*task);
     }
-    check_pool().map_err(unavailable)?;
+    if result.is_ok() {
+        check_pool()?;
+    }
     result
 }
 
@@ -188,22 +203,31 @@ async fn drive_partition(
     input: ParquetWorkInput<'_>,
     output_budget: usize,
     runtime: &RuntimeContext,
-    check_pool: &impl Fn() -> io::Result<()>,
+    check_pool: &impl Fn() -> Result<(), ExecutionServiceError>,
 ) -> Result<Vec<RootedValue>, ExecutionServiceError> {
     let cancellation = runtime.cancellation();
+    let check = || {
+        if cancellation.is_cancelled() {
+            return Err(ExecutionServiceError::Cancelled);
+        }
+        check_pool()?;
+        input.projection.check_authority()?;
+        Ok(())
+    };
     let terminal = Arc::clone(&task.completion).wait_terminal();
     let mut terminal = std::pin::pin!(terminal);
     let assigned = tokio::select! {
         biased;
         _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
         _ = &mut terminal => {
+            check()?;
             settled(&task)?;
             return Err(unavailable("Parquet process settled without its selected source"));
         }
         assignment = &mut task.assignment => assignment.map_err(unavailable)?,
     };
-    check_pool().map_err(unavailable)?;
-    let file_bytes = input.file.metadata().map_err(unavailable)?.1;
+    check()?;
+    let file_bytes = input.file.metadata().map_err(origin_error)?.1;
     let (port, mut origin) = crate::parquet_range::selected_parquet_range_attempt(
         runtime,
         &input.file,
@@ -211,7 +235,13 @@ async fn drive_partition(
         input.file_ordinal,
         0..file_bytes,
     )
-    .map_err(unavailable)?;
+    .map_err(|cause| {
+        if cancellation.is_cancelled() {
+            ExecutionServiceError::Cancelled
+        } else {
+            origin_error(cause)
+        }
+    })?;
     let results = ParquetPartitionResults::new(input.schema, input.partition.rows, output_budget);
     assigned
         .scoped_work
@@ -230,26 +260,37 @@ async fn drive_partition(
             biased;
             _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
             _ = &mut terminal => {
+                check()?;
                 settled(&task)?;
                 return Ok(projected);
             }
-            event = origin.serve_next(check_pool) => event.map_err(unavailable)?,
+            event = origin.serve_next(&check) => event?,
         };
         match step {
             ParquetOriginStep::RangeServed => {}
             ParquetOriginStep::Closed => {
-                terminal.await;
+                check()?;
+                tokio::select! {
+                    biased;
+                    _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
+                    _ = &mut terminal => {},
+                }
+                check()?;
                 settled(&task)?;
                 return Ok(projected);
             }
-            ParquetOriginStep::Batch(PendingBatchDelivery { batch, mut consumed }) => {
+            ParquetOriginStep::Batch(PendingBatchDelivery {
+                batch,
+                mut consumed,
+            }) => {
                 if cancellation.is_cancelled() {
                     return Err(ExecutionServiceError::Cancelled);
                 }
                 if consumed.is_closed() {
                     return Err(unavailable("Parquet attempt retired before batch decoding"));
                 }
-                input.file.metadata().map_err(unavailable)?;
+                check()?;
+                input.file.metadata().map_err(origin_error)?;
                 let batch = batch.decode().map_err(unavailable)?;
                 let table = {
                     let mut project = input.projection.project(&batch);
@@ -258,9 +299,9 @@ async fn drive_partition(
                         _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
                         _ = consumed.closed() => return Err(unavailable("Parquet attempt retired while a batch was being projected")),
                         result = poll_fn(|cx| {
-                            check_pool().map_err(unavailable)?;
+                            check()?;
                             let result = project.as_mut().poll(cx);
-                            check_pool().map_err(unavailable)?;
+                            check()?;
                             result.map(|output| output.map_err(ExecutionServiceError::from))
                         }) => result?,
                     }
@@ -268,8 +309,8 @@ async fn drive_partition(
                 // The transport decoder and Arrow backing both retire before
                 // acknowledgement. Projection copied into owned RunMat columns.
                 drop(batch);
-                check_pool().map_err(unavailable)?;
-                input.file.metadata().map_err(unavailable)?;
+                check()?;
+                input.file.metadata().map_err(origin_error)?;
                 projected.try_reserve(1).map_err(unavailable)?;
                 projected.push(table);
                 consumed.send(()).map_err(|_| {
@@ -281,8 +322,7 @@ async fn drive_partition(
 }
 
 fn settled(task: &SelectedParquetTask) -> Result<(), ExecutionServiceError> {
-    task
-        .completion
+    task.completion
         .try_value()
         .ok_or_else(|| unavailable("Parquet process settled without its exact result"))?
         .map(|_| ())

@@ -303,12 +303,17 @@ impl NativeExecutionService {
 }
 
 impl RuntimeExecutionServices for NativeExecutionService {
-    fn selected_parquet_worker_count(&self) -> Result<u32, ExecutionServiceError> {
-        parquet::pool(self).map(|pool| pool.workers)
+    fn selected_parquet_pool(&self) -> Result<PoolSnapshot, ExecutionServiceError> {
+        parquet::pool(self)
+    }
+
+    fn check_selected_parquet_pool(&self, pool: &PoolHandle) -> Result<(), ExecutionServiceError> {
+        parquet::check_handle(self, pool)
     }
 
     fn execute_selected_parquet_wave<'a>(
         &'a self,
+        selected: &PoolHandle,
         inputs: Vec<runmat_runtime::execution::native_parquet::ParquetWorkInput<'a>>,
         runtime: &'a runmat_runtime::context::RuntimeContext,
     ) -> Result<
@@ -319,7 +324,11 @@ impl RuntimeExecutionServices for NativeExecutionService {
         >,
         ExecutionServiceError,
     > {
+        self.check_selected_parquet_pool(selected)?;
         let pool = parquet::pool(self)?;
+        if pool.handle != *selected {
+            return Err(ExecutionServiceError::UnknownHandle);
+        }
         runmat_runtime::execution::admit_execution_supervisor_with(runtime, || {
             parquet::run(self, pool, inputs, runtime)
         })

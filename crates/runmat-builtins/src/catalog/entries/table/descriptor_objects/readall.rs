@@ -65,7 +65,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Use a native, unrestricted workspace with a range-capable pinned filesystem provider. The returned data must fit in memory.",
             "Omit `UseParallel` or set it to `false` to use the same serial row-group decoder as `gather(tall(ds))`.",
             "In a selected Linux or Windows CLI session, open a local process pool before setting `UseParallel=true`. Workers decode immutable pinned ranges within the pool's process memory limits. The parent applies the selected variables, row filters, and timetable projection, then assembles the results in file and row-group order.",
-            "Parallel reads return an error on hosts without bounded local process workers. RunMat supports this method for selected Parquet datastores.",
+            "Each parallel read uses the pool selected at the start of the call. If that pool changes or a pinned input is no longer available, the read stops and returns no partial table. Hosts without bounded local process workers return an error.",
         ],
     }],
     examples: &[],
@@ -83,7 +83,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             location: "crates/runmat-runtime/src/builtins/table/builtins/tall/parquet_datastore/tests.rs",
         }, BuiltinEvidenceReference {
             kind: BuiltinEvidenceKind::IntegrationTest,
-            label: "Pinned serial and local process readall produce the same ordered table",
+            label: "Pinned table and timetable order, concurrent workers, and stale pool and file rejection",
             location: "crates/runmat-execution-runner-native/tests/output_process_conformance/parquet.rs",
         }],
         ..BuiltinDocumentationEvidence::EMPTY

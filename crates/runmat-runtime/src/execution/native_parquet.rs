@@ -28,6 +28,10 @@ pub struct ParquetWorkInput<'a> {
 /// Project verified physical batches only on the original selected caller.
 /// The process service keeps these typed values provisional until retirement.
 pub trait ParquetBatchProjection {
+    /// Check the original Runtime/filesystem/allocation selection even while
+    /// serving worker input, before any output batch is available.
+    fn check_authority(&self) -> crate::BuiltinResult<()>;
+
     fn project<'a>(
         &'a self,
         batch: &'a RecordBatch,

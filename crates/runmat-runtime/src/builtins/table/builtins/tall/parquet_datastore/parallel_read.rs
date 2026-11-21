@@ -20,6 +20,10 @@ struct ProjectOnOrigin<'a, 'selection> {
 }
 
 impl ParquetBatchProjection for ProjectOnOrigin<'_, '_> {
+    fn check_authority(&self) -> BuiltinResult<()> {
+        self.authority.check()
+    }
+
     fn project<'a>(
         &'a self,
         batch: &'a RecordBatch,
@@ -46,19 +50,18 @@ pub(super) async fn scan(
     paths: &[PathBuf],
     authority: &BatchAuthority<'_>,
 ) -> BuiltinResult<RootedValue> {
-    let workers = runtime
-        .execution()
-        .selected_parquet_worker_count()
-        .map_err(|cause| {
-            crate::build_runtime_error(format!(
-                "readall: cannot use the selected bounded Parquet worker pool: {cause}"
-            ))
-            .with_builtin("readall")
-            .with_identifier("RunMat:readall:ParallelUnavailable")
-            .with_source(cause)
-            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-            .build()
-        })? as usize;
+    let execution = runtime.execution();
+    let pool = execution.selected_parquet_pool().map_err(|cause| {
+        crate::build_runtime_error(format!(
+            "readall: cannot use the selected bounded Parquet worker pool: {cause}"
+        ))
+        .with_builtin("readall")
+        .with_identifier("RunMat:readall:ParallelUnavailable")
+        .with_source(cause)
+        .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+        .build()
+    })?;
+    let workers = pool.workers as usize;
     if workers == 0 {
         return Err(error(
             "readall",
@@ -91,7 +94,14 @@ pub(super) async fn scan(
         "BlockSize",
     )? as u64;
     let controls = DatastoreProjectionOptions::from_descriptor(descriptor)?;
-    let check = || authority.check();
+    // Every wave in this invocation belongs to the same selected generation.
+    // Another pool with the same number of workers is not a substitute.
+    let check = || {
+        authority.check()?;
+        execution
+            .check_selected_parquet_pool(&pool.handle)
+            .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))
+    };
     let mut suffix = Suffix::new(None);
     let mut binding = None;
     let mut file_ordinal = 0_u64;
@@ -158,9 +168,8 @@ pub(super) async fn scan(
         }
         // Do not wrap the whole supervisor in the short-circuiting range
         // guard: it has to retain cancellation long enough to reap the child.
-        let results = runtime
-            .execution()
-            .execute_selected_parquet_wave(wave, runtime)
+        let results = execution
+            .execute_selected_parquet_wave(&pool.handle, wave, runtime)
             .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?
             .await
             .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
@@ -185,5 +194,7 @@ pub(super) async fn scan(
             }
         }
     }
-    authority.guard(suffix.finish(runtime, allocation)).await
+    let output = authority.guard(suffix.finish(runtime, allocation)).await?;
+    check()?;
+    Ok(output)
 }

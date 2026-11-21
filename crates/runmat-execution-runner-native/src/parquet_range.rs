@@ -18,6 +18,7 @@ use runmat_runtime::context::{
     host_allocation::HostControlAllocationOwner, RuntimeContext, RuntimeWorkspaceService,
 };
 use runmat_runtime::execution::native_parquet::PreparedParquetBatch;
+use runmat_runtime::execution::ExecutionServiceError;
 use runmat_types::EffectKind;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot, Mutex};
@@ -172,7 +173,7 @@ fn decode_exact_part(encoded: String, expected: usize) -> io::Result<Vec<u8>> {
 
 struct PendingRange {
     request: ParquetRangeRequest,
-    reply: oneshot::Sender<io::Result<Vec<u8>>>,
+    reply: oneshot::Sender<Vec<u8>>,
 }
 
 pub(crate) struct PendingBatchDelivery {
@@ -299,7 +300,7 @@ impl ParquetRangeDriver {
         let bytes = tokio::select! {
             biased;
             _ = self.cancellation.cancelled() => return Err(cancelled()),
-            result = result => result.map_err(|_| denied("Parquet selected range origin retired"))??,
+            result = result => result.map_err(|_| denied("Parquet selected range origin retired"))?,
         };
         if self.is_cancelled() {
             return Err(cancelled());
@@ -347,27 +348,27 @@ impl SelectedParquetRangeOrigin<'_, '_, '_> {
     /// A dropped process reply abandons an in-flight provider future.
     pub(crate) async fn serve_next(
         &mut self,
-        check: impl Fn() -> io::Result<()>,
-    ) -> io::Result<ParquetOriginStep> {
+        check: impl Fn() -> Result<(), ExecutionServiceError>,
+    ) -> Result<ParquetOriginStep, ExecutionServiceError> {
         let cancellation = &self.cancellation;
         let runtime = self.runtime;
         let workspace = self.workspace.as_ref();
         let check = || {
             if cancellation.is_cancelled() {
-                return Err(cancelled());
+                return Err(ExecutionServiceError::Cancelled);
             }
             if !cancellation.same_generation(&runtime.cancellation()) {
-                return Err(denied(
+                return Err(origin_error(denied(
                     "original Parquet Runtime cancellation owner changed",
-                ));
+                )));
             }
-            check_host(runtime, workspace)?;
+            check_host(runtime, workspace).map_err(origin_error)?;
             check()
         };
         check()?;
         let pending = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => return Err(cancelled()),
+            _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
             pending = self.requests.recv() => pending,
         };
         let PendingRange { request, mut reply } = match pending {
@@ -383,24 +384,37 @@ impl SelectedParquetRangeOrigin<'_, '_, '_> {
             .read_range(request.offset, request.length as usize));
         let result = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => return Err(cancelled()),
+            _ = cancellation.cancelled() => return Err(ExecutionServiceError::Cancelled),
             _ = reply.closed() => return Ok(ParquetOriginStep::Closed),
             result = poll_fn(|context| {
                 check()?;
                 let result = read.as_mut().poll(context);
                 check()?;
-                result
+                result.map(|read| read.map_err(origin_error))
             }) => result,
-        };
+        }?;
         check()?;
-        let keep_serving = result.is_ok();
-        let sent = reply.send(result).is_ok();
-        Ok(if sent && keep_serving {
+        // A failed read stays on the originating invocation with its typed
+        // cause. Dropping the reply retires the worker channel; the service
+        // cancels the rest of the wave and awaits process retirement.
+        Ok(if reply.send(result).is_ok() {
             ParquetOriginStep::RangeServed
         } else {
             ParquetOriginStep::Closed
         })
     }
+}
+
+pub(crate) fn origin_error(cause: io::Error) -> ExecutionServiceError {
+    runmat_runtime::build_runtime_error(format!(
+        "readall: selected Parquet worker input failed: {cause}"
+    ))
+    .with_builtin("readall")
+    .with_identifier("RunMat:readall:ParquetInput")
+    .with_source(cause)
+    .with_gpu_gather_retry(runmat_runtime::GpuGatherRetry::Never)
+    .build()
+    .into()
 }
 
 fn check_host(
