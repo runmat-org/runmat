@@ -251,8 +251,8 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
         BuiltinDocumentationSection {
             heading: "Attachment capture and current limits",
             paragraphs: &[
-                "The host-side view and lookup rules are implemented. Production batch/pool attachment capture, authenticated manifest transport and dedicated attachment staging are not yet wired, so ordinary workers currently raise RunMat:getAttachedFilesFolder:AttachmentRootUnavailable. A job identity without a task assignment is still a worker context and requires its own issued receipt. Source-project roots, foreign-library materialization and process scratch are never substituted for an attachment folder.",
-                "Finite-allocation path metadata projection and worker-local paths that cannot be represented as MATLAB text remain unsupported. Queries are bounded to 4096 UTF-8 bytes and cannot contain NUL. The host view permits at most 4096 explicit entries, 32 KiB per local path and 16 MiB total path/name bytes. Capture/wire limits require a separate authenticated contract before staging is enabled. Full documented R2026a worker behavior and multi-match result geometry remain qualification requirements.",
+                "Native process batch execution captures and stages explicitly supplied taskStartup.m and taskFinish.m source files. A worker running that invocation can query those captured files. General batch and pool AttachedFiles capture and staging remain unsupported. A worker without an attachment receipt, including a context with only a job identity, raises RunMat:getAttachedFilesFolder:AttachmentRootUnavailable. The worker never substitutes its source-project root, foreign-library stage, or process scratch.",
+                "Managed invocations reserve the returned UTF-16 path, shape, and cell storage before creating the result. A path that cannot be represented as MATLAB text raises RunMat:getAttachedFilesFolder:UnrepresentablePath. Queries accept at most 4096 UTF-8 bytes and no NUL. The host receipt permits at most 4096 explicit entries, 32 KiB per local path and 16 MiB total path/name bytes.",
             ],
         },
     ],
@@ -277,13 +277,14 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
     evidence: BuiltinDocumentationEvidence {
         implementation: &[
             BuiltinDocumentationLink { label: "Invocation-bound host attachment receipts", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/context/worker_attachments.rs") },
-            BuiltinDocumentationLink { label: "Current attachment path projection", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/parallel/current.rs") },
+            BuiltinDocumentationLink { label: "Admitted attachment path projection", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/parallel/current/attachments.rs") },
         ],
         verification: &[
-            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Top-level suffix lookup, retained root and exact invocation", location: "crates/runmat-runtime/src/parallel/current.rs::tests::attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Top-level suffix lookup, retained root, exact invocation and managed output ownership", location: "crates/runmat-runtime/src/parallel/current.rs::tests::attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Client empty char and detached worker capability error", location: "crates/runmat-cli/tests/parallel_execution.rs::batch_local_supervisor_preserves_callable_outputs_and_failures" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native explicit task-hook attachment lookup", location: "crates/runmat-execution-runner-native/tests/output_process_conformance.rs::verify_explicit_hook_attachment" },
         ],
-        notes: &["Source-only checkpoint. Production attachment capture/transport and R2026a oracle qualification are pending."],
+        notes: &["General batch and pool AttachedFiles staging and pinned R2026a multi-match geometry still require qualification."],
     },
     ..GET_CURRENT_TASK_DOCUMENTATION
 };

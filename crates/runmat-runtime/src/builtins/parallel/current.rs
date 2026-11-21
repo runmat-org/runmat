@@ -192,30 +192,7 @@ async fn get_attached_files_folder_builtin(
     }
     let filename = arguments
         .first()
-        .map(|value| {
-            if !matches!(
-                value,
-                Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
-            ) {
-                return Err(crate::runtime_error::semantic_error(
-                    "RunMat:getAttachedFilesFolder:InvalidInput",
-                    "filename must be scalar string or a character vector",
-                ));
-            }
-            let text = String::try_from(value).map_err(|_| {
-                crate::runtime_error::semantic_error(
-                    "RunMat:getAttachedFilesFolder:InvalidInput",
-                    "filename must be nonmissing scalar text",
-                )
-            })?;
-            if text.len() > 4096 || text.contains('\0') {
-                return Err(crate::runtime_error::semantic_error(
-                    "RunMat:getAttachedFilesFolder:InvalidInput",
-                    "filename exceeds its text bound or contains NUL",
-                ));
-            }
-            Ok(text)
-        })
+        .map(crate::parallel::current::AttachmentSuffix::parse)
         .transpose()?;
     let context = active_context("getAttachedFilesFolder")?;
     if crate::output_count::current_output_count_in(Some(&context)).is_some_and(|count| count > 1) {
@@ -224,5 +201,5 @@ async fn get_attached_files_folder_builtin(
             "getAttachedFilesFolder returns one path or path collection",
         ));
     }
-    crate::parallel::current::attached_files(&context, filename.as_deref())
+    crate::parallel::current::project_attached_files(&context, filename)
 }
