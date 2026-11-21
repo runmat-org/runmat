@@ -392,10 +392,8 @@ where
                     incomplete_sources.push(definition.source_path);
                     continue;
                 }
-                for statement in &unit.body {
-                    if let runmat_parser::Stmt::Function { name, .. } = statement {
-                        private_owners.insert(name.clone(), owner.clone());
-                    }
+                if let Some(runmat_parser::Stmt::Function { name, .. }) = unit.body.first() {
+                    private_owners.insert(name.clone(), owner.clone());
                 }
                 private_scope_paths.insert(owner.clone(), directory.clone());
                 private_aliases.entry(owner).or_default().extend(aliases);

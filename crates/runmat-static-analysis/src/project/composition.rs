@@ -35,11 +35,11 @@ pub fn qualify_companion_classdefs(stmts: &mut [runmat_parser::Stmt], qualified_
 }
 
 pub fn qualify_companion_functions(stmts: &mut [runmat_parser::Stmt], qualified_name: &str) {
-    for stmt in stmts {
-        if let runmat_parser::Stmt::Function { name, .. } = stmt {
-            if !name.contains('.') {
-                *name = qualified_name.to_string();
-            }
+    // Only the entry function carries the file's public name. Trailing
+    // declarations keep their spelling and are resolved by their module.
+    if let Some(runmat_parser::Stmt::Function { name, .. }) = stmts.first_mut() {
+        if !name.contains('.') {
+            *name = qualified_name.to_string();
         }
     }
 }
@@ -69,17 +69,15 @@ pub fn qualify_private_companion_functions(
     primary_visible: bool,
 ) -> HashMap<String, String> {
     let mut aliases = HashMap::new();
-    for stmt in stmts {
-        if let runmat_parser::Stmt::Function { name, .. } = stmt {
-            let leaf = function_leaf_name(name).to_string();
-            let display_name = if primary_visible {
-                leaf.clone()
-            } else {
-                synthetic_private_function_name(owner_scope, &leaf)
-            };
-            *name = display_name.clone();
-            aliases.insert(leaf, display_name);
-        }
+    if let Some(runmat_parser::Stmt::Function { name, .. }) = stmts.first_mut() {
+        let leaf = function_leaf_name(name).to_string();
+        let display_name = if primary_visible {
+            leaf.clone()
+        } else {
+            synthetic_private_function_name(owner_scope, &leaf)
+        };
+        *name = display_name.clone();
+        aliases.insert(leaf, display_name);
     }
     aliases
 }

@@ -4871,12 +4871,20 @@ classdef A
     function y = f(obj, x)
       y = x + 1;
     end
+    function mark(obj, x)
+      assert(nargout == 0);
+    end
   end
 end
 classdef B < A
   methods
     function y = f(obj, x)
       y = f@A(obj, x) + 2;
+    end
+    function mark(obj, x)
+      mark@A(obj, x);
+      args = {x};
+      mark@A(obj, args{:});
     end
   end
 end
@@ -4898,6 +4906,33 @@ y = B().f(4);
             )),
         "super method syntax should lower to dedicated semantic super-method bytecode"
     );
+    let statement_method = function_registry
+        .functions
+        .values()
+        .find(|body| body.display_name == "B.mark")
+        .expect("selected ordinary B.mark method");
+    assert!(statement_method
+        .instructions
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            runmat_vm::Instr::CallSuperMethodMulti { out_count: 0, .. }
+        )));
+    assert!(statement_method
+        .instructions
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            runmat_vm::Instr::CallSuperMethodExpandMultiOutput { out_count: 0, .. }
+        )));
+    assert!(!statement_method
+        .instructions
+        .iter()
+        .any(|instruction| matches!(
+            instruction,
+            runmat_vm::Instr::CallSuperConstructorMulti { .. }
+                | runmat_vm::Instr::CallSuperConstructorExpandMultiOutput { .. }
+        )));
     assert!(
         !function_registry
             .functions
@@ -10988,9 +11023,12 @@ end
     std::fs::write(
         tmp.path().join("OrdinaryPluginMethod.m"),
         r#"classdef OrdinaryPluginMethod
+    properties
+        Bias = 5
+    end
     methods
         function value = addPlugin(obj, amount)
-            value = amount + 5;
+            value = amount + obj.Bias;
         end
     end
 end
@@ -11035,6 +11073,7 @@ end
         &mut session,
         r#"
         receiver = OrdinaryPluginMethod();
+        assert(isa(receiver, 'OrdinaryPluginMethod') && receiver.Bias == 5);
         receiver.addPlugin(41)
         assert(ans == 46);
         addPlugin(receiver, 44)

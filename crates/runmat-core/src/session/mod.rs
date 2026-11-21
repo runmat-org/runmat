@@ -378,6 +378,7 @@ struct DynamicFunctionCacheEntry {
     super_constructors: Vec<runmat_runtime::context::RetainedSuperConstructorBinding>,
     super_dependency_origins: HashSet<DynamicDependencyIdentity>,
     dependencies: Arc<[DynamicFunctionDependency]>,
+    has_implicit_constructor: bool,
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]

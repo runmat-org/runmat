@@ -238,6 +238,7 @@ pub(super) struct ObservedSourceRevision {
 pub(super) struct DiscoveredSourceStatement {
     pub statement: runmat_parser::Stmt,
     pub is_private: bool,
+    pub is_entry_function: bool,
     pub source: Option<Arc<SourceContextData>>,
 }
 
@@ -311,6 +312,13 @@ fn function_names_in_statements(stmts: &[runmat_parser::Stmt]) -> impl Iterator<
     })
 }
 
+pub(super) fn source_entry_function(stmts: &[runmat_parser::Stmt]) -> Option<&str> {
+    match stmts.first()? {
+        runmat_parser::Stmt::Function { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
 fn class_name_in_statements(stmts: &[runmat_parser::Stmt]) -> Option<&str> {
     stmts.iter().find_map(|stmt| {
         if let runmat_parser::Stmt::ClassDef { name, .. } = stmt {
@@ -321,6 +329,7 @@ fn class_name_in_statements(stmts: &[runmat_parser::Stmt]) -> Option<&str> {
     })
 }
 
+#[cfg(test)]
 pub(super) fn source_context_function_names_in_statements(
     stmts: &[runmat_parser::Stmt],
 ) -> Vec<String> {
@@ -366,7 +375,7 @@ impl CompanionSourceDiscovery {
         let is_private = private_owner_scope.is_some();
         if is_private {
             let owner_scope = private_owner_scope.unwrap_or_default();
-            for function_name in function_names_in_statements(&body) {
+            if let Some(function_name) = source_entry_function(&body) {
                 self.private_function_names
                     .insert(function_name.to_string());
                 self.private_function_owners
@@ -379,10 +388,12 @@ impl CompanionSourceDiscovery {
                     .extend(private_aliases);
             }
         }
-        for stmt in body {
+        let function_file = is_function_source_body(&body);
+        for (ordinal, stmt) in body.into_iter().enumerate() {
             self.statements.push(DiscoveredSourceStatement {
                 statement: stmt,
                 is_private,
+                is_entry_function: function_file && ordinal == 0,
                 source: source_context.clone(),
             });
         }
@@ -393,7 +404,7 @@ impl CompanionSourceDiscovery {
             .statements
             .iter()
             .filter_map(|discovered| {
-                if !discovered.is_private {
+                if !discovered.is_private || !discovered.is_entry_function {
                     return None;
                 }
                 if let runmat_parser::Stmt::Function { name, .. } = &discovered.statement {
@@ -405,23 +416,35 @@ impl CompanionSourceDiscovery {
             .collect();
 
         let old_statements = std::mem::take(&mut self.statements);
+        let shadowed_entry = |discovered: &DiscoveredSourceStatement| {
+            if let runmat_parser::Stmt::Function { name, .. } = &discovered.statement {
+                discovered.is_entry_function
+                    && (primary_function_names.contains(name)
+                        || (!discovered.is_private
+                            && discovered_private_function_names.contains(name)))
+            } else {
+                false
+            }
+        };
+        let shadowed_sources = old_statements
+            .iter()
+            .filter(|candidate| shadowed_entry(candidate))
+            .filter_map(|candidate| candidate.source.as_ref().map(Arc::as_ptr))
+            .collect::<HashSet<_>>();
         self.private_function_names.clear();
         self.private_function_owners.clear();
         self.private_function_aliases.clear();
 
         for discovered in old_statements {
-            let keep = match &discovered.statement {
-                runmat_parser::Stmt::Function { name, .. } => {
-                    !primary_function_names.contains(name)
-                        && (discovered.is_private
-                            || !discovered_private_function_names.contains(name))
-                }
-                _ => true,
-            };
-            if !keep {
+            if shadowed_entry(&discovered)
+                || discovered
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| shadowed_sources.contains(&Arc::as_ptr(source)))
+            {
                 continue;
             }
-            if discovered.is_private {
+            if discovered.is_private && discovered.is_entry_function {
                 if let runmat_parser::Stmt::Function { name, .. } = &discovered.statement {
                     self.private_function_names.insert(name.clone());
                     let owner_scope = function_owner_scope_from_qualified_name(name);
@@ -1696,7 +1719,8 @@ impl RunMatSession {
                         )
                     })?;
             }
-            let primary_function_names = function_names_in_statements(&ast.body)
+            let primary_function_names = source_entry_function(&ast.body)
+                .into_iter()
                 .map(ToString::to_string)
                 .collect::<HashSet<_>>();
             let mut companion = self
@@ -2065,7 +2089,9 @@ impl RunMatSession {
 
         let mut replaced_sources = Vec::new();
         for function in current_registry.functions.values() {
-            if private_companion_function_names.contains(&function.display_name) {
+            if !function.publishes_global_name()
+                || private_companion_function_names.contains(&function.display_name)
+            {
                 continue;
             }
             if let Some(existing_id) = session_registry.resolve_name(&function.display_name) {
