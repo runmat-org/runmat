@@ -494,7 +494,7 @@ pub(crate) async fn parquet_datastore_builtin(
     })?;
     let handle = RootedValue::in_optional_context(
         Value::HandleObject(runmat_value::HandleRef {
-            class_name: PARQUET_DATASTORE_CLASS.owned(),
+            class_name: PARQUET_DATASTORE_CLASS.owned().into(),
             target: target.handle(),
             valid: true,
         }),

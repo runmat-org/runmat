@@ -208,7 +208,15 @@ impl<'a> Column<'a> {
                 let start = row * array.cols;
                 let text =
                     runmat_value::decode_utf16_code_units(&array.data()[start..start + array.cols])
-                        .map_err(invalid_variable)?;
+                        .map_err(|source| {
+                            table_error_with_source(
+                                &TABLE_ERROR_INVALID_VARIABLE,
+                                format!(
+                                    "RowFilter: table variable contains malformed UTF-16: {source}"
+                                ),
+                                source,
+                            )
+                        })?;
                 Some(Some(text.as_str().cmp(right.as_ref())))
             }
             (Self::Category(labels), RowFilterScalar::Text(right)) => labels
