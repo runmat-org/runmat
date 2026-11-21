@@ -530,7 +530,7 @@ mod tests {
                 panic!("expected the selected range request");
             };
             assert_eq!(pending.request, request);
-            pending.reply.send(Ok(b"abc".to_vec())).unwrap();
+            pending.reply.send(b"abc".to_vec()).unwrap();
         });
         let reply = reply.unwrap();
         let mut truncated = reply.clone();
