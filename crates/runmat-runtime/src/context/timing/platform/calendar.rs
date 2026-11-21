@@ -11,13 +11,12 @@ use jiff::{
     civil,
     tz::{AmbiguousOffset, TimeZone},
 };
-use runmat_time::IanaTimeZone;
 use runmat_value::zoned_datetime::{DatetimeZone, PosixInstant};
 #[cfg(test)]
 use std::time::Duration;
 
-/// One immutable set of host-local calendar rules captured for a timing
-/// service. The zone is never rediscovered while the service is alive.
+/// One immutable set of calendar rules. A timing service captures the host's
+/// rules once; an explicit datetime uses its own pinned rules.
 pub(crate) struct CapturedCalendar {
     zone: TimeZone,
 }
@@ -41,7 +40,19 @@ impl ZonedCivilCalendar {
                 .with_identifier("RunMat:datetime:InvalidZoneRules")
                 .build()
         })?;
-        CapturedCalendar::for_bundled_display(named, runtime).map(Self::Named)
+        if let Some(runtime) = runtime {
+            CapturedHostAllocation::capture(runtime).map_err(|cause: HostAllocationError| {
+                host_allocation_runtime_error(
+                    Some(runtime),
+                    "RunMat:datetime:ZoneDisplayAllocation",
+                    "datetime: named time-zone read lost its execution authority",
+                    cause,
+                )
+            })?;
+        }
+        Ok(Self::Named(CapturedCalendar {
+            zone: named.rules().clone(),
+        }))
     }
 
     pub(crate) fn at(&self, value: PosixInstant) -> Option<DateTime<FixedOffset>> {
@@ -68,57 +79,18 @@ impl ZonedCivilCalendar {
 }
 
 impl CapturedCalendar {
-    pub(super) fn try_system() -> Result<Self, jiff::Error> {
-        Self::capture_with(TimeZone::try_system)
-    }
-
-    /// Load display rules from the exact bundle that validated the value's name.
-    /// Jiff's parser owns heap scratch that has no finite allocation contract.
-    pub(crate) fn for_bundled_display(
-        zone: IanaTimeZone,
-        runtime: Option<&RuntimeContext>,
-    ) -> BuiltinResult<Self> {
-        let error = |cause: HostAllocationError| {
-            host_allocation_runtime_error(
-                runtime,
-                "RunMat:datetime:ZoneDisplayAllocation",
-                "datetime: named time-zone display requires unbounded host allocation",
-                cause,
-            )
-        };
-        let owner = runtime
-            .map(CapturedHostAllocation::capture)
-            .transpose()
-            .map_err(error)?;
-        if owner
-            .as_ref()
-            .is_some_and(CapturedHostAllocation::is_managed)
+    pub(super) fn for_system() -> Option<Self> {
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
         {
-            return Err(crate::build_runtime_error(
-                "datetime: named time-zone display requires unbounded host allocation",
-            )
-            .with_identifier("RunMat:datetime:ZoneDisplayAllocation")
-            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-            .build());
+            let zone = runmat_time::IanaTimeZone::browser_default()?;
+            Some(Self {
+                zone: zone.rules().clone(),
+            })
         }
-        if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
-            owner.check(runtime).map_err(error)?;
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        {
+            TimeZone::try_system().ok().map(|zone| Self { zone })
         }
-        let calendar = Self::capture_with(|| TimeZone::tzif(zone.name(), zone.tzif()));
-        if let Some((runtime, owner)) = runtime.zip(owner.as_ref()) {
-            owner.check(runtime).map_err(error)?;
-        }
-        calendar.map_err(|cause| {
-            crate::build_runtime_error(format!(
-                "datetime: invalid bundled time-zone rules: {cause}"
-            ))
-            .with_identifier("RunMat:datetime:InvalidZoneRules")
-            .build()
-        })
-    }
-
-    fn capture_with<E>(capture: impl FnOnce() -> Result<TimeZone, E>) -> Result<Self, E> {
-        capture().map(|zone| Self { zone })
     }
 
     fn date_boundary(&self, date: NaiveDate) -> Option<PosixInstant> {
@@ -185,7 +157,12 @@ mod tests {
     use std::cell::RefCell;
 
     fn named(name: &str) -> CapturedCalendar {
-        CapturedCalendar::capture_with(|| TimeZone::get(name)).expect("test time zone")
+        CapturedCalendar {
+            zone: runmat_time::IanaTimeZone::find(name)
+                .expect("test time zone")
+                .rules()
+                .clone(),
+        }
     }
 
     fn local(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> NaiveDateTime {
@@ -199,8 +176,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn capture_keeps_the_selected_rules_after_the_selector_changes() {
         let selection = RefCell::new("America/New_York");
-        let calendar = CapturedCalendar::capture_with(|| TimeZone::get(*selection.borrow()))
-            .expect("initial time zone");
+        let calendar = named(*selection.borrow());
         *selection.borrow_mut() = "America/Los_Angeles";
 
         assert_eq!(
@@ -210,8 +186,8 @@ mod tests {
             Some(local(1969, 12, 31, 19, 0))
         );
         assert_eq!(
-            TimeZone::get(*selection.borrow())
-                .expect("updated time zone")
+            named(*selection.borrow())
+                .zone
                 .to_datetime(Timestamp::UNIX_EPOCH)
                 .hour(),
             16

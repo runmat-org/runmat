@@ -24,7 +24,7 @@ impl PlatformTimingService {
         Self {
             origin,
             observation: super::observation::platform(origin),
-            calendar: CapturedCalendar::try_system().ok(),
+            calendar: CapturedCalendar::for_system(),
         }
     }
 }

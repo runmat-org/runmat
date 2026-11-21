@@ -314,22 +314,23 @@ fn default_tabular_clipping_reuses_exact_field_owners_under_finite_admission() {
         // The earlier finite replacement promoted the live source's metadata.
         // Give the ordinary path independent owners rather than asking it to
         // edit storage already claimed by the managed ledger.
-        let runtime_results = [(&ordinary, &ordinary_source), (&runtime, &x)].map(|(runtime, source)| {
-            let selected = clip(runtime, source, &lower).unwrap();
-            let Value::Object(selected) = selected.value() else {
-                panic!("selected table");
-            };
-            let selected = crate::builtins::table::table_variables_ref(selected)
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                selected.fields.get("Count"),
-                source_vars.fields.get("Count")
-            );
-            assert_eq!(selected.fields.get("Date"), vars.fields.get("Date"));
+        let runtime_results =
+            [(&ordinary, &ordinary_source), (&runtime, &x)].map(|(runtime, source)| {
+                let selected = clip(runtime, source, &lower).unwrap();
+                let Value::Object(selected) = selected.value() else {
+                    panic!("selected table");
+                };
+                let selected = crate::builtins::table::table_variables_ref(selected)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    selected.fields.get("Count"),
+                    source_vars.fields.get("Count")
+                );
+                assert_eq!(selected.fields.get("Date"), vars.fields.get("Date"));
 
-            clip(runtime, source, &malformed).unwrap_err()
-        });
+                clip(runtime, source, &malformed).unwrap_err()
+            });
         assert_eq!(
             runtime_results[0].identifier(),
             runtime_results[1].identifier()
@@ -1216,10 +1217,10 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
     {
         let _active = runtime.enter();
         let refusal = crate::builtins::datetime::datetime_string_array(clipped_fold.value())
-            .expect_err("finite clock rules parser is not admitted");
+            .expect_err("finite variable-length formatting is not admitted");
         assert_eq!(
             refusal.identifier(),
-            Some("RunMat:datetime:ZoneDisplayAllocation")
+            Some("RunMat:datetime:CalendarWorkspace")
         );
     }
     let outside_named_range = (jiff::Timestamp::MAX.as_second() + 1) as f64;

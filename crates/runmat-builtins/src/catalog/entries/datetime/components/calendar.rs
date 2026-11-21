@@ -82,7 +82,7 @@ pub const CALENDAR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 paragraphs: &[
                     "Call calendar with no inputs to use the current month in the session's local time zone. Pass a nonnegative integer year and a month from 1 to 12 to select a month directly.",
                     "You can also pass a scalar datetime, a timestamp as text, or a scalar serial date number. Include the year, month, and day in a text timestamp. Once RunMat resolves the date, the time of day does not affect the calendar.",
-                    "A zoned datetime selects the month in its own time zone. With a finite host allocation budget, use a fixed-offset zone; resolving a named time zone requires an unbounded host allocation policy.",
+                    "A zoned datetime selects the month in its own time zone, whether it uses a fixed offset or a region such as America/New_York.",
                 ],
             },
             BuiltinDocumentationSection {

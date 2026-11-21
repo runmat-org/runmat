@@ -269,6 +269,48 @@ mod tests {
     }
 
     #[test]
+    fn calendar_charges_only_its_grid_for_a_named_zone() {
+        use runmat_value::{NumericDType, Value};
+
+        let ledger = ManagedHostEffectLedger::new(65_536);
+        let policy = Rc::new(CalendarPolicy {
+            finite: Cell::new(true),
+            ledger: ledger.clone(),
+        });
+        let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new()))
+            .with_service_ports(RuntimeServicePorts::default().with_parallel(policy));
+        let call = |name, args: &[Value]| {
+            futures::executor::block_on(crate::call_builtin_async_in_context(&runtime, name, args))
+                .unwrap()
+        };
+        let named = call(
+            "datetime",
+            &[
+                Value::Num(1_709_253_000.),
+                Value::from("ConvertFrom"),
+                Value::from("posixtime"),
+                Value::from("TimeZone"),
+                Value::from("America/New_York"),
+            ],
+        );
+        let before = ledger.snapshot().free_bytes();
+        let grid = call("calendar", &[named.value().clone()]);
+        let Value::Tensor(grid_value) = grid.value() else {
+            panic!("calendar grid");
+        };
+        // This instant falls in March in UTC and February in New York.
+        assert_eq!(grid_value.shape(), &[6, 7]);
+        let days = grid_value.as_f64_slice().unwrap();
+        assert_eq!(&days[4 * 6..5 * 6], &[1.0, 8.0, 15.0, 22.0, 29.0, 0.0]);
+        assert_eq!(days.iter().filter(|&&day| day != 0.0).count(), 29);
+        let retained =
+            HostAllocationPlan::retained_tensor_bytes(NumericDType::F64, &[6, 7]).unwrap();
+        assert_eq!(before - ledger.snapshot().free_bytes(), retained);
+        drop(grid);
+        assert_eq!(ledger.snapshot().free_bytes(), before);
+    }
+
+    #[test]
     fn stored_second_managed_scalar_empty_native_geometry_and_output_lifetime() {
         let ledger = ManagedHostEffectLedger::new(1_048_576);
         let policy = Rc::new(CalendarPolicy {

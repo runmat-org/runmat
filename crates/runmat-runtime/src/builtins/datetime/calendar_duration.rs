@@ -316,7 +316,14 @@ pub(crate) fn datetime_string_array_in(
         runmat_value::zoned_datetime::ZonedArray::from_object(obj).map_err(datetime_error)?
     {
         use std::fmt::Write as _;
-        let calendar = crate::context::ZonedCivilCalendar::capture(values.time_zone(), runtime)?;
+        let zone = values.time_zone();
+        // The pinned rules are allocation-free. The existing variable-length
+        // named-zone formatter still needs unrestricted scratch and output.
+        let workspace = zone
+            .iana()
+            .map(|_| super::allocation::UnboundedCalendarWork::admit(runtime, "datetime"))
+            .transpose()?;
+        let calendar = crate::context::ZonedCivilCalendar::capture(zone, runtime)?;
         let format = zoned_display_format(&format_for_object(obj)?)?;
         let mut strings = Vec::with_capacity(values.len());
         for index in 0..values.len() {
@@ -332,9 +339,13 @@ pub(crate) fn datetime_string_array_in(
                 .map_err(|_| datetime_error("datetime: unsupported zoned display format"))?;
             strings.push(text);
         }
-        return StringArray::new(strings, values.shape().to_vec())
+        let output = StringArray::new(strings, values.shape().to_vec())
             .map(Some)
             .map_err(datetime_error);
+        return match workspace {
+            Some(workspace) => workspace.finish(output),
+            None => output,
+        };
     }
     let format = format_for_object(obj)?;
     let serials = serial_tensor_for_object(obj)?;
