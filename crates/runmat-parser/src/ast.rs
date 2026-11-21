@@ -351,6 +351,53 @@ pub struct FunctionArgValidationDecl {
     pub has_unsupported_trailing: bool,
 }
 
+/// Ordered source declarations before projection into the executable AST.
+/// An ignored input is a position, never a lexical name.
+#[derive(Debug, PartialEq)]
+pub(crate) enum FunctionInputDeclaration {
+    Named { name: String, span: Span },
+    Ignored(Span),
+}
+
+impl FunctionInputDeclaration {
+    pub(crate) fn name(&self) -> Option<&str> {
+        match self {
+            Self::Named { name, .. } => Some(name),
+            Self::Ignored(_) => None,
+        }
+    }
+
+    pub(crate) fn span(&self) -> Span {
+        match self {
+            Self::Named { span, .. } | Self::Ignored(span) => *span,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum FunctionArgumentDeclaration {
+    Named {
+        validation: FunctionArgValidationDecl,
+        span: Span,
+    },
+    Ignored(Span),
+}
+
+impl FunctionArgumentDeclaration {
+    pub(crate) fn name(&self) -> Option<&str> {
+        match self {
+            Self::Named { validation, .. } => Some(&validation.name),
+            Self::Ignored(_) => None,
+        }
+    }
+
+    pub(crate) fn span(&self) -> Span {
+        match self {
+            Self::Named { span, .. } | Self::Ignored(span) => *span,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 pub enum FunctionArgumentsBlockKind {
     Input,

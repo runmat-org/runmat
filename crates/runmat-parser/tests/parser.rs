@@ -1205,6 +1205,32 @@ fn parse_zero_input_function_without_parentheses() {
 
 #[test]
 fn parse_function_definition_with_arguments_block() {
+    let task = "function archiveTask(~)\n% Archive the project.\nend";
+    let blocked = parse(task).unwrap_err();
+    assert_eq!(blocked.position, task.find('~').unwrap());
+    assert!(blocked.message.contains("ignored function inputs"));
+
+    let ignored = "function y = typed(~, x, ~)\narguments\n~\nx\n~\nend\ny = x;\nend";
+    let blocked =
+        runmat_parser::parse_with_function_help(ignored, runmat_parser::ParserOptions::default())
+            .unwrap_err();
+    assert_eq!(blocked.position, ignored.find('~').unwrap());
+    assert_eq!(blocked.found_token.as_deref(), Some("~"));
+    assert!(blocked.message.contains("ignored function inputs"));
+
+    let misordered = "function y = typed(~, x)\narguments\nx\n~\nend\ny = x;\nend";
+    let error = parse(misordered).unwrap_err();
+    assert_eq!(error.position, misordered.find("\nx\n").unwrap() + 1);
+    assert!(error
+        .message
+        .contains("match the function signature in order"));
+
+    for decoration in ["= 1", "double", "(1,1)", "{mustBeFinite}"] {
+        let decorated = format!("function typed(~)\narguments\n~ {decoration}\nend\nend");
+        let error = parse(&decorated).unwrap_err();
+        assert_eq!(error.position, decorated.rfind('~').unwrap());
+        assert!(error.message.contains("must be a bare '~'"));
+    }
     let source = r#"
         function y = typed(x)
             arguments

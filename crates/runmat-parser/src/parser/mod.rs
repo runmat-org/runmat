@@ -4,6 +4,7 @@ mod command;
 mod cursor;
 mod expr;
 mod function_help;
+mod function_inputs;
 mod stmt;
 
 use runmat_lexer::Token;
@@ -64,9 +65,25 @@ pub fn parse_with_function_help(
 fn parse_recording(
     input: &str,
     options: ParserOptions,
+    observe: impl FnMut(Span, &str),
+    function_help: Option<FunctionHelpCollector>,
+) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
+    let mut parser = prepare_parser(input, options, observe, function_help)?;
+    let program = parser.parse_program()?;
+    let help = parser.function_help.map_or_else(Vec::new, |mut help| {
+        help.lines
+            .sort_unstable_by_key(|line| line.declaration.start);
+        help.lines
+    });
+    Ok((program, help))
+}
+
+fn prepare_parser(
+    input: &str,
+    options: ParserOptions,
     mut observe: impl FnMut(Span, &str),
     mut function_help: Option<FunctionHelpCollector>,
-) -> Result<(Program, Vec<FunctionHelpLine>), SyntaxError> {
+) -> Result<Parser, SyntaxError> {
     use runmat_lexer::tokenize_detailed;
 
     let toks = tokenize_detailed(input);
@@ -116,7 +133,7 @@ fn parse_recording(
         });
     }
 
-    let mut parser = Parser {
+    Ok(Parser {
         tokens,
         pos: 0,
         input: input.to_string(),
@@ -127,14 +144,7 @@ fn parse_recording(
         superclass_constructor_output: None,
         sections,
         function_help,
-    };
-    let program = parser.parse_program()?;
-    let help = parser.function_help.map_or_else(Vec::new, |mut help| {
-        help.lines
-            .sort_unstable_by_key(|line| line.declaration.start);
-        help.lines
-    });
-    Ok((program, help))
+    })
 }
 
 impl Parser {
