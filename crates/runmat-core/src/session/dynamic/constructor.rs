@@ -79,32 +79,69 @@ pub(super) fn lower_selected_root_default_constructor(
     name: &str,
     body: &mut [runmat_parser::Stmt],
 ) -> Result<Option<runmat_types::ClassIdentity>, RuntimeError> {
-    use runmat_parser::{ClassMember, Stmt};
-
-    // Mixed script/class source cannot select a callable class from an
-    // incidental declaration. Nor may one class pick a sibling declaration.
-    if !runmat_static_analysis::project::composition::is_class_source_body(body)
-        || body
-            .iter()
-            .filter(|stmt| matches!(stmt, Stmt::ClassDef { .. }))
-            .count()
-            != 1
-    {
+    let Some(declaration @ runmat_parser::Stmt::ClassDef { .. }) = primary_class_declaration(body)
+    else {
+        return Ok(None);
+    };
+    let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
+    if !matches!(
+        declaration,
+        runmat_parser::Stmt::ClassDef {
+            super_class: None,
+            direct_superclasses: None,
+            ..
+        }
+    ) {
         return Ok(None);
     }
-    let requested = runmat_types::ClassIdentity::new(name).map_err(|_| source_mismatch())?;
-    let Some(Stmt::ClassDef {
+    Ok(lower_default_constructor(&requested, declaration).then_some(requested))
+}
+
+/// The test scheduler selects the exact class declaration and supplies no
+/// arguments. It checks the composed ancestry before invoking this body.
+pub(in crate::session) fn lower_frozen_test_default_constructor(
+    requested: &runmat_types::ClassIdentity,
+    expected_span: runmat_types::Span,
+    body: &mut [runmat_parser::Stmt],
+) -> Result<bool, RuntimeError> {
+    let declaration = primary_class_declaration(body).ok_or_else(source_mismatch)?;
+    if !matches!(
+        declaration,
+        runmat_parser::Stmt::ClassDef { name, span, .. }
+            if *span == expected_span && name.as_str() == requested.display_name()
+    ) {
+        return Err(source_mismatch());
+    }
+    Ok(lower_default_constructor(requested, declaration))
+}
+
+fn primary_class_declaration(body: &mut [runmat_parser::Stmt]) -> Option<&mut runmat_parser::Stmt> {
+    use runmat_parser::Stmt;
+    // Mixed script/class source cannot select a callable class from an
+    // incidental declaration. Nor may one class pick a sibling declaration.
+    if !runmat_static_analysis::project::composition::is_class_source_body(body) {
+        return None;
+    }
+    let mut classes = body
+        .iter_mut()
+        .filter(|stmt| matches!(stmt, Stmt::ClassDef { .. }));
+    let declaration = classes.next()?;
+    classes.next().is_none().then_some(declaration)
+}
+
+fn lower_default_constructor(
+    requested: &runmat_types::ClassIdentity,
+    declaration: &mut runmat_parser::Stmt,
+) -> bool {
+    use runmat_parser::{ClassMember, Stmt};
+    let Stmt::ClassDef {
         name: declared,
-        super_class: None,
-        direct_superclasses: None,
         members,
         span,
         ..
-    }) = body
-        .iter_mut()
-        .find(|stmt| matches!(stmt, Stmt::ClassDef { .. }))
+    } = declaration
     else {
-        return Ok(None);
+        return false;
     };
     let leaf = requested
         .display_name()
@@ -112,7 +149,7 @@ pub(super) fn lower_selected_root_default_constructor(
         .next()
         .expect("validated class identity has a leaf");
     if declared.as_str() != requested.display_name() && declared.as_str() != leaf {
-        return Ok(None);
+        return false;
     }
     if members.iter().any(|member| {
         matches!(member, ClassMember::Methods { body, .. } if body.iter().any(|stmt| match stmt {
@@ -124,7 +161,7 @@ pub(super) fn lower_selected_root_default_constructor(
             _ => false,
         }))
     }) {
-        return Ok(None);
+        return false;
     }
     *declared = requested.display_name().to_owned();
     members.push(ClassMember::Methods {
@@ -142,7 +179,7 @@ pub(super) fn lower_selected_root_default_constructor(
         }],
         span: *span,
     });
-    Ok(Some(requested))
+    true
 }
 
 /// A registered class may ask the source loader for its unresolved constructor,

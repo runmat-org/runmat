@@ -170,7 +170,7 @@ impl<'a> CoreTestExecutor<'a> {
         let executable = self.catalog.executable_source(source).map_err(uncaught)?;
         let unit = self
             .session
-            .compile_test_executable_unit(executable, source, self.catalog.snapshot(), false)
+            .compile_test_class_executable_unit(executable, source, self.catalog.snapshot(), &class)
             .await
             .map_err(run_error_failure)?;
         self.units

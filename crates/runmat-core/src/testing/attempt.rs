@@ -652,6 +652,25 @@ end"#,
         let mut all = session
             .prepare_tests(&snapshot, &TestSelector::default())
             .unwrap();
+        let mut wrong_span = all.plan.suites[0].source.clone();
+        let class = runmat_types::ClassIdentity::new(&wrong_span.semantic_path).unwrap();
+        wrong_span.span.end_byte -= 1;
+        let source = TestSourceCatalog::from_snapshot(&snapshot)
+            .executable_source(&wrong_span)
+            .unwrap();
+        let refused = futures::executor::block_on(session.compile_test_class_executable_unit(
+            source,
+            &wrong_span,
+            &snapshot,
+            &class,
+        ))
+        .expect_err("matching class name and bytes cannot replace the exact frozen declaration");
+        assert!(
+            refused
+                .to_string()
+                .contains("selected source does not define the registered class constructor"),
+            "{refused}"
+        );
         let group = &mut all.plan.suites[0].fixture_groups[0];
         group
             .tests

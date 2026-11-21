@@ -11,6 +11,8 @@ use runmat_test::descriptor::{SourceDescriptor, SourceSpan};
 use runmat_test::discovery::{
     FrozenTestRunSnapshot, MaterializationKind, MaterializationRequest, RunSourceOrigin,
 };
+use runmat_types::{ClassIdentity, ClassMethodRole, ProgramSourceId};
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -23,11 +25,16 @@ pub(in crate::session) struct CapturedTestSourceAuthority<'a> {
     owner_roots: BTreeMap<String, PathBuf>,
     captured_access: HashMap<String, usize>,
     selection: TestSourceSelection<'a>,
+    generated_class_default: Cell<bool>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum TestSourceSelection<'a> {
     Whole,
+    Class {
+        class: &'a ClassIdentity,
+        span: SourceSpan,
+    },
     Section(SourceSpan),
     SharedFixture(&'a MaterializationRequest),
 }
@@ -36,7 +43,7 @@ impl TestSourceSelection<'_> {
     fn span(self) -> Option<SourceSpan> {
         match self {
             Self::Whole => None,
-            Self::Section(span) => Some(span),
+            Self::Section(span) | Self::Class { span, .. } => Some(span),
             Self::SharedFixture(request) => Some(request.source.span),
         }
     }
@@ -175,6 +182,7 @@ impl<'a> CapturedTestSourceAuthority<'a> {
             owner_roots,
             captured_access,
             selection,
+            generated_class_default: Cell::new(false),
         })
     }
 
@@ -188,6 +196,19 @@ impl<'a> CapturedTestSourceAuthority<'a> {
     ) -> Result<(), String> {
         let selected = match self.selection {
             TestSourceSelection::Whole => return Ok(()),
+            TestSourceSelection::Class { class, span } => {
+                let generated = super::super::dynamic::lower_frozen_test_default_constructor(
+                    class,
+                    runmat_types::Span {
+                        start: span.start_byte as usize,
+                        end: span.end_byte as usize,
+                    },
+                    &mut program.body,
+                )
+                .map_err(|error| error.to_string())?;
+                self.generated_class_default.set(generated);
+                return Ok(());
+            }
             TestSourceSelection::Section(span) => span,
             TestSourceSelection::SharedFixture(request) => {
                 return select_shared_fixture(program, source, request, compatibility);
@@ -221,12 +242,91 @@ impl<'a> CapturedTestSourceAuthority<'a> {
         self.primary_access.as_deref()
     }
 
+    /// A generated empty body initializes inherited defaults using the normal
+    /// selected class projection. It can represent only an ancestry with no
+    /// authored parent constructor effects to execute.
+    pub(super) fn check_generated_class_default(
+        &self,
+        mir: &runmat_mir::MirAssembly,
+        primary_source: Option<ProgramSourceId>,
+    ) -> Result<bool, String> {
+        let TestSourceSelection::Class { class, .. } = self.selection else {
+            return Ok(false);
+        };
+        if !self.generated_class_default.get() {
+            return Ok(false);
+        }
+        let mut current = class.clone();
+        let mut visited = HashSet::new();
+        loop {
+            let is_primary = &current == class;
+            if !visited.insert(current.clone()) {
+                return Err("frozen TestCase default construction has cyclic ancestry".into());
+            }
+            let mut matching = mir
+                .classes
+                .iter()
+                .filter(|declaration| current.matches_qualified_name(&declaration.name));
+            let declaration = matching
+                .next()
+                .ok_or("frozen TestCase default constructor lacks a retained class declaration")?;
+            if matching.next().is_some()
+                || (is_primary && Some(declaration.source) != primary_source)
+            {
+                return Err(
+                    "frozen TestCase default constructor has ambiguous class authority".into(),
+                );
+            }
+            if !is_primary
+                && declaration
+                    .methods
+                    .iter()
+                    .any(|method| method.role == ClassMethodRole::Constructor && !method.is_static)
+            {
+                return Err(
+                    "frozen TestCase default construction does not yet invoke an authored superclass constructor"
+                        .into(),
+                );
+            }
+            let inheritance = &declaration.inheritance;
+            let parent =
+                match &inheritance.direct_superclasses {
+                    Some(parents) => match parents.names.as_slice() {
+                        [parent] => parent.clone(),
+                        _ => return Err(
+                            "frozen TestCase default construction requires one selected superclass"
+                                .into(),
+                        ),
+                    },
+                    None => inheritance
+                        .declared_super_class
+                        .as_ref()
+                        .ok_or("frozen TestCase class has no selected framework ancestry")
+                        .and_then(|name| {
+                            ClassIdentity::new(name)
+                                .map_err(|_| "frozen TestCase superclass identity is invalid")
+                        })?,
+                };
+            if parent.is(runmat_types::standard::UNIT_TEST_CASE) {
+                if mir
+                    .classes
+                    .iter()
+                    .any(|declaration| parent.matches_qualified_name(&declaration.name))
+                {
+                    return Err("frozen TestCase ancestry shadows its framework base".into());
+                }
+                return Ok(true);
+            }
+            current = parent;
+        }
+    }
+
     pub(super) fn executable_selection(
         &self,
     ) -> Option<crate::executable::ExecutableSourceSelection> {
         use crate::executable::ExecutableSourceSelection;
         match self.selection {
-            TestSourceSelection::Whole => None,
+            TestSourceSelection::Whole | TestSourceSelection::Class { .. } => None,
             TestSourceSelection::Section(span) => Some(ExecutableSourceSelection::ScriptSection {
                 start_byte: span.start_byte,
                 end_byte: span.end_byte,

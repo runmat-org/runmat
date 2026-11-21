@@ -1137,6 +1137,25 @@ impl RunMatSession {
             .await
     }
 
+    pub(crate) async fn compile_test_class_executable_unit(
+        &mut self,
+        source: crate::ExecutableSource,
+        descriptor: &runmat_test::descriptor::SourceDescriptor,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        class: &runmat_types::ClassIdentity,
+    ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        self.compile_test_source_selection(
+            source,
+            descriptor,
+            snapshot,
+            TestSourceSelection::Class {
+                class,
+                span: descriptor.span,
+            },
+        )
+        .await
+    }
+
     async fn compile_test_source_selection(
         &mut self,
         source: crate::ExecutableSource,
@@ -1398,16 +1417,53 @@ impl RunMatSession {
         };
 
         let mut prepared = result?;
+        let generated_test_default = if let Some(authority) = test_authority {
+            let primary = prepared
+                .bytecode
+                .source_id
+                .and_then(runmat_vm::BytecodeSourceRef::program);
+            authority
+                .check_generated_class_default(&prepared.mir, primary)
+                .map_err(|error| {
+                    RunError::Runtime(
+                        build_runtime_error(error)
+                            .with_identifier("RunMat:Testing:SelectedTestCase")
+                            .build(),
+                    )
+                })?
+        } else {
+            false
+        };
         let source_map = prepared
             .portable_source_map
             .take()
             .expect("portable compilation must retain its source table");
-        let revision = crate::ExecutableRevision::derive_with_selection(
+        let mut revision = crate::ExecutableRevision::derive_with_selection(
             &source,
             program_revision,
             crate::program_environment(self.compat_mode),
             test_authority.and_then(CapturedTestSourceAuthority::executable_selection),
         );
+        if generated_test_default {
+            // A selected class execution and its unchanged declaration-only
+            // artifact can coexist without a shared callable origin.
+            revision.program_revision = runmat_execution::DomainContribution::new(
+                "frozen-test-default-constructor-v1",
+                runmat_execution::Digest::sha256(revision.source_digest.as_bytes()),
+            )
+            .and_then(|contribution| {
+                revision
+                    .program_revision
+                    .with_domain_contribution(contribution)
+            })
+            .map_err(|error| {
+                RunError::Runtime(
+                    build_runtime_error(error.to_string())
+                        .with_identifier("RunMat:ExecutableSourceIdentity")
+                        .build(),
+                )
+            })?;
+        }
         prepared
             .attach_function_origins(&revision.program_revision, &source_map)
             .map_err(|error| {
