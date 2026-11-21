@@ -90,6 +90,43 @@ fn missing_protocol_selects_default_indexing() {
 }
 
 #[test]
+fn automatic_statement_uses_the_exact_current_method_output_contract() {
+    crate::testing::ensure_testing_classes();
+    let resolve = |class, name: &str| {
+        resolve_declared_object_method(
+            &Value::Object(ObjectInstance::new(class)),
+            &MethodName::from(name),
+            &ObjectAccessContext::default(),
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let builtin = resolve(
+        runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC.owned(),
+        "diagnose",
+    );
+    let output_count = super::super::invocation::automatic_method_output_count;
+    assert_eq!(output_count(&builtin).unwrap(), 0);
+    let runner = resolve(runmat_types::standard::UNIT_TEST_RUNNER.owned(), "run");
+    assert_eq!(output_count(&runner).unwrap(), 1);
+
+    let separate = class_name("ordinary_diagnose");
+    register(
+        separate.clone(),
+        None,
+        [method("diagnose", MemberAccess::Public, false)],
+    );
+    let authored = resolve(separate.clone(), "diagnose");
+    assert_eq!(output_count(&authored).unwrap(), 1);
+
+    register(separate, None, []);
+    assert_eq!(
+        output_count(&authored).unwrap_err().identifier(),
+        Some("RunMat:StaleObjectProtocolResolution"),
+    );
+}
+
+#[test]
 fn inaccessible_or_static_protocol_is_rejected_during_resolution() {
     for (access, is_static, identifier) in [
         (MemberAccess::Private, false, "RunMat:MethodPrivate"),

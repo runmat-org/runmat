@@ -244,6 +244,45 @@ pub fn invoke_resolved_object_method_in_context<'runtime, 'method>(
     invoke_resolved_object_method_with_context(Some(runtime), method, arguments, requested_outputs)
 }
 
+/// Invoke the method selected for a bare source statement. A declared
+/// no-output method has no value to publish to `ans`; an ordinary method
+/// still owes the statement one scalar result. Explicit output requests must
+/// instead use `invoke_resolved_object_method_in_context` with their count.
+pub async fn invoke_resolved_object_method_for_statement_in_context(
+    runtime: &RuntimeContext,
+    method: &ResolvedObjectMethod,
+    arguments: Vec<Value>,
+) -> Result<Option<RootedValue>, RuntimeError> {
+    let requested_outputs = automatic_method_output_count(method)?;
+    let result =
+        invoke_resolved_object_method_in_context(runtime, method, arguments, requested_outputs)
+            .await?;
+    if requested_outputs == 0 {
+        Ok(None)
+    } else {
+        result.try_into_single().map(Some)
+    }
+}
+
+pub(super) fn automatic_method_output_count(
+    method: &ResolvedObjectMethod,
+) -> Result<usize, RuntimeError> {
+    if !super::resolved_method_is_current(method) {
+        return Err(semantic_error(
+            "StaleObjectProtocolResolution",
+            "object protocol binding changed after the operation was prepared",
+        ));
+    }
+    // Consult the exact selected callable, not the member spelling. A retained
+    // authored method named like a zero-output builtin may return a value.
+    Ok(usize::from(!matches!(
+        &method.target,
+        ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
+            if method.fallback == runmat_types::CallableFallbackPolicy::None
+                && runmat_builtins::builtin_declares_zero_outputs(&id.0)
+    )))
+}
+
 fn invoke_resolved_object_method_with_context<'runtime, 'method>(
     runtime: Option<&'runtime RuntimeContext>,
     method: &'method ResolvedObjectMethod,
