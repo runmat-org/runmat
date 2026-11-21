@@ -10,6 +10,24 @@ pub(crate) fn scalar_keyword_eq(
     expected: &str,
     builtin: &'static str,
 ) -> crate::BuiltinResult<bool> {
+    scalar_keyword_eq_impl(value, expected, builtin, true)
+}
+
+/// Compare a case-sensitive scalar option without allocating a text owner.
+pub(crate) fn scalar_keyword_eq_exact(
+    value: &Value,
+    expected: &str,
+    builtin: &'static str,
+) -> crate::BuiltinResult<bool> {
+    scalar_keyword_eq_impl(value, expected, builtin, false)
+}
+
+fn scalar_keyword_eq_impl(
+    value: &Value,
+    expected: &str,
+    builtin: &'static str,
+    fold_ascii_case: bool,
+) -> crate::BuiltinResult<bool> {
     let text = match value {
         Value::String(text) => text.as_str(),
         Value::StringArray(array) if array.data().len() == 1 => array.data()[0].as_str(),
@@ -20,7 +38,7 @@ pub(crate) fn scalar_keyword_eq(
                 crate::runtime_error::semantic_error("InvalidArgument", message)
             })?;
             let fold = |unit: u16| {
-                if unit <= 127 {
+                if fold_ascii_case && unit <= 127 {
                     (unit as u8).to_ascii_lowercase() as u16
                 } else {
                     unit
@@ -34,7 +52,9 @@ pub(crate) fn scalar_keyword_eq(
         }
         _ => None,
     };
-    text.map(|text| text.eq_ignore_ascii_case(expected)).ok_or_else(|| crate::runtime_error::semantic_error("InvalidArgument", format!("{builtin}: option keywords must be nonmissing text scalars or character row vectors")))
+    text.map(|text| {
+        if fold_ascii_case { text.eq_ignore_ascii_case(expected) } else { text == expected }
+    }).ok_or_else(|| crate::runtime_error::semantic_error("InvalidArgument", format!("{builtin}: option keywords must be nonmissing text scalars or character row vectors")))
 }
 
 /// Runtime-only scalar keyword admission for array creators. Static literal
@@ -217,6 +237,8 @@ mod tests {
         ] {
             assert!(scalar_keyword_eq(&value, "circular", "paddata").unwrap());
             assert!(!scalar_keyword_eq(&value, "edge", "paddata").unwrap());
+            assert!(scalar_keyword_eq_exact(&value, "CiRcUlAr", "gpuDeviceCount").unwrap());
+            assert!(!scalar_keyword_eq_exact(&value, "circular", "gpuDeviceCount").unwrap());
         }
         assert!(scalar_keyword_eq(&Value::Num(1.0), "edge", "paddata").is_err());
         assert!(scalar_keyword_eq(

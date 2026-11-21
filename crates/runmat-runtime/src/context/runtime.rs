@@ -2127,6 +2127,15 @@ impl RuntimeContext {
         self.state.execution_assignment.borrow().clone()
     }
 
+    /// Check scheduler authority without cloning the assigned resource lists.
+    pub(crate) fn worker_has_accelerator_leases(&self) -> Option<bool> {
+        self.state
+            .execution_assignment
+            .borrow()
+            .as_ref()
+            .map(|assignment| !assignment.resources.accelerator_leases.is_empty())
+    }
+
     /// Installs scheduler-owned invocation identity for one execution extent.
     /// Dropping the returned guard restores the previous identity, which keeps
     /// nested and cancelled executions from leaking worker state into their
