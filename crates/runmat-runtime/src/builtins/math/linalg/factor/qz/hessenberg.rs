@@ -29,6 +29,32 @@ pub(super) fn ordinary_scratch<T: ComplexField>(n: usize, transform: bool) -> St
     ))
 }
 
+/// Peak of the sequential QR/reflector stage and generalized reduction.
+/// Unlike GEVD, a Hessenberg call has no subsequent Schur stage.
+pub(super) fn pencil_scratch<T: ComplexField>(
+    n: usize,
+    params: GeneralizedHessenbergParams,
+) -> StackReq {
+    if n == 0 {
+        return StackReq::EMPTY;
+    }
+    use faer::linalg::{householder, qr::no_pivoting::factor, temp_mat_scratch};
+    let block = factor::recommended_block_size::<T>(n, n);
+    let qr = factor::qr_in_place_scratch::<T>(n, n, block, Par::Seq, Default::default());
+    let apply_left = householder::apply_block_householder_sequence_on_the_left_in_place_scratch::<T>(
+        n, block, n,
+    );
+    let apply_transpose =
+        householder::apply_block_householder_sequence_transpose_on_the_left_in_place_scratch::<T>(
+            n, block, n,
+        );
+    temp_mat_scratch::<T>(block, n)
+        .and(qr.or(apply_left).or(apply_transpose))
+        .or(gevd::gen_hessenberg::generalized_hessenberg_scratch::<T>(
+            n, params,
+        ))
+}
+
 fn ordinary_stage_scratch<T: ComplexField>(
     n: usize,
     width: usize,
