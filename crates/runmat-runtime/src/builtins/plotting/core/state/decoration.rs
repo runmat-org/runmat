@@ -1,11 +1,6 @@
 //! Exact identities for the metadata-backed graphics children.
 
 use super::*;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-const FIRST_ALIAS: u64 = 1 << 52;
-const END_ALIAS: u64 = 1 << 53;
-static NEXT_ALIAS: AtomicU64 = AtomicU64::new(FIRST_ALIAS);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct DecorationLocation {
@@ -65,11 +60,7 @@ impl DecorationLocation {
 }
 
 pub(crate) fn is_decoration_alias(value: f64) -> bool {
-    (FIRST_ALIAS as f64..END_ALIAS as f64).contains(&value)
-}
-
-pub(super) fn ordinary_child_id(id: u64) -> bool {
-    id < FIRST_ALIAS
+    receiver_alias::is_decoration_alias(value)
 }
 
 pub(crate) fn decoration_handle(
@@ -174,11 +165,7 @@ pub(super) fn prepare_decoration(
         graphics_receiver::axes_graphics_receiver_in_registry(reg, figure, axes)?
     }
     .ok_or(FigureError::InvalidPlotObjectHandle)?;
-    let id = NEXT_ALIAS
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |id| {
-            (id < END_ALIAS).then_some(id + 1)
-        })
-        .map_err(|_| GraphicsReceiverIssueError)?;
+    let id = receiver_alias::next_decoration_alias().ok_or(GraphicsReceiverIssueError)?;
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::PlotChild { id })?;
     Ok(Some(PreparedDecoration::New {
         id,

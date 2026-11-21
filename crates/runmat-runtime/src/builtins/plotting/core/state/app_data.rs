@@ -34,6 +34,7 @@ impl Default for AppData {
 #[derive(Debug)]
 pub(super) struct AxesReceiverEntry {
     pub(super) receiver: GraphicsReceiverRef,
+    pub(super) alias: Option<u64>,
     pub(super) value: Option<GraphicsValueToken>,
     app_data: AppData,
 }
@@ -42,6 +43,7 @@ impl AxesReceiverEntry {
     pub(super) fn new(receiver: GraphicsReceiverRef) -> Self {
         Self {
             receiver,
+            alias: None,
             value: None,
             app_data: AppData::default(),
         }

@@ -118,7 +118,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
         paragraphs: &[
             "Deleting an object retires its data. For example, hiding a legend preserves its data, but deleting it with `legend('off')` does not. Clearing a figure keeps the figure's data and retires the data on removed children.",
             "An overwrite or close in the originating session releases revoked values before returning. Closure from another context can revoke the handle immediately, but physical cleanup must run in the originating session.",
-            "Pass a scalar handle. In a session with a finite host-memory limit, RunMat charges storage and readback to that session. The receiver must already have an exact graphics identity; a legacy numeric handle alone cannot create one in a finite session.",
+            "Pass a scalar handle returned by RunMat. Axes and chart handles retire with their objects and never refer to a later replacement. In a session with a finite host-memory limit, RunMat charges storage and readback to that session.",
         ],
     },
 ];

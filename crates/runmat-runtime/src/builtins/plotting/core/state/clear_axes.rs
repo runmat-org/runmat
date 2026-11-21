@@ -247,11 +247,14 @@ fn retire_axes_receivers(reg: &mut PlotRegistry, handle: FigureHandle, targets: 
     let Some(state) = reg.figures.get_mut(&handle) else {
         return;
     };
-    reg.retired_axes_receivers.extend(
-        targets
-            .iter()
-            .filter_map(|index| state.axes_receivers.remove(index)),
-    );
+    for index in targets {
+        if let Some(retired) = state.axes_receivers.remove(index) {
+            if let Some(id) = retired.alias {
+                reg.axes_aliases.remove(&id);
+            }
+            reg.retired_axes_receivers.push(retired);
+        }
+    }
 }
 
 fn remap_indices(child: &mut PlotChildHandleState, mapping: &[Option<usize>]) -> bool {

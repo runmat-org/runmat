@@ -6,7 +6,7 @@ use runmat_plot::plots::AxesGridCell;
 pub(crate) fn select_subplot_region_for_property(
     property: &PropertyMutationTarget,
     region: AxesGridCell,
-) -> Result<FigureAxesState, FigureError> {
+) -> Result<f64, FigureError> {
     let rows = region.rows as usize;
     let cols = region.columns as usize;
     if !region.is_valid() {
@@ -83,6 +83,7 @@ pub(crate) fn select_subplot_region_for_property(
     state.figure.set_active_axes_index(index);
     state.revision = state.revision.wrapping_add(1);
     let figure = state.figure.clone();
+    let alias = graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, index)?;
     drop(reg);
     property.notify(
         handle,
@@ -93,12 +94,7 @@ pub(crate) fn select_subplot_region_for_property(
             FigureEventKind::Created
         },
     )?;
-    Ok(FigureAxesState {
-        handle,
-        rows,
-        cols,
-        active_index: index,
-    })
+    Ok(alias)
 }
 
 /// The first subplot on a figure still laid out as a uniform grid takes that

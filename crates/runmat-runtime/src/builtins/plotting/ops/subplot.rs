@@ -10,7 +10,7 @@ use runmat_plot::plots::AxesGridCell;
 use runmat_value::{NumericScalar, Value};
 
 use super::op_common::cmd_parsing::scalar_from_value;
-use super::state::{encode_axes_handle, FigureError};
+use super::state::FigureError;
 use crate::{build_runtime_error, RuntimeError};
 
 const BUILTIN_NAME: &str = "subplot";
@@ -91,9 +91,8 @@ fn subplot_with_runtime(
         .map_err(|_| subplot_error(&SUBPLOT_ERROR_INVALID_ARGUMENT))?;
     let region = parse_subplot_region(m, n, &position)?;
     let property = super::state::PropertyMutationTarget::alias().with_runtime(runtime);
-    let axes = super::state::select_subplot_region_for_property(&property, region)
-        .map_err(map_subplot_figure_error)?;
-    Ok(encode_axes_handle(axes.handle, axes.active_index))
+    super::state::select_subplot_region_for_property(&property, region)
+        .map_err(map_subplot_figure_error)
 }
 
 fn parse_subplot_region(

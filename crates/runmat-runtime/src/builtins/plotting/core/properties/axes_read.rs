@@ -36,7 +36,7 @@ pub(super) fn get_compatibility(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let snapshot = super::super::state::axes_property_snapshot_alias(handle, index, selected_decorations(property))
+    let snapshot = super::super::state::axes_property_snapshot_alias(handle, index, selected_decorations(property), property.is_none())
         .map_err(|error| map_figure_error(builtin, error))?;
     render(snapshot, property, None, builtin)
 }
@@ -47,7 +47,7 @@ pub(super) fn get_selected(
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     let snapshot = selection
-        .axes_snapshot(selected_decorations(property))
+        .axes_snapshot(selected_decorations(property), property.is_none())
         .map_err(|error| map_figure_error(builtin, error))?;
     let typed_children = if snapshot.meta.presentation
         == runmat_plot::plots::figure::AxesPresentation::Ui
@@ -77,6 +77,7 @@ fn render(
         selection,
         handle,
         index: axes_index,
+        alias,
         meta,
         axes,
         display_bounds,
@@ -137,7 +138,7 @@ fn render(
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
             st.insert(
                 "Handle",
-                Value::Num(super::super::state::encode_axes_handle(handle, axes_index)),
+                Value::Num(alias.ok_or_else(|| map_figure_error(builtin, super::super::state::FigureError::InvalidAxesHandle))?),
             );
             st.insert("Figure", Value::Num(handle.as_u32() as f64));
             st.insert("Rows", Value::Num(axes.rows as f64));

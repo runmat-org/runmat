@@ -12,7 +12,7 @@ use crate::{BuiltinResult, RuntimeError};
 use runmat_macros::runtime_builtin;
 use runmat_value::{GraphicsReceiverRef, NumericDType, Tensor, Utf8Text, Value};
 
-use super::properties::{handle_scalar, resolve_plot_handle, select_graphics_property, PlotHandle};
+use super::properties::{handle_scalar, select_graphics_property};
 use super::state::{self, app_data as storage};
 
 #[runtime_builtin(
@@ -39,7 +39,7 @@ fn setappdata_builtin(
     let managed = captured
         .as_ref()
         .is_some_and(CapturedHostAllocation::is_managed);
-    let receiver = select_receiver(&arguments[0], BUILTIN, managed)?;
+    let receiver = select_receiver(&arguments[0], BUILTIN)?;
     if matches!(&arguments[2], Value::OutputList(_)) {
         return Err(invalid_arguments(
             BUILTIN,
@@ -85,7 +85,7 @@ fn getappdata_builtin(
     let managed = captured
         .as_ref()
         .is_some_and(CapturedHostAllocation::is_managed);
-    let receiver = select_receiver(&arguments[0], BUILTIN, managed)?;
+    let receiver = select_receiver(&arguments[0], BUILTIN)?;
     let authority = runtime.as_ref().zip(captured.as_ref());
     if let Some((runtime, captured)) = authority.filter(|_| managed) {
         return match arguments.get(1) {
@@ -156,74 +156,37 @@ fn empty_managed_result(
 fn select_receiver(
     value: &Value,
     builtin: &'static str,
-    managed: bool,
 ) -> BuiltinResult<Option<GraphicsReceiverRef>> {
     if let Some(selection) = select_graphics_property(value, builtin)? {
         return Ok(Some(selection.receiver().clone()));
     }
-    if managed {
-        return select_existing_receiver(value, builtin);
-    }
-    let receiver = match resolve_plot_handle(value, builtin)? {
-        PlotHandle::Root => return Ok(None),
-        PlotHandle::Figure(figure) => state::figure_graphics_receiver(figure),
-        PlotHandle::Axes(figure, index) => state::axes_graphics_receiver(figure, index),
-        PlotHandle::PlotChild(id, _) => state::plot_child_graphics_receiver(id as u64),
-        PlotHandle::Ruler(..) | PlotHandle::Text(..) | PlotHandle::Legend(..) => {
-            return Err(invalid_arguments(
-                builtin,
-                "this graphics object does not own application data",
-            ));
-        }
-    };
-    receiver
-        .map_err(|error| {
-            crate::build_runtime_error(error.to_string())
-                .with_builtin(builtin)
-                .with_identifier("RunMat:graphics:ReceiverIdentityExhausted")
-                .build()
-        })?
-        .map(Some)
-        .ok_or_else(|| invalid_arguments(builtin, "the graphics object is retired"))
-}
-
-/// A finite request cannot allocate a legacy plot snapshot or issue a previously
-/// absent receiver just to look up its data. Use the exact identity its producer
-/// already installed; reserved decoration aliases were handled above.
-fn select_existing_receiver(
-    value: &Value,
-    builtin: &'static str,
-) -> BuiltinResult<Option<GraphicsReceiverRef>> {
     let scalar = handle_scalar(value, builtin)?;
     if scalar == 0.0 {
         return Ok(None);
     }
-    if !scalar.is_finite() || scalar < 0.0 {
+    if !scalar.is_finite() || scalar < 0.0 || scalar.fract() != 0.0 {
         return Err(invalid_arguments(builtin, "the graphics object is invalid"));
     }
-    if let Some(receiver) = state::existing_plot_child_graphics_receiver(scalar.round() as u64) {
+    let id = scalar as u64;
+    if let Some(receiver) = state::existing_plot_child_graphics_receiver(id) {
         return Ok(Some(receiver));
     }
-    if let Ok((figure, index)) = state::decode_axes_handle(scalar) {
-        return state::existing_axes_graphics_receiver(figure, index)
-            .map(Some)
-            .ok_or_else(|| no_managed_receiver(builtin));
+    if let Some(receiver) = state::axes_receiver_for_alias(id) {
+        return Ok(Some(receiver));
     }
-    if scalar.round() <= f64::from(u32::MAX) {
+    if scalar <= f64::from(u32::MAX) {
         if let Ok(Some(receiver)) =
-            state::figure_graphics_receiver(state::FigureHandle::from(scalar.round() as u32))
+            state::figure_graphics_receiver(state::FigureHandle::from(scalar as u32))
         {
             return Ok(Some(receiver));
         }
     }
-    Err(no_managed_receiver(builtin))
-}
-
-fn no_managed_receiver(builtin: &'static str) -> RuntimeError {
-    crate::build_runtime_error("this legacy handle has no admitted graphics receiver identity")
-        .with_builtin(builtin)
-        .with_identifier("RunMat:graphics:DataAllocation")
-        .build()
+    Err(
+        crate::build_runtime_error("the graphics handle is unissued or retired")
+            .with_builtin(builtin)
+            .with_identifier("RunMat:graphics:ReceiverRetired")
+            .build(),
+    )
 }
 
 enum AppDataName<'a> {

@@ -201,7 +201,7 @@ pub(crate) use graphics_receiver::figure_scene_is_current;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use graphics_receiver::figure_receiver_retired;
 pub(crate) use graphics_receiver::graphics_receiver_class;
-pub(crate) use graphics_receiver::{existing_axes_graphics_receiver, existing_plot_child_graphics_receiver};
+pub(crate) use graphics_receiver::{axes_receiver_for_alias, existing_plot_child_graphics_receiver};
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 pub use graphics_receiver::{
     axes_graphics_receiver, axes_graphics_receiver_for_scene, figure_graphics_receiver,
@@ -753,8 +753,10 @@ struct PlotRegistry {
     root_app_data: AppData,
     root_units: String,
     root_show_hidden_handles: bool,
-    next_plot_child_handle: u64,
     plot_children: PlotChildRegistry,
+    // A non-owning reverse index of emitted numeric Axes handles. The
+    // corresponding FigureState entry owns the exact receiver and app data.
+    axes_aliases: HashMap<u64, (FigureHandle, usize)>,
     retired_axes_receivers: Vec<AxesReceiverEntry>,
     link_axes_groups: Vec<LinkAxesGroup>,
 }
@@ -1399,8 +1401,8 @@ impl Default for PlotRegistry {
             root_app_data: AppData::default(),
             root_units: "pixels".to_string(),
             root_show_hidden_handles: false,
-            next_plot_child_handle: 1u64 << 40,
             plot_children: PlotChildRegistry::default(),
+            axes_aliases: HashMap::new(),
             retired_axes_receivers: Vec::new(),
             link_axes_groups: Vec::new(),
         }
@@ -1595,6 +1597,9 @@ impl<'a> DerefMut for PlotRegistryGuard<'a> {
 
 const AXES_INDEX_BITS: u32 = 20;
 const AXES_INDEX_MASK: u64 = (1 << AXES_INDEX_BITS) - 1;
+#[path = "state/receiver_alias.rs"]
+mod receiver_alias;
+use receiver_alias::next_chart_alias;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PlotObjectKind {
     Title = 1,
@@ -3224,9 +3229,20 @@ pub struct FigureAxesState {
 }
 
 pub fn encode_axes_handle(handle: FigureHandle, axes_index: usize) -> f64 {
-    let encoded =
-        ((handle.as_u32() as u64) << AXES_INDEX_BITS) | ((axes_index as u64) & AXES_INDEX_MASK);
-    encoded as f64
+    publish_axes_handle(handle, axes_index).unwrap_or(f64::NAN)
+}
+
+pub(crate) fn publish_axes_handle(handle: FigureHandle, axes_index: usize) -> Result<f64, FigureError> {
+    graphics_receiver::publish_axes_alias_in_registry(&mut registry(), handle, axes_index)
+}
+
+pub(crate) fn publish_axes_handle_for_property(
+    property: &PropertyMutationTarget,
+    handle: FigureHandle,
+    index: usize,
+) -> Result<f64, FigureError> {
+    let mut reg = property.registry(PropertyLocation::Axes(handle, index))?;
+    graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, index)
 }
 
 pub fn encode_plot_object_handle(
@@ -3248,8 +3264,7 @@ pub fn register_histogram_handle(
     metadata: HistogramHandleMetadata,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::Histogram(HistogramHandleState {
@@ -3285,8 +3300,7 @@ pub fn register_histogram2_handle(
     data: Option<Tensor>,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::Histogram2(Histogram2HandleState {
@@ -3326,8 +3340,7 @@ fn register_simple_plot_handle_in_registry(
     plot_index: usize,
     constructor: fn(SimplePlotHandleState) -> PlotChildHandleState,
 ) -> f64 {
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         constructor(SimplePlotHandleState {
@@ -3351,8 +3364,7 @@ pub fn register_animated_line_handle(
     maximum_num_points: Option<usize>,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::AnimatedLine(AnimatedLineHandleState {
@@ -3436,8 +3448,7 @@ pub fn register_image_handle(
     c_data_mapping: impl Into<String>,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::Image(ImageHandleState {
@@ -3461,8 +3472,7 @@ pub fn register_heatmap_handle(
     color_limits: Option<Tensor>,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::Heatmap(HeatmapHandleState {
@@ -3504,8 +3514,7 @@ pub fn register_binscatter_handle(
         *y_bin_edges.last().unwrap_or(&1.0),
     );
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::Binscatter(BinscatterHandleState {
@@ -3541,8 +3550,7 @@ pub fn register_function_surface_handle(
     function: FunctionSurfaceFunctionState,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::FunctionSurface(FunctionSurfaceHandleState {
@@ -3569,8 +3577,7 @@ pub fn register_function_contour_handle(
     fill: bool,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::FunctionContour(FunctionContourHandleState {
@@ -3656,8 +3663,7 @@ pub fn register_text_annotation_handle_with_source(
     position_source: Option<runmat_plot::plots::NumericPlotData>,
 ) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children.insert(
         id,
         PlotChildHandleState::Text(TextAnnotationHandleState {
@@ -3672,8 +3678,7 @@ pub fn register_text_annotation_handle_with_source(
 
 pub fn register_textscatter_handle(state: TextScatterHandleState) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children
         .insert(id, PlotChildHandleState::TextScatter(state));
     id as f64
@@ -3681,8 +3686,7 @@ pub fn register_textscatter_handle(state: TextScatterHandleState) -> f64 {
 
 pub fn register_wordcloud_handle(state: WordCloudHandleState) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children
         .insert(id, PlotChildHandleState::WordCloud(state));
     id as f64
@@ -3690,8 +3694,7 @@ pub fn register_wordcloud_handle(state: WordCloudHandleState) -> f64 {
 
 pub fn register_stackedplot_handle(state: StackedPlotHandleState) -> f64 {
     let mut reg = registry();
-    let id = reg.next_plot_child_handle;
-    reg.next_plot_child_handle += 1;
+    let id = next_chart_alias();
     reg.plot_children
         .insert(id, PlotChildHandleState::StackedPlot(state));
     id as f64
@@ -3870,8 +3873,7 @@ pub fn copy_plot_child_to_parent(
         let remapped_state = source_state
             .with_plot_location(target_figure, target_axes, new_plot_index)
             .ok_or(FigureError::InvalidPlotObjectHandle)?;
-        let new_key = reg.next_plot_child_handle;
-        reg.next_plot_child_handle += 1;
+        let new_key = next_chart_alias();
         reg.plot_children.insert(new_key, remapped_state);
 
         (new_key as f64, target_figure, figure_clone)
@@ -4139,6 +4141,11 @@ pub fn decode_axes_handle(value: f64) -> Result<(FigureHandle, usize), FigureErr
         return Err(FigureError::InvalidAxesHandle);
     }
     let encoded = value.round() as u64;
+    if receiver_alias::is_axes_alias(encoded) {
+        return graphics_receiver::resolve_axes_alias(&registry(), encoded)
+            .map(|(location, _)| location)
+            .ok_or(FigureError::InvalidAxesHandle);
+    }
     let figure_id = encoded >> AXES_INDEX_BITS;
     if figure_id == 0 || figure_id > u64::from(u32::MAX) {
         return Err(FigureError::InvalidAxesHandle);
@@ -4563,15 +4570,20 @@ pub fn current_axes_handle_for_figure(handle: FigureHandle) -> Result<f64, Figur
 
 pub fn axes_handles_for_figure(handle: FigureHandle) -> Result<Vec<f64>, FigureError> {
     let mut reg = registry();
-    let state = get_state_for_query(&mut reg, handle);
-    Ok(axes_handles_from_state(state, handle))
+    get_state_for_query(&mut reg, handle);
+    axes_handles_from_registry(&mut reg, handle)
 }
 
-fn axes_handles_from_state(state: &FigureState, handle: FigureHandle) -> Vec<f64> {
-    (0..axes_count(state))
-        .filter(|index| state.figure.axes_is_live(*index))
-        .map(|idx| encode_axes_handle(handle, idx))
-        .collect()
+fn axes_handles_from_registry(reg: &mut PlotRegistry, handle: FigureHandle) -> Result<Vec<f64>, FigureError> {
+    let count = reg.figures.get(&handle)
+        .map(axes_count).ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
+    let mut handles = Vec::new();
+    for index in 0..count {
+        if reg.figures.get(&handle).is_some_and(|state| state.figure.axes_is_live(index)) {
+            handles.push(graphics_receiver::publish_axes_alias_in_registry(reg, handle, index)?);
+        }
+    }
+    Ok(handles)
 }
 
 pub fn plot_child_handles_for_axes(handle: FigureHandle, axes_index: usize) -> Vec<f64> {
@@ -4598,12 +4610,13 @@ pub fn create_axes_for_figure(
     target: Option<FigureHandle>,
 ) -> Result<(FigureHandle, usize), FigureError> {
     create_axes_for_figure_for_property(&PropertyMutationTarget::alias(), target)
+        .map(|(figure, index, _)| (figure, index))
 }
 
 pub(crate) fn create_axes_for_figure_for_property(
     property: &PropertyMutationTarget,
     target: Option<FigureHandle>,
-) -> Result<(FigureHandle, usize), FigureError> {
+) -> Result<(FigureHandle, usize, f64), FigureError> {
     let mut reg = property
         .registry(target.map_or(PropertyLocation::CurrentFigure, PropertyLocation::Figure))?;
     let handle = target.unwrap_or(reg.current);
@@ -4627,6 +4640,7 @@ pub(crate) fn create_axes_for_figure_for_property(
         state.revision = state.revision.wrapping_add(1);
         (axes_index, state.figure.clone())
     };
+    let alias = graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, axes_index)?;
     reg.current = handle;
     drop(reg);
     property.notify(
@@ -4638,7 +4652,7 @@ pub(crate) fn create_axes_for_figure_for_property(
             FigureEventKind::Created
         },
     )?;
-    Ok((handle, axes_index))
+    Ok((handle, axes_index, alias))
 }
 
 fn with_axes_target_mut<R>(
@@ -4764,8 +4778,9 @@ pub fn import_figure(figure: Figure) -> FigureHandle {
     let state = FigureState::with_figure(handle, figure);
     let figure_clone = state.figure.clone();
     let displaced = reg.figures.insert(handle, state);
-    if displaced.is_some() {
+    if let Some(previous) = &displaced {
         retirement.arm();
+        graphics_receiver::forget_axes_aliases(&mut reg, previous);
         purge_plot_children_for_figure(&mut reg, handle);
     }
     drop(reg);
@@ -4807,6 +4822,7 @@ pub fn clear_figure(target: Option<FigureHandle>) -> Result<FigureHandle, Figure
         }
         std::mem::replace(state, successor)
     };
+    graphics_receiver::forget_axes_aliases(&mut reg, &retired);
     purge_link_axes_for_figure(&mut reg, handle);
     purge_plot_children_for_figure(&mut reg, handle);
     let current = reg.figures.get(&handle).expect("figure exists");
@@ -4885,6 +4901,7 @@ fn close_figure_selected_with_notice(
     // Establish retirement inside the same registry mutation that removes
     // the live route, before any host callbacks or replacement can observe it.
     drop(existed.figure_receiver_owner.take());
+    graphics_receiver::forget_axes_aliases(&mut reg, &existed);
     purge_link_axes_for_figure(&mut reg, handle);
     purge_plot_children_for_figure(&mut reg, handle);
     retirement.arm();
@@ -5023,8 +5040,8 @@ pub fn prepare_plotyy_axes() -> Result<(FigureHandle, usize, usize, f64, f64), F
         handle,
         left_axes,
         right_axes,
-        encode_axes_handle(handle, left_axes),
-        encode_axes_handle(handle, right_axes),
+        graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, left_axes)?,
+        graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, right_axes)?,
     ))
 }
 

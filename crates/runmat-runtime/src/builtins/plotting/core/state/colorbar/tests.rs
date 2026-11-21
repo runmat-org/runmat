@@ -15,10 +15,10 @@ fn repeated_publication_keeps_identity_and_hidden_is_not_deleted() {
     let bar = ensure_colorbar_for_axes(axes.handle, axes.active_index).unwrap();
     let repeated = ensure_colorbar_for_axes(axes.handle, axes.active_index).unwrap();
     assert_eq!(bar, repeated);
-    let next = registry().next_plot_child_handle;
+    let next = receiver_alias::next_chart_alias_for_test();
     let figure = clone_figure(axes.handle).unwrap();
     notify_with_figure(axes.handle, &figure, FigureEventKind::Updated);
-    assert_eq!(registry().next_plot_child_handle, next);
+    assert_eq!(receiver_alias::next_chart_alias_for_test(), next);
     set_colorbar_visible_for_property(&PropertyMutationTarget::alias(), bar, false).unwrap();
     let resolved = resolve_plot_handle(&Value::Num(bar), "get").unwrap();
     assert_eq!(

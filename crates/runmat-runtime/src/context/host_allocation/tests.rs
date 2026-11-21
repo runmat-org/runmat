@@ -128,6 +128,66 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     assert!(context.state().graphics_values.borrow().is_empty());
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+    // Create genuine classic native handles through the normal language
+    // producers. Their original chart allocations are independent of the
+    // finite policy used for application data.
+    let producer = runtime(RuntimeServicePorts::default());
+    let make_axes_and_line = || {
+        state::select_figure(figure);
+        let axes = block_on(call_builtin_async_with_outputs_in_context(
+            &producer, "axes", std::slice::from_ref(&object), 1,
+        )).unwrap();
+        let chart = block_on(call_builtin_async_with_outputs_in_context(
+            &producer, "line",
+            &[
+                axes.value().clone(),
+                Value::Tensor(runmat_value::Tensor::new(vec![0.0, 1.0], vec![1, 2]).unwrap()),
+                Value::Tensor(runmat_value::Tensor::new(vec![2.0, 3.0], vec![1, 2]).unwrap()),
+            ],
+            1,
+        )).unwrap();
+        [axes.value().clone(), chart.value().clone()]
+    };
+    let former = make_axes_and_line();
+    let coordinates = Value::Num((u64::from(figure.as_u32()) << 20) as f64);
+    assert!(block_on(call_builtin_sequence_async_with_outputs_in_context(
+        &context, "setappdata", &[coordinates, field.clone(), Value::Bool(true)], 0,
+    )).is_err(), "an unissued axes coordinate must not mint authority");
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    for (index, receiver) in former.iter().enumerate() {
+        let value = Value::Int(runmat_value::IntValue::U64(u64::MAX - index as u64));
+        assert!(block_on(call_builtin_sequence_async_with_outputs_in_context(
+            &context, "setappdata", &[receiver.clone(), field.clone(), value.clone()], 0,
+        )).unwrap().is_empty());
+        let named = block_on(call_builtin_async_with_outputs_in_context(
+            &context, "getappdata", &[receiver.clone(), field.clone()], 1,
+        )).unwrap();
+        let aggregate = block_on(call_builtin_async_with_outputs_in_context(
+            &context, "getappdata", std::slice::from_ref(receiver), 1,
+        )).unwrap();
+        let Value::Struct(fields) = &*aggregate else { panic!("expected scalar struct") };
+        assert_eq!(named.value(), &value);
+        assert_eq!(fields.fields.get("payload"), Some(&value));
+    }
+    assert_eq!(context.state().graphics_values.borrow().len(), 2);
+    block_on(context.scope(async { state::reset_plot_state() }));
+    assert!(context.state().graphics_values.borrow().is_empty());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let replacement = make_axes_and_line();
+    for (receiver, former) in replacement.iter().zip(&former) {
+        assert_ne!(receiver, former, "registry reset reissued a public alias");
+        assert!(block_on(call_builtin_async_with_outputs_in_context(
+            &context, "getappdata", &[former.clone(), field.clone()], 1,
+        )).is_err(), "a former alias resolved to a replacement");
+        let missing = block_on(call_builtin_async_with_outputs_in_context(
+            &context, "getappdata", &[receiver.clone(), field.clone()], 1,
+        )).unwrap();
+        assert!(matches!(&*missing, Value::Tensor(tensor) if tensor.shape() == [0, 0]));
+    }
+    block_on(context.scope(async { state::close_figure(Some(figure)).unwrap() }));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
 }
 
 struct UnmanagedFinite;

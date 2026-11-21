@@ -128,8 +128,24 @@ impl PlotChildRegistry {
         Ok(prepared)
     }
     pub(super) fn insert(&mut self, id: u64, state: PlotChildHandleState) {
-        assert!(super::decoration::ordinary_child_id(id), "ordinary plot handle space exhausted");
-        if let Some(previous) = self.entries.insert(id, PlotChildEntry::new(state)) {
+        let receiver = super::graphics_receiver::issue_graphics_receiver(
+            runmat_value::GraphicsReceiverKind::PlotChild { id },
+        )
+        .expect("native chart receiver identity space exhausted");
+        self.insert_issued(id, state, receiver);
+    }
+
+    pub(super) fn insert_issued(
+        &mut self,
+        id: u64,
+        state: PlotChildHandleState,
+        receiver: GraphicsReceiverRef,
+    ) {
+        assert!(super::receiver_alias::is_chart_alias(id), "invalid native chart alias");
+        assert_eq!(receiver.kind(), runmat_value::GraphicsReceiverKind::PlotChild { id });
+        let mut entry = PlotChildEntry::new(state);
+        entry.receiver = Some(receiver);
+        if let Some(previous) = self.entries.insert(id, entry) {
             self.retired.push(previous);
         }
     }

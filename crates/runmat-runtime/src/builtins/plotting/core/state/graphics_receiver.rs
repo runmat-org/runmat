@@ -57,21 +57,12 @@ pub fn graphics_receiver_valid(receiver: &GraphicsReceiverRef) -> bool {
     graphics_receiver_class(receiver).is_some()
 }
 
-/// Issue or borrow the exact identity already owned by one admitted child.
-/// The numeric child key is never accepted as proof of object authority.
+/// Borrow the exact producer-issued identity of a live chart or decoration.
+/// Lookup does not allocate an identity for an unissued numeric key.
 pub fn plot_child_graphics_receiver(
     id: u64,
 ) -> Result<Option<GraphicsReceiverRef>, GraphicsReceiverIssueError> {
-    let mut reg = registry();
-    let Some(entry) = reg.plot_children.entries.get_mut(&id) else {
-        return Ok(None);
-    };
-    if let Some(receiver) = &entry.receiver {
-        return Ok(Some(receiver.clone()));
-    }
-    let receiver = issue_graphics_receiver(GraphicsReceiverKind::PlotChild { id })?;
-    entry.receiver = Some(receiver.clone());
-    Ok(Some(receiver))
+    Ok(existing_plot_child_graphics_receiver(id))
 }
 
 pub(crate) fn existing_plot_child_graphics_receiver(id: u64) -> Option<GraphicsReceiverRef> {
@@ -81,14 +72,50 @@ pub(crate) fn existing_plot_child_graphics_receiver(id: u64) -> Option<GraphicsR
     Some(receiver.clone())
 }
 
-pub(crate) fn existing_axes_graphics_receiver(
-    figure: FigureHandle,
+/// Look up an already-published numeric axes alias; never synthesize an
+/// owner from an axis index or from the diagnostic coordinates.
+pub(crate) fn axes_receiver_for_alias(id: u64) -> Option<GraphicsReceiverRef> {
+    resolve_axes_alias(&registry(), id).map(|(_, receiver)| receiver.clone())
+}
+
+pub(super) fn resolve_axes_alias(
+    reg: &PlotRegistry,
+    id: u64,
+) -> Option<((FigureHandle, usize), &GraphicsReceiverRef)> {
+    let &(handle, index) = reg.axes_aliases.get(&id)?;
+    let state = reg.figures.get(&handle)?;
+    let entry = state.axes_receivers.get(&index)?;
+    (entry.alias == Some(id) && state.figure.axes_is_live(index))
+        .then_some(((handle, index), &entry.receiver))
+}
+
+pub(super) fn publish_axes_alias_in_registry(
+    reg: &mut PlotRegistry,
+    handle: FigureHandle,
     index: usize,
-) -> Option<GraphicsReceiverRef> {
-    let reg = registry();
-    let receiver = &reg.figures.get(&figure)?.axes_receivers.get(&index)?.receiver;
-    graphics_receiver_class_in_registry(&reg, receiver)?;
-    Some(receiver.clone())
+) -> Result<f64, FigureError> {
+    let issued = axes_graphics_receiver_in_registry(reg, handle, index)?
+        .ok_or(FigureError::InvalidAxesHandle)?;
+    let entry = reg.figures.get_mut(&handle)
+        .and_then(|state| state.axes_receivers.get_mut(&index))
+        .ok_or(FigureError::InvalidAxesHandle)?;
+    debug_assert!(entry.receiver.shares_lease(&issued));
+    if let Some(id) = entry.alias {
+        return Ok(id as f64);
+    }
+    let id = receiver_alias::next_axes_alias().ok_or(GraphicsReceiverIssueError)?;
+    let previous = reg.axes_aliases.insert(id, (handle, index));
+    debug_assert!(previous.is_none());
+    entry.alias = Some(id);
+    Ok(id as f64)
+}
+
+pub(super) fn forget_axes_aliases(reg: &mut PlotRegistry, retired: &FigureState) {
+    for entry in retired.axes_receivers.values() {
+        if let Some(id) = entry.alias {
+            reg.axes_aliases.remove(&id);
+        }
+    }
 }
 
 pub fn figure_graphics_receiver(
