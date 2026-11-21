@@ -10,7 +10,10 @@ use faer::linalg::gevd;
 use faer::linalg::gevd::gen_hessenberg::GeneralizedHessenbergParams;
 use faer::mat::{AsMatMut, MatMut};
 use faer::prelude::{Reborrow, ReborrowMut};
-use faer::traits::{math_utils::conj, ComplexField};
+use faer::traits::{
+    math_utils::{conj, from_real, real},
+    ComplexField,
+};
 use faer::{Mat, Par};
 
 pub(super) fn ordinary_scratch<T: ComplexField>(n: usize, transform: bool) -> StackReq {
@@ -108,14 +111,18 @@ pub(super) fn reduce_matrix<T: ComplexField + Copy>(
         );
     }
     for j in 0..n {
-        if self_adjoint && j != 0 {
+        if self_adjoint {
             // The self-adjoint kernel stores its factor in the diagonal
-            // and subdiagonal. The untouched upper triangle is not output.
-            for i in 0..(j - 1) {
-                h[(i, j)] = zero;
+            // and subdiagonal. Drop diagonal imaginary roundoff and recover
+            // the upper triangle from the stored subdiagonal.
+            h[(j, j)] = from_real::<T>(&real(&h[(j, j)]));
+            if j != 0 {
+                for i in 0..(j - 1) {
+                    h[(i, j)] = zero;
+                }
+                let below = h[(j, j - 1)];
+                h[(j - 1, j)] = conj(&below);
             }
-            let below = h[(j, j - 1)];
-            h[(j - 1, j)] = conj(&below);
         }
         for i in (j + 2)..n {
             h[(i, j)] = zero;
