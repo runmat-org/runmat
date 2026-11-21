@@ -898,15 +898,23 @@ mod tests {
             Some(&runtime),
         )
         .unwrap();
-        let outcome = futures::executor::block_on(
-            crate::dispatcher::try_call_retained_instance_method_for_statement_in_context(
-                "log",
-                &unqualified,
-                &runtime,
-            ),
+        use crate::call::descriptor::{
+            execute_retained_callable_for_statement_in_context, CallableCallKind, CallableDescriptor,
+        };
+        let descriptor = CallableDescriptor::resolved(
+            runmat_types::CallableIdentity::DynamicName(runmat_types::SymbolName("log".into())),
+            Vec::new(),
+            1,
+            runmat_types::CallableFallbackPolicy::RuntimeNameResolution,
+            CallableCallKind::Direct,
         )
+        .with_retained_arguments(unqualified)
         .unwrap();
-        assert!(matches!(outcome, Some(None)));
+        let outcome = futures::executor::block_on(execute_retained_callable_for_statement_in_context(
+            &runtime, descriptor,
+        ))
+        .unwrap();
+        assert!(outcome.is_none(), "an unqualified declared log has no result");
         let commands = guard.handle().commands();
         assert_eq!(commands.len(), 3);
         assert!(matches!(
