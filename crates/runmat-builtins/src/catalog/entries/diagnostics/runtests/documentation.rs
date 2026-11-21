@@ -30,7 +30,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
                 "Each test executes in an isolated Core test context. Variables assigned by a test do not leak into the caller workspace.",
                 "Each result object includes `Name`, `TestFile`, `Passed`, `Failed`, `Incomplete`, `Duration`, `Details`, and qualification data. Multiple results use a homogeneous TestResult object array.",
                 "A failing test is captured as a failed result rather than as a `runtests` call failure. Discovery, invalid option, and unsupported infrastructure errors still surface as diagnostics.",
-                "`Name` and `ProcedureName` filters keep cases whose display name contains the supplied text. They do not implement the full MATLAB selector model.",
+                "`Name` matches a complete discovered test name, `ProcedureName` matches the method, function, or section name alone, and `Tag` matches a declared tag. Each accepts `*` for zero or more characters and `?` for one character. Combine filters to keep only tests that meet every condition.",
                 "`runtests` uses the default `testrunner` reporting and recording settings. Set `OutputDetail=0` to suppress the console report. Set `LoggingLevel=0` to omit logged messages from both the report and `Details.DiagnosticRecord`; failed qualifications and uncaught exceptions still produce records. Both options accept a level from 0 through 4, its name, or a `matlab.automation.Verbosity` member.",
                 "`Coverage=true` enables the shared interpreter/JIT/WASM coverage collector. `CodeCoveragePlugin.forFolder` selects recursive or non-recursive coverage roots through the same policy.",
                 "`UseParallel=false` is accepted. Product and CLI runners provide parallel process or Web Worker execution; in-function `UseParallel=true` remains unsupported."
@@ -55,7 +55,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "MATLAB API boundary",
             paragraphs: &[
                 "This adapter returns at most one output; the MATLAB coverage-result second output is not implemented. The RunMat Coverage option is distinct from MATLAB ReportCoverageFor.",
-                "Name and ProcedureName are substring filters, not wildcard selectors. BaseFolder supplies path-resolution roots rather than the MATLAB wildcard filter. Direct file/procedure and namespace/project selection, advanced dependency and parameter filters, and newer string-valued UseParallel modes are not implemented by this adapter. Unknown options reject explicitly."
+                "BaseFolder supplies path-resolution roots. Wildcard base-folder filtering, direct file/procedure and namespace/project selection, advanced dependency and parameter filters, and newer string-valued UseParallel modes are unsupported. Unknown options produce an error."
             ]
         }
     ],

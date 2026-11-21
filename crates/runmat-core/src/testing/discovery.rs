@@ -196,7 +196,7 @@ end"#;
             .write_project_path("/suite/fixture-support/marker", b"")
             .unwrap();
         let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.PathFixture('fixture-support')}) SharedPathTest < matlab.unittest.TestCase
-  methods(Test)
+  methods(Test, TestTags={'fixture-owned'})
     function testFirst(testCase)
       fixture = testCase.getSharedTestFixtures();
       assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));
@@ -250,7 +250,9 @@ end"#;
             let outcome = crate::execute_text_request_for_testing(
                 &mut session,
                 r#"
-suite = testsuite('SharedPathTest.m');
+suite = testsuite('SharedPathTest.m', Tag='fixture-*', ProcedureName='test*');
+assert(isempty(testsuite('SharedPathTest.m', Name='testFirst')));
+assert(isempty(testsuite('SharedPathTest.m', Tag='unrelated')));
 runner = testrunner('minimal');
 prebuilt = matlab.unittest.fixtures.PathFixture('fixture-support');
 runner.PrebuiltFixtures = prebuilt;

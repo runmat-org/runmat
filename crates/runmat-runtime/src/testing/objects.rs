@@ -54,14 +54,7 @@ pub fn test_suite_object(test: &TestDescriptor) -> Value {
     object.insert("Name".into(), Value::string(test.display_name.clone()));
     object.insert(
         "ProcedureName".into(),
-        Value::string(
-            test.procedure
-                .display_name
-                .rsplit('/')
-                .next()
-                .unwrap_or(test.procedure.display_name.as_str())
-                .to_owned(),
-        ),
+        Value::string(test.procedure_name().to_owned()),
     );
     object.insert(
         "TestFile".into(),

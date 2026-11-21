@@ -10808,7 +10808,7 @@ end
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(
         &mut session,
-        "addpath('prebuilt-parent-path'); suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', matlab.automation.Verbosity.Detailed); results = runner.run(suite); assert(contains(path(), 'prebuilt-parent-path'));",
+        "addpath('prebuilt-parent-path'); suite = testsuite('selectionTests.m', 'Name', 'selectionTests/testBet?', 'ProcedureName', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', matlab.automation.Verbosity.Detailed); results = runner.run(suite); assert(contains(path(), 'prebuilt-parent-path'));",
     )
     .expect("exec succeeds");
     assert!(
@@ -10923,8 +10923,8 @@ end
     let exact = execute_text_request(
         &mut session,
         r#"
-        first = testsuite('selectionTests.m', 'Name', 'testAlpha');
-        second = testsuite('otherSelectionTests.m', 'Name', 'testBeta');
+        first = testsuite('selectionTests.m', 'ProcedureName', 'testAlpha');
+        second = testsuite('otherSelectionTests.m', 'ProcedureName', 'testBeta');
         selected = [second first second];
         runner = testrunner('textoutput', LoggingLevel="Terse");
         ordered = run(runner, selected);
@@ -10956,7 +10956,7 @@ end
         &mut session,
         r#"
         import matlab.unittest.plugins.XMLPlugin
-        suite = testsuite('selectionTests.m', 'Name', 'testAlpha');
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testAlpha');
         runner = testrunner("minimal");
         plugin = XMLPlugin.producingJUnitFormat('selection-results.xml', 'OutputDetail', 0);
         assert(isa(plugin, 'matlab.unittest.plugins.XMLPlugin'));
@@ -10977,7 +10977,7 @@ end
     let recorded = execute_text_request(
         &mut session,
         r#"
-        suite = testsuite('selectionTests.m', 'Name', 'testAlpha');
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testAlpha');
         runner = testrunner('OutputDetail', 0);
         results = runner.run(suite);
         records = results.Details.DiagnosticRecord;
@@ -11020,14 +11020,14 @@ end
         assert(isempty(selectPassed(records)) && isempty(selectFailed(passing)));
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
 
-        direct = runtests('selectionTests.m', Name='testAlpha', OutputDetail=0, ...
+        direct = runtests('selectionTests.m', ProcedureName='testAlpha', OutputDetail=0, ...
                          LoggingLevel=matlab.automation.Verbosity.None);
         kept = direct.Details.DiagnosticRecord;
         assert(direct.Failed && numel(kept) == 1);
         assert(strcmp(kept.Event, 'VerificationFailed'));
         assert(strcmp(kept.TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
 
-        suite = testsuite('selectionTests.m', 'Name', 'testZeta');
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testZeta');
         faultResult = runner.run(suite);
         fault = faultResult.Details.DiagnosticRecord;
         assert(faultResult.Failed && faultResult.Incomplete);
@@ -11045,7 +11045,7 @@ end
         assert(~isempty(fault.Stack));
         assert(any([fault.Stack.line] > 0));
 
-        suite = testsuite('selectionTests.m', 'Name', 'testSkip');
+        suite = testsuite('selectionTests.m', 'ProcedureName', 'testSkip');
         filtered = runner.run(suite);
         skipped = filtered.Details.DiagnosticRecord;
         assert(~filtered.Failed && filtered.Incomplete);
@@ -11124,7 +11124,7 @@ end
         &mut session,
         &format!(
             r#"
-suite = testsuite('{}', Name='testQualification');
+suite = testsuite('{}', ProcedureName='testQualification');
 runner = testrunner(OutputDetail=0);
 runner.ArtifactsRootFolder = '{}';
 results = runner.run(suite);
@@ -11152,7 +11152,7 @@ assert(strcmp(logged.Location, user.Location) && strcmp(user.Location, additiona
 assert(~strcmp(logged.Name, user.Name) && ~strcmp(user.Name, additional.Name));
 assert(~strcmp(additional.Name, secondAdditional.Name));
 assert(startsWith(user.Name, 'Selected_') && endsWith(user.Name, '.fig'));
-suite = testsuite('{}', Name='testUncaught');
+suite = testsuite('{}', ProcedureName='testUncaught');
 results = runner.run(suite);
 assert(results.Failed && results.Incomplete);
 record = results.Details.DiagnosticRecord;

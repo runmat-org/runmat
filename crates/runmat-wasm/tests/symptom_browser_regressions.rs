@@ -81,7 +81,7 @@ end
     let recorded = shared::execute_script_with_runtime(
         &runtime,
         r#"
-suite = testsuite('/browserRunnerTest.m', 'Name', 'testFailure');
+suite = testsuite('/browserRunnerTest.m', 'ProcedureName', 'testFailure');
 runner = testrunner(OutputDetail="None");
 results = runner.run(suite);
 records = results.Details.DiagnosticRecord;

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
+use runmat_runtime::builtins::diagnostics::runtests::MatlabTestFilters;
 use runmat_runtime::testing::{DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput};
-use runmat_test::descriptor::TestSelector;
 use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
 use runmat_value::Value;
 
@@ -184,7 +184,7 @@ async fn run_arguments(
         runmat_runtime::foreign::MexNativeLaneChildFactory,
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
-    let (snapshot, selected_names, requested_coverage, runner_text) = snapshot_from_arguments(
+    let (snapshot, filters, requested_coverage, runner_text) = snapshot_from_arguments(
         compat,
         project.as_ref(),
         args,
@@ -223,10 +223,6 @@ async fn run_arguments(
             .install_project_handoff(project)
             .map_err(|error| runtime_error("RunMat:Testing:ProjectHandoff", error.to_string()))?;
     }
-    let selector = TestSelector {
-        names: selected_names,
-        ..TestSelector::default()
-    };
     let runtime = session
         .runtime_context()
         .clone()
@@ -235,7 +231,7 @@ async fn run_arguments(
     let test_snapshot = &snapshot;
     let test_selector = match options.exact_suite.as_deref() {
         Some(selection) => super::run::TestSelection::ExactSuite(selection),
-        None => super::run::TestSelection::Filter(&selector),
+        None => super::run::TestSelection::Matlab(&filters),
     };
     let selected_artifacts = local_artifacts.clone();
     let mut completed_run = None;
@@ -313,7 +309,7 @@ async fn discover_arguments(
         runmat_runtime::foreign::MexNativeLaneChildFactory,
     >,
 ) -> runmat_runtime::BuiltinResult<Value> {
-    let (snapshot, selected_names, _, _) =
+    let (snapshot, filters, _, _) =
         snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref(), false)
             .await
             .map_err(|source| {
@@ -353,10 +349,7 @@ async fn discover_arguments(
     let discovery = session
         .discover_tests(&snapshot)
         .map_err(domain_error)?
-        .select(&TestSelector {
-            names: selected_names,
-            ..TestSelector::default()
-        });
+        .select_cases(|test| filters.matches(test));
     let runtime = session.runtime_context();
     let count = discovery.suites.iter().map(|suite| suite.tests.len()).sum();
     let mut tests = discovery.suites.into_iter().flat_map(|suite| suite.tests);
@@ -389,7 +382,12 @@ async fn snapshot_from_arguments(
     args: runmat_runtime::call::BuiltinArguments,
     runtime: Option<&runmat_runtime::context::RuntimeContext>,
     empty_suite: bool,
-) -> runmat_runtime::BuiltinResult<(FrozenTestRunSnapshot, Vec<String>, bool, RunnerTextOutput)> {
+) -> runmat_runtime::BuiltinResult<(
+    FrozenTestRunSnapshot,
+    MatlabTestFilters,
+    bool,
+    RunnerTextOutput,
+)> {
     use runmat_runtime::builtins::diagnostics::runtests::{
         resolve_runtests_targets, ResolvedTestTargets,
     };
@@ -399,14 +397,14 @@ async fn snapshot_from_arguments(
         ResolvedTestTargets {
             targets: Vec::new(),
             coverage: false,
-            filters: Vec::new(),
+            filters: MatlabTestFilters::default(),
             runner_text: RunnerTextOutput::default(),
         }
     } else {
         resolve_runtests_targets(args, runtime).await?
     };
     let mut sources = BTreeMap::new();
-    let selected_names = resolved.filters;
+    let filters = resolved.filters;
     let coverage = resolved.coverage;
     for case in resolved.targets {
         // Runtime read each selected source once. Freeze those exact bytes;
@@ -461,7 +459,7 @@ async fn snapshot_from_arguments(
         Vec::new(),
     )
     .map_err(domain_error)?;
-    Ok((snapshot, selected_names, coverage, resolved.runner_text))
+    Ok((snapshot, filters, coverage, resolved.runner_text))
 }
 
 /// Construct the selected project-install future inside its admitted owner.
@@ -929,7 +927,7 @@ mod tests {
             &[
                 Value::String("/suite/functionTests.m".into()),
                 Value::String("Name".into()),
-                Value::String("Alpha".into()),
+                Value::String("functionTests/testAlph?".into()),
             ],
             None,
         )
@@ -944,7 +942,6 @@ mod tests {
         .unwrap();
         assert_eq!(snapshot.sources.len(), 1);
         assert_eq!(snapshot.sources[0].content, source);
-        assert_eq!(filters, vec!["Alpha"]);
         futures::executor::block_on(provider.write(
             Path::new("/suite/functionTests.m"),
             b"error('source replaced');",
@@ -954,6 +951,17 @@ mod tests {
             snapshot.sources[0].content, source,
             "freeze must not reopen the source"
         );
+        let session = RunMatSession::with_options(false, false).unwrap();
+        let discovery = session
+            .discover_tests(&snapshot)
+            .unwrap()
+            .select_cases(|test| filters.matches(test));
+        let names: Vec<_> = discovery
+            .suites
+            .iter()
+            .flat_map(|suite| suite.tests.iter().map(|test| test.display_name.as_str()))
+            .collect();
+        assert_eq!(names, ["functionTests/testAlpha"]);
     }
 
     fn site(id: &str, owner: &str, path: &str) -> CoverageSite {

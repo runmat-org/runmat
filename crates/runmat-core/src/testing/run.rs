@@ -23,6 +23,7 @@ use super::source_catalog::TestSourceCatalog;
 #[derive(Clone, Copy)]
 pub(super) enum TestSelection<'a> {
     Filter(&'a TestSelector),
+    Matlab(&'a runmat_runtime::builtins::diagnostics::runtests::MatlabTestFilters),
     ExactSuite(&'a [SuiteEntry]),
 }
 
@@ -44,6 +45,9 @@ impl TestSelection<'_> {
         let identities = match self {
             Self::Filter(filter) => {
                 return Ok((discovery.select(filter), None));
+            }
+            Self::Matlab(filter) => {
+                return Ok((discovery.select_cases(|test| filter.matches(test)), None));
             }
             Self::ExactSuite(identities) => identities,
         };

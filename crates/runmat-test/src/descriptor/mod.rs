@@ -32,6 +32,21 @@ pub struct TestDescriptor {
 }
 
 impl TestDescriptor {
+    /// The method, local function or script section without source or
+    /// parameter decoration, as exposed by TestSuite.ProcedureName.
+    pub fn procedure_name(&self) -> &str {
+        match self.procedure.kind {
+            ProcedureKind::Function | ProcedureKind::Method => {
+                if let Some((_, item)) = self.procedure.semantic_path.rsplit_once("::") {
+                    return item.rsplit('/').next().unwrap_or(item);
+                }
+            }
+            _ => {}
+        }
+        let display = self.procedure.display_name.as_str();
+        display.split_once('/').map_or(display, |(_, name)| name)
+    }
+
     /// Identifies the exact source, semantic entry and parameter selection
     /// when the language combines TestSuites discovered in separate snapshots.
     /// This is a rediscovery key, not a portable plan or execution authority.

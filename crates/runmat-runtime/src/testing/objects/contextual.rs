@@ -53,15 +53,9 @@ pub fn test_suite_object_in_context(
     runtime: &RuntimeContext,
     test: &TestDescriptor,
 ) -> BuiltinResult<RootedValue> {
-    let procedure = test
-        .procedure
-        .display_name
-        .rsplit('/')
-        .next()
-        .unwrap_or(test.procedure.display_name.as_str());
     let fields = [
         ("Name", text(runtime, &test.display_name)?),
-        ("ProcedureName", text(runtime, procedure)?),
+        ("ProcedureName", text(runtime, test.procedure_name())?),
         (
             "TestFile",
             text(runtime, &test.procedure.source.relative_path)?,

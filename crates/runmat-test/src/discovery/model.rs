@@ -29,15 +29,21 @@ pub struct TestDiscovery {
 impl TestDiscovery {
     /// Apply selectors to semantic descriptors after discovery, preserving
     /// stable identities and fixture metadata for every retained suite.
-    pub fn select(mut self, selector: &TestSelector) -> Self {
+    pub fn select(self, selector: &TestSelector) -> Self {
+        self.select_cases(|test| {
+            selector.matches(
+                &test.display_name,
+                &test.tags,
+                &test.procedure.source.relative_path,
+            )
+        })
+    }
+
+    /// Retain exact discovered cases using the host's language selector.
+    /// Do not change the portable CLI/plan selector's matching contract.
+    pub fn select_cases(mut self, mut matches: impl FnMut(&TestDescriptor) -> bool) -> Self {
         for suite in &mut self.suites {
-            suite.tests.retain(|test| {
-                selector.matches(
-                    &test.display_name,
-                    &test.tags,
-                    &test.procedure.source.relative_path,
-                )
-            });
+            suite.tests.retain(&mut matches);
         }
         self.suites.retain(|suite| !suite.tests.is_empty());
         self
