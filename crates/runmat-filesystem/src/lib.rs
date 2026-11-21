@@ -42,7 +42,7 @@ mod wasm;
 mod workspace_native;
 
 pub use captured_read::{
-    CapturedExecutionScope, CapturedPinnedScope, CapturedReadScope, SelectedPinnedInputView,
+    CapturedExecutionScope, CapturedPinnedScope, CapturedReadScope, SelectedPinnedFile, SelectedPinnedInputView,
 };
 pub use dialog::*;
 pub use invocation::{

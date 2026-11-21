@@ -97,6 +97,10 @@ impl FsProvider for Versions {
         Some(self)
     }
 
+    fn current_dir_override(&self) -> Option<PathBuf> {
+        self.live.current_dir_override()
+    }
+
     fn open(&self, path: &Path, flags: &OpenFlags) -> io::Result<Box<dyn FileHandle>> {
         self.live.open(path, flags)
     }
@@ -128,6 +132,22 @@ impl FsProvider for Versions {
         } else {
             Err(io::ErrorKind::NotFound.into())
         }
+    }
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        assert_eq!(
+            (path, version, size, snapshot),
+            (Path::new("/source.m"), "v1", 8, PAGED_SNAPSHOT)
+        );
+        let offset = offset as usize;
+        Ok(b"original"[offset..offset + length].to_vec())
     }
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.live.write(path, data).await?;
@@ -270,13 +290,15 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
     base.write(Path::new("/later.m"), b"live only")
         .await
         .unwrap();
-    let selected = PinnedFsProvider::from_snapshot(
-        base.clone(),
-        InputSnapshotReference {
-            snapshot_id: PAGED_SNAPSHOT.into(),
-        },
-    )
-    .unwrap();
+    let selected = Arc::new(
+        PinnedFsProvider::from_snapshot(
+            base.clone(),
+            InputSnapshotReference {
+                snapshot_id: PAGED_SNAPSHOT.into(),
+            },
+        )
+        .unwrap(),
+    );
     assert_eq!(
         selected.read(Path::new("/source.m")).await.unwrap(),
         b"original"
@@ -297,6 +319,62 @@ async fn pinned_snapshot_lists_more_than_inline_limit_without_live_fallback() {
         selected.read_dir(Path::new("/bulk")).await.unwrap().len(),
         BULK_FILES
     );
+    let _lock = crate::provider_override_lock();
+    let _provider = crate::replace_provider(base.clone());
+    let (scope, _) = crate::CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
+    let pinned = scope.pinned(selected.clone()).unwrap();
+    let (view, path) = pinned
+        .run(async {
+            let view = crate::SelectedPinnedInputView::capture().unwrap();
+            let page = view.children(Path::new("/bulk"), None).await.unwrap();
+            assert_eq!(page.entries.len(), MAX_PINNED_INPUT_PAGE_ENTRIES);
+            let following = view
+                .children(Path::new("/bulk"), page.next.as_deref())
+                .await
+                .unwrap();
+            assert_eq!(following.entries[0].path, "/bulk/f00256");
+            let path = PathBuf::from("/source.m");
+            let file = view.file(&path).await.unwrap();
+            assert_eq!(file.size(), 8);
+            assert_eq!(file.read_range(2, 3).await.unwrap(), b"igi");
+            assert_eq!(
+                file.read_range(7, 2).await.unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert!(view.file(Path::new("/later.m")).await.is_err());
+            (view, path)
+        })
+        .await
+        .unwrap();
+    assert!(view.file(&path).await.is_err());
+    let inline = PinnedFsProvider::new(
+        base.clone(),
+        InputManifest {
+            snapshot_id: "inline".into(),
+            entries: (0..=MAX_PINNED_INPUT_PAGE_ENTRIES)
+                .map(|index| PinnedEntry {
+                    path: format!("/bulk/f{index:05}"),
+                    content: PinnedContent::File {
+                        version_id: "inline".into(),
+                        size: 0,
+                    },
+                })
+                .collect(),
+        },
+    )
+    .unwrap();
+    let first = inline
+        .explicit_directory_page(Path::new("/bulk"), None)
+        .await
+        .unwrap();
+    assert_eq!(first.entries.len(), MAX_PINNED_INPUT_PAGE_ENTRIES);
+    let last = inline
+        .explicit_directory_page(Path::new("/bulk"), first.next.as_deref())
+        .await
+        .unwrap();
+    assert_eq!(last.entries[0].path, "/bulk/f00256");
+    assert_eq!(last.entries.len(), 1);
+    assert!(last.next.is_none());
     let cache = Arc::new(MemoryFsProvider::new());
     assert!(selected
         .mount_readonly_dependency(Path::new("/bulk"), cache.clone())

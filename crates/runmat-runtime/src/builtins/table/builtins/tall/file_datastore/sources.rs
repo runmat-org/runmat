@@ -1,0 +1,166 @@
+//! Resolve authored locations using only the original immutable inventory.
+//! A folder retains one page per active traversal frame, never a full file list.
+use super::{error, filesystem, unsupported};
+use crate::context::RuntimeContext;
+use crate::BuiltinResult;
+use runmat_filesystem::{
+    pinned::{PinnedContent, PinnedEntry},
+    SelectedPinnedInputView,
+};
+use runmat_value::{ObjectInstance, Value};
+use std::path::{Path, PathBuf};
+
+pub(super) struct Options {
+    include_subfolders: bool,
+    extensions: Extensions,
+}
+
+enum Extensions {
+    All,
+    NoExtension,
+    Listed(Vec<String>),
+}
+
+impl Options {
+    pub(super) fn from_descriptor(
+        object: &ObjectInstance,
+        caller: &'static str,
+    ) -> BuiltinResult<Self> {
+        let Some(Value::Bool(include_subfolders)) = object.property("IncludeSubfolders") else {
+            return Err(unsupported(caller));
+        };
+        let extension_spec = object
+            .property("FileExtensions")
+            .ok_or_else(|| unsupported(caller))?;
+        let extensions = match extension_spec {
+            Value::StringArray(array) if array.data().is_empty() => Extensions::All,
+            Value::CharArray(text) if text.data().is_empty() => Extensions::NoExtension,
+            value => {
+                let extensions = super::super::super::super::parsing::string_list(value)?;
+                if extensions.is_empty()
+                    || extensions.iter().any(|extension| {
+                        extension.len() < 2
+                            || !extension.starts_with('.')
+                            || extension
+                                .chars()
+                                .any(|character| matches!(character, '/' | '\\' | '*' | '?' | '\0'))
+                    })
+                {
+                    return Err(error(caller, "RunMat:tall:FileExtensions",
+                        "expected explicit dot-prefixed file extensions or an empty character vector"));
+                }
+                Extensions::Listed(extensions)
+            }
+        };
+        Ok(Self {
+            include_subfolders: *include_subfolders,
+            extensions,
+        })
+    }
+
+    fn includes(&self, path: &Path) -> bool {
+        match &self.extensions {
+            Extensions::All => true,
+            Extensions::NoExtension => path.extension().is_none(),
+            Extensions::Listed(list) => path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| list.iter().any(|extension| name.ends_with(extension))),
+        }
+    }
+}
+
+pub(super) struct Cursor<'a> {
+    locations: std::slice::Iter<'a, PathBuf>,
+    directories: Vec<Directory>,
+    options: Options,
+    matched: bool,
+}
+
+struct Directory {
+    path: PathBuf,
+    after: Option<String>,
+    entries: std::vec::IntoIter<PinnedEntry>,
+    complete: bool,
+}
+
+impl Directory {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            after: None,
+            entries: Vec::new().into_iter(),
+            complete: false,
+        }
+    }
+}
+
+impl<'a> Cursor<'a> {
+    pub(super) fn new(locations: &'a [PathBuf], options: Options) -> Self {
+        Self {
+            locations: locations.iter(),
+            directories: Vec::new(),
+            options,
+            matched: false,
+        }
+    }
+
+    pub(super) async fn next(
+        &mut self,
+        input: &SelectedPinnedInputView,
+        runtime: &RuntimeContext,
+    ) -> BuiltinResult<Option<PathBuf>> {
+        let mut cooperation = runtime.cpu_cooperation();
+        loop {
+            cooperation
+                .checkpoint(1)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
+            let (entry, is_location) = if let Some(directory) = self.directories.last_mut() {
+                if let Some(entry) = directory.entries.next() {
+                    (entry, false)
+                } else if directory.complete {
+                    self.directories.pop();
+                    continue;
+                } else {
+                    let page = input
+                        .children(&directory.path, directory.after.as_deref())
+                        .await
+                        .map_err(|err| filesystem("gather", err))?;
+                    directory.complete = page.next.is_none();
+                    directory.after = page.next;
+                    directory.entries = page.entries.into_iter();
+                    continue;
+                }
+            } else if let Some(location) = self.locations.next() {
+                (
+                    input
+                        .entry(location)
+                        .await
+                        .map_err(|err| filesystem("gather", err))?,
+                    true,
+                )
+            } else if self.matched {
+                return Ok(None);
+            } else {
+                return Err(error(
+                    "gather",
+                    "RunMat:tall:NoMatchingFiles",
+                    "the selected immutable locations contain no matching datastore files",
+                ));
+            };
+
+            let path = PathBuf::from(entry.path);
+            match entry.content {
+                PinnedContent::Directory {} if is_location || self.options.include_subfolders => {
+                    self.directories.push(Directory::new(path));
+                }
+                PinnedContent::File { .. } if self.options.includes(&path) => {
+                    self.matched = true;
+                    return Ok(Some(path));
+                }
+                _ => {}
+            }
+        }
+    }
+}

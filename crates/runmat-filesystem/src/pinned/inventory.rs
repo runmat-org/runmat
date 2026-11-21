@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io,
+    ops::Bound::{Excluded, Included, Unbounded},
     path::{Component, Path, PathBuf},
 };
 
@@ -83,47 +84,94 @@ impl Inventory {
         snapshot: &str,
         path: &Path,
     ) -> io::Result<Vec<DirEntry>> {
-        if let Self::Inline(entries) = self {
-            return Ok(entries
-                .iter()
-                .filter(|(child, _)| child.as_path() != path && child.parent() == Some(path))
-                .map(|(child, entry)| dir_entry(child.clone(), entry))
-                .collect());
-        }
-        let directory = virtual_name(path)?;
-        let authority = authority(base)?;
         let mut result = Vec::new();
         let mut after: Option<String> = None;
         loop {
-            let page = authority
-                .children(snapshot, &directory, after.as_deref())
+            let page = self
+                .directory_page(base, snapshot, path, after.as_deref())
                 .await?;
-            if page.snapshot_id != snapshot || page.entries.len() > MAX_PINNED_INPUT_PAGE_ENTRIES {
-                return Err(malformed("invalid pinned input directory page"));
-            }
-            if page.entries.is_empty() && (after.is_some() || page.next.is_some()) {
-                return Err(malformed("pinned input directory did not advance"));
-            }
-            let mut previous = after.as_deref();
-            for entry in &page.entries {
-                let child = validate_entry(entry)?;
-                if child == path
-                    || child.parent() != Some(path)
-                    || previous.is_some_and(|previous| previous >= entry.path.as_str())
-                {
-                    return Err(malformed(
-                        "pinned input directory returned an unexpected child",
-                    ));
-                }
-                result.push(dir_entry(child, entry));
-                previous = Some(&entry.path);
-            }
+            result.extend(
+                page.entries
+                    .iter()
+                    .map(|entry| dir_entry(PathBuf::from(&entry.path), entry)),
+            );
             match page.next {
                 None => return Ok(result),
-                Some(next) if Some(next.as_str()) == previous => after = Some(next),
-                Some(_) => return Err(malformed("invalid pinned input directory cursor")),
+                Some(next) => after = Some(next),
             }
         }
+    }
+
+    pub(super) async fn directory_page(
+        &self,
+        base: &dyn FsProvider,
+        snapshot: &str,
+        path: &Path,
+        after: Option<&str>,
+    ) -> io::Result<PinnedInputPage> {
+        let directory = virtual_name(path)?;
+        let after_path = after
+            .map(|after| {
+                let child = normalize(Path::new(after))?;
+                if child.parent() != Some(path) || virtual_name(&child)? != after {
+                    return Err(invalid("cursor is not an immediate input directory child"));
+                }
+                Ok(child)
+            })
+            .transpose()?;
+        let page = if let Self::Inline(entries) = self {
+            let lower = after_path.map_or_else(|| Included(path.to_path_buf()), Excluded);
+            let mut children = entries
+                .range((lower, Unbounded))
+                .take_while(|(child, _)| child.starts_with(path))
+                .filter(|(child, _)| child.parent() == Some(path));
+            let mut page = Vec::new();
+            for (child, entry) in children.by_ref().take(MAX_PINNED_INPUT_PAGE_ENTRIES) {
+                page.push(PinnedEntry {
+                    path: virtual_name(child)?,
+                    content: entry.content.clone(),
+                });
+            }
+            let next = children
+                .next()
+                .and_then(|_| page.last())
+                .map(|entry| entry.path.clone());
+            PinnedInputPage {
+                snapshot_id: snapshot.to_owned(),
+                entries: page,
+                next,
+            }
+        } else {
+            authority(base)?
+                .children(snapshot, &directory, after)
+                .await?
+        };
+        if page.snapshot_id != snapshot || page.entries.len() > MAX_PINNED_INPUT_PAGE_ENTRIES {
+            return Err(malformed("invalid pinned input directory page"));
+        }
+        if page.entries.is_empty() && (after.is_some() || page.next.is_some()) {
+            return Err(malformed("pinned input directory did not advance"));
+        }
+        let mut previous = after;
+        for entry in &page.entries {
+            let child = validate_entry(entry)?;
+            if child.parent() != Some(path)
+                || previous.is_some_and(|previous| previous >= entry.path.as_str())
+            {
+                return Err(malformed(
+                    "pinned input directory returned an unexpected child",
+                ));
+            }
+            previous = Some(&entry.path);
+        }
+        if page
+            .next
+            .as_deref()
+            .is_some_and(|next| Some(next) != previous)
+        {
+            return Err(malformed("invalid pinned input directory cursor"));
+        }
+        Ok(page)
     }
 }
 
@@ -159,7 +207,7 @@ fn validate_entry(entry: &PinnedEntry) -> io::Result<PathBuf> {
     Ok(path)
 }
 
-fn virtual_name(path: &Path) -> io::Result<String> {
+pub(super) fn virtual_name(path: &Path) -> io::Result<String> {
     let mut parts = Vec::new();
     for part in path.components() {
         match part {

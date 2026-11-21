@@ -22,7 +22,7 @@ pub const TALL_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             ty: BuiltinParamType::Any,
             arity: BuiltinParamArity::Required,
             default: None,
-            description: "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', or a fileDatastore over explicitly selected immutable files.",
+            description: "Dense host numeric or logical array, table, timetable, a row-wise arrayDatastore with OutputType='same', or a fileDatastore over selected immutable files or folders.",
         }],
         outputs: &[BuiltinParamDescriptor {
             name: "T",
@@ -55,7 +55,8 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             paragraphs: &[
                 "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
                 "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order without changing its class.",
-                "In an unrestricted session with an existing pinned input selection, a file-mode `fileDatastore` over explicit files can use its selected reader. With default nonuniform output, each file contributes one cell. `tall(ds)` does not read the files or invoke the reader; `gather(tail(T,k))` reads every file and keeps only the trailing `k` cells.",
+                "In an unrestricted session with an existing pinned input selection, use `fileDatastore` with explicit file or folder paths and an exact selected reader. The reader sees only the original immutable inventory. Folder discovery honors `FileExtensions` and `IncludeSubfolders`. RunMat traverses the selected locations in the input order and visits each folder's entries in pinned inventory order. Wildcards and FileSet/DsFileSet locations are not supported by this route.",
+                "With default nonuniform output in file mode, each file contributes one cell. `tall(ds)` does not enumerate folders, read files or invoke the reader. `gather(tail(T,k))` reads every selected file and keeps only the trailing `k` cells.",
                 "With `UniformRead=true`, each reader result must have compatible class, complexity and trailing dimensions. A table or timetable matches columns by variable name; the first batch sets the variable order. Tables need unnamed rows. Timetables need compatible civil datetime or duration row times. RunMat learns the batch class when it runs the reader.",
                 "Uniform results and table variables can use native host arrays, built-in temporal arrays with matching formats, or categorical arrays with matching ordering and protection. Unprotected categorical batches contribute categories in source order, even if the final suffix omits their rows.",
                 "With `ReadMode='partialfile'` and `UniformRead=true`, the reader receives a file name and userdata. It returns the batch, the next userdata, and a scalar logical done flag. RunMat starts each file with an empty double matrix as userdata. Keep returning `false` to read another batch from the same file.",

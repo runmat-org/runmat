@@ -6,6 +6,9 @@ use crate::{
     pinned::{InputManifest, PinnedFsProvider, RunInputSelection},
     FsProvider, SelectedFsProvider,
 };
+
+mod selected_pinned;
+pub use selected_pinned::SelectedPinnedFile;
 use std::{
     cell::RefCell,
     future::{poll_fn, Future},
@@ -454,20 +457,12 @@ impl SelectedPinnedInputView {
     /// Prove that this path is an explicit immutable input, without reading
     /// its bytes or accepting a same-name dependency or output.
     pub async fn require_explicit_file(&self, path: &Path) -> io::Result<()> {
-        let absolute = self.resolve_path(path)?;
-        let provider = self
-            .scope
-            .pinned_inputs
-            .as_ref()
-            .ok_or_else(pinned_scope_required)?;
-        let mut lookup = std::pin::pin!(provider.require_explicit_file(&absolute));
-        poll_fn(|cx| {
-            self.revalidate()?;
-            let result = lookup.as_mut().poll(cx);
-            self.revalidate()?;
-            result
-        })
-        .await
+        match self.entry(path).await?.content {
+            crate::pinned::PinnedContent::File { .. } => Ok(()),
+            crate::pinned::PinnedContent::Directory {} => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied, "input is a directory",
+            )),
+        }
     }
 
     /// Poll work under the original pinned filesystem with write permission
