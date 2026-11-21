@@ -1264,6 +1264,14 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     rejected.identifier(),
                     Some("RunMat:readall:ParallelUnavailable")
                 );
+                assert!(rejected.message().contains("selected bounded Parquet worker pool"));
+                assert!(matches!(
+                    std::error::Error::source(&rejected).and_then(
+                        |source| source.downcast_ref::<crate::execution::ExecutionServiceError>()
+                    ),
+                    Some(crate::execution::ExecutionServiceError::Infrastructure(message))
+                        if message.contains("no bounded local Parquet workers")
+                ));
                 let tall = call(&runtime, "tall", &[ds.value().clone()]).await.unwrap();
                 let suffix = call(&runtime, "tail", &[tall.value().clone(), Value::Num(1.0)])
                     .await

@@ -50,11 +50,14 @@ pub(super) async fn scan(
         .execution()
         .selected_parquet_worker_count()
         .map_err(|cause| {
-            error(
-                "readall",
-                "RunMat:readall:ParallelUnavailable",
-                cause.to_string(),
-            )
+            crate::build_runtime_error(format!(
+                "readall: cannot use the selected bounded Parquet worker pool: {cause}"
+            ))
+            .with_builtin("readall")
+            .with_identifier("RunMat:readall:ParallelUnavailable")
+            .with_source(cause)
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build()
         })? as usize;
     if workers == 0 {
         return Err(error(
