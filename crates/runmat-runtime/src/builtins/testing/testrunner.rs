@@ -7,7 +7,8 @@ use runmat_builtins::{
 use runmat_value::Value;
 
 use crate::testing::{
-    DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput, TestVerbosity,
+    DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerExecution, TestRunnerOutput,
+    TestVerbosity,
 };
 use crate::{build_runtime_error, BuiltinResult};
 
@@ -682,6 +683,41 @@ async fn run(
         "matlab.unittest.TestRunner.run",
         runtime.as_ref(),
     )?;
+    run_selected_suite(runtime, runner, suite, TestRunnerExecution::Serial).await
+}
+
+/// Native host ingress for the real parallel request. The language aliases
+/// stay unregistered until the corresponding host contract is qualified.
+#[doc(hidden)]
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn run_in_selected_native_pool(
+    runtime: crate::context::RuntimeContext,
+    runner: Value,
+    suite: Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    const NAME: &str = "matlab.unittest.TestRunner.runInParallel";
+    if !runtime.execution().supports_test_parallel_waves() {
+        return Err(build_runtime_error("this session does not own a native parallel test pool")
+            .with_identifier("RunMat:Testing:ParallelSuite")
+            .with_builtin(NAME)
+            .build());
+    }
+    crate::output_count::validate_bounded_outputs_in(
+        &TEST_RUNNER_RUN_DESCRIPTOR, &TEST_RUNNER_RUN_OUTPUT_ERROR, NAME, Some(&runtime),
+    )?;
+    if !crate::testing::admits_test_suite(&suite) {
+        return Err(runner_error("the selected suite must contain concrete TestSuite cases"));
+    }
+    run_selected_suite(Some(runtime), runner, suite, TestRunnerExecution::SelectedLocalProcessPool)
+        .await
+}
+
+async fn run_selected_suite(
+    runtime: Option<crate::context::RuntimeContext>,
+    runner: Value,
+    suite: Value,
+    execution: TestRunnerExecution,
+) -> BuiltinResult<crate::execution::RootedValue> {
     let Value::HandleObject(handle) = &runner else {
         return Err(runner_error("TestRunner.run requires a TestRunner handle"));
     };
@@ -730,7 +766,7 @@ async fn run(
         Ok((
             plugins,
             TestRunnerOutput {
-                execution: crate::testing::TestRunnerExecution::Serial,
+                execution,
                 text: text_output,
                 recording: record_logging.map(|logging| DiagnosticRecordingSettings {
                     logging,
@@ -747,11 +783,12 @@ async fn run(
     let (plugins, mut output, artifact_root, prebuilt_fixtures) = selected_runner;
     if let Some(value) = prebuilt_fixtures {
         let _scope = runtime.as_ref().map(crate::context::RuntimeContext::enter);
-        crate::testing::prebuilt_fixture_members(&value)?;
-        output.prebuilt_fixtures = Some(crate::execution::RootedValue::in_optional_context(
-            value,
-            runtime.as_ref(),
-        )?);
+        if !crate::testing::prebuilt_fixture_members(&value)?.is_empty() {
+            output.prebuilt_fixtures = Some(crate::execution::RootedValue::in_optional_context(
+                value,
+                runtime.as_ref(),
+            )?);
+        }
     }
     if let Some(root) = artifact_root {
         let root = scalar_text(runtime.as_ref(), &root)?;

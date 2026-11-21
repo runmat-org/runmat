@@ -198,10 +198,9 @@ async fn run_arguments(
         if options.exact_suite.is_none()
             || project.is_some()
             || runner.prebuilt_fixtures.is_some()
-            || runner.artifacts_root.is_some()
         {
             return Err(parallel_failure(
-                "parallel workers cannot retain selected project state, prebuilt fixtures, or local artifacts",
+                "parallel workers cannot retain selected project state or live prebuilt fixtures",
             ));
         }
         Some(caller.clone().with_cancellation_token(caller.cancellation()))
@@ -231,7 +230,7 @@ async fn run_arguments(
     let parent = caller.as_ref().map(|runtime| runtime.cancellation());
     let mut session = construct_child_session(
         compat,
-        caller,
+        caller.as_ref(),
         #[cfg(not(target_arch = "wasm32"))]
         child_tasks,
         #[cfg(not(target_arch = "wasm32"))]
@@ -240,6 +239,9 @@ async fn run_arguments(
     // The child owns the outer continuation receipt before test procedures
     // create nested invocations. Retire only after report publication.
     let _admission = session.admit_execution(parent.as_ref());
+    let _worker_artifacts = runmat_runtime::testing::WorkerTestArtifactBoundary::inherit(
+        caller.as_ref(), session.runtime_context(),
+    )?;
     if let Some(project) = project {
         #[cfg(not(target_arch = "wasm32"))]
         install_child_project(&mut session, project)?.await?;
@@ -365,7 +367,7 @@ async fn discover_arguments(
     let parent = caller.as_ref().map(|runtime| runtime.cancellation());
     let mut session = construct_child_session(
         compat,
-        caller,
+        caller.as_ref(),
         #[cfg(not(target_arch = "wasm32"))]
         child_tasks,
         #[cfg(not(target_arch = "wasm32"))]
@@ -546,7 +548,7 @@ fn install_child_project<'a>(
 
 fn construct_child_session(
     compat: CompatMode,
-    caller: Option<runmat_runtime::context::RuntimeContext>,
+    caller: Option<&runmat_runtime::context::RuntimeContext>,
     #[cfg(not(target_arch = "wasm32"))]
     child_tasks: runmat_runtime::context::RuntimeLocalTaskChildFactory,
     #[cfg(not(target_arch = "wasm32"))] parent_mex_lane: Option<
@@ -564,17 +566,17 @@ fn construct_child_session(
         false,
         false,
         &child_tasks,
-        &caller,
+        caller,
         parent_mex_lane,
     )
     .map_err(|error| runtime_error("RunMat:Testing:SessionInitialization", error.to_string()))?;
     #[cfg(target_arch = "wasm32")]
     let mut session =
-        RunMatSession::with_options_for_test_child(false, false, &caller).map_err(|error| {
+        RunMatSession::with_options_for_test_child(false, false, caller).map_err(|error| {
             runtime_error("RunMat:Testing:SessionInitialization", error.to_string())
         })?;
     session.set_compat_mode(compat);
-    session.inherit_caller_test_path(&caller).map_err(|error| {
+    session.inherit_caller_test_path(caller).map_err(|error| {
         runtime_error("RunMat:Testing:SessionInitialization", error.to_string())
     })?;
     Ok(session)

@@ -175,12 +175,13 @@ pub(super) const WITH_DEFAULT_PLUGINS: BuiltinDocumentation = BuiltinDocumentati
 pub(super) const RUN: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog, title: Some("matlab.unittest.TestRunner.run"), slug: Some("matlab.unittest.TestRunner.run"),
     summary: "Run selected tests and return structured TestResult objects.",
-    description: "`runner.run(suite)` delegates a TestSuite selection to the active Core test executor and returns one TestResult per executed test.",
+    description: "`runner.run(suite)` runs the selected TestSuite cases in the supplied order and returns one TestResult per executed test.",
     keywords: &["test", "runner", "results", "failure"], related: &["functiontests", "matlab.unittest.TestRunner.withTextOutput", "runtests"],
     sections: &[BuiltinDocumentationSection { heading: "Execution and outcomes", paragraphs: &[
         "The runner resolves the selected source files and executes the suite in a dedicated test session. For consecutive selections from one test class, it keeps one instance for class setup and teardown. Each test receives its own copy of the class state after setup, then runs its method setup, test body, and method teardown. Class teardown settles before the runner returns the affected results.",
         "Check `Passed`, `Failed`, and `Incomplete` on each result. `Duration` measures the test lifecycle in seconds when the session has a physical clock. It is `NaN` otherwise.",
-        "The runner needs a Core testing service and access to the selected source files. Without the executor, RunMat returns `RunMat:Testing:RequiresExecutor`. Runners created with `withTextOutput` report to the calling console and leave `Details` empty unless you attach a recording plugin. The runner does not yet execute custom plugin hooks or parallel suites.",
+        "The runner needs a Core testing service and access to the selected source files. Without the executor, RunMat returns `RunMat:Testing:RequiresExecutor`. Runners created with `withTextOutput` report to the calling console and leave `Details` empty unless you attach a recording plugin.",
+        "Opening a worker pool does not change `run`: it executes the suite serially. RunMat does not expose `runInParallel` or custom plugin hooks.",
     ] }],
     examples: RUN_EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB TestRunner.run", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testrunner.run.html") }], media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };

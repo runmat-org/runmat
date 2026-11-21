@@ -235,6 +235,9 @@ pub(crate) async fn evaluate_selected_figure_diagnostic(
 pub(super) fn selected_test_artifacts(
     runtime: &crate::context::RuntimeContext,
 ) -> Option<super::LocalTestArtifacts> {
+    if let Some(worker) = runtime.state().test_worker_artifacts.borrow().clone() {
+        return Some(worker);
+    }
     runtime
         .state()
         .test_contexts
@@ -762,11 +765,13 @@ pub(crate) async fn evaluate_active_failure_callbacks(
             &context.active.scope,
             assumption,
         )?;
+        let artifacts = runtime.state().test_worker_artifacts.borrow().clone()
+            .or_else(|| context.local_artifacts.clone());
         Some((
             runtime,
             callbacks,
             context.limits.max_output_bytes_per_attempt as usize,
-            context.local_artifacts.clone(),
+            artifacts,
         ))
     };
     if let Some((runtime, callbacks, mut bytes_left, artifacts)) = select() {

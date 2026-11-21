@@ -51,6 +51,80 @@ enum LocalTestArtifactDirectoryState {
     Reserving,
     Ready(Rc<ReservedTestArtifactDirectory>),
     Unavailable,
+    WorkerUnavailable(Rc<std::cell::Cell<bool>>),
+}
+
+/// An observed process cannot publish artifacts without a selected portable
+/// destination. Keep that refusal on the actual run, including constructor
+/// and nested test sessions, and record concrete attempts before any write.
+#[doc(hidden)]
+pub struct WorkerTestArtifactBoundary {
+    state: Rc<crate::context::RuntimeContextState>,
+    artifacts: LocalTestArtifacts,
+}
+
+impl WorkerTestArtifactBoundary {
+    pub fn install(runtime: &RuntimeContext) -> BuiltinResult<Self> {
+        Self::enter(
+            runtime,
+            LocalTestArtifacts::new(LocalTestArtifactDirectoryState::WorkerUnavailable(
+                Rc::new(std::cell::Cell::new(false)),
+            )),
+        )
+    }
+
+    pub fn inherit(
+        caller: Option<&RuntimeContext>, selected: &RuntimeContext,
+    ) -> BuiltinResult<Option<Self>> {
+        caller
+            .and_then(|caller| caller.state().test_worker_artifacts.borrow().clone())
+            .map(|policy| Self::enter(selected, policy))
+            .transpose()
+    }
+
+    fn enter(runtime: &RuntimeContext, artifacts: LocalTestArtifacts) -> BuiltinResult<Self> {
+        let state = Rc::clone(runtime.state());
+        {
+            let mut current = state.test_worker_artifacts.borrow_mut();
+            if current.is_some() {
+                return Err(artifact_error("a worker artifact boundary is already selected"));
+            }
+            *current = Some(artifacts.clone());
+        }
+        Ok(Self { state, artifacts })
+    }
+
+    pub fn artifacts(&self) -> &LocalTestArtifacts {
+        &self.artifacts
+    }
+
+    /// A nested reporting plugin also needs the caller's actual destination.
+    pub fn check_caller_publication(runtime: &RuntimeContext) -> BuiltinResult<()> {
+        let policy = runtime.state().test_worker_artifacts.borrow().clone();
+        if let Some(policy) = policy {
+            policy.check_before_publication()?;
+        }
+        Ok(())
+    }
+
+    pub fn ensure_no_artifacts_requested(&self) -> Result<(), &'static str> {
+        let state = self.artifacts.directory.borrow();
+        if matches!(&*state, LocalTestArtifactDirectoryState::WorkerUnavailable(requested) if requested.get()) {
+            return Err("parallel native workers cannot publish selected test artifacts");
+        }
+        Ok(())
+    }
+}
+
+impl Drop for WorkerTestArtifactBoundary {
+    fn drop(&mut self) {
+        let mut current = self.state.test_worker_artifacts.borrow_mut();
+        if current.as_ref().is_some_and(|artifacts| {
+            Rc::ptr_eq(&artifacts.directory, &self.artifacts.directory)
+        }) {
+            current.take();
+        }
+    }
 }
 
 impl fmt::Debug for LocalTestArtifacts {
@@ -333,6 +407,10 @@ impl LocalTestArtifacts {
             LocalTestArtifactDirectoryState::Unavailable => Err(artifact_error(
                 "test run has no selected writable artifact destination",
             )),
+            LocalTestArtifactDirectoryState::WorkerUnavailable(requested) => {
+                requested.set(true);
+                Err(artifact_error("parallel native workers cannot publish selected test artifacts"))
+            }
         }
     }
 
@@ -395,6 +473,16 @@ mod tests {
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
                 .with_cancellation_token(cancellation.token());
+        let worker = WorkerTestArtifactBoundary::install(&runtime).unwrap();
+        worker.ensure_no_artifacts_requested().unwrap();
+        let nested = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let inherited = WorkerTestArtifactBoundary::inherit(Some(&runtime), &nested)
+            .unwrap().expect("nested runner inherits the worker refusal");
+        assert!(WorkerTestArtifactBoundary::check_caller_publication(&nested).is_err());
+        assert!(worker.ensure_no_artifacts_requested().is_err());
+        drop(inherited);
+        drop(worker);
+        WorkerTestArtifactBoundary::check_caller_publication(&runtime).unwrap();
         let target =
             CapturedTestArtifact::capture(&runtime, Path::new("/test-report.xml")).unwrap();
         let canceled =

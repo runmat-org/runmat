@@ -23,6 +23,7 @@ pub(super) fn capture(
     }
     let caller =
         caller.ok_or_else(|| report_error("report creation requires a selected caller"))?;
+    runmat_runtime::testing::WorkerTestArtifactBoundary::check_caller_publication(caller)?;
     plugins
         .into_iter()
         .map(|plugin| {

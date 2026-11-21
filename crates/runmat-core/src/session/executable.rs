@@ -1150,16 +1150,8 @@ impl RunMatSession {
         let _dependency_guard = self
             .program_service
             .install_dependency_invoker(unit, runtime.clone());
-        let _test_services = runmat_runtime::testing::install_test_services(
-            crate::testing::runtime_adapter::services(
-                self.compat_mode,
-                self.project_handoff.clone(),
-                #[cfg(not(target_arch = "wasm32"))]
-                self.local_tasks.child_scope_factory(),
-                #[cfg(not(target_arch = "wasm32"))]
-                Some(self.mex_runtime.native_lane_child_factory()),
-            ),
-        );
+        let _test_services =
+            runmat_runtime::testing::install_test_services(self.builtin_test_services());
         // Builtin class registration is session-owned. Register the testing
         // projection after entering this session's runtime context so
         // function-based TestCase receivers resolve inherited methods here,

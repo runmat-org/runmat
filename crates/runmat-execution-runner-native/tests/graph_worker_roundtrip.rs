@@ -41,11 +41,16 @@ fn run() {
     let test_parallel_suite_only = std::env::args_os()
         .skip(1)
         .any(|argument| argument == OsStr::new("--test-parallel-suite-only"));
+    let test_parallel_runner_only = std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == OsStr::new("--test-parallel-runner-only"));
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .expect("test runtime")
-        .block_on(roundtrip(class_worker_only, test_class_group_only, test_parallel_suite_only));
+        .block_on(roundtrip(
+            class_worker_only, test_class_group_only, test_parallel_suite_only, test_parallel_runner_only,
+        ));
 }
 
 async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
@@ -76,7 +81,12 @@ async fn execute(session: &mut RunMatSession, name: &str, source: &str) {
     );
 }
 
-async fn roundtrip(class_worker_only: bool, test_class_group_only: bool, test_parallel_suite_only: bool) {
+async fn roundtrip(
+    class_worker_only: bool,
+    test_class_group_only: bool,
+    test_parallel_suite_only: bool,
+    test_parallel_runner_only: bool,
+) {
     let temporary = tempfile::tempdir().expect("isolated worker state");
     let mut config = NativeExecutionConfig::for_current_executable().expect("host inventory");
     config.executable = std::env::current_exe().expect("test executable");
@@ -88,6 +98,10 @@ async fn roundtrip(class_worker_only: bool, test_class_group_only: bool, test_pa
     let service = Rc::new(NativeExecutionService::new(config).expect("native worker service"));
     let mut session = RunMatSession::with_options(false, false).expect("session");
     session.install_execution_services(service.clone());
+    if test_parallel_runner_only {
+        selected_runner_produces_typed_parallel_results(&mut session, temporary.path()).await;
+        return;
+    }
     if test_class_group_only || test_parallel_suite_only {
         selected_pool_keeps_test_class_lifecycle(&session, &service, test_parallel_suite_only).await;
         return;
@@ -151,6 +165,72 @@ async fn roundtrip(class_worker_only: bool, test_class_group_only: bool, test_pa
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
     selected_pool_keeps_test_class_lifecycle(&session, &service, false).await;
+}
+
+async fn selected_runner_produces_typed_parallel_results(
+    session: &mut RunMatSession,
+    selected_root: &std::path::Path,
+) {
+    let source = selected_root.join("nativeRunnerTest.m");
+    let report = selected_root.join("selected-native-runner.xml");
+    let quote = |path: &std::path::Path| {
+        path.to_str().expect("UTF-8 fixture path")
+            .replace('\\', "/").replace('\'', "''")
+    };
+    std::fs::write(&source, concat!(
+        "function tests = nativeRunnerTest()\ntests = functiontests(localfunctions);\nend\n",
+        "function testPass(testCase)\ntestCase.verifyTrue(true);\nend\n",
+        "function testFail(testCase)\ntestCase.verifyEqual(2,3,'selected native report');\nend\n",
+    )).expect("saved test source in the selected fixture root");
+    execute(session, "native_runner_inputs.m", &format!(
+        r#"
+suite = testsuite('{}');
+orderedSuite = [suite(2) suite(1) suite(2)];
+emptySuite = testsuite('{}','ProcedureName','absentCase');
+runner = testrunner(OutputDetail="None");
+plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('{}');
+runner.addPlugin(plugin);
+"#,
+        quote(&source), quote(&source), quote(&report),
+    )).await;
+    let variables = session.get_variables().expect("selected runner values");
+    let runner = variables.get("runner").unwrap().clone();
+    let ordered = variables.get("orderedSuite").unwrap().clone();
+    let empty = variables.get("emptySuite").unwrap().clone();
+    let results = session.run_suite_with_selected_native_pool(runner.clone(), ordered)
+        .await.expect("native ingress runs the selected TestRunner and plugins");
+    let Value::ObjectArray(results) = results.value() else {
+        panic!("expected a typed TestResult row: {:?}", results.value());
+    };
+    assert!(results.class_name().is(runmat_runtime::testing::TEST_RESULT_CLASS));
+    assert_eq!(results.shape(), [1, 3]);
+    let case = |index| match &results.data()[index] {
+        Value::Object(result) => result,
+        _ => panic!("a result member must be a TestResult object"),
+    };
+    let first = case(0);
+    let second = case(1);
+    let repeated = case(2);
+    assert_eq!(first.property("Name"), repeated.property("Name"));
+    assert_ne!(first.property("Name"), second.property("Name"));
+    for result in [first, second, repeated] {
+        assert!(matches!(result.property("Duration"), Some(Value::Num(elapsed)) if elapsed.is_finite() && *elapsed >= 0.0));
+    }
+    let failed = [first, second].into_iter().find(|result| {
+        matches!(result.property("Failed"), Some(Value::Bool(true)))
+    }).expect("portable failed qualification still has a result");
+    let Some(Value::Struct(details)) = failed.property("Details") else {
+        panic!("recording plugin must project actual diagnostic details");
+    };
+    assert!(matches!(details.fields.get("DiagnosticRecord"), Some(Value::Object(record))
+        if record.class_name().is(runmat_types::standard::UNIT_TEST_QUALIFICATION_RECORD)));
+    let xml = std::fs::read_to_string(&report).expect("caller-owned JUnit report");
+    assert!(xml.contains("selected native report"));
+    assert_eq!(xml.matches("<testcase ").count(), 3);
+    let empty = session.run_suite_with_selected_native_pool(runner, empty)
+        .await.expect("canonical empty suite does not discover the current directory");
+    assert!(matches!(empty.value(), Value::ObjectArray(results)
+        if results.class_name().is(runmat_runtime::testing::TEST_RESULT_CLASS) && results.data().is_empty()));
 }
 
 async fn selected_pool_keeps_test_class_lifecycle(

@@ -79,6 +79,20 @@ impl Drop for TestServicesGuard {
 
 pub fn install_test_services(services: RuntimeTestServices) -> TestServicesGuard {
     let context = crate::context::legacy::active().map(|context| Rc::clone(context.state()));
+    install_test_services_for_state(context, services)
+}
+
+/// Select the explicit original session without relying on ambient TLS.
+pub fn install_test_services_in(
+    runtime: &RuntimeContext, services: RuntimeTestServices,
+) -> TestServicesGuard {
+    install_test_services_for_state(Some(Rc::clone(runtime.state())), services)
+}
+
+fn install_test_services_for_state(
+    context: Option<Rc<crate::context::RuntimeContextState>>,
+    services: RuntimeTestServices,
+) -> TestServicesGuard {
     if let Some(context) = &context {
         context.test_services.borrow_mut().push(services);
     } else {
@@ -108,16 +122,22 @@ pub(crate) fn run_test_suite_in_context(
     plugins: OutputListStorage,
     output: TestRunnerOutput,
 ) -> BuiltinResult<rooted_continuation::RuntimeContinuationFuture<'static, RootedValue>> {
+    let method = match output.execution {
+        super::TestRunnerExecution::Serial => "matlab.unittest.TestRunner.run",
+        super::TestRunnerExecution::SelectedLocalProcessPool => "matlab.unittest.TestRunner.runInParallel",
+    };
     let service = match runtime.as_ref() {
         Some(runtime) => runtime.state().test_services.borrow().last().cloned(),
         None => TEST_SERVICES_STACK.with(|stack| stack.borrow().last().cloned()),
     };
     let Some(service) = service else {
-        return Err(crate::build_runtime_error(
-            "TestRunner.run requires an active Core test executor",
-        )
+        let message = match output.execution {
+            super::TestRunnerExecution::Serial => "TestRunner.run requires an active Core test executor",
+            super::TestRunnerExecution::SelectedLocalProcessPool => "TestRunner.runInParallel requires an active Core test executor",
+        };
+        return Err(crate::build_runtime_error(message)
         .with_identifier("RunMat:Testing:RequiresExecutor")
-        .with_builtin("matlab.unittest.TestRunner.run")
+        .with_builtin(method)
         .build());
     };
     let root = match runtime.as_ref() {
@@ -135,7 +155,7 @@ pub(crate) fn run_test_suite_in_context(
     };
     Ok(rooted_continuation::admit_rooted_future_with(
         runtime,
-        "matlab.unittest.TestRunner.run",
+        method,
         crate::builtin::builtin_control_error,
         move |caller| {
             let SuiteInputs {

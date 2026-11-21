@@ -342,6 +342,9 @@ impl RunMatSession {
         } = selection;
         self.configure_test_snapshot(snapshot)?;
         let _admission = self.admit_execution(Some(&cancellation));
+        let worker_artifacts = evidence.is_some().then(|| {
+            runmat_runtime::testing::WorkerTestArtifactBoundary::install(self.runtime_context())
+        }).transpose().map_err(|error| invalid_observation(error.message()))?;
         let parameters = tests
             .iter()
             .map(|test| (test.id.clone(), test.parameters.clone()))
@@ -351,6 +354,9 @@ impl RunMatSession {
         let coverage = runmat_runtime::coverage::CoverageSession::start(self.runtime_context());
         let mut timing = evidence.map(|_| CaseTiming::new(self.runtime_context()));
         let mut executor = CoreTestExecutor::new(self, catalog, parameters, control);
+        if let Some(artifacts) = &worker_artifacts {
+            executor.bind_local_artifacts(artifacts.artifacts().clone());
+        }
         if evidence.is_some_and(|options| options.diagnostic_records) {
             executor.retain_exceptions();
         }
@@ -439,6 +445,9 @@ impl RunMatSession {
             ));
         }
         let coverage = executor.coverage_fragments(&coverage.counts());
+        if let Some(artifacts) = &worker_artifacts {
+            artifacts.ensure_no_artifacts_requested().map_err(invalid_observation)?;
+        }
         let exceptions = executor
             .take_exceptions()
             .into_iter()

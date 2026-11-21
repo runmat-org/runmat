@@ -19,7 +19,7 @@ pub(crate) use crate::builtins::testing::fixtures::{
 pub use crate::builtins::testing::fixtures::{ActivePathFixture, RetainedPathFixture};
 pub use artifacts::{
     CapturedTestArtifact, CapturedTestArtifactDirectory, LocalTestArtifactReceipt,
-    LocalTestArtifacts, ReservedTestArtifactDirectory,
+    LocalTestArtifacts, ReservedTestArtifactDirectory, WorkerTestArtifactBoundary,
 };
 #[doc(hidden)]
 pub use class_instance::SelectedTestClassInstance;
@@ -76,6 +76,6 @@ pub use runner_text::{
 };
 pub(crate) use services::run_test_suite_in_context;
 pub use services::{
-    discover_tests, discover_tests_in_context, install_test_services, run_tests,
+    discover_tests, discover_tests_in_context, install_test_services, install_test_services_in, run_tests,
     run_tests_in_context, RunSuiteFuture, RuntimeTestServices, TestServicesGuard,
 };

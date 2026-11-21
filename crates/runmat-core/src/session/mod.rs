@@ -57,6 +57,7 @@ mod dynamic;
 mod dynamic_cache;
 mod error_conversion;
 mod executable;
+mod test_runner;
 pub(crate) use executable::RetainedTestClassExecution;
 pub use executable::{CompiledNumericalBenchmark, NUMERICAL_BENCHMARK_RECIPE_V1};
 mod fea_source;
