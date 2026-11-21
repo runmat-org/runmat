@@ -1,19 +1,35 @@
 //! Captured local filesystem authority for an in-program test artifact.
 //! Local paths never become portable test-worker artifact references.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use runmat_filesystem::{CapturedFsResourceLease, FsProvider};
+use runmat_filesystem::{AtomicCreateResult, CapturedFsResourceLease, FsProvider};
 
 use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
 
 pub struct CapturedTestArtifact {
+    authority: Rc<ArtifactAuthority>,
+    path: PathBuf,
+}
+
+struct ArtifactAuthority {
     provider: Arc<dyn FsProvider>,
     lease: Option<CapturedFsResourceLease>,
-    path: PathBuf,
     cancellation: runmat_execution::cancellation::CancellationToken,
+}
+
+pub struct CapturedTestArtifactDirectory {
+    authority: Rc<ArtifactAuthority>,
+    root: PathBuf,
+    directory_id: uuid::Uuid,
+}
+
+pub struct ReservedTestArtifactDirectory {
+    authority: Rc<ArtifactAuthority>,
+    path: PathBuf,
 }
 
 /// A completed write to a selected local provider. The logical path is
@@ -35,17 +51,69 @@ impl CapturedTestArtifact {
             .map_err(|error| {
                 artifact_error(format!("could not retain artifact destination: {error}"))
             })?;
-        let selected = Self {
+        let authority = Rc::new(ArtifactAuthority {
             provider,
             lease,
-            path,
             cancellation: runtime.cancellation(),
-        };
+        });
+        let selected = Self { authority, path };
         selected.check_before_write()?;
         Ok(selected)
     }
 
     pub fn check_before_write(&self) -> BuiltinResult<()> {
+        self.authority.check()
+    }
+
+    pub async fn publish(self, bytes: &[u8]) -> BuiltinResult<LocalTestArtifactReceipt> {
+        self.check_before_write()?;
+        let byte_len = bytes.len();
+        let sha256 = runmat_execution::Digest::sha256(bytes);
+        self.check_before_write()?;
+        self.authority
+            .provider
+            .write(&self.path, bytes)
+            .await
+            .map_err(|error| artifact_error(format!("could not write test artifact: {error}")))?;
+        // Once the provider confirms success, late cancellation is not an
+        // unwritten file. Keep the completed receipt.
+        Ok(LocalTestArtifactReceipt {
+            path: self.path,
+            byte_len,
+            sha256,
+        })
+    }
+
+    /// Artifact names within an exclusively reserved run directory must
+    /// never replace an existing entry or retry against a different provider.
+    pub async fn publish_new(self, bytes: &[u8]) -> BuiltinResult<LocalTestArtifactReceipt> {
+        self.check_before_write()?;
+        let byte_len = bytes.len();
+        let sha256 = runmat_execution::Digest::sha256(bytes);
+        self.check_before_write()?;
+        let result = self
+            .authority
+            .provider
+            .atomic_create_new(&self.path, bytes)
+            .await
+            .map_err(|error| {
+                artifact_error(format!("could not publish new test artifact: {error}"))
+            })?;
+        match result {
+            AtomicCreateResult::Published { .. } => Ok(LocalTestArtifactReceipt {
+                path: self.path,
+                byte_len,
+                sha256,
+            }),
+            _ => Err(artifact_error(
+                "test artifact destination was already occupied or publication was not confirmed",
+            )),
+        }
+    }
+}
+
+impl ArtifactAuthority {
+    fn check(&self) -> BuiltinResult<()> {
         if self.cancellation.is_cancelled() {
             return Err(artifact_error(
                 "test run canceled before writing the artifact",
@@ -58,22 +126,56 @@ impl CapturedTestArtifact {
         }
         Ok(())
     }
+}
 
-    pub async fn publish(self, bytes: &[u8]) -> BuiltinResult<LocalTestArtifactReceipt> {
-        self.check_before_write()?;
-        let byte_len = bytes.len();
-        let sha256 = runmat_execution::Digest::sha256(bytes);
-        self.check_before_write()?;
-        self.provider
-            .write(&self.path, bytes)
+impl CapturedTestArtifactDirectory {
+    pub fn capture(runtime: &RuntimeContext, root: &Path) -> BuiltinResult<Self> {
+        let selected = CapturedTestArtifact::capture(runtime, root)?;
+        Ok(Self {
+            authority: selected.authority,
+            root: selected.path,
+            directory_id: uuid::Uuid::new_v4(),
+        })
+    }
+
+    /// Reserve this run's own directory only when a real artifact is ready.
+    /// The selected root must already exist and be writable.
+    pub async fn reserve(self) -> BuiltinResult<ReservedTestArtifactDirectory> {
+        self.authority.check()?;
+        let path = self.root.join(self.directory_id.to_string());
+        self.authority
+            .provider
+            .create_dir(&path)
             .await
-            .map_err(|error| artifact_error(format!("could not write test artifact: {error}")))?;
-        // Once the provider confirms success, late cancellation is not an
-        // unwritten file. Keep the completed receipt.
-        Ok(LocalTestArtifactReceipt {
-            path: self.path,
-            byte_len,
-            sha256,
+            .map_err(|error| {
+                artifact_error(format!(
+                    "could not reserve test artifact directory: {error}"
+                ))
+            })?;
+        self.authority.check()?;
+        Ok(ReservedTestArtifactDirectory {
+            authority: self.authority,
+            path,
+        })
+    }
+}
+
+impl ReservedTestArtifactDirectory {
+    pub fn select(&self, filename: &str) -> BuiltinResult<CapturedTestArtifact> {
+        self.authority.check()?;
+        let mut components = Path::new(filename).components();
+        if filename.is_empty()
+            || filename.contains(['/', '\\', ':', '\0'])
+            || !matches!(components.next(), Some(Component::Normal(_)))
+            || components.next().is_some()
+        {
+            return Err(artifact_error(
+                "test artifact filename must be one nonempty path component",
+            ));
+        }
+        Ok(CapturedTestArtifact {
+            authority: Rc::clone(&self.authority),
+            path: self.path.join(filename),
         })
     }
 }
@@ -102,6 +204,7 @@ mod tests {
             CapturedTestArtifact::capture(&runtime, Path::new("/test-report.xml")).unwrap();
         let canceled =
             CapturedTestArtifact::capture(&runtime, Path::new("/not-written.xml")).unwrap();
+        let directory = CapturedTestArtifactDirectory::capture(&runtime, Path::new("/")).unwrap();
         drop(selected);
         let replacement = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir("/"));
         let _replacement = runmat_filesystem::replace_provider(replacement.clone());
@@ -113,6 +216,19 @@ mod tests {
         assert_eq!(receipt.sha256, runmat_execution::Digest::sha256(bytes));
         assert_eq!(original.read_project_path(&receipt.path).unwrap(), bytes);
         assert!(replacement.read_project_path(&receipt.path).is_err());
+
+        let directory = futures::executor::block_on(directory.reserve()).unwrap();
+        assert!(directory.select("../outside.xml").is_err());
+        let exact = futures::executor::block_on(
+            directory.select("plot.fig").unwrap().publish_new(b"first"),
+        )
+        .unwrap();
+        let duplicate = futures::executor::block_on(
+            directory.select("plot.fig").unwrap().publish_new(b"second"),
+        );
+        assert!(duplicate.is_err());
+        assert_eq!(original.read_project_path(&exact.path).unwrap(), b"first");
+        assert!(replacement.read_project_path(&exact.path).is_err());
 
         cancellation.cancel(runmat_execution::CancellationReason::User);
         let error = futures::executor::block_on(canceled.publish(bytes)).unwrap_err();
