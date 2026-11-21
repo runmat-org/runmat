@@ -62,15 +62,17 @@ pub(in crate::builtins::table::builtins::tall) async fn has_data(
             let (transaction, source) = begin(runtime, &allocation, &descriptor, CALLER)?;
             descriptor_batch_rows(runtime, &descriptor, CALLER)?;
             let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
-            numeric::admit_mode(read_size(&descriptor, CALLER)?, &controls, CALLER)?;
+            let mode = read_size(&descriptor, CALLER)?;
+            numeric::admit_mode(mode, &controls, CALLER)?;
             let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
             // A physical unit can still be read even when its accepted result
             // is empty. Availability never consumes or materializes it.
-            let available = first_group(
+            let available = first_unit(
                 &authority,
                 &source.paths,
                 locations::Options::parquet(&descriptor, CALLER)?,
                 transaction.position(),
+                mode.unit(),
                 CALLER,
             )
             .await?
@@ -217,11 +219,12 @@ async fn read_unit(
     const CALLER: &str = "read";
     let runtime = authority.runtime;
     let allocation = authority.allocation;
-    let (path, mut position) = first_group(
+    let (path, mut position) = first_unit(
         authority,
         paths,
         locations::Options::parquet(descriptor, CALLER)?,
         original,
+        mode.unit(),
         CALLER,
     )
     .await?

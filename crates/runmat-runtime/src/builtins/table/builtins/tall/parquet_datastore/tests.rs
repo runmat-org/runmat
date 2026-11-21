@@ -715,6 +715,53 @@ async fn verify_numeric_cursor(runtime: &RuntimeContext, paths: &Value) {
     );
 }
 
+async fn verify_empty_file(runtime: &RuntimeContext) {
+    use crate::object::dispatch::call_method_or_member_index_with_fallback_in_context as method;
+    let paths = names(&["empty.parquet", "datasets/first.parquet"]);
+    for mode in ["file", "rowgroup"] {
+        let ds = crate::call_builtin_async_in_context(
+            runtime,
+            "parquetDatastore",
+            &[paths.clone(), Value::from("ReadSize"), Value::from(mode)],
+        )
+        .await
+        .unwrap();
+        let available = method(
+            runtime,
+            ds.value().clone(),
+            "hasdata".into(),
+            Vec::new(),
+            1,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .try_into_single()
+        .unwrap();
+        assert_eq!(available.value(), &Value::Bool(true));
+        let next = || cursor::methods::read_group(runtime, &ds, || {});
+        let first = next().await.unwrap();
+        if mode == "file" {
+            let Value::Object(table) = first.value() else {
+                panic!("typed empty Parquet table");
+            };
+            assert_eq!(crate::builtins::table::table_height(table).unwrap(), 0);
+            assert!(typed_ids(&first).is_empty());
+            assert_eq!(
+                typed_ids(&next().await.unwrap()),
+                [FIRST, FIRST + 1, FIRST + 2, FIRST + 3].map(NumericScalar::U64)
+            );
+        } else {
+            // The valid empty file contains no physical row-group units.
+            assert_eq!(
+                typed_ids(&first),
+                [FIRST, FIRST + 1].map(NumericScalar::U64)
+            );
+        }
+    }
+}
+
 #[test]
 fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types() {
     let _lock = runmat_filesystem::provider_override_lock();
@@ -748,6 +795,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
         &[FIRST + 7, FIRST + 8, FIRST + 9],
         vec!["extra".to_owned(); 3],
     )]);
+    let empty = encoded(&[group(&[], Vec::new())]);
     block_on(async {
         let mut entries = Vec::new();
         for (path, bytes) in [
@@ -757,6 +805,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             ("/data/datasets/sub/archive.rmparq", archive),
             ("/data/mismatched.parquet", mismatched),
             ("/data/preview-extra.parquet", extra),
+            ("/data/empty.parquet", empty),
         ] {
             let version = base
                 .publish_output(Path::new(path), &bytes, None)
@@ -833,6 +882,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 verify_filter(&runtime, &paths).await;
                 verify_preview(&runtime).await;
                 verify_numeric_cursor(&runtime, &paths).await;
+                verify_empty_file(&runtime).await;
                 let cursor = verify_cursor(&runtime, &paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
                     .await

@@ -124,11 +124,12 @@ pub(super) fn owner_error(
     error(caller, identifier, message)
 }
 
-pub(super) async fn first_group(
+pub(super) async fn first_unit(
     authority: &BatchAuthority<'_>,
     paths: &[PathBuf],
     options: locations::Options,
     position: ParquetDatastorePosition,
+    unit: ReadUnit,
     caller: &'static str,
 ) -> BuiltinResult<Option<(PathBuf, ParquetDatastorePosition)>> {
     let mut locations = locations::Cursor::new(paths, options);
@@ -154,8 +155,8 @@ pub(super) async fn first_group(
             };
             let check = || authority.check();
             if let Some(row_group) = authority
-                .guard(PinnedParquetBatches::first_available_group(
-                    &file, group, row, &check,
+                .guard(PinnedParquetBatches::first_available_unit(
+                    &file, group, row, unit, &check,
                 ))
                 .await?
             {

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::builtins::table::{
     builtins::constructors::array_datastore_positive_double_integer,
-    import::{DatastoreProjectionOptions, PinnedParquetBatches, ReadSelection},
+    import::{DatastoreProjectionOptions, PinnedParquetBatches, ReadSelection, ReadUnit},
     prelude::PARQUET_DATASTORE_CLASS,
 };
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
@@ -259,6 +259,16 @@ enum ReadSize {
     RowGroup,
     File,
     Rows(usize),
+}
+
+impl ReadSize {
+    fn unit(self) -> ReadUnit {
+        match self {
+            Self::File => ReadUnit::File,
+            Self::RowGroup => ReadUnit::RowGroup,
+            Self::Rows(_) => ReadUnit::Rows,
+        }
+    }
 }
 
 fn read_size(descriptor: &ObjectInstance, caller: &'static str) -> BuiltinResult<ReadSize> {

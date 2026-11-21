@@ -17,7 +17,7 @@ mod projection;
 #[cfg(not(target_arch = "wasm32"))]
 mod selected;
 #[cfg(not(target_arch = "wasm32"))]
-pub(in crate::builtins::table) use selected::{PinnedParquetBatches, ReadSelection};
+pub(in crate::builtins::table) use selected::{PinnedParquetBatches, ReadSelection, ReadUnit};
 #[cfg(not(target_arch = "wasm32"))]
 mod timetable;
 #[cfg(not(target_arch = "wasm32"))]

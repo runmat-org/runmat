@@ -21,6 +21,13 @@ use std::{ops::Range, sync::Arc};
 mod window;
 pub(in crate::builtins::table) use window::{PhysicalWindow, ReadSelection};
 
+#[derive(Clone, Copy)]
+pub(in crate::builtins::table) enum ReadUnit {
+    File,
+    RowGroup,
+    Rows,
+}
+
 pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
     file: SelectedPinnedFile<'a>,
     options: ParquetReadOptions,
@@ -63,13 +70,23 @@ impl<'a> PinnedParquetBatches<'a> {
         ParquetDatastoreBinding::variable_names(decoder.schema(), controls)
     }
 
-    pub(in crate::builtins::table) async fn first_available_group(
+    pub(in crate::builtins::table) async fn first_available_unit(
         file: &SelectedPinnedFile<'_>,
         first_group: usize,
         first_row: usize,
+        unit: ReadUnit,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Option<usize>> {
         let metadata = footer(file, check).await?;
+        match unit {
+            // A physically empty file is still a file-mode unit. A file
+            // with no row groups supplies no group-mode unit.
+            ReadUnit::File => return Ok(Some(first_group)),
+            ReadUnit::RowGroup => {
+                return Ok((first_group < metadata.num_row_groups()).then_some(first_group));
+            }
+            ReadUnit::Rows => {}
+        }
         for (group, row_group) in metadata.row_groups().iter().enumerate().skip(first_group) {
             check()?;
             let rows = usize::try_from(row_group.num_rows()).map_err(decode)?;
