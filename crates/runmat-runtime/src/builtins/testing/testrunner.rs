@@ -627,7 +627,7 @@ async fn run(
     })
     .map_err(|error| runner_error(format!("failed to read test runner: {error}")))??;
     if let Some(root) = artifact_root {
-        let root = scalar_text(runtime, &root)?;
+        let root = scalar_text(runtime.as_ref(), &root)?;
         if root.as_str().contains('\0') {
             return Err(runner_error(
                 "ArtifactsRootFolder cannot contain a null character",
