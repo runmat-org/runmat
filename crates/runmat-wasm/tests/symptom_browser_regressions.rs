@@ -75,7 +75,7 @@ end
         .await
         .expect("fixture saved");
     runtime
-        .set_fs_provider(provider)
+        .set_fs_provider(provider.clone())
         .expect("select the filesystem containing the saved suite");
 
     let recorded = shared::execute_script_with_runtime(
@@ -152,6 +152,46 @@ assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
     .await;
     assert!(explicit.error.is_none(), "{:?}", explicit.error);
     assert!(shared::stdout_text(&explicit).is_empty());
+    let figure_fixture = br#"function tests = browserFigureDiagnosticTest()
+    tests = functiontests(localfunctions);
+end
+function testFigureDiagnostic(testCase)
+    f = uifigure('Visible', 'off');
+    testCase.addTeardown(@close, f);
+    d = matlab.unittest.diagnostics.FigureDiagnostic(f, Prefix="Browser_", Formats="fig");
+    testCase.onFailure(d);
+    testCase.verifyEqual(4, 5, 'original failure');
+end
+"#;
+    let saved = write
+        .call2(
+            &provider,
+            &JsValue::from_str("/browserFigureDiagnosticTest.m"),
+            &js_sys::Uint8Array::from(figure_fixture.as_slice()).into(),
+        )
+        .unwrap();
+    JsFuture::from(js_sys::Promise::resolve(&saved)).await.unwrap();
+    let figure = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+suite = testsuite('/browserFigureDiagnosticTest.m');
+runner = testrunner(OutputDetail=0);
+runner.ArtifactsRootFolder = "/";
+result = runner.run(suite);
+assert(result.Failed && ~result.Incomplete);
+record = result.Details.DiagnosticRecord;
+assert(strcmp(record.TestDiagnosticResults.DiagnosticText, 'original failure'));
+artifact = record.AdditionalDiagnosticResults.Artifacts;
+assert(startsWith(artifact.Name, 'Browser_') && endsWith(artifact.Name, '.fig'));
+disp(artifact.FullPath);
+"#,
+    ).await;
+    assert!(figure.error.is_none(), "{:?}", figure.error);
+    let path = shared::stdout_text(&figure);
+    let read: js_sys::Function = js_sys::Reflect::get(&provider, &JsValue::from_str("readFile")).unwrap().dyn_into().unwrap();
+    let bytes = read.call1(&provider, &JsValue::from_str(path.trim())).unwrap();
+    let bytes = JsFuture::from(js_sys::Promise::resolve(&bytes)).await.unwrap();
+    assert!(js_sys::Uint8Array::new(&bytes).to_vec().starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
     runtime.dispose();
 }
 

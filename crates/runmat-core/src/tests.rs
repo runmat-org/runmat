@@ -11018,6 +11018,95 @@ end
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn testrunner_captures_selected_figure_diagnostics_before_teardown() {
+    let temp = tempfile::tempdir().expect("isolated artifact root");
+    let source = temp.path().join("figureDiagnosticsTest.m");
+    let artifacts = temp.path().join("artifacts");
+    std::fs::create_dir(&artifacts).expect("writable artifact root");
+    std::fs::write(
+        &source,
+        r#"function tests = figureDiagnosticsTest()
+    tests = functiontests(localfunctions);
+end
+
+function testQualification(testCase)
+    import matlab.unittest.diagnostics.FigureDiagnostic
+    f = figure('Visible', 'off', 'Name', 'Selected artifact Figure');
+    testCase.addTeardown(@close, f);
+    defaults = FigureDiagnostic(f);
+    assert(isequal(defaults.Formats, ["fig" "png"]));
+    assert(strcmp(defaults.Prefix, 'Figure_'));
+    assert(isa(defaults.Figure, 'matlab.ui.Figure'));
+    d = FigureDiagnostic(f, Formats={'fig'}, Prefix="Selected_");
+    testCase.log('Terse', d);
+    testCase.onFailure(d);
+    testCase.verifyEqual(1, 2, d);
+end
+
+function testUncaught(testCase)
+    f = uifigure('Visible', 'off');
+    testCase.addTeardown(@close, f);
+    d = matlab.unittest.diagnostics.FigureDiagnostic(f, 'Formats', 'fig', 'Prefix', 'Uncaught_');
+    testCase.onFailure(d);
+    error('RunMat:ArtifactFixture:Original', 'real original exception');
+end
+"#,
+    )
+    .expect("save real test source");
+    let matlab_path = |path: &std::path::Path| path.to_str().unwrap().replace('\'', "''");
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    let outcome = execute_text_request(
+        &mut session,
+        &format!(
+            r#"
+suite = testsuite('{}', Name='testQualification');
+runner = testrunner(OutputDetail=0);
+runner.ArtifactsRootFolder = '{}';
+results = runner.run(suite);
+assert(results.Failed && ~results.Incomplete);
+records = results.Details.DiagnosticRecord;
+assert(numel(records) == 2);
+logged = records(1).LoggedDiagnosticResult.Artifacts;
+user = records(2).TestDiagnosticResults.Artifacts;
+additional = records(2).AdditionalDiagnosticResults.Artifacts;
+assert(isa(user, 'matlab.automation.diagnostics.FileArtifact'));
+assert(strcmp(logged.Location, user.Location) && strcmp(user.Location, additional.Location));
+assert(~strcmp(logged.Name, user.Name) && ~strcmp(user.Name, additional.Name));
+assert(startsWith(user.Name, 'Selected_') && endsWith(user.Name, '.fig'));
+suite = testsuite('{}', Name='testUncaught');
+results = runner.run(suite);
+assert(results.Failed && results.Incomplete);
+record = results.Details.DiagnosticRecord;
+assert(strcmp(record.Exception.identifier, 'RunMat:ArtifactFixture:Original'));
+assert(strcmp(record.Exception.message, 'real original exception'));
+uncaught = record.AdditionalDiagnosticResults.Artifacts;
+assert(startsWith(uncaught.Name, 'Uncaught_') && ~strcmp(uncaught.Location, user.Location));
+"#,
+            matlab_path(&source),
+            matlab_path(&artifacts),
+            matlab_path(&source),
+        ),
+    )
+    .expect("execute the native suite");
+    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+    let mut counts = std::fs::read_dir(&artifacts)
+        .unwrap()
+        .map(|folder| {
+            std::fs::read_dir(folder.unwrap().path())
+                .unwrap()
+                .fold(0, |count, artifact| {
+                    let bytes = std::fs::read(artifact.unwrap().path()).unwrap();
+                    assert!(bytes.starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
+                    count + 1
+                })
+        })
+        .collect::<Vec<_>>();
+    counts.sort_unstable();
+    assert_eq!(counts, [1, 3], "one directory per selected runner call");
+}
+
+#[test]
 fn runtests_rejects_parallel_execution_option() {
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(&mut session, "results = runtests('UseParallel', true);")

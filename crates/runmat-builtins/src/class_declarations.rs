@@ -31,6 +31,24 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(standard::AUTOMATION_DIAGNOSTIC) || identity.is(standard::UNIT_TEST_FIGURE_DIAGNOSTIC) {
+        let base = identity.is(standard::AUTOMATION_DIAGNOSTIC);
+        let parent = if base { standard::HANDLE } else { standard::AUTOMATION_DIAGNOSTIC };
+        let names: &[&str] = if base { &["DiagnosticText"] } else { &["Figure", "Formats", "Prefix"] };
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(parent.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: base,
+            properties: names.iter().map(|name| ExternalPropertyDeclaration {
+                name: (*name).into(),
+                attributes: PropertyAttributes { set_access: MemberAccess::Private, ..Default::default() },
+            }).collect(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
     if identity.is(standard::UNIT_TEST_DIAGNOSTIC_RECORD) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

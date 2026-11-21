@@ -75,6 +75,32 @@ fn string_diagnostic(
 }
 
 #[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.diagnostics.FigureDiagnostic",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+)]
+fn figure_diagnostic(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    const NAME: &str = "matlab.unittest.diagnostics.FigureDiagnostic";
+    crate::output_count::validate_bounded_outputs_in(
+        &runmat_builtins::FIGURE_DIAGNOSTIC_DESCRIPTOR,
+        &runmat_builtins::FIGURE_DIAGNOSTIC_OUTPUT_ERROR,
+        NAME,
+        runtime.as_ref(),
+    )?;
+    let runtime = runtime.as_ref().ok_or_else(|| {
+        crate::build_runtime_error("FigureDiagnostic requires a selected Runtime invocation")
+            .with_builtin(NAME)
+            .with_identifier("RunMat:Testing:InvalidFigureDiagnostic")
+            .build()
+    })?;
+    crate::testing::construct_figure_diagnostic(runtime, args)
+}
+
+#[runmat_macros::runtime_builtin(
     name = "matlab.unittest.TestCase.log",
     binding_variant = "default",
     context = true,

@@ -95,6 +95,35 @@ pub(super) fn string_diagnostic(
     )
 }
 
+pub(super) fn figure_diagnostic(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let diagnostics = if matches!(request.arguments.len(), 1 | 3 | 5) {
+        Vec::new()
+    } else {
+        vec![argument_error(
+            "RM-TESTING-FIGURE-DIAGNOSTIC-ARITY",
+            "FigureDiagnostic expects a Figure and optional Formats and Prefix pairs",
+            0,
+        )]
+    };
+    let mut fact = ValueFact::proven(
+        ValueKindFact::Object(ObjectFact {
+            class: None,
+            runtime_class: Some(runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC.owned()),
+            properties: BTreeMap::new(),
+            properties_complete: false,
+            handle_semantics: Some(true),
+        }),
+        ShapeFact::Scalar,
+        StorageFact::Opaque,
+    );
+    fact.alias = runmat_types::AliasFact::Identity;
+    fact.mutation = runmat_types::MutationFact::HandleSemantics;
+    finish_fixed(entry, request, fact, diagnostics)
+}
+
 fn is_test_case(value: &ValueFact) -> bool {
     match &value.kind {
         ValueKindFact::Unknown => true,

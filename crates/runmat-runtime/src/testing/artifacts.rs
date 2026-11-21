@@ -282,8 +282,7 @@ impl LocalTestArtifacts {
             if formats.is_empty()
                 || formats.len() > 2
                 || formats.len() == 2 && formats[0] == formats[1]
-                || prefix.len() > 160
-                || prefix.contains(['/', '\\', ':', '\0'])
+                || !valid_figure_prefix(prefix)
             {
                 return Err(artifact_error(
                     "invalid FigureDiagnostic formats or filename prefix",
@@ -351,6 +350,10 @@ impl LocalTestArtifacts {
             .get(&uuid::Uuid::parse_str(id).ok()?)
             .cloned()
     }
+}
+
+pub(super) fn valid_figure_prefix(prefix: &str) -> bool {
+    prefix.len() <= 160 && !prefix.contains(['/', '\\', ':', '\0'])
 }
 
 fn artifact_error(message: impl Into<String>) -> RuntimeError {

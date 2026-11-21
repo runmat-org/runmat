@@ -28,17 +28,59 @@ pub(super) const fn record_selection(
     }
 }
 
+pub(super) const FIGURE_DIAGNOSTIC: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.diagnostics.FigureDiagnostic"),
+    slug: Some("matlab.unittest.diagnostics.FigureDiagnostic"),
+    summary: "Save a figure with a test diagnostic.",
+    description: "Create a diagnostic from a live figure or app figure, then pass it to a test qualification, log, or onFailure. Construction does not create a file. The test runner saves the retained figure when it evaluates the diagnostic.",
+    keywords: &["testing", "artifact", "figure", "diagnostic"],
+    related: &["testrunner", "matlab.unittest.TestCase.onFailure", "matlab.unittest.TestCase.log"],
+    sections: &[
+        BuiltinDocumentationSection {
+            heading: "Choose formats and filename prefix",
+            paragraphs: &["By default, the runner saves one RunMat FIG archive and one PNG image. Pass Formats=\"fig\" or Formats=\"png\" to save one format. Formats accepts a character vector, string vector, or cell vector of character vectors. Prefix accepts a string scalar or character vector and defaults to Figure_. A unique filename is assigned when the diagnostic runs."],
+        },
+        BuiltinDocumentationSection {
+            heading: "Read saved files",
+            paragraphs: &["Set runner.ArtifactsRootFolder to a writable folder before running a suite. Files for that run share one subfolder, created when the runner first saves an artifact. Read Artifacts on the recorded DiagnosticResult to see the paths for the formats that were saved. PNG output requires a working graphics export backend. FIG output uses the RunMat archive format."],
+        },
+    ],
+    examples: &[],
+    example_exemption: Some("The integration fixture runs an actual failing suite and verifies the resulting artifact bytes and path."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink {
+        label: "MATLAB FigureDiagnostic class",
+        target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.diagnostics.figurediagnostic-class.html"),
+    }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink {
+            label: "Selected Figure diagnostic",
+            target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/testing/figure_diagnostic.rs"),
+        }],
+        verification: &[BuiltinEvidenceReference {
+            kind: BuiltinEvidenceKind::IntegrationTest,
+            label: "Selected Figure diagnostics before teardown",
+            location: "crates/runmat-core/src/tests.rs:testrunner_captures_selected_figure_diagnostics_before_teardown",
+        }],
+        notes: &["Interactive TestCase diagnostics and FileArtifact.copyTo have separate contracts and are not covered by this runner workflow."],
+    },
+    introduced: None,
+    status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const ON_FAILURE: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.TestCase.onFailure"),
     slug: Some("matlab.unittest.TestCase.onFailure"),
     summary: "Add a diagnostic to later failures in the selected test.",
-    description: "Call `testCase.onFailure(diagnostic)` with a character vector, string array, function handle, or RunMat StringDiagnostic before the test fails.",
+    description: "Register a character vector, string array, function handle, StringDiagnostic, or FigureDiagnostic before the test fails.",
     keywords: &["test", "failure", "diagnostics", "onFailure"],
     related: &["testrunner", "matlab.unittest.TestCase.log"],
     sections: &[
         BuiltinDocumentationSection { heading: "Select which failures receive the diagnostic", paragraphs: &["The registration applies to later verification, assertion, and fatal assertion failures and to uncaught exceptions in that test. Add `IncludingAssumptionFailures=true` to include failed assumptions. It has no effect on failures that already occurred or on a different test."] },
-        BuiltinDocumentationSection { heading: "Read the diagnostic", paragraphs: &["The default runner keeps the extra messages in the failure record's `AdditionalDiagnosticResults` array. A reporting runner prints them with the failure. RunMat invokes an attached function with no inputs or outputs and uses its captured console text in the record. The test keeps its original failure if the diagnostic callback fails. Diagnostic callbacks cannot register new test lifecycle actions. RunMat does not yet execute custom Diagnostic objects or produce their artifacts."] },
+        BuiltinDocumentationSection { heading: "Read the diagnostic", paragraphs: &["The default runner keeps the extra diagnostics in AdditionalDiagnosticResults on the failure record. A reporting runner prints their messages. A function handle receives no inputs, has no requested outputs, and contributes its console text. A FigureDiagnostic saves the retained Figure in the runner's artifact folder, and the additional result lists the files that were saved. A diagnostic failure leaves the original test failure intact. Diagnostic callbacks cannot register new lifecycle actions. RunMat does not yet execute arbitrary custom Diagnostic subclasses."] },
     ],
     examples: &[],
     example_exemption: Some("The TestRunner native and browser fixtures exercise selected test registration and additional diagnostic projection."),

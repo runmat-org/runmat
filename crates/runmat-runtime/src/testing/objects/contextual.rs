@@ -130,7 +130,7 @@ fn text(runtime: &RuntimeContext, source: &str) -> BuiltinResult<Value> {
         .map(|text| Value::String(text.into()))
 }
 
-fn string_row(runtime: &RuntimeContext, source: &[String]) -> BuiltinResult<Value> {
+pub(crate) fn string_row(runtime: &RuntimeContext, source: &[String]) -> BuiltinResult<Value> {
     let allocation = |cause| {
         host_allocation_runtime_error(
             Some(runtime),

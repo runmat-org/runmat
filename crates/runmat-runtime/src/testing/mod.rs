@@ -33,6 +33,7 @@ pub use failure_callbacks::{
     finish_capture as finish_failure_diagnostic_capture, FailureCallbackRegistry,
     FailureDiagnosticAction, SelectedFailureCallbacks,
 };
+pub(crate) use figure_diagnostic::construct as construct_figure_diagnostic;
 #[doc(hidden)]
 pub use figure_diagnostic::{FigureDiagnostic, LocalDiagnostic};
 pub use objects::{

@@ -80,6 +80,46 @@ const STRING_DIAGNOSTIC_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSig
     inputs: TEXT_INPUT,
     outputs: OBJECT_OUTPUT,
 }];
+const FIGURE_DIAGNOSTIC_INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "figure",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "A live Figure from figure or uifigure.",
+    },
+    BuiltinParamDescriptor {
+        name: "options",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Optional Formats and Prefix name-value pairs. Defaults to FIG and PNG with prefix Figure_.",
+    },
+];
+pub const FIGURE_DIAGNOSTIC_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.FIGURE_DIAGNOSTIC_OUTPUT",
+    identifier: Some("RunMat:Testing:TooManyFigureDiagnosticOutputs"),
+    when: "The caller requests more than one output.",
+    message: "FigureDiagnostic returns at most one diagnostic handle",
+};
+pub const FIGURE_DIAGNOSTIC_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "diagnostic = matlab.unittest.diagnostics.FigureDiagnostic(figure, ...)",
+        inputs: FIGURE_DIAGNOSTIC_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::Public,
+    errors: &[
+        BuiltinErrorDescriptor {
+            code: "RM.TESTING.FIGURE_DIAGNOSTIC_INPUT",
+            identifier: Some("RunMat:Testing:InvalidFigureDiagnostic"),
+            when: "The input is not a live Figure, options are invalid, or no invocation owns the diagnostic.",
+            message: "FigureDiagnostic requires one live Figure and valid format and prefix options",
+        },
+        FIGURE_DIAGNOSTIC_OUTPUT_ERROR,
+    ],
+};
 const LOG_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {
         label: "log(testCase, diagnostic)",
@@ -143,7 +183,7 @@ const ON_FAILURE_INPUTS: &[BuiltinParamDescriptor] = &[
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Text, a string array, a function handle, or a RunMat StringDiagnostic.",
+        description: "Text, a string array, a function handle, StringDiagnostic, or FigureDiagnostic.",
     },
     BuiltinParamDescriptor {
         name: "options",
@@ -278,6 +318,16 @@ pub const STRING_DIAGNOSTIC_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefi
     effects: &[EffectKind::MayThrow],
     purity: BuiltinPurity::Pure,
 });
+pub const FIGURE_DIAGNOSTIC_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+    name: "matlab.unittest.diagnostics.FigureDiagnostic",
+    category: "testing/diagnostics",
+    docs: documentation::FIGURE_DIAGNOSTIC,
+    descriptor: &FIGURE_DIAGNOSTIC_DESCRIPTOR,
+    infer: inference::figure_diagnostic,
+    effects: &[EffectKind::UserInterface, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+});
 pub const TEST_CASE_LOG_CATALOG_ENTRY: BuiltinCatalogEntry = {
     let mut log = entry(EntryDefinition {
         provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -369,6 +419,7 @@ record_selection!(SELECT_PASSED_RECORDS, SELECT_PASSED_RECORDS_DESCRIPTOR, "sele
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_CASE_CATALOG_ENTRY,
     &STRING_DIAGNOSTIC_CATALOG_ENTRY,
+    &FIGURE_DIAGNOSTIC_CATALOG_ENTRY,
     &TEST_CASE_LOG_CATALOG_ENTRY,
     &TEST_CASE_ON_FAILURE_CATALOG_ENTRY,
     &SELECT_FAILED_RECORDS,

@@ -3,6 +3,7 @@ use runmat_test::result::{Diagnostic, TestResult};
 use runmat_value::{ObjectArray, ObjectInstance, UnboundedObjectBuilder, Value};
 
 mod contextual;
+pub(super) use contextual::string_row;
 pub use contextual::{
     object_array_or_scalar_in_context, object_from_fields_in_context,
     replace_object_properties_in_context, test_result_object_in_context,

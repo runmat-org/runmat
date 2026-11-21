@@ -410,7 +410,7 @@ fn empty_diagnostic_results(runtime: &RuntimeContext) -> BuiltinResult<RootedVal
     )
 }
 
-fn char_value(runtime: &RuntimeContext, text: &str) -> BuiltinResult<Value> {
+pub(super) fn char_value(runtime: &RuntimeContext, text: &str) -> BuiltinResult<Value> {
     char_parts(runtime, &[text])
 }
 

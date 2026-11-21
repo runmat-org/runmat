@@ -384,6 +384,10 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.diagnostics.Diagnostic");
     pub const UNIT_TEST_STRING_DIAGNOSTIC: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.diagnostics.StringDiagnostic");
+    pub const AUTOMATION_DIAGNOSTIC: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.diagnostics.Diagnostic");
+    pub const UNIT_TEST_FIGURE_DIAGNOSTIC: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.diagnostics.FigureDiagnostic");
     pub const UNIT_TEST_DIAGNOSTIC_RECORD: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.diagnosticrecord.DiagnosticRecord");
     pub const UNIT_TEST_QUALIFICATION_RECORD: StaticClassIdentity = StaticClassIdentity::new(
