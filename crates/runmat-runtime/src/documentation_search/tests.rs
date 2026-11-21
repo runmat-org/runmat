@@ -132,7 +132,7 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
         },
     };
     use runmat_execution::CancellationToken;
-    use std::{cell::RefCell, sync::Arc};
+    use std::{cell::RefCell, path::Path, sync::Arc};
 
     struct Tab;
     impl RuntimeWebViewerTab for Tab {
@@ -189,10 +189,17 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
 
     let _provider = runmat_filesystem::provider_override_lock();
     futures::executor::block_on(async {
-        let root = tempfile::tempdir().unwrap();
-        let other = tempfile::tempdir().unwrap();
-        let other_folder = other.path().to_str().unwrap();
-        let folder = root.path().to_str().unwrap();
+        // Use the actual provider selected by Desktop for a local project.
+        // Only fixture setup uses physical paths; index and viewer use the
+        // same virtual paths that the app passes to the selected Runtime.
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().join("docs");
+        let other = project.path().join("other");
+        let folder = "/docs";
+        let other_folder = "/other";
+        let _sandbox = runmat_filesystem::replace_provider(Arc::new(
+            runmat_filesystem::SandboxFsProvider::new(project.path().to_owned()).unwrap(),
+        ));
         let paths = Arc::new(SearchPath::new(format!(
             "{folder}{PATH_LIST_SEPARATOR}{other_folder}"
         )));
@@ -206,21 +213,21 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
                         state: state.clone(),
                     },
                 )));
-        fs::create_dir(root.path().join("examples")).unwrap();
+        fs::create_dir_all(root.join("examples")).unwrap();
         let path = "examples/lift & turn#1.HTM";
-        let file = root.path().join(path);
+        let file = root.join(path);
         let title = "<img src=no> Fixture";
         let text = "<title>&lt;img src=no&gt; Fixture</title>\
                     <p>Calibrate &amp; turn.</p><script>privateRunner()</script>";
         fs::write(&file, text).unwrap();
-        fs::create_dir(other.path().join("examples")).unwrap();
-        fs::write(other.path().join(path), text).unwrap();
+        fs::create_dir_all(other.join("examples")).unwrap();
+        fs::write(other.join(path), text).unwrap();
         runtime
-            .build_local_documentation_index(root.path())
+            .build_local_documentation_index(Path::new(folder))
             .await
             .unwrap();
         runtime
-            .build_local_documentation_index(other.path())
+            .build_local_documentation_index(Path::new(other_folder))
             .await
             .unwrap();
         let results = runtime
@@ -259,7 +266,7 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
             .await
             .is_err());
 
-        let second_file = root.path().join("reference.html");
+        let second_file = root.join("reference.html");
         fs::write(
             &second_file,
             format!(
@@ -270,7 +277,7 @@ fn selected_toolbox_result_opens_only_the_exact_current_page() {
         )
         .unwrap();
         runtime
-            .build_local_documentation_index(root.path())
+            .build_local_documentation_index(Path::new(folder))
             .await
             .unwrap();
         let query = "<calibrate>";
