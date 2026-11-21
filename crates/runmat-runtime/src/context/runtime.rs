@@ -1041,16 +1041,22 @@ impl RuntimeContext {
 
     #[cfg(feature = "plot-core")]
     pub(crate) fn prune_revoked_graphics_values(&self) {
-        if self.state.graphics_values.borrow().is_empty() {
-            return;
-        }
-        if matches!(
-            super::host_allocation::HostAllocationReceipt::policy(Some(self)),
-            Ok(super::host_allocation::HostAllocationPolicy::Unbounded)
-        ) {
+        let managed_backing = {
+            let values = self.state.graphics_values.borrow();
+            if values.is_empty() {
+                return;
+            }
+            values.is_managed()
+        };
+        if !managed_backing
+            && matches!(
+                super::host_allocation::HostAllocationReceipt::policy(Some(self)),
+                Ok(super::host_allocation::HostAllocationPolicy::Unbounded)
+            )
+        {
             let retired = {
                 let mut values = self.state.graphics_values.borrow_mut();
-                crate::builtins::plotting::state::callbacks::take_revoked(&mut values)
+                values.take_revoked_ordinary()
             };
             drop(retired);
             return;
@@ -1091,8 +1097,8 @@ impl RuntimeContext {
     ) {
         let (retired, replaced) = {
             let mut values = self.state.graphics_values.borrow_mut();
-            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut values);
-            let replaced = values.insert(slot, root);
+            let retired = values.take_revoked_ordinary();
+            let replaced = values.insert_ordinary(slot, root);
             (retired, replaced)
         };
         drop(replaced);
@@ -1101,13 +1107,8 @@ impl RuntimeContext {
 
     #[cfg(feature = "plot-core")]
     pub(crate) fn graphics_value(&self, slot: u64) -> Option<runmat_value::Value> {
-        let (retired, value) = {
-            let mut values = self.state.graphics_values.borrow_mut();
-            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut values);
-            let value = values.get(&slot).map(|root| root.value.clone());
-            (retired, value)
-        };
-        drop(retired);
+        let value = self.state.graphics_values.borrow().get(&slot).map(|root| root.value.clone());
+        self.prune_revoked_graphics_values();
         value
     }
 
@@ -1115,7 +1116,7 @@ impl RuntimeContext {
     pub(crate) fn plot_callback_root_count(&self) -> usize {
         let (retired, count) = {
             let mut values = self.state.graphics_values.borrow_mut();
-            let retired = crate::builtins::plotting::state::callbacks::take_revoked(&mut values);
+            let retired = values.take_revoked_ordinary();
             (retired, values.len())
         };
         drop(retired);
@@ -1136,7 +1137,7 @@ impl RuntimeContext {
                 })?;
             root.behavior_authority.clone()
         };
-        authority.map(|authority| authority(self)).transpose()
+        authority.map(|authority| (authority.get().authority)(self)).transpose()
     }
 
     #[cfg(feature = "plot-core")]

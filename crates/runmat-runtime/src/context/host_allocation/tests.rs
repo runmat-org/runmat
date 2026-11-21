@@ -53,6 +53,83 @@ impl RuntimeParallelService for ManagedParallel {
     }
 }
 
+#[cfg(feature = "plot-core")]
+#[test]
+fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
+    use crate::builtins::plotting::state;
+    use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+    use crate::{call_builtin_async_with_outputs_in_context, call_builtin_sequence_async_with_outputs_in_context};
+    use futures::executor::block_on;
+
+    let _registry = lock_plot_registry();
+    ensure_plot_test_env();
+    const LIMIT: u64 = 65_536;
+    let ledger = ManagedHostEffectLedger::new(LIMIT);
+    let context = runtime(
+        RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
+    );
+    let figure = state::FigureHandle::from(209_019);
+    state::select_figure(figure);
+    let object = Value::Num(f64::from(figure.as_u32()));
+    let field = Value::string("payload");
+    let write = |value| {
+        block_on(call_builtin_sequence_async_with_outputs_in_context(
+            &context, "setappdata", &[object.clone(), field.clone(), Value::Bool(value)], 0,
+        ))
+    };
+    let read = || block_on(call_builtin_async_with_outputs_in_context(
+        &context, "getappdata", &[object.clone(), field.clone()], 1,
+    ));
+
+    assert!(write(true).unwrap().is_empty());
+    let used = ledger.snapshot().live_reserved_bytes;
+    assert!(used > 0);
+    assert_eq!(context.state().graphics_values.borrow().len(), 1);
+    {
+        let captured = CapturedHostAllocation::capture(&context).unwrap();
+        let plan = HostAllocationPlan::new(0, ledger.snapshot().free_bytes()).unwrap();
+        let held = captured.admit(&context, plan).unwrap().unwrap();
+        let full = ledger.snapshot().live_reserved_bytes;
+        assert!(write(false).is_err());
+        assert_eq!(context.state().graphics_values.borrow().len(), 1);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, full);
+        drop(held);
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, used);
+    assert!(matches!(&*read().unwrap(), Value::Bool(true)));
+    {
+        let peer = runtime(
+            RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
+        );
+        let missing = block_on(call_builtin_async_with_outputs_in_context(
+            &peer, "getappdata", &[object.clone(), field.clone()], 1,
+        )).unwrap();
+        assert!(matches!(&*missing, Value::Tensor(tensor) if tensor.shape() == [0, 0]));
+        assert!(block_on(call_builtin_sequence_async_with_outputs_in_context(
+            &peer, "setappdata", &[object.clone(), field.clone(), Value::Bool(false)], 0,
+        )).is_err());
+        assert!(matches!(&*read().unwrap(), Value::Bool(true)));
+    }
+    {
+        let result = block_on(call_builtin_async_with_outputs_in_context(
+            &context, "getappdata", std::slice::from_ref(&object), 1,
+        )).unwrap();
+        let Value::Struct(fields) = &*result else { panic!("expected scalar struct") };
+        assert!(matches!(fields.fields.get("payload"), Some(Value::Bool(true))));
+        assert!(ledger.snapshot().live_reserved_bytes > used);
+    }
+    assert_eq!(ledger.snapshot().live_reserved_bytes, used);
+
+    assert!(write(false).unwrap().is_empty());
+    assert_eq!(context.state().graphics_values.borrow().len(), 1);
+    assert!(matches!(&*read().unwrap(), Value::Bool(false)));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, used);
+    block_on(context.scope(async { state::close_figure(Some(figure)).unwrap() }));
+    assert!(context.state().graphics_values.borrow().is_empty());
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+}
+
 struct UnmanagedFinite;
 
 #[test]

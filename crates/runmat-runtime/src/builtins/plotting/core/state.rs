@@ -201,6 +201,7 @@ pub(crate) use graphics_receiver::figure_scene_is_current;
 #[cfg(all(feature = "gui", not(target_arch = "wasm32")))]
 pub(crate) use graphics_receiver::figure_receiver_retired;
 pub(crate) use graphics_receiver::graphics_receiver_class;
+pub(crate) use graphics_receiver::{existing_axes_graphics_receiver, existing_plot_child_graphics_receiver};
 use graphics_receiver::{issue_figure_receiver, issue_graphics_receiver};
 pub use graphics_receiver::{
     axes_graphics_receiver, axes_graphics_receiver_for_scene, figure_graphics_receiver,

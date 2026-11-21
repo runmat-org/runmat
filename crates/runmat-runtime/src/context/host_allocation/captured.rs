@@ -76,6 +76,16 @@ impl CapturedHostAllocation {
             .as_ref()
             .map(|checkpoint| HostControlAllocationOwner::from_checkpoint(checkpoint, self.context))
     }
+    /// Final publication check while a local owner is exclusively borrowed.
+    /// The caller verifies the original external service immediately before
+    /// locking; do not make another provider call under the lock.
+    pub(crate) fn check_local_commit(&self, runtime: &RuntimeContext) -> Result<(), HostAllocationError> {
+        self.check_token(runtime)?;
+        if let Some(checkpoint) = &self.checkpoint {
+            checkpoint.owner.check()?;
+        }
+        self.check_token(runtime)
+    }
     pub(crate) fn cancellation_token(&self) -> CancellationToken {
         self.cancellation.clone()
     }

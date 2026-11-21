@@ -74,6 +74,23 @@ pub fn plot_child_graphics_receiver(
     Ok(Some(receiver))
 }
 
+pub(crate) fn existing_plot_child_graphics_receiver(id: u64) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    let receiver = reg.plot_children.entries.get(&id)?.receiver.as_ref()?;
+    graphics_receiver_class_in_registry(&reg, receiver)?;
+    Some(receiver.clone())
+}
+
+pub(crate) fn existing_axes_graphics_receiver(
+    figure: FigureHandle,
+    index: usize,
+) -> Option<GraphicsReceiverRef> {
+    let reg = registry();
+    let receiver = &reg.figures.get(&figure)?.axes_receivers.get(&index)?.receiver;
+    graphics_receiver_class_in_registry(&reg, receiver)?;
+    Some(receiver.clone())
+}
+
 pub fn figure_graphics_receiver(
     handle: FigureHandle,
 ) -> Result<Option<GraphicsReceiverRef>, GraphicsReceiverIssueError> {

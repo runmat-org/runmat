@@ -7866,11 +7866,11 @@ fn collect_label_strings(builtin: &'static str, args: &[Value]) -> BuiltinResult
     Ok(labels)
 }
 
-fn handle_scalar(value: &Value, builtin: &'static str) -> BuiltinResult<f64> {
+pub(crate) fn handle_scalar(value: &Value, builtin: &'static str) -> BuiltinResult<f64> {
     match value {
         Value::Num(v) => Ok(*v),
         Value::Int(i) => Ok(i.to_f64()),
-        Value::Tensor(t) if tensor::is_scalar_tensor(t) => Ok(tensor::tensor_values_f64(t)[0]),
+        Value::Tensor(t) if tensor::is_scalar_tensor(t) => Ok(tensor::tensor_value_f64(t, 0)),
         _ => Err(plotting_error(
             builtin,
             format!("{builtin}: expected plotting handle"),

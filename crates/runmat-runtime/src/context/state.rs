@@ -84,7 +84,7 @@ pub struct RuntimeContextState {
     /// their issuing session and disappear at session teardown.
     #[cfg(feature = "plot-core")]
     pub(crate) graphics_values:
-        RefCell<HashMap<u64, crate::builtins::plotting::state::callbacks::GraphicsValueRoot>>,
+        RefCell<crate::builtins::plotting::state::callbacks::GraphicsRootStore>,
     pub(crate) events: RefCell<crate::EventRegistry>,
     pub(crate) runmat_extensions_enabled: Cell<bool>,
     pub(crate) language_mode: Cell<super::RuntimeLanguageMode>,
@@ -149,7 +149,7 @@ impl RuntimeContextState {
             test_contexts: RefCell::new(Vec::new()),
             constructor_receivers: RefCell::new(Vec::new()),
             #[cfg(feature = "plot-core")]
-            graphics_values: RefCell::new(HashMap::new()),
+            graphics_values: RefCell::new(Default::default()),
             events: RefCell::new(crate::EventRegistry::default()),
             runmat_extensions_enabled: Cell::new(false),
             computational_threads: Cell::new(
