@@ -246,6 +246,21 @@ impl LocalTestArtifacts {
         .unwrap_or_else(|| Self::new(LocalTestArtifactDirectoryState::Unavailable))
     }
 
+    pub(super) fn capture_interactive(runtime: &RuntimeContext) -> BuiltinResult<Self> {
+        let _scope = runtime.enter();
+        runtime
+            .service_ports()
+            .require_selected_local_effect(runmat_types::EffectKind::FilesystemWrite)?;
+        let root = crate::builtins::common::env::temp_dir()?;
+        let selected = CapturedTestArtifactDirectory::capture(runtime, &root)?;
+        Ok(Self::new(LocalTestArtifactDirectoryState::Ready(Rc::new(
+            ReservedTestArtifactDirectory {
+                authority: selected.authority,
+                path: selected.root,
+            },
+        ))))
+    }
+
     async fn reserve(&self) -> BuiltinResult<Rc<ReservedTestArtifactDirectory>> {
         let pending = {
             let mut state = self.directory.borrow_mut();

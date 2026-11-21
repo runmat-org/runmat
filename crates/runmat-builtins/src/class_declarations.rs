@@ -34,7 +34,7 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
     if identity.is(standard::AUTOMATION_DIAGNOSTIC) || identity.is(standard::UNIT_TEST_FIGURE_DIAGNOSTIC) {
         let base = identity.is(standard::AUTOMATION_DIAGNOSTIC);
         let parent = if base { standard::HANDLE } else { standard::AUTOMATION_DIAGNOSTIC };
-        let names: &[&str] = if base { &["DiagnosticText"] } else { &["Figure", "Formats", "Prefix"] };
+        let names: &[&str] = if base { &["DiagnosticText", "Artifacts"] } else { &["Figure", "Formats", "Prefix"] };
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),
             parent: Some(parent.owned().qualified_name()),
@@ -45,7 +45,13 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                 name: (*name).into(),
                 attributes: PropertyAttributes { set_access: MemberAccess::Private, ..Default::default() },
             }).collect(),
-            methods: Vec::new(),
+            methods: if base { Vec::new() } else { vec![ExternalMethodDeclaration {
+                name: "diagnose".into(),
+                attributes: MethodAttributes::default(),
+                is_static: false,
+                callable: CallableIdentity::Builtin(BuiltinId("matlab.unittest.diagnostics.FigureDiagnostic.diagnose".into())),
+                implicit_class_argument: None,
+            }] },
             array_shape: None,
         });
     }

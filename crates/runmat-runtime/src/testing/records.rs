@@ -341,11 +341,7 @@ fn diagnostic_result(
     diagnostic_text: Value,
     receipts: &[super::LocalTestArtifactReceipt],
 ) -> BuiltinResult<RootedValue> {
-    let receipts = RootedValues::try_initialize_in_context(receipts.len(), runtime, |index| {
-        file_artifact_value(runtime, &receipts[index]).map(|value| value.with_owned(|value| value))
-    })?;
-    let artifacts =
-        super::object_array_or_scalar_in_context(runtime, UNIT_TEST_FILE_ARTIFACT, receipts)?;
+    let artifacts = artifacts_value(runtime, receipts)?;
     super::object_from_fields_in_context(
         runtime,
         UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
@@ -355,6 +351,16 @@ fn diagnostic_result(
         ]
         .into_iter(),
     )
+}
+
+pub(super) fn artifacts_value(
+    runtime: &RuntimeContext,
+    receipts: &[super::LocalTestArtifactReceipt],
+) -> BuiltinResult<RootedValue> {
+    let receipts = RootedValues::try_initialize_in_context(receipts.len(), runtime, |index| {
+        file_artifact_value(runtime, &receipts[index]).map(|value| value.with_owned(|value| value))
+    })?;
+    super::object_array_or_scalar_in_context(runtime, UNIT_TEST_FILE_ARTIFACT, receipts)
 }
 
 fn file_artifact_value(

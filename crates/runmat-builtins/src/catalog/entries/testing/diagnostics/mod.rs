@@ -120,6 +120,28 @@ pub const FIGURE_DIAGNOSTIC_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         FIGURE_DIAGNOSTIC_OUTPUT_ERROR,
     ],
 };
+pub const DIAGNOSE_FIGURE_OUTPUT_ERROR: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.TESTING.DIAGNOSE_OUTPUT",
+    identifier: Some("RunMat:Testing:TooManyDiagnoseOutputs"),
+    when: "The caller requests an explicit result.",
+    message: "diagnose updates its handle and does not return a value",
+};
+pub const DIAGNOSE_FIGURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "diagnose(diagnostic)",
+        inputs: &[BuiltinParamDescriptor {
+            name: "diagnostic",
+            ty: BuiltinParamType::Any,
+            arity: BuiltinParamArity::Required,
+            default: None,
+            description: "A live FigureDiagnostic handle.",
+        }],
+        outputs: &[],
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[DIAGNOSE_FIGURE_OUTPUT_ERROR],
+};
 const LOG_SIGNATURES: &[BuiltinSignatureDescriptor] = &[
     BuiltinSignatureDescriptor {
         label: "log(testCase, diagnostic)",
@@ -328,6 +350,21 @@ pub const FIGURE_DIAGNOSTIC_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefi
     effects: &[EffectKind::UserInterface, EffectKind::MayThrow],
     purity: BuiltinPurity::DeterministicReadOnly,
 });
+pub const DIAGNOSE_FIGURE_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut diagnose = entry(EntryDefinition {
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        name: "matlab.unittest.diagnostics.FigureDiagnostic.diagnose",
+        category: "testing/diagnostics",
+        docs: documentation::DIAGNOSE_FIGURE,
+        descriptor: &DIAGNOSE_FIGURE_DESCRIPTOR,
+        infer: inference::diagnose_figure,
+        effects: &[EffectKind::EnvironmentRead, EffectKind::FilesystemWrite, EffectKind::UserInterface,
+            EffectKind::MaySuspend, EffectKind::MayThrow],
+        purity: BuiltinPurity::Impure,
+    });
+    diagnose.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    diagnose
+};
 pub const TEST_CASE_LOG_CATALOG_ENTRY: BuiltinCatalogEntry = {
     let mut log = entry(EntryDefinition {
         provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -420,6 +457,7 @@ pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_CASE_CATALOG_ENTRY,
     &STRING_DIAGNOSTIC_CATALOG_ENTRY,
     &FIGURE_DIAGNOSTIC_CATALOG_ENTRY,
+    &DIAGNOSE_FIGURE_CATALOG_ENTRY,
     &TEST_CASE_LOG_CATALOG_ENTRY,
     &TEST_CASE_ON_FAILURE_CATALOG_ENTRY,
     &SELECT_FAILED_RECORDS,

@@ -15,6 +15,7 @@ const PREFIX: &str = "Figure_";
 #[doc(hidden)]
 #[derive(Clone, Debug)]
 pub struct FigureDiagnostic {
+    diagnostic: RootedValue,
     receiver: GraphicsReceiverRef,
     formats: Vec<DiagnosticFigureFormat>,
     prefix: String,
@@ -24,6 +25,7 @@ pub struct FigureDiagnostic {
 pub struct LocalDiagnostic {
     pub message: String,
     pub artifact_receipt: Option<String>,
+    pub publication_failed: bool,
 }
 
 pub(crate) fn construct(
@@ -62,6 +64,7 @@ pub(crate) fn construct(
         return Err(invalid("FigureDiagnostic Prefix must fit a local filename component").build());
     }
     let figure = retain_figure(runtime, input)?;
+    let artifacts = super::records::artifacts_value(runtime, &[])?;
     let formats = formats.as_deref().unwrap_or(&FORMATS);
     let formats = formats
         .iter()
@@ -72,6 +75,7 @@ pub(crate) fn construct(
         ("Formats", super::objects::string_row(runtime, &formats)?),
         ("Prefix", super::records::char_value(runtime, prefix)?),
         ("DiagnosticText", super::records::char_value(runtime, "")?),
+        ("Artifacts", artifacts.value().clone()),
     ];
     super::ensure_testing_classes();
     let object = super::object_from_fields_in_context(
@@ -92,6 +96,20 @@ pub(crate) fn construct(
         }),
         runtime,
     )
+}
+
+pub(crate) async fn diagnose(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<()> {
+    let request = FigureDiagnostic::from_value(runtime, value)?
+        .ok_or_else(|| invalid("diagnose requires a FigureDiagnostic handle").build())?;
+    let artifacts = match super::context::selected_test_artifacts(runtime) {
+        Some(artifacts) => artifacts,
+        None => super::LocalTestArtifacts::capture_interactive(runtime)?,
+    };
+    let outcome = request.evaluate(runtime, Some(&artifacts)).await;
+    if outcome.publication_failed {
+        return Err(invalid(&outcome.message).build());
+    }
+    Ok(())
 }
 
 fn retain_figure(runtime: &RuntimeContext, input: &Value) -> BuiltinResult<RootedValue> {
@@ -177,7 +195,9 @@ impl FigureDiagnostic {
             .ok_or_else(|| invalid("FigureDiagnostic requires a selected Figure").build())?;
         let formats = parse_formats(runtime, formats)?;
         let prefix = text(prefix, runtime)?;
+        let diagnostic = RootedValue::in_context(value.clone(), runtime)?;
         Ok(Some(Self {
+            diagnostic,
             receiver,
             formats,
             prefix: prefix.as_str().to_owned(),
@@ -189,21 +209,119 @@ impl FigureDiagnostic {
         runtime: &RuntimeContext,
         artifacts: Option<&super::LocalTestArtifacts>,
     ) -> LocalDiagnostic {
+        let Value::HandleObject(target) = self.diagnostic.value() else {
+            unreachable!("retained diagnostic handle");
+        };
+        let valid =
+            crate::context::with_original_scope(Some(runtime), || crate::is_handle_valid(target));
+        if !valid {
+            return LocalDiagnostic {
+                message: "Figure diagnostic receiver has retired.".into(),
+                artifact_receipt: None,
+                publication_failed: true,
+            };
+        }
         if let Some(artifacts) = artifacts {
             let publication = artifacts
                 .publish_figure(runtime, &self.receiver, &self.formats, &self.prefix)
                 .await;
-            let (message, artifact_receipt) = artifacts.retain_publication(publication);
+            let publication_failed = publication.failure.is_some();
+            let (mut message, artifact_receipt) = artifacts.retain_publication(publication);
+            let current = artifact_receipt
+                .as_deref()
+                .and_then(|receipt| artifacts.receipts(receipt));
+            let projected =
+                self.store_last_result(runtime, &message, current.as_deref().unwrap_or_default());
+            if projected.is_err() {
+                message.push_str(" The diagnostic handle could not be updated.");
+            }
             LocalDiagnostic {
                 message,
                 artifact_receipt,
+                publication_failed: publication_failed || projected.is_err(),
             }
         } else {
             LocalDiagnostic {
                 message: "The selected test run has no artifact destination.".into(),
                 artifact_receipt: None,
+                publication_failed: true,
             }
         }
+    }
+
+    /// Publish the latest evaluation on the original handle, independently
+    /// of the immutable receipts attached to already recorded test events.
+    fn store_last_result(
+        &self,
+        runtime: &RuntimeContext,
+        message: &str,
+        receipts: &[super::LocalTestArtifactReceipt],
+    ) -> BuiltinResult<()> {
+        let _scope = runtime.enter();
+        let Value::HandleObject(target) = self.diagnostic.value() else {
+            unreachable!("typed diagnostic");
+        };
+        let invalid_handle = || invalid("FigureDiagnostic receiver has retired").build();
+        let snapshot = runmat_gc::gc_with_value(&target.target, |value| {
+            let Value::Object(object) = value else {
+                return None;
+            };
+            object.is_class(FIGURE_DIAGNOSTIC).then(|| object.clone())
+        })
+        .map_err(|source| {
+            invalid("could not read the diagnostic handle")
+                .with_source(source)
+                .build()
+        })?
+        .ok_or_else(invalid_handle)?;
+        let artifacts = super::records::artifacts_value(runtime, receipts)?;
+        let text = if receipts.is_empty() {
+            super::records::char_value(runtime, message)?
+        } else {
+            let mut text = message.to_owned();
+            for receipt in receipts {
+                let path = receipt
+                    .path
+                    .to_str()
+                    .ok_or_else(|| invalid("published artifact path is not valid text").build())?;
+                text.push('\n');
+                text.push_str(path);
+            }
+            super::records::char_value(runtime, &text)?
+        };
+        let updates = [("DiagnosticText", &text), ("Artifacts", artifacts.value())];
+        let mut successor = snapshot.clone();
+        crate::execution::object::replacement::replace_properties(
+            Some(runtime),
+            &mut successor,
+            updates.into_iter(),
+            |message, source| {
+                crate::context::host_allocation::host_allocation_runtime_error(
+                    Some(runtime),
+                    "RunMat:Testing:ArtifactReceiverAllocation",
+                    message,
+                    source,
+                )
+            },
+            |message| invalid(&message).build(),
+        )?;
+        let successor = RootedValue::in_context(Value::Object(successor), runtime)?;
+        let mut stored = runmat_gc::gc_write_value(&target.target).map_err(|source| {
+            invalid("could not update the diagnostic handle")
+                .with_source(source)
+                .build()
+        })?;
+        let Value::Object(current) = &*stored else {
+            return Err(invalid_handle());
+        };
+        if stored.is_retired() || !current.shares_generation_with(&snapshot) {
+            return Err(invalid_handle());
+        }
+        runmat_gc::gc_record_handle_write(&target.target, successor.value());
+        let previous = std::mem::replace(&mut *stored, successor.value().clone());
+        drop(stored);
+        drop(previous);
+        Ok(())
     }
 }
 

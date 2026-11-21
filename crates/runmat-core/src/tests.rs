@@ -11039,9 +11039,14 @@ function testQualification(testCase)
     assert(strcmp(defaults.Prefix, 'Figure_'));
     assert(isa(defaults.Figure, 'matlab.ui.Figure'));
     d = FigureDiagnostic(f, Formats={'fig'}, Prefix="Selected_");
+    assert(isempty(d.Artifacts));
+    d.diagnose();
+    first = d.Artifacts.Name;
     testCase.log('Terse', d);
     testCase.onFailure(d);
     testCase.verifyEqual(1, 2, d);
+    assert(~strcmp(first, d.Artifacts.Name));
+    assert(contains(d.DiagnosticText, d.Artifacts.FullPath));
 end
 
 function testUncaught(testCase)
@@ -11103,7 +11108,7 @@ assert(startsWith(uncaught.Name, 'Uncaught_') && ~strcmp(uncaught.Location, user
         })
         .collect::<Vec<_>>();
     counts.sort_unstable();
-    assert_eq!(counts, [1, 3], "one directory per selected runner call");
+    assert_eq!(counts, [1, 4], "one directory per selected runner call");
 }
 
 #[test]

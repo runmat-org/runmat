@@ -43,7 +43,7 @@ pub(super) const FIGURE_DIAGNOSTIC: BuiltinDocumentation = BuiltinDocumentation 
         },
         BuiltinDocumentationSection {
             heading: "Read saved files",
-            paragraphs: &["Set runner.ArtifactsRootFolder to a writable folder before running a suite. Files for that run share one subfolder, created when the runner first saves an artifact. Read Artifacts on the recorded DiagnosticResult to see the paths for the formats that were saved. PNG output requires a working graphics export backend. FIG output uses the RunMat archive format."],
+            paragraphs: &["Set runner.ArtifactsRootFolder to a writable folder before running a suite. Files for that run share one subfolder, created when the runner first saves an artifact. Read Artifacts on the recorded DiagnosticResult to see the paths for the formats that were saved. After evaluation, the original diagnostic handle also exposes its latest Artifacts and DiagnosticText. To evaluate it directly, call diagnose(diagnostic). PNG output requires a working graphics export backend. FIG output uses the RunMat archive format."],
         },
     ],
     examples: &[],
@@ -68,6 +68,14 @@ pub(super) const FIGURE_DIAGNOSTIC: BuiltinDocumentation = BuiltinDocumentation 
     },
     introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const DIAGNOSE_FIGURE: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("matlab.unittest.diagnostics.FigureDiagnostic.diagnose"),
+    slug: Some("matlab.unittest.diagnostics.FigureDiagnostic.diagnose"),
+    summary: "Evaluate a figure diagnostic and update the same handle.",
+    description: "Call diagnose(diagnostic) to write the selected figure formats to the runner's artifact directory or to the selected temporary folder outside a test run. Read diagnostic.Artifacts and diagnostic.DiagnosticText for the latest evaluation. The method has no output arguments.",
+    ..FIGURE_DIAGNOSTIC
 };
 
 pub(super) const ON_FAILURE: BuiltinDocumentation = BuiltinDocumentation {

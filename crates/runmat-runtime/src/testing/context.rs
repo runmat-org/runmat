@@ -183,13 +183,19 @@ pub(crate) async fn evaluate_selected_figure_diagnostic(
     else {
         return Ok(None);
     };
-    let artifacts = runtime
+    let artifacts = selected_test_artifacts(runtime);
+    Ok(Some(request.evaluate(runtime, artifacts.as_ref()).await))
+}
+
+pub(super) fn selected_test_artifacts(
+    runtime: &crate::context::RuntimeContext,
+) -> Option<super::LocalTestArtifacts> {
+    runtime
         .state()
         .test_contexts
         .borrow()
         .last()
-        .and_then(|state| state.borrow().local_artifacts.clone());
-    Ok(Some(request.evaluate(runtime, artifacts.as_ref()).await))
+        .and_then(|state| state.borrow().local_artifacts.clone())
 }
 
 pub fn record_runtime_teardown(

@@ -68,12 +68,13 @@ pub fn ensure_testing_classes() {
         register_plain_class(
             runmat_types::standard::AUTOMATION_DIAGNOSTIC.display_name(),
             Some("handle"),
-            &["DiagnosticText"],
+            &["DiagnosticText", "Artifacts"],
         );
-        register_plain_class(
+        register_class_with_methods(
             runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC.display_name(),
             Some(runmat_types::standard::AUTOMATION_DIAGNOSTIC.display_name()),
             &["Figure", "Formats", "Prefix"],
+            &["diagnose"],
         );
         register_plain_class("matlab.unittest.constraints.Constraint", None, &[]);
         register_plain_class(
