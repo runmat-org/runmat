@@ -98,10 +98,7 @@ async fn atomic_replace_publishes_owned_outputs_without_a_rename() {
             snapshot_id: PAGED_SNAPSHOT.into(),
         }),
     ] {
-        let base = Arc::new(Versions {
-            live: MemoryFsProvider::new(),
-            outputs: Mutex::default(),
-        });
+        let base = Arc::new(Versions::new());
         let pinned = PinnedFsProvider::from_selection(base.clone(), selection).unwrap();
         let path = Path::new("/evidence.json");
         pinned.atomic_replace(path, b"first").await.unwrap();
