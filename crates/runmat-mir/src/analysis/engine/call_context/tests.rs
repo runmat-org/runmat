@@ -192,6 +192,36 @@ fn compatible_scalar_and_distinct_valid_call_shapes_do_not_cross_contaminate() {
         assert!(!report.precision_withheld);
         assert!(report.diagnostics.is_empty(), "{driver}");
     }
+
+    // Keep the existing shape witness but add ignored caller slots before
+    // both parameters. Neither an ignored string nor its ordinal belongs
+    // to the multiplication. The returned result still keys on the full call.
+    let mut mir = lower(&format!(
+        "C = helper('skip', ones(2,3), 'skip', ones(3,4)); D = C * ones(4,2);{HELPER}"
+    ));
+    let helper_id = *mir
+        .functions
+        .iter()
+        .find(|(_, metadata)| metadata.name.0 == "helper")
+        .unwrap()
+        .0;
+    let body = mir.bodies.get_mut(&helper_id).unwrap();
+    let [a, b] = body.abi.fixed_inputs.as_slice() else {
+        panic!("expected exactly two lexical parameters");
+    };
+    use runmat_types::FunctionInputTarget::{Bind, Ignore};
+    let layout = runmat_types::FunctionInputLayout::checked(
+        helper_id,
+        vec![Ignore, Bind(*a), Ignore, Bind(*b)],
+        0,
+        None,
+    )
+    .unwrap();
+    body.abi.ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(&layout);
+    let report = diagnose_call_contexts(&mir);
+    assert!(!report.budget_exhausted);
+    assert!(!report.precision_withheld);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
 }
 
 #[test]

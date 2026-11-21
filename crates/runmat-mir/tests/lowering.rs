@@ -3310,6 +3310,51 @@ fn analysis_store_diagnoses_proven_arguments_block_mismatch_at_call_site() {
             && diagnostic.category.as_deref() == Some("argument-validation")
             && diagnostic.primary.span.end > diagnostic.primary.span.start
     }));
+
+    let source = r#"
+        function y = f()
+            a = typed("ignored", 7, "ignored");
+            y = a + typed(0, "wrong_slot", 0);
+        end
+        function z = typed(x)
+            arguments
+                x (1,1) double
+            end
+            z = x;
+        end
+        "#;
+    let mut ordered = lower_mir(source);
+    let callee = ordered
+        .bodies
+        .values_mut()
+        .find(|body| ordered.functions[&body.function].name.0 == "typed")
+        .unwrap();
+    let layout = FunctionInputLayout::checked(
+        callee.function,
+        vec![
+            FunctionInputTarget::Ignore,
+            FunctionInputTarget::Bind(callee.abi.fixed_inputs[0]),
+            FunctionInputTarget::Ignore,
+        ],
+        2,
+        None,
+    )
+    .unwrap();
+    callee.abi.ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(&layout);
+    ordered.verify_retained_ordered_function_inputs().unwrap();
+    let store = analyze_assembly(&ordered);
+    let diagnostics: Vec<_> = store
+        .diagnostics
+        .iter()
+        .filter(|diagnostic| diagnostic.code == "RM-MIR0012")
+        .collect();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    let primary = &diagnostics[0].primary;
+    assert_eq!(
+        &source[primary.span.start..primary.span.end],
+        "\"wrong_slot\""
+    );
+    assert!(primary.label.as_deref().unwrap().starts_with("argument 2 "));
 }
 
 #[test]
