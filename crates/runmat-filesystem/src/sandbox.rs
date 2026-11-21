@@ -25,6 +25,10 @@ use std::sync::Arc;
 #[path = "sandbox/staged.rs"]
 mod staged;
 
+#[cfg(all(not(target_arch = "wasm32"), any(unix, windows)))]
+#[path = "sandbox/local_files.rs"]
+mod local_files;
+
 #[cfg(not(target_arch = "wasm32"))]
 /// Filesystem provider that sandboxes all operations under a fixed root directory.
 ///
@@ -35,6 +39,8 @@ pub struct SandboxFsProvider {
     captured_io: Option<Arc<dyn CapturedIo>>,
     workspace_transfer_prefix: Option<String>,
     private_staging_root: Option<PathBuf>,
+    #[cfg(any(unix, windows))]
+    local_files: Option<Arc<local_files::LocalFiles>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -123,6 +129,8 @@ impl SandboxFsProvider {
         }
         let canonical = fs::canonicalize(root)?;
         Ok(Self {
+            #[cfg(any(unix, windows))]
+            local_files: local_files::LocalFiles::capture(&canonical).ok().map(Arc::new),
             root: canonical,
             captured_io: None,
             workspace_transfer_prefix: None,
@@ -135,6 +143,10 @@ impl SandboxFsProvider {
     pub fn with_captured_io(mut self, provider: Arc<dyn CapturedIo>) -> Self {
         self.captured_io = Some(provider);
         self.workspace_transfer_prefix = None;
+        #[cfg(any(unix, windows))]
+        {
+            self.local_files = None;
+        }
         self
     }
 
@@ -158,6 +170,10 @@ impl SandboxFsProvider {
     pub(crate) fn for_private_workspace_staging(root: PathBuf, logical: &Path) -> io::Result<Self> {
         let mut view = Self::new(root)?;
         view.private_staging_root = Some(view.resolve(logical));
+        #[cfg(any(unix, windows))]
+        {
+            view.local_files = None;
+        }
         Ok(view)
     }
 
@@ -354,6 +370,36 @@ impl FsProvider for SandboxFsProvider {
         let resolved = self.resolve(destination);
         let authorized = staged::authorized_destination(&self.root, &resolved)?;
         crate::native::staged::begin(&authorized).map(Some)
+    }
+
+    #[cfg(any(unix, windows))]
+    fn supports_atomic_replace(&self) -> bool {
+        self.local_files.as_ref().is_some_and(|owner| owner.check().is_ok())
+    }
+
+    #[cfg(any(unix, windows))]
+    async fn atomic_replace(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+    ) -> io::Result<crate::AtomicReplaceOutcome> {
+        let local = self.local_files.as_ref().ok_or_else(local_files::unavailable)?;
+        local.atomic_replace(&self.resolve_local_file_path(path)?, bytes)
+    }
+
+    #[cfg(any(unix, windows))]
+    fn resource_lease(&self) -> Option<Arc<dyn crate::FsResourceLease>> {
+        self.local_files
+            .clone()
+            .map(|owner| -> Arc<dyn crate::FsResourceLease> { owner })
+    }
+
+    #[cfg(any(unix, windows))]
+    async fn open_bounded_input(&self, path: &Path) -> io::Result<Option<crate::FsBoundedInput>> {
+        let Some(local) = &self.local_files else {
+            return Ok(None);
+        };
+        local.open_bounded(&self.resolve_local_file_path(path)?)
     }
 
     fn open(&self, path: &Path, flags: &OpenFlags) -> io::Result<Box<dyn crate::FileHandle>> {
@@ -677,6 +723,24 @@ impl FsProvider for SandboxFsProvider {
     }
 }
 
+#[cfg(all(not(target_arch = "wasm32"), any(unix, windows)))]
+impl SandboxFsProvider {
+    fn resolve_local_file_path(&self, path: &Path) -> io::Result<PathBuf> {
+        // Unlike ordinary sandbox I/O, these capabilities take an already
+        // resolved virtual file. Never clamp an escaping destination.
+        if !self.path_namespace().is_absolute(path)
+            || path.file_name().is_none()
+            || path.components().any(|part| matches!(part, Component::ParentDir))
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "sandbox file capability requires a resolved virtual file path",
+            ));
+        }
+        Ok(self.resolve(path))
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn sanitize_segment(input: &str) -> String {
     input
@@ -795,6 +859,18 @@ mod tests {
                 .unwrap(),
             "published"
         );
+        assert!(!provider.supports_atomic_replace());
+        assert!(provider.resource_lease_handle().is_none());
+        assert!(executor::block_on(provider.open_bounded_input(Path::new("/basic.m")))
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            executor::block_on(provider.atomic_replace(Path::new("/basic.m"), b"replacement"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Unsupported
+        );
+        assert_eq!(fs::read(temp.path().join("basic.m")).unwrap(), b"new");
     }
 
     #[test]
@@ -852,6 +928,130 @@ mod tests {
 
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
         assert!(!outside.path().join("artifact").exists());
+
+        fs::write(outside.path().join("artifact"), b"external").unwrap();
+        symlink(
+            outside.path().join("artifact"),
+            sandbox_root.path().join("linked"),
+        )
+        .unwrap();
+        for path in ["/escape/artifact", "/linked"] {
+            let path = Path::new(path);
+            assert_eq!(
+                executor::block_on(provider.atomic_replace(path, b"replacement"))
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::PermissionDenied
+            );
+            assert_eq!(
+                executor::block_on(provider.open_bounded_input(path))
+                    .err()
+                    .unwrap()
+                    .kind(),
+                ErrorKind::PermissionDenied
+            );
+        }
+        assert_eq!(fs::read(outside.path().join("artifact")).unwrap(), b"external");
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn local_replacement_publishes_complete_bytes_without_expanding_the_old_cursor() {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let temp = tempdir().unwrap();
+        let provider: Arc<dyn FsProvider> =
+            Arc::new(SandboxFsProvider::new(temp.path().to_owned()).unwrap());
+        assert!(provider.supports_atomic_replace());
+        assert!(provider.managed_read_contract().is_none());
+        let lease = crate::capture_resource_lease_for_effect(provider.clone())
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&provider, lease.provider()));
+        let path = Path::new("/docs/index.json");
+        assert_eq!(
+            executor::block_on(provider.atomic_replace(path, b"old"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::NotFound
+        );
+        assert!(!temp.path().join("docs").exists());
+        fs::create_dir(temp.path().join("docs")).unwrap();
+        executor::block_on(provider.atomic_replace(path, b"old")).unwrap();
+        let mut old = executor::block_on(provider.open_bounded_input(path))
+            .unwrap()
+            .unwrap();
+        assert_eq!(old.resource_revision(), lease.contract().revision);
+        assert_eq!(old.opened_extent(), 3);
+
+        executor::block_on(provider.atomic_replace(path, b"new complete payload")).unwrap();
+        assert!(lease.is_valid());
+        assert_eq!(old.seek(SeekFrom::End(0)).unwrap(), 3);
+        assert_eq!(old.seek(SeekFrom::Start(4)).unwrap_err().kind(), ErrorKind::InvalidInput);
+        old.rewind().unwrap();
+        let mut output = [0; 32];
+        assert_eq!(old.read(&mut output).unwrap(), 3);
+        assert_eq!(&output[..3], b"old");
+        assert_eq!(old.read(&mut output).unwrap(), 0);
+
+        let mut current = executor::block_on(provider.open_bounded_input(path))
+            .unwrap()
+            .unwrap();
+        assert_eq!(current.read(&mut output).unwrap(), 20);
+        assert_eq!(&output[..20], b"new complete payload");
+        assert_eq!(fs::read_dir(temp.path().join("docs")).unwrap().count(), 1);
+
+        for path in ["relative.json", "/../outside.json", "/docs/../outside.json", "/"] {
+            let path = Path::new(path);
+            assert_eq!(
+                executor::block_on(provider.atomic_replace(path, b"no"))
+                    .unwrap_err()
+                    .kind(),
+                ErrorKind::InvalidInput
+            );
+        }
+        assert_eq!(
+            executor::block_on(provider.atomic_replace(
+                Path::new("/.artifacts/workspace-publications/lock"),
+                b"no"
+            ))
+            .unwrap_err()
+            .kind(),
+            ErrorKind::PermissionDenied
+        );
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn local_capability_will_not_follow_a_replaced_mount() {
+        let temp = tempdir().unwrap();
+        let selected = temp.path().join("selected");
+        let provider: Arc<dyn FsProvider> =
+            Arc::new(SandboxFsProvider::new(selected.clone()).unwrap());
+        let path = Path::new("/index.json");
+        executor::block_on(provider.atomic_replace(path, b"old")).unwrap();
+        let mut input = executor::block_on(provider.open_bounded_input(path)).unwrap().unwrap();
+        let lease = crate::capture_resource_lease_for_effect(provider.clone())
+            .unwrap()
+            .unwrap();
+        fs::rename(&selected, temp.path().join("previous")).unwrap();
+        fs::create_dir(&selected).unwrap();
+        fs::write(selected.join("index.json"), b"replacement mount").unwrap();
+
+        assert!(!lease.is_valid());
+        assert!(!provider.supports_atomic_replace());
+        assert_eq!(
+            std::io::Read::read(&mut input, &mut [0; 3]).unwrap_err().kind(),
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            executor::block_on(provider.atomic_replace(path, b"foreign write"))
+                .unwrap_err()
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+        assert_eq!(fs::read(selected.join("index.json")).unwrap(), b"replacement mount");
+        assert!(!selected.join(".artifacts").exists(), "no journal is created in the substituted root");
     }
 
     #[test]

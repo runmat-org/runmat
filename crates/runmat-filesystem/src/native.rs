@@ -88,7 +88,7 @@ impl NativeFsProvider {
         path: &Path,
         bytes: &[u8],
     ) -> io::Result<AtomicReplaceOutcome> {
-        atomic_replace::publish(path, bytes)
+        atomic_replace_native(path, bytes)
     }
 
     /// Synchronous counterpart of the portable create-if-absent operation.
@@ -400,6 +400,13 @@ impl FsProvider for NativeFsProvider {
         }
         fs::write(path, data)
     }
+}
+
+pub(crate) fn atomic_replace_native(
+    path: &Path,
+    bytes: &[u8],
+) -> io::Result<AtomicReplaceOutcome> {
+    atomic_replace::publish(path, bytes)
 }
 
 pub(crate) fn atomic_create_new_native(
