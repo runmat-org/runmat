@@ -1,7 +1,9 @@
 use crate::*;
 
 pub(super) const fn record_selection(
-    name: &'static str, description: &'static str, links: &'static [BuiltinDocumentationLink],
+    name: &'static str,
+    description: &'static str,
+    links: &'static [BuiltinDocumentationLink],
 ) -> BuiltinDocumentation {
     BuiltinDocumentation {
         authority: BuiltinDocumentationAuthority::Catalog,
@@ -201,7 +203,7 @@ pub(super) const LOG: BuiltinDocumentation = BuiltinDocumentation {
     keywords: &["test", "log", "diagnostic", "verbosity"],
     related: &["matlab.unittest.TestCase", "matlab.unittest.diagnostics.StringDiagnostic"],
     sections: &[
-        BuiltinDocumentationSection { heading: "Test context", paragraphs: &["The call records a structured diagnostic in the current test lifecycle. Calling it outside an active test returns `RunMat:Testing:InvalidDiagnostic`; it does not silently discard the message.", "A successful call returns an empty double matrix. It does not itself fail the test. RunMat stores the selected verbosity in the diagnostic details; the test-result renderer determines whether and where to display it."] },
+        BuiltinDocumentationSection { heading: "Test context", paragraphs: &["Call this method during an active test. It records a diagnostic without returning a value or failing the test. The test runner uses the recorded verbosity to decide whether to display the message.", "A call outside an active test returns `RunMat:Testing:InvalidDiagnostic`."] },
         BuiltinDocumentationSection { heading: "Accepted values", paragraphs: &["Verbosity defaults to `Concise` (2). Use a numeric scalar from 1 through 4, the matching `matlab.automation.Verbosity` member, or the name `Terse`, `Concise`, `Detailed`, or `Verbose`. Diagnostics may be scalar text or a `Diagnostic` object. Function handles and diagnostic arrays are not yet supported."] },
     ],
     examples: LOG_EXAMPLES,

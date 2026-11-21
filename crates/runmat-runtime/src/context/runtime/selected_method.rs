@@ -273,6 +273,23 @@ impl RuntimeContext {
             .is_some_and(|frame| frame.binding() == Some(binding))
     }
 
+    /// Reuse the exact admitted receiver/body lease in the executable frame.
+    /// The executor still checks it against the selected source definition.
+    #[doc(hidden)]
+    pub fn admitted_selected_method_binding(
+        &self,
+        function: runmat_types::FunctionId,
+    ) -> Option<runmat_value::BoundFunctionBinding> {
+        self.current_selected_method_frame()?
+            .binding()
+            .filter(|binding| {
+                binding.function == function.0
+                    && binding.authority.admits_local(&self.session_lease())
+                    && binding.authority.local_lease(function.0).is_some()
+            })
+            .cloned()
+    }
+
     pub fn has_retained_super_body_for(
         &self,
         binding: &runmat_value::BoundFunctionBinding,

@@ -5,6 +5,7 @@ use crate::context::host_allocation::{
     HostAllocationError, HostAllocationPlan, HostAllocationReceipt, HostTypedWorkspace,
 };
 use crate::context::RuntimeContext;
+use crate::execution::object_array::{Class, ObjectArrayConstruction};
 use runmat_value::{ExactHostLogicalTensorAllocation, NumericScalar, Value};
 
 const CHECKPOINT_CHUNK: usize = 4096;
@@ -12,9 +13,11 @@ const CHECKPOINT_CHUNK: usize = 4096;
 mod character;
 mod complex;
 mod layers;
+mod testing_objects;
 pub(super) use character::character;
 pub(super) use complex::complex;
 pub(super) use layers::{is_layer_value, layers};
+pub(super) use testing_objects::{is_testing_object, testing_objects};
 
 pub(super) fn admission_error(
     context: &RuntimeContext,
@@ -37,7 +40,7 @@ fn source_shape(value: &Value) -> BuiltinResult<&[usize]> {
         Value::ComplexTensor(tensor) => Ok(tensor.shape()),
         Value::LogicalArray(array) => Ok(&array.shape),
         Value::ObjectArray(array) => Ok(array.shape()),
-        Value::Object(_) => Ok(&[1, 1]),
+        Value::Object(_) | Value::HandleObject(_) => Ok(&[1, 1]),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(&[]),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
@@ -51,7 +54,7 @@ fn source_len(value: &Value) -> BuiltinResult<usize> {
         Value::ComplexTensor(tensor) => Ok(tensor.len()),
         Value::LogicalArray(array) => Ok(array.data.len()),
         Value::ObjectArray(array) => Ok(array.len()),
-        Value::Object(_) => Ok(1),
+        Value::Object(_) | Value::HandleObject(_) => Ok(1),
         Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(1),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
@@ -259,6 +262,67 @@ fn fill_elements(
         return Err(cat_err("cat: assembly did not fill admitted output"));
     }
     checkpoint()
+}
+
+fn object_element(source: &Value, index: usize) -> BuiltinResult<&Value> {
+    match source {
+        Value::ObjectArray(array) => array.data().get(index),
+        Value::Object(_) | Value::HandleObject(_) if index == 0 => Some(source),
+        _ => None,
+    }
+    .ok_or_else(|| cat_err("cat: selected object array source element is missing"))
+}
+
+fn concatenate_objects(
+    runtime: Option<&RuntimeContext>,
+    dim_zero: usize,
+    values: FunctionArgumentView<'_>,
+    geometry: &CatGeometry,
+    class: Class<'_>,
+    mut element: impl FnMut(&Value, usize) -> BuiltinResult<&Value>,
+) -> BuiltinResult<Value> {
+    let allocation = |cause| match runtime {
+        Some(context) => admission_error(context, cause),
+        None => cat_err(format!("cat: host allocation: {cause}")),
+    };
+    let scratch = HostTypedWorkspace::<usize>::quoted_bytes(geometry.rank).map_err(allocation)?;
+    let receipt = HostAllocationReceipt::admit(
+        runtime,
+        HostAllocationPlan::new(scratch, 0).map_err(allocation)?,
+    )
+    .map_err(allocation)?;
+    let mut assemble = |shape: &mut [usize]| -> BuiltinResult<Value> {
+        for (axis, extent) in shape.iter_mut().enumerate() {
+            *extent = output_extent(values, axis, dim_zero, geometry.has_nonempty)?;
+        }
+        let mut output = ObjectArrayConstruction::new(
+            runtime,
+            class,
+            geometry.len,
+            &shape[..geometry.output_rank],
+            std::iter::empty(),
+            matches!(class, Class::Name(_)),
+        )?;
+        fill_elements(
+            || Ok(()), // Each destination push checks the exact owner.
+            dim_zero,
+            values,
+            shape,
+            geometry,
+            |_, source, index| output.push(element(source, index)?.clone()),
+        )?;
+        output.finish_value()
+    };
+    match receipt {
+        Some(receipt) => {
+            let context = runtime.expect("managed concatenation context");
+            let mut scratch = receipt
+                .temporary_typed::<usize>(context, geometry.rank)
+                .map_err(allocation)?;
+            assemble(scratch.as_mut_slice())
+        }
+        None => assemble(&mut vec![0; geometry.rank]),
+    }
 }
 
 pub(super) fn numeric(

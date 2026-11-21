@@ -88,6 +88,7 @@ struct LoweringCtx {
     top_level_await_enabled: bool,
     function_names: HashMap<String, FunctionId>,
     local_function_name_scopes: Vec<HashMap<String, FunctionId>>,
+    function_import_scopes: Vec<Vec<HirImport>>,
     class_names: HashMap<String, ClassId>,
     class_identities: HashMap<ClassId, ClassIdentity>,
     active_class_method: Option<(FunctionId, ClassIdentity)>,
@@ -316,6 +317,7 @@ impl LoweringCtx {
             top_level_await_enabled: context.top_level_await_enabled,
             function_names: HashMap::new(),
             local_function_name_scopes: Vec::new(),
+            function_import_scopes: Vec::new(),
             class_names: HashMap::new(),
             class_identities: HashMap::new(),
             active_class_method: None,
@@ -1177,6 +1179,42 @@ impl LoweringCtx {
             parent,
             enclosing_class,
         } = spec;
+        let mut imports = body
+            .iter()
+            .filter_map(|stmt| match stmt {
+                AstStmt::Import { path, wildcard, .. } => Some(HirImport {
+                    path: qualified_name(path),
+                    wildcard: *wildcard,
+                    span: stmt.span(),
+                }),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        validate_semantic_imports(&imports)?;
+        self.hir_index.imports.extend(
+            imports
+                .iter()
+                .cloned()
+                .map(|import| ImportResolution { import }),
+        );
+        // A function's whole body can use its imports. Only a lexically
+        // nested function inherits the enclosing function's import list.
+        if let Some(outer) = parent.and(self.function_import_scopes.last()) {
+            let inherited = outer
+                .iter()
+                .filter(|candidate| {
+                    !imports
+                        .iter()
+                        .any(|local| match (candidate.wildcard, local.wildcard) {
+                            (true, true) => candidate.path == local.path,
+                            (false, false) => candidate.path.0.last() == local.path.0.last(),
+                            _ => false,
+                        })
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            imports.extend(inherited);
+        }
         let active_class_method = if matches!(&kind, FunctionKind::ClassMethod { .. }) {
             let class = enclosing_class
                 .and_then(|class| self.class_identities.get(&class))
@@ -1188,6 +1226,7 @@ impl LoweringCtx {
         };
         let prior_class_method =
             std::mem::replace(&mut self.active_class_method, active_class_method);
+        self.function_import_scopes.push(imports);
         let result = self.with_private_alias_scope_for_function(name, |ctx| {
             ctx.local_function_name_scopes.push(HashMap::new());
             let result = ctx.with_scope(
@@ -1412,8 +1451,16 @@ impl LoweringCtx {
             ctx.local_function_name_scopes.pop();
             result
         });
+        self.function_import_scopes.pop();
         self.active_class_method = prior_class_method;
         result
+    }
+
+    fn scoped_imports(&self) -> &[HirImport] {
+        self.function_import_scopes.last().map_or(
+            self.assembly.modules[self.module.0].imports.as_slice(),
+            Vec::as_slice,
+        )
     }
 
     fn lower_class(
@@ -3637,7 +3684,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<(String, ClassId)>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_candidates: Vec<String> = imports
             .iter()
             .filter(|import| {
@@ -3697,7 +3744,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<String>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_candidates: Vec<String> = imports
             .iter()
             .filter(|import| {
@@ -3758,7 +3805,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<DefPath>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_matches: Vec<&HirImport> = imports
             .iter()
             .filter(|import| {
@@ -3800,7 +3847,7 @@ impl LoweringCtx {
         name: &str,
         span: Span,
     ) -> Result<Option<ClassIdentity>, HirError> {
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_candidates: Vec<ClassIdentity> = imports
             .iter()
             .filter(|import| import.wildcard)
@@ -3885,7 +3932,7 @@ impl LoweringCtx {
                 name.to_string(),
             )));
         }
-        let imports = &self.assembly.modules[self.module.0].imports;
+        let imports = self.scoped_imports();
         let specific_matches: Vec<&HirImport> = imports
             .iter()
             .filter(|import| {

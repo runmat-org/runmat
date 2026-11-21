@@ -10955,6 +10955,10 @@ end
         first = testsuite('selectionTests.m', 'ProcedureName', 'testAlpha');
         second = testsuite('otherSelectionTests.m', 'ProcedureName', 'testBeta');
         selected = [second first second];
+        assert(isa(selected, 'matlab.unittest.TestSuite') && isequal(size(selected), [1 3]));
+        column = [selected([]); second; first];
+        assert(isa(column, 'matlab.unittest.TestSuite') && isequal(size(column), [2 1]));
+        assert(strcmp(column(1).Name, second.Name) && strcmp(column(2).Name, first.Name));
         runner = testrunner('textoutput', LoggingLevel="Terse");
         ordered = run(runner, selected);
         assert(numel(ordered) == 3);

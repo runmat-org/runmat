@@ -209,6 +209,17 @@ async fn cat_builtin(
         return managed::layers(context.as_ref(), dim_zero, inputs.view());
     }
 
+    if inputs.iter().any(managed::is_testing_object)
+        && !inputs.iter().any(|value| matches!(value, Value::Cell(_)))
+    {
+        if like.explicit {
+            return Err(cat_err(
+                "cat: 'like' does not support test framework object arrays",
+            ));
+        }
+        return managed::testing_objects(context.as_ref(), dim_zero, inputs.view());
+    }
+
     // A comma-separated list can supply just one array. Its shape and
     // storage stay intact; in particular no resident payload needs a provider
     // operation. The explicit 'like' extension still requires two operands.
