@@ -246,9 +246,11 @@ fn selected_receiver_with_ancestry(
                     host_builtin: None,
                 },
             ),
-            parent: inherited
+            direct_superclasses: inherited
                 .then(|| ancestor.clone())
-                .or_else(|| builtin_parent.clone()),
+                .or_else(|| builtin_parent.clone())
+                .into_iter()
+                .collect(),
             properties,
             events: if inherited && is_handle {
                 event_declarations([
@@ -279,7 +281,7 @@ fn selected_receiver_with_ancestry(
                     is_abstract: Some(true),
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: Some(hidden_ancestor.clone()),
+                direct_superclasses: vec![hidden_ancestor.clone()],
                 properties,
                 events: if is_handle {
                     event_declarations([
@@ -301,7 +303,7 @@ fn selected_receiver_with_ancestry(
                     ..ORDINARY
                 }),
                 constructor: SelectedReceiverConstructorDisplay::Absent,
-                parent: builtin_parent,
+                direct_superclasses: builtin_parent.into_iter().collect(),
                 properties: HashMap::new(),
                 events: HashMap::new(),
             },

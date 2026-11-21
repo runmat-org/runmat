@@ -203,7 +203,7 @@ fn selected_load_product(
                 SelectedReceiverClassDeclaration {
                     display: None,
                     constructor: Default::default(),
-                    parent: None,
+                    direct_superclasses: Vec::new(),
                     properties: HashMap::from([(
                         runmat_types::MemberName::from("child"),
                         SelectedReceiverPropertyDeclaration {

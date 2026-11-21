@@ -91,18 +91,7 @@ impl SelectedReceiverView {
     }
 
     pub fn class_is_or_subclass(&self, class: &ClassIdentity, ancestor: &ClassIdentity) -> bool {
-        let mut cursor = Some(class);
-        while let Some(name) = cursor {
-            if name == ancestor {
-                return true;
-            }
-            cursor = self
-                .declarations
-                .class_declarations()
-                .get(name)
-                .and_then(|selected| selected.parent.as_ref());
-        }
-        false
+        self.declarations.inherits_from(class, ancestor)
     }
 
     pub fn receiver_property(
@@ -113,18 +102,13 @@ impl SelectedReceiverView {
         runmat_value::SelectedReceiverPropertyDeclaration,
         ClassIdentity,
     )> {
-        let mut cursor = Some(class);
-        while let Some(owner) = cursor {
+        self.declarations.find_inheritance_branch(class, |owner| {
             if owner.is(runmat_types::standard::HANDLE) {
                 return None;
             }
             let selected = self.declarations.class_declarations().get(owner)?;
-            if let Some(property) = selected.properties.get(name) {
-                return Some((property.clone(), owner.clone()));
-            }
-            cursor = selected.parent.as_ref();
-        }
-        None
+            Some((selected.properties.get(name)?.clone(), owner.clone()))
+        })
     }
 
     pub fn receiver_event(
@@ -201,10 +185,12 @@ impl SelectedReceiverView {
         use runmat_types::standard::HANDLE;
         let ancestry = self.declarations.ancestry();
         let classes = self.declarations.class_declarations();
-        let intrinsic = ancestry
-            .last()
-            .and_then(|name| classes[name].parent.as_ref())
-            .filter(|name| name.is(HANDLE));
+        let intrinsic = ancestry.iter().find_map(|name| {
+            classes[name]
+                .direct_superclasses
+                .iter()
+                .find(|name| name.is(HANDLE))
+        });
         ancestry
             .iter()
             .skip(1)
@@ -226,18 +212,13 @@ fn receiver_event<'a>(
     class: &'a ClassIdentity,
     name: &MemberName,
 ) -> Option<(&'a EventDeclaration, &'a ClassIdentity)> {
-    let mut cursor = Some(class);
-    while let Some(owner) = cursor {
+    declarations.find_inheritance_branch(class, |owner| {
         if owner.is(runmat_types::standard::HANDLE) {
             return None;
         }
         let selected = declarations.class_declarations().get(owner)?;
-        if let Some(event) = selected.events.get(name) {
-            return Some((event, owner));
-        }
-        cursor = selected.parent.as_ref();
-    }
-    None
+        Some((selected.events.get(name)?, owner))
+    })
 }
 
 /// Borrowed, port-free display facts. Use the checked property indices for
@@ -526,7 +507,7 @@ impl SelectedClassProjection {
                 runmat_value::SelectedReceiverClassDeclaration {
                     display: selected.display,
                     constructor,
-                    parent: selected.parent.clone(),
+                    direct_superclasses: selected.parent.iter().cloned().collect(),
                     properties: selected
                         .properties
                         .iter()
