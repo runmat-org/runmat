@@ -94,12 +94,17 @@ fn release_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfe
         properties: [
             ("Release".into(), ValueFact::scalar(ValueKindFact::String)),
             ("Stage".into(), ValueFact::scalar(ValueKindFact::String)),
-            ("Update".into(), ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
-                class: NumericClass::Double,
-                domain: NumericDomain::Real,
-            }))),
+            (
+                "Update".into(),
+                ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                    class: NumericClass::Double,
+                    domain: NumericDomain::Real,
+                })),
+            ),
             ("Date".into(), date),
-        ].into_iter().collect(),
+        ]
+        .into_iter()
+        .collect(),
         properties_complete: true,
         handle_semantics: Some(false),
     }));
@@ -122,6 +127,12 @@ fn comparison_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
     let mut contract = CallContract::fixed(vec![ValueFact::scalar(ValueKindFact::Logical)]);
     contract.effects = entry.contract.effect_set();
     let mut result = infer_call(&contract, request);
+    let is_resident = |argument: &ValueFact| {
+        matches!(
+            argument.residency,
+            ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+        )
+    };
     if !(1..=3).contains(&request.arguments.len()) {
         result
             .diagnostics
@@ -135,13 +146,14 @@ fn comparison_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         if !matches!(
             argument.kind,
             ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
-        ) || crate::catalog::inference::known_invalid_text_scalar(argument)
+        ) || is_resident(argument)
+            || crate::catalog::inference::known_invalid_text_scalar(argument)
         {
             result
                 .diagnostics
                 .push(crate::catalog::inference::argument_error(
                     "RM.RELEASE_COMPARISON.TEXT",
-                    "expected text scalar",
+                    "expected host text scalar",
                     index,
                 ));
         }
@@ -154,16 +166,17 @@ fn comparison_infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                     domain: NumericDomain::Real,
                     ..
                 })
-        ) || argument
-            .shape
-            .element_count()
-            .is_some_and(|count| count != 1)
+        ) || is_resident(argument)
+            || argument
+                .shape
+                .element_count()
+                .is_some_and(|count| count != 1)
         {
             result
                 .diagnostics
                 .push(crate::catalog::inference::argument_error(
                     "RM.RELEASE_COMPARISON.UPDATE",
-                    "expected numeric scalar update",
+                    "expected host numeric scalar update",
                     2,
                 ));
         }
@@ -210,12 +223,21 @@ pub const IS_MATLAB_RELEASE_OLDER_THAN_CATALOG_ENTRY: BuiltinCatalogEntry = Buil
     identity: BuiltinCatalogIdentity { name: "isMATLABReleaseOlderThan" }, descriptor: &IS_MATLAB_RELEASE_OLDER_THAN_DESCRIPTOR,
     documentation: BuiltinDocumentation {
         title: Some("isMATLABReleaseOlderThan"), slug: Some("isMATLABReleaseOlderThan"),
-        summary: "Compare the compatibility release with a specified release.",
-        description: "Use `isMATLABReleaseOlderThan(release)` to compare the RunMat compatibility baseline with a release name such as `R2026a`. The second argument compares the stage too, with `prerelease` before `release`. Supply a third argument to compare the update number within the same release and stage.",
+        summary: "Check whether RunMat targets an earlier MATLAB release.",
+        description: "`tf = isMATLABReleaseOlderThan(release)` returns a logical scalar. It is true when RunMat's compatibility release comes before the requested release. Add `stage` to compare stages within the same release, or add `update` as the third argument to compare update numbers within the same release and stage.",
         keywords: &["isMATLABReleaseOlderThan", "release", "compatibility"], related: &["matlabRelease", "verLessThan"],
-        sections: &[BuiltinDocumentationSection { heading: "Input types", paragraphs: &["Enter the full release name and stage as a string scalar or character vector. The update is a nonnegative whole number. Integer update values are compared in their native range."] }],
+        sections: &[BuiltinDocumentationSection { heading: "Release, stage, and update", paragraphs: &[
+            "Use the full release name, such as `R2026a`. The stage is `prerelease` or `release`, in that order. Supply these as string scalars or character vectors.",
+            "Supply the update as a real, nonnegative whole-number scalar on the host. Integer values keep their full range. Device and remote inputs are rejected without fetching their data.",
+            "RunMat compares against its compatibility target, not a local MATLAB installation. Use `matlabRelease` to inspect the target.",
+        ] }],
         examples: &[BuiltinExample { id: "compare-release", title: "Check the compatibility baseline", program: "older = isMATLABReleaseOlderThan('R2026b');", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(islogical(older)); assert(isscalar(older));" } }],
         links: &[BuiltinDocumentationLink { label: "MathWorks R2026a comparison reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/releases/R2026a/matlab/ref/ismatlabreleaseolderthan.html") }],
+        evidence: BuiltinDocumentationEvidence {
+            implementation: DOCUMENTATION.evidence.implementation,
+            verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Release ordering, input validation and managed workspace", location: "crates/runmat-runtime/src/builtins/introspection/runtime_compat/tests.rs" }],
+            notes: &[],
+        },
         ..DOCUMENTATION
     },
     contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(comparison_infer)), ..super::VERSION_CATALOG_ENTRY.contract },

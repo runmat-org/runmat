@@ -36,13 +36,19 @@ fn compatibility_forms_have_distinct_outputs_and_errors() {
     };
     assert_eq!(info.runtime_class, Some(standard::MATLAB_RELEASE.owned()));
     assert!(info.properties_complete);
-    assert_eq!(info.properties.len(), standard::MATLAB_RELEASE_MEMBERS.len());
+    assert_eq!(
+        info.properties.len(),
+        standard::MATLAB_RELEASE_MEMBERS.len()
+    );
     for name in ["Release", "Stage"] {
         assert_eq!(info.properties[name].kind, ValueKindFact::String);
     }
     assert!(matches!(
         &info.properties["Update"].kind,
-        ValueKindFact::Numeric(NumericFact { class: NumericClass::Double, domain: NumericDomain::Real })
+        ValueKindFact::Numeric(NumericFact {
+            class: NumericClass::Double,
+            domain: NumericDomain::Real
+        })
     ));
     let ValueKindFact::Object(date) = &info.properties["Date"].kind else {
         panic!("build date");
@@ -57,6 +63,34 @@ fn compatibility_forms_have_distinct_outputs_and_errors() {
             .diagnostics
             .is_empty()
     );
+
+    let mut comparison = CallRequest {
+        arguments: vec![
+            ValueFact::scalar(ValueKindFact::String),
+            ValueFact::scalar(ValueKindFact::String),
+            ValueFact::scalar(ValueKindFact::Numeric(NumericFact {
+                class: NumericClass::UInt64,
+                domain: NumericDomain::Real,
+            })),
+        ],
+        ..bad
+    };
+    let entry = &IS_MATLAB_RELEASE_OLDER_THAN_CATALOG_ENTRY;
+    let accepted = crate::infer_catalog_call(entry, &comparison);
+    assert!(accepted.diagnostics.is_empty());
+    assert_eq!(accepted.outputs[0].kind, ValueKindFact::Logical);
+
+    comparison.arguments[2].residency = ResidencyFact::Device { provider: None };
+    let device = crate::infer_catalog_call(entry, &comparison);
+    assert!(device.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "RM.RELEASE_COMPARISON.UPDATE" && diagnostic.argument == Some(2)
+    }));
+    comparison.arguments[2].residency = ResidencyFact::Host;
+    comparison.arguments[0].residency = ResidencyFact::Remote { pool: None };
+    let remote = crate::infer_catalog_call(entry, &comparison);
+    assert!(remote.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == "RM.RELEASE_COMPARISON.TEXT" && diagnostic.argument == Some(0)
+    }));
 }
 
 #[test]
