@@ -479,7 +479,13 @@ async fn execute_program_request_in_context(
             message: format!("worker rejected compiler-incompatible program: {error}"),
         };
     }
-    if matches!(request.artifact.form, ExecutableForm::TestAttemptV1 | ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1) {
+    if matches!(
+        request.artifact.form,
+        ExecutableForm::TestAttemptV1
+            | ExecutableForm::TestClassGroupV1
+            | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::PluginTestAssignmentV1
+    ) {
         return ProgramExecutionResponse::Failure {
             message: "test-attempt programs require a test-capable execution host".into(),
         };

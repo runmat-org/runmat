@@ -31,6 +31,8 @@ pub enum ExecutableForm {
     TestClassGroupV1 = 12,
     /// Native-context case/group assignment with physical timing and selected diagnostics.
     ObservedTestAssignmentV1 = 13,
+    /// Native selected test group carrying authored plugin receivers and buffer selection.
+    PluginTestAssignmentV1 = 14,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

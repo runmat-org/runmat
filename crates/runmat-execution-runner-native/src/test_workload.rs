@@ -352,6 +352,11 @@ async fn execute_host_program_request_inner(
         return crate::program_workload::execute_unit(&request, project, environment, cancellation)
             .await;
     }
+    if request.artifact.form == ExecutableForm::PluginTestAssignmentV1 {
+        return ProgramExecutionResponse::Failure {
+            message: "selected authored test plugin workers are not enabled".into(),
+        };
+    }
     if !matches!(
         request.artifact.form,
         ExecutableForm::TestAttemptV1 | ExecutableForm::TestClassGroupV1

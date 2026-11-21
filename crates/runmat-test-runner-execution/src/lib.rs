@@ -23,8 +23,8 @@ pub use class_group::{
 pub use observed::{decode_observed_execution, encode_observed_execution, ObservedTestWorkload};
 #[doc(hidden)]
 pub use plugin_buffer::{
-    FinalizedPluginBuffer, ParallelPluginBufferSelection, PendingPluginBuffer, SealedPluginBuffer,
-    WorkerPluginBuffer,
+    FinalizedPluginBuffer, ParallelPluginBufferSelection, PendingPluginBuffer, PluginTestWorkload,
+    SealedPluginBuffer, WorkerPluginBuffer,
 };
 pub use session::ExecutionWorkerSession;
 pub use workload::{

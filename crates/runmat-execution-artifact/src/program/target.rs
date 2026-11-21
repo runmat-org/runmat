@@ -117,6 +117,7 @@ impl ProgramTarget {
             | ExecutableForm::TestAttemptV1
             | ExecutableForm::TestClassGroupV1
             | ExecutableForm::ObservedTestAssignmentV1
+            | ExecutableForm::PluginTestAssignmentV1
             | ExecutableForm::MeshingWorkload
             | ExecutableForm::AnalysisWorkload
             | ExecutableForm::GeometryWorkload

@@ -156,7 +156,12 @@ pub(super) async fn execute(
     if matches!(
         &program,
         WorkerProgramRequest::Direct(request)
-            if matches!(request.artifact.form, ExecutableForm::TestClassGroupV1 | ExecutableForm::ObservedTestAssignmentV1)
+            if matches!(
+                request.artifact.form,
+                ExecutableForm::TestClassGroupV1
+                    | ExecutableForm::ObservedTestAssignmentV1
+                    | ExecutableForm::PluginTestAssignmentV1
+            )
     ) {
         return WorkerExecutionOutcome::Response(ProgramExecutionResponse::Failure {
             message: "a selected local test class group cannot run on a remote worker".into(),

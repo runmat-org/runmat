@@ -4,10 +4,13 @@
 //! selection. The runtime owns the live plugin and CommunicationBuffer
 //! receivers. Neither a payload nor its coordinates grant either authority.
 
-use runmat_execution::value::{ValueLimits, ValuePayload};
+use runmat_execution::value::{
+    GraphNode, GraphSelectedObjectKind, PortableSelectedCode, ValueLimits, ValuePayload,
+};
 use runmat_execution::{
     Digest, FunctionBindingOrigin, PoolBackend, PoolHandle, ProgramExecutionAssignment, TaskId,
 };
+use runmat_execution_artifact::{ExecutableForm, ProgramExecutionRequest, ProgramTarget};
 use runmat_execution_runner::{AttemptSuccess, TaskExecutionEvidence};
 use runmat_test::identity::RunId;
 use runmat_test::protocol::ProtocolLimits;
@@ -15,8 +18,143 @@ use runmat_test::result::{ObservedTestAssignment, ParallelTestAssignment, TestEv
 use runmat_test_runner::worker::RunSubmission;
 use serde::{Deserialize, Serialize};
 
-use super::class_group::validate_receipt_size;
-use super::workload::{decode_receipt, encode_receipt};
+use super::class_group::{check_local_assignment, validate_receipt_size};
+use super::workload::{decode_receipt, encode_receipt, test_program_request, TestArtifactContract};
+
+const ARTIFACT: TestArtifactContract = TestArtifactContract {
+    mode: "plugin_test_assignment",
+    entrypoint: "plugin_test_assignment",
+    profile: "selected-native-plugin-test-assignment-v1",
+    form: ExecutableForm::PluginTestAssignmentV1,
+};
+
+/// Staged local-process program for a test group and its exact authored
+/// receiver state. Ordinary observed assignments never select this form.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PluginTestWorkload {
+    schema_version: u16,
+    submission: RunSubmission,
+    selection: ParallelPluginBufferSelection,
+    options: TestEvidenceOptions,
+    receivers: PortableSelectedCode,
+}
+
+impl PluginTestWorkload {
+    pub fn new(
+        submission: RunSubmission,
+        selection: ParallelPluginBufferSelection,
+        options: TestEvidenceOptions,
+        receivers: PortableSelectedCode,
+    ) -> Result<Self, String> {
+        let workload = Self {
+            schema_version: 1,
+            submission,
+            selection,
+            options,
+            receivers,
+        };
+        workload.validate()?;
+        Ok(workload)
+    }
+
+    pub fn program_request(&self) -> Result<ProgramExecutionRequest, String> {
+        self.validate()?;
+        test_program_request(
+            self,
+            &self.submission.plan.program_revision,
+            runmat_types::InteropManifest::empty(),
+            None,
+            ARTIFACT,
+        )
+    }
+
+    pub fn from_assigned_program(request: &ProgramExecutionRequest) -> Result<Self, String> {
+        request.validate().map_err(|error| error.to_string())?;
+        if request.artifact.form != ARTIFACT.form
+            || request.recipe.execution_mode != ARTIFACT.mode
+            || request.recipe.target != ProgramTarget::portable(ARTIFACT.profile)
+            || request.recipe.foreign_policy.is_some()
+            || request.recipe.interop != runmat_types::InteropManifest::empty()
+            || !request.recipe.accelerators.is_empty()
+            || !request.environment.entries().is_empty()
+            || request.console.is_some()
+            || request.requested_outputs != 1
+        {
+            return Err("program request is not a selected native plugin test assignment".into());
+        }
+        let selected: Self = serde_json::from_slice(&request.artifact.executable_bytes)
+            .map_err(|error| error.to_string())?;
+        selected.validate()?;
+        check_local_assignment(&selected.selection.pool, request)?;
+        if request.assignment.as_ref().map(|worker| worker.task_id) != Some(selected.selection.task)
+            || selected.submission.plan.program_revision != request.recipe.program_revision
+        {
+            return Err("test plugin workload has a different task or program revision".into());
+        }
+        Ok(selected)
+    }
+
+    /// The native worker owns this selection after the actual pool/task check.
+    /// VM still needs to admit the archived bodies and restore the receivers.
+    pub fn into_parts(
+        self,
+    ) -> (
+        RunSubmission,
+        ParallelPluginBufferSelection,
+        TestEvidenceOptions,
+        PortableSelectedCode,
+    ) {
+        (
+            self.submission,
+            self.selection,
+            self.options,
+            self.receivers,
+        )
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.schema_version != 1
+            || !self.receivers.selected_foreign_policies.is_empty()
+            || self
+                .receivers
+                .selected_bundle_archives
+                .iter()
+                .any(Option::is_some)
+        {
+            return Err("test plugin workload has unsupported schema or foreign services".into());
+        }
+        self.options.validate()?;
+        self.submission
+            .snapshot
+            .validate()
+            .map_err(|error| error.to_string())?;
+        runmat_test::plan::validate_plan(&self.submission.plan)
+            .map_err(|error| error.to_string())?;
+        self.selection.check_submission(&self.submission)?;
+        let code = &self.receivers;
+        if code.graph.roots.len() != self.selection.plugin_constructors.len()
+            || !code
+                .graph
+                .roots
+                .iter()
+                .zip(&self.selection.plugin_constructors)
+                .all(|(root, expected)| {
+                    matches!(
+                        code.graph.nodes.get(root.0 as usize),
+                        Some(GraphNode::SelectedObject(object))
+                            if object.kind == GraphSelectedObjectKind::Handle
+                                && &object.constructor.origin == expected
+                    )
+                })
+        {
+            return Err("test plugin archive differs from the selected ordered receivers".into());
+        }
+        // Full selected-unit and class/source admission belongs to VM's
+        // worker restore; do not clone or decode the archive here.
+        Ok(())
+    }
+}
 
 const BUFFER_LIMITS: ValueLimits = ValueLimits {
     max_depth: 32,

@@ -599,6 +599,7 @@ fn decode_form(value: u8) -> ArtifactResult<ExecutableForm> {
         11 => Ok(ExecutableForm::GeometryWorkload),
         12 => Ok(ExecutableForm::TestClassGroupV1),
         13 => Ok(ExecutableForm::ObservedTestAssignmentV1),
+        14 => Ok(ExecutableForm::PluginTestAssignmentV1),
         _ => Err(ArtifactError::Invalid("invalid executable form".into())),
     }
 }
@@ -703,5 +704,13 @@ mod executable_revision_tests {
         for form in [4, 5, 6, 7, 8, 10, 11] {
             assert!(decode_form(form).is_ok());
         }
+        assert_eq!(
+            decode_form(13).unwrap(),
+            ExecutableForm::ObservedTestAssignmentV1
+        );
+        assert_eq!(
+            decode_form(14).unwrap(),
+            ExecutableForm::PluginTestAssignmentV1
+        );
     }
 }
