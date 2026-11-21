@@ -15,6 +15,19 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
                 request,
             );
         }
+        let unresolved_receiver = matches!(&suite.kind, ValueKindFact::Unknown)
+            || matches!(&suite.kind, ValueKindFact::Object(object) if object.runtime_class.is_none());
+        if unresolved_receiver && request.outputs.requested.known_count() != Some(0) {
+            // A successful value-producing call selects the TestSuite arm.
+            // Keep possible script effects until the operand is known.
+            let mut result = crate::catalog::inference::infer_catalog_call(
+                &crate::TEST_SUITE_RUN_CATALOG_ENTRY,
+                request,
+            );
+            result.effects.0.extend(entry.contract.effect_set().0);
+            result.capabilities.0.extend(entry.contract.capability_set().0);
+            return result;
+        }
     }
     if let [runner, _suite] = request.arguments.as_slice() {
         let possible_runner = match &runner.kind {
@@ -128,6 +141,15 @@ mod tests {
                 if result.runtime_class.as_ref().is_some_and(|class| class.display_name() == "matlab.unittest.TestResult")
         ));
         assert!(!result.effects.0.contains(&EffectKind::WorkspaceWrite));
+        let unresolved_suite = CallRequest {
+            arguments: vec![ValueFact::unknown(DynamicReason::RuntimeValue)],
+            literals: LiteralContext::default(),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = infer(&unresolved_suite, &super::super::RUN_CATALOG_ENTRY);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        assert_eq!(result.outputs.len(), 1);
+        assert!(result.effects.0.contains(&EffectKind::WorkspaceWrite));
 
         let suite = ValueFact::scalar(ValueKindFact::Object(ObjectFact {
             class: None,
