@@ -12,10 +12,13 @@ use crate::{BuiltinResult, RuntimeError};
 use runmat_builtins::FileDatastoreReadMode;
 use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::{BuiltinId, EffectKind};
-use runmat_value::{CellArray, CharArray, DeferredTallPlan, ObjectInstance, Tensor, Value};
+use runmat_value::{
+    CellArray, CharArray, DeferredFileDatastoreLocation, DeferredTallPlan, ObjectInstance, Tensor,
+    Value,
+};
 use std::collections::VecDeque;
 use std::future::{poll_fn, Future};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Weak;
 
 mod sources;
@@ -47,18 +50,9 @@ pub(super) fn capture(
     if authored_paths.is_empty() {
         return Err(unsupported("tall"));
     }
-    let mut paths = Vec::with_capacity(authored_paths.len());
+    let mut locations = Vec::with_capacity(authored_paths.len());
     for path in authored_paths {
-        if path.trim().is_empty() || path.contains('*') || path.contains("://") {
-            return Err(unsupported("tall"));
-        }
-        let path = input
-            .resolve_path(Path::new(&path))
-            .map_err(|source| filesystem("tall", source))?;
-        if path.to_str().is_none() {
-            return Err(unsupported("tall"));
-        }
-        paths.push(path);
+        locations.push(sources::select_location(&path, &input)?);
     }
     allocation
         .check(runtime)
@@ -75,7 +69,7 @@ pub(super) fn capture(
         runtime.session_lease(),
         descriptor,
         generation,
-        paths,
+        locations,
         builtin_reader,
         uniform,
     ))
@@ -349,7 +343,7 @@ pub(super) async fn evaluate(
     allocation: &CapturedHostAllocation,
     descriptor: &Value,
     generation: &Weak<()>,
-    paths: &[PathBuf],
+    locations: &[DeferredFileDatastoreLocation],
     builtin_reader: Option<&BuiltinId>,
     suffix_rows: Option<usize>,
 ) -> BuiltinResult<RootedValue> {
@@ -392,7 +386,7 @@ pub(super) async fn evaluate(
         },
         reader,
         mode: selected_read.mode,
-        paths: sources::Cursor::new(paths, selected_read.sources),
+        paths: sources::Cursor::new(locations, selected_read.sources),
         partial: None,
         interrupted: false,
     };

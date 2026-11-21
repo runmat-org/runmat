@@ -228,7 +228,7 @@ pub(crate) async fn gather_tall(
         DeferredTallEvaluation::FileDatastore {
             descriptor,
             input_generation,
-            paths,
+            locations,
             builtin_reader,
             suffix_rows,
         } => {
@@ -238,7 +238,7 @@ pub(crate) async fn gather_tall(
                     &captured,
                     descriptor,
                     input_generation,
-                    paths,
+                    locations,
                     builtin_reader,
                     suffix_rows,
                 ))

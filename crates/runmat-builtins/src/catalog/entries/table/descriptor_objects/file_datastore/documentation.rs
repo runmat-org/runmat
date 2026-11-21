@@ -12,7 +12,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Supported construction",
             paragraphs: &[
-                "Text file specifications may be a character row vector, string scalar or array, or cell array of character row vectors. Files retains the original specification; wildcard expansion, path existence checks, directory enumeration, and FileSet/DsFileSet interpretation are not performed.",
+                "Text file specifications may be a character row vector, string scalar or array, or cell array of character row vectors. The constructor keeps the original specification in Files without checking paths, expanding wildcards, enumerating folders, or interpreting FileSet/DsFileSet objects.",
                 "MATLAB-compatible construction requires ReadFcn to be a function handle or closure. The supplied callable and its captured values are retained without resolving its name, validating its invocation signature, or executing it. For example, a partial-file reader's state and completion protocol are not exercised during construction.",
                 "Supported name/value options are ReadFcn, FileExtensions, IncludeSubfolders, ReadMode, and UniformRead. Names are case-insensitive. Duplicate options use the last value; each supplied control is validated. FileExtensions accepts text, string arrays, or cellstr and defaults to an empty 0-by-1 string array (no extension restriction). Its original representation is retained.",
                 "IncludeSubfolders and UniformRead accept a logical scalar or double scalar zero/one and are stored as logical scalars, default false. ReadMode accepts 'file' (default) or 'partialfile', case-insensitively, and retains the supplied spelling.",
@@ -30,7 +30,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Current limits",
             paragraphs: &[
-                "The constructor only retains metadata. Generic read, readall, preview, hasdata, reset, and partition are unavailable. Under a selected pinned input scope, `tall` can execute selected readers over explicit files. Partial-file execution requires UniformRead=true and native array batches. See `tail` for its output and resource contract.",
+                "Generic read, readall, preview, hasdata, reset, and partition are unavailable. Under a selected pinned input scope, `tall` can execute selected readers over files and folders, including paths with a `*` wildcard in the final name. The deferred operation expands these matches against the pinned inventory. Partial-file execution requires UniformRead=true. See `tall` and `tail` for supported batch types and resource limits.",
                 "ReadMode 'bytes', BlockSize, PreviewFcn, AlternateFileSystemRoots, CreateLocalCopy, and other unlisted options report an error. No filesystem service or callback execution capability is required to construct a descriptor. The host constructor is available on native and WebAssembly targets; it has no distributed execution protocol.",
             ],
         },

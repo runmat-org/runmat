@@ -5,7 +5,7 @@ use runmat_filesystem::{
     CapturedReadScope, FsProvider, MemoryFsProvider,
 };
 use runmat_value::StringArray;
-use std::{cell::Cell, ops::ControlFlow, rc::Rc, sync::Arc};
+use std::{cell::Cell, ops::ControlFlow, path::Path, rc::Rc, sync::Arc};
 
 async fn call(runtime: &RuntimeContext, name: &str, args: &[Value]) -> BuiltinResult<RootedValue> {
     crate::call_builtin_async_in_context(runtime, name, args).await
@@ -54,12 +54,29 @@ impl crate::execution::DeferredGraphSnapshot for DatastoreTestProgram {
 }
 
 async fn verify_pinned_folders(runtime: &RuntimeContext) {
-    for (recurse, extension, expected) in [
-        (false, None, &["direct file", "different extension"][..]),
-        (true, Some(".txt"), &["direct file", "nested file"][..]),
+    for (location, recurse, extension, expected) in [
+        (
+            "folder",
+            false,
+            None,
+            &["direct file", "different extension"][..],
+        ),
+        (
+            "folder",
+            true,
+            Some(".txt"),
+            &["direct file", "nested file"][..],
+        ),
+        ("folder/*.txt", false, None, &["direct file"][..]),
+        (
+            "fold*",
+            false,
+            None,
+            &["direct file", "different extension"][..],
+        ),
     ] {
         let mut args = vec![
-            Value::from("folder"),
+            Value::from(location),
             Value::from("ReadFcn"),
             Value::function_handle("fileread".into()),
             Value::from("IncludeSubfolders"),
@@ -81,7 +98,7 @@ async fn verify_pinned_folders(runtime: &RuntimeContext) {
         let Value::Cell(result) = gathered.value() else {
             panic!("folder reader returns nonuniform cells");
         };
-        assert_eq!(result.shape(), [2, 1]);
+        assert_eq!(result.shape(), [expected.len(), 1]);
         for (index, text) in expected.iter().enumerate() {
             assert_eq!(
                 result.get_column_major(index),
@@ -89,6 +106,25 @@ async fn verify_pinned_folders(runtime: &RuntimeContext) {
             );
         }
     }
+
+    let descriptor = call(
+        runtime,
+        "fileDatastore",
+        &[
+            Value::from("folder/**/*.txt"),
+            Value::from("ReadFcn"),
+            Value::function_handle("fileread".into()),
+        ],
+    )
+    .await
+    .unwrap();
+    let failure = call(runtime, "tall", &[descriptor.value().clone()])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        failure.identifier(),
+        Some("RunMat:tall:FileDatastoreWildcard")
+    );
 }
 
 #[derive(Clone, Copy)]

@@ -25,13 +25,19 @@ pub enum DeferredTallInput<'a> {
 }
 
 #[derive(Clone, Debug)]
+pub enum DeferredFileDatastoreLocation {
+    Path(PathBuf),
+    TerminalPattern { directory: PathBuf, name: String },
+}
+
+#[derive(Clone, Debug)]
 enum Source {
     InMemory(Value),
     WholeRowArrayDatastore(Value),
     FileDatastore {
         descriptor: Value,
         input_generation: Weak<()>,
-        paths: Arc<[PathBuf]>,
+        locations: Arc<[DeferredFileDatastoreLocation]>,
         builtin_reader: Option<BuiltinId>,
     },
 }
@@ -81,7 +87,7 @@ pub enum DeferredTallEvaluation<'a> {
     FileDatastore {
         descriptor: &'a Value,
         input_generation: &'a Weak<()>,
-        paths: &'a [PathBuf],
+        locations: &'a [DeferredFileDatastoreLocation],
         builtin_reader: Option<&'a BuiltinId>,
         suffix_rows: Option<usize>,
     },
@@ -122,7 +128,7 @@ impl DeferredTallPlan {
         session: Weak<()>,
         descriptor: Value,
         input_generation: Weak<()>,
-        paths: Vec<PathBuf>,
+        locations: Vec<DeferredFileDatastoreLocation>,
         builtin_reader: Option<BuiltinId>,
         uniform: bool,
     ) -> Self {
@@ -131,7 +137,7 @@ impl DeferredTallPlan {
             source: Source::FileDatastore {
                 descriptor,
                 input_generation,
-                paths: paths.into(),
+                locations: locations.into(),
                 builtin_reader,
             },
             source_class: (!uniform).then_some(standard::CELL),
@@ -221,7 +227,7 @@ impl DeferredTallPlan {
             Source::FileDatastore {
                 descriptor,
                 input_generation,
-                paths,
+                locations,
                 builtin_reader,
             },
             None,
@@ -235,7 +241,7 @@ impl DeferredTallPlan {
             return Some(DeferredTallEvaluation::FileDatastore {
                 descriptor,
                 input_generation,
-                paths,
+                locations,
                 builtin_reader: builtin_reader.as_ref(),
                 suffix_rows,
             });
