@@ -263,18 +263,9 @@ async fn read_unit(
         let mut inventory =
             locations::Cursor::new(paths, locations::Options::parquet(descriptor, CALLER)?);
         let first = authority
-            .guard(inventory.next(&authority.input, runtime))
+            .guard(inventory.next_file(&authority.input, runtime, CALLER))
             .await?
             .ok_or_else(|| invalid(CALLER))?;
-        let first = authority
-            .guard(async {
-                authority
-                    .input
-                    .file(&first)
-                    .await
-                    .map_err(|cause| filesystem(CALLER, cause))
-            })
-            .await?;
         Some(
             authority
                 .guard(PinnedParquetBatches::prepare_binding(

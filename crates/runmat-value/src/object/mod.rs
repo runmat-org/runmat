@@ -63,7 +63,7 @@ pub use numeric_factor::{
 pub use parquet_datastore::{
     DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
     ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
-    ParquetDatastoreTransaction, ScalarFileInfo,
+    ParquetDatastoreTransaction, ScalarFileInfo, SelectedFileSetEntry,
 };
 use payload::{ObjectPayload, SharedObjectPayload};
 pub use row_filter::{

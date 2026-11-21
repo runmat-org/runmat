@@ -1,6 +1,7 @@
 mod contract;
 mod facts;
 mod file_datastore;
+mod file_set;
 mod array_datastore;
 mod parquet_datastore;
 mod readall;
@@ -13,6 +14,7 @@ mod tests;
 
 pub use array_datastore::*;
 pub use file_datastore::*;
+pub use file_set::*;
 pub use parquet_datastore::*;
 pub use readall::*;
 pub use rowfilter::*;
@@ -36,6 +38,7 @@ pub(super) const ENTRIES: &[&crate::BuiltinCatalogEntry] = &[
     &rowfilter::ROWFILTER_METHODS[9],
     &ARRAY_DATASTORE_ENTRY,
     &FILE_DATASTORE_ENTRY,
+    &FILE_SET_ENTRY,
     &PARQUET_DATASTORE_ENTRY,
     &PARQUET_DATASTORE_HASDATA_ENTRY,
     &PARQUET_DATASTORE_PREVIEW_ENTRY,

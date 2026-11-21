@@ -1353,16 +1353,59 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
 
 async fn verify_file_set_input(runtime: &RuntimeContext) {
     use super::super::file_set;
-    let files = file_set::open(
+    let call = crate::call_builtin_async_in_context;
+    let scalar = call(
         runtime,
-        &["datasets/first.parquet", "datasets/second.parq"].map(str::to_owned),
+        "matlab.io.datastore.FileSet",
+        &[Value::from("datasets/second.parq")],
     )
     .await
     .unwrap();
-    let call = crate::call_builtin_async_in_context;
+    let scalar_ds = call(runtime, "parquetDatastore", &[scalar.value().clone()])
+        .await
+        .unwrap();
+    drop(scalar);
+    let scalar_rows = call(runtime, "readall", &[scalar_ds.value().clone()])
+        .await
+        .unwrap();
+    assert_eq!(
+        typed_ids(&scalar_rows),
+        [FIRST + 4, FIRST + 5, FIRST + 6].map(NumericScalar::U64)
+    );
+    let files = call(
+        runtime,
+        "matlab.io.datastore.FileSet",
+        &[names(&["datasets/first.parquet", "datasets/second.parq"])],
+    )
+    .await
+    .unwrap();
+    let refused = call(
+        runtime,
+        "parquetDatastore",
+        &[
+            files.value().clone(),
+            Value::from("IncludeSubfolders"),
+            Value::Bool(true),
+        ],
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused.identifier(),
+        Some("RunMat:parquetDatastore:FileSetLocationOptionsUnavailable")
+    );
     let ds = call(runtime, "parquetDatastore", &[files.value().clone()])
         .await
         .unwrap();
+    let tall = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
+    let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(2.0)])
+        .await
+        .unwrap();
+    let gathered = call(runtime, "gather", &[suffix.value().clone()]).await.unwrap();
+    assert_eq!(
+        typed_ids(&gathered),
+        [FIRST + 5, FIRST + 6].map(NumericScalar::U64)
+    );
     let first = cursor::methods::read_group(runtime, &ds, || {})
         .await
         .unwrap();
@@ -1392,8 +1435,13 @@ async fn verify_file_set_input(runtime: &RuntimeContext) {
 
 async fn verify_file_set(runtime: &RuntimeContext, extents: [u64; 2]) -> RootedValue {
     use super::super::file_set;
-    let authored = ["datasets/first.parquet", "datasets/second.parq"].map(str::to_owned);
-    let set = file_set::open(runtime, &authored).await.unwrap();
+    let set = crate::call_builtin_async_in_context(
+        runtime,
+        "matlab.io.datastore.FileSet",
+        &[names(&["datasets/first.parquet", "datasets/second.parq"])],
+    )
+    .await
+    .unwrap();
     let alias = set.value().clone();
     let progress = file_set::progress(runtime, set.value()).unwrap();
     assert_eq!(

@@ -110,7 +110,7 @@ pub use object::{
 pub use object::{
     DatastoreCursorError, FileSetCursor, FileSetSource, ParquetDatastoreCursor,
     ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
-    ParquetDatastoreTransaction, ScalarFileInfo,
+    ParquetDatastoreTransaction, ScalarFileInfo, SelectedFileSetEntry,
 };
 pub use object::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,

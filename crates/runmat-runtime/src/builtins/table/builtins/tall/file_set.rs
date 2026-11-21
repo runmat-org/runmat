@@ -1,6 +1,4 @@
-//! Ordinary scalar FileSet cursor. Public projection is held until the
-//! pinned reference decides the FileInfo property and aggregate layouts.
-#[cfg(test)]
+//! Ordinary selected FileSet owner for explicit, immutable files.
 use super::input::{filesystem, resolve_authored_locations};
 use super::{allocation_error, error, input::BatchAuthority};
 use crate::{
@@ -8,27 +6,67 @@ use crate::{
     execution::RootedValue,
     BuiltinResult,
 };
-#[cfg(test)]
+use runmat_builtins::FILE_SET_CLASS;
 use runmat_filesystem::SelectedPinnedInputView;
-use runmat_types::{EffectKind, StaticClassIdentity};
+use runmat_types::EffectKind;
 use runmat_value::{
-    DatastoreCursorError, ObjectInstance, ParquetDatastoreCursor, ParquetDatastoreSource,
+    DatastoreCursorError, FileSetCursor, FileSetSource, HandleRef, ObjectInstance,
+    ParquetDatastoreCursor, ParquetDatastoreSource, ScalarFileInfo, SelectedFileSetEntry,
     StringArray, Value,
 };
-#[cfg(test)]
-use runmat_value::{FileSetCursor, FileSetSource, HandleRef, ScalarFileInfo};
 use std::sync::Arc;
 
-const FILE_SET: StaticClassIdentity = StaticClassIdentity::new("matlab.io.datastore.FileSet");
+#[runmat_macros::runtime_builtin(
+    name = "matlab.io.datastore.FileSet",
+    binding_variant = "default",
+    context = true,
+    requested_outputs = true,
+    builtin_path = "crate::builtins::table::builtins::tall::file_set"
+)]
+pub(crate) async fn file_set_builtin(
+    runtime: Option<RuntimeContext>,
+    requested: Option<usize>,
+    arguments: crate::call::BuiltinArguments,
+) -> BuiltinResult<RootedValue> {
+    const CALLER: &str = "matlab.io.datastore.FileSet";
+    let runtime = runtime.as_ref().ok_or_else(|| invalid(CALLER))?;
+    if requested.is_some_and(|count| count > 1) {
+        return Err(error(
+            CALLER,
+            "RunMat:FileSet:TooManyOutputs",
+            "too many output arguments",
+        ));
+    }
+    let Some(location) = arguments.first().filter(|_| arguments.len() == 1) else {
+        return Err(error(
+            CALLER,
+            "RunMat:FileSet:Location",
+            "use one explicit file or ordered list of files",
+        ));
+    };
+    if !matches!(
+        location,
+        Value::String(_) | Value::StringArray(_) | Value::CharArray(_)
+    ) && !matches!(location, Value::Cell(cell) if cell.data().iter().all(|value| matches!(value, Value::CharArray(_))))
+    {
+        return Err(error(
+            CALLER,
+            "RunMat:FileSet:Location",
+            "use text file paths or a cell array of character vectors",
+        ));
+    }
+    let allocation = capture(runtime, CALLER)?;
+    let authored = crate::builtins::table::parsing::string_list(location)?;
+    open(runtime, &allocation, &authored).await
+}
 
-/// Adopt an unread set's selected files without consuming it. The FileSet
-/// language constructor and transfer of advanced state remain gated.
+/// Adopt an unread set's selected files without consuming it.
 pub(in crate::builtins::table::builtins) fn prepare_parquet_input(
     runtime: Option<&RuntimeContext>,
     receiver: &Value,
 ) -> BuiltinResult<Option<(Value, ParquetDatastoreCursor)>> {
     const CALLER: &str = "parquetDatastore";
-    if !matches!(receiver, Value::HandleObject(handle) if handle.class_name.is(FILE_SET)) {
+    if !matches!(receiver, Value::HandleObject(handle) if handle.class_name.is(FILE_SET_CLASS)) {
         return Ok(None);
     }
     let runtime = runtime.ok_or_else(|| invalid(CALLER))?;
@@ -53,7 +91,8 @@ pub(in crate::builtins::table::builtins) fn prepare_parquet_input(
     }
     let mut paths = Vec::with_capacity(source.files.len());
     let mut names = Vec::with_capacity(source.files.len());
-    for entry in &source.files {
+    for selected in &source.files {
+        let entry = &selected.info;
         authority.check()?;
         names.push(
             entry
@@ -73,6 +112,7 @@ pub(in crate::builtins::table::builtins) fn prepare_parquet_input(
             generation: source.generation.clone(),
             authored_locations: names,
             paths,
+            file_set: Some(Arc::clone(source)),
         }),
     );
     authority.check()?;
@@ -85,27 +125,37 @@ pub(in crate::builtins::table::builtins) fn prepare_parquet_input(
 /// Bind an ordered explicit file list. Each selected path supplies metadata
 /// once, without opening data. Folder options and partitioned files are not
 /// interpreted as scalar ordinary files.
-#[cfg(test)]
-pub(super) async fn open(
+async fn open(
     runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
     authored: &[String],
 ) -> BuiltinResult<RootedValue> {
     const CALLER: &str = "matlab.io.datastore.FileSet";
-    let allocation = capture(runtime, CALLER)?;
     runtime
         .scope(async {
+            crate::builtins::table::ensure_table_class_registered();
+            let issuance = crate::class_registry::issue_builtin_class_in_context(
+                runtime,
+                &FILE_SET_CLASS.owned(),
+            )
+            .ok_or_else(|| invalid(CALLER))?;
             let input =
                 SelectedPinnedInputView::capture().map_err(|err| filesystem(CALLER, err))?;
             let generation = input
                 .input_generation()
                 .map_err(|err| filesystem(CALLER, err))?;
-            let authority = BatchAuthority::selected(runtime, &allocation, &generation)?;
+            let authority = BatchAuthority::selected(runtime, allocation, &generation)?;
             if authored.is_empty() {
                 return Err(invalid(CALLER));
             }
             let paths = resolve_authored_locations(&input, authored)?;
             let mut files = Vec::with_capacity(paths.len());
+            let mut cooperation = runtime.cpu_cooperation();
             for path in paths {
+                cooperation
+                    .checkpoint(1)
+                    .await
+                    .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
                 let file = authority
                     .guard(async {
                         authority
@@ -117,20 +167,27 @@ pub(super) async fn open(
                     .await?;
                 let (filename, file_size) =
                     file.metadata().map_err(|err| filesystem(CALLER, err))?;
-                files.push(ScalarFileInfo {
-                    filename: filename.to_owned(),
-                    file_size,
+                let revision = file
+                    .observed_revision()
+                    .map_err(|err| filesystem(CALLER, err))?;
+                files.push(SelectedFileSetEntry {
+                    info: ScalarFileInfo {
+                        filename: filename.to_owned(),
+                        file_size,
+                    },
+                    revision: revision.to_owned(),
                 });
             }
             authority.check()?;
-            let descriptor =
-                ObjectInstance::new(FILE_SET.owned()).with_file_set_cursor(FileSetCursor::bound(
+            let descriptor = ObjectInstance::new(FILE_SET_CLASS.owned()).with_file_set_cursor(
+                FileSetCursor::bound(
                     runtime.session_lease(),
                     Arc::new(FileSetSource {
                         generation: generation.clone(),
                         files,
                     }),
-                ));
+                ),
+            );
             let target =
                 runmat_gc::gc_allocate_rooted(Value::Object(descriptor)).map_err(|source| {
                     crate::runtime_error::semantic_error_with_source(
@@ -141,14 +198,17 @@ pub(super) async fn open(
                 })?;
             let result = RootedValue::in_captured_context(
                 Value::HandleObject(HandleRef {
-                    class_name: FILE_SET.owned().into(),
+                    class_name: FILE_SET_CLASS.owned().into(),
                     target: target.handle(),
                     valid: true,
                 }),
                 runtime,
-                &allocation,
+                allocation,
             )?;
             authority.check()?;
+            if !issuance.is_current_in_context(runtime) {
+                return Err(invalid(CALLER));
+            }
             Ok(result)
         })
         .await
@@ -197,7 +257,7 @@ pub(super) fn next_file(
                 "the original immutable file list is exhausted",
             )
         })?;
-        Ok((file.clone(), Update::Advance(position + 1)))
+        Ok((file.info.clone(), Update::Advance(position + 1)))
     })
 }
 
@@ -275,12 +335,12 @@ fn snapshot(receiver: &Value, caller: &'static str) -> BuiltinResult<ObjectInsta
     let Value::HandleObject(handle) = receiver else {
         return Err(invalid(caller));
     };
-    if !handle.class_name.is(FILE_SET) || !crate::is_handle_valid(handle) {
+    if !handle.class_name.is(FILE_SET_CLASS) || !crate::is_handle_valid(handle) {
         return Err(invalid(caller));
     }
     runmat_gc::gc_with_value(&handle.target, |value| match value {
         Value::Object(descriptor)
-            if descriptor.is_class(FILE_SET) && descriptor.file_set_cursor().is_some() =>
+            if descriptor.is_class(FILE_SET_CLASS) && descriptor.file_set_cursor().is_some() =>
         {
             Some(descriptor.clone())
         }

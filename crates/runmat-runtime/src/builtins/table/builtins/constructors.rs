@@ -471,10 +471,24 @@ pub(crate) async fn parquet_datastore_builtin(
         })
         .transpose()?
         .flatten();
+    let projection = projection.properties()?;
     let cursor = runmat_value::ParquetDatastoreCursor::new(session);
     #[cfg(not(target_arch = "wasm32"))]
     let (files, cursor) = match super::tall::prepare_parquet_input(runtime.as_ref(), &files)? {
-        Some(prepared) => prepared,
+        Some(prepared) => {
+            if projection
+                .iter()
+                .any(|(name, _)| matches!(*name, "FileExtensions" | "IncludeSubfolders"))
+            {
+                return Err(crate::build_runtime_error(
+                    "parquetDatastore: a fresh FileSet already supplies the exact file list",
+                )
+                .with_builtin("parquetDatastore")
+                .with_identifier("RunMat:parquetDatastore:FileSetLocationOptionsUnavailable")
+                .build());
+            }
+            prepared
+        }
         None => (files, cursor),
     };
     let mut fields = vec![
@@ -482,7 +496,7 @@ pub(crate) async fn parquet_datastore_builtin(
         ("ReadSize", read_size),
         ("BlockSize", block_size),
     ];
-    fields.extend(projection.properties()?);
+    fields.extend(projection);
     let descriptor = construct_object_from_fields_with_native(
         runtime.as_ref(),
         PARQUET_DATASTORE_CLASS.display_name(),

@@ -57,6 +57,7 @@ pub fn ensure_table_class_registered() {
             &parquet_properties,
             Some(standard::HANDLE),
         );
+        register_descriptor_class(runmat_builtins::FILE_SET_CLASS, &[], Some(standard::HANDLE));
         register_plain_object_class(UITABLE_CLASS, &["Data", "ColumnName", "RowName"]);
     });
 }

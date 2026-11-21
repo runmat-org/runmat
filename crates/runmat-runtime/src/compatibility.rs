@@ -2889,6 +2889,7 @@ mod tests {
                 "lower",
                 "ls",
                 "matches",
+                "matlab.io.datastore.FileSet",
                 "matlab.metadata.DynamicProperty.delete",
                 "matlabroot",
                 "memoize",

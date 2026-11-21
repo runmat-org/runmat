@@ -79,6 +79,13 @@ impl<'input> SelectedPinnedFile<'input> {
         Ok((&self.path, self.size))
     }
 
+    /// Compare a later receipt to this inventory revision. Copying the
+    /// revision alone confers no authority to issue or read a file.
+    pub fn observed_revision(&self) -> io::Result<&str> {
+        self.input.revalidate()?;
+        Ok(&self.version_id)
+    }
+
     /// Lend only this byte extent to a range consumer. The grant borrows the
     /// file and retains its distinct original input selection. Poll it under
     /// that scope and drop the revoker to retire it, even during a pending read.

@@ -136,11 +136,14 @@ pub(super) async fn witness() {
                 )
                 .unwrap(),
             );
+            let file_set = call(&runtime, "matlab.io.datastore.FileSet", &[ordered])
+                .await
+                .unwrap();
             let datastore = call(
                 &runtime,
                 "parquetDatastore",
                 &[
-                    ordered,
+                    file_set.value().clone(),
                     Value::from("PartitionMethod"),
                     Value::from("file"),
                     Value::from("ReadSize"),

@@ -20,6 +20,7 @@ pub struct ParquetDatastoreSource {
     pub generation: Weak<()>,
     pub authored_locations: Vec<String>,
     pub paths: Vec<PathBuf>,
+    pub file_set: Option<Arc<FileSetSource>>,
 }
 
 /// Metadata for one ordinary (non-blocked) immutable inventory file.
@@ -32,7 +33,22 @@ pub struct ScalarFileInfo {
 #[derive(Debug)]
 pub struct FileSetSource {
     pub generation: Weak<()>,
-    pub files: Vec<ScalarFileInfo>,
+    pub files: Vec<SelectedFileSetEntry>,
+}
+
+/// Retained inventory evidence, not an I/O capability. The revision is
+/// available to the native owner but is never a FileInfo property.
+pub struct SelectedFileSetEntry {
+    pub info: ScalarFileInfo,
+    pub revision: String,
+}
+
+impl std::fmt::Debug for SelectedFileSetEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SelectedFileSetEntry")
+            .field("info", &self.info)
+            .finish_non_exhaustive()
+    }
 }
 
 pub type FileSetCursor = SelectedDatastoreCursor<FileSetSource, usize>;
@@ -41,6 +57,14 @@ pub type ParquetDatastoreCursor =
 pub type ParquetDatastoreTransaction<'a> =
     SelectedDatastoreTransaction<'a, ParquetDatastoreSource, ParquetDatastorePosition>;
 pub use DatastoreCursorError as ParquetDatastoreCursorError;
+
+impl SelectedDatastoreCursor<ParquetDatastoreSource, ParquetDatastorePosition> {
+    /// The immutable inventory from a FileSet, independent of read position.
+    pub fn file_set_inventory(&self) -> Result<Option<Arc<FileSetSource>>, DatastoreCursorError> {
+        let state = self.state.lock().map_err(|_| DatastoreCursorError::Retired)?;
+        Ok(state.source.as_ref().and_then(|source| source.file_set.clone()))
+    }
+}
 
 #[derive(Debug)]
 struct State<S, P> {

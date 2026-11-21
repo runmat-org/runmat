@@ -74,6 +74,7 @@ pub(super) fn begin<'a>(
             generation,
             authored_locations,
             paths,
+            file_set: None,
         })
     };
     Ok((transaction, source))
@@ -135,20 +136,11 @@ pub(super) async fn first_unit<'input>(
 ) -> BuiltinResult<Option<(PreparedParquetInput<'input>, ParquetDatastorePosition)>> {
     let mut locations = locations::Cursor::new(paths, options);
     let mut file_index = 0usize;
-    while let Some(path) = authority
-        .guard(locations.next(&authority.input, authority.runtime))
+    while let Some(file) = authority
+        .guard(locations.next_file(&authority.input, authority.runtime, caller))
         .await?
     {
         if file_index >= position.file {
-            let file = authority
-                .guard(async {
-                    authority
-                        .input
-                        .file(&path)
-                        .await
-                        .map_err(|source| filesystem(caller, source))
-                })
-                .await?;
             let (group, row) = if file_index == position.file {
                 (position.row_group, position.row)
             } else {

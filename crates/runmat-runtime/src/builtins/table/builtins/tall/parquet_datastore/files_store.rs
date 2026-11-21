@@ -235,6 +235,7 @@ async fn prepare_inventory(
             generation,
             authored_locations: inventory.files,
             paths,
+            file_set: None,
         }),
     );
     Ok(replacement.with_parquet_datastore_cursor(cursor))

@@ -19,6 +19,8 @@ pub(in crate::builtins::table::builtins::tall) struct Options {
     extensions: Extensions,
     match_explicit_files: bool,
     allow_patterns: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    file_set: Option<std::sync::Arc<runmat_value::FileSetSource>>,
 }
 
 enum Extensions {
@@ -33,15 +35,22 @@ impl Options {
         object: &ObjectInstance,
         caller: &'static str,
     ) -> BuiltinResult<Self> {
-        if object
+        if let Some(owner) = object
             .parquet_datastore_cursor()
-            .is_some_and(|owner| owner.has_supplied_inventory())
+            .filter(|owner| owner.has_supplied_inventory())
         {
             return Ok(Self {
                 include_subfolders: false,
                 extensions: Extensions::All,
                 match_explicit_files: false,
                 allow_patterns: false,
+                file_set: owner.file_set_inventory().map_err(|_| {
+                    error(
+                        caller,
+                        "RunMat:tall:StaleInput",
+                        "the original FileSet inventory is unavailable",
+                    )
+                })?,
             });
         }
         let include_subfolders = match object.property("IncludeSubfolders") {
@@ -65,6 +74,7 @@ impl Options {
             extensions,
             match_explicit_files: authored.is_some(),
             allow_patterns: true,
+            file_set: None,
         })
     }
 
@@ -84,6 +94,8 @@ impl Options {
             extensions,
             match_explicit_files: true,
             allow_patterns: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            file_set: None,
         })
     }
 
@@ -137,6 +149,8 @@ pub(in crate::builtins::table::builtins::tall) struct Cursor<'a> {
     directories: Vec<Directory>,
     options: Options,
     matched: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    file_set_position: usize,
 }
 
 struct Directory {
@@ -169,6 +183,8 @@ impl<'a> Cursor<'a> {
             directories: Vec::new(),
             options,
             matched: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            file_set_position: 0,
         }
     }
 
@@ -182,6 +198,40 @@ impl<'a> Cursor<'a> {
         runtime: &RuntimeContext,
         caller: &'static str,
     ) -> BuiltinResult<Option<runmat_filesystem::SelectedPinnedFile<'input>>> {
+        if let Some(file_set) = &self.options.file_set {
+            let stale = || {
+                error(
+                    caller,
+                    "RunMat:tall:StaleInput",
+                    "the selected file no longer matches its original FileSet revision or extent",
+                )
+            };
+            let generation = input
+                .input_generation()
+                .map_err(|cause| filesystem(caller, cause))?;
+            if !generation.ptr_eq(&file_set.generation) {
+                return Err(stale());
+            }
+            let Some(selected) = file_set.files.get(self.file_set_position) else {
+                return Ok(None);
+            };
+            let file = input
+                .file(&selected.info.filename)
+                .await
+                .map_err(|cause| filesystem(caller, cause))?;
+            let (path, size) = file.metadata().map_err(|cause| filesystem(caller, cause))?;
+            let revision = file
+                .observed_revision()
+                .map_err(|cause| filesystem(caller, cause))?;
+            if path != selected.info.filename.as_path()
+                || size != selected.info.file_size
+                || revision != selected.revision.as_str()
+            {
+                return Err(stale());
+            }
+            self.file_set_position += 1;
+            return Ok(Some(file));
+        }
         let Some(path) = self.next(input, runtime).await? else {
             return Ok(None);
         };
