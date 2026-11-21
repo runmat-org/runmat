@@ -9,6 +9,7 @@ mod backend;
 mod capability;
 mod class_group;
 mod observed;
+mod plugin_buffer;
 mod request;
 mod session;
 mod workload;
@@ -20,6 +21,11 @@ pub use class_group::{
     TEST_CLASS_GROUP_EXECUTION_MODE, TEST_CLASS_GROUP_TARGET_PROFILE,
 };
 pub use observed::{decode_observed_execution, encode_observed_execution, ObservedTestWorkload};
+#[doc(hidden)]
+pub use plugin_buffer::{
+    FinalizedPluginBuffer, ParallelPluginBufferSelection, PendingPluginBuffer, SealedPluginBuffer,
+    WorkerPluginBuffer,
+};
 pub use session::ExecutionWorkerSession;
 pub use workload::{
     decode_execution, encode_execution, TestAttemptWorkload, TEST_ATTEMPT_EXECUTION_MODE,

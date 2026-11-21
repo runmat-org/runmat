@@ -209,6 +209,135 @@ fn remote_workload_preserves_revision_result_events_and_coverage_payload() {
 }
 
 #[test]
+fn selected_plugin_buffer_preserves_the_last_durable_value_for_its_original_group() {
+    use runmat_execution::identity::{AttemptId, WorkerId};
+    use runmat_execution::value::{InlineValue, ValuePayload};
+    use runmat_execution::{
+        ExecutionScopeId, FunctionBindingOrigin, PoolBackend, PoolId, ProgramExecutionAssignment,
+        TaskId,
+    };
+    use runmat_execution_artifact::{
+        ProgramExecutionResponse, ProgramTaskRetirement, ProgramTaskTerminal,
+        PROGRAM_TASK_TERMINAL_SCHEMA_VERSION,
+    };
+    use runmat_test::event::{TestEvent, TestEventPayload};
+    use runmat_test::result::{
+        ObservedTestAssignment, ParallelTestAssignment, SettledParallelAssignment,
+        TestEvidenceOptions,
+    };
+    use runmat_test_runner_execution::{ParallelPluginBufferSelection, WorkerPluginBuffer};
+
+    let submission = submission();
+    let test_id = submission.plan.tests().next().unwrap().id.clone();
+    let assignment = ParallelTestAssignment::Case(test_id.clone());
+    let process = ProgramExecutionAssignment {
+        scope_id: ExecutionScopeId::derive(&[b"runner"]),
+        pool_id: PoolId::derive(&[b"test pool"]),
+        task_id: TaskId::derive(&[b"group task"]),
+        attempt_id: AttemptId::derive(&[b"one physical attempt"]),
+        worker_id: WorkerId::derive(&[b"worker"]),
+        backend: PoolBackend::LocalProcesses,
+        resources: Default::default(),
+    };
+    let constructor = FunctionBindingOrigin {
+        program: Digest::sha256(b"authored plugin program"),
+        function: runmat_types::ProgramFunctionId(1),
+    };
+    let select = |process, origins| {
+        ParallelPluginBufferSelection::new(&submission, assignment.clone(), process, 1, 1, origins)
+            .unwrap()
+    };
+    let observed = || {
+        let result = passed(test_id.clone(), 1).result;
+        ObservedTestAssignment {
+            settlement: SettledParallelAssignment::Case {
+                result: result.clone(),
+                events: vec![TestEvent {
+                    sequence: 0,
+                    run_id: submission.plan.run_id.clone(),
+                    payload: TestEventPayload::TestFinished { result },
+                }],
+                coverage: Vec::new(),
+            },
+            durations: Vec::new(),
+            exceptions: Vec::new(),
+        }
+    };
+    let options = TestEvidenceOptions::default();
+    let enrolled = || vec![constructor, constructor];
+    let terminal = |output| ProgramTaskTerminal {
+        schema_version: PROGRAM_TASK_TERMINAL_SCHEMA_VERSION,
+        assignment: process.clone(),
+        response: Some(ProgramExecutionResponse::Success {
+            outputs: vec![output],
+        }),
+        retirement: ProgramTaskRetirement::Retired,
+    };
+    let worker = |selection| WorkerPluginBuffer::new(selection, &process, &submission);
+    let mut writer = worker(select(process.clone(), enrolled())).unwrap();
+    let second_plugin_value = ValuePayload::Inline(Box::new(InlineValue::Logical(true)));
+    writer.store(1, second_plugin_value.clone()).unwrap();
+    writer
+        .store(0, ValuePayload::Inline(Box::new(InlineValue::U64(7))))
+        .unwrap();
+    let empty = ValuePayload::Inline(Box::new(InlineValue::StringArray {
+        shape: vec![0, 0],
+        values: Vec::new(),
+    }));
+    writer.store(0, empty.clone()).unwrap();
+    assert!(writer
+        .store(0, ValuePayload::Inline(Box::new(InlineValue::Null)))
+        .is_err());
+    assert!(writer.store(2, second_plugin_value.clone()).is_err());
+    let encoded = writer
+        .seal(&submission, options, observed())
+        .unwrap()
+        .encode()
+        .unwrap();
+    let retired = terminal(encoded.clone());
+    let mut new_attempt = process.clone();
+    new_attempt.attempt_id = AttemptId::derive(&[b"another physical attempt"]);
+    assert!(worker(select(new_attempt.clone(), enrolled())).is_err());
+    assert!(select(new_attempt, enrolled())
+        .await_retirement()
+        .finalize(&retired, &submission, options)
+        .is_err());
+    let mut unverified = terminal(encoded);
+    unverified.retirement = ProgramTaskRetirement::Unverified {
+        diagnostic: "attempt retirement was not verified".into(),
+        cleanup_failure: None,
+    };
+    assert!(select(process.clone(), enrolled())
+        .await_retirement()
+        .finalize(&unverified, &submission, options)
+        .is_err());
+    assert!(select(process.clone(), vec![constructor])
+        .await_retirement()
+        .finalize(&retired, &submission, options)
+        .is_err());
+    let (receipt, reader) = select(process.clone(), enrolled())
+        .await_retirement()
+        .finalize(&retired, &submission, options)
+        .unwrap();
+    assert_eq!(receipt.settlement.attempts()[0].test_id, test_id);
+    assert_eq!(reader.retrieve(0).unwrap(), Some(&empty));
+    assert_eq!(reader.retrieve(0).unwrap(), Some(&empty));
+    assert_eq!(reader.retrieve(1).unwrap(), Some(&second_plugin_value));
+    assert!(reader.retrieve(2).is_err());
+    let absent = worker(select(process.clone(), enrolled()))
+        .unwrap()
+        .seal(&submission, options, observed())
+        .unwrap()
+        .encode()
+        .unwrap();
+    let (_, unstored) = select(process.clone(), enrolled())
+        .await_retirement()
+        .finalize(&terminal(absent), &submission, options)
+        .unwrap();
+    assert_eq!(unstored.retrieve(0).unwrap(), None);
+}
+
+#[test]
 fn cancellation_fences_a_late_backend_completion_without_double_reporting() {
     block_on(async {
         let submission = submission();
