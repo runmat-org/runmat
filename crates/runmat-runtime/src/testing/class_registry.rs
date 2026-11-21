@@ -33,13 +33,7 @@ pub fn ensure_testing_classes() {
                 "Flaky",
             ],
         );
-        register_class_with_writable_properties(
-            runmat_types::standard::UNIT_TEST_RUNNER.display_name(),
-            Some("handle"),
-            &["Plugins"],
-            &["ArtifactsRootFolder"],
-            &["addPlugin", "run"],
-        );
+        register_runner_class();
         register_plain_class(
             "matlab.unittest.fixtures.Fixture",
             Some("handle"),
@@ -114,6 +108,47 @@ pub fn ensure_testing_classes() {
         );
         register_test_records();
     });
+}
+
+fn register_runner_class() {
+    let identity = runmat_types::standard::UNIT_TEST_RUNNER;
+    let definition = runmat_builtins::standard_class_declaration(&identity.owned())
+        .expect("TestRunner has a canonical class declaration");
+    let parent = definition.parent.map(|name| {
+        runmat_types::ClassIdentity::from_qualified_name(&name)
+            .expect("TestRunner has a canonical handle parent")
+    });
+    let properties = definition
+        .properties
+        .into_iter()
+        .map(|property| {
+            let attributes = property.attributes;
+            (
+                property.name.clone(),
+                RuntimeProperty {
+                    display: None,
+                    name: property.name,
+                    is_static: attributes.is_static,
+                    is_constant: attributes.is_constant,
+                    is_dependent: attributes.is_dependent,
+                    get_access: attributes.get_access,
+                    set_access: attributes.set_access,
+                    default_value: Some(Value::string(String::new())),
+                },
+            )
+        })
+        .collect();
+    crate::class_registry::register_class_with_sealed(
+        RuntimeClass {
+            display: None,
+            events: Default::default(),
+            name: identity.into(),
+            parent,
+            properties,
+            methods: crate::class_registry::standard_runtime_methods(identity),
+        },
+        definition.is_sealed,
+    );
 }
 
 fn register_test_records() {
@@ -233,29 +268,12 @@ fn register_class_with_methods(
     property_names: &[&str],
     method_names: &[&str],
 ) {
-    register_class_with_writable_properties(name, parent, property_names, &[], method_names);
-}
-
-fn register_class_with_writable_properties(
-    name: &str,
-    parent: Option<&str>,
-    property_names: &[&str],
-    writable_names: &[&str],
-    method_names: &[&str],
-) {
-    let mut declared_properties = properties(property_names);
-    declared_properties.extend(properties(writable_names).into_iter().map(
-        |(name, mut property)| {
-            property.set_access = MemberAccess::Public;
-            (name, property)
-        },
-    ));
     crate::class_registry::register_class(RuntimeClass {
         display: None,
         events: Default::default(),
         name: name.into(),
         parent: parent.map(runmat_types::ClassIdentity::from),
-        properties: declared_properties,
+        properties: properties(property_names),
         methods: method_names
             .iter()
             .map(|method_name| {
@@ -306,6 +324,16 @@ mod tests {
     #[test]
     fn registers_testing_inheritance_and_qualification_methods() {
         ensure_testing_classes();
+        let runner = runmat_types::standard::UNIT_TEST_RUNNER.owned();
+        assert!(crate::class_registry::is_class_sealed(&runner));
+        let definition = crate::class_registry::get_class(&runner).unwrap();
+        assert!(definition.methods[&runmat_types::MethodName::from("withNoPlugins")].is_static);
+        assert!(!definition.methods[&runmat_types::MethodName::from("run")].is_static);
+        assert_eq!(
+            definition.properties[&runmat_types::MemberName::from("ArtifactsRootFolder")]
+                .set_access,
+            MemberAccess::Public
+        );
         assert!(crate::class_registry::is_class_or_subclass(
             &FUNCTION_TEST_CASE_CLASS.owned(),
             &TEST_CASE_CLASS.owned()

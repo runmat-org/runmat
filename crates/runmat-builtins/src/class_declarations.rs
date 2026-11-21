@@ -148,12 +148,18 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     attributes: PropertyAttributes::default(),
                 },
             ],
-            methods: ["withDefaultPlugins", "withNoPlugins", "withTextOutput"]
+            methods: [
+                ("withDefaultPlugins", true),
+                ("withNoPlugins", true),
+                ("withTextOutput", true),
+                ("addPlugin", false),
+                ("run", false),
+            ]
                 .into_iter()
-                .map(|name| ExternalMethodDeclaration {
+                .map(|(name, is_static)| ExternalMethodDeclaration {
                     name: name.into(),
                     attributes: MethodAttributes::default(),
-                    is_static: true,
+                    is_static,
                     callable: CallableIdentity::Builtin(BuiltinId(format!(
                         "{}.{name}",
                         standard::UNIT_TEST_RUNNER.display_name()
