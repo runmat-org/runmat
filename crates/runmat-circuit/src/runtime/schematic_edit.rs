@@ -5,7 +5,7 @@
 //!
 //! - **Wire** (`schematic.place-wire`): two picks (pins, or a wire to continue from) join one
 //!   net. The pick already on a net takes the other end in its `connect` statement; two free
-//!   pins get a new `connect = [A, B]`. The drawing routes the wire with its corners and
+//!   pins get a new `connect [A, B]`. The drawing routes the wire with its corners and
 //!   junction dots, and re-routes it when a symbol moves.
 //! - **Disconnect** (`schematic.disconnect`): takes a pin out of its `connect` statements.
 //! - **Net label, power port, port** ([`wire`]): a name on a pin or wire names the net; a power

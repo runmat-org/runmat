@@ -687,7 +687,7 @@ const BODY_MATERIALS: &str = r##"part wall {
     }
     feature fill = extrude(profile = sketch.fill_s, distance = 5 mm, mode = new)
     output skin = { body = feature.skin.body, material = material.stucco_finish_coat }
-    material = { body = feature.fill.body, material = material.fiberglass_batt }
+    assign material.fiberglass_batt to feature.fill.body
 }
 "##;
 

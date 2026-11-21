@@ -78,12 +78,12 @@ circuit baro {
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "J1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.SDA, "J1.2", "R1.2", instance.sensor.SDA]
-        connect = [net.SCL, "J1.3", "R2.2", instance.sensor.SCL]
-        connect = [net.GND, "J1.4", U1.GND, "C1.2", "C2.2", D1.K]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1", "R2.1", "R3.1"]
-        connect = [net.LED, "R3.2", D1.A]
+        connect [net.VIN, J1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.SDA, J1."2", R1."2", instance.sensor.SDA]
+        connect [net.SCL, J1."3", R2."2", instance.sensor.SCL]
+        connect [net.GND, J1."4", U1.GND, C1."2", C2."2", D1.K]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1", R2."1", R3."1"]
+        connect [net.LED, R3."2", D1.A]
         no_erc = [U1.NC]
         instance sensor = { sheet = pressure }
     }
@@ -93,10 +93,10 @@ circuit baro {
         port SCL : in
         component U2 : "BARO-LGA8"
         component C3 : "C0402-1U"
-        connect = [port.SDA, U2.SDA]
-        connect = [port.SCL, U2.SCL]
-        connect = ["net.+3V3", U2.VDD, U2.VDDIO, U2.CSB, "C3.1"]
-        connect = [net.GND, U2.GND, U2.SDO, "C3.2"]
+        connect [port.SDA, U2.SDA]
+        connect [port.SCL, U2.SCL]
+        connect [net."+3V3", U2.VDD, U2.VDDIO, U2.CSB, C3."1"]
+        connect [net.GND, U2.GND, U2.SDO, C3."2"]
     }
 }
 ```

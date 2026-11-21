@@ -53,9 +53,7 @@ fn a_library_material_lands_on_the_part_or_a_body() {
         json!({ "command": "manage.material", "values": { "material": "material.steel_1018" } }),
     );
     assert!(
-        text.contains(
-            "output box = { body = feature.base.body, material = \"material.steel_1018\" }"
-        ),
+        text.contains("output box = { body = feature.base.body, material = material.steel_1018 }"),
         "{text}"
     );
     assert_eq!(
@@ -68,7 +66,7 @@ fn a_library_material_lands_on_the_part_or_a_body() {
         json!({ "command": "manage.material", "values": { "material": "material.abs" } }),
     );
     assert!(
-        again.contains("material = \"material.abs\"") && !again.contains("steel"),
+        again.contains("material = material.abs") && !again.contains("steel"),
         "{again}"
     );
     // Two bodies, one picked: a material line for that body.
@@ -77,9 +75,7 @@ fn a_library_material_lands_on_the_part_or_a_body() {
         json!({ "command": "manage.material", "values": { "material": "material.aluminum_6061_t6", "bodies": ["body:1"] } }),
     );
     assert!(
-        lid.contains(
-            "material = { body = feature.lid.body, material = \"material.aluminum_6061_t6\" }"
-        ),
+        lid.contains("assign material.aluminum_6061_t6 to feature.lid.body"),
         "{lid}"
     );
     index(PATH, &lid, &Files::new());

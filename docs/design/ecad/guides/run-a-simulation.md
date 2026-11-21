@@ -26,9 +26,9 @@ circuit adc_filter {
         component P2 : "PAD-WIRE-20AWG"
         component P3 : "PAD-WIRE-20AWG"
         net GND = { global = true, power_flag = true }
-        connect = [net.IN, "P1.1", "R1.1"]
-        connect = [net.OUT, "R1.2", "C1.1", "P3.1"]
-        connect = [net.GND, "C1.2", "P2.1"]
+        connect [net.IN, P1."1", R1."1"]
+        connect [net.OUT, R1."2", C1."1", P3."1"]
+        connect [net.GND, C1."2", P2."1"]
     }
 
     simulation response {

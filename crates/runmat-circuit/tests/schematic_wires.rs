@@ -16,7 +16,7 @@ const BLANK: &str = r#"circuit reg {
         component U1 : "LDO-3V3-SOT23"
         component C1 : "C0603-1U-50V"
         component C2 : "C0402-1U"
-        connect = [U1.VIN, "C1.1"]
+        connect [U1.VIN, C1."1"]
     }
 }
 "#;
@@ -226,7 +226,7 @@ fn a_45_degree_wire_draws_its_diagonal() {
         json!({ "from": ["pin:C1.2"], "to": ["pin:C2.1"], "path": [point(corner)], "mode": "diagonal" }),
     );
     assert!(
-        p.circuit.contains(r#"connect = ["C1.2", "C2.1"]"#),
+        p.circuit.contains(r#"connect [C1."2", C2."1"]"#),
         "{}",
         p.circuit
     );

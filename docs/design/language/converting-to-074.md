@@ -28,6 +28,9 @@ With `--check`, it writes nothing, lists the files that would change, and exits 
 | `variants = { lite = { part = "C0805-10U" } }` in a component | `variants = { lite = { device = "C0805-10U" } }`: an alternate fitting names its library entry with `device`. |
 | `analysis response = ac { from = 1 Hz, to = 100 kHz, points = 100 }` | `analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 100 }`, and `analysis point : op` for an operating point |
 | `material = "material.aluminum"` | `material = material.aluminum`: a material is named by a reference, never by a string. |
+| `material = { body = feature.manifold.body, material = material.pex }` in a part | `assign material.pex to feature.manifold.body`: a body's own material is a relation. |
+| `connect = [port.IN, net.IN, "R1.1"]` | `connect [port.IN, net.IN, R1."1"]`: a connection is a relation, and every endpoint is a reference. |
+| `"net.+5V"`, `"U1.A.IN+"` as endpoints | `net."+5V"`, `U1."A.IN+"`: a name or pin that is not an identifier is a quoted segment of the reference. |
 | `placement = { placement = offset, offset = { translation = [44 mm, 52 mm, 24 mm] } }` | `placement = offset(translation = [44 mm, 52 mm, 24 mm])` |
 | `rotation = { rotation = euler, yaw = 56.3 deg }` | `rotation = euler(yaw = 56.3 deg)` |
 | `;` between two statements on one line | A line break |

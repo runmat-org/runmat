@@ -180,9 +180,9 @@ circuit sensor_board {
         component U2 : "GPS-M6"
         net GND = { global = true, power_flag = true }
         net VCC = { global = true, power_flag = true }
-        connect = [net.GND, U1.GND]
-        connect = [net.VCC, U2.VCC]
-        connect = [net.SIG, U2.OUT, U1.AIN]
+        connect [net.GND, U1.GND]
+        connect [net.VCC, U2.VCC]
+        connect [net.SIG, U2.OUT, U1.AIN]
         no_erc = [U2.IN]
     }
 }

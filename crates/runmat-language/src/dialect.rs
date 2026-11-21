@@ -40,6 +40,8 @@ pub enum GenericForm {
     Property,
     /// `link <kind> <from> to <target>`.
     Link,
+    /// `assign <value> to <target>`: a material assigned to a body.
+    Assign,
     /// `solved { … }`.
     Solved,
 }
@@ -54,6 +56,7 @@ impl GenericForm {
         GenericForm::Check,
         GenericForm::Property,
         GenericForm::Link,
+        GenericForm::Assign,
         GenericForm::Solved,
     ];
 
@@ -69,6 +72,7 @@ impl GenericForm {
             GenericForm::Check => "check",
             GenericForm::Property => "property",
             GenericForm::Link => "link",
+            GenericForm::Assign => "assign",
             GenericForm::Solved => "solved",
         }
     }
@@ -92,6 +96,7 @@ impl GenericForm {
             GenericForm::Check => "A named check the design reports on.",
             GenericForm::Property => "A named property carried into parts lists and exports.",
             GenericForm::Link => "Links an item in this file to one in another file.",
+            GenericForm::Assign => "Assigns a material to a body: `assign <material> to <body>`.",
             GenericForm::Solved => "The solver's cached results; the editor writes it.",
         }
     }

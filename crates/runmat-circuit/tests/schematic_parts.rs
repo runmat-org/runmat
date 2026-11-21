@@ -15,7 +15,7 @@ const BLANK: &str = r#"circuit reg {
         component U1 : "LDO-3V3-SOT23"
         // The input capacitor.
         component C1 : "C0603-1U-50V"
-        connect = [U1.VIN, "C1.1"]
+        connect [U1.VIN, C1."1"]
     }
 }
 "#;
@@ -219,7 +219,7 @@ fn paste_copies_parts_under_fresh_designators_with_their_properties() {
     assert!(p2
         .circuit
         .contains("component R1 : \"R0402-10K\" = { value = 4.7 kohm ± 1 % }"));
-    assert!(p2.circuit.contains(r#"connect = [U1.VIN, "C1.1"]"#));
+    assert!(p2.circuit.contains(r#"connect [U1.VIN, C1."1"]"#));
     let (x0, y0, _, _) = p2.symbol("R1");
     let (x, y, rot, _) = p2.symbol("R2");
     assert!(
@@ -248,8 +248,8 @@ fn paste_copies_parts_under_fresh_designators_with_their_properties() {
 fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
     // U1 and C1 share the VIN net; C1.2 and U1.GND sit on the global GND rail.
     let text = BLANK.replace(
-        "connect = [U1.VIN, \"C1.1\"]",
-        "net GND = { global = true }\n        connect = [U1.VIN, \"C1.1\"]\n        connect = [net.GND, U1.GND, \"C1.2\"]",
+        "connect [U1.VIN, C1.\"1\"]",
+        "net GND = { global = true }\n        connect [U1.VIN, C1.\"1\"]\n        connect [net.GND, U1.GND, C1.\"2\"]",
     );
     let p = Project {
         circuit: text,
@@ -264,7 +264,7 @@ fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
         .unwrap();
     assert_eq!(summary, "pasted U1 as U2, C1 as C2 with 2 connections");
     // The copies are wired to each other on a new net, and to the rail they were on.
-    assert!(p2.circuit.contains("component C2 : \"C0603-1U-50V\"\n        connect = [U1.GND, U2.GND, \"C2.2\"]\n        connect = [U2.VIN, \"C2.1\"]\n"), "{}", p2.circuit);
+    assert!(p2.circuit.contains("component C2 : \"C0603-1U-50V\"\n        connect [U1.GND, U2.GND, C2.\"2\"]\n        connect [U2.VIN, C2.\"1\"]\n"), "{}", p2.circuit);
     let index = p2.index();
     let pins: Vec<_> = index
         .schematic
@@ -298,7 +298,7 @@ fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
         .unwrap();
     assert_eq!(summary, "pasted C1 as C2 with 1 connection");
     assert!(
-        p3.circuit.contains("connect = [\"C1.2\", \"C2.2\"]"),
+        p3.circuit.contains("connect [C1.\"2\", C2.\"2\"]"),
         "{}",
         p3.circuit
     );
@@ -308,8 +308,8 @@ fn a_pasted_group_keeps_the_wires_between_its_parts_and_its_rails() {
 fn a_pasted_group_names_its_copy_of_a_named_net_after_it() {
     // U1's output joins C1 by the local net +3V3, drawn by its labels.
     let text = BLANK.replace(
-        "connect = [U1.VIN, \"C1.1\"]",
-        "net \"+3V3\"\n        connect = [\"net.+3V3\", U1.VOUT, \"C1.1\"]",
+        "connect [U1.VIN, C1.\"1\"]",
+        "net \"+3V3\"\n        connect [net.\"+3V3\", U1.VOUT, C1.\"1\"]",
     );
     let p = Project {
         circuit: text,
@@ -325,7 +325,7 @@ fn a_pasted_group_names_its_copy_of_a_named_net_after_it() {
     assert_eq!(summary, "pasted U1 as U2, C1 as C2 with 1 connection");
     assert!(
         p2.circuit
-            .contains("net \"+3V3_2\"\n        connect = [\"net.+3V3_2\", U2.VOUT, \"C2.1\"]"),
+            .contains("net \"+3V3_2\"\n        connect [net.\"+3V3_2\", U2.VOUT, C2.\"1\"]"),
         "{}",
         p2.circuit
     );

@@ -88,6 +88,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             tagged: None,
             site: "input",
             unique: true,
+            relation: None,
         },
         Collection {
             word: "feature",
@@ -102,6 +103,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             }),
             site: "feature",
             unique: true,
+            relation: None,
         },
         Collection {
             word: "material",
@@ -112,6 +114,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             tagged: None,
             site: "material",
             unique: true,
+            relation: None,
         },
     ],
     links: Some(LinkGrammar {
@@ -355,6 +358,7 @@ const CHECKED: DocumentGrammar = DocumentGrammar {
         tagged: None,
         site: "check",
         unique: true,
+        relation: None,
     }],
     links: None,
 };

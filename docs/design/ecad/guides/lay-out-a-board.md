@@ -29,12 +29,12 @@ circuit baro {
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "J1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.SDA, "J1.2", "R1.2", U2.SDA]
-        connect = [net.SCL, "J1.3", "R2.2", U2.SCL]
-        connect = [net.GND, "J1.4", U1.GND, "C1.2", "C2.2", D1.K, U2.GND, U2.SDO, "C3.2"]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1", "R2.1", "R3.1", U2.VDD, U2.VDDIO, U2.CSB, "C3.1"]
-        connect = [net.LED, "R3.2", D1.A]
+        connect [net.VIN, J1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.SDA, J1."2", R1."2", U2.SDA]
+        connect [net.SCL, J1."3", R2."2", U2.SCL]
+        connect [net.GND, J1."4", U1.GND, C1."2", C2."2", D1.K, U2.GND, U2.SDO, C3."2"]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1", R2."1", R3."1", U2.VDD, U2.VDDIO, U2.CSB, C3."1"]
+        connect [net.LED, R3."2", D1.A]
         no_erc = [U1.NC]
     }
 }

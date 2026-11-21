@@ -13,9 +13,9 @@ const BASE: &str = "circuit rc {
         component R1 : \"R0402-1K\"
         component C1 : \"C0402-1N\"
         net GND = { global = true }
-        connect = [net.IN, \"R1.1\"]
-        connect = [net.OUT, \"R1.2\", \"C1.1\"]
-        connect = [net.GND, \"C1.2\"]
+        connect [net.IN, R1.\"1\"]
+        connect [net.OUT, R1.\"2\", C1.\"1\"]
+        connect [net.GND, C1.\"2\"]
     }
 }
 ";
@@ -146,7 +146,7 @@ fn a_first_probe_goes_after_the_analyses() {
         .iter()
         .position(|l| l.contains("probe = [net.OUT]"))
         .unwrap();
-    assert!(lines[k - 1].contains("analysis step = tran"));
+    assert!(lines[k - 1].contains("analysis step : tran"));
     assert!(lines[k + 1].contains("measure rise"));
     assert_eq!(line_diff(&text, &out).1, Vec::<String>::new());
 }

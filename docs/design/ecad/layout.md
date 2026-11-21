@@ -31,12 +31,12 @@ circuit sensor {
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "P1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.GND, "P2.1", U1.GND, "C1.2", "C2.2", D1.K, "C3.2"]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1"]
-        connect = [net.LED, "R1.2", D1.A]
-        connect = [net.SENSE, "P3.1", "R2.1"]
-        connect = [net.ADC, "R2.2", "C3.1"]
+        connect [net.VIN, P1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.GND, P2."1", U1.GND, C1."2", C2."2", D1.K, C3."2"]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1"]
+        connect [net.LED, R1."2", D1.A]
+        connect [net.SENSE, P3."1", R2."1"]
+        connect [net.ADC, R2."2", C3."1"]
         no_erc = [U1.NC]
     }
 

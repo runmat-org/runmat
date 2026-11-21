@@ -215,6 +215,8 @@ impl ExpressionParser<'_> {
                     span: self.token(index).span,
                 }
             }
+            // A reference whose first name is not an identifier (`"C?a"."2"`).
+            FeaTokenKind::String if self.quoted_reference_follows() => self.parse_reference(index),
             FeaTokenKind::String => {
                 self.cursor += 1;
                 self.record(NodeKind::StringLiteral, self.cursor - 1);
@@ -247,10 +249,27 @@ impl ExpressionParser<'_> {
         expression
     }
 
+    /// Whether the string at the cursor starts a reference: `.` and a name or string follow.
+    fn quoted_reference_follows(&self) -> bool {
+        let (Some(dot), Some(next)) = (
+            self.indices.get(self.cursor + 1),
+            self.indices.get(self.cursor + 2),
+        ) else {
+            return false;
+        };
+        self.token(*dot).kind == FeaTokenKind::Dot
+            && (is_name_token(self.token(*next).kind)
+                || self.token(*next).kind == FeaTokenKind::String)
+    }
+
     fn parse_reference(&mut self, first: usize) -> FeaExpression {
         let from = self.cursor;
         let mut segments = vec![FeaName {
-            text: self.lexeme(first).to_string(),
+            text: if self.token(first).kind == FeaTokenKind::String {
+                decode_string(self.lexeme(first))
+            } else {
+                self.lexeme(first).to_string()
+            },
             span: self.token(first).span,
         }];
         self.cursor += 1;
@@ -258,12 +277,18 @@ impl ExpressionParser<'_> {
             let Some(next) = self.indices.get(self.cursor + 1).copied() else {
                 break;
             };
-            if !is_name_token(self.token(next).kind) {
+            // A segment that is not a name is quoted: `R1."1"`, `net."+5V"`.
+            let quoted = self.token(next).kind == FeaTokenKind::String;
+            if !is_name_token(self.token(next).kind) && !quoted {
                 break;
             }
             self.cursor += 2;
             segments.push(FeaName {
-                text: self.lexeme(next).to_string(),
+                text: if quoted {
+                    decode_string(self.lexeme(next))
+                } else {
+                    self.lexeme(next).to_string()
+                },
                 span: self.token(next).span,
             });
         }

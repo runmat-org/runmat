@@ -25,17 +25,12 @@ pub(super) fn name(text: &str) -> String {
 }
 
 pub(crate) fn endpoint(endpoint: &Endpoint) -> Print {
-    let text = endpoint_text(endpoint);
-    if endpoint_from_text(&text).as_ref() != Some(endpoint) {
-        return Err(PrintError(format!(
-            "the endpoint `{text}` has no text form"
-        )));
-    }
-    let segments: Vec<&str> = text.split('.').collect();
-    let reference = segments.iter().all(|segment| is_bare_key(segment))
-        && endpoint_from_text(&segments.join(".")).as_ref() == Some(endpoint)
-        && !text.contains('#');
-    Ok(if reference { text } else { quote(&text) })
+    endpoint_reference(endpoint).ok_or_else(|| {
+        PrintError(format!(
+            "the endpoint `{}` has no text form",
+            endpoint_text(endpoint)
+        ))
+    })
 }
 
 pub(super) fn si(quantity: &Quantity) -> Print {
@@ -394,10 +389,10 @@ pub(crate) fn component_statement(component: &ComponentDecl) -> Print {
     })
 }
 
-/// One `connect = [...]` statement.
+/// One `connect [...]` relation.
 pub(crate) fn connection_statement(connection: &Connection) -> Print {
     let ends: Result<Vec<String>, _> = connection.ends.iter().map(endpoint).collect();
-    Ok(format!("connect = {}", list(&ends?)))
+    Ok(format!("connect {}", list(&ends?)))
 }
 
 /// One `port` statement.

@@ -12,7 +12,7 @@ const CIRCUIT: &str = r#"circuit reg {
     sheet main {
         component U1 : "LDO-3V3-SOT23"
         component C1 : "C0603-1U-50V"
-        connect = [U1.VIN, "C1.1"]
+        connect [U1.VIN, C1."1"]
         no_erc = [U1.GND]
     }
 }

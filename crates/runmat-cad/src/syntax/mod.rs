@@ -54,7 +54,7 @@ use crate::modules::ModuleScope;
 use crate::scope::UseDecl;
 use runmat_language::document::{
     parse_document, print_document, Collection, DocumentGrammar, DocumentModel, DocumentSyntax,
-    LinkGrammar, PrintError, Tagged, UseItem,
+    LinkGrammar, PrintError, Relation, Tagged, UseItem,
 };
 use runmat_language::json::Json;
 use runmat_language::{Dialect, FeaSyntaxDiagnostic};
@@ -72,6 +72,7 @@ const fn named(word: &'static str, field: &'static str, site: &'static str) -> C
         tagged: None,
         site,
         unique: true,
+        relation: None,
     }
 }
 
@@ -132,8 +133,13 @@ pub const PART: DocumentGrammar = DocumentGrammar {
             }),
             ..named("export", "publishes", "publish")
         },
+        // `assign material.pex to feature.manifold.body`.
         Collection {
             id: None,
+            relation: Some(Relation {
+                value: "material",
+                target: "body",
+            }),
             ..named("material", "materials", "material")
         },
         named("configuration", "configurations", "configuration"),

@@ -276,10 +276,10 @@ fn swap_pins_trades_connections_and_pads() {
             json!({ "swap": "pins", "pins": "1, 2" }),
         );
         assert!(
-            has_line(&next[CIRCUIT], r#"connect = ["net.+5V", "C900.2"]"#),
+            has_line(&next[CIRCUIT], r#"connect [net."+5V", C900."2"]"#),
             "{summary}"
         );
-        assert!(has_line(&next[CIRCUIT], r#"connect = [net.GND, "C900.1"]"#));
+        assert!(has_line(&next[CIRCUIT], r#"connect [net.GND, C900."1"]"#));
         let fp = line(&next[LAYOUT], "footprint C900");
         assert!(
             fp.contains(r#""1" = GND"#) && fp.contains(r#""2" = "+5V""#),
@@ -295,7 +295,7 @@ fn swap_pins_trades_connections_and_pads() {
     );
     assert!(has_line(
         &next[CIRCUIT],
-        "connect = [net.TIE_B, U.C.OUT, \"U.C.IN-\"]"
+        "connect [net.TIE_B, U.C.OUT, U.\"C.IN-\"]"
     ));
     let u1 = line(&next[LAYOUT], "footprint U1 ");
     assert!(

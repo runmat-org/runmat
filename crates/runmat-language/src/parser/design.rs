@@ -384,6 +384,25 @@ impl FeaParser {
                     NodeKind::Check
                 }
             }
+            w if w == GenericForm::Assign.word() => {
+                let to = significant
+                    .iter()
+                    .position(|index| self.at(*index, FeaTokenKind::Keyword(FeaKeyword::To)));
+                match to {
+                    Some(to) if to > 1 && to + 1 < significant.len() => {
+                        self.design_expression(&significant[1..to], span);
+                        self.design_expression(&significant[to + 1..], span);
+                    }
+                    _ => {
+                        self.diagnostics.push(FeaSyntaxDiagnostic {
+                            kind: FeaSyntaxDiagnosticKind::ExpectedToken,
+                            span,
+                            message: "an assignment is written `assign <value> to <target>`".into(),
+                        });
+                    }
+                }
+                NodeKind::PropertyAssignment
+            }
             w if w == GenericForm::Link.word() => {
                 self.required_name(&significant, 1, "`link` requires a kind");
                 let to = significant

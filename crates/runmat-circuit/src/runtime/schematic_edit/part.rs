@@ -685,8 +685,8 @@ fn group_wires(
                 names.insert(name.clone());
                 let decl = crate::syntax::endpoint(&Endpoint::net(&name))
                     .map_err(|e| EditError::new(e.0))?;
-                // A name the endpoint quotes (`"net.+3V3_2"`) is quoted where it is declared too.
-                let declared = if decl.starts_with('"') {
+                // A name the endpoint quotes (`net."+3V3_2"`) is quoted where it is declared too.
+                let declared = if decl.ends_with('"') {
                     quote(&name)
                 } else {
                     name.clone()
@@ -697,7 +697,7 @@ fn group_wires(
             for &(ci, pi) in &pins {
                 ends.push(end(ci, pi, &copies[&ci])?);
             }
-            out.push((sheet.to_owned(), format!("connect = [{}]", ends.join(", "))));
+            out.push((sheet.to_owned(), format!("connect [{}]", ends.join(", "))));
         }
     }
     Ok(out)

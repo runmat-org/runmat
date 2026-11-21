@@ -2,7 +2,7 @@
 //!
 //! - `manage.material`: a library material (`material.steel_1018`) on the part's outputs, or on
 //!   picked parts and bodies. A body that is an output's body sets that output's `material`;
-//!   any other body gets a `material = { body = …, material = … }` line. A part with no output
+//!   any other body gets an `assign <material> to <body>` line. A part with no output
 //!   gets one for its body (or a line per body when it has several).
 //! - `manage.appearance`: a display color (sRGB hex) on the part's outputs or the picked parts
 //!   and bodies. A body takes a color through its output, so a body without one is promoted

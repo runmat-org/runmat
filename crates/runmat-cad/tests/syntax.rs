@@ -516,7 +516,7 @@ fn every_site_points_at_its_text() {
     assert_eq!(at("input.plate#maximum"), "input.thickness");
     assert!(at("region.top").starts_with("region top : face = {"));
     assert_eq!(at("publish.top#region"), "top");
-    assert!(at("material[0]").starts_with("material = {"));
+    assert!(at("material[0]").starts_with("assign material."));
     assert!(at("link[0]").starts_with("link verifies"));
     assert_eq!(at("closed"), "closed = true");
     assert!(at("document").starts_with("part bracket {"));

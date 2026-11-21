@@ -547,12 +547,12 @@ fn a_new_regulator_lands_with_its_caps_on_a_recorded_sheet() {
             "        net \"+3V3\" = { class = supply, global = true }\n        net SW",
             "        net \"+3V3\" = { class = supply, global = true }\n        net \"+3V3_GPS\" = { class = supply, global = true }\n        net SW",
         ),
-        (", U3.VIN, U3.EN, \"C18.1\"]", ", U3.VIN, U3.EN, \"C18.1\", U6.VIN, U6.EN, \"C24.1\"]"),
+        (", U3.VIN, U3.EN, C18.\"1\"]", ", U3.VIN, U3.EN, C18.\"1\", U6.VIN, U6.EN, C24.\"1\"]"),
         (
-            "        connect = [\"net.+3V3\", U3.VOUT, \"C19.1\"]\n",
-            "        connect = [\"net.+3V3\", U3.VOUT, \"C19.1\"]\n        connect = [\"net.+3V3_GPS\", U6.VOUT, \"C25.1\"]\n",
+            "        connect [net.\"+3V3\", U3.VOUT, C19.\"1\"]\n",
+            "        connect [net.\"+3V3\", U3.VOUT, C19.\"1\"]\n        connect [net.\"+3V3_GPS\", U6.VOUT, C25.\"1\"]\n",
         ),
-        ("U3.GND, \"C18.2\", \"C19.2\",", "U3.GND, \"C18.2\", \"C19.2\", U6.GND, \"C24.2\", \"C25.2\","),
+        ("U3.GND, C18.\"2\", C19.\"2\",", "U3.GND, C18.\"2\", C19.\"2\", U6.GND, C24.\"2\", C25.\"2\","),
     ]);
     let page = |i: &SchematicIndex| {
         i.sheets
@@ -689,12 +689,12 @@ fn an_agent_added_regulator_on_an_existing_supply_keeps_its_caps_beside_its_pins
             "        component C19 : \"C0402-1U\"\n",
             "        component C19 : \"C0402-1U\"\n        component U6 : \"LDO-3V3-SOT23\"\n        component C24 : \"C0402-1U\"\n        component C25 : \"C0402-1U\"\n",
         ),
-        (", U3.VIN, U3.EN, \"C18.1\"]", ", U3.VIN, U3.EN, \"C18.1\", U6.VIN, U6.EN, \"C24.1\"]"),
+        (", U3.VIN, U3.EN, C18.\"1\"]", ", U3.VIN, U3.EN, C18.\"1\", U6.VIN, U6.EN, C24.\"1\"]"),
         (
-            "        connect = [\"net.+3V3\", U3.VOUT, \"C19.1\"]\n",
-            "        connect = [\"net.+3V3\", U3.VOUT, \"C19.1\"]\n        connect = [net.GPS_VCC, U6.VOUT, \"C25.1\"]\n",
+            "        connect [net.\"+3V3\", U3.VOUT, C19.\"1\"]\n",
+            "        connect [net.\"+3V3\", U3.VOUT, C19.\"1\"]\n        connect [net.GPS_VCC, U6.VOUT, C25.\"1\"]\n",
         ),
-        ("U3.GND, \"C18.2\", \"C19.2\",", "U3.GND, \"C18.2\", \"C19.2\", U6.GND, \"C24.2\", \"C25.2\","),
+        ("U3.GND, C18.\"2\", C19.\"2\",", "U3.GND, C18.\"2\", C19.\"2\", U6.GND, C24.\"2\", C25.\"2\","),
     ]);
     let page = |i: &SchematicIndex| {
         i.sheets
@@ -821,8 +821,8 @@ fn recorded_places_stick_through_an_edit() {
             "        component CREF : \"C0805-10U\"\n        component RP : \"R0402-100K\"",
         )
         .replace(
-            "        connect = [net.VREF, ADC.REF, \"CREF.1\"]",
-            "        connect = [net.VREF, ADC.REF, \"CREF.1\"]\n        connect = [net.INF, \"RP.1\"]\n        connect = [net.GND, \"RP.2\"]",
+            "        connect [net.VREF, ADC.REF, CREF.\"1\"]",
+            "        connect [net.VREF, ADC.REF, CREF.\"1\"]\n        connect [net.INF, RP.\"1\"]\n        connect [net.GND, RP.\"2\"]",
         );
     assert_ne!(text, files[circuit]);
     files.insert(circuit.into(), text);

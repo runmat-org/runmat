@@ -161,11 +161,11 @@ circuit sensor {
         component P1 : "PAD-WIRE-20AWG"
         net GND = { global = true, power_flag = true }
         net "+3V3" = { global = true, power_flag = true }
-        connect = [net.GND, U1.GND, U2.GND]
-        connect = ["net.+3V3", U1.VCC, U2.VDD, U1.RESET]
-        connect = [net.SCL, U2.SCL, U1.TXD]
-        connect = [net.SDA, U2.SDA, U1.RXD]
-        connect = [net.SENSE, U2.AIN0, "P1.1"]
+        connect [net.GND, U1.GND, U2.GND]
+        connect [net."+3V3", U1.VCC, U2.VDD, U1.RESET]
+        connect [net.SCL, U2.SCL, U1.TXD]
+        connect [net.SDA, U2.SDA, U1.RXD]
+        connect [net.SENSE, U2.AIN0, P1."1"]
         no_erc = [U1.PPS, U1.ANT]
     }
 }

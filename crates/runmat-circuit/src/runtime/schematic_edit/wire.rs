@@ -130,7 +130,7 @@ fn attach(e: &mut Editor, at: &Place, end: &End, mut adds: Vec<Endpoint>) -> Res
             if ends.contains(&add) {
                 continue;
             }
-            // Names go first, as a sheet writes them (`connect = [net.VIN, U1.VIN, …]`).
+            // Names go first, as a sheet writes them (`connect [net.VIN, U1.VIN, …]`).
             if matches!(add, Endpoint::Net(_) | Endpoint::Port(_)) {
                 ends.insert(names, add);
                 names += 1;
@@ -150,7 +150,7 @@ fn attach(e: &mut Editor, at: &Place, end: &End, mut adds: Vec<Endpoint>) -> Res
 
 fn new_connection(e: &mut Editor, at: &Place, ends: Vec<Endpoint>) -> Result<(), EditError> {
     let texts: Result<Vec<String>, EditError> = ends.iter().map(Editor::endpoint_text).collect();
-    let statement = format!("connect = [{}]", texts?.join(", "));
+    let statement = format!("connect [{}]", texts?.join(", "));
     let block = e.block(&at.sheet.name)?;
     e.insert(
         &block,

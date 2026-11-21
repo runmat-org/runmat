@@ -44,10 +44,10 @@ circuit branch {
         net L1 = { power_flag = true }
         net N = { global = true, power_flag = true }
         net EG = { global = true, power_flag = true }
-        connect = [net.L1, CB1.LINE]
-        connect = [net.C1, CB1.LOAD, X1.HOT]
-        connect = [net.N, X1.NEU]
-        connect = [net.EG, X1.GND]
+        connect [net.L1, CB1.LINE]
+        connect [net.C1, CB1.LOAD, X1.HOT]
+        connect [net.N, X1.NEU]
+        connect [net.EG, X1.GND]
     }
 }
 "#;

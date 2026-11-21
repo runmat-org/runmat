@@ -210,7 +210,7 @@ fn designs_round_trip_through_text() {
     assert!(text.contains("circuit \"sensor-node\" {"), "{text}");
     assert!(text.contains("        component U1 : TPS62130"), "{text}");
     assert!(
-        text.contains("        connect = [U1.VIN, net.VIN]") || text.contains("connect = ["),
+        text.contains("        connect [U1.VIN, net.VIN]") || text.contains("connect ["),
         "{text}"
     );
     round_trip(&large_design(&LargeParams::default()));
@@ -301,7 +301,7 @@ fn parameters_tolerances_and_variants_read_back_exactly() {
 
 #[test]
 fn hand_written_circuits_read_with_any_known_unit_and_keep_source_keys() {
-    let text = "circuit c {\n    sheet main {\n        component R1 : \"R0402\" = { value = 10 kohm ± 5 % }\n        net GND = { global = true }\n        connect = [\"R1.1\", net.GND]\n    }\n}\n";
+    let text = "circuit c {\n    sheet main {\n        component R1 : \"R0402\" = { value = 10 kohm ± 5 % }\n        net GND = { global = true }\n        connect [R1.\"1\", net.GND]\n    }\n}\n";
     let parsed = parse_circuit("c.circuit", text);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let design = parsed.design.unwrap();

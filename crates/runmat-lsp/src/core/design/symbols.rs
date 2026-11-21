@@ -78,7 +78,21 @@ impl SymbolTable {
                     let segments: Vec<(String, Span)> = node
                         .significant_tokens()
                         .filter(|token| token.kind() != FeaTokenKind::Dot)
-                        .map(|token| (token.text().to_string(), token.span()))
+                        .map(|token| {
+                            // A quoted segment (`R1."1"`) names what is inside its quotes.
+                            let text = token.text();
+                            let span = token.span();
+                            match text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
+                                Some(inner) if token.kind() == FeaTokenKind::String => (
+                                    inner.to_string(),
+                                    Span {
+                                        start: span.start + 1,
+                                        end: span.end - 1,
+                                    },
+                                ),
+                                _ => (text.to_string(), span),
+                            }
+                        })
                         .collect();
                     if !segments.is_empty() {
                         paths.push((segments, node.trimmed_span()));

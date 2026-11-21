@@ -31,6 +31,9 @@ export const RULES = [
   ['analysis', 'A circuit analysis, `analysis x = ac { … }`, becomes `analysis x : ac = { … }`.'],
   ['variants', 'A tagged record, `placement = { placement = offset, offset = { … } }`, becomes a call, `placement = offset(…)`.'],
   ['records', 'A record written over several lines has one entry per line and no commas.'],
+  ['connect', 'A circuit connection is a relation: `connect = [a, b]` becomes `connect [a, b]`.'],
+  ['endpoint', 'An endpoint written as a string is a reference with quoted segments: `"R1.1"` becomes `R1."1"`, `"net.+5V"` becomes `net."+5V"`.'],
+  ['assign', 'A body\'s own material is a relation: `material = { body = feature.x.body, material = material.pex }` becomes `assign material.pex to feature.x.body`.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -556,6 +559,15 @@ export function convertDesignSource(text, dialect) {
     const typed = componentTypes(out);
     if (typed !== out) converter.note('component_type');
     out = typed;
+    const related = connections(out);
+    if (related.connect) converter.note('connect');
+    if (related.endpoint) converter.note('endpoint');
+    out = related.text;
+  }
+  if (dialect === 'part') {
+    const assigned = assignments(out);
+    if (assigned !== out) converter.note('assign');
+    out = assigned;
   }
   return { text: out, rules: [...converter.applied] };
 }
@@ -646,6 +658,136 @@ export function componentTypes(text) {
         if (edits[k].start >= t[open].start && edits[k].end <= t[close].end) edits.splice(k, 1);
       }
     }
+  }
+  edits.sort((a, b) => b.start - a.start);
+  let out = text;
+  for (const e of edits) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return out;
+}
+
+const BARE_SEGMENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const NOT_BARE_SEGMENT = new Set(['true', 'false', 'none', 'as', 'volatile']);
+
+const segmentText = (segment) =>
+  BARE_SEGMENT.test(segment) && !NOT_BARE_SEGMENT.has(segment) ? segment : JSON.stringify(segment);
+
+/** The reference form of an endpoint string (`"R1.1"` → `R1."1"`), or null. */
+export function endpointReference(text) {
+  const dot = text.indexOf('.');
+  if (dot <= 0 || dot === text.length - 1) return null;
+  const head = text.slice(0, dot);
+  const rest = text.slice(dot + 1);
+  let segments;
+  if (['bus', 'harness', 'instance'].includes(head)) {
+    const second = rest.indexOf('.');
+    if (second <= 0) return null;
+    segments = [head, rest.slice(0, second), rest.slice(second + 1)];
+  } else {
+    segments = [head, rest];
+  }
+  // The last segment takes the rest of the path: a dotted pin of names stays bare (`U1.A.OUT`).
+  return segments
+    .map((segment, i) => (i === segments.length - 1 && segment.split('.').every((p) => segmentText(p) === p)
+      ? segment
+      : segmentText(segment)))
+    .join('.');
+}
+
+const decodeString = (literal) => {
+  try {
+    return JSON.parse(literal);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * `connect = [ … ]` becomes the relation `connect [ … ]`, and endpoint strings inside
+ * `connect` and `no_erc` lists and `bind` records become references with quoted segments.
+ */
+export function connections(text) {
+  const t = tokenize(text);
+  const sig = (i, step) => {
+    let j = i + step;
+    while (j >= 0 && j < t.length && isTrivia(t[j])) j += step;
+    return j;
+  };
+  const edits = [];
+  let connect = false;
+  let endpoint = false;
+  for (let i = 0; i < t.length; i++) {
+    if (t[i].kind !== 'ident' || !['connect', 'no_erc', 'bind'].includes(t[i].text)) continue;
+    const before = sig(i, -1);
+    const word = t[i].text;
+    const atEntry = before < 0 || ['{', ',', '}'].includes(t[before].text) || t[before].kind === 'nl'
+      || text.slice(t[before].end, t[i].start).includes('\n');
+    if (!atEntry) continue;
+    let open = sig(i, 1);
+    if (t[open]?.text === '=') {
+      if (word === 'connect') {
+        edits.push({ start: t[i].end, end: t[sig(open, 1)].start, text: ' ' });
+        connect = true;
+      }
+      open = sig(open, 1);
+    } else if (word !== 'connect') {
+      continue;
+    }
+    if (!t[open] || !(t[open].text === '[' || t[open].text === '{')) continue;
+    const close = closing(t, open);
+    if (close < 0) continue;
+    for (let j = open + 1; j < close; j++) {
+      if (t[j].kind !== 'string') continue;
+      // In a `bind` record only values are endpoints, never quoted keys.
+      if (t[sig(j, 1)]?.text === '=') continue;
+      // A quoted segment of a reference already (`U1."A.IN+"`).
+      if (t[sig(j, -1)]?.text === '.') continue;
+      const value = decodeString(t[j].text);
+      const reference = value === null ? null : endpointReference(value);
+      if (reference) {
+        edits.push({ start: t[j].start, end: t[j].end, text: reference });
+        endpoint = true;
+      }
+    }
+    i = close;
+  }
+  edits.sort((a, b) => b.start - a.start);
+  let out = text;
+  for (const e of edits) out = out.slice(0, e.start) + e.text + out.slice(e.end);
+  return { text: out, connect, endpoint };
+}
+
+/** `material = { body = B, material = M }` statements become `assign M to B`. */
+export function assignments(text) {
+  const t = tokenize(text);
+  const sig = (i, step) => {
+    let j = i + step;
+    while (j >= 0 && j < t.length && isTrivia(t[j])) j += step;
+    return j;
+  };
+  const edits = [];
+  for (let i = 0; i < t.length; i++) {
+    if (t[i].kind !== 'ident' || t[i].text !== 'material') continue;
+    const before = sig(i, -1);
+    if (before >= 0 && !(t[before].text === '{' || t[before].text === '}' || text.slice(t[before].end, t[i].start).includes('\n'))) continue;
+    const eq = sig(i, 1);
+    if (t[eq]?.text !== '=') continue;
+    const open = sig(eq, 1);
+    if (t[open]?.text !== '{') continue;
+    const close = closing(t, open);
+    if (close < 0) continue;
+    const entries = {};
+    let ok = true;
+    for (const item of splitItems(t, open, close, true)) {
+      const key = item.start;
+      const eqAt = sig(key, 1);
+      if (t[key]?.kind !== 'ident' || t[eqAt]?.text !== '=') { ok = false; break; }
+      const valueStart = sig(eqAt, 1);
+      entries[t[key].text] = text.slice(t[valueStart].start, t[item.end - 1].end);
+    }
+    const keys = Object.keys(entries);
+    if (!ok || keys.length !== 2 || !entries.body || !entries.material) continue;
+    edits.push({ start: t[i].start, end: t[close].end, text: `assign ${entries.material} to ${entries.body}` });
+    i = close;
   }
   edits.sort((a, b) => b.start - a.start);
   let out = text;

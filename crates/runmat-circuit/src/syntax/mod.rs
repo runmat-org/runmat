@@ -24,7 +24,7 @@
 //!         bus DATA = [D0, D1]
 //!         harness USB = usb2
 //!         instance pwr = { sheet = power, repeat = 2, bind = { VIN = net.VBUS } }
-//!         connect = [U1.VIN, net.VIN, port.VIN]
+//!         connect [U1.VIN, net.VIN, port.VIN]
 //!         no_erc = [U1.PG]
 //!         diff_pair usb = { p = DP, n = DN }
 //!     }
@@ -638,6 +638,16 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
             })();
             reader.note(result);
         }
+        Statement::Command(command) if command.word() == words::CONNECT => {
+            let result: Read<()> = (|| {
+                sheet.connections.push(Connection {
+                    ends: endpoints(command.argument(), span)?,
+                    source: key,
+                });
+                Ok(())
+            })();
+            reader.note(result);
+        }
         Statement::Command(command) if command.word() == words::NET => {
             let name = match command.argument() {
                 Some(Expr::Reference(r)) if r.segments().len() == 1 => Some(r.segments().remove(0)),
@@ -662,17 +672,19 @@ fn read_sheet_statement(reader: &mut Reader<'_>, sheet: &mut SheetDef, statement
             let target = assignment.target();
             let result: Read<()> = (|| {
                 match target.as_slice() {
-                    [word] if word == words::CONNECT => sheet.connections.push(Connection {
-                        ends: endpoints(assignment.value(), span)?,
-                        source: key,
-                    }),
+                    [word] if word == words::CONNECT => {
+                        return Err(diagnostic(
+                            span,
+                            "a connection is the relation `connect [ … ]`, with no `=`",
+                        ))
+                    }
                     [word] if word == words::NO_ERC => {
                         sheet.no_erc.extend(endpoints(assignment.value(), span)?)
                     }
                     _ => {
                         return Err(diagnostic(
                             span,
-                            "expected `connect = [ … ]` or `no_erc = [ … ]`",
+                            "expected `connect [ … ]` or `no_erc = [ … ]`",
                         ))
                     }
                 }

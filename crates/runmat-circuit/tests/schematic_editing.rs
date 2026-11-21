@@ -89,7 +89,7 @@ fn wired_regulator() -> String {
         "schematic.place-wire",
         json!({ "from": ["pin:J1.1"], "to": ["pin:U1.VIN"] }),
     );
-    assert!(t.contains(r#"connect = ["J1.1", U1.VIN]"#), "{t}");
+    assert!(t.contains(r#"connect [J1."1", U1.VIN]"#), "{t}");
     // Continuing from the wire: the cap joins the same statement.
     let vin = net_of(&t, "U1", "VIN");
     let before = t.clone();
@@ -103,7 +103,7 @@ fn wired_regulator() -> String {
         2,
         "one statement rewritten:\n{t}"
     );
-    assert!(t.contains(r#"connect = ["J1.1", U1.VIN, "C1.1"]"#), "{t}");
+    assert!(t.contains(r#"connect [J1."1", U1.VIN, C1."1"]"#), "{t}");
     t = step(
         &t,
         "schematic.place-wire",
@@ -116,7 +116,7 @@ fn wired_regulator() -> String {
         json!({ "name": "VIN", "on": ["pin:U1.VIN"] }),
     );
     assert!(
-        t.contains(r#"connect = [net.VIN, "J1.1", U1.VIN, "C1.1", U1.EN]"#),
+        t.contains(r#"connect [net.VIN, J1."1", U1.VIN, C1."1", U1.EN]"#),
         "{t}"
     );
     // Power ports declare the rail once and join it.
@@ -149,7 +149,7 @@ fn wired_regulator() -> String {
     }
     assert_eq!(t.matches("net GND").count(), 1, "{t}");
     assert!(
-        t.contains(r#"connect = [net.GND, "J1.2", U1.GND, "C1.2", "C2.2"]"#),
+        t.contains(r#"connect [net.GND, J1."2", U1.GND, C1."2", C2."2"]"#),
         "{t}"
     );
     t = step(
@@ -175,7 +175,7 @@ fn a_regulator_is_drawn_from_blank_to_wired_and_erc_is_clean() {
     // Comments and the statements no tool touched keep their text.
     assert!(t.contains("// A 3.3 V rail from a 5 V connector."));
     assert!(t.contains("        // Input and output capacitors, beside the regulator.\n"));
-    assert!(t.contains(r#"no_erc = [U1.NC, "J1.3", "J1.4"]"#), "{t}");
+    assert!(t.contains(r#"no_erc = [U1.NC, J1."3", J1."4"]"#), "{t}");
     let index = index(&t);
     assert!(index.erc.is_empty(), "ERC: {:#?}\n{t}", index.erc);
     // The drawing has the wires and the rails' power ports.
@@ -234,7 +234,7 @@ fn wires_refuse_what_a_drawing_cant_mean() {
 fn disconnect_takes_a_pin_out_and_a_lone_pin_leaves_no_statement() {
     let t = wired_regulator();
     let t = step(&t, "schematic.disconnect", json!({ "pin": ["pin:C2.1"] }));
-    assert!(!t.contains("\"C2.1\""), "{t}");
+    assert!(!t.contains("C2.\"1\""), "{t}");
     // Re-wiring puts it back.
     let out = net_of(&t, "U1", "VOUT");
     let t = step(
@@ -242,7 +242,7 @@ fn disconnect_takes_a_pin_out_and_a_lone_pin_leaves_no_statement() {
         "schematic.place-wire",
         json!({ "from": [out], "to": ["pin:C2.1"] }),
     );
-    assert!(t.contains("\"C2.1\""), "{t}");
+    assert!(t.contains("C2.\"1\""), "{t}");
     // A two-pin statement with one pin out is removed whole.
     let mut b = BLANK.to_owned();
     b = step(
@@ -272,7 +272,7 @@ fn a_net_label_renames_a_named_net_and_keeps_its_identity() {
         "schematic.net-label",
         json!({ "name": "VBUS", "on": ["net:VIN"] }),
     );
-    assert!(t.contains("connect = [net.VBUS,"), "{t}");
+    assert!(t.contains("connect [net.VBUS,"), "{t}");
     assert!(
         t.contains(
             "net VBUS = { class = power, global = true, renamed_from = VIN, power_flag = true }"
@@ -444,7 +444,7 @@ fn repeated_channels_name_their_parts_from_the_template() {
         "schematic.sheet-symbol",
         json!({ "name": "led", "sheet": "indicator", "channels": 1 }),
     );
-    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 : \"R0402-10K\"\n        component RX : \"R0402-10K\"\n        connect = [port.PWR, \"R1.1\", \"RX.1\"]\n        no_erc = [\"R1.2\", \"RX.2\"]\n    }");
+    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 : \"R0402-10K\"\n        component RX : \"R0402-10K\"\n        connect [port.PWR, R1.\"1\", RX.\"1\"]\n        no_erc = [R1.\"2\", RX.\"2\"]\n    }");
     let (t, summary) = run(
         &t,
         "schematic.repeat-channel",
@@ -548,16 +548,16 @@ fn a_sheet_entry_binds_to_a_pin_or_a_bus_from_the_canvas() {
         json!({ "name": "led", "sheet": "indicator", "channels": 1 }),
     );
     // The child sheet draws a resistor on its PWR port, so the entry shows on the symbol.
-    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 : \"R0402-10K\"\n        connect = [port.PWR, \"R1.1\"]\n    }");
+    t = t.replace("sheet indicator {\n    }", "sheet indicator {\n        port PWR : passive\n        component R1 : \"R0402-10K\"\n        connect [port.PWR, R1.\"1\"]\n    }");
     let (t, summary) = run(
         &t,
         "schematic.sheet-entry",
         json!({ "symbol": ["sheet:/led"], "port": "PWR", "to": ["pin:J1.3"] }),
     )
     .unwrap();
-    assert_eq!(summary, "Entry PWR of led bound to \"J1.3\"");
+    assert_eq!(summary, "Entry PWR of led bound to J1.\"3\"");
     assert!(
-        t.contains("instance led = { sheet = indicator, bind = { PWR = \"J1.3\" } }"),
+        t.contains("instance led = { sheet = indicator, bind = { PWR = J1.\"3\" } }"),
         "{t}"
     );
     assert_eq!(
@@ -708,7 +708,7 @@ fn a_session_runs_the_schematic_tools() {
     let out = session
         .edit(PATH, BLANK, &files(BLANK), &request)
         .expect("wires");
-    assert!(out.files[0].text.contains(r#"connect = ["J1.1", U1.VIN]"#));
+    assert!(out.files[0].text.contains(r#"connect [J1."1", U1.VIN]"#));
 }
 
 /// Outline on a circuit with no board writes the circuit's first layout, with the outline in it,

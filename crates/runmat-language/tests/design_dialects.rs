@@ -255,3 +255,40 @@ fn a_design_version_header_in_a_study_is_named_as_such() {
         .iter()
         .all(|(_, message)| message.contains("`.fea` sources have no version header")));
 }
+
+#[test]
+fn references_take_quoted_segments_and_scopes_take_the_assign_relation() {
+    let circuit = parse_source(
+        Dialect::Circuit,
+        "circuit c {\n    sheet main {\n        connect [net.\"+5V\", R1.\"1\", U1.\"A.IN+\"]\n    }\n}\n",
+    );
+    assert!(circuit.diagnostics.is_empty(), "{:?}", circuit.diagnostics);
+    let references: Vec<Vec<String>> = circuit
+        .syntax()
+        .descendants()
+        .into_iter()
+        .filter_map(ast::Reference::cast)
+        .map(|r| r.segments())
+        .collect();
+    assert!(references.contains(&vec!["net".to_string(), "+5V".to_string()]));
+    assert!(references.contains(&vec!["R1".to_string(), "1".to_string()]));
+    assert!(references.contains(&vec!["U1".to_string(), "A.IN+".to_string()]));
+
+    let part = parse_source(
+        Dialect::Part,
+        "part p {\n    assign material.pex to feature.pipe.body\n}\n",
+    );
+    assert!(part.diagnostics.is_empty(), "{:?}", part.diagnostics);
+    let assign = part
+        .syntax()
+        .descendants()
+        .into_iter()
+        .find_map(ast::Assign::cast)
+        .expect("an assign relation");
+    assert!(
+        matches!(assign.value(), Some(Expr::Reference(r)) if r.segments() == ["material", "pex"])
+    );
+    assert!(
+        matches!(assign.target(), Some(Expr::Reference(r)) if r.segments() == ["feature", "pipe", "body"])
+    );
+}

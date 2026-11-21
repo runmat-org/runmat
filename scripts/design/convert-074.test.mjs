@@ -114,3 +114,26 @@ test('Rust format strings convert around their placeholders', () => {
     'format!("part {name} {{\\n    feature e = extrude(profile = sketch.s, through_all = true)\\n}}\\n")',
   );
 });
+
+test('a connection is a relation and its endpoints are references', () => {
+  const text = convertDesignSource([
+    'circuit c {',
+    '    sheet main {',
+    '        connect = [port.IN, net.IN, "R1.1", "net.+5V", U1."A.IN+", "instance.ch.SIG#2"]',
+    '        no_erc = ["U1.12"]',
+    '        instance ch : channel = { bind = { SIG = "net.X-1" } }',
+    '    }',
+    '}',
+    '',
+  ].join('\n'), 'circuit').text;
+  assert.match(text, /connect \[port\.IN, net\.IN, R1\."1", net\."\+5V", U1\."A\.IN\+", instance\.ch\."SIG#2"\]/);
+  assert.match(text, /no_erc = \[U1\."12"\]/);
+  assert.match(text, /SIG = net\."X-1"/);
+});
+
+test('a body material is an assign relation', () => {
+  assert.equal(
+    converted('    material = { body = feature.pipe.body, material = material.pex }'),
+    'part p {\n    assign material.pex to feature.pipe.body\n}\n',
+  );
+});

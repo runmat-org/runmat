@@ -68,7 +68,7 @@ part bracket {
 
     export top = region(region = top)
 
-    material = { body = feature.body.body, material = material.steel }
+    assign material.steel to feature.body.body
 
     configuration long = { width = 120 mm, suppress = [feature.round_missing] }
 

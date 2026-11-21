@@ -224,8 +224,8 @@ fn circuit_hover_shows_parts_instances_and_pins() {
     assert!(u.contains("Instances"), "{u}");
     let gnd = hover_text(&analysis, at(CIRCUIT, "net.GND", 0, 5));
     assert!(gnd.contains("pins"), "{gnd}");
-    // `"RS.1"` names component RS.
-    let rs = analysis.definition(&at(CIRCUIT, "\"RS.1\"", 0, 1)).unwrap();
+    // `RS."1"` names component RS.
+    let rs = analysis.definition(&at(CIRCUIT, "RS.\"1\"", 0, 0)).unwrap();
     assert_eq!(
         rs.range.start,
         at(CIRCUIT, "component RS", 0, "component ".len())

@@ -19,9 +19,9 @@ const RC: &str = r#"circuit rc {
         component R1 : "R0402-1K"
         component C1 : "C0402-1N"
         net GND = { global = true }
-        connect = [net.IN, "R1.1"]
-        connect = [net.OUT, "R1.2", "C1.1"]
-        connect = [net.GND, "C1.2"]
+        connect [net.IN, R1."1"]
+        connect [net.OUT, R1."2", C1."1"]
+        connect [net.GND, C1."2"]
     }
 
     simulation lowpass {

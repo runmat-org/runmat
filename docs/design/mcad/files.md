@@ -17,7 +17,7 @@ A part file declares one part: `part <name> { … }`. The name matches the file 
 | `sketch <name> on <plane> { … }` | a constrained 2D sketch | [Sketches and constraints](/docs/mcad/part/sketches) |
 | `feature <name> = <operation>(…)` | a step of the feature history | [Features](/docs/mcad/part/features) |
 | `output <name> = { body, part_number, material, … }` | a part the file delivers | [Outputs, regions and published values](/docs/mcad/part/regions-and-publish#outputs) |
-| `material = { body, material }` | a body's material | [Outputs](/docs/mcad/part/regions-and-publish#outputs) |
+| `assign <material> to <body>` | a body's material | [Outputs](/docs/mcad/part/regions-and-publish#outputs) |
 | `region <name> : <kind> = { select, expect, label }` | a named, checked selection | [Regions](/docs/mcad/part/regions-and-publish#regions) |
 | `export <name> = …` | a region, value or frame other files read | [Published values](/docs/mcad/part/regions-and-publish#published-values) |
 | `datum`, `tolerance`, `size`, `location`, `finish`, `treatment` | semantic PMI | [PMI](/docs/mcad/part/regions-and-publish#pmi) |

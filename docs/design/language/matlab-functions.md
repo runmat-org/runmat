@@ -130,9 +130,9 @@ circuit lowpass {
         component R1 : "R0402-10K" = { value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }
         component C1 : "C0402-1U" = { value = 100 nF }
         net GND = { global = true, power_flag = true }
-        connect = [port.IN, net.IN, "R1.1"]
-        connect = [port.OUT, net.OUT, "R1.2", "C1.1"]
-        connect = [net.GND, "C1.2"]
+        connect [port.IN, net.IN, R1."1"]
+        connect [port.OUT, net.OUT, R1."2", C1."1"]
+        connect [net.GND, C1."2"]
     }
 }
 ```

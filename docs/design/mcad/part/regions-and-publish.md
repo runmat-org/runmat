@@ -58,7 +58,7 @@ part bracket {
 | `label` | The product name in a STEP export, when it differs from the output's name. A study selects the body by it. |
 | `properties` | Typed properties, such as `density = 1450 kg/m^3` for a body whose material the density table does not know. |
 
-`material = { body = feature.<name>.body, material = "material.<name>" }` sets the material of one body; bodies with no assignment take their output's material. Mass properties match the material name's words against a table of common alloys, plastics and composites (`aluminum_6061`, `steel_300m`, `carbon_prepreg`, `nylon`); a `density` property on the output overrides the table.
+`assign material.<name> to feature.<name>.body` sets the material of one body; bodies with no assignment take their output's material. Mass properties match the material name's words against a table of common alloys, plastics and composites (`aluminum_6061`, `steel_300m`, `carbon_prepreg`, `nylon`); a `density` property on the output overrides the table.
 
 ## Regions
 
