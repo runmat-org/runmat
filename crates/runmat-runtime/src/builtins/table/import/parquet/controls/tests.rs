@@ -74,6 +74,7 @@ fn controls_admit_only_needed_readback_after_host_validation() {
                 crate::output_count::push_output_count(Some(2)).expect("output-count scope");
             let errors = [
                 block_on(crate::builtins::table::builtins::parquetinfo_builtin(
+                    None,
                     Value::from("not-read.parquet"),
                 ))
                 .unwrap_err(),
@@ -91,6 +92,7 @@ fn controls_admit_only_needed_readback_after_host_validation() {
         }
         assert!(
             block_on(crate::builtins::table::builtins::parquetinfo_builtin(
+                None,
                 resident.clone()
             ))
             .is_err()

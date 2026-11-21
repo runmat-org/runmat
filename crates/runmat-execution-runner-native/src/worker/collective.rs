@@ -49,7 +49,7 @@ impl WorkerControlChannel {
             .map_err(control_error)
     }
 
-    async fn exchange(
+    pub(super) async fn exchange(
         &self,
         payload: Vec<u8>,
     ) -> Result<Vec<u8>, runmat_process_host::ProcessHostError> {

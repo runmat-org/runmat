@@ -127,8 +127,55 @@ impl<'a> CategoricalLabelView<'a> {
     ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
         projection_workspace(runtime)?;
         let mut seen = HashSet::with_capacity(self.categories.len());
+        self.validate_dictionary(runtime, || projection_workspace(runtime), |label| seen.insert(label)).await
+    }
+
+    /// Validate the original dictionary using exact scratch under the
+    /// row owner's existing budget. General categorical projections retain
+    /// their separate capability gates.
+    pub(in crate::builtins::table) async fn checked_dictionary_captured(
+        &self,
+        runtime: &crate::context::RuntimeContext,
+        captured: &CapturedHostAllocation,
+    ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
+        use crate::context::host_allocation::frame_hash_table_retained_bytes;
+
+        let error = |cause| host_allocation_runtime_error(
+            Some(runtime),
+            "RunMat:categorical:AllocationFailed",
+            "categorical dictionary validation allocation failed",
+            cause,
+        );
+        let check = || captured.check(runtime).map_err(error);
+        check()?;
+        if !captured.is_managed() {
+            let mut seen = HashSet::with_capacity(self.categories.len());
+            return self.validate_dictionary(Some(runtime), check, |label| seen.insert(label)).await;
+        }
+        if self.categories.is_empty() {
+            return Ok(self.categories);
+        }
+        let bytes = frame_hash_table_retained_bytes::<&str, ()>(self.categories.len()).map_err(error)?;
+        let plan = HostAllocationPlan::new(0, bytes).map_err(error)?;
+        let receipt = captured.admit(runtime, plan).map_err(error)?
+            .ok_or_else(|| error(HostAllocationError::StaleAuthority))?;
+        let allocator = receipt.collection_allocator(runtime).map_err(error)?;
+        let mut seen = hashbrown::HashSet::with_hasher_in(std::collections::hash_map::RandomState::new(), allocator);
+        seen.try_reserve(self.categories.len()).map_err(|_| error(HostAllocationError::Numeric(
+            runmat_value::ExactHostNumericAllocationError::AllocationFailed,
+        )))?;
+        self.validate_dictionary(Some(runtime), check, |label| seen.insert(label)).await
+    }
+
+    async fn validate_dictionary(
+        &self,
+        runtime: Option<&crate::context::RuntimeContext>,
+        check: impl Fn() -> BuiltinResult<()>,
+        mut insert: impl FnMut(&'a str) -> bool,
+    ) -> BuiltinResult<&'a [runmat_value::StringElement]> {
         let mut cooperation = runtime.map(crate::context::RuntimeContext::cpu_cooperation);
         for category in self.categories {
+            check()?;
             let label = category
                 .as_str()
                 .filter(|label| !label.is_empty())
@@ -137,7 +184,7 @@ impl<'a> CategoricalLabelView<'a> {
                         "categorical: dictionary labels must be nonempty and nonmissing",
                     )
                 })?;
-            if !seen.insert(label) {
+            if !insert(label) {
                 return Err(invalid_variable(
                     "categorical: dictionary labels must be unique",
                 ));
@@ -148,9 +195,8 @@ impl<'a> CategoricalLabelView<'a> {
                     .await
                     .map_err(|cause| cause.into_runtime_error_in_context(runtime))?;
             }
-            projection_workspace(runtime)?;
         }
-        projection_workspace(runtime)?;
+        check()?;
         Ok(self.categories)
     }
 

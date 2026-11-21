@@ -34,6 +34,8 @@ mod live_prefix;
 mod nested_console;
 #[path = "output_process_conformance/parent_loss.rs"]
 mod parent_loss;
+#[path = "output_process_conformance/parquet.rs"]
+mod parquet;
 #[path = "output_process_conformance/portable_units.rs"]
 mod portable_units;
 #[path = "output_process_conformance/publisher_exit.rs"]
@@ -54,6 +56,10 @@ fn run() {
     runtime.block_on(async {
         if std::env::args().any(|arg| arg == environment::PRODUCER_MARKER) {
             environment::produce().await;
+        } else if std::env::args().any(|arg| arg == HiddenMode::ParquetWorker.marker()) {
+            runmat_execution_runner_native::run_parquet_worker_stdio().await.unwrap();
+        } else if std::env::args().any(|arg| arg == "--parquet-only") {
+            parquet::witness().await;
         } else if std::env::args().any(|arg| arg == HiddenMode::ExecutionWorker.marker()) {
             runmat_execution_runner_native::run_worker_stdio().await.unwrap();
         } else if std::env::args().any(|arg| arg == HiddenMode::ExecutionDriver.marker()) {

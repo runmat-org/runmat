@@ -10,12 +10,18 @@ use std::{cell::RefCell, sync::Arc};
 pub(crate) enum WorkerRole {
     Program,
     Meshing,
+    Parquet,
 }
 
 impl WorkerRole {
     fn trailing_limits(self, initial: FrameLimits) -> FrameLimits {
         match self {
             Self::Program => initial,
+            Self::Parquet => FrameLimits {
+                max_message_bytes: initial
+                    .max_message_bytes
+                    .min(crate::parquet_range::MAX_REPLY_FRAME as u32),
+            },
             Self::Meshing => {
                 const {
                     assert!(
@@ -270,12 +276,25 @@ fn decode_launch(payload: &[u8], role: WorkerRole) -> NativeExecutionResult<Work
 }
 
 fn validate_launch(request: &WorkerLaunchRequest, role: WorkerRole) -> NativeExecutionResult<()> {
+    if let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request {
+        if !matches!(role, WorkerRole::Parquet) {
+            return Err(protocol("Parquet requires the selected native process role"));
+        }
+        return selected_parquet_v1
+            .validate()
+            .map_err(|error| protocol(error.to_string()));
+    }
+    if matches!(role, WorkerRole::Parquet) {
+        return Err(protocol("selected Parquet role refused a language program"));
+    }
     let direct = match request {
         WorkerLaunchRequest::Reserved(request)
         | WorkerLaunchRequest::ReservedConsole { request, .. }
         | WorkerLaunchRequest::ReservedFeaProxy { request, .. } => Some(request.as_ref()),
         WorkerLaunchRequest::ReservedFea(launch) => Some(&launch.request),
-        WorkerLaunchRequest::Direct(_) | WorkerLaunchRequest::StagedGraph(_) => None,
+        WorkerLaunchRequest::Direct(_)
+        | WorkerLaunchRequest::StagedGraph(_)
+        | WorkerLaunchRequest::SelectedParquet { .. } => None,
     };
     if let Some(reserved) = direct {
         reserved

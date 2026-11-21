@@ -23,6 +23,7 @@ use runmat_execution_runner::{
 
 pub(crate) mod collective;
 pub(crate) mod process;
+pub(crate) mod parquet;
 
 mod clock;
 mod completion;
@@ -234,12 +235,21 @@ impl LocalDriver {
         .map_err(|_| NativeExecutionError::Protocol("local worker count exceeds u32".into()))
     }
 
-    pub(crate) fn resize_pool(self: &Arc<Self>, desired_workers: u32) -> NativeExecutionResult<()> {
-        let actions = self
-            .driver
-            .lock()
-            .expect("local driver poisoned")
-            .resize_registered_pool(self.pool_id, desired_workers)?;
+    pub(crate) fn resize_pool(
+        self: &Arc<Self>,
+        requested_workers: Option<u32>,
+    ) -> NativeExecutionResult<()> {
+        let actions = {
+            let mut driver = self.driver.lock().expect("local driver poisoned");
+            if self.remote_graph_inventory.is_none() {
+                crate::native_pool::resize_local(&mut driver, self.pool_id, requested_workers)?
+            } else {
+                driver.resize_registered_pool(
+                    self.pool_id,
+                    requested_workers.unwrap_or_else(|| self.max_workers()),
+                )?
+            }
+        };
         self.checkpoint()?;
         Self::dispatch(Arc::clone(self), actions);
         Ok(())
@@ -781,7 +791,12 @@ impl LocalDriver {
                 .iter()
                 .map(|(submission, _)| submission.clone())
                 .collect();
-            let actions = match driver.handle(DriverCommand::SubmitBatch(submissions)) {
+            let command = if registrations.iter().all(|(_, completion)| completion.parquet.is_some()) {
+                DriverCommand::SubmitSelectedLocalParquetBatch(submissions)
+            } else {
+                DriverCommand::SubmitBatch(submissions)
+            };
+            let actions = match driver.handle(command) {
                 Ok(actions) => actions,
                 Err(error) => {
                     for (submission, _) in &registrations {
@@ -1288,9 +1303,9 @@ mod task_completion_tests {
         )
         .unwrap();
         assert_eq!(driver.active_workers().unwrap(), 3);
-        driver.resize_pool(1).unwrap();
+        driver.resize_pool(Some(1)).unwrap();
         assert_eq!(driver.active_workers().unwrap(), 1);
-        driver.resize_pool(3).unwrap();
+        driver.resize_pool(None).unwrap();
         assert_eq!(driver.active_workers().unwrap(), 3);
     }
 }

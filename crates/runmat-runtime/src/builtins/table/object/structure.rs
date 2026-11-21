@@ -450,13 +450,76 @@ pub(in crate::builtins::table) fn table_from_retained_columns_with_class_and_hei
 where
     I: Iterator<Item = &'a Value> + Clone,
 {
-    ensure_table_class_registered();
+    use crate::context::host_allocation::CapturedHostAllocation;
+
+    let allocation = runtime
+        .map(CapturedHostAllocation::capture)
+        .transpose()
+        .map_err(|cause| table_publication_error(runtime, cause))?;
+    let result = publish_retained_columns(
+        runtime.zip(allocation.as_ref()),
+        class_name,
+        names,
+        columns,
+        row_names,
+        requested_height,
+    )?;
+    Ok(result.into_value_and_lease().0)
+}
+
+/// Publish finished columns whose existing roots remain owned by the caller.
+/// This admits table metadata, map/key slots and the object; it does not
+/// adopt or quote the caller's computation or original column allocations.
+pub(super) fn publish_retained_columns<'a, I>(
+    selected: Option<(
+        &crate::context::RuntimeContext,
+        &crate::context::host_allocation::CapturedHostAllocation,
+    )>,
+    class_name: runmat_types::StaticClassIdentity,
+    names: Vec<String>,
+    columns: I,
+    row_names: Option<Vec<String>>,
+    requested_height: Option<usize>,
+) -> BuiltinResult<crate::execution::RootedValue>
+where
+    I: Iterator<Item = &'a Value> + Clone,
+{
+    use crate::context::host_allocation::HostControlVec;
+    use crate::execution::{object, structure, RootedValue};
+
+    let runtime = selected.map(|(runtime, _)| runtime);
+    let error = |cause| table_publication_error(runtime, cause);
+    let check = || {
+        selected.map_or(Ok(()), |(runtime, allocation)| {
+            allocation.check(runtime).map_err(error)
+        })
+    };
+    check()?;
     if names.len() != columns.clone().count() {
         return Err(invalid_variable(
             "table: number of variable names must match number of variables",
         ));
     }
-    validate_unique_names(&names)?;
+    if let Some(owner) = selected.and_then(|(_, allocation)| allocation.control_owner()) {
+        // Store only borrowed keys. Sorting the exact scratch uses no second
+        // collection or string allocation, even for many variable names.
+        let mut keys = HostControlVec::with_capacity(names.len(), Some(&owner)).map_err(error)?;
+        for name in &names {
+            check()?;
+            keys.try_push(name.as_str())
+                .map_err(|_| invalid_variable("table: variable name extent changed"))?;
+        }
+        keys.sort_unstable();
+        check()?;
+        if let Some(duplicates) = keys.windows(2).find(|keys| keys[0] == keys[1]) {
+            return Err(invalid_variable(format!(
+                "table: duplicate variable name '{}'", duplicates[0]
+            )));
+        }
+    } else {
+        ensure_table_class_registered();
+        validate_unique_names(&names)?;
+    }
     let empty = names.is_empty();
     let height = if empty {
         requested_height
@@ -471,44 +534,74 @@ where
         }
         height
     };
-    if empty && height != 0 {
-        crate::context::host_allocation::require_unbounded_workspace(
-            runtime,
-            "table",
-            "empty-width constructor metadata requires an unrestricted workspace",
-        )?;
-    }
     if row_names.as_ref().is_some_and(|rows| rows.len() != height) {
         return Err(invalid_variable(
             "table: number of row names must match table height",
         ));
     }
-    let variables = crate::execution::structure::construct_struct_from_fields_in_optional_context(
-        runtime,
-        names.iter().map(String::as_str).zip(columns),
-    )?;
-    // Default property construction retains its existing domain metadata
-    // algorithm. Its complete finite-allocation contract is separate from
-    // this admitted argument/column generation boundary.
-    let properties = Value::Struct(default_properties_for_class(class_name, names, row_names));
+    let variable_fields = names.iter().map(String::as_str).zip(columns);
+    let variables = if let Some((runtime, allocation)) = selected {
+        structure::construct_struct_from_fields_in_captured_context(
+            runtime,
+            allocation,
+            variable_fields,
+        )?
+    } else {
+        structure::construct_struct_from_fields_in_optional_context(runtime, variable_fields)?
+    };
+    let properties = match selected {
+        Some((runtime, allocation)) if allocation.is_managed() => admitted_default_properties(
+            runtime,
+            allocation,
+            class_name,
+            &names,
+            row_names.as_deref(),
+        )?,
+        _ => RootedValue::in_optional_context(
+            Value::Struct(default_properties_for_class(class_name, names, row_names)),
+            runtime,
+        )?,
+    };
     let fields = [
         (TABLE_VARIABLES_FIELD, variables.value()),
-        (TABLE_PROPERTIES_FIELD, &properties),
-        (PROPERTIES_MEMBER, &properties),
+        (TABLE_PROPERTIES_FIELD, properties.value()),
+        (PROPERTIES_MEMBER, properties.value()),
     ];
     let height = if empty && height != 0 {
         Some(empty_height(height)?)
     } else {
         None
     };
-    let result = crate::execution::object::construct_object_from_borrowed_fields(
+    let fields = fields
+        .into_iter()
+        .chain(height.iter().map(|value| (TABLE_EMPTY_HEIGHT_FIELD, value)));
+    check()?;
+    let result = if let Some((runtime, allocation)) = selected {
+        object::construct_object_with_metadata_in_captured_context(
+            runtime,
+            allocation,
+            class_name.display_name(),
+            fields,
+            None,
+            None,
+        )?
+    } else {
+        object::construct_object_from_borrowed_fields(runtime, class_name.display_name(), fields)?
+    };
+    check()?;
+    Ok(result)
+}
+
+fn table_publication_error(
+    runtime: Option<&crate::context::RuntimeContext>,
+    cause: crate::context::host_allocation::HostAllocationError,
+) -> crate::RuntimeError {
+    crate::context::host_allocation::host_allocation_runtime_error(
         runtime,
-        class_name.display_name(),
-        fields
-            .into_iter()
-            .chain(height.iter().map(|value| (TABLE_EMPTY_HEIGHT_FIELD, value))),
-    )?;
-    Ok(result.into_value_and_lease().0)
+        "RunMat:table:HostAllocation",
+        "table: publication allocation authority changed or was insufficient",
+        cause,
+    )
 }
 
 pub(super) fn validate_column_heights(names: &[String], columns: &[Value]) -> BuiltinResult<usize> {

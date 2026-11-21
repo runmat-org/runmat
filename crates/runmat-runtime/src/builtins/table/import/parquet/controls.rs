@@ -94,7 +94,10 @@ impl ParquetReadOptions {
                 Some(ParquetReadControl::StartTime) => options.start_time = Some(value.clone()),
                 Some(ParquetReadControl::SampleRate) => options.sample_rate = Some(value.clone()),
                 Some(ParquetReadControl::TimeStep) => options.time_step = Some(value.clone()),
-                Some(ParquetReadControl::RowFilter) => options.row_filter = Some(value.clone()),
+                Some(ParquetReadControl::RowFilter) => {
+                    crate::builtins::table::builtins::row_filter::predicate(value)?;
+                    options.row_filter = Some(value.clone());
+                }
                 Some(ParquetReadControl::VariableNamingRule) => {
                     let label = scalar_text(value, "VariableNamingRule")?;
                     options.naming_rule = ParquetVariableNamingRule::parse_label(&label)
@@ -177,9 +180,6 @@ impl ParquetReadOptions {
                 return Err(invalid_argument(
                     "parquetread: StartTime requires SampleRate or TimeStep",
                 ));
-            }
-            if self.row_filter.is_some() {
-                return Err(invalid_argument("parquetread: RowFilter is not supported until rowfilter predicate execution is available"));
             }
             Ok(())
         }

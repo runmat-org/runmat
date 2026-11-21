@@ -23,6 +23,61 @@ impl ResourceLimits {
     }
 }
 
+/// Observe the current process limit used by the owned native child
+/// launcher. A missing or unsupported limit is distinct from a finite one.
+pub fn current_process_memory_limit() -> ProcessHostResult<Option<u64>> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
+        // getrlimit initializes the whole structure on success.
+        if unsafe { libc::getrlimit(libc::RLIMIT_AS, limit.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let limit = unsafe { limit.assume_init() }.rlim_cur;
+        return Ok((limit != libc::RLIM_INFINITY).then_some(limit as u64));
+    }
+    #[cfg(windows)]
+    {
+        use std::ptr::null_mut;
+        use windows_sys::Win32::System::JobObjects::{
+            IsProcessInJob, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+        let mut in_job = 0;
+        // A null job means membership in any job. This inspects this process
+        // only and never acquires a handle belonging to another user.
+        if unsafe { IsProcessInJob(GetCurrentProcess(), null_mut(), &mut in_job) } == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if in_job == 0 {
+            return Ok(None);
+        }
+        let mut info = std::mem::MaybeUninit::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>::uninit();
+        // With no explicit job handle this queries our immediate job only.
+        if unsafe {
+            QueryInformationJobObject(
+                null_mut(),
+                JobObjectExtendedLimitInformation,
+                info.as_mut_ptr().cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                null_mut(),
+            )
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let info = unsafe { info.assume_init() };
+        return Ok(
+            (info.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY != 0)
+                .then_some(info.ProcessMemoryLimit as u64),
+        );
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    Ok(None)
+}
+
 #[cfg(unix)]
 pub(super) fn configure(command: &mut Command, limits: ResourceLimits) {
     unsafe {

@@ -15,6 +15,13 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ));
         }
     }
+    if request.arguments.len() == 1 {
+        let mut filter = object(super::ROWFILTER_STANDARD_CLASS, &[]);
+        if let ValueKindFact::Object(object) = &mut filter.kind {
+            object.properties_complete = false;
+        }
+        return finish_fixed(entry, request, filter, diagnostics);
+    }
     let variables = if request.arguments.is_empty() {
         empty_cell()
     } else {
