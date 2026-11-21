@@ -4619,7 +4619,6 @@ fn file_datastore_default_binding_enforces_fixed_outputs_and_validates_discarded
     for name in [
         "BlockSize",
         "PreviewFcn",
-        "UniformRead",
         "AlternateFileSystemRoots",
         "CreateLocalCopy",
     ] {

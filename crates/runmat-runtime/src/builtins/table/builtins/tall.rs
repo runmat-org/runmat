@@ -492,9 +492,9 @@ mod tests {
             panic!("expected the tall plan object")
         };
         let plan = object.deferred_tall().expect("native plan");
-        assert_eq!(plan.underlying_class(), standard::DOUBLE);
-        let predicate = plan.is_tabular_plan();
-        assert_eq!(predicate.underlying_class(), standard::LOGICAL);
+        assert_eq!(plan.underlying_class(), Some(standard::DOUBLE));
+        let predicate = plan.is_tabular_plan().unwrap();
+        assert_eq!(predicate.underlying_class(), Some(standard::LOGICAL));
         assert!(matches!(
             predicate.evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(false))
@@ -507,8 +507,8 @@ mod tests {
             panic!("expected a tall table plan")
         };
         let table_plan = table.deferred_tall().expect("tall table plan");
-        assert_eq!(table_plan.underlying_class(), standard::TABLE);
-        let table_predicate = table_plan.is_tabular_plan();
+        assert_eq!(table_plan.underlying_class(), Some(standard::TABLE));
+        let table_predicate = table_plan.is_tabular_plan().unwrap();
         assert!(matches!(
             table_predicate.evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(true))
@@ -516,6 +516,7 @@ mod tests {
         assert!(matches!(
             table_predicate
                 .is_tabular_plan()
+                .unwrap()
                 .evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(false))
         ));
@@ -614,7 +615,7 @@ mod tests {
             panic!("assigned tail must preserve a deferred tall plan")
         };
         let suffix_plan = suffix_object.deferred_tall().expect("owned tall suffix");
-        assert_eq!(suffix_plan.underlying_class(), standard::UINT64);
+        assert_eq!(suffix_plan.underlying_class(), Some(standard::UINT64));
         let Some(DeferredTallEvaluation::RowSuffix { source, count }) =
             suffix_plan.evaluation_in(&owner.session_lease())
         else {
@@ -638,10 +639,11 @@ mod tests {
             panic!("expected a tall plan for the numeric datastore")
         };
         let numeric_plan = tall_numeric_datastore.deferred_tall().unwrap();
-        assert_eq!(numeric_plan.underlying_class(), standard::UINT64);
+        assert_eq!(numeric_plan.underlying_class(), Some(standard::UINT64));
         assert!(matches!(
             numeric_plan
                 .is_tabular_plan()
+                .unwrap()
                 .evaluation_in(&owner.session_lease()),
             Some(DeferredTallEvaluation::Logical(false))
         ));

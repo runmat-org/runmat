@@ -7,6 +7,7 @@ pub enum FileDatastoreOption {
     FileExtensions,
     IncludeSubfolders,
     ReadMode,
+    UniformRead,
 }
 
 impl FileDatastoreOption {
@@ -16,6 +17,7 @@ impl FileDatastoreOption {
             ("FileExtensions", Self::FileExtensions),
             ("IncludeSubfolders", Self::IncludeSubfolders),
             ("ReadMode", Self::ReadMode),
+            ("UniformRead", Self::UniformRead),
         ]
         .into_iter()
         .find_map(|(name, option)| text.eq_ignore_ascii_case(name).then_some(option))
@@ -132,9 +134,9 @@ pub const FILE_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
         label: "ds = fileDatastore(files, 'ReadFcn', reader, Name, Value...)",
         inputs: &[
             BuiltinParamDescriptor { name: "files", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Text file specifications retained without enumeration or opening files. Opaque payloads require RunMat extension mode." },
-            BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadFcn (required function handle in MATLAB mode), FileExtensions (default empty string array), IncludeSubfolders (default false), ReadMode ('file' or 'partialfile', default 'file'). Duplicate options use the last value." },
+            BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadFcn (required function handle in MATLAB mode), FileExtensions (default empty string array), IncludeSubfolders and UniformRead (both default false), ReadMode ('file' or 'partialfile', default 'file'). Duplicate options use the last value." },
         ],
-        outputs: &[BuiltinParamDescriptor { name: "ds", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar host fileDatastore value descriptor with Files, ReadFcn, FileExtensions, IncludeSubfolders, and ReadMode properties. Not a live file iterator." }],
+        outputs: &[BuiltinParamDescriptor { name: "ds", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar host fileDatastore descriptor with Files, ReadFcn, FileExtensions, IncludeSubfolders, ReadMode, and UniformRead. The descriptor is not a live cursor." }],
     }],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,

@@ -50,7 +50,7 @@ impl Source {
 pub struct DeferredTallPlan {
     session: Weak<()>,
     source: Source,
-    source_class: StaticClassIdentity,
+    source_class: Option<StaticClassIdentity>,
     operation: Operation,
 }
 
@@ -77,7 +77,7 @@ impl DeferredTallPlan {
         Self {
             session,
             source: Source::InMemory(source),
-            source_class,
+            source_class: Some(source_class),
             operation: Operation::Identity,
         }
     }
@@ -93,20 +93,21 @@ impl DeferredTallPlan {
         Self {
             session,
             source: Source::WholeRowArrayDatastore(source),
-            source_class,
+            source_class: Some(source_class),
             operation: Operation::Identity,
         }
     }
 
-    /// Retain a file-mode, nonuniform datastore descriptor. The producer
+    /// Retain a file-mode datastore descriptor. The producer
     /// authenticates the class, reader, and source generation before issuing
     /// a plan; execution still has to prove the exact live input authority.
-    pub fn file_datastore_cells(
+    pub fn file_datastore(
         session: Weak<()>,
         descriptor: Value,
         input_generation: Weak<()>,
         paths: Vec<PathBuf>,
         builtin_reader: Option<BuiltinId>,
+        uniform: bool,
     ) -> Self {
         Self {
             session,
@@ -116,26 +117,26 @@ impl DeferredTallPlan {
                 paths: paths.into(),
                 builtin_reader,
             },
-            source_class: standard::CELL,
+            source_class: (!uniform).then_some(standard::CELL),
             operation: Operation::Identity,
         }
     }
 
     /// Internal planning operation. Public dispatch still needs a pinned
     /// reference result for the carrier and evaluation boundary.
-    pub fn is_tabular_plan(&self) -> Self {
-        Self {
+    pub fn is_tabular_plan(&self) -> Option<Self> {
+        Some(Self {
             session: self.session.clone(),
             source: self.source.clone(),
-            source_class: self.underlying_class(),
+            source_class: Some(self.underlying_class()?),
             operation: Operation::IsTabular,
-        }
+        })
     }
 
-    pub fn underlying_class(&self) -> StaticClassIdentity {
+    pub fn underlying_class(&self) -> Option<StaticClassIdentity> {
         match self.operation {
             Operation::Identity | Operation::RowSuffix(_) => self.source_class,
-            Operation::IsTabular => standard::LOGICAL,
+            Operation::IsTabular => Some(standard::LOGICAL),
         }
     }
 
@@ -171,7 +172,12 @@ impl DeferredTallPlan {
             let suffix_rows = match self.operation {
                 Operation::Identity => None,
                 Operation::RowSuffix(count) => Some(count),
-                Operation::IsTabular => return Some(DeferredTallEvaluation::Logical(false)),
+                Operation::IsTabular => {
+                    return Some(DeferredTallEvaluation::Logical(matches!(
+                        self.source_class?,
+                        standard::TABLE | standard::TIMETABLE
+                    )));
+                }
             };
             return Some(DeferredTallEvaluation::FileDatastore {
                 descriptor,
@@ -183,9 +189,10 @@ impl DeferredTallPlan {
         }
         Some(match self.operation {
             Operation::Identity => DeferredTallEvaluation::Borrowed(self.source.gathered_value()?),
-            Operation::IsTabular => DeferredTallEvaluation::Logical(
-                self.source_class == standard::TABLE || self.source_class == standard::TIMETABLE,
-            ),
+            Operation::IsTabular => DeferredTallEvaluation::Logical(matches!(
+                self.source_class?,
+                standard::TABLE | standard::TIMETABLE
+            )),
             Operation::RowSuffix(count) => DeferredTallEvaluation::RowSuffix {
                 source: self.source.gathered_value()?,
                 count,

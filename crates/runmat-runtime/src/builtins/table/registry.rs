@@ -45,6 +45,7 @@ pub fn ensure_table_class_registered() {
                 "FileExtensions",
                 "IncludeSubfolders",
                 "ReadMode",
+                "UniformRead",
             ],
         );
         register_plain_object_class(PARQUET_DATASTORE_CLASS, &["Files", "ReadSize", "BlockSize"]);

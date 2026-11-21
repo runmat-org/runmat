@@ -14,6 +14,8 @@ use std::future::{poll_fn, Future};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;
 
+mod uniform;
+
 pub(super) fn capture(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
@@ -24,7 +26,7 @@ pub(super) fn capture(
     let generation = input
         .input_generation()
         .map_err(|source| filesystem("tall", source))?;
-    let reader = descriptor_reader(runtime, &descriptor, "tall")?;
+    let (reader, uniform) = descriptor_reader(runtime, &descriptor, "tall")?;
     let selected = select_reader(runtime, allocation, reader)?;
     let builtin_reader = selected
         .selected_target()
@@ -63,12 +65,13 @@ pub(super) fn capture(
             source,
         )
     })?;
-    Ok(DeferredTallPlan::file_datastore_cells(
+    Ok(DeferredTallPlan::file_datastore(
         runtime.session_lease(),
         descriptor,
         generation,
         paths,
         builtin_reader,
+        uniform,
     ))
 }
 
@@ -76,7 +79,7 @@ fn descriptor_reader<'a>(
     runtime: &RuntimeContext,
     descriptor: &'a ObjectInstance,
     caller: &'static str,
-) -> BuiltinResult<&'a Value> {
+) -> BuiltinResult<(&'a Value, bool)> {
     let issuance = crate::class_registry::issue_builtin_class_in_context(
         runtime,
         &FILE_DATASTORE_CLASS.owned(),
@@ -86,7 +89,7 @@ fn descriptor_reader<'a>(
         || descriptor.selected_class().is_some()
         || descriptor.has_native_payload()
         || descriptor.dynamic_property_count() != 0
-        || descriptor.property_count() != 5
+        || !matches!(descriptor.property_count(), 5 | 6)
         || !matches!(descriptor.property("ReadMode"), Some(Value::String(mode)) if mode.as_str().is_some_and(|mode| mode.eq_ignore_ascii_case("file")))
         || !matches!(
             descriptor.property("IncludeSubfolders"),
@@ -97,10 +100,16 @@ fn descriptor_reader<'a>(
     {
         return Err(unsupported(caller));
     }
-    descriptor
+    let uniform = match descriptor.property("UniformRead") {
+        Some(Value::Bool(uniform)) if descriptor.property_count() == 6 => *uniform,
+        None if descriptor.property_count() == 5 => false,
+        _ => return Err(unsupported(caller)),
+    };
+    let reader = descriptor
         .property("ReadFcn")
         .filter(|reader| reader.is_function_handle())
-        .ok_or_else(|| unsupported(caller))
+        .ok_or_else(|| unsupported(caller))?;
+    Ok((reader, uniform))
 }
 
 fn select_reader(
@@ -231,7 +240,7 @@ pub(super) async fn evaluate(
     let Value::Object(descriptor) = descriptor else {
         return Err(unsupported("gather"));
     };
-    let reader = descriptor_reader(runtime, descriptor, "gather")?;
+    let (reader, uniform) = descriptor_reader(runtime, descriptor, "gather")?;
     let input =
         SelectedPinnedInputView::capture().map_err(|source| filesystem("gather", source))?;
     let current = input
@@ -265,12 +274,21 @@ pub(super) async fn evaluate(
         interrupted: false,
     };
     let mut budget = runtime.cpu_cooperation();
-    let mut rows = VecDeque::new();
+    let mut rows = if uniform {
+        CollectedRows::Uniform(uniform::Suffix::new(suffix_rows))
+    } else {
+        CollectedRows::Cells(VecDeque::new())
+    };
     while let Some(observation) = batches.next().await? {
-        if suffix_rows.is_some_and(|count| rows.len() == count) {
-            rows.pop_front();
+        match &mut rows {
+            CollectedRows::Uniform(rows) => rows.append(runtime, allocation, observation)?,
+            CollectedRows::Cells(rows) => {
+                if suffix_rows.is_some_and(|count| rows.len() == count) {
+                    rows.pop_front();
+                }
+                rows.push_back(observation);
+            }
         }
-        rows.push_back(observation);
         batches
             .guard(async {
                 budget
@@ -281,25 +299,35 @@ pub(super) async fn evaluate(
             .await?;
     }
     batches.check()?;
-    let result = Value::Cell(
-        CellArray::new(
-            rows.iter().map(|row| row.value().clone()).collect(),
-            rows.len(),
-            1,
-        )
-        .map_err(|source| {
-            crate::build_runtime_error(source)
-                .with_builtin("gather")
-                .build()
-        })?,
-    );
-    let rooted = RootedValue::in_captured_context(result, runtime, allocation)?;
+    let rooted = match rows {
+        CollectedRows::Uniform(rows) => rows.finish(runtime, allocation)?,
+        CollectedRows::Cells(rows) => {
+            let result = Value::Cell(
+                CellArray::new(
+                    rows.iter().map(|row| row.value().clone()).collect(),
+                    rows.len(),
+                    1,
+                )
+                .map_err(|source| {
+                    crate::build_runtime_error(source)
+                        .with_builtin("gather")
+                        .build()
+                })?,
+            );
+            RootedValue::in_captured_context(result, runtime, allocation)?
+        }
+    };
     batches.check()?;
     Ok(rooted)
 }
 
+enum CollectedRows {
+    Cells(VecDeque<RootedValue>),
+    Uniform(uniform::Suffix),
+}
+
 fn unsupported(caller: &'static str) -> RuntimeError {
-    error(caller, "RunMat:tall:UnsupportedFileDatastore", "expected a file-mode datastore with an explicit immutable file list, default nonuniform reads, and an exact selected ReadFcn")
+    error(caller, "RunMat:tall:UnsupportedFileDatastore", "expected a file-mode datastore with an explicit immutable file list and an exact selected ReadFcn")
 }
 
 fn filesystem(caller: &'static str, source: std::io::Error) -> RuntimeError {
@@ -340,38 +368,38 @@ mod tests {
         let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
         let runtime =
             RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
-        let tail =
-            block_on(async {
-                let mut entries = Vec::new();
-                for (path, content) in [
-                    ("/data/first.txt", "first"),
-                    ("/data/second.txt", "second"),
-                    ("/data/last.txt", "last"),
-                ] {
-                    let version = base
-                        .publish_output(Path::new(path), content.as_bytes(), None)
-                        .await
-                        .unwrap();
-                    entries.push(PinnedEntry {
-                        path: path.to_owned(),
-                        content: PinnedContent::File {
-                            version_id: version,
-                            size: content.len() as u64,
-                        },
-                    });
-                }
-                let first_version = match &entries[0].content {
-                    PinnedContent::File { version_id, .. } => version_id.clone(),
-                    PinnedContent::Directory {} => unreachable!(),
-                };
-                let manifest = InputManifest {
-                    snapshot_id: "fixture".into(),
-                    entries,
-                };
-                let pinned =
-                    Arc::new(PinnedFsProvider::new(base.clone(), manifest.clone()).unwrap());
-                let selected = scope.pinned(pinned).unwrap();
-                let tail = selected
+        let tail = block_on(async {
+            let mut entries = Vec::new();
+            for (path, content) in [
+                ("/data/first.txt", "first"),
+                ("/data/second.txt", "second"),
+                ("/data/last.txt", "last"),
+                ("/data/rows-a.txt", "1 11\n2 12\n3 13\n"),
+                ("/data/rows-b.txt", "4 14\n5 15\n"),
+            ] {
+                let version = base
+                    .publish_output(Path::new(path), content.as_bytes(), None)
+                    .await
+                    .unwrap();
+                entries.push(PinnedEntry {
+                    path: path.to_owned(),
+                    content: PinnedContent::File {
+                        version_id: version,
+                        size: content.len() as u64,
+                    },
+                });
+            }
+            let first_version = match &entries[0].content {
+                PinnedContent::File { version_id, .. } => version_id.clone(),
+                PinnedContent::Directory {} => unreachable!(),
+            };
+            let manifest = InputManifest {
+                snapshot_id: "fixture".into(),
+                entries,
+            };
+            let pinned = Arc::new(PinnedFsProvider::new(base.clone(), manifest.clone()).unwrap());
+            let selected = scope.pinned(pinned).unwrap();
+            let tail = selected
                 .run(async {
                     let paths = Value::StringArray(
                         StringArray::new(
@@ -410,55 +438,103 @@ mod tests {
                             Some(&Value::CharArray(CharArray::new_row(text)))
                         );
                     }
-                let capture = {
-                    let _scope = runtime.enter();
-                    crate::console::begin_capture().unwrap()
-                };
-                let preview = crate::call_builtin_async_with_outputs_in_context(
-                    &runtime, "tail", &[source.value().clone(), Value::Num(1.0)], 0,
-                ).await.unwrap();
-                assert!(matches!(preview.value(), Value::OutputList(values) if values.is_empty()));
-                let text = capture.finish().unwrap();
-                assert!(text.contains("last") && !text.contains("second"));
+                    let capture = {
+                        let _scope = runtime.enter();
+                        crate::console::begin_capture().unwrap()
+                    };
+                    let preview = crate::call_builtin_async_with_outputs_in_context(
+                        &runtime,
+                        "tail",
+                        &[source.value().clone(), Value::Num(1.0)],
+                        0,
+                    )
+                    .await
+                    .unwrap();
+                    assert!(
+                        matches!(preview.value(), Value::OutputList(values) if values.is_empty())
+                    );
+                    let text = capture.finish().unwrap();
+                    assert!(text.contains("last") && !text.contains("second"));
+                    let paths = Value::StringArray(
+                        StringArray::new(
+                            vec!["rows-a.txt".into(), "rows-b.txt".into()],
+                            vec![2, 1],
+                        )
+                        .unwrap(),
+                    );
+                    let store = call(
+                        &runtime,
+                        "fileDatastore",
+                        &[
+                            paths,
+                            Value::from("ReadFcn"),
+                            Value::function_handle("readmatrix".into()),
+                            Value::from("UniformRead"),
+                            Value::Bool(true),
+                        ],
+                    )
+                    .await
+                    .unwrap();
+                    let source = call(&runtime, "tall", &[store.value().clone()])
+                        .await
+                        .unwrap();
+                    let Value::Object(object) = source.value() else {
+                        panic!("expected deferred uniform plan")
+                    };
+                    assert_eq!(object.deferred_tall().unwrap().underlying_class(), None);
+                    let suffix = call(&runtime, "tail", &[source.value().clone(), Value::Num(4.0)])
+                        .await
+                        .unwrap();
+                    let grouped = call(&runtime, "gather", &[suffix.value().clone()])
+                        .await
+                        .unwrap();
+                    let Value::Tensor(grouped) = grouped.value() else {
+                        panic!("expected numeric batches in one array")
+                    };
+                    assert_eq!(grouped.shape(), [4, 2]);
+                    assert_eq!(
+                        grouped.materialize_f64(),
+                        [2., 3., 4., 5., 12., 13., 14., 15.]
+                    );
                     tail
                 })
                 .await
                 .unwrap();
 
-                let replacement = scope
-                    .pinned(Arc::new(
-                        PinnedFsProvider::new(base.clone(), manifest).unwrap(),
-                    ))
-                    .unwrap();
-                replacement
-                    .run(async {
-                        let error = call(&runtime, "gather", &[tail.value().clone()])
-                            .await
-                            .unwrap_err();
-                        assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
-                    })
-                    .await
-                    .unwrap();
+            let replacement = scope
+                .pinned(Arc::new(
+                    PinnedFsProvider::new(base.clone(), manifest).unwrap(),
+                ))
+                .unwrap();
+            replacement
+                .run(async {
+                    let error = call(&runtime, "gather", &[tail.value().clone()])
+                        .await
+                        .unwrap_err();
+                    assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
+                })
+                .await
+                .unwrap();
 
-                // This version is still selected by the manifest but can no
-                // longer be read. Planning succeeds without inspecting bytes.
-                // Gathering must read the first file despite requesting the last.
-                base.remove_output(Path::new("/data/first.txt"), &first_version)
-                    .await
-                    .unwrap();
-                selected
-                    .run(async {
-                        let tail = call(&runtime, "tail", &[tail.value().clone(), Value::Num(1.0)])
-                            .await
-                            .unwrap();
-                        assert!(call(&runtime, "gather", &[tail.value().clone()])
-                            .await
-                            .is_err());
-                        tail
-                    })
-                    .await
-                    .unwrap()
-            });
+            // This version is still selected by the manifest but can no
+            // longer be read. Planning succeeds without inspecting bytes.
+            // Gathering must read the first file despite requesting the last.
+            base.remove_output(Path::new("/data/first.txt"), &first_version)
+                .await
+                .unwrap();
+            selected
+                .run(async {
+                    let tail = call(&runtime, "tail", &[tail.value().clone(), Value::Num(1.0)])
+                        .await
+                        .unwrap();
+                    assert!(call(&runtime, "gather", &[tail.value().clone()])
+                        .await
+                        .is_err());
+                    tail
+                })
+                .await
+                .unwrap()
+        });
         let error = block_on(crate::call_builtin_async_in_context(
             &runtime,
             "gather",
