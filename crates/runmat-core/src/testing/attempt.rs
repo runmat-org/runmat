@@ -584,16 +584,33 @@ mod tests {
     fn portable_class_attempt_uses_both_exact_fixture_declarations() {
         let sources = [
             (
-                "PortableBase.m",
-                r#"classdef PortableBase < matlab.unittest.TestCase
+                "PortableRoot.m",
+                r#"classdef PortableRoot < matlab.unittest.TestCase
   properties
     State = 0
   end
   methods
-    function obj = PortableBase(optional)
+    function obj = PortableRoot()
+      global frozenCtorOrder
       assert(nargin == 0);
+      assert(frozenCtorOrder == 12);
+      frozenCtorOrder = 123;
       assert(obj.State == 0);
-      obj.State = 7;
+      obj.State = 2;
+    end
+  end
+end"#,
+            ),
+            (
+                "PortableBase.m",
+                r#"classdef PortableBase < PortableRoot
+  methods
+    function obj = PortableBase(seed)
+      global frozenCtorOrder
+      assert(nargin == 1);
+      frozenCtorOrder = frozenCtorOrder * 10 + 2;
+      assert(obj.State == 2);
+      obj.State = seed;
     end
   end
   methods(TestClassSetup)
@@ -615,8 +632,23 @@ end"#,
                 "classdef PortableMiddle < PortableBase\nend",
             ),
             (
+                "PortableFirst.m",
+                r#"classdef PortableFirst < PortableMiddle
+  methods
+    function obj = PortableFirst()
+      global frozenCtorOrder
+      frozenCtorOrder = 1;
+      seed = 7;
+      obj@PortableMiddle(seed);
+      assert(frozenCtorOrder == 123);
+      assert(obj.State == 7);
+    end
+  end
+end"#,
+            ),
+            (
                 "PortableDerived.m",
-                r#"classdef PortableDerived < PortableMiddle
+                r#"classdef PortableDerived < PortableFirst
   methods(TestClassSetup)
     function prepare(testCase)
       assert(testCase.State == 10);

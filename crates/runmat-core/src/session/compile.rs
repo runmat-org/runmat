@@ -1448,7 +1448,7 @@ impl RunMatSession {
             // A selected class execution and its unchanged declaration-only
             // artifact can coexist without a shared callable origin.
             revision.program_revision = runmat_execution::DomainContribution::new(
-                "frozen-test-default-constructor-v2",
+                "frozen-test-default-constructor-v3",
                 runmat_execution::Digest::sha256(revision.source_digest.as_bytes()),
             )
             .and_then(|contribution| {

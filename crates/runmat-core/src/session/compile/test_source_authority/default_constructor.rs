@@ -9,7 +9,7 @@ use super::super::super::dynamic::{
 };
 use std::path::Path;
 
-use super::{CapturedTestSourceAuthority, CompanionSourceDiscovery, HashSet};
+use super::{authored_constructor, CapturedTestSourceAuthority, CompanionSourceDiscovery, HashSet};
 
 #[derive(Clone, Copy)]
 enum Location {
@@ -99,32 +99,40 @@ impl Plan {
                     )
                 }
                 ClassConstructorDeclaration::Body => {
-                    if authored_index.replace(classes.len()).is_some() {
-                        // The ordinary authored parent needs an implicit
-                        // constructor site of its own if it does not already
-                        // dispatch to the rest of this ancestry. Do not edit
-                        // its pre-initialization or jump over another body.
-                        return Err("frozen TestCase default construction requires an additional authored superclass initialization".into());
-                    }
+                    authored_index = Some(classes.len());
                 }
             }
             classes.push(parent);
         }
         let last_constructor = authored_index.unwrap_or(0);
         for (ordinal, stage) in classes.iter().enumerate().take(last_constructor + 1) {
-            if stage.authored != ClassConstructorDeclaration::Absent {
+            let invokes_parent = ordinal < last_constructor;
+            if stage.authored == ClassConstructorDeclaration::Body {
+                let Location::Companion(index) = stage.location else {
+                    unreachable!("the selected root is a generated default")
+                };
+                let discovered = &mut companions.statements[index];
+                let source = discovered
+                    .source
+                    .as_ref()
+                    .expect("checked frozen companion");
+                authored_constructor::prepare(
+                    &stage.class,
+                    &stage.parent,
+                    &mut discovered.statement,
+                    &source.text,
+                    invokes_parent,
+                )?;
                 continue;
             }
             let statement = match stage.location {
                 Location::Primary(index) => &mut primary[index],
                 Location::Companion(index) => &mut companions.statements[index].statement,
             };
-            // A default forwards the actual supplied inputs to its first
-            // declared parent. The test scheduler supplied none. If no
-            // authored initializer exists, the normal object owner already
-            // initialized all inherited property defaults in this receiver.
-            let invoke_parent = (ordinal < last_constructor).then_some(&stage.parent);
-            if !lower_default_constructor(&stage.class, statement, invoke_parent) {
+            // Only the scheduler root has a fixed zero-input contract.
+            // An intermediate default forwards explicit child arguments.
+            let invoke_parent = invokes_parent.then_some(&stage.parent);
+            if !lower_default_constructor(&stage.class, statement, invoke_parent, ordinal != 0) {
                 return Err("frozen TestCase default constructor changed its declaration".into());
             }
         }

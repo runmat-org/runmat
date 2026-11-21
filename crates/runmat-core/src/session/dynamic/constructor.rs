@@ -94,7 +94,7 @@ pub(super) fn lower_selected_root_default_constructor(
     ) {
         return Ok(None);
     }
-    Ok(lower_default_constructor(&requested, declaration, None).then_some(requested))
+    Ok(lower_default_constructor(&requested, declaration, None, false).then_some(requested))
 }
 
 /// Resolve the root from the exact test discovery coordinate before
@@ -171,6 +171,7 @@ pub(in crate::session) fn lower_default_constructor(
     requested: &runmat_types::ClassIdentity,
     declaration: &mut runmat_parser::Stmt,
     parent: Option<&runmat_types::ClassIdentity>,
+    forwards_inputs: bool,
 ) -> bool {
     use runmat_parser::{ClassMember, Expr, Stmt};
     let Stmt::ClassDef {
@@ -193,19 +194,20 @@ pub(in crate::session) fn lower_default_constructor(
     if class_constructor_declaration(requested, members) != ClassConstructorDeclaration::Absent {
         return false;
     }
-    // A selected TestRunner activation supplies exactly zero inputs. Lower
-    // its parent delegation through the same typed owner as authored calls.
+    // The root scheduler supplies zero inputs. A generated default entered
+    // by an authored child forwards its actual input sequence unchanged.
     let body = parent.map_or_else(Vec::new, |parent| {
-        vec![Stmt::Assign(
-            "obj".to_owned(),
-            Expr::SuperConstructorCall {
-                current_class: requested.display_name().to_owned(),
-                super_class: parent.display_name().to_owned(),
-                args: Vec::new(),
-                span: *span,
-            },
-            false,
-            *span,
+        let args = if forwards_inputs {
+            vec![Expr::IndexCell(
+                Box::new(Expr::Ident("varargin".to_owned(), *span)),
+                vec![Expr::Colon(*span)],
+                *span,
+            )]
+        } else {
+            Vec::new()
+        };
+        vec![superclass_initialization(
+            requested, parent, "obj", args, *span,
         )]
     });
     *declared = requested.display_name().to_owned();
@@ -213,7 +215,11 @@ pub(in crate::session) fn lower_default_constructor(
         attributes: Vec::new(),
         body: vec![Stmt::Function {
             name: leaf.to_owned(),
-            params: Vec::new(),
+            params: if forwards_inputs {
+                vec!["varargin".to_owned()]
+            } else {
+                Vec::new()
+            },
             outputs: vec!["obj".to_owned()],
             argument_validations: Vec::new(),
             argument_block_kinds: Vec::new(),
@@ -225,6 +231,26 @@ pub(in crate::session) fn lower_default_constructor(
         span: *span,
     });
     true
+}
+
+pub(in crate::session) fn superclass_initialization(
+    class: &runmat_types::ClassIdentity,
+    parent: &runmat_types::ClassIdentity,
+    output: &str,
+    args: Vec<runmat_parser::Expr>,
+    span: runmat_types::Span,
+) -> runmat_parser::Stmt {
+    runmat_parser::Stmt::Assign(
+        output.to_owned(),
+        runmat_parser::Expr::SuperConstructorCall {
+            current_class: class.display_name().to_owned(),
+            super_class: parent.display_name().to_owned(),
+            args,
+            span,
+        },
+        true,
+        span,
+    )
 }
 
 /// A registered class may ask the source loader for its unresolved constructor,
