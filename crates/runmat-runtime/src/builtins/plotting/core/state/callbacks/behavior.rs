@@ -34,7 +34,7 @@ pub(crate) fn retain_behavior_in_context(
 
 impl PlotCallableToken {
     pub(crate) fn shares_lease(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.value.0, &other.value.0)
+        self.value.0.0.ptr_eq(&other.value.0.0)
     }
 
     pub(crate) fn source_text(&self, runtime: &crate::context::RuntimeContext) -> Option<String> {

@@ -208,7 +208,7 @@ impl PlotRenderer {
         self.last_figure
             .as_ref()
             .and_then(|f| f.axes_metadata(axes_index))
-            .map(|m| m.legend_enabled)
+            .map(|m| m.legend_enabled && m.legend_style.visible)
             .unwrap_or(self.figure_show_legend)
     }
     pub fn overlay_legend_entries(&self) -> &Vec<LegendEntry> {

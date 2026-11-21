@@ -37,8 +37,7 @@ pub(super) fn reconcile(reg: &mut PlotRegistry, handle: FigureHandle, figure: &F
     );
     for (axes_index, meta) in figure.axes_metadata.iter().enumerate() {
         if meta.colorbar_enabled && !existing_axes.contains(&axes_index) {
-            let id = reg.next_plot_child_handle;
-            reg.next_plot_child_handle += 1;
+            let id = next_chart_alias();
             reg.plot_children.insert(
                 id,
                 PlotChildHandleState::ColorBar(ColorBarHandleState {

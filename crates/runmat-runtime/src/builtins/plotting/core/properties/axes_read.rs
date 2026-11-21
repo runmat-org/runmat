@@ -4,13 +4,39 @@ use super::super::state::{AxesPropertySnapshot, GraphicsPropertySelection};
 use super::*;
 use crate::execution::RootedValue;
 
+const AXES_DECORATIONS: &[PlotObjectKind] = &[
+    PlotObjectKind::Title,
+    PlotObjectKind::Subtitle,
+    PlotObjectKind::XLabel,
+    PlotObjectKind::YLabel,
+    PlotObjectKind::ZLabel,
+    PlotObjectKind::Legend,
+    PlotObjectKind::XAxis,
+    PlotObjectKind::YAxis,
+];
+
+fn selected_decorations(property: Option<&str>) -> &'static [PlotObjectKind] {
+    match property.map(canonical_property_name).as_deref() {
+        None | Some("children") => AXES_DECORATIONS,
+        Some("title") => &[PlotObjectKind::Title],
+        Some("subtitle") => &[PlotObjectKind::Subtitle],
+        Some("xlabel") => &[PlotObjectKind::XLabel],
+        Some("ylabel") => &[PlotObjectKind::YLabel],
+        Some("zlabel") => &[PlotObjectKind::ZLabel],
+        Some("legend") => &[PlotObjectKind::Legend],
+        Some("xaxis") => &[PlotObjectKind::XAxis],
+        Some("yaxis") => &[PlotObjectKind::YAxis],
+        _ => &[],
+    }
+}
+
 pub(super) fn get_compatibility(
     handle: FigureHandle,
     index: usize,
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let snapshot = super::super::state::axes_property_snapshot_alias(handle, index)
+    let snapshot = super::super::state::axes_property_snapshot_alias(handle, index, selected_decorations(property), property.is_none())
         .map_err(|error| map_figure_error(builtin, error))?;
     render(snapshot, property, None, builtin)
 }
@@ -21,7 +47,7 @@ pub(super) fn get_selected(
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     let snapshot = selection
-        .axes_snapshot()
+        .axes_snapshot(selected_decorations(property), property.is_none())
         .map_err(|error| map_figure_error(builtin, error))?;
     let typed_children = if snapshot.meta.presentation
         == runmat_plot::plots::figure::AxesPresentation::Ui
@@ -51,6 +77,7 @@ fn render(
         selection,
         handle,
         index: axes_index,
+        alias,
         meta,
         axes,
         display_bounds,
@@ -58,7 +85,12 @@ fn render(
         y_limits,
         z_limits,
         color_limits,
+        decorations,
     } = snapshot;
+    let object = |kind: PlotObjectKind| decorations[kind as usize].map_or_else(
+        || handles_value(Vec::new()),
+        Value::Num,
+    );
     let displayed_axis = |axis| -> BuiltinResult<Value> {
         Ok(limit_value(match axis {
             AxisLimitAxis::X => x_limits,
@@ -83,7 +115,7 @@ fn render(
                 PlotObjectKind::Legend,
             ]
             .into_iter()
-            .map(|kind| super::super::state::encode_plot_object_handle(handle, axes_index, kind))
+            .filter_map(|kind| decorations[kind as usize])
             .collect(),
         )
     };
@@ -106,7 +138,7 @@ fn render(
             let mut st = runmat_value::UnboundedStructValueBuilder::new();
             st.insert(
                 "Handle",
-                Value::Num(super::super::state::encode_axes_handle(handle, axes_index)),
+                Value::Num(alias.ok_or_else(|| map_figure_error(builtin, super::super::state::FigureError::InvalidAxesHandle))?),
             );
             st.insert("Figure", Value::Num(handle.as_u32() as f64));
             st.insert("Rows", Value::Num(axes.rows as f64));
@@ -114,69 +146,40 @@ fn render(
             st.insert("Index", Value::Num((axes_index + 1) as f64));
             st.insert(
                 "Title",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::Title,
-                )),
+                object(PlotObjectKind::Title),
             );
             st.insert(
                 "Subtitle",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::Subtitle,
-                )),
+                object(PlotObjectKind::Subtitle),
             );
             st.insert(
                 "XLabel",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::XLabel,
-                )),
+                object(PlotObjectKind::XLabel),
             );
             st.insert(
                 "YLabel",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::YLabel,
-                )),
+                object(PlotObjectKind::YLabel),
             );
             st.insert(
                 "ZLabel",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::ZLabel,
-                )),
+                object(PlotObjectKind::ZLabel),
             );
             st.insert(
                 "Legend",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::Legend,
-                )),
+                object(PlotObjectKind::Legend),
             );
             st.insert(
                 "XAxis",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::XAxis,
-                )),
+                object(PlotObjectKind::XAxis),
             );
             st.insert(
                 "YAxis",
-                Value::Num(super::super::state::encode_plot_object_handle(
-                    handle,
-                    axes_index,
-                    PlotObjectKind::YAxis,
-                )),
+                object(PlotObjectKind::YAxis),
             );
-            st.insert("LegendVisible", Value::Bool(meta.legend_enabled));
+            st.insert(
+                "LegendVisible",
+                Value::Bool(meta.legend_enabled && meta.legend_style.visible),
+            );
             st.insert("Type", Value::String("axes".into()));
             st.insert("Parent", parent()?);
             st.insert("Position", figure_position_value(meta.position));
@@ -287,46 +290,14 @@ fn render(
             st.insert("YDir", Value::String(meta.y_direction.as_str().into()));
             Ok(Value::Struct(st.finish()))
         }
-        Some("title") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::Title,
-        ))),
-        Some("subtitle") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::Subtitle,
-        ))),
-        Some("xlabel") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::XLabel,
-        ))),
-        Some("ylabel") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::YLabel,
-        ))),
-        Some("zlabel") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::ZLabel,
-        ))),
-        Some("legend") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::Legend,
-        ))),
-        Some("xaxis") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::XAxis,
-        ))),
-        Some("yaxis") => Ok(Value::Num(super::super::state::encode_plot_object_handle(
-            handle,
-            axes_index,
-            PlotObjectKind::YAxis,
-        ))),
+        Some("title") => Ok(object(PlotObjectKind::Title)),
+        Some("subtitle") => Ok(object(PlotObjectKind::Subtitle)),
+        Some("xlabel") => Ok(object(PlotObjectKind::XLabel)),
+        Some("ylabel") => Ok(object(PlotObjectKind::YLabel)),
+        Some("zlabel") => Ok(object(PlotObjectKind::ZLabel)),
+        Some("legend") => Ok(object(PlotObjectKind::Legend)),
+        Some("xaxis") => Ok(object(PlotObjectKind::XAxis)),
+        Some("yaxis") => Ok(object(PlotObjectKind::YAxis)),
         Some("view") => {
             let az = meta.view_azimuth_deg.unwrap_or(-37.5) as f64;
             let el = meta.view_elevation_deg.unwrap_or(30.0) as f64;
@@ -402,7 +373,7 @@ fn render(
             Ok(figure_position_value(meta.position))
         }
         Some("units") => Ok(Value::string(meta.units)),
-        Some("legendvisible") => Ok(Value::Bool(meta.legend_enabled)),
+        Some("legendvisible") => Ok(Value::Bool(meta.legend_enabled && meta.legend_style.visible)),
         Some("children") => Ok(children()),
         Some(other) => Err(plotting_error(
             builtin,

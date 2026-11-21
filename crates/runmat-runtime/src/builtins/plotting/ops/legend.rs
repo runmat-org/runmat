@@ -56,7 +56,7 @@ pub fn legend_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResu
     set_legend_for_axes(
         command.target.0,
         command.target.1,
-        command.enabled,
+        command.edit,
         command.labels.as_deref(),
         Some(command.style),
     )
@@ -137,11 +137,26 @@ mod tests {
         assert!(fig.axes_metadata(0).unwrap().legend_enabled);
 
         legend_builtin(crate::builtins::common::test_support::builtin_arguments(
-            vec![ax],
+            vec![ax.clone(), Value::String("hide".into())],
         ))
         .unwrap();
         let fig = clone_figure(figure).unwrap();
         assert!(fig.axes_metadata(0).unwrap().legend_enabled);
+        assert!(!fig.legend_is_visible());
+
+        legend_builtin(crate::builtins::common::test_support::builtin_arguments(
+            vec![ax.clone(), Value::String("off".into())],
+        ))
+        .unwrap();
+        let fig = clone_figure(figure).unwrap();
+        assert!(!fig.axes_metadata(0).unwrap().legend_enabled);
+
+        legend_builtin(crate::builtins::common::test_support::builtin_arguments(
+            vec![ax],
+        ))
+        .unwrap();
+        let fig = clone_figure(figure).unwrap();
+        assert!(fig.legend_is_visible());
 
         legend_builtin(crate::builtins::common::test_support::builtin_arguments(
             vec![

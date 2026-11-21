@@ -1643,7 +1643,7 @@ fn draw_3d_orientation_gizmo(canvas: &mut Canvas, axes: &AxesView) {
 }
 
 fn draw_legend_for_axes(canvas: &mut Canvas, figure: &Figure, axes: &AxesView) {
-    if !figure.legend_enabled {
+    if !figure.legend_is_visible() {
         return;
     }
     let entries = figure.legend_entries();

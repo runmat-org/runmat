@@ -24,8 +24,8 @@ pub(crate) fn current_axes_handle_for_figure_for_property(
     handle: FigureHandle,
 ) -> Result<f64, FigureError> {
     let mut reg = property.registry(PropertyLocation::Figure(handle))?;
-    let state = get_state_for_query(&mut reg, handle);
-    Ok(encode_axes_handle(handle, state.active_axes))
+    let index = get_state_for_query(&mut reg, handle).active_axes;
+    graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, index)
 }
 
 pub(crate) fn current_axes_state_for_property(

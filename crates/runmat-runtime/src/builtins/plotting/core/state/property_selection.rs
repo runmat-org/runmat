@@ -248,6 +248,10 @@ impl GraphicsPropertySelection {
                             .receiver
                             .as_ref()
                             .is_some_and(|owned| owned.shares_lease(&self.receiver))
+                        && match entry.state.as_ref() {
+                            PlotChildHandleState::Decoration(decoration) => decoration.is_live(registry),
+                            _ => true,
+                        }
                 }),
             _ => false,
         };

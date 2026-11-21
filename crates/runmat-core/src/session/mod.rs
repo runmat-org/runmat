@@ -508,6 +508,7 @@ impl Drop for RunMatSession {
         if let Some(callbacks) = self.graphics_callbacks.take() {
             callbacks.close();
         }
+        self.retire_graphics_app_data();
         // Forced disposal has no native completion acknowledgement. Revoke
         // MEX callback authority explicitly before closing its dependent
         // local-task driver; a service/context/session Rc cycle means waiting

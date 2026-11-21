@@ -2353,6 +2353,7 @@ impl RunMatWasm {
             session.revoke_selected_fea_draft_authority();
             session.cancel_execution();
             session.shutdown_local_tasks();
+            session.retire_graphics_app_data();
             if let Err(err) = session.clear_variables() {
                 warn!("RunMat wasm: disposed workspace cleanup failed: {err}");
             }

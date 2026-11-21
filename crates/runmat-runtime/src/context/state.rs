@@ -13,6 +13,14 @@ use crate::source_context::SourceInfo;
 #[derive(Default)]
 pub(crate) struct SessionResourceCleanup(pub(crate) RefCell<Vec<Box<dyn FnOnce()>>>);
 
+#[cfg(feature = "plot-core")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GraphicsAppDataState {
+    Empty,
+    Populated,
+    Retired,
+}
+
 impl std::fmt::Debug for SessionResourceCleanup {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -84,7 +92,9 @@ pub struct RuntimeContextState {
     /// their issuing session and disappear at session teardown.
     #[cfg(feature = "plot-core")]
     pub(crate) graphics_values:
-        RefCell<HashMap<u64, crate::builtins::plotting::state::callbacks::GraphicsValueRoot>>,
+        RefCell<crate::builtins::plotting::state::callbacks::GraphicsRootStore>,
+    #[cfg(feature = "plot-core")]
+    pub(crate) graphics_app_data: Cell<GraphicsAppDataState>,
     pub(crate) events: RefCell<crate::EventRegistry>,
     pub(crate) runmat_extensions_enabled: Cell<bool>,
     pub(crate) language_mode: Cell<super::RuntimeLanguageMode>,
@@ -149,7 +159,9 @@ impl RuntimeContextState {
             test_contexts: RefCell::new(Vec::new()),
             constructor_receivers: RefCell::new(Vec::new()),
             #[cfg(feature = "plot-core")]
-            graphics_values: RefCell::new(HashMap::new()),
+            graphics_values: RefCell::new(Default::default()),
+            #[cfg(feature = "plot-core")]
+            graphics_app_data: Cell::new(GraphicsAppDataState::Empty),
             events: RefCell::new(crate::EventRegistry::default()),
             runmat_extensions_enabled: Cell::new(false),
             computational_threads: Cell::new(
@@ -177,6 +189,12 @@ impl Drop for RuntimeContextState {
         // builtin modules. No RefCell borrow survives a callback.
         for cleanup in self.resource_cleanup.0.get_mut().drain(..) {
             cleanup();
+        }
+        #[cfg(feature = "plot-core")]
+        if self.graphics_app_data.replace(GraphicsAppDataState::Retired)
+            == GraphicsAppDataState::Populated
+        {
+            crate::builtins::plotting::state::app_data::retire_session(self.local_identity);
         }
     }
 }

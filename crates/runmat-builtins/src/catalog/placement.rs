@@ -46,8 +46,9 @@ pub enum BuiltinFusionPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum BuiltinDistributedPolicy {
     Unsupported,
-    /// Pass execution-owned handles to a builtin whose declared purpose is
-    /// metadata or identity inspection. The builtin must not read partitions.
+    /// Pass execution-owned handles through unchanged for metadata,
+    /// identity, or opaque value operations. The builtin must not read
+    /// partitions through this route.
     InspectHandles,
     /// Let the selected builtin request a global row suffix from the owner.
     /// The dispatcher passes the handle through without reading partitions.

@@ -35,7 +35,7 @@ impl PreparedPlotTarget {
         }
         let mut children = Vec::with_capacity(surfaces.len());
         {
-            let mut reg = self
+            let _registry = self
                 .property
                 .registry(PropertyLocation::Axes(self.handle, self.axes))
                 .map_err(|source| {
@@ -52,10 +52,7 @@ impl PreparedPlotTarget {
                     source,
                 )
             })?;
-            let start = reg.next_plot_child_handle;
-            let end = start
-                .checked_add(count)
-                .filter(|end| *end <= (1u64 << 53))
+            let ids = receiver_alias::reserve_chart_aliases(count)
                 .ok_or_else(|| {
                     crate::builtins::plotting::plotting_error(
                         builtin,
@@ -63,8 +60,7 @@ impl PreparedPlotTarget {
                     )
                 })?;
             // Issued IDs are never reused, including on later failure.
-            reg.next_plot_child_handle = end;
-            for id in start..end {
+            for id in ids {
                 let receiver =
                     graphics_receiver::issue_graphics_receiver(GraphicsReceiverKind::PlotChild {
                         id,

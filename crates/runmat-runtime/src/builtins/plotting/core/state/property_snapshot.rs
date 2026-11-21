@@ -9,7 +9,7 @@ pub(crate) struct FigurePropertySnapshot {
     pub(crate) position: [f64; 4],
     pub(crate) axes: Vec<f64>,
     pub(crate) current_axes: Option<f64>,
-    pub(crate) has_sg_title: bool,
+    pub(crate) sg_title: Option<f64>,
     pub(crate) tag: String,
     pub(crate) waitbar: Option<WaitbarState>,
 }
@@ -18,6 +18,7 @@ pub(crate) struct AxesPropertySnapshot {
     pub(crate) selection: Option<GraphicsPropertySelection>,
     pub(crate) handle: FigureHandle,
     pub(crate) index: usize,
+    pub(crate) alias: Option<f64>,
     pub(crate) meta: runmat_plot::plots::AxesMetadata,
     pub(crate) axes: FigureAxesState,
     pub(crate) display_bounds: AxisDisplayBoundsSnapshot,
@@ -25,19 +26,23 @@ pub(crate) struct AxesPropertySnapshot {
     pub(crate) y_limits: Option<(f64, f64)>,
     pub(crate) z_limits: Option<(f64, f64)>,
     pub(crate) color_limits: Option<(f64, f64)>,
+    pub(crate) decorations: [Option<f64>; 10],
 }
 
 pub(crate) fn axes_property_snapshot_alias(
     handle: FigureHandle,
     index: usize,
+    decorations: &[PlotObjectKind],
+    with_alias: bool,
 ) -> Result<AxesPropertySnapshot, FigureError> {
-    axes_snapshot_from_registry(&mut registry(), handle, index, None)
+    axes_snapshot_from_registry(&mut registry(), handle, index, None, decorations, with_alias)
 }
 
 pub(crate) fn figure_property_snapshot_alias(
     handle: FigureHandle,
+    with_sg_title: bool,
 ) -> Result<FigurePropertySnapshot, FigureError> {
-    let registry = registry();
+    let mut registry = registry();
     let state = registry
         .figures
         .get(&handle)
@@ -55,11 +60,15 @@ pub(crate) fn figure_property_snapshot_alias(
     } else {
         None
     };
-    figure_snapshot_from_registry(&registry, handle, selection)
+    figure_snapshot_from_registry(&mut registry, handle, selection, with_sg_title)
 }
 
 impl GraphicsPropertySelection {
-    pub(crate) fn axes_snapshot(&self) -> Result<AxesPropertySnapshot, FigureError> {
+    pub(crate) fn axes_snapshot(
+        &self,
+        decorations: &[PlotObjectKind],
+        with_alias: bool,
+    ) -> Result<AxesPropertySnapshot, FigureError> {
         let GraphicsReceiverKind::Axes { index, .. } = self.receiver().kind() else {
             return Err(FigureError::InvalidAxesHandle);
         };
@@ -70,15 +79,17 @@ impl GraphicsPropertySelection {
             self.figure_handle(),
             index,
             Some(self.clone()),
+            decorations,
+            with_alias,
         )
     }
-    pub(crate) fn figure_snapshot(&self) -> Result<FigurePropertySnapshot, FigureError> {
+    pub(crate) fn figure_snapshot(&self, with_sg_title: bool) -> Result<FigurePropertySnapshot, FigureError> {
         if !matches!(self.receiver().kind(), GraphicsReceiverKind::Figure { .. }) {
             return Err(FigureError::InvalidPlotObjectHandle);
         }
-        let registry = registry();
+        let mut registry = registry();
         self.validate(&registry)?;
-        figure_snapshot_from_registry(&registry, self.figure_handle(), Some(self.clone()))
+        figure_snapshot_from_registry(&mut registry, self.figure_handle(), Some(self.clone()), with_sg_title)
     }
 }
 
@@ -87,7 +98,16 @@ fn axes_snapshot_from_registry(
     handle: FigureHandle,
     index: usize,
     selection: Option<GraphicsPropertySelection>,
+    decorations: &[PlotObjectKind],
+    with_alias: bool,
 ) -> Result<AxesPropertySnapshot, FigureError> {
+    let mut selected = [None; 10];
+    for &kind in decorations {
+        selected[kind as usize] = decoration::decoration_handle_in_registry(registry, handle, index, kind)?;
+    }
+    let alias = with_alias
+        .then(|| graphics_receiver::publish_axes_alias_in_registry(registry, handle, index))
+        .transpose()?;
     let state = registry
         .figures
         .get_mut(&handle)
@@ -106,6 +126,7 @@ fn axes_snapshot_from_registry(
         selection,
         handle,
         index,
+        alias,
         meta,
         axes: FigureAxesState {
             handle,
@@ -118,20 +139,33 @@ fn axes_snapshot_from_registry(
         y_limits,
         z_limits,
         color_limits,
+        decorations: selected,
     })
 }
 
 fn figure_snapshot_from_registry(
-    registry: &PlotRegistry,
+    registry: &mut PlotRegistry,
     handle: FigureHandle,
     selection: Option<GraphicsPropertySelection>,
+    with_sg_title: bool,
 ) -> Result<FigurePropertySnapshot, FigureError> {
+    let sg_title = if with_sg_title {
+        decoration::decoration_handle_in_registry(registry, handle, 0, PlotObjectKind::SuperTitle)?
+    } else {
+        None
+    };
+    let mut axes = axes_handles_from_registry(registry, handle)?;
+    axes.extend(super::colorbar::handles_in_registry(registry, handle));
+    let active = registry.figures.get(&handle).and_then(|state| {
+        state.figure.axes_is_live(state.active_axes).then_some(state.active_axes)
+    });
+    let current_axes = active
+        .map(|index| graphics_receiver::publish_axes_alias_in_registry(registry, handle, index))
+        .transpose()?;
     let state = registry
         .figures
         .get(&handle)
         .ok_or(FigureError::InvalidHandle(handle.as_u32()))?;
-    let mut axes = axes_handles_from_state(state, handle);
-    axes.extend(super::colorbar::handles_in_registry(registry, handle));
     Ok(FigurePropertySnapshot {
         selection,
         handle,
@@ -143,11 +177,8 @@ fn figure_snapshot_from_registry(
             authored
         },
         axes,
-        current_axes: state
-            .figure
-            .axes_is_live(state.active_axes)
-            .then(|| encode_axes_handle(handle, state.active_axes)),
-        has_sg_title: state.figure.sg_title.is_some(),
+        current_axes,
+        sg_title,
         tag: state.tag.clone(),
         waitbar: state.waitbar.clone(),
     })

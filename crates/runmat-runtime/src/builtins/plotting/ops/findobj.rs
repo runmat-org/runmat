@@ -496,76 +496,15 @@ fn child_handles(handle: f64) -> crate::BuiltinResult<Vec<f64>> {
 fn figure_children(figure: FigureHandle) -> crate::BuiltinResult<Vec<f64>> {
     let mut children = state::axes_handles_for_figure(figure)
         .map_err(|err| map_figure_error(BUILTIN_NAME, err))?;
-    if state::figure_has_sg_title(figure) {
-        children.push(state::encode_plot_object_handle(
-            figure,
-            0,
-            PlotObjectKind::SuperTitle,
-        ));
-    }
+    children.extend(state::decoration_handle(figure, 0, PlotObjectKind::SuperTitle)
+        .map_err(|err| map_figure_error(BUILTIN_NAME, err))?);
     Ok(children)
 }
 
 fn axes_children(figure: FigureHandle, axes_index: usize) -> crate::BuiltinResult<Vec<f64>> {
-    let meta = state::axes_metadata_snapshot(figure, axes_index)
-        .map_err(|err| map_figure_error(BUILTIN_NAME, err))?;
     let mut children = state::plot_child_handles_for_axes(figure, axes_index);
-    if meta.title.is_some() {
-        children.push(state::encode_plot_object_handle(
-            figure,
-            axes_index,
-            PlotObjectKind::Title,
-        ));
-    }
-    if meta.subtitle.is_some() {
-        children.push(state::encode_plot_object_handle(
-            figure,
-            axes_index,
-            PlotObjectKind::Subtitle,
-        ));
-    }
-    if meta.x_label.is_some() {
-        children.push(state::encode_plot_object_handle(
-            figure,
-            axes_index,
-            PlotObjectKind::XLabel,
-        ));
-    }
-    if meta.y_label.is_some() {
-        children.push(state::encode_plot_object_handle(
-            figure,
-            axes_index,
-            PlotObjectKind::YLabel,
-        ));
-    }
-    if meta.z_label.is_some() {
-        children.push(state::encode_plot_object_handle(
-            figure,
-            axes_index,
-            PlotObjectKind::ZLabel,
-        ));
-    }
-    children.push(state::encode_plot_object_handle(
-        figure,
-        axes_index,
-        PlotObjectKind::XAxis,
-    ));
-    children.push(state::encode_plot_object_handle(
-        figure,
-        axes_index,
-        PlotObjectKind::YAxis,
-    ));
-    if meta.legend_enabled
-        && !state::legend_entries_snapshot(figure, axes_index)
-            .map_err(|err| map_figure_error(BUILTIN_NAME, err))?
-            .is_empty()
-    {
-        children.push(state::encode_plot_object_handle(
-            figure,
-            axes_index,
-            PlotObjectKind::Legend,
-        ));
-    }
+    children.extend(state::discover_axes_decorations(figure, axes_index)
+        .map_err(|err| map_figure_error(BUILTIN_NAME, err))?);
     Ok(children)
 }
 
@@ -1088,16 +1027,16 @@ mod tests {
         assert_eq!(
             rulers,
             vec![
-                state::encode_plot_object_handle(
+                state::decoration_handle(
                     axes.handle,
                     axes.active_index,
                     PlotObjectKind::XAxis
-                ),
-                state::encode_plot_object_handle(
+                ).unwrap().unwrap(),
+                state::decoration_handle(
                     axes.handle,
                     axes.active_index,
                     PlotObjectKind::YAxis
-                ),
+                ).unwrap().unwrap(),
             ]
         );
     }

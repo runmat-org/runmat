@@ -21,7 +21,7 @@ impl GraphicsType {
             "root" => Self::Root,
             "figure" => Self::Figure,
             "axes" => Self::Axes,
-            "ruler" => Self::Ruler,
+            "ruler" | "numericruler" => Self::Ruler,
             "xaxis" => Self::XAxis,
             "yaxis" => Self::YAxis,
             "legend" => Self::Legend,
@@ -58,6 +58,8 @@ impl GraphicsType {
             Self::Figure => identity == class::FIGURE,
             Self::Axes => identity == class::AXES,
             Self::Text => identity == class::GRAPHICS_TEXT,
+            Self::Legend => identity == class::GRAPHICS_LEGEND,
+            Self::Ruler => identity == class::GRAPHICS_NUMERIC_RULER,
             Self::FunctionSurface => {
                 identity == class::GRAPHICS_FUNCTION_SURFACE
                     || identity == class::GRAPHICS_PARAMETERIZED_FUNCTION_SURFACE
@@ -82,7 +84,14 @@ impl GraphicsType {
                     )
             }
             PlotHandle::Text(_, _, _) => matches!(self, Self::Text),
-            PlotHandle::PlotChild(_, child) => self.matches_class(child.class_identity()),
+            PlotHandle::PlotChild(_, child) => match child.as_ref() {
+                crate::builtins::plotting::state::PlotChildHandleState::Decoration(decoration) => {
+                    self.matches_class(child.class_identity())
+                        || matches!((self, decoration.kind),
+                            (Self::XAxis, PlotObjectKind::XAxis) | (Self::YAxis, PlotObjectKind::YAxis))
+                }
+                _ => self.matches_class(child.class_identity()),
+            },
         }
     }
 }

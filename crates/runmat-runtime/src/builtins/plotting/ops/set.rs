@@ -385,7 +385,9 @@ mod tests {
         let fig = clone_figure(figure).unwrap();
         let meta = fig.axes_metadata(0).unwrap();
         assert_eq!(meta.legend_style.location.as_deref(), Some("southwest"));
-        assert!(!meta.legend_enabled);
+        assert!(meta.legend_enabled);
+        assert!(!meta.legend_style.visible);
+        assert!(!fig.legend_is_visible());
     }
 
     #[test]
