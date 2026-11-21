@@ -491,6 +491,44 @@ pub(crate) fn register_failure_callback(
     callback: runmat_value::Value,
     include_assumptions: bool,
 ) -> crate::BuiltinResult<()> {
+    let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
+    register_failure_action(
+        runtime,
+        receiver,
+        super::FailureDiagnosticAction::Callable(callback),
+        include_assumptions,
+    )
+}
+
+pub(crate) fn try_register_failure_figure(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    diagnostic: &runmat_value::Value,
+    include_assumptions: bool,
+) -> crate::BuiltinResult<bool> {
+    let Some(execution) = runtime else {
+        return Ok(false);
+    };
+    let Some(figure) =
+        super::figure_diagnostic::FigureDiagnostic::from_value(execution, diagnostic)?
+    else {
+        return Ok(false);
+    };
+    register_failure_action(
+        runtime,
+        receiver,
+        super::FailureDiagnosticAction::Figure(figure),
+        include_assumptions,
+    )?;
+    Ok(true)
+}
+
+fn register_failure_action(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    action: super::FailureDiagnosticAction,
+    include_assumptions: bool,
+) -> crate::BuiltinResult<()> {
     let error = |message| {
         crate::build_runtime_error(message)
             .with_identifier("RunMat:Testing:InvalidFailureDiagnostic")
@@ -498,7 +536,6 @@ pub(crate) fn register_failure_callback(
             .build()
     };
     let state = selected_failure_context(runtime, receiver).map_err(error)?;
-    let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
     let mut state = state.borrow_mut();
     if ordinary_command_limit_reached(&state) {
         return Err(error(
@@ -513,7 +550,7 @@ pub(crate) fn register_failure_callback(
         .register(
             &state.active.execution,
             state.active.scope.clone(),
-            callback,
+            action,
             include_assumptions,
             state.limits.max_diagnostics_per_attempt as usize,
         )
@@ -568,18 +605,34 @@ pub(crate) async fn evaluate_active_failure_callbacks(
             runtime,
             callbacks,
             context.limits.max_output_bytes_per_attempt as usize,
+            context.local_artifacts.clone(),
         ))
     };
-    if let Some((runtime, callbacks, mut bytes_left)) = select() {
-        for (id, callback) in &callbacks.calls {
-            let Some(text) =
-                super::failure_callbacks::evaluate_active(&runtime, callback.clone(), bytes_left)
-                    .await
-            else {
+    if let Some((runtime, callbacks, mut bytes_left, artifacts)) = select() {
+        for (id, action) in &callbacks.calls {
+            if bytes_left == 0 || runtime.is_cancelled() {
                 break;
+            }
+            let (message, receipt) = match action {
+                super::FailureDiagnosticAction::Callable(callback) => {
+                    let Some(text) = super::failure_callbacks::evaluate_active(
+                        &runtime,
+                        callback.clone(),
+                        bytes_left,
+                    )
+                    .await
+                    else {
+                        break;
+                    };
+                    (text, None)
+                }
+                super::FailureDiagnosticAction::Figure(figure) => {
+                    let result = figure.evaluate(&runtime, artifacts.as_ref()).await;
+                    (result.message, result.artifact_receipt)
+                }
             };
-            bytes_left -= text.len();
-            diagnostic.append_failure_callback_text(*id, text);
+            bytes_left = bytes_left.saturating_sub(message.len());
+            diagnostic.append_failure_callback_result(*id, message, receipt);
         }
     }
 }

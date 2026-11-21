@@ -34,6 +34,7 @@ pub(crate) struct FailureDiagnostics {
     emitted_count: usize,
     emitted_bytes: usize,
     uncaught_callbacks: BTreeMap<u64, String>,
+    uncaught_artifact_receipts: BTreeMap<u64, String>,
 }
 
 #[derive(Clone, Debug)]
@@ -101,12 +102,20 @@ impl FailureDiagnostics {
         Ok(())
     }
 
-    pub fn set_uncaught_callbacks(&mut self, results: Vec<(u64, String)>) {
+    pub fn set_uncaught_callbacks(
+        &mut self,
+        results: Vec<(u64, String)>,
+        artifact_receipts: Vec<(u64, String)>,
+    ) {
         self.uncaught_callbacks = results.into_iter().collect();
+        self.uncaught_artifact_receipts = artifact_receipts.into_iter().collect();
     }
 
-    pub fn take_uncaught_callbacks(&mut self) -> BTreeMap<u64, String> {
-        std::mem::take(&mut self.uncaught_callbacks)
+    pub fn take_uncaught_callbacks(&mut self) -> (BTreeMap<u64, String>, BTreeMap<u64, String>) {
+        (
+            std::mem::take(&mut self.uncaught_callbacks),
+            std::mem::take(&mut self.uncaught_artifact_receipts),
+        )
     }
 
     pub fn append(
@@ -116,6 +125,7 @@ impl FailureDiagnostics {
         diagnostic: &mut Diagnostic,
         policy: &RedactionPolicy,
         callbacks: BTreeMap<u64, String>,
+        receipts: BTreeMap<u64, String>,
     ) {
         for registration in &self.registrations {
             if (assumption && !registration.include_assumptions)
@@ -123,11 +133,12 @@ impl FailureDiagnostics {
             {
                 continue;
             }
-            let messages: &[String] = match &registration.diagnostic {
-                FailureDiagnostic::Text(messages) => messages,
-                FailureDiagnostic::Callback(id) => {
-                    callbacks.get(id).map_or(&[][..], std::slice::from_ref)
-                }
+            let (messages, receipt) = match &registration.diagnostic {
+                FailureDiagnostic::Text(messages) => (messages.as_slice(), None),
+                FailureDiagnostic::Callback(id) => (
+                    callbacks.get(id).map_or(&[][..], std::slice::from_ref),
+                    receipts.get(id).map(String::as_str),
+                ),
             };
             for message in messages {
                 let available = policy.max_text_bytes.saturating_sub(self.emitted_bytes);
@@ -140,7 +151,7 @@ impl FailureDiagnostics {
                 let message = policy.redact_with_limit(message, available);
                 self.emitted_bytes += message.text.len();
                 self.emitted_count += 1;
-                diagnostic.append_failure_diagnostic(message.text);
+                diagnostic.append_failure_diagnostic(message.text, receipt);
             }
         }
     }

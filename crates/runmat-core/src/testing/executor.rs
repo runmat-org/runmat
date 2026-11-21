@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use runmat_runtime::runtime_error::RuntimeErrorOwner;
 use runmat_runtime::testing::{
     finish_failure_diagnostic_capture, install_test_context_in, ActiveTestContext,
-    FailureCallbackRegistry, LocalTestArtifacts, RuntimeTeardownInvocation,
+    FailureCallbackRegistry, FailureDiagnosticAction, LocalDiagnostic, LocalTestArtifacts,
+    RuntimeTeardownInvocation,
 };
 use runmat_test::context::TestCommand;
 use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
@@ -257,7 +258,18 @@ impl<'a> CoreTestExecutor<'a> {
                 .evaluate_uncaught_failure_callbacks(request, &runtime, &callbacks)
                 .await;
             if !evaluated.is_empty() {
-                commands.push(TestCommand::UncaughtFailureCallbacks { results: evaluated });
+                let mut results = Vec::with_capacity(evaluated.len());
+                let mut artifact_receipts = Vec::new();
+                for (id, evaluated) in evaluated {
+                    results.push((id, evaluated.message));
+                    if let Some(receipt) = evaluated.artifact_receipt {
+                        artifact_receipts.push((id, receipt));
+                    }
+                }
+                commands.push(TestCommand::UncaughtFailureCallbacks {
+                    results,
+                    artifact_receipts,
+                });
             }
         }
         for invocation in handle.take_runtime_teardowns() {
@@ -286,16 +298,27 @@ impl<'a> CoreTestExecutor<'a> {
         request: &ExecutionRequest,
         runtime: &runmat_runtime::context::RuntimeContext,
         callbacks: &FailureCallbackRegistry,
-    ) -> Vec<(u64, String)> {
+    ) -> Vec<(u64, LocalDiagnostic)> {
         let Some(selected) = callbacks.select(&request.context, &request.scope, false) else {
             return Vec::new();
         };
         let mut remaining = self.limits.max_output_bytes_per_attempt as usize;
         let mut results = Vec::new();
-        for (id, callable) in &selected.calls {
+        for (id, action) in &selected.calls {
             if runtime.is_cancelled() || remaining == 0 {
                 break;
             }
+            let callable = match action {
+                FailureDiagnosticAction::Figure(figure) => {
+                    let result = figure
+                        .evaluate(runtime, self.local_artifacts.as_ref())
+                        .await;
+                    remaining = remaining.saturating_sub(result.message.len());
+                    results.push((*id, result));
+                    continue;
+                }
+                FailureDiagnosticAction::Callable(callable) => callable,
+            };
             let capture = {
                 let _scope = runtime.enter();
                 runmat_runtime::console::begin_capture()
@@ -313,7 +336,13 @@ impl<'a> CoreTestExecutor<'a> {
             }
             let text = finish_failure_diagnostic_capture(capture, remaining, did_fail);
             remaining -= text.len();
-            results.push((*id, text));
+            results.push((
+                *id,
+                LocalDiagnostic {
+                    message: text,
+                    artifact_receipt: None,
+                },
+            ));
         }
         results
     }

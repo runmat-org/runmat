@@ -17,6 +17,7 @@ pub use class_registry::ensure_testing_classes;
 pub(crate) use constraint_equality::constraint_values_equal;
 pub(crate) use context::current_diagnostic_source;
 pub(crate) use context::evaluate_selected_figure_diagnostic;
+pub(crate) use context::try_register_failure_figure;
 pub(crate) use context::ContextState;
 pub use context::TestDiagnosticInstructionScope;
 pub use context::{
@@ -30,8 +31,10 @@ pub(crate) use context::{
 };
 pub use failure_callbacks::{
     finish_capture as finish_failure_diagnostic_capture, FailureCallbackRegistry,
-    SelectedFailureCallbacks,
+    FailureDiagnosticAction, SelectedFailureCallbacks,
 };
+#[doc(hidden)]
+pub use figure_diagnostic::{FigureDiagnostic, LocalDiagnostic};
 pub use objects::{
     diagnostic_object, fixture_object, object_array_or_scalar, object_array_or_scalar_in_context,
     object_from_fields_in_context, plugin_object, replace_object_properties_in_context,

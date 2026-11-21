@@ -28,6 +28,8 @@ pub enum TestCommand {
     },
     UncaughtFailureCallbacks {
         results: Vec<(u64, String)>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        artifact_receipts: Vec<(u64, String)>,
     },
     AttachArtifact {
         artifact: Artifact,

@@ -140,10 +140,27 @@ fn setup_failure_skips_body_but_runs_current_and_outer_teardown() {
         Err(ExecutionFailure {
             fault: ExecutionFault::Uncaught("setup failed".into()),
             partial: ExecutionResponse {
-                commands: vec![TestCommand::AddTeardown {
-                    scope: test_scope_for_failure(),
-                    procedure: procedure("partial-cleanup"),
-                }],
+                commands: vec![
+                    TestCommand::AddTeardown {
+                        scope: test_scope_for_failure(),
+                        procedure: procedure("partial-cleanup"),
+                    },
+                    TestCommand::RegisterFailureText {
+                        messages: vec!["registered context".into()],
+                        include_assumptions: false,
+                    },
+                    TestCommand::RegisterFailureCallback {
+                        id: 12,
+                        include_assumptions: false,
+                    },
+                    TestCommand::UncaughtFailureCallbacks {
+                        results: vec![(12, "artifact was saved".into())],
+                        artifact_receipts: vec![
+                            (12, "exact-local-receipt".into()),
+                            (40, "unregistered-receipt".into()),
+                        ],
+                    },
+                ],
                 output: String::new(),
             },
         }),
@@ -168,6 +185,24 @@ fn setup_failure_skips_body_but_runs_current_and_outer_teardown() {
             disposition: TerminalDisposition::Failed,
         }
     );
+    let fault = outcome
+        .attempt
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.identifier == "runmat:test:UncaughtError")
+        .expect("original fault survives the diagnostic");
+    assert_eq!(fault.message, "setup failed");
+    assert_eq!(
+        fault.failure_diagnostics().collect::<Vec<_>>(),
+        ["registered context", "artifact was saved"],
+    );
+    assert_eq!(fault.additional_artifact_receipt(0), None);
+    assert_eq!(
+        fault.additional_artifact_receipt(1),
+        Some("exact-local-receipt")
+    );
+    assert_eq!(fault.additional_artifact_receipt(2), None);
+    assert!(fault.additional_visible_details().next().is_none());
 }
 
 fn test_scope_for_failure() -> runmat_test::lifecycle::FixtureScopeKey {

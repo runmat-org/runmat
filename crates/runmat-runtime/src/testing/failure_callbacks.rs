@@ -10,6 +10,13 @@ use runmat_test::lifecycle::FixtureScopeKey;
 use crate::context::RuntimeContext;
 use crate::execution::RootedValue;
 
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub enum FailureDiagnosticAction {
+    Callable(RootedValue),
+    Figure(super::figure_diagnostic::FigureDiagnostic),
+}
+
 #[derive(Clone, Debug)]
 pub struct FailureCallbackRegistry(Rc<RefCell<Registry>>);
 
@@ -23,13 +30,13 @@ struct Registry {
 #[derive(Debug)]
 struct Registration {
     scope: FixtureScopeKey,
-    callback: RootedValue,
+    action: FailureDiagnosticAction,
     include_assumptions: bool,
 }
 
 pub struct SelectedFailureCallbacks {
     owner: FailureCallbackRegistry,
-    pub calls: Vec<(u64, RootedValue)>,
+    pub calls: Vec<(u64, FailureDiagnosticAction)>,
 }
 
 impl Drop for SelectedFailureCallbacks {
@@ -63,7 +70,7 @@ impl FailureCallbackRegistry {
         &self,
         attempt: &TestExecutionContext,
         scope: FixtureScopeKey,
-        callback: RootedValue,
+        action: FailureDiagnosticAction,
         include_assumptions: bool,
         maximum: usize,
     ) -> Result<u64, &'static str> {
@@ -77,7 +84,7 @@ impl FailureCallbackRegistry {
         let id = registry.registrations.len() as u64;
         registry.registrations.push(Registration {
             scope,
-            callback,
+            action,
             include_assumptions,
         });
         Ok(id)
@@ -101,7 +108,7 @@ impl FailureCallbackRegistry {
                 scope.admits_failure_diagnostic_from(&registration.scope)
                     && (!assumption || registration.include_assumptions)
             })
-            .map(|(id, registration)| (id as u64, registration.callback.clone()))
+            .map(|(id, registration)| (id as u64, registration.action.clone()))
             .collect::<Vec<_>>();
         if calls.is_empty() {
             return None;

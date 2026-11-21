@@ -9,16 +9,18 @@ use crate::{BuiltinResult, RuntimeError};
 const FIGURE_DIAGNOSTIC: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.diagnostics.FigureDiagnostic");
 
+#[doc(hidden)]
 #[derive(Clone, Debug)]
-pub(super) struct FigureDiagnostic {
+pub struct FigureDiagnostic {
     receiver: GraphicsReceiverRef,
     formats: Vec<DiagnosticFigureFormat>,
     prefix: String,
 }
 
-pub(crate) struct LocalDiagnostic {
-    pub(crate) message: String,
-    pub(crate) artifact_receipt: Option<String>,
+#[doc(hidden)]
+pub struct LocalDiagnostic {
+    pub message: String,
+    pub artifact_receipt: Option<String>,
 }
 
 impl FigureDiagnostic {
@@ -107,7 +109,7 @@ impl FigureDiagnostic {
         }))
     }
 
-    pub(super) async fn evaluate(
+    pub async fn evaluate(
         &self,
         runtime: &RuntimeContext,
         artifacts: Option<&super::LocalTestArtifacts>,

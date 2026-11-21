@@ -202,6 +202,14 @@ fn on_failure(
         )?;
         return Ok(Value::output_list(Vec::new()));
     }
+    if crate::testing::try_register_failure_figure(
+        runtime,
+        &args[0],
+        &args[1],
+        include_assumptions,
+    )? {
+        return Ok(Value::output_list(Vec::new()));
+    }
     let supported = |value: &Value| -> BuiltinResult<runmat_value::Utf8Text> {
         match value {
             Value::String(runmat_value::StringElement::Text(text)) => Ok(text.clone()),

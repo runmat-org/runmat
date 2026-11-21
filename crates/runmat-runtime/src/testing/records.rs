@@ -206,7 +206,7 @@ fn record_value(
             let (framework, user) = diagnostic.qualification_messages();
             let diagnosed = diagnostic_result(runtime, char_value(runtime, framework)?, &[])?;
             let empty = empty_diagnostic_results(runtime)?;
-            let additional = additional_diagnostic_results(runtime, diagnostic)?;
+            let additional = additional_diagnostic_results(runtime, diagnostic, artifacts)?;
             let user_result = user
                 .map(|user| {
                     diagnostic_result(
@@ -261,7 +261,7 @@ fn record_value(
                 exception::value(runtime, captured_exception, diagnostic)?,
                 runtime,
             )?;
-            let additional = additional_diagnostic_results(runtime, diagnostic)?;
+            let additional = additional_diagnostic_results(runtime, diagnostic, artifacts)?;
             super::object_from_fields_in_context(
                 runtime,
                 class.display_name(),
@@ -318,13 +318,20 @@ fn full_report(
 fn additional_diagnostic_results(
     runtime: &RuntimeContext,
     diagnostic: &Diagnostic,
+    artifacts: Option<&super::LocalTestArtifacts>,
 ) -> BuiltinResult<RootedValue> {
     let mut messages = diagnostic.failure_diagnostics();
     let count = diagnostic.failure_diagnostics().count();
-    let results = RootedValues::try_initialize_in_context(count, runtime, |_| {
+    let results = RootedValues::try_initialize_in_context(count, runtime, |index| {
         let text = messages.next().expect("count from the same diagnostic");
-        diagnostic_result(runtime, char_value(runtime, text)?, &[])
-            .map(|value| value.with_owned(|value| value))
+        let receipts = artifacts
+            .and_then(|owner| owner.receipts(diagnostic.additional_artifact_receipt(index)?));
+        diagnostic_result(
+            runtime,
+            char_value(runtime, text)?,
+            receipts.as_deref().unwrap_or_default(),
+        )
+        .map(|value| value.with_owned(|value| value))
     })?;
     super::object_array_or_scalar_in_context(runtime, UNIT_TEST_DIAGNOSTIC_RESULT, results)
 }

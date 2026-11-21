@@ -346,13 +346,14 @@ impl LifecycleEngine {
                 } => {
                     diagnostic.phase = phase;
                     state.apply_qualification(qualification);
-                    let callbacks = diagnostic.take_failure_callback_text();
+                    let (callbacks, receipts) = diagnostic.take_failure_callback_results();
                     state.failure_diagnostics.append(
                         scope,
                         qualification == super::QualificationKind::AssumptionFailed,
                         &mut diagnostic,
                         &self.redaction,
                         callbacks,
+                        receipts,
                     );
                     diagnostics.push(diagnostic.clone());
                     events.emit(TestEventPayload::Qualification {
@@ -412,8 +413,13 @@ impl LifecycleEngine {
                         );
                     }
                 }
-                TestCommand::UncaughtFailureCallbacks { results } => {
-                    state.failure_diagnostics.set_uncaught_callbacks(results);
+                TestCommand::UncaughtFailureCallbacks {
+                    results,
+                    artifact_receipts,
+                } => {
+                    state
+                        .failure_diagnostics
+                        .set_uncaught_callbacks(results, artifact_receipts);
                 }
                 TestCommand::AttachArtifact { artifact } => {
                     artifacts.push(artifact.clone());
@@ -458,7 +464,7 @@ impl LifecycleEngine {
             source: None,
             details: Vec::new(),
         };
-        let callbacks = state.failure_diagnostics.take_uncaught_callbacks();
+        let (callbacks, receipts) = state.failure_diagnostics.take_uncaught_callbacks();
         if let Some(scope) = scope.filter(|_| matches!(fault, ExecutionFault::Uncaught(_))) {
             state.failure_diagnostics.append(
                 scope,
@@ -466,6 +472,7 @@ impl LifecycleEngine {
                 &mut diagnostic,
                 &self.redaction,
                 callbacks,
+                receipts,
             );
         }
         diagnostics.push(diagnostic.clone());
