@@ -193,7 +193,26 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     examples: &[BuiltinExample { id: "release-info", title: "Inspect the compatibility baseline", program: "info = matlabRelease;", display_output: None, compatibility: BuiltinExampleCompatibility::Matlab, harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None, requirements: BuiltinExampleRequirements::NONE, verification: BuiltinExampleVerification::Assertions { source: "assert(isa(info, 'matlabRelease')); assert(isstring(info.Release)); assert(isstring(info.Stage)); assert(isa(info.Update, 'double')); assert(isdatetime(info.Date));" } }],
     links: &[BuiltinDocumentationLink { label: "MathWorks R2026a matlabRelease reference", target: BuiltinDocumentationLinkTarget::Source("https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlabrelease.html") }],
     faqs: &[],
-    evidence: BuiltinDocumentationEvidence { implementation: &[BuiltinDocumentationLink { label: "Runtime implementation", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/introspection/runtime_compat.rs") }], verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Release identity and comparison", location: "crates/runmat-runtime/src/builtins/introspection/runtime_compat.rs" }], notes: &["Build date from VersionInfo.xml in the MathWorks R2026a Update 0 archive (build 26.1.0.3203278)."] },
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink {
+            label: "Runtime implementation",
+            target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/builtins/introspection/runtime_compat.rs"),
+        }],
+        verification: &[
+            BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::UnitTest,
+                label: "Typed read-only fields, managed allocation and MAT round trips",
+                location: "crates/runmat-runtime/src/builtins/introspection/runtime_compat/tests.rs",
+            },
+            BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::IntegrationTest,
+                label: "Compiled release queries and result types",
+                location: "crates/runmat-vm/tests/functions.rs",
+            },
+        ],
+        notes: &["Build date from VersionInfo.xml in the MathWorks R2026a Update 0 archive (build 26.1.0.3203278)."],
+    },
+    status: Some(BuiltinDocumentationStatus::Stable),
     ..super::documentation_version::VERSION_DOCUMENTATION
 };
 
@@ -205,7 +224,7 @@ pub const MATLAB_RELEASE_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntr
     descriptor: &MATLAB_RELEASE_DESCRIPTOR,
     documentation: DOCUMENTATION,
     contract: BuiltinContractDeclaration {
-        maturity: BuiltinContractMaturity::Incomplete,
+        maturity: BuiltinContractMaturity::Complete,
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(release_infer)),
         ..super::VERSION_CATALOG_ENTRY.contract
     },
@@ -238,6 +257,7 @@ pub const IS_MATLAB_RELEASE_OLDER_THAN_CATALOG_ENTRY: BuiltinCatalogEntry = Buil
             verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Release ordering, input validation and managed workspace", location: "crates/runmat-runtime/src/builtins/introspection/runtime_compat/tests.rs" }],
             notes: &[],
         },
+        status: Some(BuiltinDocumentationStatus::Partial),
         ..DOCUMENTATION
     },
     contract: BuiltinContractDeclaration { maturity: BuiltinContractMaturity::Complete, inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(comparison_infer)), ..super::VERSION_CATALOG_ENTRY.contract },
