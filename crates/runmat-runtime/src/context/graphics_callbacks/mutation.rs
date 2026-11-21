@@ -12,6 +12,7 @@ struct Inner {
     original: GraphicsSceneLease,
     current: RefCell<GraphicsSceneLease>,
     live: Cell<bool>,
+    #[cfg(feature = "plot-core")]
     suspended: Cell<bool>,
 }
 
@@ -67,6 +68,7 @@ impl GraphicsCallbackMutationScope {
             original: scene.clone(),
             current: RefCell::new(scene),
             live: Cell::new(true),
+            #[cfg(feature = "plot-core")]
             suspended: Cell::new(false),
         }));
         let invocation = MutationInvocation(scope.clone());

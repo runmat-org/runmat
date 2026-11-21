@@ -7,6 +7,18 @@ use runmat_execution::cancellation::CancellationToken;
 use runmat_types::standard::HTML_VIEWER;
 use runmat_value::HandleRef;
 
+/// Read an issued graphics handle's identity without granting property access.
+pub(crate) fn graphics_handle_lease(
+    handle: &HandleRef,
+) -> Option<runmat_value::GraphicsReceiverRef> {
+    runmat_gc::gc_with_value(&handle.target, |target| match target {
+        Value::Object(object) => object.graphics_receiver().cloned(),
+        _ => None,
+    })
+    .ok()
+    .flatten()
+}
+
 pub(crate) fn set(
     runtime: Option<&RuntimeContext>,
     handle: &HandleRef,

@@ -38,9 +38,7 @@ mod receiver;
 #[path = "properties/set_target.rs"]
 mod set_target;
 pub(crate) use receiver::select as select_graphics_property;
-pub(crate) use receiver::{
-    get_receiver_properties, graphics_handle_lease, set_receiver_properties_with_runtime,
-};
+pub(crate) use receiver::{get_receiver_properties, set_receiver_properties_with_runtime};
 use set_target::PropertySetHandle;
 pub(crate) use set_target::PropertySetOutcome;
 #[path = "properties/set_preflight.rs"]
@@ -69,6 +67,7 @@ use crate::builtins::plotting::histogram2;
 use crate::builtins::plotting::op_common::limits::limit_value;
 use crate::builtins::plotting::op_common::value_as_text_string;
 use crate::builtins::stats::summary::binscatter;
+use crate::object::handle_validity::graphics_handle_lease;
 use crate::BuiltinResult;
 
 const MAX_AXES_FONT_SIZE_POINTS: f64 = 512.0;

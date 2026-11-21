@@ -66,7 +66,6 @@ impl CapturedFileInput {
 
     /// Read a resolved candidate through this captured provider without ever
     /// asking its ordinary open path to stage an unbounded payload.
-    #[cfg(feature = "plot-core")]
     pub(crate) async fn read_direct_at(
         &self,
         path: &Path,

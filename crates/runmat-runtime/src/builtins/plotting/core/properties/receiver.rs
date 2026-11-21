@@ -3,6 +3,7 @@
 use super::super::state::{GraphicsPropertySelection, PropertyMutationTarget};
 use super::set_target::PropertyPresentation;
 use super::*;
+use crate::object::handle_validity::graphics_handle_lease;
 use runmat_value::GraphicsReceiverKind;
 
 pub(super) fn property_unavailable(builtin: &'static str) -> crate::RuntimeError {
@@ -33,18 +34,6 @@ pub(crate) fn select(
     GraphicsPropertySelection::capture(receiver)
         .map(Some)
         .map_err(|error| map_figure_error(builtin, error))
-}
-
-/// Read an issued graphics handle's identity without granting property access.
-pub(crate) fn graphics_handle_lease(
-    handle: &runmat_value::HandleRef,
-) -> Option<runmat_value::GraphicsReceiverRef> {
-    runmat_gc::gc_with_value(&handle.target, |target| match target {
-        Value::Object(object) => object.graphics_receiver().cloned(),
-        _ => None,
-    })
-    .ok()
-    .flatten()
 }
 
 pub(crate) async fn get_receiver_properties(

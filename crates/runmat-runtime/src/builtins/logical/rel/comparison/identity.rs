@@ -1,4 +1,4 @@
-use crate::builtins::plotting::properties::graphics_handle_lease;
+use crate::object::handle_validity::graphics_handle_lease;
 use runmat_builtins::RelationalOperator;
 use runmat_value::Value;
 
