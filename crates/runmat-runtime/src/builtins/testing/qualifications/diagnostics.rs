@@ -178,6 +178,22 @@ fn on_failure(
     } else {
         false
     };
+    if matches!(
+        &args[1],
+        Value::Closure(_)
+            | Value::FunctionHandle(_)
+            | Value::ExternalFunctionHandle(_)
+            | Value::MethodFunctionHandle(_)
+            | Value::BoundFunctionHandle(_)
+    ) {
+        crate::testing::register_failure_callback(
+            runtime,
+            &args[0],
+            args[1].clone(),
+            include_assumptions,
+        )?;
+        return Ok(Value::output_list(Vec::new()));
+    }
     let supported = |value: &Value| -> BuiltinResult<runmat_value::Utf8Text> {
         match value {
             Value::String(runmat_value::StringElement::Text(text)) => Ok(text.clone()),
@@ -200,7 +216,7 @@ fn on_failure(
                 }
             }
             _ => Err(error(
-                "onFailure currently supports character, string, and StringDiagnostic inputs",
+                "onFailure requires text, a function handle, or a supported Diagnostic",
             )),
         }
     };
@@ -240,11 +256,11 @@ fn on_failure(
 macro_rules! diagnostic_record_selection {
     ($function:ident, $name:literal, $descriptor:ident, $kind:ident) => {
         #[runmat_macros::runtime_builtin(
-                    name = $name,
-                    binding_variant = "default",
-                    context = true,
-                    builtin_path = "crate::builtins::testing::qualifications::diagnostics"
-                )]
+                            name = $name,
+                            binding_variant = "default",
+                            context = true,
+                            builtin_path = "crate::builtins::testing::qualifications::diagnostics"
+                        )]
         fn $function(
             runtime: Option<crate::context::RuntimeContext>,
             records: Value,

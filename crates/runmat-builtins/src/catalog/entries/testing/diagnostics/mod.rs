@@ -143,7 +143,7 @@ const ON_FAILURE_INPUTS: &[BuiltinParamDescriptor] = &[
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
-        description: "Text, a string array, or a RunMat StringDiagnostic.",
+        description: "Text, a string array, a function handle, or a RunMat StringDiagnostic.",
     },
     BuiltinParamDescriptor {
         name: "options",

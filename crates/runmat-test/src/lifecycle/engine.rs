@@ -346,11 +346,13 @@ impl LifecycleEngine {
                 } => {
                     diagnostic.phase = phase;
                     state.apply_qualification(qualification);
-                    state.failure_text.append(
+                    let callbacks = diagnostic.take_failure_callback_text();
+                    state.failure_diagnostics.append(
                         scope,
                         qualification == super::QualificationKind::AssumptionFailed,
                         &mut diagnostic,
                         &self.redaction,
+                        callbacks,
                     );
                     diagnostics.push(diagnostic.clone());
                     events.emit(TestEventPayload::Qualification {
@@ -373,7 +375,7 @@ impl LifecycleEngine {
                     messages,
                     include_assumptions,
                 } => {
-                    if let Err(error) = state.failure_text.register(
+                    if let Err(error) = state.failure_diagnostics.register(
                         scope.clone(),
                         messages,
                         include_assumptions,
@@ -389,6 +391,29 @@ impl LifecycleEngine {
                             events,
                         );
                     }
+                }
+                TestCommand::RegisterFailureCallback {
+                    id,
+                    include_assumptions,
+                } => {
+                    if let Err(error) = state.failure_diagnostics.register_callback(
+                        scope.clone(),
+                        id,
+                        include_assumptions,
+                    ) {
+                        self.record_fault(
+                            case,
+                            phase,
+                            Some(scope),
+                            ExecutionFault::Uncaught(error.into()),
+                            state,
+                            diagnostics,
+                            events,
+                        );
+                    }
+                }
+                TestCommand::UncaughtFailureCallbacks { results } => {
+                    state.failure_diagnostics.set_uncaught_callbacks(results);
                 }
                 TestCommand::AttachArtifact { artifact } => {
                     artifacts.push(artifact.clone());
@@ -433,10 +458,15 @@ impl LifecycleEngine {
             source: None,
             details: Vec::new(),
         };
+        let callbacks = state.failure_diagnostics.take_uncaught_callbacks();
         if let Some(scope) = scope.filter(|_| matches!(fault, ExecutionFault::Uncaught(_))) {
-            state
-                .failure_text
-                .append(scope, false, &mut diagnostic, &self.redaction);
+            state.failure_diagnostics.append(
+                scope,
+                false,
+                &mut diagnostic,
+                &self.redaction,
+                callbacks,
+            );
         }
         diagnostics.push(diagnostic.clone());
         events.emit(TestEventPayload::Diagnostic {

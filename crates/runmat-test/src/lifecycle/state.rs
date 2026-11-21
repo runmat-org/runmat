@@ -1,4 +1,5 @@
-use crate::descriptor::FixtureScope;
+use std::collections::BTreeMap;
+
 use crate::event::RedactionPolicy;
 use crate::protocol::ProtocolLimits;
 use crate::result::{Diagnostic, ResultState, TerminalDisposition};
@@ -11,7 +12,7 @@ pub(crate) struct LifecycleState {
     pub result: ResultState,
     pub abort_test: bool,
     pub abort_run: bool,
-    pub failure_text: FailureText,
+    pub failure_diagnostics: FailureDiagnostics,
 }
 
 impl Default for LifecycleState {
@@ -20,28 +21,35 @@ impl Default for LifecycleState {
             result: ResultState::PASSED,
             abort_test: false,
             abort_run: false,
-            failure_text: FailureText::default(),
+            failure_diagnostics: FailureDiagnostics::default(),
         }
     }
 }
 
 #[derive(Clone, Debug, Default)]
-pub(crate) struct FailureText {
-    registrations: Vec<FailureTextRegistration>,
+pub(crate) struct FailureDiagnostics {
+    registrations: Vec<FailureDiagnosticRegistration>,
     count: usize,
     bytes: usize,
     emitted_count: usize,
     emitted_bytes: usize,
+    uncaught_callbacks: BTreeMap<u64, String>,
 }
 
 #[derive(Clone, Debug)]
-struct FailureTextRegistration {
+struct FailureDiagnosticRegistration {
     scope: FixtureScopeKey,
-    messages: Vec<String>,
+    diagnostic: FailureDiagnostic,
     include_assumptions: bool,
 }
 
-impl FailureText {
+#[derive(Clone, Debug)]
+enum FailureDiagnostic {
+    Text(Vec<String>),
+    Callback(u64),
+}
+
+impl FailureDiagnostics {
     pub fn register(
         &mut self,
         scope: FixtureScopeKey,
@@ -59,9 +67,9 @@ impl FailureText {
             return Err("onFailure exceeded the selected test's diagnostic budget");
         }
         if !messages.is_empty() {
-            self.registrations.push(FailureTextRegistration {
+            self.registrations.push(FailureDiagnosticRegistration {
                 scope,
-                messages,
+                diagnostic: FailureDiagnostic::Text(messages),
                 include_assumptions,
             });
             self.count = total_count;
@@ -70,20 +78,58 @@ impl FailureText {
         Ok(())
     }
 
+    pub fn register_callback(
+        &mut self,
+        scope: FixtureScopeKey,
+        id: u64,
+        include_assumptions: bool,
+    ) -> Result<(), &'static str> {
+        if self.count >= ProtocolLimits::default().max_diagnostics_per_attempt as usize {
+            return Err("onFailure exceeded the selected test's diagnostic budget");
+        }
+        if self.registrations.iter().any(|registered| {
+            matches!(&registered.diagnostic, FailureDiagnostic::Callback(previous) if *previous == id)
+        }) {
+            return Err("onFailure callback registration was replayed");
+        }
+        self.registrations.push(FailureDiagnosticRegistration {
+            scope,
+            diagnostic: FailureDiagnostic::Callback(id),
+            include_assumptions,
+        });
+        self.count += 1;
+        Ok(())
+    }
+
+    pub fn set_uncaught_callbacks(&mut self, results: Vec<(u64, String)>) {
+        self.uncaught_callbacks = results.into_iter().collect();
+    }
+
+    pub fn take_uncaught_callbacks(&mut self) -> BTreeMap<u64, String> {
+        std::mem::take(&mut self.uncaught_callbacks)
+    }
+
     pub fn append(
         &mut self,
         scope: &FixtureScopeKey,
         assumption: bool,
         diagnostic: &mut Diagnostic,
         policy: &RedactionPolicy,
+        callbacks: BTreeMap<u64, String>,
     ) {
         for registration in &self.registrations {
             if (assumption && !registration.include_assumptions)
-                || !permits_failure_scope(&registration.scope, scope)
+                || !scope.admits_failure_diagnostic_from(&registration.scope)
             {
                 continue;
             }
-            for message in &registration.messages {
+            let messages: &[String] = match &registration.diagnostic {
+                FailureDiagnostic::Text(messages) => messages,
+                FailureDiagnostic::Callback(id) => {
+                    callbacks.get(id).map_or(&[][..], std::slice::from_ref)
+                }
+            };
+            for message in messages {
                 let available = policy.max_text_bytes.saturating_sub(self.emitted_bytes);
                 if available == 0
                     || self.emitted_count
@@ -98,15 +144,6 @@ impl FailureText {
             }
         }
     }
-}
-
-fn permits_failure_scope(registered: &FixtureScopeKey, failing: &FixtureScopeKey) -> bool {
-    // Test setup, body and teardown share the same procedure owner even when
-    // their fixture and case identifiers differ. Shared scopes do not grant
-    // access to a same-level sibling fixture.
-    registered == failing
-        || (registered.scope == FixtureScope::Test && failing.scope == FixtureScope::Test)
-        || registered.scope < failing.scope
 }
 
 impl LifecycleState {

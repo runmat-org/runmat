@@ -22,6 +22,13 @@ pub enum TestCommand {
         messages: Vec<String>,
         include_assumptions: bool,
     },
+    RegisterFailureCallback {
+        id: u64,
+        include_assumptions: bool,
+    },
+    UncaughtFailureCallbacks {
+        results: Vec<(u64, String)>,
+    },
     AttachArtifact {
         artifact: Artifact,
     },

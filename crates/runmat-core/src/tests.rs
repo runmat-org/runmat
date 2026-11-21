@@ -10772,6 +10772,7 @@ function testAlpha(testCase)
   testCase.log('Terse', 'record-this');
   testCase.log('Detailed', 'record-only-when-requested');
   testCase.onFailure(["alpha-failure-context", "alpha-second-context"]);
+  testCase.onFailure(@() disp('alpha-callback-context'));
   testCase.verifyEqual(1, 2, 'alpha-failed');
   testCase.onFailure("registered after failure");
 end
@@ -10783,6 +10784,7 @@ end
 
 function testZeta(testCase)
   testCase.onFailure('uncaught-failure-context');
+  testCase.onFailure(@() disp('uncaught-callback-context'));
   error('RunMat:Fixture:OriginalError', 'original test exception');
 end
 
@@ -10790,6 +10792,10 @@ function testSkip(testCase)
   testCase.onFailure('assumption ignored by default');
   testCase.onFailure('assumption requested', IncludingAssumptionFailures=true);
   testCase.assumeTrue(false);
+end
+
+function setup(testCase)
+  testCase.onFailure(@() disp('setup-callback-context'));
 end
 "#,
     )
@@ -10916,11 +10922,13 @@ end
         assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'alpha-failed'));
         assert(contains(records(2).FrameworkDiagnosticResults.DiagnosticText, 'verifyEqual'));
         assert(numel(records(2).Stack) == 1, 'failed qualification should carry its exact source frame');
-        assert(records(2).Stack.line == 10);
+        assert(records(2).Stack.line == 11);
         extra = records(2).AdditionalDiagnosticResults;
-        assert(numel(extra) == 2);
-        assert(strcmp(extra(1).DiagnosticText, 'alpha-failure-context'));
-        assert(strcmp(extra(2).DiagnosticText, 'alpha-second-context'));
+        assert(numel(extra) == 4);
+        assert(contains(extra(1).DiagnosticText, 'setup-callback-context'));
+        assert(strcmp(extra(2).DiagnosticText, 'alpha-failure-context'));
+        assert(strcmp(extra(3).DiagnosticText, 'alpha-second-context'));
+        assert(contains(extra(4).DiagnosticText, 'alpha-callback-context'));
         logged = records.selectLogged();
         failures = selectFailed(records);
         assert(strcmp(logged.Event, 'DiagnosticLogged'));
@@ -10948,7 +10956,11 @@ end
         incomplete = fault.selectIncomplete();
         assert(strcmp(incomplete.Event, 'ExceptionThrown'));
         assert(isa(fault.AdditionalDiagnosticResults, 'matlab.automation.diagnostics.DiagnosticResult'));
-        assert(strcmp(fault.AdditionalDiagnosticResults.DiagnosticText, 'uncaught-failure-context'));
+        extra = fault.AdditionalDiagnosticResults;
+        assert(numel(extra) == 3);
+        assert(contains(extra(1).DiagnosticText, 'setup-callback-context'));
+        assert(strcmp(extra(2).DiagnosticText, 'uncaught-failure-context'));
+        assert(contains(extra(3).DiagnosticText, 'uncaught-callback-context'));
         assert(~isempty(fault.Stack));
         assert(any([fault.Stack.line] > 0));
 

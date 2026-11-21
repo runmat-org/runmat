@@ -59,7 +59,7 @@ end
 
 function testFailure(testCase)
     testCase.log('Terse', 'browser diagnostic');
-    testCase.onFailure("browser failure context");
+    testCase.onFailure(@() disp('browser failure context'));
     testCase.verifyEqual(1, 2, 'browser comparison failed');
 end
 "#;
@@ -94,7 +94,7 @@ assert(isdatetime(records(1).Timestamp) && isnan(year(records(1).Timestamp)));
 assert(strcmp(records(2).Event, 'VerificationFailed'));
 assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'browser comparison failed'));
 assert(records(2).Stack.line == 8, 'Qualification comes from the saved source line');
-assert(strcmp(records(2).AdditionalDiagnosticResults.DiagnosticText, 'browser failure context'));
+assert(contains(records(2).AdditionalDiagnosticResults.DiagnosticText, 'browser failure context'));
 direct = runtests('/browserRunnerTest.m', OutputDetail=0, LoggingLevel="None");
 kept = direct.Details.DiagnosticRecord;
 assert(direct.Failed && numel(kept) == 1);

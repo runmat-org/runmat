@@ -46,6 +46,7 @@ pub async fn qualify_binary(
             },
         ],
     )
+    .await
 }
 
 pub async fn qualify_logical(
@@ -75,6 +76,7 @@ pub async fn qualify_logical(
             },
         ],
     )
+    .await
 }
 
 pub async fn qualify_empty(
@@ -101,9 +103,10 @@ pub async fn qualify_empty(
             ),
         }],
     )
+    .await
 }
 
-pub fn qualify_that(
+pub async fn qualify_that(
     builtin: &'static str,
     qualification: QualificationKind,
     receiver: Value,
@@ -170,9 +173,10 @@ pub fn qualify_that(
             value: bounded_value(&actual),
         }],
     )
+    .await
 }
 
-fn finish_qualification(
+async fn finish_qualification(
     builtin: &'static str,
     qualification: QualificationKind,
     passed: bool,
@@ -197,6 +201,11 @@ fn finish_qualification(
         details,
     };
     diagnostic.set_qualification_messages(default_message, user_message);
+    crate::testing::evaluate_active_failure_callbacks(
+        &mut diagnostic,
+        qualification == QualificationKind::AssumptionFailed,
+    )
+    .await;
     let message = diagnostic.message.clone();
     let recorded = crate::testing::record_test_command(TestCommand::Qualify {
         qualification,
@@ -353,6 +362,7 @@ mod tests {
     use runmat_value::ObjectInstance;
 
     use super::*;
+    use futures::executor::block_on;
 
     fn context() -> crate::testing::TestContextGuard {
         crate::testing::install_test_context(
@@ -451,14 +461,14 @@ mod tests {
             runmat_types::standard::UNIT_TEST_IS_EQUAL_TO,
         );
         constraint.insert("Expected".into(), Value::Num(42.0));
-        let outcome = qualify_that(
+        let outcome = block_on(qualify_that(
             "verifyThat",
             QualificationKind::VerificationFailed,
             crate::testing::test_case_object("test", false),
             Value::Num(42.0),
             Value::Object(constraint.finish()),
             crate::execution::RootedValues::new(vec![]).unwrap().into(),
-        )
+        ))
         .unwrap();
         assert!(matches!(outcome, Value::Tensor(tensor) if tensor.is_empty()));
     }
@@ -477,14 +487,14 @@ mod tests {
                 runmat_types::standard::UNIT_TEST_IS_EQUAL_TO,
             );
             constraint.insert("Expected".into(), expected);
-            qualify_that(
+            block_on(qualify_that(
                 "verifyThat",
                 QualificationKind::VerificationFailed,
                 crate::testing::test_case_object("test", false),
                 actual,
                 Value::Object(constraint.finish()),
                 crate::execution::RootedValues::new(vec![]).unwrap().into(),
-            )
+            ))
             .unwrap();
         }
         assert_eq!(guard.handle().commands().len(), 2);
@@ -499,19 +509,19 @@ mod tests {
                 Value::Bool(false),
             ),
         ] {
-            let outcome = qualify_that(
+            let outcome = block_on(qualify_that(
                 "verifyThat",
                 QualificationKind::VerificationFailed,
                 crate::testing::test_case_object("test", false),
                 actual,
                 Value::Object(ObjectInstance::new(class)),
                 crate::execution::RootedValues::new(vec![]).unwrap().into(),
-            )
+            ))
             .unwrap();
             assert!(matches!(outcome, Value::Tensor(tensor) if tensor.is_empty()));
         }
         let guard = context();
-        qualify_that(
+        block_on(qualify_that(
             "verifyThat",
             QualificationKind::VerificationFailed,
             crate::testing::test_case_object("test", false),
@@ -520,7 +530,7 @@ mod tests {
                 runmat_types::standard::UNIT_TEST_IS_TRUE,
             )),
             crate::execution::RootedValues::new(vec![]).unwrap().into(),
-        )
+        ))
         .unwrap();
         assert_eq!(guard.handle().commands().len(), 1);
     }

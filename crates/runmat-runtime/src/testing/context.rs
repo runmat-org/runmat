@@ -28,6 +28,7 @@ pub(crate) struct ContextState {
     commands: Vec<TestCommand>,
     runtime_teardowns: Vec<RuntimeTeardownInvocation>,
     selected_failure_receiver: Option<runmat_value::ObjectInstance>,
+    failure_callbacks: Option<super::FailureCallbackRegistry>,
     diagnostic_instruction: Option<(SourceId, Span)>,
 }
 
@@ -45,6 +46,13 @@ impl TestContextHandle {
     /// Later language calls cannot select equivalent or foreign case objects.
     pub fn bind_failure_diagnostic_receiver(&self, receiver: runmat_value::ObjectInstance) {
         self.state.borrow_mut().selected_failure_receiver = Some(receiver);
+    }
+
+    pub fn bind_failure_callbacks(&self, callbacks: super::FailureCallbackRegistry) {
+        let mut state = self.state.borrow_mut();
+        if callbacks.belongs_to(&state.active.execution) {
+            state.failure_callbacks = Some(callbacks);
+        }
     }
 
     pub fn commands(&self) -> Vec<TestCommand> {
@@ -130,6 +138,7 @@ fn install_test_context_for_state(
         commands: Vec::new(),
         runtime_teardowns: Vec::new(),
         selected_failure_receiver: None,
+        failure_callbacks: None,
         diagnostic_instruction: None,
     }));
     if let Some(context) = &context {
@@ -257,6 +266,7 @@ fn runtime_teardown_context() -> Result<Rc<RefCell<ContextState>>, &'static str>
 }
 
 fn validate_runtime_teardown_state(state: &ContextState) -> Result<(), &'static str> {
+    ensure_not_failure_callback(state)?;
     if state.active.phase.is_teardown() {
         return Err("addTeardown cannot be registered from a teardown phase");
     }
@@ -362,6 +372,7 @@ pub fn record_test_command(command: TestCommand) -> Result<(), &'static str> {
         let state = current_test_context_state()
             .ok_or("testing command requires an active test lifecycle context")?;
         let mut state = state.borrow_mut();
+        ensure_not_failure_callback(&state)?;
         if state.commands.len() >= state.limits.max_commands_per_invocation as usize {
             return Err("testing command limit exceeded");
         }
@@ -376,25 +387,9 @@ pub(crate) fn register_failure_text(
     messages: Vec<String>,
     include_assumptions: bool,
 ) -> Result<(), &'static str> {
-    let runtime = runtime.ok_or("onFailure requires a selected test invocation")?;
-    let state = runtime
-        .state()
-        .test_contexts
-        .borrow()
-        .last()
-        .cloned()
-        .ok_or("onFailure requires a selected test invocation")?;
-    let runmat_value::Value::Object(receiver) = receiver else {
-        return Err("onFailure requires the selected TestCase");
-    };
+    let state = selected_failure_context(runtime, receiver)?;
     let mut state = state.borrow_mut();
-    if !state
-        .selected_failure_receiver
-        .as_ref()
-        .is_some_and(|selected| selected.shares_generation_with(receiver))
-    {
-        return Err("onFailure requires the selected TestCase");
-    }
+    ensure_not_failure_callback(&state)?;
     let bytes = messages
         .iter()
         .fold(0usize, |bytes, message| bytes.saturating_add(message.len()));
@@ -409,6 +404,117 @@ pub(crate) fn register_failure_text(
         include_assumptions,
     });
     Ok(())
+}
+
+fn ensure_not_failure_callback(state: &ContextState) -> Result<(), &'static str> {
+    if state
+        .failure_callbacks
+        .as_ref()
+        .is_some_and(super::FailureCallbackRegistry::is_evaluating)
+    {
+        Err("a failure diagnostic cannot modify its test lifecycle")
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn register_failure_callback(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    callback: runmat_value::Value,
+    include_assumptions: bool,
+) -> crate::BuiltinResult<()> {
+    let error = |message| {
+        crate::build_runtime_error(message)
+            .with_identifier("RunMat:Testing:InvalidFailureDiagnostic")
+            .with_builtin("matlab.unittest.TestCase.onFailure")
+            .build()
+    };
+    let state = selected_failure_context(runtime, receiver).map_err(error)?;
+    let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
+    let mut state = state.borrow_mut();
+    if state.commands.len() >= state.limits.max_commands_per_invocation as usize {
+        return Err(error(
+            "onFailure exceeded the selected test's diagnostic budget",
+        ));
+    }
+    let registry = state
+        .failure_callbacks
+        .as_ref()
+        .ok_or_else(|| error("onFailure callback requires the selected executor"))?;
+    let id = registry
+        .register(
+            &state.active.execution,
+            state.active.scope.clone(),
+            callback,
+            include_assumptions,
+            state.limits.max_diagnostics_per_attempt as usize,
+        )
+        .map_err(error)?;
+    state.commands.push(TestCommand::RegisterFailureCallback {
+        id,
+        include_assumptions,
+    });
+    Ok(())
+}
+
+fn selected_failure_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+) -> Result<Rc<RefCell<ContextState>>, &'static str> {
+    let runtime = runtime.ok_or("onFailure requires a selected test invocation")?;
+    let state = runtime
+        .state()
+        .test_contexts
+        .borrow()
+        .last()
+        .cloned()
+        .ok_or("onFailure requires a selected test invocation")?;
+    let runmat_value::Value::Object(receiver) = receiver else {
+        return Err("onFailure requires the selected TestCase");
+    };
+    if !state
+        .borrow()
+        .selected_failure_receiver
+        .as_ref()
+        .is_some_and(|selected| selected.shares_generation_with(receiver))
+    {
+        return Err("onFailure requires the selected TestCase");
+    }
+    Ok(state)
+}
+
+pub(crate) async fn evaluate_active_failure_callbacks(
+    diagnostic: &mut runmat_test::result::Diagnostic,
+    assumption: bool,
+) {
+    let select = || {
+        let runtime = crate::context::legacy::active()?;
+        let state = runtime.state().test_contexts.borrow().last().cloned()?;
+        let context = state.borrow();
+        let callbacks = context.failure_callbacks.as_ref()?.select(
+            &context.active.execution,
+            &context.active.scope,
+            assumption,
+        )?;
+        Some((
+            runtime,
+            callbacks,
+            context.limits.max_output_bytes_per_attempt as usize,
+        ))
+    };
+    if let Some((runtime, callbacks, mut bytes_left)) = select() {
+        for (id, callback) in &callbacks.calls {
+            let Some(text) =
+                super::failure_callbacks::evaluate_active(&runtime, callback.clone(), bytes_left)
+                    .await
+            else {
+                break;
+            };
+            bytes_left -= text.len();
+            diagnostic.append_failure_callback_text(*id, text);
+        }
+    }
 }
 
 #[cfg(test)]

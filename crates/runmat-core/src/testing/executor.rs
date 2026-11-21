@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use runmat_runtime::runtime_error::RuntimeErrorOwner;
 use runmat_runtime::testing::{
-    install_test_context_in, ActiveTestContext, RuntimeTeardownInvocation,
+    finish_failure_diagnostic_capture, install_test_context_in, ActiveTestContext,
+    FailureCallbackRegistry, RuntimeTeardownInvocation,
 };
 use runmat_test::context::TestCommand;
 use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
@@ -23,6 +24,14 @@ struct RegisteredRuntimeTeardown {
     invocation: RuntimeTeardownInvocation,
 }
 
+enum RetainedTestCallbackRoute {
+    OwnedProcedure,
+    Runtime {
+        runtime: runmat_runtime::context::RuntimeContext,
+        callable: runmat_runtime::call::descriptor::RepeatableCallable,
+    },
+}
+
 /// Core's adapter from the portable lifecycle protocol to exact RunMat
 /// executable units. It owns no lifecycle policy: it only compiles, caches,
 /// invokes, and translates runtime side effects into protocol responses.
@@ -36,6 +45,8 @@ pub struct CoreTestExecutor<'a> {
     limits: ProtocolLimits,
     exceptions: Option<BTreeMap<u64, RuntimeErrorOwner>>,
     pending_exception: Option<RuntimeErrorOwner>,
+    failure_callbacks: Option<FailureCallbackRegistry>,
+    failure_callback_units: BTreeMap<u64, ExecutableUnit>,
 }
 
 impl<'a> CoreTestExecutor<'a> {
@@ -55,6 +66,8 @@ impl<'a> CoreTestExecutor<'a> {
             limits: ProtocolLimits::default(),
             exceptions: None,
             pending_exception: None,
+            failure_callbacks: None,
+            failure_callback_units: BTreeMap::new(),
         }
     }
 
@@ -191,6 +204,21 @@ impl<'a> CoreTestExecutor<'a> {
             self.limits,
         );
         let handle = guard.handle();
+        if self
+            .failure_callbacks
+            .as_ref()
+            .is_none_or(|callbacks| !callbacks.belongs_to(&request.context))
+        {
+            self.failure_callback_units.clear();
+            self.failure_callbacks = Some(FailureCallbackRegistry::new(request.context.clone()));
+        }
+        let callbacks = self
+            .failure_callbacks
+            .as_ref()
+            .expect("selected test attempt")
+            .clone();
+        let previous_callbacks = callbacks.registration_count();
+        handle.bind_failure_callbacks(callbacks.clone());
         if let Some(receiver) = failure_receiver {
             handle.bind_failure_diagnostic_receiver(receiver);
         }
@@ -199,7 +227,21 @@ impl<'a> CoreTestExecutor<'a> {
             .session
             .invoke_executable(&unit, invocation, &self.control)
             .await;
-        let commands = handle.take_commands();
+        for id in previous_callbacks..callbacks.registration_count() {
+            self.failure_callback_units.insert(id as u64, unit.clone());
+        }
+        let mut commands = handle.take_commands();
+        if result.as_ref().is_err_and(|error| {
+            !qualification_already_recorded(&commands, error)
+                && matches!(classify_run_failure(error), ExecutionFault::Uncaught(_))
+        }) {
+            let evaluated = self
+                .evaluate_uncaught_failure_callbacks(request, &runtime, &callbacks)
+                .await;
+            if !evaluated.is_empty() {
+                commands.push(TestCommand::UncaughtFailureCallbacks { results: evaluated });
+            }
+        }
         for invocation in handle.take_runtime_teardowns() {
             self.runtime_teardowns.insert(
                 invocation.semantic_path.clone(),
@@ -221,37 +263,119 @@ impl<'a> CoreTestExecutor<'a> {
         }
     }
 
-    async fn execute_runtime_teardown(
+    async fn evaluate_uncaught_failure_callbacks(
         &mut self,
         request: &ExecutionRequest,
-        teardown: RegisteredRuntimeTeardown,
-    ) -> Result<ExecutionResponse, ExecutionFailure> {
+        runtime: &runmat_runtime::context::RuntimeContext,
+        callbacks: &FailureCallbackRegistry,
+    ) -> Vec<(u64, String)> {
+        let Some(selected) = callbacks.select(&request.context, &request.scope, false) else {
+            return Vec::new();
+        };
+        let mut remaining = self.limits.max_output_bytes_per_attempt as usize;
+        let mut results = Vec::new();
+        for (id, callable) in &selected.calls {
+            if runtime.is_cancelled() || remaining == 0 {
+                break;
+            }
+            let capture = {
+                let _scope = runtime.enter();
+                runmat_runtime::console::begin_capture()
+            };
+            let Ok(capture) = capture else { break };
+            let Some(unit) = self.failure_callback_units.get(id).cloned() else {
+                break;
+            };
+            let did_fail = self
+                .invoke_failure_callback(&unit, callable.clone())
+                .await
+                .is_err();
+            if runtime.is_cancelled() {
+                break;
+            }
+            let text = finish_failure_diagnostic_capture(capture, remaining, did_fail);
+            remaining -= text.len();
+            results.push((*id, text));
+        }
+        results
+    }
+
+    async fn invoke_failure_callback(
+        &mut self,
+        unit: &ExecutableUnit,
+        callback: runmat_runtime::execution::RootedValue,
+    ) -> Result<(), ()> {
+        let route = self
+            .retained_callback_route(unit, callback.clone())
+            .map_err(|_| ())?;
+        match route {
+            RetainedTestCallbackRoute::OwnedProcedure => {
+                let arguments = runmat_runtime::call::BuiltinArguments::from_borrowed(
+                    &[],
+                    Some(self.session.runtime_context()),
+                )
+                .map_err(|_| ())?;
+                self.session
+                    .invoke_executable(
+                        unit,
+                        ProcedureInvocation::retained_callable(callback, arguments),
+                        &self.control,
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(|_| ())
+            }
+            RetainedTestCallbackRoute::Runtime { runtime, callable } => {
+                let arguments =
+                    runmat_runtime::call::BuiltinArguments::from_borrowed(&[], Some(&runtime))
+                        .map_err(|_| ())?;
+                runtime
+                    .scope(callable.invoke_retained(Some(&runtime), arguments, 0))
+                    .await
+                    .map(|_| ())
+                    .map_err(|_| ())
+            }
+        }
+    }
+
+    fn retained_callback_route(
+        &self,
+        unit: &ExecutableUnit,
+        callback: runmat_runtime::execution::RootedValue,
+    ) -> Result<RetainedTestCallbackRoute, ExecutionFailure> {
         let runtime = self
             .session
-            .execution_runtime_context(teardown.unit.revision().program_revision.clone());
-        let runtime = teardown
-            .unit
-            .bind_runtime_sources(runtime)
-            .map_err(uncaught)?;
-        let bytecode = teardown.unit.runtime_bytecode(&runtime).map_err(uncaught)?;
-        let selected = crate::callable_selection::select(
-            &runtime,
-            &bytecode.function_registry,
-            teardown.invocation.callback.clone(),
-        )
-        .map_err(|error| uncaught(error.to_string()))?;
+            .execution_runtime_context(unit.revision().program_revision.clone());
+        let runtime = unit.bind_runtime_sources(runtime).map_err(uncaught)?;
+        let bytecode = unit.runtime_bytecode(&runtime).map_err(uncaught)?;
+        let callable =
+            crate::callable_selection::select(&runtime, &bytecode.function_registry, callback)
+                .map_err(|error| uncaught(error.to_string()))?;
         // This is a routing hint, not execution admission. The executable
         // branch selects and authenticates the original target again after
         // its actual Admission and source binding. Other callable families
         // retain the canonical runtime callback dispatch instead.
         if crate::executable::callback::owned_function(
-            &teardown.unit,
+            unit,
             &bytecode.function_registry,
-            selected.selected_target(),
+            callable.selected_target(),
         )
         .is_some()
         {
-            drop(selected);
+            Ok(RetainedTestCallbackRoute::OwnedProcedure)
+        } else {
+            Ok(RetainedTestCallbackRoute::Runtime { runtime, callable })
+        }
+    }
+
+    async fn execute_runtime_teardown(
+        &mut self,
+        request: &ExecutionRequest,
+        teardown: RegisteredRuntimeTeardown,
+    ) -> Result<ExecutionResponse, ExecutionFailure> {
+        let route =
+            self.retained_callback_route(&teardown.unit, teardown.invocation.callback.clone())?;
+        let RetainedTestCallbackRoute::Runtime { runtime, callable } = route else {
             return self
                 .execute_invocation(
                     request,
@@ -263,10 +387,10 @@ impl<'a> CoreTestExecutor<'a> {
                     None,
                 )
                 .await;
-        }
+        };
         reset_console_output(&runtime);
         match runtime
-            .scope(selected.invoke_retained(Some(&runtime), teardown.invocation.arguments, 0))
+            .scope(callable.invoke_retained(Some(&runtime), teardown.invocation.arguments, 0))
             .await
         {
             Ok(_) => Ok(ExecutionResponse {
