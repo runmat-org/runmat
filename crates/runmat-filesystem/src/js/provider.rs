@@ -68,6 +68,10 @@ impl FsProvider for JsFsProvider {
                     &binding.reserved_roots,
                     writable,
                 )
+                .map(|mut access| {
+                    access.transaction_scratch = binding.transaction_scratch.as_ref();
+                    access
+                })
             })
             .transpose()
     }

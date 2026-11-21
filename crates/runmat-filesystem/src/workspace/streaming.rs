@@ -17,6 +17,8 @@ pub struct WorkspaceTransferAccess<'a> {
     pub(crate) logical: WorkspaceTransferScope,
     pub(crate) wire: WorkspaceTransferScope,
     writable: bool,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) transaction_scratch: Option<&'a crate::js::JsWorkspaceScratch>,
 }
 
 impl<'a> WorkspaceTransferAccess<'a> {
@@ -78,6 +80,8 @@ impl<'a> WorkspaceTransferAccess<'a> {
             logical,
             wire,
             writable,
+            #[cfg(target_arch = "wasm32")]
+            transaction_scratch: None,
         }
     }
 

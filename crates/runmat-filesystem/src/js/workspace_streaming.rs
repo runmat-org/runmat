@@ -31,6 +31,7 @@ pub(super) struct JsWorkspaceTransfer {
     lookup: Function,
     publication_attempt: Option<Function>,
     draft_authority: Option<JsDraftAuthority>,
+    pub(super) transaction_scratch: Option<super::JsWorkspaceScratch>,
 }
 
 #[derive(Clone)]
@@ -97,6 +98,7 @@ impl JsWorkspaceTransfer {
                 })?)
             };
         Ok(Some(Self {
+            transaction_scratch: super::JsWorkspaceScratch::optional(&owner)?,
             reserved_roots,
             manifest: method(&owner, "manifest")?,
             open_download: method(&owner, "openDownload")?,
@@ -477,16 +479,16 @@ fn handle_method(object: &JsValue, name: &str) -> io::Result<Function> {
     method(object, name).map_err(|_| invalid("workspace transfer returned an invalid file handle"))
 }
 
-struct TransferCall(Option<AbortController>);
+pub(super) struct TransferCall(Option<AbortController>);
 
 impl TransferCall {
-    fn new() -> io::Result<Self> {
+    pub(super) fn new() -> io::Result<Self> {
         AbortController::new()
             .map(|value| Self(Some(value)))
             .map_err(host_error)
     }
 
-    fn signal(&self) -> AbortSignal {
+    pub(super) fn signal(&self) -> AbortSignal {
         self.0.as_ref().expect("active workspace call").signal()
     }
 
@@ -503,7 +505,7 @@ impl Drop for TransferCall {
     }
 }
 
-async fn invoke(
+pub(super) async fn invoke(
     owner: &JsValue,
     function: &Function,
     args: &[JsValue],

@@ -185,6 +185,7 @@ export class BrowserPackageMountFilesystem implements RunMatFilesystemProvider {
     if (!transfer) return;
     this.workspaceTransfer = {
       reservedWorkspaceRoots: [...new Set([...(transfer.reservedWorkspaceRoots ?? []), PACKAGE_MOUNT_ROOT])],
+      ...(transfer.transactionScratch ? { transactionScratch: transfer.transactionScratch } : {}),
       ...(transfer.draftAuthority ? { draftAuthority: transfer.draftAuthority } : {}),
       manifest(request, signal) {
         requirePackageFreeScope(request.selection);

@@ -54,9 +54,26 @@ export interface RunMatWorkspaceUpload {
   finish(): RunMatMaybePromise<StagedWorkspaceContent>;
 }
 
+/** Disposable local storage issued in the selected execution worker. These
+ * calls are synchronous after open and never address the live project. */
+export interface RunMatWorkspaceScratchBacking {
+  readonly maximumBytes: number;
+  size(): number;
+  readAt(offset: number, destination: Uint8Array): number;
+  writeAt(offset: number, source: Uint8Array): number;
+  flush(): void;
+  close(): void;
+}
+
+export interface RunMatWorkspaceScratch {
+  readonly retired: AbortSignal;
+  open(signal: AbortSignal): Promise<RunMatWorkspaceScratchBacking>;
+}
+
 /** One optional, fully bound host capability. The operation's AbortSignal
  * retires every byte callback and pending effect for that original selection. */
 export interface RunMatWorkspaceTransfer {
+  readonly transactionScratch?: RunMatWorkspaceScratch;
   /** Absolute virtual trees that belong to the host rather than the workspace. */
   readonly reservedWorkspaceRoots?: readonly string[];
   /** This trusted provider port reauthorizes the selected writable project;

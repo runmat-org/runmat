@@ -17,6 +17,8 @@ use std::{
 mod local;
 mod publication;
 mod snapshot;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) mod browser_scratch;
 pub use publication::{StreamedWorkspacePublication, StreamedWorkspaceReceiptKey};
 pub use snapshot::StreamedWorkspaceSnapshot;
 
@@ -117,7 +119,16 @@ impl WorkspaceTransaction {
         };
         let mut traversal =
             WorkspaceManifestTraversal::new(access.wire.clone()).map_err(invalid)?;
+        #[cfg(not(target_arch = "wasm32"))]
         let mut stage = Staging::new(&root, maximum_resident_bytes)?;
+        #[cfg(target_arch = "wasm32")]
+        let mut stage = {
+            let scratch = match access.transaction_scratch {
+                Some(selected) => Some(selected.open(&mut check).await?),
+                None => None,
+            };
+            Staging::new(&root, maximum_resident_bytes, scratch)?
+        };
         let revision = loop {
             let at_root = traversal
                 .request()
@@ -128,20 +139,34 @@ impl WorkspaceTransaction {
                     for entry in page.entries {
                         check()?;
                         let mut target = stage.create_file(&entry)?;
-                        access
-                            .transfer
-                            .read_file(
-                                &WorkspaceContentReadRequest {
-                                    selection: access.wire.clone(),
-                                    revision: page.revision,
-                                    path: entry.path.clone(),
-                                    version: entry.version.clone(),
-                                },
-                                entry.content,
-                                target.as_mut(),
-                                &mut check,
-                            )
-                            .await?;
+                        #[cfg(target_arch = "wasm32")]
+                        let scratch_empty = stage.scratch_empty(&entry);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let scratch_empty = false;
+                        if scratch_empty {
+                            // An admitted manifest contains the complete identity
+                            // of an empty file. Verify it without a per-file HTTP
+                            // content exchange for its zero-byte payload.
+                            WorkspaceContentVerifier::new(entry.content)
+                                .verify()
+                                .map_err(invalid)?;
+                            target.flush_async().await?;
+                        } else {
+                            access
+                                .transfer
+                                .read_file(
+                                    &WorkspaceContentReadRequest {
+                                        selection: access.wire.clone(),
+                                        revision: page.revision,
+                                        path: entry.path.clone(),
+                                        version: entry.version.clone(),
+                                    },
+                                    entry.content,
+                                    target.as_mut(),
+                                    &mut check,
+                                )
+                                .await?;
+                        }
                         drop(target);
                         check()?;
                         stage.accept_file(entry)?;

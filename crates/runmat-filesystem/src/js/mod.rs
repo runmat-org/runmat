@@ -8,6 +8,8 @@ mod bindings;
 mod convert;
 mod handle;
 mod provider;
+mod scratch;
 mod workspace_streaming;
 
 pub use provider::JsFsProvider;
+pub(crate) use scratch::JsWorkspaceScratch;

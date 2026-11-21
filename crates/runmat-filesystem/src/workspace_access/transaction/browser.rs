@@ -1,5 +1,5 @@
-//! The browser's synchronous artifact algorithms require an in-memory view.
-//! Capture charges that private view to the host's resident staging budget.
+//! Private Browser transaction view selected by the original host.
+use super::browser_scratch::{view::ScratchView, SelectedScratch};
 use super::{invalid, validate_relative_path, WorkspaceContentIdentity, WorkspaceManifestEntry};
 use crate::{
     workspace_access::WorkspaceResourceLimit, FileHandle, FsBoundedInput, FsProvider,
@@ -13,18 +13,34 @@ use std::{
 };
 
 pub(super) struct Staging {
-    view: Arc<MemoryFsProvider>,
+    view: View,
     root: PathBuf,
     original: BTreeMap<String, WorkspaceContentIdentity>,
     held: u64,
     maximum: u64,
 }
 
+enum View {
+    Resident(Arc<MemoryFsProvider>),
+    Scratch(Arc<ScratchView>),
+}
+
 impl Staging {
-    pub(super) fn new(root: &Path, maximum_resident_bytes: u64) -> io::Result<Self> {
-        let view = crate::memory::scope::private_transaction(root)?;
+    pub(super) fn new(
+        root: &Path,
+        maximum_resident_bytes: u64,
+        scratch: Option<SelectedScratch>,
+    ) -> io::Result<Self> {
+        let view = match scratch {
+            Some(backing) => View::Scratch(Arc::new(ScratchView::new(
+                root,
+                backing,
+                maximum_resident_bytes,
+            )?)),
+            None => View::Resident(Arc::new(crate::memory::scope::private_transaction(root)?)),
+        };
         Ok(Self {
-            view: Arc::new(view),
+            view,
             root: root.to_owned(),
             original: BTreeMap::new(),
             held: 0,
@@ -32,7 +48,13 @@ impl Staging {
         })
     }
     pub(super) fn view(&self) -> Arc<dyn FsProvider> {
-        self.view.clone()
+        match &self.view {
+            View::Resident(view) => view.clone(),
+            View::Scratch(view) => view.clone(),
+        }
+    }
+    pub(super) fn scratch_empty(&self, entry: &WorkspaceManifestEntry) -> bool {
+        matches!(&self.view, View::Scratch(_)) && entry.content.size == 0
     }
 
     fn path(&self, path: &str) -> io::Result<PathBuf> {
@@ -54,6 +76,20 @@ impl Staging {
         &mut self,
         entry: &WorkspaceManifestEntry,
     ) -> io::Result<Box<dyn FileHandle>> {
+        let path = self.path(&entry.path)?;
+        let options = OpenFlags {
+            create_new: true,
+            write: true,
+            truncate: true,
+            ..Default::default()
+        };
+        let View::Resident(view) = &self.view else {
+            let View::Scratch(view) = &self.view else {
+                unreachable!()
+            };
+            view.reserve_baseline(&path)?;
+            return view.open_capture(&path, &options);
+        };
         // The memory file handle and its committed buffer can be live at
         // the same time. Budget their conservative growth/copy allowance.
         let required = self
@@ -69,29 +105,38 @@ impl Staging {
                 },
             ));
         }
-        self.view.open(
-            &self.path(&entry.path)?,
-            &OpenFlags {
-                create_new: true,
-                write: true,
-                truncate: true,
-                ..Default::default()
-            },
-        )
+        view.open(&path, &options)
     }
 
     pub(super) fn accept_file(&mut self, entry: WorkspaceManifestEntry) -> io::Result<()> {
-        self.view
-            .set_readonly_project_path(self.path(&entry.path)?, entry.readonly)?;
-        self.held = self.held.saturating_add(Self::retained_bytes(&entry));
+        let path = self.path(&entry.path)?;
+        match &self.view {
+            View::Resident(view) => {
+                view.set_readonly_project_path(path, entry.readonly)?;
+                self.held = self.held.saturating_add(Self::retained_bytes(&entry));
+            }
+            View::Scratch(view) => view.readonly(&path, entry.readonly)?,
+        }
         self.original.insert(entry.path, entry.content);
         Ok(())
     }
 
     pub(super) async fn open_file(&self, path: &str) -> io::Result<Box<dyn FileHandle>> {
-        let input = self
-            .view
-            .open_bounded_input(&self.path(path)?)
+        let path = self.path(path)?;
+        let View::Resident(view) = &self.view else {
+            let View::Scratch(view) = &self.view else {
+                unreachable!()
+            };
+            return view.open(
+                &path,
+                &OpenFlags {
+                    read: true,
+                    ..Default::default()
+                },
+            );
+        };
+        let input = view
+            .open_bounded_input(&path)
             .await?
             .ok_or_else(|| invalid("workspace staging has no pinned file handle"))?;
         Ok(Box::new(ReadHandle(input)))
@@ -102,7 +147,12 @@ impl Staging {
     }
 
     pub(super) fn exists(&self, path: &str) -> io::Result<bool> {
-        match self.view.metadata_project_path(self.path(path)?) {
+        let path = self.path(path)?;
+        let result = match &self.view {
+            View::Resident(view) => view.metadata_project_path(path),
+            View::Scratch(view) => view.metadata_sync(&path),
+        };
+        match result {
             Ok(metadata) => Ok(metadata.is_file()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error),
@@ -117,10 +167,13 @@ impl Staging {
         let iterator: Box<dyn Iterator<Item = io::Result<String>> + '_> = if baseline {
             Box::new(self.original.keys().cloned().map(Ok))
         } else {
-            Box::new(std::iter::from_fn(
-                move || match crate::memory::scope::next_transaction_file(
-                    &self.view, &self.root, &after,
-                ) {
+            Box::new(std::iter::from_fn(move || {
+                match match &self.view {
+                    View::Resident(view) => {
+                        crate::memory::scope::next_transaction_file(view, &self.root, &after)
+                    }
+                    View::Scratch(view) => view.next_file(&after),
+                } {
                     Ok(Some(path)) => {
                         after = path;
                         Some(
@@ -134,10 +187,18 @@ impl Staging {
                     }
                     Ok(None) => None,
                     Err(error) => Some(Err(error)),
-                },
-            ))
+                }
+            }))
         };
         Ok(iterator)
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if let View::Scratch(view) = &self.view {
+            view.retire();
+        }
     }
 }
 
