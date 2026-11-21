@@ -602,19 +602,35 @@ mod tests {
             run_tail(preview_period, 1.0);
             let struct_value = |payload| {
                 let mut fields = runmat_value::UnboundedStructValueBuilder::new();
-                fields.insert("Payload", runmat_value::Value::Num(payload));
+                fields.insert(
+                    "Payload",
+                    runmat_value::Value::Int(runmat_value::IntValue::U64(payload)),
+                );
+                fields.insert(
+                    "Details",
+                    runmat_value::Value::CharArray(
+                        runmat_value::CharArray::from_code_units(
+                            [b'\'', b'x', b'y', b'z']
+                                .into_iter()
+                                .map(|unit| runmat_value::Utf16CodeUnit::from_raw(u16::from(unit)))
+                                .collect(),
+                            2,
+                            2,
+                        )
+                        .unwrap(),
+                    ),
+                );
                 fields.finish()
             };
-            run_tail(
-                runmat_value::Value::StructArray(
-                    runmat_value::StructArray::new(
-                        vec![struct_value(1.0), struct_value(2.0), struct_value(3.0)],
-                        vec![3, 1],
-                    )
-                    .unwrap(),
-                ),
-                2.0,
+            let structs = runmat_value::Value::StructArray(
+                runmat_value::StructArray::new(
+                    vec![struct_value(1), struct_value(2), struct_value(u64::MAX)],
+                    vec![3, 1],
+                )
+                .unwrap(),
             );
+            run_tail(structs.clone(), 2.0);
+            run_tail(structs, 1.0);
             let objects = runmat_value::Value::ObjectArray(
                 runmat_value::ObjectArray::new(
                     "pkg.PreviewItem",
@@ -633,7 +649,7 @@ mod tests {
             run_tail(objects, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 16);
+            assert_eq!(entries.len(), 17);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -672,10 +688,14 @@ mod tests {
             assert_eq!(entries[12].text, "calendarDuration(props=2)\n");
             assert_eq!(
                 entries[13].text,
-                "2x1 struct array with fields:\n    Payload\n"
+                "2x1 struct array with fields:\n    Payload\n    Details\n"
             );
-            assert_eq!(entries[14].text, "2x1 pkg.PreviewItem array\n");
-            assert_eq!(entries[15].text, "pkg.PreviewItem(props=0)\n");
+            assert_eq!(
+                entries[14].text,
+                "    Payload: 18446744073709551615\n    Details: '''x'\n        'yz'\n"
+            );
+            assert_eq!(entries[15].text, "2x1 pkg.PreviewItem array\n");
+            assert_eq!(entries[16].text, "pkg.PreviewItem(props=0)\n");
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };

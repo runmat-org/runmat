@@ -59,6 +59,7 @@ pub(crate) enum FinitePreview<'a> {
     Table(crate::builtins::table::ManagedTablePreview<'a>),
     Datetime(crate::builtins::datetime::DatetimeTextView<'a>),
     Duration(crate::builtins::duration::DurationTextView<'a>),
+    Struct(StructPreview<'a>),
     StructArray(&'a runmat_value::StructArray),
     ObjectArray(&'a runmat_value::ObjectArray),
     ObjectSummary(&'a Value),
@@ -82,6 +83,7 @@ impl<'a> FinitePreview<'a> {
         }
         match value {
             Value::Cell(value) => return Ok(CellPreview::new(value).map(Self::Cell)),
+            Value::Struct(value) => return Ok(StructPreview::new(value).map(Self::Struct)),
             Value::StructArray(value) => return Ok(Some(Self::StructArray(value))),
             Value::ObjectArray(value) => return Ok(Some(Self::ObjectArray(value))),
             _ => {}
@@ -117,6 +119,7 @@ impl<'a> FinitePreview<'a> {
         match self {
             Self::Atom(_)
             | Self::Sparse(_)
+            | Self::Struct(_)
             | Self::StructArray(_)
             | Self::ObjectArray(_)
             | Self::ObjectSummary(_) => 0,
@@ -162,6 +165,7 @@ impl<'a> FinitePreview<'a> {
             Self::StructArray(value) => writeln!(out, "{value}"),
             Self::ObjectArray(value) => writeln!(out, "{value}"),
             Self::ObjectSummary(value) => writeln!(out, "{value}"),
+            Self::Struct(value) => value.write_console(out, presentation),
         }
     }
 }

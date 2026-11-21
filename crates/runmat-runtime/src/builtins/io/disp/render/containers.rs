@@ -216,6 +216,17 @@ pub(super) fn format_struct(struct_value: &StructValue) -> Vec<String> {
 /// Shared member-value layout for stored struct fields and admitted object
 /// properties. This formats an already-read value; it grants no member access.
 pub(super) fn append_member_lines(lines: &mut Vec<String>, name: &str, value: &Value) {
+    if let Some(preview) = NestedMember::new(value) {
+        let presentation = get_display_presentation();
+        for row in 0..preview.rows() {
+            let mut line = String::new();
+            preview
+                .write_member_line(&mut line, name, row, presentation)
+                .expect("writing a valid stored member to a String");
+            lines.push(line);
+        }
+        return;
+    }
     let rendered = render_value(value, RenderMode::Nested);
     if let Some((first, rest)) = rendered.split_first() {
         lines.push(format!(
@@ -240,6 +251,158 @@ pub(super) fn append_member_lines(lines: &mut Vec<String>, name: &str, value: &V
             name,
             indent = STRUCT_FIELD_INDENT
         ));
+    }
+}
+
+/// Borrow an already-read member whose ordinary nested representation can
+/// be rendered without temporary strings or invoking a user formatter.
+struct NestedMember<'a>(&'a Value);
+
+impl<'a> NestedMember<'a> {
+    fn new(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::Num(_)
+            | Value::Int(_)
+            | Value::Bool(_)
+            | Value::Complex(..)
+            | Value::Tensor(_)
+            | Value::ComplexTensor(_)
+            | Value::LogicalArray(_)
+            | Value::SparseTensor(_)
+            | Value::String(_)
+            | Value::StringArray(_)
+            | Value::CharArray(_)
+            | Value::Struct(_)
+            | Value::StructArray(_)
+            | Value::Cell(_)
+            | Value::ObjectArray(_)
+            | Value::SymbolicArray(_)
+            | Value::GpuTensor(_) => Some(Self(value)),
+            _ => None,
+        }
+    }
+
+    fn rows(&self) -> usize {
+        match self.0 {
+            Value::CharArray(array) if array.cols != 0 => array.rows.max(1),
+            _ => 1,
+        }
+    }
+
+    fn write_member_line(
+        &self,
+        out: &mut dyn Write,
+        name: &str,
+        row: usize,
+        presentation: runmat_value::DisplayPresentation,
+    ) -> fmt::Result {
+        if row == 0 {
+            write_spaces(out, STRUCT_FIELD_INDENT)?;
+            write!(out, "{name}: ")?;
+        } else {
+            write_spaces(out, STRUCT_CONTINUATION_INDENT)?;
+        }
+        let mode = presentation.numeric;
+        match self.0 {
+            Value::Num(value) => runmat_value::write_number(out, *value, mode),
+            Value::Int(value) => write_int(out, value, mode),
+            Value::Bool(value) => out.write_str(presentation.logical(*value)),
+            Value::Complex(re, im) => runmat_value::write_complex_number(out, *re, *im, mode),
+            Value::Tensor(tensor) => match tensor::tensor_element_len(tensor) {
+                0 => out.write_str("[]"),
+                1 => {
+                    let scalar = tensor.numeric_value_at(0).ok_or(fmt::Error)?;
+                    match scalar.into_int_value() {
+                        Some(value) => write_int(out, &value, mode),
+                        None => runmat_value::write_number(out, scalar.materialize_f64(), mode),
+                    }
+                }
+                _ => write_shaped_summary(out, tensor.shape(), tensor.numeric_dtype().class_name()),
+            },
+            Value::ComplexTensor(tensor) => match tensor::complex_tensor_element_len(tensor) {
+                0 => out.write_str("[]"),
+                1 => tensor.write_element(out, 0, mode),
+                _ => {
+                    let class = tensor
+                        .integer_storage()
+                        .as_ref()
+                        .map_or("double", |storage| storage.class_name());
+                    out.write_char('[')?;
+                    write_dimensions(out, tensor.shape())?;
+                    write!(out, " complex {class}]")
+                }
+            },
+            Value::LogicalArray(array) => match array.data.as_slice() {
+                [] => out.write_str("[]"),
+                [flag] => out.write_str(presentation.logical(*flag != 0)),
+                _ => write_shaped_summary(out, &array.shape, "logical"),
+            },
+            Value::SparseTensor(array) => write!(
+                out,
+                "<sparse {}x{} {} nnz={}>",
+                array.rows,
+                array.cols,
+                array.class_name(),
+                array.nnz()
+            ),
+            Value::String(text) => write_string_element(out, text),
+            Value::StringArray(array) => match array.data() {
+                [] => {
+                    write_dimensions(out, &array.shape)?;
+                    out.write_str(" string array")
+                }
+                [text] => write_string_element(out, text),
+                _ => write_shaped_summary(out, &array.shape, "string"),
+            },
+            Value::CharArray(array) if array.rows == 0 || array.cols == 0 => out.write_str("''"),
+            Value::CharArray(array) => {
+                out.write_char('\'')?;
+                write_char_row(out, array, row, true)?;
+                out.write_char('\'')
+            }
+            Value::Struct(_) => out.write_str("[1x1 struct]"),
+            Value::StructArray(array) => write!(out, "{array}"),
+            Value::Cell(array) => {
+                write_dimensions(out, &array.shape)?;
+                out.write_str(" cell")
+            }
+            Value::ObjectArray(array) => write!(out, "{array}"),
+            Value::SymbolicArray(array) => write_shaped_summary(out, &array.shape, "sym"),
+            Value::GpuTensor(_) => out.write_str("gpuArray"),
+            _ => Err(fmt::Error),
+        }
+    }
+}
+
+pub(crate) struct StructPreview<'a>(&'a StructValue);
+
+impl<'a> StructPreview<'a> {
+    pub(super) fn new(value: &'a StructValue) -> Option<Self> {
+        value
+            .fields
+            .values()
+            .all(|member| NestedMember::new(member).is_some())
+            .then_some(Self(value))
+    }
+
+    pub(super) fn write_console(
+        &self,
+        out: &mut dyn Write,
+        presentation: runmat_value::DisplayPresentation,
+    ) -> fmt::Result {
+        if self.0.fields.is_empty() {
+            return out.write_str("struct with no fields.\n");
+        }
+        with_console_lines(out, |out| {
+            for (name, value) in &self.0.fields {
+                let member = NestedMember::new(value).ok_or(fmt::Error)?;
+                for row in 0..member.rows() {
+                    member.write_member_line(out, name, row, presentation)?;
+                    out.write_char('\n')?;
+                }
+            }
+            Ok(())
+        })
     }
 }
 
