@@ -283,4 +283,123 @@ mod tests {
         fs::rename(original, &root).unwrap();
         assert!(old_directory.resource(&asset).is_err());
     }
+
+    #[cfg(all(target_os = "linux", feature = "linux-passive-web"))]
+    #[tokio::test]
+    async fn passive_local_web_document_intake_serves_its_exact_html_and_css_graph() {
+        use super::super::WebDocumentResourcePath;
+        use runmat_filesystem::NativeFsProvider;
+        use runmat_process_host::local_document::LocalDocumentOrigin;
+        use std::fs;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let _storage_guard = runmat_filesystem::provider_override_lock();
+        let _selected = runmat_filesystem::replace_provider(Arc::new(NativeFsProvider));
+        let cwd = runmat_filesystem::current_dir().unwrap();
+        let root = tempfile::tempdir_in(cwd).unwrap();
+        let root = root.path();
+        fs::create_dir_all(root.join("assets/theme")).unwrap();
+        fs::create_dir(root.join("images")).unwrap();
+        let primary = root.join("selected.html");
+        let html =
+            br##"<!doctype html><meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<link rel="StyleSheet" href="./assets/main.css?v=1">
+<style>.sample { background-image: url("images/logo%20blue.png") }</style>
+<img src="images/logo&#32;blue.png"><a href="#summary">Summary</a>"##;
+        let main_css = br#"@import "theme/report.css"; .sample {color: green}"#;
+        let nested_css = br#"@import "../main.css"; .sample { border-image-source:url(../../images/logo%20blue.png) }"#;
+        // One authored blue RGBA pixel, including PNG chunk checksums.
+        let image = [
+            0x89u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
+            0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78,
+            0x9c, 0x63, 0x90, 0x73, 0xdb, 0xf2, 0x1f, 0x00, 0x03, 0xb6, 0x02, 0x18, 0xa2, 0x4c,
+            0x8f, 0x22, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+        ];
+        fs::write(&primary, html).unwrap();
+        fs::write(root.join("assets/main.css"), main_css).unwrap();
+        fs::write(root.join("assets/theme/report.css"), nested_css).unwrap();
+        fs::write(root.join("images/logo blue.png"), image).unwrap();
+        fs::write(root.join("images/unused.png"), b"never admitted").unwrap();
+
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+        let mut url = Url::from_file_path(&primary).unwrap();
+        url.set_query(Some("mode=passive"));
+        url.set_fragment(Some("summary"));
+        let location = WebFileLocation::AbsoluteFileUrl(url);
+        let budget = html.len() + main_css.len() + nested_css.len() + image.len();
+        assert!(runtime
+            .prepare_passive_local_web_document(&location, budget - 1)
+            .await
+            .is_err());
+        let prepared = Arc::new(
+            runtime
+                .prepare_passive_local_web_document(&location, budget)
+                .await
+                .unwrap(),
+        );
+        let selected = prepared.clone();
+        let origin = LocalDocumentOrigin::bind(
+            prepared.snapshot_for_local_origin(&runtime).unwrap(),
+            prepared.query(),
+            prepared.fragment(),
+            move || selected.check_current().is_ok(),
+        )
+        .await
+        .unwrap();
+        let port = origin.address().port().unwrap();
+        let prefix = origin.address().path().rsplit_once('/').unwrap().0;
+        let get = |path: String| async move {
+            let mut stream = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+                .await
+                .unwrap();
+            let message = format!(
+                "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+            );
+            stream.write_all(message.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            stream.read_to_end(&mut response).await.unwrap();
+            response
+        };
+        assert_eq!(origin.address().query(), Some("mode=passive"));
+        assert_eq!(origin.address().fragment(), Some("summary"));
+        for (resource, expected) in [
+            ("selected.html?mode=passive", &html[..]),
+            ("assets/main.css?v=1", &main_css[..]),
+            ("assets/theme/report.css", &nested_css[..]),
+            ("images/logo%20blue.png", &image[..]),
+        ] {
+            let response = get(format!("{prefix}/{resource}")).await;
+            assert!(response.starts_with(b"HTTP/1.1 200"));
+            assert!(response.ends_with(expected));
+        }
+        let key = WebDocumentResourcePath::from_decoded("images/unused.png").unwrap();
+        assert!(prepared.resource(&key).unwrap().is_none());
+        assert!(get(format!("{prefix}/images/unused.png"))
+            .await
+            .starts_with(b"HTTP/1.1 404"));
+        drop(origin);
+
+        for rejected in [
+            "<script>fetch('images/unused.png')</script>",
+            "<img src='images/logo%20blue.png' onload='advance()'>",
+            "<img src='images/%2e%2e/images/logo%20blue.png'>",
+            "<img src='../outside.png'>",
+            "<img src='https://example.invalid/remote.png'>",
+            "<img srcset='images/logo%20blue.png 1x'>",
+            "<meta charset='windows-1252'>",
+            "<style>.sample {background-image:image-set('images/logo%20blue.png' 1x)}</style>",
+            "<link rel='stylesheet' href='missing.css'>",
+        ] {
+            fs::write(&primary, rejected).unwrap();
+            assert!(
+                runtime
+                    .prepare_passive_local_web_document(&location, budget)
+                    .await
+                    .is_err(),
+                "{rejected}"
+            );
+        }
+    }
 }

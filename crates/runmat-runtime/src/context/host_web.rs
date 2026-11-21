@@ -12,6 +12,8 @@ mod document;
 #[cfg(target_os = "linux")]
 mod document_lease;
 mod invocation;
+#[cfg(all(target_os = "linux", feature = "linux-passive-web"))]
+mod passive_document;
 mod viewer;
 pub use document::SelectedWebDocument;
 #[cfg(target_os = "linux")]

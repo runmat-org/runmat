@@ -1,5 +1,7 @@
 //! Read-only snapshots of one document and a host-admitted set of relative
 //! resources. The selected host, not Runtime, owns the presentation origin.
+#[cfg(feature = "linux-passive-web")]
+use super::passive_document;
 use super::{WebFileLocation, MAX_VIEWER_DOCUMENT_BYTES};
 use crate::context::{
     host_allocation::require_unbounded_workspace, selected_file_input::read_exact_extent,
@@ -9,6 +11,7 @@ use crate::RuntimeError;
 use bytes::Bytes;
 use runmat_execution::CancellationToken;
 use runmat_filesystem as fs;
+use runmat_process_host::local_document::MAX_PASSIVE_ASSETS;
 use std::{
     collections::BTreeMap,
     io,
@@ -20,7 +23,13 @@ use std::{
 };
 
 const MAX_RESOURCE_PATH_BYTES: usize = 1024;
-const MAX_RESOURCES: usize = 256;
+
+#[derive(Clone, Copy)]
+enum DocumentAssets<'a> {
+    Explicit(&'a [WebDocumentResourcePath]),
+    #[cfg(feature = "linux-passive-web")]
+    Passive,
+}
 
 /// One normalized relative resource name. A host transport must decode the
 /// URL path exactly once, before constructing this key.
@@ -181,6 +190,32 @@ impl RuntimeContext {
         assets: &[WebDocumentResourcePath],
         maximum_bytes: usize,
     ) -> Result<SelectedWebDocumentLease, RuntimeError> {
+        self.prepare_local_web_document_with(
+            location,
+            DocumentAssets::Explicit(assets),
+            maximum_bytes,
+        )
+        .await
+    }
+
+    /// Admit a passive report's declared local resource graph before there
+    /// is any browser origin. Unsupported content fails the whole preparation.
+    #[cfg(feature = "linux-passive-web")]
+    pub async fn prepare_passive_local_web_document(
+        &self,
+        location: &WebFileLocation<'_>,
+        maximum_bytes: usize,
+    ) -> Result<SelectedWebDocumentLease, RuntimeError> {
+        self.prepare_local_web_document_with(location, DocumentAssets::Passive, maximum_bytes)
+            .await
+    }
+
+    async fn prepare_local_web_document_with(
+        &self,
+        location: &WebFileLocation<'_>,
+        assets: DocumentAssets<'_>,
+        maximum_bytes: usize,
+    ) -> Result<SelectedWebDocumentLease, RuntimeError> {
         require_unbounded_workspace(
             Some(self),
             "web",
@@ -197,14 +232,14 @@ impl RuntimeContext {
     fn prepare_local_web_document_inner(
         &self,
         location: &WebFileLocation<'_>,
-        assets: &[WebDocumentResourcePath],
+        assets: DocumentAssets<'_>,
         maximum_bytes: usize,
     ) -> io::Result<SelectedWebDocumentLease> {
         let cancellation = self.cancellation();
         if cancellation.is_cancelled() {
             return Err(retired());
         }
-        if assets.len() > MAX_RESOURCES {
+        if matches!(assets, DocumentAssets::Explicit(keys) if keys.len() > MAX_PASSIVE_ASSETS) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "too many HTML document assets",
@@ -241,9 +276,10 @@ impl RuntimeContext {
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| {
-                ["html", "htm", "xhtml"]
-                    .iter()
-                    .any(|value| extension.eq_ignore_ascii_case(value))
+                extension.eq_ignore_ascii_case("html")
+                    || extension.eq_ignore_ascii_case("htm")
+                    || (matches!(assets, DocumentAssets::Explicit(_))
+                        && extension.eq_ignore_ascii_case("xhtml"))
             })
         {
             return Err(io::Error::new(
@@ -266,18 +302,39 @@ impl RuntimeContext {
         };
         let mut remaining = maximum_bytes.min(MAX_VIEWER_DOCUMENT_BYTES);
         let mut resources = BTreeMap::new();
-        resources.insert(
-            primary.clone(),
-            authority.snapshot(&primary, &mut remaining)?,
-        );
-        for asset in assets {
-            if resources.contains_key(asset) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "HTML resource was admitted twice",
-                ));
+        let html = authority.snapshot(&primary, &mut remaining)?;
+        match assets {
+            DocumentAssets::Explicit(assets) => {
+                resources.insert(primary.clone(), html);
+                for asset in assets {
+                    if resources.contains_key(asset) {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidInput,
+                            "HTML resource was admitted twice",
+                        ));
+                    }
+                    resources.insert(asset.clone(), authority.snapshot(asset, &mut remaining)?);
+                }
             }
-            resources.insert(asset.clone(), authority.snapshot(asset, &mut remaining)?);
+            #[cfg(feature = "linux-passive-web")]
+            DocumentAssets::Passive => {
+                use runmat_process_host::local_document::PassiveAssetKind;
+                let check = || authority.check();
+                let mut admitted = passive_document::html(&html, &primary, &check)?;
+                resources.insert(primary.clone(), html);
+                while let Some((key, kind)) = admitted
+                    .iter()
+                    .find(|(key, _)| !resources.contains_key(*key))
+                    .map(|(key, kind)| (key.clone(), *kind))
+                {
+                    let bytes = authority.snapshot(&key, &mut remaining)?;
+                    if kind == PassiveAssetKind::Stylesheet {
+                        let next = passive_document::stylesheet(&bytes, &key, &check)?;
+                        passive_document::merge(&mut admitted, next)?;
+                    }
+                    resources.insert(key, bytes);
+                }
+            }
         }
         authority.check()?;
         let (query, fragment) = match location {

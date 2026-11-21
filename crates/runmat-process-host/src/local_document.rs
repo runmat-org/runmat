@@ -12,8 +12,8 @@ use hyper::{
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rand::{rngs::OsRng, RngCore};
 use std::{
-    collections::BTreeMap, convert::Infallible, fmt::Write, io, net::Ipv4Addr, sync::Arc,
-    time::Duration,
+    borrow::Cow, collections::BTreeMap, convert::Infallible, fmt::Write, io, net::Ipv4Addr,
+    sync::Arc, time::Duration,
 };
 use tokio::{
     net::TcpListener,
@@ -23,7 +23,8 @@ use tokio::{
 use url::Url;
 
 const MAX_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
-const MAX_RESOURCES: usize = 257;
+pub const MAX_PASSIVE_ASSETS: usize = 256;
+const MAX_RESOURCES: usize = MAX_PASSIVE_ASSETS + 1;
 const MAX_NAME_BYTES: usize = 1024;
 const MAX_REQUEST_BYTES: usize = 8192;
 const MAX_CONNECTIONS: usize = 8;
@@ -43,6 +44,25 @@ struct Resource {
     mime: &'static str,
     body: Bytes,
 }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PassiveAssetKind {
+    Stylesheet,
+    RasterImage,
+}
+
+pub fn passive_asset_kind(name: &str) -> Option<PassiveAssetKind> {
+    passive_type(name).map(|mime| {
+        if mime == CSS_MIME {
+            PassiveAssetKind::Stylesheet
+        } else {
+            PassiveAssetKind::RasterImage
+        }
+    })
+}
+
+const HTML_MIME: &str = "text/html; charset=utf-8";
+const CSS_MIME: &str = "text/css; charset=utf-8";
 
 /// Exactly one primary HTML document and a finite map of passive resources.
 /// The host constructs this only from a selected document lease.
@@ -71,7 +91,7 @@ impl LocalDocumentSnapshot {
                 return Err(invalid("invalid or oversized local HTML resource set"));
             }
             let mime = if name == primary {
-                "text/html"
+                HTML_MIME
             } else {
                 passive_type(&name).ok_or_else(|| invalid("unsupported passive HTML resource"))?
             };
@@ -93,7 +113,7 @@ impl LocalDocumentSnapshot {
 fn passive_type(name: &str) -> Option<&'static str> {
     let extension = name.rsplit_once('.')?.1.to_ascii_lowercase();
     Some(match extension.as_str() {
-        "css" => "text/css",
+        "css" => CSS_MIME,
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
@@ -202,7 +222,7 @@ impl<F: Fn() -> bool> OriginState<F> {
     }
 
     fn respond(&self, request: Request<Incoming>) -> Response<Full<Bytes>> {
-        let body = || {
+        let select_resource = || {
             // Do not parse an absolute request-target or use a forwarded
             // host. Reject DNS aliases and duplicate Host fields.
             let mut hosts = request.headers().get_all(header::HOST).iter();
@@ -219,8 +239,8 @@ impl<F: Fn() -> bool> OriginState<F> {
             let name = decode_name(name)?;
             let resource = self.snapshot.resources.get(&name)?;
             self.current().then_some(resource)
-        }();
-        let Some(resource) = body else {
+        };
+        let Some(resource) = select_resource() else {
             // The primary policy contains the capability URL. A refusal
             // must not disclose it to an unauthenticated local request.
             return response(
@@ -230,7 +250,7 @@ impl<F: Fn() -> bool> OriginState<F> {
                 false,
             );
         };
-        let csp = if resource.mime == "text/html" {
+        let csp = if resource.mime == HTML_MIME {
             self.csp.clone()
         } else {
             self.csp_for_inert_resource()
@@ -256,33 +276,37 @@ fn decode_name(name: &str) -> Option<String> {
     }
     let mut derived = String::new();
     for encoded in name.split('/') {
-        let raw = encoded.as_bytes();
-        let mut cursor = 0;
-        while cursor < raw.len() {
-            if raw[cursor] == b'%' {
-                if !raw
-                    .get(cursor + 1..cursor + 3)
-                    .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
-                {
-                    return None;
-                }
-                cursor += 3;
-            } else {
-                cursor += 1;
-            }
-        }
-        let decoded = percent_encoding::percent_decode_str(encoded)
-            .decode_utf8()
-            .ok()?;
-        if decoded.contains('/') || !is_resource_name(&decoded) {
-            return None;
-        }
+        let decoded = decode_resource_url_segment(encoded)?;
         if !derived.is_empty() {
             derived.push('/');
         }
         derived.push_str(&decoded);
     }
     is_resource_name(&derived).then_some(derived)
+}
+
+/// Decode a URL hierarchy component once, with the same rules as the origin.
+/// A separator or encoded dot segment cannot change the resource hierarchy.
+pub fn decode_resource_url_segment(encoded: &str) -> Option<Cow<'_, str>> {
+    let raw = encoded.as_bytes();
+    let mut cursor = 0;
+    while cursor < raw.len() {
+        if raw[cursor] == b'%' {
+            if !raw
+                .get(cursor + 1..cursor + 3)
+                .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+            {
+                return None;
+            }
+            cursor += 3;
+        } else {
+            cursor += 1;
+        }
+    }
+    let decoded = percent_encoding::percent_decode_str(encoded)
+        .decode_utf8()
+        .ok()?;
+    (!decoded.contains('/') && is_resource_name(&decoded)).then_some(decoded)
 }
 
 fn response(
