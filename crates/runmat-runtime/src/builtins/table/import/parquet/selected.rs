@@ -10,7 +10,7 @@ use ::parquet::{
         arrow_reader::ParquetRecordBatchReader,
         push_decoder::{ParquetPushDecoder, ParquetPushDecoderBuilder},
     },
-    file::metadata::{PageIndexPolicy, ParquetMetaData, ParquetMetaDataPushDecoder},
+    file::metadata::{FooterTail, PageIndexPolicy, ParquetMetaData, ParquetMetaDataPushDecoder},
     DecodeResult,
 };
 use arrow_array::RecordBatch;
@@ -272,22 +272,52 @@ async fn footer(
     file: &SelectedPinnedFile<'_>,
     check: &impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<ParquetMetaData> {
+    let size = file.size();
+    let trailer_range = size
+        .checked_sub(FOOTER_TRAILER_BYTES)
+        .filter(|start| *start >= PARQUET_HEADER_BYTES)
+        .ok_or_else(|| decode("missing Parquet footer trailer"))?..size;
+    let trailer = read_range(file, &trailer_range, check).await?;
+    let tail = FooterTail::try_from(trailer.as_ref()).map_err(decode)?;
+    let metadata_range = metadata_extent(trailer_range.start, tail.metadata_length() as u64)
+        .ok_or_else(|| decode("Parquet footer metadata lies outside the immutable file"))?;
+    let metadata = read_range(file, &metadata_range, check).await?;
+    check()?;
     let mut decoder = ParquetMetaDataPushDecoder::try_new(file.size())
         .map_err(decode)?
         .with_page_index_policy(PageIndexPolicy::Skip);
-    loop {
-        check()?;
-        match decoder.try_decode().map_err(decode)? {
-            DecodeResult::Data(metadata) => return Ok(metadata),
-            DecodeResult::NeedsData(ranges) => {
-                for range in ranges {
-                    let bytes = read_range(file, &range, check).await?;
-                    decoder.push_range(range, bytes).map_err(decode)?;
-                }
-            }
-            DecodeResult::Finished => return Err(decode("missing file metadata")),
-        }
+    decoder.push_range(trailer_range, trailer).map_err(decode)?;
+    decoder
+        .push_range(metadata_range, metadata)
+        .map_err(decode)?;
+    let result = decoder.try_decode().map_err(decode)?;
+    check()?;
+    match result {
+        DecodeResult::Data(metadata) => Ok(metadata),
+        DecodeResult::NeedsData(_) | DecodeResult::Finished => Err(decode(
+            "Parquet decoder did not consume its admitted metadata extent",
+        )),
     }
+}
+
+const PARQUET_HEADER_BYTES: u64 = 4;
+const FOOTER_TRAILER_BYTES: u64 = 8;
+
+/// Establish the on-file metadata envelope before Arrow can decode or
+/// allocate it. This bounds offsets, not the parser/storage allocations.
+fn metadata_extent(trailer_start: u64, metadata_bytes: u64) -> Option<Range<u64>> {
+    let start = trailer_start.checked_sub(metadata_bytes)?;
+    (metadata_bytes != 0 && start >= PARQUET_HEADER_BYTES).then_some(start..trailer_start)
+}
+
+#[cfg(test)]
+#[test]
+fn parquet_footer_extent_stays_between_header_and_trailer() {
+    assert_eq!(metadata_extent(56, 20), Some(36..56));
+    assert_eq!(metadata_extent(56, 52), Some(4..56));
+    assert_eq!(metadata_extent(56, 53), None);
+    assert_eq!(metadata_extent(56, 57), None);
+    assert_eq!(metadata_extent(56, 0), None);
 }
 
 async fn read_range(
