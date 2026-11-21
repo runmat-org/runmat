@@ -416,14 +416,6 @@ fn error(caller: &'static str, identifier: &'static str, message: &'static str) 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn gather_tall(
-        runtime: Option<&RuntimeContext>,
-        value: &Value,
-    ) -> BuiltinResult<Option<Value>> {
-        futures::executor::block_on(super::gather_tall(runtime, value))
-            .map(|value| value.map(|value| value.into_value_and_lease().0))
-    }
     use crate::context::{
         host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
         RuntimeParallelService, RuntimeServicePorts,
