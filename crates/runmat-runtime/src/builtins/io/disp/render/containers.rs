@@ -60,7 +60,7 @@ fn render_string_element(value: &runmat_value::StringElement) -> String {
     text
 }
 
-fn write_string_element(out: &mut dyn Write, value: &runmat_value::StringElement) -> fmt::Result {
+pub(crate) fn write_string_element(out: &mut dyn Write, value: &runmat_value::StringElement) -> fmt::Result {
     match value.as_str() {
         Some(text) => write_double_quoted(out, text),
         None => out.write_str(MISSING_STRING_TEXT),

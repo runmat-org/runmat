@@ -373,6 +373,7 @@ mod numeric_grid;
 use numeric_grid::DenseDisplayGrid;
 
 mod containers;
+pub(crate) use containers::write_string_element as write_display_string_element;
 use containers::*;
 mod left_grid;
 use left_grid::LeftGrid;

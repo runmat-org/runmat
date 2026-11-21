@@ -97,7 +97,7 @@ pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;
 use render::FinitePreview;
-pub(crate) use render::{format_for_disp, format_for_display};
+pub(crate) use render::{format_for_disp, format_for_display, write_display_string_element};
 
 /// Publish a supported preview without allocating ordinary formatting storage
 /// under a finite workspace. Unsupported renderers leave the console alone.

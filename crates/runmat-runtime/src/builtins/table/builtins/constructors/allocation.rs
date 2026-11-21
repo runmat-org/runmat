@@ -666,53 +666,34 @@ mod tests {
             run_tail(objects, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 17);
-            assert_eq!(entries[0].text, "18446744073709551615\n");
-            assert_eq!(
-                entries[1].text,
-                "(:,:,1) =\n    20\n    30\n\n(:,:,2) =\n   102\n   103\n"
-            );
-            assert_eq!(entries[2].text, "     +\n");
-            assert_eq!(entries[3].text, "🙂\\uD800\n");
-            assert_eq!(entries[4].text, "hello\n\nthere\n");
-            assert_eq!(entries[5].text, "\"a\"  <missing>\n\"🙂\"  \"q\"\"r\"\n");
-            assert_eq!(
-                entries[6].text,
-                "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n"
-            );
-            assert_eq!(entries[7].text, "    [7]  'O''Brien'\n");
-            assert_eq!(
-                entries[8].text,
-                format!(
-                    "1x2 table\n{:<20}  Text  \n18446744073709551615  界\nx  \n",
-                    "Exact"
-                )
+            let mixed = format!(
+                "1x2 table\n{:<20}  Text    \n18446744073709551615  \"界\nx\"  \n",
+                "Exact",
             );
             let date = "1969-12-31 19:00:01.500 -05:00";
+            let zoned = format!("1x1 table\n{:<width$}\n{date}\n", "Time", width = date.len());
             assert_eq!(
-                entries[9].text,
-                format!(
-                    "1x1 table\n{:<width$}\n{date}\n",
-                    "Time",
-                    width = date.len()
-                )
+                entries.iter().map(|entry| entry.text.as_str()).collect::<Vec<_>>(),
+                [
+                    "18446744073709551615\n",
+                    "(:,:,1) =\n    20\n    30\n\n(:,:,2) =\n   102\n   103\n",
+                    "     +\n",
+                    "🙂\\uD800\n",
+                    "hello\n\nthere\n",
+                    "\"a\"  <missing>\n\"🙂\"  \"q\"\"r\"\n",
+                    "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n",
+                    "    [7]  'O''Brien'\n",
+                    &mixed,
+                    &zoned,
+                    "1970-01-02  NaT       \nNaT         1970-01-03\n",
+                    "-00:00:01.25\nInf         \n",
+                    "calendarDuration(props=2)\n",
+                    "2x1 struct array with fields:\n    Payload\n    Details\n",
+                    "    Payload: 18446744073709551615\n    Details: '''x'\n        'yz'\n",
+                    "2x1 pkg.PreviewItem array\n",
+                    "pkg.PreviewItem(props=0)\n",
+                ]
             );
-            assert_eq!(
-                entries[10].text,
-                "1970-01-02  NaT       \nNaT         1970-01-03\n"
-            );
-            assert_eq!(entries[11].text, "-00:00:01.25\nInf         \n");
-            assert_eq!(entries[12].text, "calendarDuration(props=2)\n");
-            assert_eq!(
-                entries[13].text,
-                "2x1 struct array with fields:\n    Payload\n    Details\n"
-            );
-            assert_eq!(
-                entries[14].text,
-                "    Payload: 18446744073709551615\n    Details: '''x'\n        'yz'\n"
-            );
-            assert_eq!(entries[15].text, "2x1 pkg.PreviewItem array\n");
-            assert_eq!(entries[16].text, "pkg.PreviewItem(props=0)\n");
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };

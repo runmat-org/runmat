@@ -1,5 +1,6 @@
 use super::*;
 use crate::builtins::datetime::DatetimeTextView;
+use crate::builtins::io::disp::write_display_string_element;
 use crate::context::{
     host_allocation::{
         host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostControlVec,
@@ -370,8 +371,9 @@ fn write_table_cell(
         Value::Complex(real, imaginary) => {
             runmat_value::write_complex_number(out, *real, *imaginary, presentation.numeric)
         }
+        Value::String(text) => write_display_string_element(out, text),
         Value::StringArray(array) => match array.data().get(row) {
-            Some(text) => write!(out, "{}", text.display()),
+            Some(text) => write_display_string_element(out, text),
             None => Ok(()),
         },
         Value::LogicalArray(array) => match array.data.get(row) {
