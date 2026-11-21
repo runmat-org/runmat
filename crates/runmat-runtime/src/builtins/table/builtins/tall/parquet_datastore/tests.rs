@@ -883,6 +883,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 verify_preview(&runtime).await;
                 verify_numeric_cursor(&runtime, &paths).await;
                 verify_empty_file(&runtime).await;
+                verify_file_set_input(&runtime).await;
                 let cursor = verify_cursor(&runtime, &paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
                     .await
@@ -1036,6 +1037,45 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             .await
             .unwrap();
     });
+}
+
+async fn verify_file_set_input(runtime: &RuntimeContext) {
+    use super::super::file_set;
+    let files = file_set::open(
+        runtime,
+        &["datasets/first.parquet", "datasets/second.parq"].map(str::to_owned),
+    )
+    .await
+    .unwrap();
+    let call = crate::call_builtin_async_in_context;
+    let ds = call(runtime, "parquetDatastore", &[files.value().clone()])
+        .await
+        .unwrap();
+    let first = cursor::methods::read_group(runtime, &ds, || {})
+        .await
+        .unwrap();
+    assert_eq!(
+        typed_ids(&first),
+        [FIRST, FIRST + 1].map(NumericScalar::U64)
+    );
+    assert_eq!(file_set::progress(runtime, files.value()).unwrap().read, 0);
+    let first = file_set::next_file(runtime, files.value()).unwrap();
+    assert_eq!(first.filename, Path::new("/data/datasets/first.parquet"));
+    let next = cursor::methods::read_group(runtime, &ds, || {})
+        .await
+        .unwrap();
+    assert_eq!(
+        typed_ids(&next),
+        [FIRST + 2, FIRST + 3].map(NumericScalar::U64)
+    );
+    let err = call(runtime, "parquetDatastore", &[files.value().clone()])
+        .await
+        .unwrap_err();
+    assert_eq!(
+        err.identifier(),
+        Some("RunMat:parquetDatastore:AdvancedFileSetUnavailable")
+    );
+    assert_eq!(file_set::progress(runtime, files.value()).unwrap().read, 1);
 }
 
 async fn verify_file_set(runtime: &RuntimeContext, extents: [u64; 2]) -> RootedValue {

@@ -1,27 +1,91 @@
 //! Ordinary scalar FileSet cursor. Public projection is held until the
 //! pinned reference decides the FileInfo property and aggregate layouts.
-use super::{
-    allocation_error, error,
-    input::{filesystem, resolve_authored_locations, BatchAuthority},
-};
+#[cfg(test)]
+use super::input::{filesystem, resolve_authored_locations};
+use super::{allocation_error, error, input::BatchAuthority};
 use crate::{
     context::{host_allocation::CapturedHostAllocation, RuntimeContext},
     execution::RootedValue,
     BuiltinResult,
 };
+#[cfg(test)]
 use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::{EffectKind, StaticClassIdentity};
 use runmat_value::{
-    DatastoreCursorError, FileSetCursor, FileSetSource, HandleRef, ObjectInstance, ScalarFileInfo,
-    Value,
+    DatastoreCursorError, ObjectInstance, ParquetDatastoreCursor, ParquetDatastoreSource,
+    StringArray, Value,
 };
+#[cfg(test)]
+use runmat_value::{FileSetCursor, FileSetSource, HandleRef, ScalarFileInfo};
 use std::sync::Arc;
 
 const FILE_SET: StaticClassIdentity = StaticClassIdentity::new("matlab.io.datastore.FileSet");
 
+/// Adopt an unread set's selected files without consuming it. The FileSet
+/// language constructor and transfer of advanced state remain gated.
+pub(in crate::builtins::table::builtins) fn prepare_parquet_input(
+    runtime: Option<&RuntimeContext>,
+    receiver: &Value,
+) -> BuiltinResult<Option<(Value, ParquetDatastoreCursor)>> {
+    const CALLER: &str = "parquetDatastore";
+    if !matches!(receiver, Value::HandleObject(handle) if handle.class_name.is(FILE_SET)) {
+        return Ok(None);
+    }
+    let runtime = runtime.ok_or_else(|| invalid(CALLER))?;
+    let allocation = capture(runtime, CALLER)?;
+    let receiver = RootedValue::in_captured_context(receiver.clone(), runtime, &allocation)?;
+    let _scope = runtime.enter();
+    let descriptor = snapshot(receiver.value(), CALLER)?;
+    let session = runtime.session_lease();
+    let transaction = descriptor
+        .file_set_cursor()
+        .ok_or_else(|| invalid(CALLER))?
+        .begin(&session)
+        .map_err(|cause| owner_error(CALLER, cause))?;
+    let source = transaction.source().ok_or_else(|| invalid(CALLER))?;
+    let authority = BatchAuthority::selected(runtime, &allocation, &source.generation)?;
+    if transaction.position() != 0 {
+        return Err(error(
+            CALLER,
+            "RunMat:parquetDatastore:AdvancedFileSetUnavailable",
+            "parquetDatastore requires an unread FileSet in this session",
+        ));
+    }
+    let mut paths = Vec::with_capacity(source.files.len());
+    let mut names = Vec::with_capacity(source.files.len());
+    for entry in &source.files {
+        authority.check()?;
+        names.push(
+            entry
+                .filename
+                .to_str()
+                .ok_or_else(|| invalid(CALLER))?
+                .to_owned(),
+        );
+        paths.push(entry.filename.clone());
+    }
+    let files = Value::StringArray(
+        StringArray::new(names.clone(), vec![names.len(), 1]).map_err(|_| invalid(CALLER))?,
+    );
+    let cursor = ParquetDatastoreCursor::bound(
+        session,
+        Arc::new(ParquetDatastoreSource {
+            generation: source.generation.clone(),
+            authored_locations: names,
+            paths,
+        }),
+    );
+    authority.check()?;
+    if !snapshot(receiver.value(), CALLER)?.shares_generation_with(&descriptor) {
+        return Err(owner_error(CALLER, DatastoreCursorError::ChangedSource));
+    }
+    Ok(Some((files, cursor)))
+}
+
 /// Bind an ordered explicit file list. Each selected path supplies metadata
 /// once, without opening data. Folder options and partitioned files are not
 /// interpreted as scalar ordinary files.
+#[cfg(test)]
 pub(super) async fn open(
     runtime: &RuntimeContext,
     authored: &[String],
@@ -90,11 +154,13 @@ pub(super) async fn open(
         .await
 }
 
+#[cfg(test)]
 pub(super) struct Progress {
     pub(super) total: usize,
     pub(super) read: usize,
 }
 
+#[cfg(test)]
 impl Progress {
     pub(super) fn fraction(&self) -> f64 {
         self.read as f64 / self.total as f64
@@ -105,6 +171,7 @@ impl Progress {
     }
 }
 
+#[cfg(test)]
 pub(super) fn progress(runtime: &RuntimeContext, receiver: &Value) -> BuiltinResult<Progress> {
     operate(runtime, receiver, "progress", |source, position| {
         Ok((
@@ -117,6 +184,7 @@ pub(super) fn progress(runtime: &RuntimeContext, receiver: &Value) -> BuiltinRes
     })
 }
 
+#[cfg(test)]
 pub(super) fn next_file(
     runtime: &RuntimeContext,
     receiver: &Value,
@@ -133,16 +201,19 @@ pub(super) fn next_file(
     })
 }
 
+#[cfg(test)]
 pub(super) fn reset(runtime: &RuntimeContext, receiver: &Value) -> BuiltinResult<()> {
     operate(runtime, receiver, "reset", |_, _| Ok(((), Update::Reset)))
 }
 
+#[cfg(test)]
 enum Update {
     Keep,
     Advance(usize),
     Reset,
 }
 
+#[cfg(test)]
 fn operate<T>(
     runtime: &RuntimeContext,
     receiver: &Value,

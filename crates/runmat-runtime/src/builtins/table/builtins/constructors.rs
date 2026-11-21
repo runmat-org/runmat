@@ -447,12 +447,6 @@ pub(crate) async fn parquet_datastore_builtin(
         }
         idx += 2;
     }
-    let mut fields = vec![
-        ("Files", files),
-        ("ReadSize", read_size),
-        ("BlockSize", block_size),
-    ];
-    fields.extend(projection.properties()?);
     use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
     use crate::execution::{
         object::{construct_object_from_fields_with_native, ObjectNativeInitialization},
@@ -477,13 +471,23 @@ pub(crate) async fn parquet_datastore_builtin(
         })
         .transpose()?
         .flatten();
+    let cursor = runmat_value::ParquetDatastoreCursor::new(session);
+    #[cfg(not(target_arch = "wasm32"))]
+    let (files, cursor) = match super::tall::prepare_parquet_input(runtime.as_ref(), &files)? {
+        Some(prepared) => prepared,
+        None => (files, cursor),
+    };
+    let mut fields = vec![
+        ("Files", files),
+        ("ReadSize", read_size),
+        ("BlockSize", block_size),
+    ];
+    fields.extend(projection.properties()?);
     let descriptor = construct_object_from_fields_with_native(
         runtime.as_ref(),
         PARQUET_DATASTORE_CLASS.display_name(),
         fields.iter().map(|(name, value)| (*name, value)),
-        Some(ObjectNativeInitialization::ParquetDatastoreCursor(
-            runmat_value::ParquetDatastoreCursor::new(session),
-        )),
+        Some(ObjectNativeInitialization::ParquetDatastoreCursor(cursor)),
     )?;
     let target = runmat_gc::gc_allocate_rooted(descriptor.value().clone()).map_err(|source| {
         crate::runtime_error::semantic_error_with_source(
