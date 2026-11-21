@@ -3,7 +3,6 @@ use runmat_filesystem::{
     DirEntry, FileHandle, FsMetadata, FsPathNamespace, FsProvider, MemoryFsProvider, OpenFlags,
 };
 use std::{
-    collections::BTreeSet,
     future::Future,
     io,
     path::{Path, PathBuf},
@@ -20,7 +19,7 @@ pub(super) struct RangeProvider {
 pub(super) struct WorkerRanges {
     entered: Barrier,
     resume: Semaphore,
-    files: Mutex<BTreeSet<PathBuf>>,
+    files: Mutex<[Option<PathBuf>; 2]>,
 }
 
 impl WorkerRanges {
@@ -28,13 +27,15 @@ impl WorkerRanges {
         Arc::new(Self {
             entered: Barrier::new(3),
             resume: Semaphore::new(0),
-            files: Mutex::new(BTreeSet::new()),
+            files: Mutex::new([None, None]),
         })
     }
 }
 
 pub(super) async fn during_worker_reads<W: Future, A: Future>(
     ranges: &RangeProvider,
+    label: &str,
+    first_wave: [&str; 2],
     work: W,
     action: A,
 ) -> (W::Output, A::Output) {
@@ -50,20 +51,15 @@ pub(super) async fn during_worker_reads<W: Future, A: Future>(
         })
     })
     .await
-    .expect("both local workers must reach immutable input and settle");
-    assert_eq!(
-        paused
-            .files
-            .lock()
-            .unwrap()
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>(),
-        [
-            Path::new("/parquet/a.parquet").to_owned(),
-            Path::new("/parquet/b.parquet").to_owned()
-        ]
-    );
+    .unwrap_or_else(|error| {
+        panic!("{label}: both workers must request immutable input and settle: {error}")
+    });
+    let mut observed = std::mem::take(&mut *paused.files.lock().unwrap())
+        .map(|file| file.expect("first worker range"));
+    let mut expected = first_wave.map(PathBuf::from);
+    observed.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(observed, expected, "{label}: first worker wave");
     *ranges.pause.lock().unwrap() = None;
     result
 }
@@ -105,8 +101,19 @@ impl FsProvider for RangeProvider {
     ) -> io::Result<Vec<u8>> {
         let pause = self.pause.lock().unwrap().clone();
         if let Some(pause) = pause {
-            let first = pause.files.lock().unwrap().insert(path.to_owned());
+            let first = {
+                let mut files = pause.files.lock().unwrap();
+                if let Some(slot) = files.iter_mut().find(|file| file.is_none()) {
+                    *slot = Some(path.to_owned());
+                    true
+                } else {
+                    false
+                }
+            };
             if first {
+                // An attempt issues one range at a time and cannot issue
+                // another until this reply. Two paused requests can belong
+                // to distinct row groups of the same original file.
                 pause.entered.wait().await;
                 pause.resume.acquire().await.unwrap().forget();
             }

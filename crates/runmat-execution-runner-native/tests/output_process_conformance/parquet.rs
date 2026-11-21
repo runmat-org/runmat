@@ -3,6 +3,11 @@ use super::*;
 #[path = "parquet_ranges.rs"]
 mod ranges;
 
+const FILE_A: &str = "/parquet/a.parquet";
+const FILE_B: &str = "/parquet/b.parquet";
+const FILE_WAVE: [&str; 2] = [FILE_A, FILE_B];
+const FIRST_FILE_WAVE: [&str; 2] = [FILE_B, FILE_B];
+
 pub(super) async fn witness() {
     if !cfg!(any(target_os = "linux", windows)) {
         let root = tempfile::tempdir().unwrap();
@@ -46,6 +51,7 @@ pub(super) async fn witness() {
     let _selected_provider = runmat_filesystem::replace_provider(base.clone());
     let call = call_builtin_async_in_context;
     let mut selected = Vec::new();
+    let mut largest_file = 0_usize;
     for (file, data, days) in [
         ("a", vec![1.0, 2.0, 3.0], vec![0.375, 0.125, 0.375]),
         ("b", vec![101.0, 102.0], vec![0.625, 0.25]),
@@ -128,6 +134,7 @@ pub(super) async fn witness() {
         };
         assert_eq!(info.fields.get("NumRowGroups"), Some(&Value::Num(2.0)));
         let bytes = base.read(Path::new(&temp)).await.unwrap();
+        largest_file = largest_file.max(bytes.len());
         let path = format!("/parquet/{file}.parquet");
         let version_id = base
             .publish_output(Path::new(&path), &bytes, None)
@@ -312,6 +319,60 @@ pub(super) async fn witness() {
             };
             assert_eq!(days.shape(), &[5, 1]);
             assert_eq!(days.as_f64_slice().unwrap(), &[0.625, 0.25, 0.375, 0.125, 0.375]);
+            for (label, method, read_size, block, first_wave) in [
+                (
+                    "byte partition coalesces both groups of each file",
+                    "bytes",
+                    Value::from("rowgroup"),
+                    largest_file as f64,
+                    FILE_WAVE,
+                ),
+                (
+                    "byte partition keeps the groups separate under a small BlockSize",
+                    "bytes",
+                    Value::from("rowgroup"),
+                    1.0,
+                    FIRST_FILE_WAVE,
+                ),
+                (
+                    "explicit row-group partition admits numeric ReadSize",
+                    "rowgroup",
+                    Value::Num(1.0),
+                    largest_file as f64,
+                    FIRST_FILE_WAVE,
+                ),
+            ] {
+                let ds = call(
+                    &runtime,
+                    "parquetDatastore",
+                    &[
+                        file_set.value().clone(),
+                        Value::from("PartitionMethod"),
+                        Value::from(method),
+                        Value::from("ReadSize"),
+                        read_size,
+                        Value::from("BlockSize"),
+                        Value::Num(block),
+                    ],
+                )
+                .await
+                .unwrap_or_else(|error| panic!("{label}: {error}"));
+                let args = [
+                    ds.value().clone(),
+                    Value::from("UseParallel"),
+                    Value::Bool(true),
+                ];
+                let (result, ()) = ranges::during_worker_reads(
+                    &ranges,
+                    label,
+                    first_wave,
+                    call(&runtime, "readall", &args),
+                    std::future::ready(()),
+                )
+                .await;
+                let table = result.unwrap_or_else(|error| panic!("{label}: {error}"));
+                assert_eq!(table.value(), serial_table.value(), "{label}: serial result");
+            }
             (datastore, serial_table)
         })
         .await
@@ -323,6 +384,8 @@ pub(super) async fn witness() {
     ];
     let (retired, smaller) = ranges::during_worker_reads(
         &ranges,
+        "resize selected pool during reads",
+        FILE_WAVE,
         pinned.run(call(&runtime, "readall", &parallel_args)),
         async {
             // Resize retires the handle generation without cancelling the
@@ -373,6 +436,8 @@ pub(super) async fn witness() {
         .unwrap();
     let (failed_range, ()) = ranges::during_worker_reads(
         &ranges,
+        "retire a selected revision during reads",
+        FILE_WAVE,
         pinned.run(call(&runtime, "readall", &parallel_args)),
         async {
             base.write(Path::new("/parquet/b.parquet"), &new_bytes)
