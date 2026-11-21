@@ -4,6 +4,7 @@ use crate::builtins::common::shape::effective_rank;
 use crate::builtins::strings::core::compat::{pattern_regex, pattern_source, PatternSource};
 use crate::context::host_allocation::{
     host_allocation_runtime_error, require_unbounded_workspace, HostAllocationError,
+    HostAllocationPolicy, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
 use crate::execution::CpuCooperationBudget;
@@ -12,6 +13,8 @@ use regex::{Regex, RegexBuilder};
 use runmat_value::Value;
 
 use super::{scalar_text_input, TextInput};
+
+mod folded;
 
 const SCALAR: &[usize] = &[1, 1];
 
@@ -93,11 +96,12 @@ impl<'a> TextArray<'a> {
 
 pub(crate) enum Matcher<'a> {
     Literal(Option<TextInput<'a>>),
+    FoldedLiteral(folded::Pattern),
     Regex(Option<Regex>),
 }
 
 impl<'a> Matcher<'a> {
-    pub(crate) fn new(
+    pub(crate) async fn new(
         name: &'static str,
         pattern: &'a Value,
         ignore_case: bool,
@@ -109,8 +113,15 @@ impl<'a> Matcher<'a> {
             ),
             _ => None,
         };
-        if let (Some(PatternSource::Literal(text)), false) = (source, ignore_case) {
-            return Ok(Self::Literal(Some(TextInput::Borrowed(text))));
+        let managed_fold = ignore_case
+            && HostAllocationReceipt::policy(runtime)
+                .map_err(|source| allocation(name, runtime, source))?
+                == HostAllocationPolicy::Managed;
+        if let Some(PatternSource::Literal(text)) = source {
+            if !ignore_case || managed_fold {
+                return Self::literal(name, Some(TextInput::Borrowed(text)), managed_fold, runtime)
+                    .await;
+            }
         }
         let regular_pattern = source.is_some()
             || matches!(pattern, Value::ObjectArray(array) if array.class_name().is(runmat_types::standard::PATTERN));
@@ -120,8 +131,8 @@ impl<'a> Matcher<'a> {
             Some(TextArray::new(name, pattern)?)
         };
         if let Some(text) = &text {
-            if text.len == 1 && !ignore_case {
-                return Ok(Self::Literal(text.at(0, runtime)?));
+            if text.len == 1 && (!ignore_case || managed_fold) {
+                return Self::literal(name, text.at(0, runtime)?, managed_fold, runtime).await;
             }
             if text.len == 0 {
                 return Ok(Self::Literal(None));
@@ -172,6 +183,25 @@ impl<'a> Matcher<'a> {
         Ok(Self::Regex(Some(regex)))
     }
 
+    async fn literal(
+        name: &'static str,
+        pattern: Option<TextInput<'a>>,
+        managed_fold: bool,
+        runtime: Option<&RuntimeContext>,
+    ) -> BuiltinResult<Self> {
+        match pattern {
+            Some(pattern) if managed_fold && !pattern.as_str().is_empty() => {
+                let runtime = runtime.ok_or_else(|| {
+                    allocation(name, runtime, HostAllocationError::StaleAuthority)
+                })?;
+                folded::Pattern::prepare(name, pattern.as_str(), runtime)
+                    .await
+                    .map(Self::FoldedLiteral)
+            }
+            pattern => Ok(Self::Literal(pattern)),
+        }
+    }
+
     /// Visit non-overlapping matches in text order. Spans are UTF-8 byte ranges.
     pub(crate) async fn visit(
         &self,
@@ -197,6 +227,11 @@ impl<'a> Matcher<'a> {
                 if pattern.is_empty() {
                     matched(subject.len()..subject.len())?;
                 }
+            }
+            Self::FoldedLiteral(pattern) => {
+                pattern
+                    .visit(name, subject, budget, runtime, matched)
+                    .await?
             }
             Self::Regex(Some(regex)) => {
                 require_unbounded_workspace(

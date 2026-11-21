@@ -226,7 +226,7 @@ features = ["float_roundtrip"]
 sha2 = { workspace = true }
 hex = { workspace = true }
 serde_json = "1.0"
-regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-gencat"] }
+regex-syntax = { version = "0.8", default-features = false, features = ["std", "unicode-case", "unicode-gencat"] }
 
 [[test]]
 name = "native_ffi_session"

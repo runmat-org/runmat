@@ -84,6 +84,10 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Ignore case",
             paragraphs: &["Use 'IgnoreCase', true to match letters regardless of case. By default, matching is case-sensitive. An empty substring matches before, between, and after characters."],
         },
+        BuiltinDocumentationSection {
+            heading: "Memory-limited workspaces",
+            paragraphs: &["You can count a single literal substring, including with 'IgnoreCase', true. Pattern arrays and general regular expressions require an unbounded workspace."],
+        },
     ],
     examples: &[BuiltinExample {
         id: "count-several-patterns",

@@ -10,6 +10,9 @@ const WASM_REGISTRY_RELATIVE_PATH: &str = "src/builtins/generated_wasm_registry.
 const WASM_REGISTRY_HELPER_MARKER: &str = "__runmat_wasm_register_builtin_";
 const WASM_REGISTRY_ANY_HELPER_MARKER: &str = "__runmat_wasm_register_";
 
+#[path = "build_support/unicode_case.rs"]
+mod unicode_case;
+
 fn split_list(value: &str) -> Vec<String> {
     value
         .split([';', ':', ',', ' '])
@@ -23,6 +26,8 @@ fn main() {
     ensure_wasm_registry_state();
     write_unicode_decimal_ranges();
     write_ratio_lexicon();
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo should provide OUT_DIR"));
+    unicode_case::write_simple_fold_table(&out.join("unicode_simple_case_fold.rs"));
 
     // Only act when BLAS/LAPACK feature is enabled
     if env::var("CARGO_FEATURE_BLAS_LAPACK").is_err() {

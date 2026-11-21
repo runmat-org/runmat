@@ -53,6 +53,39 @@ impl RuntimeParallelService for ManagedParallel {
     }
 }
 
+#[test]
+fn finite_case_insensitive_count_uses_measured_literal_workspace() {
+    let ledger = ManagedHostEffectLedger::new(65_536);
+    let context = runtime(
+        RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(ledger.clone()))),
+    );
+    let baseline = ledger.snapshot().live_reserved_bytes;
+    for (text, pattern, count) in [
+        ("KkK-ss", "k", 3.0),
+        ("aaaB-aaaab-AAAAB", "aAb", 3.0),
+        ("🍀Kſks-Kſ", "ks", 3.0),
+        ("a🙂", "", 3.0),
+    ] {
+        let outputs = futures::executor::block_on(
+            crate::call_builtin_sequence_async_with_outputs_in_context(
+                &context,
+                "count",
+                &[
+                    Value::from(text),
+                    Value::from(pattern),
+                    Value::from("IgnoreCase"),
+                    Value::Bool(true),
+                ],
+                1,
+            ),
+        )
+        .unwrap();
+        assert_eq!(outputs.value().as_slice(), &[Value::Num(count)]);
+        drop(outputs);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, baseline);
+    }
+}
+
 #[cfg(feature = "plot-core")]
 #[test]
 fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
