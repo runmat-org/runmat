@@ -51,6 +51,13 @@ m-values = ["dep:runmat-core", "dep:runmat-value", "dep:futures"]
 [lints.rust]
 unsafe_code = "forbid"
 
+# The engine action matrix (tests/action_matrix/README.md): every catalog command on every
+# entity of the example designs, on OCCT.
+[[test]]
+name = "action_matrix"
+path = "tests/action_matrix/main.rs"
+required-features = ["occt"]
+
 [[example]]
 name = "circuit_sim_pictures"
 required-features = ["render"]

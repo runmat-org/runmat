@@ -99,6 +99,26 @@ TopoDS_Shape bounded(const std::vector<BoundaryCurve>& first,
   };
   split(first);
   split(second);
+  // The filling builder crashes on an open or repeated outline, so check the loop first: each
+  // outer edge appears once, and every end point is shared by exactly two outer edges.
+  std::vector<gp_Pnt> ends;
+  for (std::size_t i = 0; i < outer.size(); ++i) {
+    for (std::size_t j = i + 1; j < outer.size(); ++j)
+      if (outer[i]->edge.IsSame(outer[j]->edge))
+        fail("an edge bounds the patch twice: pick different edges in the two directions");
+    TopoDS_Vertex v0, v1;
+    TopExp::Vertices(outer[i]->edge, v0, v1);
+    if (v0.IsNull() || v1.IsNull()) fail("a boundary edge has no end points");
+    ends.push_back(BRep_Tool::Pnt(v0));
+    ends.push_back(BRep_Tool::Pnt(v1));
+  }
+  for (std::size_t i = 0; i < ends.size(); ++i) {
+    int shared = 0;
+    for (std::size_t j = 0; j < ends.size(); ++j)
+      if (j != i && ends[i].Distance(ends[j]) < 1e-6) ++shared;
+    if (shared != 1)
+      fail("the outer edges of the two directions do not close one loop");
+  }
   BRepOffsetAPI_MakeFilling fill;
   for (const BoundaryCurve* c : outer) add_curve(fill, *c, true);
   for (const BoundaryCurve* c : inner) add_curve(fill, *c, false);
