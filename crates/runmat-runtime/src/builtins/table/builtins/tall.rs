@@ -1,6 +1,7 @@
 //! Session-owned host tall sources and their explicit evaluation boundary.
 
-use runmat_builtins::{ARRAY_DATASTORE_CLASS, FILE_DATASTORE_CLASS};
+use super::super::prelude::FILE_DATASTORE_CLASS;
+use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
 use runmat_value::{DeferredTallEvaluation, DeferredTallPlan, ObjectInstance, Value};
