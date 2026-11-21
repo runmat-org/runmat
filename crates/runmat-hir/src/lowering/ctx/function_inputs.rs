@@ -1,21 +1,26 @@
-use crate::{BindingId, HirError, Span};
+use crate::{BindingId, FunctionId, HirError, Span};
 use runmat_parser::{
     Expr, FunctionArgumentsBlockKind, FunctionInputDeclaration, FunctionInputDeclarations, Stmt,
 };
-use runmat_types::FunctionInputTarget;
+use runmat_types::{required_fixed_input_minimum, FunctionInputLayout, FunctionInputTarget};
 use std::collections::HashSet;
 
 /// Source-lowered input layout. The retained HIR keeps its old wire shape
 /// until every executor and artifact owner can admit this full layout.
-pub(super) struct LoweredFunctionInputs {
-    fixed: Vec<FunctionInputTarget<BindingId>>,
-    minimum_fixed: usize,
-    varargin: Option<BindingId>,
-    first_ignored: Option<Span>,
+pub(super) enum LoweredFunctionInputs {
+    Legacy {
+        params: Vec<BindingId>,
+        varargin: Option<BindingId>,
+    },
+    Ordered {
+        layout: FunctionInputLayout<BindingId>,
+        first_ignored: Span,
+    },
 }
 
 impl LoweredFunctionInputs {
     pub(super) fn resolve(
+        function: FunctionId,
         inputs: &FunctionInputDeclarations,
         mut bind: impl FnMut(&str) -> BindingId,
     ) -> Result<Self, HirError> {
@@ -50,38 +55,43 @@ impl LoweredFunctionInputs {
                 FunctionInputDeclaration::Ignored(_) => fixed.push(FunctionInputTarget::Ignore),
             }
         }
-        Ok(Self {
-            fixed,
-            minimum_fixed,
-            varargin,
-            first_ignored,
-        })
+        if let Some(first_ignored) = first_ignored {
+            let layout = FunctionInputLayout::checked(function, fixed, minimum_fixed, varargin)
+                .map_err(|error| HirError::new(error.to_string()).with_span(first_ignored))?;
+            return Ok(Self::Ordered {
+                layout,
+                first_ignored,
+            });
+        }
+        // Keep existing named-only declaration lists exactly as authored.
+        // In legacy products the list includes the separately identified
+        // varargin binding, and named-only minimum semantics stay unchanged.
+        let params = fixed
+            .into_iter()
+            .map(|target| match target {
+                FunctionInputTarget::Bind(binding) => Ok(binding),
+                FunctionInputTarget::Ignore => Err(HirError::new(
+                    "legacy function input layout contains an ignored input",
+                )),
+            })
+            .chain(varargin.map(Ok))
+            .collect::<Result<_, _>>()?;
+        Ok(Self::Legacy { params, varargin })
     }
 
-    pub(super) fn into_legacy(
-        self,
-        function_span: Span,
-    ) -> Result<(Vec<BindingId>, Option<BindingId>), HirError> {
-        let unsupported = || {
-            HirError::new("ignored function inputs require the ordered executable input layout")
-                .with_identifier("RunMat:FunctionInputLayoutUnsupported")
-                .with_span(self.first_ignored.unwrap_or(function_span))
-        };
-        if self.minimum_fixed != 0 {
-            return Err(unsupported());
+    pub(super) fn into_legacy(self) -> Result<(Vec<BindingId>, Option<BindingId>), HirError> {
+        match self {
+            Self::Legacy { params, varargin } => Ok((params, varargin)),
+            Self::Ordered {
+                layout,
+                first_ignored,
+            } => Err(HirError::new(format!(
+                "{} ordered input positions require ordered executable input support",
+                layout.fixed().len(),
+            ))
+            .with_identifier("RunMat:FunctionInputLayoutUnsupported")
+            .with_span(first_ignored)),
         }
-        let params = self.fixed.into_iter().map(|target| match target {
-            FunctionInputTarget::Bind(binding) => Ok(binding),
-            FunctionInputTarget::Ignore => Err(unsupported()),
-        });
-        // Existing executable consumers retain varargin in the declaration
-        // vector as well as its independent ABI field.
-        Ok((
-            params
-                .chain(self.varargin.map(Ok))
-                .collect::<Result<_, _>>()?,
-            self.varargin,
-        ))
     }
 }
 
@@ -109,38 +119,35 @@ fn exact_ignored_minimum(inputs: &FunctionInputDeclarations) -> Result<usize, Hi
         return Err(HirError::new("unsupported function arguments-block kind")
             .with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_UNSUPPORTED));
     }
-    let mut minimum = 0;
-    let mut optional_named = false;
-    for (index, declaration) in inputs
-        .argument_blocks
-        .iter()
-        .flat_map(|block| &block.declarations)
-        .enumerate()
+    let declarations = || {
+        inputs
+            .argument_blocks
+            .iter()
+            .flat_map(|block| &block.declarations)
+    };
+    if let Some(variadic) =
+        declarations().find(|declaration| declaration.name() == Some("varargin"))
     {
-        let Some(validation) = declaration.validation() else {
-            continue;
-        };
-        if validation.name == "varargin" {
-            return Err(HirError::new(
-                "an input arguments block cannot validate varargin as a fixed input",
-            )
-            .with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_UNSUPPORTED)
-            .with_span(declaration.span()));
-        }
-        if validation.default_value.is_some() {
-            optional_named = true;
-        } else {
-            if optional_named {
-                return Err(HirError::new(
-                    "a required input cannot follow an input with a default",
-                )
-                .with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_UNSUPPORTED)
-                .with_span(declaration.span()));
-            }
-            minimum = index + 1;
-        }
+        return Err(HirError::new(
+            "an input arguments block cannot validate varargin as a fixed input",
+        )
+        .with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_UNSUPPORTED)
+        .with_span(variadic.span()));
     }
-    Ok(minimum)
+    required_fixed_input_minimum(
+        declarations()
+            .enumerate()
+            .filter_map(|(ordinal, declaration)| {
+                declaration
+                    .validation()
+                    .map(|validation| (ordinal, validation.default_value.is_some()))
+            }),
+    )
+    .map_err(|(ordinal, error)| {
+        HirError::new(error.to_string())
+            .with_identifier(super::IDENT_FUNCTION_ARGUMENT_VALIDATION_UNSUPPORTED)
+            .with_span(inputs.signature[ordinal].span())
+    })
 }
 
 pub(super) fn abstract_method_signature(
@@ -201,18 +208,25 @@ mod tests {
             names.push(name.to_owned());
             id
         };
-        let resolved = LoweredFunctionInputs::resolve(inputs, &mut bind).unwrap();
+        let function = FunctionId(3);
+        let LoweredFunctionInputs::Ordered {
+            layout: resolved, ..
+        } = LoweredFunctionInputs::resolve(function, inputs, &mut bind).unwrap()
+        else {
+            panic!("ordered input layout")
+        };
         assert_eq!(
-            resolved.fixed,
-            [
+            resolved.fixed(),
+            &[
                 FunctionInputTarget::Ignore,
                 FunctionInputTarget::Bind(BindingId(0)),
                 FunctionInputTarget::Ignore,
                 FunctionInputTarget::Bind(BindingId(1)),
             ]
         );
-        assert_eq!(resolved.minimum_fixed, 2);
-        assert_eq!(resolved.varargin, None);
+        assert_eq!(resolved.function(), function);
+        assert_eq!(resolved.minimum_fixed(), 2);
+        assert_eq!(resolved.varargin(), None);
         assert_eq!(names, ["x", "last"]);
 
         // No arguments block: the original position count survives, while
@@ -223,10 +237,21 @@ mod tests {
             name: "varargin".into(),
             span: Span::default(),
         });
-        let resolved = LoweredFunctionInputs::resolve(&ordinary, |_| BindingId(3)).unwrap();
-        assert_eq!(resolved.fixed.len(), 4);
-        assert_eq!(resolved.minimum_fixed, 0);
-        assert_eq!(resolved.varargin, Some(BindingId(3)));
+        let mut next = 4;
+        let LoweredFunctionInputs::Ordered {
+            layout: resolved, ..
+        } = LoweredFunctionInputs::resolve(function, &ordinary, |_| {
+            let binding = BindingId(next);
+            next += 1;
+            binding
+        })
+        .unwrap()
+        else {
+            panic!("ordered input layout")
+        };
+        assert_eq!(resolved.fixed().len(), 4);
+        assert_eq!(resolved.minimum_fixed(), 0);
+        assert_eq!(resolved.varargin(), Some(BindingId(6)));
 
         let error = crate::lower(&ast, &crate::LoweringContext::empty()).unwrap_err();
         assert_eq!(

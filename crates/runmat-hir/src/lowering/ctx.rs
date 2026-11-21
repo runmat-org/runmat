@@ -1292,7 +1292,7 @@ impl LoweringCtx {
                         }
                     }
                     let function_inputs =
-                        function_inputs::LoweredFunctionInputs::resolve(inputs, |param| {
+                        function_inputs::LoweredFunctionInputs::resolve(id, inputs, |param| {
                             ctx.define_binding(
                                 param,
                                 BindingRole::Parameter,
@@ -1300,7 +1300,7 @@ impl LoweringCtx {
                                 span,
                             )
                         })?;
-                    let (param_ids, varargin) = function_inputs.into_legacy(span)?;
+                    let (param_ids, varargin) = function_inputs.into_legacy()?;
                     let mut output_ids = Vec::new();
                     for output in outputs {
                         output_ids.push(ctx.lookup_binding(output).unwrap_or_else(|| {

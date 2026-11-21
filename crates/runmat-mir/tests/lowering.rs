@@ -10,9 +10,9 @@ use runmat_mir::{
     MirOutputTarget, MirPlace, MirRvalue, MirStmt, MirStmtKind, MirTerminatorKind,
 };
 use runmat_types::{
-    CertaintyFact, DimensionFact, DynamicReason, ExecutionFact, NumericClass, NumericDomain,
-    NumericFact, ProgramFunctionId, ProgramPointId, RegionValueId, ShapeFact, ValueFact,
-    ValueKindFact,
+    CertaintyFact, DimensionFact, DynamicReason, ExecutionFact, FunctionId, FunctionInputLayout,
+    FunctionInputLayoutError, FunctionInputTarget, NumericClass, NumericDomain, NumericFact,
+    ProgramFunctionId, ProgramPointId, RegionValueId, ShapeFact, ValueFact, ValueKindFact,
 };
 use std::collections::HashMap;
 
@@ -1723,6 +1723,130 @@ fn summary_preserves_variadic_function_abi() {
     assert_eq!(body.abi.varargin, Some(body.abi.fixed_inputs[1]));
     assert_eq!(body.abi.fixed_outputs.len(), 1);
     assert_eq!(body.abi.varargout, Some(body.abi.fixed_outputs[0]));
+
+    let x = body.abi.fixed_inputs[0];
+    let pending = FunctionInputLayout::checked(
+        body.function,
+        vec![FunctionInputTarget::Ignore, FunctionInputTarget::Bind(x)],
+        0,
+        body.abi.varargin,
+    )
+    .unwrap();
+    let projected = mir.project_ordered_function_inputs(&pending).unwrap();
+    assert_eq!(projected.targets().fixed().len(), 2);
+    let rest = projected
+        .targets()
+        .varargin()
+        .expect("variadic parameter local");
+    assert_eq!(body.locals[rest.0].binding, body.abi.varargin);
+    assert_eq!(projected.targets().bound_positions().count(), 1);
+    assert!(projected.validations().iter().all(Option::is_none));
+}
+
+#[test]
+fn ordered_input_projection_keeps_mir_bindings_and_validation_at_source_ordinals() {
+    use FunctionInputTarget::{Bind, Ignore};
+    let mir = lower_mir(
+        "function y = f(x, last)\narguments\nx (2,3) double\nlast = 1\nend\ny = x + last;\nend",
+    );
+    let body = mir.bodies.values().next().unwrap();
+    let function = body.function;
+    let [x, last] = body.abi.fixed_inputs.as_slice() else {
+        panic!("two lexical parameters")
+    };
+    let (x, last) = (*x, *last);
+    let source_targets = vec![Ignore, Bind(x), Ignore, Bind(last)];
+    let ordered = |minimum| {
+        FunctionInputLayout::checked(function, source_targets.clone(), minimum, None).unwrap()
+    };
+    let before = serde_json::to_vec(&mir).unwrap();
+    let projected = mir.project_ordered_function_inputs(&ordered(2)).unwrap();
+    assert!(std::ptr::eq(projected.body(), body));
+    let actual = projected.targets();
+    assert_eq!(actual.minimum_fixed(), 2);
+    assert_eq!(actual.fixed().len(), 4);
+    assert_eq!(actual.fixed()[0], Ignore);
+    assert_eq!(actual.fixed()[2], Ignore);
+    assert_eq!(
+        body.locals
+            .iter()
+            .filter(|local| local.kind == MirLocalKind::Parameter)
+            .count(),
+        2,
+    );
+    let facts = [
+        "ignored head",
+        "required x",
+        "ignored middle",
+        "optional last",
+    ];
+    assert_eq!(
+        actual
+            .bound_positions()
+            .map(|(ordinal, local)| { (ordinal, body.locals[local.0].binding, facts[ordinal]) })
+            .collect::<Vec<_>>(),
+        [(1, Some(x), "required x"), (3, Some(last), "optional last")],
+    );
+    let [None, Some(required), None, Some(optional)] = projected.validations() else {
+        panic!("the validation indexes must retain both ignored positions");
+    };
+    assert_eq!(required.binding, x);
+    assert!(required.default_value.is_none());
+    assert_eq!(optional.binding, last);
+    assert!(optional.default_value.is_some());
+    assert_eq!(serde_json::to_vec(&mir).unwrap(), before);
+    let decoded: runmat_mir::MirAssembly = serde_json::from_slice(&before).unwrap();
+    assert_eq!(serde_json::to_vec(&decoded).unwrap(), before);
+
+    assert_eq!(
+        FunctionInputLayout::checked(function, source_targets.clone(), 1, None),
+        Err(FunctionInputLayoutError::MinimumEndsAtIgnored),
+    );
+    assert_eq!(
+        FunctionInputLayout::checked(function, vec![Bind(x), Ignore, Bind(x)], 0, None),
+        Err(FunctionInputLayoutError::DuplicateFixedTarget),
+    );
+    assert_eq!(
+        FunctionInputLayout::checked(function, vec![Bind(x)], 0, Some(x)),
+        Err(FunctionInputLayoutError::VariadicTargetIsFixed),
+    );
+    assert!(mir
+        .project_ordered_function_inputs(&ordered(4))
+        .unwrap_err()
+        .contains("minimum"));
+    let other_owner =
+        FunctionInputLayout::checked(FunctionId(usize::MAX), source_targets.clone(), 2, None)
+            .unwrap();
+    assert!(mir
+        .project_ordered_function_inputs(&other_owner)
+        .unwrap_err()
+        .contains("body owner"));
+
+    let mut invalid = mir.clone();
+    invalid
+        .functions
+        .get_mut(&function)
+        .unwrap()
+        .argument_validations
+        .swap(0, 1);
+    assert!(invalid
+        .project_ordered_function_inputs(&ordered(2))
+        .unwrap_err()
+        .contains("validation"));
+    let mut invalid = mir;
+    invalid
+        .bodies
+        .get_mut(&function)
+        .unwrap()
+        .locals
+        .iter_mut()
+        .find(|local| local.binding == Some(x))
+        .unwrap()
+        .kind = MirLocalKind::Capture;
+    assert!(invalid
+        .project_ordered_function_inputs(&ordered(2))
+        .unwrap_err()
+        .contains("parameter local"));
 }
 
 #[test]

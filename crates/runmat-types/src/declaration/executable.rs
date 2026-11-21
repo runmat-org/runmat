@@ -9,6 +9,11 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 
+mod input_layout;
+pub use input_layout::{
+    required_fixed_input_minimum, FunctionInputLayout, FunctionInputLayoutError,
+};
+
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 pub enum FunctionKind {
     Named,

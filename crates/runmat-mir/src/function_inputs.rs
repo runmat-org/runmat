@@ -1,0 +1,164 @@
+use crate::{MirAssembly, MirBody, MirFunctionMetadata, MirLocalId, MirLocalKind};
+use runmat_types::{
+    required_fixed_input_minimum, BindingId, FunctionArgumentValidation, FunctionInputLayout,
+    FunctionInputTarget, FunctionKind,
+};
+use std::collections::HashMap;
+
+/// A checked projection against one MIR body and its function metadata.
+/// It carries original caller positions and has no retained wire format.
+#[derive(Debug)]
+pub struct MirFunctionInputLayout<'a> {
+    body: &'a MirBody,
+    targets: FunctionInputLayout<MirLocalId>,
+    validations: Vec<Option<&'a FunctionArgumentValidation>>,
+}
+
+impl<'a> MirFunctionInputLayout<'a> {
+    pub fn body(&self) -> &'a MirBody {
+        self.body
+    }
+
+    pub fn targets(&self) -> &FunctionInputLayout<MirLocalId> {
+        &self.targets
+    }
+
+    /// The slice covers every fixed position, including ignored slots and
+    /// positions without a declared validator. Index it by caller ordinal.
+    pub fn validations(&self) -> &[Option<&'a FunctionArgumentValidation>] {
+        &self.validations
+    }
+}
+
+impl MirAssembly {
+    /// Project a new ordered contract onto existing lexical parameter locals.
+    /// This prepares metadata for a versioned executor, not a retained
+    /// MIR-18 encoding or admission to either current executor.
+    pub fn project_ordered_function_inputs(
+        &self,
+        bindings: &FunctionInputLayout<BindingId>,
+    ) -> Result<MirFunctionInputLayout<'_>, String> {
+        let function = bindings.function();
+        let body = self
+            .bodies
+            .get(&function)
+            .filter(|body| body.function == function)
+            .ok_or("ordered inputs do not have a matching MIR body owner")?;
+        let metadata = self
+            .functions
+            .get(&function)
+            .ok_or("ordered inputs do not have matching MIR function metadata")?;
+        if bindings.fixed().contains(&FunctionInputTarget::Ignore)
+            && !matches!(
+                metadata.kind,
+                FunctionKind::Named | FunctionKind::ClassMethod { .. }
+            )
+        {
+            return Err("ignored inputs require a named function or method declaration".into());
+        }
+        let locals = parameter_locals(body, bindings)?;
+        let resolve = |binding| {
+            locals
+                .get(&binding)
+                .and_then(|local| *local)
+                .ok_or("ordered input binding has no exact MIR parameter local")
+        };
+        let fixed = bindings
+            .fixed()
+            .iter()
+            .map(|target| match *target {
+                FunctionInputTarget::Bind(binding) => {
+                    resolve(binding).map(FunctionInputTarget::Bind)
+                }
+                FunctionInputTarget::Ignore => Ok(FunctionInputTarget::Ignore),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let targets = FunctionInputLayout::checked(
+            function,
+            fixed,
+            bindings.minimum_fixed(),
+            bindings.varargin().map(resolve).transpose()?,
+        )
+        .map_err(|error| error.to_string())?;
+        let validations = project_validations(metadata, bindings)?;
+        Ok(MirFunctionInputLayout {
+            body,
+            targets,
+            validations,
+        })
+    }
+}
+
+fn parameter_locals(
+    body: &MirBody,
+    bindings: &FunctionInputLayout<BindingId>,
+) -> Result<HashMap<BindingId, Option<MirLocalId>>, String> {
+    let declared = || {
+        bindings
+            .bound_positions()
+            .map(|(_, binding)| binding)
+            .chain(bindings.varargin())
+    };
+    // This is the unchanged lexical declaration inventory, including
+    // its historical trailing varargin. It is not a position count.
+    if !declared().eq(body.abi.fixed_inputs.iter().copied())
+        || body.abi.varargin != bindings.varargin()
+    {
+        return Err("ordered bindings differ from the exact MIR lexical input declarations".into());
+    }
+    let mut locals = declared()
+        .map(|binding| (binding, None))
+        .collect::<HashMap<_, _>>();
+    for (index, local) in body.locals.iter().enumerate() {
+        if local.id != MirLocalId(index) {
+            return Err("MIR local identity differs from its body slot".into());
+        }
+        let selected = local.binding.and_then(|binding| locals.get_mut(&binding));
+        match (selected, &local.kind) {
+            (Some(entry), MirLocalKind::Parameter) => {
+                if entry.replace(local.id).is_some() {
+                    return Err("ordered input has multiple MIR parameter locals".into());
+                }
+            }
+            (Some(_), _) => return Err("ordered input is not a MIR parameter local".into()),
+            (None, MirLocalKind::Parameter) => {
+                return Err("MIR parameter local is absent from the ordered declarations".into())
+            }
+            (None, _) => {}
+        }
+    }
+    if locals.values().any(Option::is_none) {
+        return Err("ordered input binding has no exact MIR parameter local".into());
+    }
+    Ok(locals)
+}
+
+fn project_validations<'a>(
+    metadata: &'a MirFunctionMetadata,
+    bindings: &FunctionInputLayout<BindingId>,
+) -> Result<Vec<Option<&'a FunctionArgumentValidation>>, String> {
+    let mut validations = vec![None; bindings.fixed().len()];
+    if !metadata.argument_validations.is_empty() {
+        let mut positions = bindings.bound_positions();
+        for validation in &metadata.argument_validations {
+            let (ordinal, _) = positions
+                .next()
+                .filter(|(_, binding)| *binding == validation.binding)
+                .ok_or("MIR argument validation differs from the next ordered binding")?;
+            validations[ordinal] = Some(validation);
+        }
+        if positions.next().is_some() {
+            return Err("MIR argument validations omit an ordered binding".into());
+        }
+    }
+    let minimum = required_fixed_input_minimum(validations.iter().enumerate().filter_map(
+        |(ordinal, validation)| {
+            validation.map(|validation| (ordinal, validation.default_value.is_some()))
+        },
+    ))
+    .map_err(|(ordinal, error)| format!("MIR input {ordinal}: {error}"))?;
+    if minimum != bindings.minimum_fixed() {
+        return Err("ordered input minimum differs from its MIR argument validations".into());
+    }
+    Ok(validations)
+}
