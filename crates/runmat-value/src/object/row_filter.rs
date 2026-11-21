@@ -34,7 +34,7 @@ pub enum RowFilterComparison {
 
 impl RowFilterComparison {
     pub fn reversed(self) -> Self {
-        use Self::*;
+        use RowFilterComparison::*;
         match self {
             Eq | Ne => self,
             Lt => Gt,
@@ -46,7 +46,7 @@ impl RowFilterComparison {
 
     pub fn matches(self, order: Option<std::cmp::Ordering>) -> bool {
         use std::cmp::Ordering::*;
-        use Self::*;
+        use RowFilterComparison::*;
         match self {
             Eq => order == Some(Equal),
             Ne => order != Some(Equal),
