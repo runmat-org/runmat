@@ -1,7 +1,8 @@
-use crate::catalog::inference::{argument_error, finish_fixed};
+use crate::catalog::inference::{argument_error, finish_fixed, known_invalid_text_scalar};
 use crate::*;
 use runmat_types::{
-    broadcast_shape, CallInference, CallRequest, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+    broadcast_shape, CallInference, CallRequest, NumericClass, NumericDomain, NumericFact,
+    ResidencyFact, ShapeFact, StorageFact, ValueFact, ValueKindFact,
 };
 
 const fn param(
@@ -98,13 +99,58 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     for (index, operand) in request.arguments.iter().take(2).enumerate() {
         if !matches!(
             operand.kind,
-            ValueKindFact::Numeric(_) | ValueKindFact::Unknown | ValueKindFact::Composite(_)
-        ) {
+            ValueKindFact::Numeric(_) | ValueKindFact::Unknown
+        ) || known_resident(operand)
+        {
             diagnostics.push(argument_error(
                 "RM.CATALOG.ISAPPROX.NUMERIC",
                 "expected a host numeric array",
                 index,
             ));
+        }
+    }
+    let text_controls = match request.arguments.len() {
+        3 | 4 => &[2][..],
+        6 => &[2, 4][..],
+        _ => &[],
+    };
+    for &index in text_controls {
+        let control = &request.arguments[index];
+        if !matches!(
+            control.kind,
+            ValueKindFact::Unknown | ValueKindFact::String | ValueKindFact::Character
+        ) || known_resident(control)
+            || known_invalid_text_scalar(control)
+        {
+            diagnostics.push(argument_error(
+                "RM.CATALOG.ISAPPROX.OPTION_TEXT",
+                "expected a host string scalar or character row for the tolerance level or option name",
+                index,
+            ));
+        }
+    }
+    if matches!(request.arguments.len(), 4 | 6) {
+        for index in (3..request.arguments.len()).step_by(2) {
+            let control = &request.arguments[index];
+            if !matches!(
+                control.kind,
+                ValueKindFact::Unknown
+                    | ValueKindFact::Numeric(NumericFact {
+                        class: NumericClass::Double | NumericClass::Single,
+                        domain: NumericDomain::Real,
+                    })
+            ) || known_resident(control)
+                || control
+                    .shape
+                    .element_count()
+                    .is_some_and(|count| count != 1)
+            {
+                diagnostics.push(argument_error(
+                    "RM.CATALOG.ISAPPROX.OPTION_VALUE",
+                    "expected a real single or double host scalar tolerance",
+                    index,
+                ));
+            }
         }
     }
     let shape = if let [a, b, ..] = request.arguments.as_slice() {
@@ -128,6 +174,13 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
         request,
         ValueFact::proven(ValueKindFact::Logical, shape, storage),
         diagnostics,
+    )
+}
+
+fn known_resident(value: &ValueFact) -> bool {
+    matches!(
+        value.residency,
+        ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
     )
 }
 
@@ -248,3 +301,83 @@ pub const ISAPPROX_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
 };
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[&ISAPPROX_CATALOG_ENTRY];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_types::{LiteralContext, OutputSelection};
+
+    #[test]
+    fn isapprox_catalog_checks_host_controls_and_preserves_broadcast() {
+        let kind = |class| {
+            ValueKindFact::Numeric(NumericFact {
+                class,
+                domain: NumericDomain::Real,
+            })
+        };
+        let column = ValueFact::proven(
+            kind(NumericClass::UInt64),
+            ShapeFact::from(vec![Some(3), Some(1)]),
+            StorageFact::Dense,
+        );
+        let row = ValueFact::proven(
+            kind(NumericClass::Double),
+            ShapeFact::from(vec![Some(1), Some(4)]),
+            StorageFact::Dense,
+        );
+        let name = ValueFact::scalar(ValueKindFact::String);
+        let value = ValueFact::scalar(kind(NumericClass::Single));
+        let call = |arguments| {
+            infer(
+                &CallRequest {
+                    arguments,
+                    literals: LiteralContext::default(),
+                    outputs: OutputSelection::default(),
+                },
+                &ISAPPROX_CATALOG_ENTRY,
+            )
+        };
+
+        let valid = call(vec![
+            column.clone(),
+            row.clone(),
+            name.clone(),
+            value.clone(),
+        ]);
+        assert!(valid.diagnostics.is_empty());
+        assert_eq!(valid.outputs[0].kind, ValueKindFact::Logical);
+        assert_eq!(
+            valid.outputs[0].shape,
+            ShapeFact::from(vec![Some(3), Some(4)])
+        );
+
+        let mut device = row.clone();
+        device.residency = ResidencyFact::Device { provider: None };
+        let mut remote = value.clone();
+        remote.residency = ResidencyFact::Remote { pool: None };
+        let invalid = call(vec![column.clone(), device, name.clone(), remote]);
+        assert_eq!(invalid.diagnostics.len(), 2);
+        assert_eq!(
+            call(vec![column.clone(), row.clone(), value])
+                .diagnostics
+                .len(),
+            1
+        );
+        assert_eq!(
+            call(vec![
+                column.clone(),
+                row.clone(),
+                name,
+                ValueFact::scalar(kind(NumericClass::UInt64))
+            ])
+            .diagnostics
+            .len(),
+            1
+        );
+        assert!(
+            call(vec![column, row, ValueFact::scalar(ValueKindFact::Unknown)])
+                .diagnostics
+                .is_empty()
+        );
+    }
+}
