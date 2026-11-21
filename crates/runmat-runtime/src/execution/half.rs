@@ -18,7 +18,7 @@ mod output;
 pub(crate) use binary::HalfAdditive;
 #[cfg(test)]
 pub(super) use ingress::construct_with_budget;
-pub(crate) use output::{identity, negate, HalfComponents};
+pub(crate) use output::{identity, map_promoting_unary, negate, HalfComponents};
 
 pub(crate) fn issue(
     context: Option<&RuntimeContext>,

@@ -126,6 +126,93 @@ async fn write_same_shape<T>(
     component: impl FnMut(usize) -> Option<T>,
 ) -> BuiltinResult<RootedValue> {
     let captured = capture(runtime)?;
+    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
+    write_same_shape_captured(
+        runtime,
+        input,
+        captured.as_ref(),
+        budget.as_mut(),
+        wrap,
+        component,
+    )
+    .await
+}
+
+/// Apply a genuine real/complex operation without widening the array. The
+/// source scan and final writer retain the same selected authority and budget.
+pub(crate) async fn map_promoting_unary(
+    runtime: Option<&RuntimeContext>,
+    input: &HalfArray,
+    needs_complex: impl Fn(Binary16) -> bool,
+    map_real: impl Fn(Binary16) -> Binary16,
+    map_complex: impl Fn(ComplexElement<Binary16>) -> ComplexElement<Binary16>,
+) -> BuiltinResult<RootedValue> {
+    let captured = capture(runtime)?;
+    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
+    if let Some(source) = input.as_real_slice() {
+        let mut promotes = false;
+        initialize(
+            runtime,
+            budget.as_mut(),
+            &|| validate(runtime, captured.as_ref()),
+            source.len(),
+            |index| {
+                promotes = promotes || needs_complex(source[index]);
+                Ok(())
+            },
+        )
+        .await?;
+        if promotes {
+            write_same_shape_captured(
+                runtime,
+                input,
+                captured.as_ref(),
+                budget.as_mut(),
+                HalfArray::from_shared_complex,
+                |i| {
+                    source
+                        .get(i)
+                        .map(|&value| map_complex(ComplexElement(value, Binary16::ZERO)))
+                },
+            )
+            .await
+        } else {
+            write_same_shape_captured(
+                runtime,
+                input,
+                captured.as_ref(),
+                budget.as_mut(),
+                HalfArray::from_shared_real,
+                |i| source.get(i).copied().map(&map_real),
+            )
+            .await
+        }
+    } else {
+        let source = input.as_complex_slice().ok_or_else(invalid_shape)?;
+        write_same_shape_captured(
+            runtime,
+            input,
+            captured.as_ref(),
+            budget.as_mut(),
+            HalfArray::from_shared_complex,
+            |i| source.get(i).copied().map(&map_complex),
+        )
+        .await
+    }
+}
+
+async fn write_same_shape_captured<T>(
+    runtime: Option<&RuntimeContext>,
+    input: &HalfArray,
+    captured: Option<&CapturedHostAllocation>,
+    budget: Option<&mut CpuCooperationBudget>,
+    wrap: impl FnOnce(
+        SharedShape,
+        ExactArrayStorage<T>,
+    ) -> Result<HalfArray, ExactHostNumericAllocationError>,
+    component: impl FnMut(usize) -> Option<T>,
+) -> BuiltinResult<RootedValue> {
+    validate(runtime, captured)?;
     let error = |cause| allocation(runtime, cause);
     let shape = input.shared_shape();
     let payload_bytes = ExactArrayStorage::<T>::requested_bytes(input.len())
@@ -141,12 +228,12 @@ async fn write_same_shape<T>(
             .ok_or_else(|| error(HostAllocationError::Overflow))?,
         usize::from(!input.is_empty()) + usize::from(shape_bytes.is_some()),
     )?;
-    let receipt = match runtime.zip(captured.as_ref()) {
+    let receipt = match runtime.zip(captured) {
         Some((runtime, captured)) => captured.admit(runtime, plan).map_err(error)?,
         None => None,
     };
     let check = || {
-        validate(runtime, captured.as_ref())?;
+        validate(runtime, captured)?;
         if let Some(receipt) = &receipt {
             receipt
                 .checkpoint(runtime.expect("managed half arithmetic has a runtime"))
@@ -154,14 +241,12 @@ async fn write_same_shape<T>(
         }
         Ok(())
     };
-    let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
-
     // HalfArray owns raw numeric components only; no handle or GC edge can
     // retire while the borrowed typed backing is used across a turn.
     let data = write_components(
         runtime,
         receipt.as_ref(),
-        budget.as_mut(),
+        budget,
         &check,
         input.len(),
         component,

@@ -42,6 +42,14 @@ object into their existing host numeric arrays, preserving shape, zero sign
 and complexity. The host widener cooperates with the selected execution
 service and does not stage a GPU output.
 
+`sqrt` applies the principal square root to dense host half values. It keeps
+the input shape and returns half storage. A negative real element promotes
+the entire result to complex half. The implementation uses the ordinary
+principal-root kernel and writes its result directly into the admitted
+binary16 backing. Both the R2023b Coder reference and current MathWorks
+support table list `sqrt` for half simulation. Exact R2026a signed-zero and
+nonfinite behavior still needs an executable reference check.
+
 `real` and `imag` return real half arrays with the input shape. They copy
 the selected components without rounding. For real input, `real` shares the
 value and `imag` returns positive zeros. `conj` shares real input and flips

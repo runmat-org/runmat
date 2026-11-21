@@ -1,7 +1,8 @@
 use crate::{builtin_catalog_entry_by_name, infer_catalog_call};
 use runmat_types::{
-    CallRequest, LiteralContext, NumericClass, NumericDomain, NumericFact, OutputSelection,
-    RequestedOutputCount, ShapeFact, StorageFact, ValueFact, ValueKindFact,
+    standard, CallRequest, LiteralContext, NumericClass, NumericDomain, NumericFact, ObjectFact,
+    OutputSelection, RequestedOutputCount, ResidencyFact, ShapeFact, StorageFact, ValueFact,
+    ValueKindFact,
 };
 
 fn infer(input: ValueFact) -> runmat_types::CallInference {
@@ -58,6 +59,24 @@ fn preserves_floating_classes_and_promotes_extension_inputs() {
             ShapeFact::from(vec![Some(2), Some(3)])
         );
     }
+    let half = ValueKindFact::Object(ObjectFact {
+        class: None,
+        runtime_class: Some(standard::HALF.owned()),
+        properties_complete: false,
+        properties: Default::default(),
+        handle_semantics: Some(false),
+    });
+    let shape = ShapeFact::from(vec![Some(1), Some(2), Some(2)]);
+    let output = infer(ValueFact::proven(
+        half.clone(),
+        shape.clone(),
+        StorageFact::Opaque,
+    ));
+    assert!(output.diagnostics.is_empty());
+    assert_eq!(output.outputs[0].kind, half);
+    assert_eq!(output.outputs[0].shape, shape);
+    assert_eq!(output.outputs[0].storage, StorageFact::Opaque);
+    assert_eq!(output.outputs[0].residency, ResidencyFact::Host);
 }
 
 #[test]

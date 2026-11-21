@@ -781,6 +781,70 @@ fn intrinsic_half_complex_components_preserve_bits_shape_and_selected_claims() {
         .iter()
         .all(|value| value.to_bits() == 0));
 
+    // Exercise the registered constructor and sqrt, including array-wide
+    // complexity promotion and exact binary16 rounding after root evaluation.
+    let tensor = |values| Value::Tensor(runmat_value::Tensor::new(values, vec![1, 2, 2]).unwrap());
+    for (radicands, real_bits, complex_bits) in [
+        (
+            tensor(vec![-0.0, 2.0, 2.0_f64.powi(-24), f64::INFINITY]),
+            Some([0, 0x3da8, 0x0c00, 0x7c00]),
+            None,
+        ),
+        (
+            tensor(vec![4.0, -9.0, -0.0, f64::INFINITY]),
+            None,
+            Some([(0x4000, 0), (0, 0x4200), (0, 0), (0x7c00, 0)]),
+        ),
+        (
+            Value::ComplexTensor(
+                runmat_value::ComplexTensor::new(
+                    vec![(3.0, -4.0), (3.0, 4.0), (4.0, -0.0), (-4.0, 0.0)],
+                    vec![1, 2, 2],
+                )
+                .unwrap(),
+            ),
+            None,
+            Some([(0x4000, 0xbc00), (0x4000, 0x3c00), (0x4000, 0), (0, 0x4000)]),
+        ),
+    ] {
+        let input = call("half", &radicands);
+        let Value::Object(input_half) = input.value() else {
+            panic!("expected issued half radicands");
+        };
+        let retained = ledger.snapshot().live_claimed_bytes;
+        let result = call("sqrt", input.value());
+        let Value::Object(result_half) = result.value() else {
+            panic!("sqrt must retain half");
+        };
+        let result_half = result_half.half_array().unwrap();
+        assert_eq!(result_half.shape(), [1, 2, 2]);
+        assert_eq!(
+            result_half.shared_shape().shared_storage_identity(),
+            input_half
+                .half_array()
+                .unwrap()
+                .shared_shape()
+                .shared_storage_identity()
+        );
+        if let Some(bits) = real_bits {
+            for (value, expected) in result_half.as_real_slice().unwrap().iter().zip(bits) {
+                assert_eq!(value.to_bits(), expected);
+            }
+        } else {
+            for (value, expected) in result_half
+                .as_complex_slice()
+                .unwrap()
+                .iter()
+                .zip(complex_bits.unwrap())
+            {
+                assert_eq!((value.0.to_bits(), value.1.to_bits()), expected);
+            }
+        }
+        assert!(ledger.snapshot().live_claimed_bytes > retained);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_claimed_bytes, retained);
+    }
+
     assert!(shape.is_admitted());
     drop((conjugate, real, imag, zeros, source, shape));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
