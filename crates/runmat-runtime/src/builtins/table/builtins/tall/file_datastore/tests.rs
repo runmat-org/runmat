@@ -5,6 +5,7 @@ use runmat_filesystem::{
     CapturedReadScope, FsProvider, MemoryFsProvider,
 };
 use runmat_value::StringArray;
+use std::path::Path;
 use std::{cell::Cell, ops::ControlFlow, rc::Rc, sync::Arc};
 
 async fn call(runtime: &RuntimeContext, name: &str, args: &[Value]) -> BuiltinResult<RootedValue> {

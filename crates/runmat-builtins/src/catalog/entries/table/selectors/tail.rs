@@ -87,7 +87,8 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "Display still requires an unrestricted workspace. The finite tabular route requires canonical property storage and datetime or duration timetable axes. Nested table variables and variables without an indexing or temporal row owner remain unsupported.",
                 "For a tall array backed by an in-memory source or a row-wise `arrayDatastore`, `B = tail(A, k)` creates a deferred suffix. Call `gather(B)` to read those rows, or call `tail(A, k)` without an output to display them.",
                 "For a pinned `fileDatastore` in file mode, the default nonuniform output yields one cell per file. Explicit folder paths use the same pinned inventory and honor extension filters and subfolder selection. Uniform results can use compatible host arrays, built-in temporal and categorical arrays, unnamed tables, and timetables with compatible civil datetime or duration row times. These uniform batches also work with `ReadMode='partialfile'`. See `tall` for batch compatibility rules.",
-                "An assigned `tail` defers reading. When you gather or display the result, the selected reader processes every batch in source order. RunMat retains the requested suffix and the table metadata needed for that result; the reader controls how much data each batch uses. This route requires an unrestricted session and the original pinned input selection. Nonuniform partial-file output and Parquet datastore sources are unavailable.",
+                "An assigned `tail` defers reading. When you gather or display the result, the selected reader processes every batch in source order. RunMat retains the requested suffix and the table metadata needed for that result; the reader controls how much data each batch uses. This route requires an unrestricted session and the original pinned input selection. Nonuniform partial-file output is unavailable.",
+                "For a native `parquetDatastore` over selected immutable files, RunMat decodes one physical row group at a time through bounded range requests, without a full-file download fallback. The provider must support immutable ranges. The Parquet decoder can allocate memory for a row group, so this path requires an unrestricted workspace.",
                 "From the client, use `B = tail(D, k)` to select the last global rows of a distributed numeric or logical array whose native owner retains every partition. The result stays distributed. This form requires an unrestricted workspace and supports replicated arrays and one-dimensional block and cyclic distributions. Two-dimensional block-cyclic and custom distributions do not support this form.",
                 "Call `tail(D, k)` without an output to display just the selected rows if the owner permits materialization and they fit the console preview budget. The call leaves `ans` unchanged and creates no distributed value.",
             ],
@@ -127,6 +128,10 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 kind: BuiltinEvidenceKind::IntegrationTest,
                 label: "Selected file datastore callback batches and tabular row-axis preservation",
                 location: "crates/runmat-runtime/src/builtins/table/builtins/tall/file_datastore/tests.rs",
+            }, BuiltinEvidenceReference {
+                kind: BuiltinEvidenceKind::IntegrationTest,
+                label: "Pinned Parquet files, row groups and exact integer suffix",
+                location: "crates/runmat-runtime/src/builtins/table/builtins/tall/parquet_datastore/tests.rs",
             }],
             ..BuiltinDocumentationEvidence::EMPTY
         },

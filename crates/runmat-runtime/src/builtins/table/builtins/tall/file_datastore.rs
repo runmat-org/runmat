@@ -1,12 +1,13 @@
 //! Selected immutable inputs and one authored callback observation per file.
 
-use super::{allocation_error, error};
+use super::{
+    allocation_error, error,
+    input::{filesystem, resolve_locations, BatchAuthority},
+    suffix::Suffix,
+};
 use crate::builtins::table::prelude::FILE_DATASTORE_CLASS;
 use crate::call::descriptor::{CallableTarget, RepeatableCallable};
-use crate::context::{
-    host_allocation::{CapturedHostAllocation, HostAllocationError},
-    RuntimeContext,
-};
+use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
 use crate::execution::{RootedValue, RootedValueSequence, RootedValues};
 use crate::{BuiltinResult, RuntimeError};
 use runmat_builtins::FileDatastoreReadMode;
@@ -14,11 +15,9 @@ use runmat_filesystem::SelectedPinnedInputView;
 use runmat_types::{BuiltinId, EffectKind};
 use runmat_value::{CellArray, CharArray, DeferredTallPlan, ObjectInstance, Tensor, Value};
 use std::collections::VecDeque;
-use std::future::{poll_fn, Future};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Weak;
 
-mod uniform;
 mod sources;
 
 pub(super) fn capture(
@@ -39,27 +38,7 @@ pub(super) fn capture(
         .selected_builtin_name()
         .map(|name| BuiltinId(name.to_owned()));
 
-    let authored_paths = super::super::super::parsing::string_list(
-        descriptor
-            .property("Files")
-            .ok_or_else(|| unsupported("tall"))?,
-    )?;
-    if authored_paths.is_empty() {
-        return Err(unsupported("tall"));
-    }
-    let mut paths = Vec::with_capacity(authored_paths.len());
-    for path in authored_paths {
-        if path.trim().is_empty() || path.contains('*') || path.contains("://") {
-            return Err(unsupported("tall"));
-        }
-        let path = input
-            .resolve_path(Path::new(&path))
-            .map_err(|source| filesystem("tall", source))?;
-        if path.to_str().is_none() {
-            return Err(unsupported("tall"));
-        }
-        paths.push(path);
-    }
+    let paths = resolve_locations(&input, &descriptor)?;
     allocation
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "tall", source))?;
@@ -175,60 +154,9 @@ struct SelectedFileBatches<'a> {
     interrupted: bool,
 }
 
-struct BatchAuthority<'a> {
-    runtime: &'a RuntimeContext,
-    allocation: &'a CapturedHostAllocation,
-    input: SelectedPinnedInputView,
-    original_generation: &'a Weak<()>,
-    workspace: Option<std::rc::Rc<dyn crate::context::RuntimeWorkspaceService>>,
-}
-
 struct PartialFile {
     path: PathBuf,
     userdata: RootedValue,
-}
-
-impl BatchAuthority<'_> {
-    fn check(&self) -> BuiltinResult<()> {
-        self.allocation
-            .check(self.runtime)
-            .map_err(|source| allocation_error(self.runtime, "gather", source))?;
-        if let Some(workspace) = self.workspace.as_ref() {
-            workspace.ensure_effect_authority_with_context(self.runtime)?;
-        }
-        let current = self
-            .input
-            .input_generation()
-            .map_err(|source| filesystem("gather", source))?;
-        if !current.ptr_eq(self.original_generation) {
-            return Err(error(
-                "gather",
-                "RunMat:tall:StaleInput",
-                "the immutable datastore input selection has changed",
-            ));
-        }
-        Ok(())
-    }
-
-    async fn guard<T>(&self, future: impl Future<Output = BuiltinResult<T>>) -> BuiltinResult<T> {
-        let mut future = std::pin::pin!(future);
-        let work = std::pin::pin!(poll_fn(|cx| {
-            self.check()?;
-            let result = future.as_mut().poll(cx);
-            self.check()?;
-            result
-        }));
-        let original = self.allocation.cancellation_token();
-        let cancelled = std::pin::pin!(original.cancelled());
-        match futures::future::select(work, cancelled).await {
-            futures::future::Either::Left((result, _)) => result,
-            futures::future::Either::Right((_, _)) => Err(allocation_error(
-                self.runtime,
-                "gather",
-                HostAllocationError::Cancelled,
-            )),
-        }
-    }
 }
 
 impl SelectedFileBatches<'_> {
@@ -360,18 +288,7 @@ pub(super) async fn evaluate(
         return Err(unsupported("gather"));
     };
     let selected_read = descriptor_reader(runtime, descriptor, "gather")?;
-    let input =
-        SelectedPinnedInputView::capture().map_err(|source| filesystem("gather", source))?;
-    let current = input
-        .input_generation()
-        .map_err(|source| filesystem("gather", source))?;
-    if !generation.ptr_eq(&current) {
-        return Err(error(
-            "gather",
-            "RunMat:tall:StaleInput",
-            "the immutable datastore input selection has changed",
-        ));
-    }
+    let authority = BatchAuthority::selected(runtime, allocation, generation)?;
     let reader = match builtin_reader {
         Some(builtin) => RepeatableCallable::from_compiled_builtin(runtime, builtin.clone())?,
         None => {
@@ -383,13 +300,7 @@ pub(super) async fn evaluate(
         }
     };
     let mut batches = SelectedFileBatches {
-        authority: BatchAuthority {
-            runtime,
-            allocation,
-            input,
-            original_generation: generation,
-            workspace: runtime.service_ports().workspace().cloned(),
-        },
+        authority,
         reader,
         mode: selected_read.mode,
         paths: sources::Cursor::new(paths, selected_read.sources),
@@ -398,7 +309,7 @@ pub(super) async fn evaluate(
     };
     let mut budget = runtime.cpu_cooperation();
     let mut rows = if selected_read.uniform {
-        CollectedRows::Uniform(uniform::Suffix::new(suffix_rows))
+        CollectedRows::Uniform(Suffix::new(suffix_rows))
     } else {
         CollectedRows::Cells(VecDeque::new())
     };
@@ -457,7 +368,7 @@ pub(super) async fn evaluate(
 
 enum CollectedRows {
     Cells(VecDeque<RootedValue>),
-    Uniform(uniform::Suffix),
+    Uniform(Suffix),
 }
 
 fn unsupported(caller: &'static str) -> RuntimeError {
@@ -466,17 +377,6 @@ fn unsupported(caller: &'static str) -> RuntimeError {
         "RunMat:tall:UnsupportedFileDatastore",
         "expected immutable file or folder locations and an exact selected ReadFcn",
     )
-}
-
-fn filesystem(caller: &'static str, source: std::io::Error) -> RuntimeError {
-    crate::build_runtime_error(format!(
-        "{caller}: datastore requires its original immutable input scope"
-    ))
-    .with_builtin(caller)
-    .with_identifier("RunMat:tall:FileDatastoreInput")
-    .with_source(source)
-    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-    .build()
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

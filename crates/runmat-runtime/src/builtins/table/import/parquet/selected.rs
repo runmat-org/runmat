@@ -1,0 +1,217 @@
+//! Drive Arrow's request/response decoders from exact immutable input ranges.
+//! Transport parts are bounded. Arrow retains the physical footer and one row
+//! group's columns, including codec scratch, so only unrestricted operations
+//! can select this path. A record-batch row count is not a memory permit.
+use super::*;
+use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
+use crate::execution::RootedValue;
+use ::parquet::{
+    arrow::{
+        arrow_reader::ParquetRecordBatchReader,
+        push_decoder::{ParquetPushDecoder, ParquetPushDecoderBuilder},
+    },
+    file::metadata::{PageIndexPolicy, ParquetMetaData, ParquetMetaDataPushDecoder},
+    DecodeResult,
+};
+use arrow_array::RecordBatch;
+use bytes::Bytes;
+use runmat_filesystem::SelectedPinnedFile;
+use std::{ops::Range, sync::Arc};
+
+pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
+    file: SelectedPinnedFile<'a>,
+    options: ParquetReadOptions,
+    projection: projection::TableProjection,
+    decoder: ParquetPushDecoder,
+    group: Option<ParquetRecordBatchReader>,
+    emitted: bool,
+    finished: bool,
+}
+
+impl<'a> PinnedParquetBatches<'a> {
+    pub(in crate::builtins::table) async fn open(
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        file: SelectedPinnedFile<'a>,
+        options: ParquetReadOptions,
+        batch_rows: Option<usize>,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Self> {
+        require_ordinary(runtime, allocation)?;
+        check()?;
+        let metadata = footer(&file, check).await?;
+        let decoder =
+            ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
+        let projection =
+            projection::TableProjection::new(decoder.schema(), decoder.parquet_schema(), &options)?;
+        let row_groups = selected_row_groups(decoder.metadata().num_row_groups(), &options)?;
+        let mut decoder = decoder
+            .with_projection(projection.mask())
+            .with_row_groups(row_groups);
+        if let Some(rows) = batch_rows {
+            decoder = decoder.with_batch_size(rows);
+        }
+        check()?;
+        Ok(Self {
+            file,
+            options,
+            projection,
+            decoder: decoder.build().map_err(decode)?,
+            group: None,
+            emitted: false,
+            finished: false,
+        })
+    }
+
+    pub(in crate::builtins::table) async fn next(
+        &mut self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Option<RootedValue>> {
+        require_ordinary(runtime, allocation)?;
+        if self.finished {
+            return Ok(None);
+        }
+        let mut cooperation = runtime.cpu_cooperation();
+        loop {
+            check()?;
+            cooperation
+                .checkpoint(1)
+                .await
+                .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
+            check()?;
+            if let Some(group) = &mut self.group {
+                if let Some(batch) = group.next() {
+                    let batch = batch.map_err(decode)?;
+                    let value = self
+                        .convert(runtime, allocation, Some(&batch), check)
+                        .await?;
+                    self.emitted = true;
+                    return Ok(Some(value));
+                }
+                self.group = None;
+            }
+            match self.decoder.try_next_reader().map_err(decode)? {
+                DecodeResult::Data(group) => {
+                    // The extracted reader owns exactly this row group.
+                    self.decoder.clear_all_ranges();
+                    self.group = Some(group);
+                }
+                DecodeResult::NeedsData(ranges) => {
+                    for range in ranges {
+                        let bytes = read_range(&self.file, &range, check).await?;
+                        self.decoder.push_range(range, bytes).map_err(decode)?;
+                    }
+                }
+                DecodeResult::Finished => {
+                    self.finished = true;
+                    if self.emitted {
+                        return Ok(None);
+                    }
+                    // A zero-row file still contributes its table schema.
+                    let empty = self.convert(runtime, allocation, None, check).await?;
+                    return Ok(Some(empty));
+                }
+            }
+        }
+    }
+
+    async fn convert(
+        &self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        batch: Option<&RecordBatch>,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<RootedValue> {
+        check()?;
+        let mut columns = self.projection.columns()?;
+        let height = if let Some(batch) = batch {
+            self.projection.append(batch, &mut columns)?;
+            batch.num_rows()
+        } else {
+            0
+        };
+        let zoned = self.projection.supports_zoned(&columns);
+        let result = self
+            .projection
+            .finish(Some(runtime), &self.options, columns, height, zoned, check)
+            .await?;
+        RootedValue::in_captured_context(result, runtime, allocation)
+    }
+}
+
+async fn footer(
+    file: &SelectedPinnedFile<'_>,
+    check: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<ParquetMetaData> {
+    let mut decoder = ParquetMetaDataPushDecoder::try_new(file.size())
+        .map_err(decode)?
+        .with_page_index_policy(PageIndexPolicy::Skip);
+    loop {
+        check()?;
+        match decoder.try_decode().map_err(decode)? {
+            DecodeResult::Data(metadata) => return Ok(metadata),
+            DecodeResult::NeedsData(ranges) => {
+                for range in ranges {
+                    let bytes = read_range(file, &range, check).await?;
+                    decoder.push_range(range, bytes).map_err(decode)?;
+                }
+            }
+            DecodeResult::Finished => return Err(decode("missing file metadata")),
+        }
+    }
+}
+
+async fn read_range(
+    file: &SelectedPinnedFile<'_>,
+    range: &Range<u64>,
+    check: &impl Fn() -> BuiltinResult<()>,
+) -> BuiltinResult<Bytes> {
+    use runmat_filesystem::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES;
+
+    check()?;
+    let extent = range
+        .end
+        .checked_sub(range.start)
+        .filter(|extent| *extent != 0 && range.end <= file.size())
+        .and_then(|extent| usize::try_from(extent).ok())
+        .ok_or_else(|| decode("Parquet range is outside the immutable file"))?;
+    let mut cursor = range.start;
+    if extent <= MAX_WORKSPACE_HOST_PART_BYTES {
+        let bytes = file.read_range(cursor, extent).await.map_err(decode)?;
+        check()?;
+        return Ok(Bytes::from(bytes));
+    }
+    let mut result = Vec::new();
+    result.try_reserve_exact(extent).map_err(decode)?;
+    while cursor != range.end {
+        check()?;
+        let count = (range.end - cursor).min(MAX_WORKSPACE_HOST_PART_BYTES as u64) as usize;
+        let part = file.read_range(cursor, count).await.map_err(decode)?;
+        check()?;
+        result.extend(part);
+        cursor += count as u64;
+    }
+    Ok(Bytes::from(result))
+}
+
+fn require_ordinary(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+) -> BuiltinResult<()> {
+    if allocation.is_managed() {
+        return Err(decode(
+            "Arrow row-group decoding requires an unrestricted workspace",
+        ));
+    }
+    allocation.check(runtime).map_err(decode)?;
+    Ok(())
+}
+
+fn decode(source: impl std::fmt::Display) -> crate::RuntimeError {
+    table_error(
+        &TABLE_ERROR_UNSUPPORTED_FILE,
+        format!("parquetDatastore: {source}"),
+    )
+}

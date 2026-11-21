@@ -24,13 +24,20 @@ enum Source {
         paths: Arc<[PathBuf]>,
         builtin_reader: Option<BuiltinId>,
     },
+    ParquetDatastore {
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Arc<[PathBuf]>,
+    },
 }
 
 impl Source {
     fn retained_value(&self) -> &Value {
         match self {
             Self::InMemory(value) | Self::WholeRowArrayDatastore(value) => value,
-            Self::FileDatastore { descriptor, .. } => descriptor,
+            Self::FileDatastore { descriptor, .. } | Self::ParquetDatastore { descriptor, .. } => {
+                descriptor
+            }
         }
     }
 
@@ -41,7 +48,9 @@ impl Source {
             // yields the original source, regardless of ReadSize. This
             // immutable descriptor has no cursor or callbacks to replay.
             Self::WholeRowArrayDatastore(Value::Object(datastore)) => datastore.property("Data"),
-            Self::WholeRowArrayDatastore(_) | Self::FileDatastore { .. } => None,
+            Self::WholeRowArrayDatastore(_)
+            | Self::FileDatastore { .. }
+            | Self::ParquetDatastore { .. } => None,
         }
     }
 }
@@ -68,6 +77,12 @@ pub enum DeferredTallEvaluation<'a> {
         input_generation: &'a Weak<()>,
         paths: &'a [PathBuf],
         builtin_reader: Option<&'a BuiltinId>,
+        suffix_rows: Option<usize>,
+    },
+    ParquetDatastore {
+        descriptor: &'a Value,
+        input_generation: &'a Weak<()>,
+        paths: &'a [PathBuf],
         suffix_rows: Option<usize>,
     },
 }
@@ -122,6 +137,25 @@ impl DeferredTallPlan {
         }
     }
 
+    /// Retain an authenticated Parquet descriptor and its immutable selection.
+    pub fn parquet_datastore(
+        session: Weak<()>,
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Vec<PathBuf>,
+    ) -> Self {
+        Self {
+            session,
+            source: Source::ParquetDatastore {
+                descriptor,
+                input_generation,
+                paths: paths.into(),
+            },
+            source_class: Some(standard::TABLE),
+            operation: Operation::Identity,
+        }
+    }
+
     /// Internal planning operation. Public dispatch still needs a pinned
     /// reference result for the carrier and evaluation boundary.
     pub fn is_tabular_plan(&self) -> Option<Self> {
@@ -161,6 +195,29 @@ impl DeferredTallPlan {
     pub fn evaluation_in(&self, session: &Weak<()>) -> Option<DeferredTallEvaluation<'_>> {
         if !self.belongs_to(session) {
             return None;
+        }
+        if let Source::ParquetDatastore {
+            descriptor,
+            input_generation,
+            paths,
+        } = &self.source
+        {
+            let suffix_rows = match self.operation {
+                Operation::Identity => None,
+                Operation::RowSuffix(count) => Some(count),
+                Operation::IsTabular => {
+                    return Some(DeferredTallEvaluation::Logical(matches!(
+                        self.source_class?,
+                        standard::TABLE | standard::TIMETABLE
+                    )));
+                }
+            };
+            return Some(DeferredTallEvaluation::ParquetDatastore {
+                descriptor,
+                input_generation,
+                paths,
+                suffix_rows,
+            });
         }
         if let Source::FileDatastore {
             descriptor,

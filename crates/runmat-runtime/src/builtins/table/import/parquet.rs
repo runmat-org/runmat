@@ -5,6 +5,12 @@ mod controls;
 #[cfg(not(target_arch = "wasm32"))]
 mod naming;
 #[cfg(not(target_arch = "wasm32"))]
+mod projection;
+#[cfg(not(target_arch = "wasm32"))]
+mod selected;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::builtins::table) use selected::PinnedParquetBatches;
+#[cfg(not(target_arch = "wasm32"))]
 mod timetable;
 #[cfg(not(target_arch = "wasm32"))]
 use super::parquet_category::{self, CategoryColumn};
@@ -52,20 +58,7 @@ async fn read_parquet_table_impl(
     path: &Path,
     options: &ParquetReadOptions,
 ) -> BuiltinResult<Value> {
-    use super::parquet_temporal::{
-        time_to_duration_days, timestamp_to_instant, MICROS_PER_DAY, MILLIS_PER_DAY, NANOS_PER_DAY,
-    };
-    use ::parquet::arrow::{arrow_reader::ParquetRecordBatchReaderBuilder, ProjectionMask};
-    use ::parquet::basic::LogicalType;
-    use arrow_array::{
-        types::{Date32Type, Date64Type},
-        Array, BooleanArray, Float32Array, Float64Array, Int16Array, Int32Array, Int64Array,
-        Int8Array, LargeStringArray, RecordBatch, StringArray as ArrowStringArray,
-        Time32MillisecondArray, Time64MicrosecondArray, Time64NanosecondArray,
-        TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray,
-        TimestampSecondArray, UInt16Array, UInt32Array, UInt64Array, UInt8Array,
-    };
-    use arrow_schema::{DataType, TimeUnit};
+    use ::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
     let authority_error = |source| {
         crate::context::host_allocation::host_allocation_runtime_error(
@@ -112,38 +105,12 @@ async fn read_parquet_table_impl(
             err,
         )
     })?;
-    let schema = builder.schema().clone();
-    let (mut selected_indices, mut selected_names) =
-        selected_columns(schema.fields().iter().map(|field| field.name()), options)?;
-    let axis_name = timetable::select_axis_column(schema.as_ref(), &selected_names, options)?;
-    if let Some(name) = axis_name
-        .as_ref()
-        .filter(|name| !selected_names.contains(name))
-    {
-        let (index, _) = schema
-            .column_with_name(name)
-            .expect("selected timetable field");
-        selected_indices.push(index);
-        selected_names.push(name.clone());
-    }
-    let published_names = naming::project(
-        schema.fields().iter().map(|field| field.name().as_str()),
-        &selected_names,
-        options.naming_rule,
-    )?;
-    let published_axis = axis_name.map(|axis| {
-        published_names[selected_names
-            .iter()
-            .position(|name| *name == axis)
-            .expect("the projected axis is a decoded column")]
-        .clone()
-    });
-    let selected_projection =
-        ProjectionMask::roots(builder.parquet_schema(), selected_indices.to_vec());
+    let projection =
+        projection::TableProjection::new(builder.schema(), builder.parquet_schema(), options)?;
     let row_groups = selected_row_groups(builder.metadata().num_row_groups(), options)?;
-    let categorical = selected_indices
-        .iter()
-        .any(|&index| parquet_category::supports(schema.field(index).data_type()));
+    let mut columns = projection.columns()?;
+    let zoned = projection.supports_zoned(&columns);
+    let categorical = projection.categorical();
     if categorical {
         crate::context::host_allocation::require_unbounded_workspace(
             runtime,
@@ -151,34 +118,6 @@ async fn read_parquet_table_impl(
             "categorical Parquet decoding requires an unrestricted Arrow workspace",
         )?;
     }
-    let mut columns = selected_names
-        .iter()
-        .map(|name| {
-            let (_, field) = schema.column_with_name(name).ok_or_else(|| {
-                invalid_variable(format!(
-                    "parquetread: schema is missing projected column '{name}'"
-                ))
-            })?;
-            let adjusted_to_utc = match field.data_type() {
-                DataType::Timestamp(..) => builder
-                    .parquet_schema()
-                    .columns()
-                    .iter()
-                    .find(|column| column.path().parts() == std::slice::from_ref(name))
-                    .and_then(|column| match column.logical_type_ref() {
-                        Some(LogicalType::Timestamp(timestamp)) => {
-                            Some(timestamp.is_adjusted_to_u_t_c)
-                        }
-                        _ => None,
-                    }),
-                _ => None,
-            };
-            ParquetColumnBuilder::from_arrow(field, adjusted_to_utc)
-        })
-        .collect::<BuiltinResult<Vec<_>>>()?;
-    let zoned = columns
-        .iter()
-        .any(|column| matches!(column, ParquetColumnBuilder::ZonedDateTime { .. }));
     let selected = if timetable_requested {
         timetable_workspace
     } else if zoned || categorical {
@@ -193,7 +132,7 @@ async fn read_parquet_table_impl(
         Ok(())
     };
     let mut batch_reader = builder
-        .with_projection(selected_projection)
+        .with_projection(projection.mask())
         .with_row_groups(row_groups)
         .build()
         .map_err(|err| {
@@ -227,333 +166,12 @@ async fn read_parquet_table_impl(
             .checked_add(batch.num_rows())
             .ok_or_else(|| invalid_variable("parquetread: row count exceeds platform limits"))?;
         check_authority()?;
-        append_record_batch(&batch, &selected_names, &mut columns)?;
+        projection.append(&batch, &mut columns)?;
     }
 
-    let mut values = Vec::with_capacity(columns.len());
-    let mut roots = Vec::with_capacity(if zoned { columns.len() } else { 0 });
-    for column in columns {
-        check_authority()?;
-        let value = column.into_value(runtime).await?;
-        check_authority()?;
-        if zoned {
-            // Another canonical zoned constructor can suspend. Keep the
-            // already completed columns alive through that suspension.
-            let (value, lease) =
-                crate::execution::RootedValue::in_optional_context(value, runtime)?
-                    .into_value_and_lease();
-            roots.push(lease);
-            values.push(value);
-        } else {
-            values.push(value);
-        }
-    }
-    let table = if timetable_requested {
-        timetable::publish(
-            runtime,
-            published_names,
-            values,
-            height,
-            published_axis,
-            options,
-        )?
-    } else {
-        table_from_columns_with_properties(published_names, values, None)?
-    };
-    check_authority()?;
-    return Ok(table);
-
-    fn append_record_batch(
-        batch: &RecordBatch,
-        column_names: &[String],
-        columns: &mut [ParquetColumnBuilder],
-    ) -> BuiltinResult<()> {
-        let batch_schema = batch.schema();
-        for (name, builder) in column_names.iter().zip(columns.iter_mut()) {
-            let (idx, _) = batch_schema.column_with_name(name).ok_or_else(|| {
-                invalid_variable(format!(
-                    "parquetread: decoded batch is missing projected column '{name}'"
-                ))
-            })?;
-            let array = batch.column(idx).as_ref();
-            match array.data_type() {
-                DataType::Boolean => {
-                    let values = array
-                        .as_any()
-                        .downcast_ref::<BooleanArray>()
-                        .ok_or_else(|| invalid_variable("parquetread: invalid boolean column"))?;
-                    for row in 0..values.len() {
-                        builder.push_bool((!values.is_null(row)).then(|| values.value(row)));
-                    }
-                }
-                DataType::Int8 => push_integer::<Int8Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::I8(a.value(i)),
-                    IntValue::I8(0),
-                )?,
-                DataType::Int16 => push_integer::<Int16Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::I16(a.value(i)),
-                    IntValue::I16(0),
-                )?,
-                DataType::Int32 => push_integer::<Int32Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::I32(a.value(i)),
-                    IntValue::I32(0),
-                )?,
-                DataType::Int64 => push_integer::<Int64Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::I64(a.value(i)),
-                    IntValue::I64(0),
-                )?,
-                DataType::UInt8 => push_integer::<UInt8Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::U8(a.value(i)),
-                    IntValue::U8(0),
-                )?,
-                DataType::UInt16 => push_integer::<UInt16Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::U16(a.value(i)),
-                    IntValue::U16(0),
-                )?,
-                DataType::UInt32 => push_integer::<UInt32Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::U32(a.value(i)),
-                    IntValue::U32(0),
-                )?,
-                DataType::UInt64 => push_integer::<UInt64Array>(
-                    array,
-                    builder,
-                    |a, i| IntValue::U64(a.value(i)),
-                    IntValue::U64(0),
-                )?,
-                DataType::Float32 => {
-                    push_numeric::<Float32Array>(array, builder, |a, i| a.value(i) as f64)?
-                }
-                DataType::Float64 => {
-                    push_numeric::<Float64Array>(array, builder, |a, i| a.value(i))?
-                }
-                DataType::Utf8 => {
-                    let values = array
-                        .as_any()
-                        .downcast_ref::<ArrowStringArray>()
-                        .ok_or_else(|| invalid_variable("parquetread: invalid string column"))?;
-                    for row in 0..values.len() {
-                        builder.push_text(
-                            (!values.is_null(row)).then(|| values.value(row).to_string()),
-                        );
-                    }
-                }
-                DataType::LargeUtf8 => {
-                    let values = array
-                        .as_any()
-                        .downcast_ref::<LargeStringArray>()
-                        .ok_or_else(|| {
-                            invalid_variable("parquetread: invalid large string column")
-                        })?;
-                    for row in 0..values.len() {
-                        builder.push_text(
-                            (!values.is_null(row)).then(|| values.value(row).to_string()),
-                        );
-                    }
-                }
-                DataType::Date32 => push_temporal::<arrow_array::PrimitiveArray<Date32Type>>(
-                    array,
-                    builder,
-                    |a, i| days_since_unix_to_datenum(a.value(i) as f64),
-                )?,
-                DataType::Date64 => push_temporal::<arrow_array::PrimitiveArray<Date64Type>>(
-                    array,
-                    builder,
-                    |a, i| millis_since_unix_to_datenum(a.value(i) as f64),
-                )?,
-                DataType::Time32(TimeUnit::Millisecond) => push_duration::<Time32MillisecondArray>(
-                    array,
-                    builder,
-                    MILLIS_PER_DAY,
-                    |a, i| i64::from(a.value(i)),
-                )?,
-                DataType::Time64(TimeUnit::Microsecond) => push_duration::<Time64MicrosecondArray>(
-                    array,
-                    builder,
-                    MICROS_PER_DAY,
-                    |a, i| a.value(i),
-                )?,
-                DataType::Time64(TimeUnit::Nanosecond) => push_duration::<Time64NanosecondArray>(
-                    array,
-                    builder,
-                    NANOS_PER_DAY,
-                    |a, i| a.value(i),
-                )?,
-                DataType::Timestamp(unit, _) => match unit {
-                    TimeUnit::Second => {
-                        push_timestamp::<TimestampSecondArray>(array, builder, 1, |a, i| {
-                            a.value(i)
-                        })?
-                    }
-                    TimeUnit::Millisecond => push_timestamp::<TimestampMillisecondArray>(
-                        array,
-                        builder,
-                        1_000,
-                        |a, i| a.value(i),
-                    )?,
-                    TimeUnit::Microsecond => push_timestamp::<TimestampMicrosecondArray>(
-                        array,
-                        builder,
-                        1_000_000,
-                        |a, i| a.value(i),
-                    )?,
-                    TimeUnit::Nanosecond => push_timestamp::<TimestampNanosecondArray>(
-                        array,
-                        builder,
-                        1_000_000_000,
-                        |a, i| a.value(i),
-                    )?,
-                },
-                DataType::Dictionary(key, _) if parquet_category::supports(array.data_type()) => {
-                    let ParquetColumnBuilder::Categorical(builder) = builder else {
-                        return Err(invalid_variable(
-                            "parquetread: expected categorical dictionary storage",
-                        ));
-                    };
-                    builder.append(array, key)?;
-                }
-                other => {
-                    return Err(invalid_variable(format!(
-                        "parquetread: unsupported parquet column type {other:?}"
-                    )));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn push_numeric<A>(
-        array: &dyn Array,
-        builder: &mut ParquetColumnBuilder,
-        value_at: impl Fn(&A, usize) -> f64,
-    ) -> BuiltinResult<()>
-    where
-        A: Array + 'static,
-    {
-        let values = array
-            .as_any()
-            .downcast_ref::<A>()
-            .ok_or_else(|| invalid_variable("parquetread: invalid numeric column"))?;
-        for row in 0..values.len() {
-            builder.push_number((!values.is_null(row)).then(|| value_at(values, row)));
-        }
-        Ok(())
-    }
-
-    fn push_integer<A>(
-        array: &dyn Array,
-        builder: &mut ParquetColumnBuilder,
-        value_at: impl Fn(&A, usize) -> IntValue,
-        missing: IntValue,
-    ) -> BuiltinResult<()>
-    where
-        A: Array + 'static,
-    {
-        let values = array
-            .as_any()
-            .downcast_ref::<A>()
-            .ok_or_else(|| invalid_variable("parquetread: invalid integer column"))?;
-        builder.ensure_integer(&missing);
-        for row in 0..values.len() {
-            builder.push_integer(
-                (!values.is_null(row)).then(|| value_at(values, row)),
-                &missing,
-            );
-        }
-        Ok(())
-    }
-
-    fn push_temporal<A>(
-        array: &dyn Array,
-        builder: &mut ParquetColumnBuilder,
-        value_at: impl Fn(&A, usize) -> f64,
-    ) -> BuiltinResult<()>
-    where
-        A: Array + 'static,
-    {
-        let values = array
-            .as_any()
-            .downcast_ref::<A>()
-            .ok_or_else(|| invalid_variable("parquetread: invalid temporal column"))?;
-        for row in 0..values.len() {
-            builder.push_datetime((!values.is_null(row)).then(|| value_at(values, row)));
-        }
-        Ok(())
-    }
-
-    fn push_duration<A: Array + 'static>(
-        array: &dyn Array,
-        builder: &mut ParquetColumnBuilder,
-        ticks_per_day: i64,
-        value_at: impl Fn(&A, usize) -> i64,
-    ) -> BuiltinResult<()> {
-        let array = array
-            .as_any()
-            .downcast_ref::<A>()
-            .ok_or_else(|| invalid_variable("parquetread: invalid TIME column"))?;
-        let ParquetColumnBuilder::Duration { days } = builder else {
-            return Err(invalid_variable(
-                "parquetread: expected duration storage for TIME",
-            ));
-        };
-        for row in 0..array.len() {
-            if array.is_null(row) {
-                days.push(f64::NAN);
-            } else {
-                days.push(
-                    time_to_duration_days(value_at(array, row), ticks_per_day).ok_or_else(
-                        || invalid_variable("parquetread: TIME value is outside [0, 24 hours)"),
-                    )?,
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn push_timestamp<A: Array + 'static>(
-        array: &dyn Array,
-        builder: &mut ParquetColumnBuilder,
-        per_second: i64,
-        value_at: impl Fn(&A, usize) -> i64,
-    ) -> BuiltinResult<()> {
-        let array = array
-            .as_any()
-            .downcast_ref::<A>()
-            .ok_or_else(|| invalid_variable("parquetread: invalid TIMESTAMP column"))?;
-        for row in 0..array.len() {
-            let ticks = (!array.is_null(row)).then(|| value_at(array, row));
-            if let ParquetColumnBuilder::ZonedDateTime { instants, .. } = builder {
-                let instant = ticks
-                    .map(|ticks| {
-                        timestamp_to_instant(ticks, per_second).ok_or_else(|| {
-                            invalid_variable("parquetread: invalid TIMESTAMP instant")
-                        })
-                    })
-                    .transpose()?;
-                instants.push(instant);
-            } else {
-                builder.push_datetime(
-                    ticks.map(|ticks| {
-                        seconds_since_unix_to_datenum(ticks as f64 / per_second as f64)
-                    }),
-                );
-            }
-        }
-        Ok(())
-    }
+    projection
+        .finish(runtime, options, columns, height, zoned, &check_authority)
+        .await
 }
 
 #[cfg(not(target_arch = "wasm32"))]

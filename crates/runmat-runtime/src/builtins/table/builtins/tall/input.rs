@@ -1,0 +1,131 @@
+//! Exact selected pinned filesystem, workspace and allocation authority.
+use super::{allocation_error, error};
+use crate::context::{
+    host_allocation::{CapturedHostAllocation, HostAllocationError},
+    RuntimeContext,
+};
+use crate::{BuiltinResult, RuntimeError};
+use runmat_filesystem::SelectedPinnedInputView;
+use runmat_value::ObjectInstance;
+use std::{
+    future::{poll_fn, Future},
+    path::{Path, PathBuf},
+    sync::Weak,
+};
+
+pub(super) fn resolve_locations(
+    input: &SelectedPinnedInputView,
+    descriptor: &ObjectInstance,
+) -> BuiltinResult<Vec<PathBuf>> {
+    let invalid = || {
+        error(
+            "tall",
+            "RunMat:tall:PinnedLocation",
+            "expected explicit file or folder paths in the selected immutable inventory",
+        )
+    };
+    let locations = super::super::super::parsing::string_list(
+        descriptor.property("Files").ok_or_else(invalid)?,
+    )?;
+    if locations.is_empty() {
+        return Err(invalid());
+    }
+    locations
+        .into_iter()
+        .map(|location| {
+            if location.trim().is_empty() || location.contains('*') || location.contains("://") {
+                return Err(invalid());
+            }
+            let path = input
+                .resolve_path(Path::new(&location))
+                .map_err(|source| filesystem("tall", source))?;
+            if path.to_str().is_none() {
+                return Err(invalid());
+            }
+            Ok(path)
+        })
+        .collect()
+}
+
+pub(super) struct BatchAuthority<'a> {
+    pub(super) runtime: &'a RuntimeContext,
+    pub(super) allocation: &'a CapturedHostAllocation,
+    pub(super) input: SelectedPinnedInputView,
+    original_generation: &'a Weak<()>,
+    workspace: Option<std::rc::Rc<dyn crate::context::RuntimeWorkspaceService>>,
+}
+
+impl<'a> BatchAuthority<'a> {
+    pub(super) fn selected(
+        runtime: &'a RuntimeContext,
+        allocation: &'a CapturedHostAllocation,
+        generation: &'a Weak<()>,
+    ) -> BuiltinResult<Self> {
+        let input =
+            SelectedPinnedInputView::capture().map_err(|source| filesystem("gather", source))?;
+        let owner = Self {
+            runtime,
+            allocation,
+            input,
+            original_generation: generation,
+            workspace: runtime.service_ports().workspace().cloned(),
+        };
+        owner.check()?;
+        Ok(owner)
+    }
+
+    pub(super) fn check(&self) -> BuiltinResult<()> {
+        self.allocation
+            .check(self.runtime)
+            .map_err(|source| allocation_error(self.runtime, "gather", source))?;
+        if let Some(workspace) = self.workspace.as_ref() {
+            workspace.ensure_effect_authority_with_context(self.runtime)?;
+        }
+        let current = self
+            .input
+            .input_generation()
+            .map_err(|source| filesystem("gather", source))?;
+        if !current.ptr_eq(self.original_generation) {
+            return Err(error(
+                "gather",
+                "RunMat:tall:StaleInput",
+                "the immutable datastore input selection has changed",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn guard<T>(
+        &self,
+        future: impl Future<Output = BuiltinResult<T>>,
+    ) -> BuiltinResult<T> {
+        let mut future = std::pin::pin!(future);
+        let work = std::pin::pin!(poll_fn(|cx| {
+            self.check()?;
+            let result = future.as_mut().poll(cx);
+            self.check()?;
+            result
+        }));
+        let original = self.allocation.cancellation_token();
+        let cancelled = std::pin::pin!(original.cancelled());
+        match futures::future::select(work, cancelled).await {
+            futures::future::Either::Left((result, _)) => result,
+            futures::future::Either::Right((_, _)) => Err(allocation_error(
+                self.runtime,
+                "gather",
+                HostAllocationError::Cancelled,
+            )),
+        }
+    }
+}
+
+pub(super) fn filesystem(caller: &'static str, source: std::io::Error) -> RuntimeError {
+    crate::build_runtime_error(format!(
+        "{caller}: datastore requires its original immutable input scope"
+    ))
+    .with_builtin(caller)
+    .with_identifier("RunMat:tall:FileDatastoreInput")
+    .with_source(source)
+    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+    .build()
+}

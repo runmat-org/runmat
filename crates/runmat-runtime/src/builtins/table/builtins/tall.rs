@@ -1,6 +1,6 @@
 //! Session-owned host tall sources and their explicit evaluation boundary.
 
-use super::super::prelude::FILE_DATASTORE_CLASS;
+use super::super::prelude::{FILE_DATASTORE_CLASS, PARQUET_DATASTORE_CLASS};
 use runmat_builtins::ARRAY_DATASTORE_CLASS;
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
@@ -13,6 +13,10 @@ use crate::context::{
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
 
 mod file_datastore;
+mod input;
+#[cfg(not(target_arch = "wasm32"))]
+mod parquet_datastore;
+mod suffix;
 
 #[runtime_builtin(
     name = "tall",
@@ -31,6 +35,19 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
         if descriptor.is_class(FILE_DATASTORE_CLASS) {
             let plan = file_datastore::capture(runtime, &captured, descriptor.clone())?;
             return publish_plan(runtime, &captured, plan);
+        }
+        if descriptor.is_class(PARQUET_DATASTORE_CLASS) {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let plan = parquet_datastore::capture(runtime, &captured, descriptor.clone())?;
+                return publish_plan(runtime, &captured, plan);
+            }
+            #[cfg(target_arch = "wasm32")]
+            return Err(error(
+                "tall",
+                "RunMat:tall:UnsupportedSource",
+                "Parquet datastore decoding requires a native host",
+            ));
         }
     }
     let datastore =
@@ -239,6 +256,32 @@ pub(crate) async fn gather_tall(
                     suffix_rows,
                 ))
                 .await?
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        DeferredTallEvaluation::ParquetDatastore {
+            descriptor,
+            input_generation,
+            paths,
+            suffix_rows,
+        } => {
+            runtime
+                .scope(parquet_datastore::evaluate(
+                    runtime,
+                    &captured,
+                    descriptor,
+                    input_generation,
+                    paths,
+                    suffix_rows,
+                ))
+                .await?
+        }
+        #[cfg(target_arch = "wasm32")]
+        DeferredTallEvaluation::ParquetDatastore { .. } => {
+            return Err(error(
+                "gather",
+                "RunMat:tall:UnsupportedSource",
+                "Parquet datastore decoding requires a native host",
+            ));
         }
     };
     captured

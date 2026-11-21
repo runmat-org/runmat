@@ -155,6 +155,25 @@ impl MemoryFsProvider {
         }
     }
 
+    fn selected_version_bytes(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+    ) -> io::Result<Arc<Vec<u8>>> {
+        let path = normalize_path(path)?;
+        let tree = self.inner.lock().expect("memory filesystem lock poisoned");
+        match tree.entries.get(&path) {
+            Some(MemoryEntry::File {
+                revision, bytes, ..
+            }) if revision == version && bytes.len() as u64 == size => Ok(Arc::clone(bytes)),
+            _ => Err(io::Error::new(
+                ErrorKind::NotFound,
+                "memory file version is unavailable",
+            )),
+        }
+    }
+
     pub fn write_project_path(&self, path: impl AsRef<Path>, data: &[u8]) -> io::Result<()> {
         let path = normalize_path(path.as_ref())?;
         let mut guard = self.inner.lock().expect("memory filesystem lock poisoned");
@@ -594,17 +613,41 @@ impl FsProvider for MemoryFsProvider {
         size: u64,
         _snapshot: &str,
     ) -> io::Result<Vec<u8>> {
-        let path = normalize_path(path)?;
-        let tree = self.inner.lock().expect("memory filesystem lock poisoned");
-        match tree.entries.get(&path) {
-            Some(MemoryEntry::File {
-                revision, bytes, ..
-            }) if revision == version && bytes.len() as u64 == size => Ok(bytes.as_ref().clone()),
-            _ => Err(io::Error::new(
-                ErrorKind::NotFound,
-                "memory file version is unavailable",
-            )),
+        Ok(self
+            .selected_version_bytes(path, version, size)?
+            .as_ref()
+            .clone())
+    }
+
+    async fn read_version_range(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        _snapshot: &str,
+        offset: u64,
+        length: usize,
+    ) -> io::Result<Vec<u8>> {
+        use crate::workspace::streaming::MAX_WORKSPACE_HOST_PART_BYTES;
+
+        if length > MAX_WORKSPACE_HOST_PART_BYTES
+            || offset
+                .checked_add(length as u64)
+                .is_none_or(|end| end > size)
+        {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "memory file range exceeds its extent",
+            ));
         }
+        let bytes = self.selected_version_bytes(path, version, size)?;
+        let start = usize::try_from(offset).map_err(|_| {
+            io::Error::new(
+                ErrorKind::InvalidInput,
+                "memory file range exceeds its extent",
+            )
+        })?;
+        Ok(bytes[start..start + length].to_vec())
     }
 
     async fn remove_file(&self, path: &Path) -> io::Result<()> {
