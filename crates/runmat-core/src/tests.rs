@@ -10925,6 +10925,13 @@ end
         assert(strcmp(ordered(2).Name, first.Name) && ordered(2).Failed);
         assert(strcmp(ordered(3).Name, second.Name) && ordered(3).Passed);
         assert(isempty(run(runner, selected([]))), 'An empty suite must not run the current folder.');
+        direct = otherSelectionTests();
+        for k = 1:numel(direct)
+            if strcmp(direct(k).ProcedureName, 'testBeta')
+                one = run(testrunner('minimal'), direct(k));
+                assert(isscalar(one) && one.Passed);
+            end
+        end
         "#,
     )
     .expect("exec succeeds");
@@ -11075,19 +11082,19 @@ function testQualification(testCase)
     f = figure('Visible', 'off', 'Name', 'Selected artifact Figure');
     testCase.addTeardown(@close, f);
     defaults = FigureDiagnostic(f);
-    assert(isequal(defaults.Formats, ["fig" "png"]));
-    assert(strcmp(defaults.Prefix, 'Figure_'));
-    assert(isa(defaults.Figure, 'matlab.ui.Figure'));
+    assert(isequal(defaults.Formats, ["fig" "png"]), 'Default FigureDiagnostic Formats');
+    assert(strcmp(defaults.Prefix, 'Figure_'), 'Default FigureDiagnostic Prefix');
+    assert(isa(defaults.Figure, 'matlab.ui.Figure'), 'FigureDiagnostic retains its typed Figure');
     defaults.diagnose();
-    assert(numel(defaults.Artifacts) == 2);
+    assert(numel(defaults.Artifacts) == 2, 'Direct diagnose must publish the default FIG and PNG');
     d = FigureDiagnostic(f, Formats={'fig'}, Prefix="Selected_");
-    assert(isempty(d.Artifacts));
+    assert(isempty(d.Artifacts), 'New diagnostic must not report artifacts before capture');
     testCase.log('Terse', d);
     first = d.Artifacts.Name;
     testCase.onFailure([d d]);
     testCase.verifyEqual(1, 2, d);
-    assert(~strcmp(first, d.Artifacts.Name));
-    assert(contains(d.DiagnosticText, d.Artifacts.FullPath));
+    assert(~strcmp(first, d.Artifacts.Name), 'On-failure callbacks must publish distinct artifacts');
+    assert(contains(d.DiagnosticText, d.Artifacts.FullPath), 'Latest diagnostic must describe its saved path');
 end
 
 function testUncaught(testCase)
@@ -11110,8 +11117,17 @@ suite = testsuite('{}', Name='testQualification');
 runner = testrunner(OutputDetail=0);
 runner.ArtifactsRootFolder = '{}';
 results = runner.run(suite);
-assert(results.Failed && ~results.Incomplete);
 records = results.Details.DiagnosticRecord;
+if ~results.Failed || results.Incomplete
+    for k = 1:numel(records)
+        disp(records(k).Report);
+        if strcmp(records(k).Event, 'ExceptionThrown')
+            disp(records(k).Exception.identifier);
+            disp(records(k).Exception.message);
+        end
+    end
+end
+assert(results.Failed && ~results.Incomplete, 'Expected a completed verification failure in FigureDiagnostic suite');
 assert(numel(records) == 2);
 logged = records(1).LoggedDiagnosticResult.Artifacts;
 user = records(2).TestDiagnosticResults.Artifacts;
@@ -11140,7 +11156,8 @@ assert(startsWith(uncaught.Name, 'Uncaught_') && ~strcmp(uncaught.Location, user
         ),
     )
     .expect("execute the native suite");
-    assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+    let nested: Vec<_> = outcome.streams.iter().map(|entry| entry.text.as_str()).collect();
+    assert!(outcome.diagnostics.is_empty(), "{:?}; nested result: {nested:?}", outcome.diagnostics);
     let mut counts = std::fs::read_dir(&artifacts)
         .unwrap()
         .map(|folder| {

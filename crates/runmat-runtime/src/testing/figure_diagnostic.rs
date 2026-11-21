@@ -25,7 +25,9 @@ pub struct FigureDiagnostic {
 pub struct LocalDiagnostic {
     pub message: String,
     pub artifact_receipt: Option<String>,
-    pub publication_failed: bool,
+    // A direct diagnose caller can inspect the local failure. Test events
+    // still receive only the portable summary and the opaque receipt.
+    failure: Option<RuntimeError>,
 }
 
 pub(crate) fn construct(
@@ -106,8 +108,12 @@ pub(crate) async fn diagnose(runtime: &RuntimeContext, value: &Value) -> Builtin
         None => super::LocalTestArtifacts::capture_interactive(runtime)?,
     };
     let outcome = request.evaluate(runtime, Some(&artifacts)).await;
-    if outcome.publication_failed {
-        return Err(invalid(&outcome.message).build());
+    if let Some(failure) = outcome.failure {
+        return Err(
+            invalid(&format!("{} {}", outcome.message, failure.message()))
+                .with_source(failure)
+                .build(),
+        );
     }
     Ok(())
 }
@@ -218,33 +224,34 @@ impl FigureDiagnostic {
             return LocalDiagnostic {
                 message: "Figure diagnostic receiver has retired.".into(),
                 artifact_receipt: None,
-                publication_failed: true,
+                failure: Some(invalid("the Figure diagnostic handle is no longer live").build()),
             };
         }
         if let Some(artifacts) = artifacts {
             let publication = artifacts
                 .publish_figure(runtime, &self.receiver, &self.formats, &self.prefix)
                 .await;
-            let publication_failed = publication.failure.is_some();
-            let (mut message, artifact_receipt) = artifacts.retain_publication(publication);
+            let (mut message, artifact_receipt, publication_failure) =
+                artifacts.retain_publication(publication);
             let current = artifact_receipt
                 .as_deref()
                 .and_then(|receipt| artifacts.receipts(receipt));
-            let projected =
-                self.store_last_result(runtime, &message, current.as_deref().unwrap_or_default());
-            if projected.is_err() {
+            let projection_failure = self
+                .store_last_result(runtime, &message, current.as_deref().unwrap_or_default())
+                .err();
+            if projection_failure.is_some() {
                 message.push_str(" The diagnostic handle could not be updated.");
             }
             LocalDiagnostic {
                 message,
                 artifact_receipt,
-                publication_failed: publication_failed || projected.is_err(),
+                failure: publication_failure.or(projection_failure),
             }
         } else {
             LocalDiagnostic {
                 message: "The selected test run has no artifact destination.".into(),
                 artifact_receipt: None,
-                publication_failed: true,
+                failure: Some(invalid("the test run has no artifact destination").build()),
             }
         }
     }

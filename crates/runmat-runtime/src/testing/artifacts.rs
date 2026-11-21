@@ -339,7 +339,7 @@ impl LocalTestArtifacts {
     pub(crate) fn retain_publication(
         &self,
         publication: FigureArtifactPublication,
-    ) -> (String, Option<String>) {
+    ) -> (String, Option<String>, Option<RuntimeError>) {
         let count = publication.completed.len();
         let receipt = (count != 0).then(|| {
             let id = uuid::Uuid::new_v4();
@@ -356,7 +356,7 @@ impl LocalTestArtifacts {
             }
             (_, _) => format!("Figure diagnostic saved {count} artifacts."),
         };
-        (text, receipt)
+        (text, receipt, publication.failure)
     }
 
     pub(crate) fn receipts(&self, id: &str) -> Option<Rc<[LocalTestArtifactReceipt]>> {
@@ -453,7 +453,8 @@ mod tests {
             assert!(replacement.read_project_path(&real.path).is_err());
             assert!(real.path.starts_with("/artifacts"));
             let expected_path = real.path.clone();
-            let (message, receipt) = figure_artifacts.retain_publication(publication);
+            let (message, receipt, failure) = figure_artifacts.retain_publication(publication);
+            assert!(failure.is_none(), "{failure:?}");
             let mut diagnostic = runmat_test::result::Diagnostic {
                 identifier: "RunMat:Test:Log".into(),
                 message,

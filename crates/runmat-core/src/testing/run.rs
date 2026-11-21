@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::Duration;
 
 use runmat_runtime::context::RuntimeObservationClockMode;
 use runmat_test::context::TestExecutionContext;
-use runmat_test::descriptor::TestSelector;
+use runmat_test::descriptor::{ProcedureKind, TestSelector};
 use runmat_test::discovery::{FrozenTestRunSnapshot, TestDiscovery};
 use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEvent, TestEventPayload};
 use runmat_test::identity::{TestId, TestIdentityInput};
@@ -21,7 +22,17 @@ use super::source_catalog::TestSourceCatalog;
 #[derive(Clone, Copy)]
 pub(super) enum TestSelection<'a> {
     Filter(&'a TestSelector),
-    ExactSuite(&'a [runmat_value::Utf8Text]),
+    ExactSuite(&'a [SuiteEntry]),
+}
+
+pub(super) enum SuiteEntry {
+    Semantic(runmat_value::Utf8Text),
+    /// The functiontests factory retains a real local function separately
+    /// from discovery; match only that function in its issuing source file.
+    LocalFunction {
+        file: runmat_value::Utf8Text,
+        name: runmat_value::Utf8Text,
+    },
 }
 
 impl TestSelection<'_> {
@@ -38,16 +49,48 @@ impl TestSelection<'_> {
         // Carry the source, semantic procedure and parameter key issued at
         // discovery; composing suites does not carry their old plan IDs.
         let mut slots = BTreeMap::<&str, Vec<usize>>::new();
-        for (slot, id) in identities.iter().enumerate() {
-            slots.entry(id.as_str()).or_default().push(slot);
+        let mut functions = BTreeMap::<&Path, BTreeMap<&str, Vec<usize>>>::new();
+        for (slot, entry) in identities.iter().enumerate() {
+            match entry {
+                SuiteEntry::Semantic(id) => slots.entry(id.as_str()).or_default().push(slot),
+                SuiteEntry::LocalFunction { file, name } => functions
+                    .entry(Path::new(file.as_str()))
+                    .or_default()
+                    .entry(name.as_str())
+                    .or_default()
+                    .push(slot),
+            }
         }
         let mut order = vec![None; identities.len()];
         for suite in &mut discovery.suites {
             let mut selected = Vec::new();
             for test in std::mem::take(&mut suite.tests) {
-                let Some(indices) = slots.remove(test.local_suite_selection().as_str()) else {
+                let mut indices = slots
+                    .get(test.local_suite_selection().as_str())
+                    .cloned()
+                    .unwrap_or_default();
+                if !functions.is_empty() && test.procedure.kind == ProcedureKind::Function {
+                    let file = super::runtime_adapter::display_source_path(&test.procedure.source);
+                    if let Some((_, name)) = test.procedure.display_name.rsplit_once('/') {
+                        if let Some(matching) = functions
+                            .get(Path::new(&file))
+                            .and_then(|by_name| by_name.get(name))
+                        {
+                            indices.extend_from_slice(matching);
+                        }
+                    }
+                }
+                if indices.is_empty() {
                     continue;
-                };
+                }
+                if indices.iter().any(|&slot| order[slot].is_some()) {
+                    return Err(TestDomainError::InvalidField {
+                        field: "TestSuite",
+                        reason: "a selected test matches multiple procedures in the saved source"
+                            .into(),
+                    });
+                }
+                indices.sort_unstable();
                 // The plan, receipts and result projection require distinct
                 // IDs per scheduled case. The first occurrence keeps the
                 // original discovered identity; only repeated slots get a

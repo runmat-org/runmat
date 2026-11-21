@@ -5,6 +5,7 @@ use runmat_test::descriptor::TestSelector;
 use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
 use runmat_value::Value;
 
+use super::run::SuiteEntry;
 use crate::{CompatMode, RunMatSession};
 
 mod junit;
@@ -16,7 +17,7 @@ struct MatlabRunOptions {
     // An explicit suite runner may be silent or record no diagnostics.
     // Only an implicit runtests runner takes the default plugin settings.
     runner: Option<TestRunnerOutput>,
-    exact_suite: Option<Vec<runmat_value::Utf8Text>>,
+    exact_suite: Option<Vec<SuiteEntry>>,
 }
 
 pub(crate) fn services(
@@ -741,7 +742,7 @@ fn normalize_coverage_path(path: &str) -> String {
         .to_owned()
 }
 
-fn display_source_path(source: &runmat_test::descriptor::SourceDescriptor) -> String {
+pub(super) fn display_source_path(source: &runmat_test::descriptor::SourceDescriptor) -> String {
     if let Some(parent) = source.owner_identity.strip_prefix("path:") {
         return std::path::Path::new(parent)
             .join(&source.relative_path)
@@ -754,7 +755,7 @@ fn display_source_path(source: &runmat_test::descriptor::SourceDescriptor) -> St
 fn suite_targets(
     suite: &Value,
     caller: Option<&runmat_runtime::context::RuntimeContext>,
-) -> runmat_runtime::BuiltinResult<(Vec<Value>, Vec<runmat_value::Utf8Text>)> {
+) -> runmat_runtime::BuiltinResult<(Vec<Value>, Vec<SuiteEntry>)> {
     use runmat_runtime::testing::TEST_SUITE_CLASS;
     runmat_runtime::context::host_allocation::require_unbounded_workspace(
         caller,
@@ -782,22 +783,32 @@ fn suite_targets(
         if !object.is_class(TEST_SUITE_CLASS) {
             return Err(invalid_suite());
         }
-        let Some(file @ Value::String(path)) = object.property("TestFile") else {
+        use runmat_value::StringElement::Text;
+        let Some(file @ Value::String(Text(path))) = object.property("TestFile") else {
             return Err(invalid_suite());
         };
-        let path = path
-            .as_str()
-            .filter(|path| !path.is_empty())
-            .ok_or_else(invalid_suite)?;
-        if seen.insert(path) {
+        if path.as_str().is_empty() {
+            return Err(invalid_suite());
+        }
+        if seen.insert(path.as_str()) {
             files.push(file.clone());
         }
-        let Some(Value::String(runmat_value::StringElement::Text(id))) =
-            object.property("__runmat_test_selection")
-        else {
+        if let Some(Value::String(Text(id))) = object.property("__runmat_test_selection") {
+            identities.push(SuiteEntry::Semantic(id.clone()));
+        } else if matches!(
+            object.property("__runmat_procedure"),
+            Some(Value::BoundFunctionHandle(_) | Value::FunctionHandle(_))
+        ) {
+            let Some(Value::String(Text(name))) = object.property("ProcedureName") else {
+                return Err(invalid_suite());
+            };
+            identities.push(SuiteEntry::LocalFunction {
+                file: path.clone(),
+                name: name.clone(),
+            });
+        } else {
             return Err(invalid_suite());
-        };
-        identities.push(id.clone());
+        }
     }
     Ok((vec![cell_value(files)], identities))
 }
