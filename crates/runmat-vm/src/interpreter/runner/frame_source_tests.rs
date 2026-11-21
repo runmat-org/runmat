@@ -569,13 +569,24 @@ fn compiled_workspace_profiler_retains_exact_script_source_and_parents_real_chil
         runmat_types::FunctionSourceRole::Local
     );
     let source_line = snapshot
-        .lines()
-        .iter()
+        .lines_for_function(0)
         .find(|line| {
             line.matches_script(script)
                 && line.kind() == runmat_runtime::context::ProfilerLineKind::SourceLine(1)
         })
         .expect("compiled script statement retains exact selected line");
+    assert!(snapshot
+        .lines_for_function(0)
+        .all(|line| line.matches_script(script)));
+    assert!(snapshot
+        .lines_for_function(1)
+        .all(|line| !line.matches_script(script)));
+    assert_eq!(
+        snapshot.lines_for_function(0).count() + snapshot.lines_for_function(1).count(),
+        snapshot.lines().len(),
+        "each raw observation is linked to exactly one function row"
+    );
+    assert!(snapshot.lines_for_function(2).next().is_none());
     assert!(source_line.visits() > 0);
     let (started, completed, failed) = source_line.instructions().unwrap();
     assert_eq!(started, completed);

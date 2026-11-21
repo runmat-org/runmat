@@ -64,6 +64,7 @@ impl ProfilerStatementLineEvidence {
 #[derive(Clone)]
 pub(super) struct LineRecord {
     identity: SemanticIdentity,
+    first_invocation: ProfilerInvocationId,
     kind: ProfilerLineKind,
     visits: u64,
     started: u64,
@@ -78,6 +79,7 @@ impl LineRecord {
     pub(super) fn observation(&self) -> ProfilerLineObservation {
         ProfilerLineObservation {
             record: self.clone(),
+            next_for_function: None,
         }
     }
 }
@@ -93,8 +95,15 @@ pub(super) struct OpenLine {
 /// child-call intervals. An unavailable span has no duration or instruction count.
 pub struct ProfilerLineObservation {
     record: LineRecord,
+    pub(super) next_for_function: Option<usize>,
 }
 impl ProfilerLineObservation {
+    pub(super) fn first_invocation(&self) -> ProfilerInvocationId {
+        self.record.first_invocation
+    }
+    pub(super) fn matches_identity(&self, identity: &SemanticIdentity) -> bool {
+        same_identity(&self.record.identity, identity)
+    }
     pub fn control_stopped_instructions(&self) -> Option<u64> {
         matches!(self.record.kind, ProfilerLineKind::SourceLine(_))
             .then_some(self.record.control_stopped)
@@ -459,6 +468,7 @@ impl RuntimeContext {
                 let index = collector.lines.len();
                 let row = LineRecord {
                     identity: identity.clone(),
+                    first_invocation: id,
                     kind,
                     visits: 0,
                     started: 0,
@@ -630,6 +640,7 @@ impl RuntimeContext {
         } else {
             let row = LineRecord {
                 identity: identity.clone(),
+                first_invocation: id,
                 kind,
                 visits: 1,
                 started: 0,

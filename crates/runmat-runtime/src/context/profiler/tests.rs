@@ -1674,10 +1674,13 @@ fn selected_live_controls_separate_stop_intervals_and_retire_old_frame_and_line_
     assert_eq!(snapshot.functions()[0].completed, 0);
     assert_eq!(snapshot.functions()[0].control_stopped_calls, 1);
     assert_eq!(snapshot.functions()[0].control_stopped_elapsed, a);
+    let mut retained = snapshot.lines_for_function(0);
     assert_eq!(
-        snapshot.lines()[0].control_stopped_elapsed(),
+        retained.next().unwrap().control_stopped_elapsed(),
         line.control_stopped_elapsed()
     );
+    assert!(retained.next().is_none());
+    assert!(snapshot.lines_for_function(1).next().is_none());
     block_on(inner.control_profiler(ProfilerControlRequest::parse(&["resume"]).unwrap(), budget))
         .unwrap();
     let (fresh, fresh_frame) = inner.clone().enter_unidentified_profiler_frame().unwrap();

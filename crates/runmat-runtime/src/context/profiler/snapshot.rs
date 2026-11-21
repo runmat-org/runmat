@@ -3,7 +3,7 @@ use super::*;
 use crate::context::host_allocation::CapturedHostAllocation;
 
 #[derive(Default)]
-struct EdgeChain {
+struct ObservationChain {
     first: Option<usize>,
     last: Option<usize>,
 }
@@ -32,8 +32,9 @@ pub struct ProfilerFunctionTotals {
     pub unidentified_direct_parent_calls: usize,
     /// Observed calls from this row to children without a FunctionTable row.
     pub unidentified_direct_child_calls: usize,
-    incoming: EdgeChain,
-    outgoing: EdgeChain,
+    incoming: ObservationChain,
+    outgoing: ObservationChain,
+    lines: ObservationChain,
 }
 impl ProfilerFunctionTotals {
     pub fn definition_metadata(&self) -> Option<&runmat_value::FunctionObservationMetadata> {
@@ -165,6 +166,17 @@ impl ProfilerSnapshot {
     }
     pub fn lines(&self) -> &[ProfilerLineObservation] {
         &self.lines
+    }
+    /// Exact line observations for one function-table row, in observation
+    /// order. This includes unavailable spans and does not synthesize
+    /// MATLAB ExecutedLines counts or coverage.
+    pub fn lines_for_function(
+        &self,
+        index: usize,
+    ) -> impl Iterator<Item = &ProfilerLineObservation> {
+        let first = self.functions.get(index).and_then(|row| row.lines.first);
+        std::iter::successors(first, move |&line| self.lines[line].next_for_function)
+            .map(move |line| &self.lines[line])
     }
     pub fn invocations(&self) -> &[ProfilerInvocationObservation] {
         &self.invocations
@@ -450,8 +462,9 @@ impl RuntimeContext {
                             child_elapsed: Duration::ZERO,
                             unidentified_direct_parent_calls: 0,
                             unidentified_direct_child_calls: 0,
-                            incoming: EdgeChain::default(),
-                            outgoing: EdgeChain::default(),
+                            incoming: ObservationChain::default(),
+                            outgoing: ObservationChain::default(),
+                            lines: ObservationChain::default(),
                         },
                     )?;
                     index
@@ -529,6 +542,32 @@ impl RuntimeContext {
                     edge.completed += 1;
                     edge.elapsed = add(edge.elapsed, elapsed)?;
                 }
+            }
+        }
+        // A line is indexed by the exact frame that first observed it, not a
+        // name, file path, or source line number shared by other definitions.
+        // Reuse the invocation-to-function mapping built for history and avoid
+        // rescanning either inventory for each function in a report.
+        for index in 0..snapshot.lines.len() {
+            checkpoint_snapshot(self, captured, &mut cooperation).await?;
+            let observation = &snapshot.lines[index];
+            let first = observation.first_invocation();
+            if invocations
+                .get(first.ordinal)
+                .is_none_or(|entry| entry.id != first)
+            {
+                return Err(ProfilerCollectorError::InvalidLineMetadata);
+            }
+            let function =
+                mapping[first.ordinal].ok_or(ProfilerCollectorError::InvalidLineMetadata)?;
+            let row = &mut snapshot.functions[function];
+            if !observation.matches_identity(&row.identity) {
+                return Err(ProfilerCollectorError::InvalidLineMetadata);
+            }
+            if let Some(previous) = row.lines.last.replace(index) {
+                snapshot.lines[previous].next_for_function = Some(index);
+            } else {
+                row.lines.first = Some(index);
             }
         }
         for (ordinal, invocation) in invocations.iter().enumerate() {
