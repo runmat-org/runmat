@@ -101,21 +101,15 @@ impl VmOrderedFunctionInputs {
 }
 
 impl VmFunctionLayout {
-    /// Check the compiler's binding and local maps before producing VM
-    /// positions. This does not enroll the definition for ordered execution.
-    pub(crate) fn project_ordered_function_inputs(
+    fn project_ordered_targets(
         &self,
         mir: &MirFunctionInputLayout<'_>,
-        function: &FunctionBytecode,
-    ) -> Result<VmOrderedFunctionInputs, String> {
+    ) -> Result<FunctionInputLayout<VmSlotId>, String> {
         if self.function != mir.body().function
-            || self.function != function.function
-            // Emission may append private scratch slots after the semantic
-            // layout. Inputs still have to map inside that original layout.
-            || self.local_count > function.var_count
-            || self.source_role != function.source_role
+            || self.source_role != mir.metadata().source_role
+            || self.display_name != mir.metadata().name.0
         {
-            return Err("VM input projection differs from its MIR or bytecode body".into());
+            return Err("VM input layout differs from its exact MIR body".into());
         }
         let resolve = |local: MirLocalId| {
             let binding = mir
@@ -161,6 +155,42 @@ impl VmFunctionLayout {
         {
             return Err("ordered inputs differ from the VM lexical parameter slots".into());
         }
+        if targets
+            .bound_positions()
+            .map(|(_, slot)| slot)
+            .chain(varargin)
+            .any(|slot| self.captures.iter().any(|capture| capture.slot == slot))
+        {
+            return Err("ordered VM layout aliases a capture slot".into());
+        }
+        Ok(targets)
+    }
+
+    /// Check the declared VM layout even when this product did not select
+    /// the function's executable body.
+    pub(crate) fn validate_ordered_input_layout(
+        &self,
+        mir: &MirFunctionInputLayout<'_>,
+    ) -> Result<(), String> {
+        self.project_ordered_targets(mir).map(|_| ())
+    }
+
+    /// Check the compiler's binding and local maps before producing VM
+    /// positions. This does not enroll the definition for ordered execution.
+    pub(crate) fn project_ordered_function_inputs(
+        &self,
+        mir: &MirFunctionInputLayout<'_>,
+        function: &FunctionBytecode,
+    ) -> Result<VmOrderedFunctionInputs, String> {
+        if self.function != function.function
+            // Emission may append private scratch slots after the semantic
+            // layout. Inputs still have to map inside that original layout.
+            || self.local_count > function.var_count
+            || self.source_role != function.source_role
+        {
+            return Err("VM input projection differs from its selected bytecode body".into());
+        }
+        let targets = self.project_ordered_targets(mir)?;
         let validations = mir
             .validations()
             .iter()

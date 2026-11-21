@@ -32,6 +32,7 @@ mod request_future;
 mod semantic_identity;
 #[path = "program_execution/unit_admission.rs"]
 mod unit_admission;
+pub(crate) use unit_admission::admit_selected_compiler_unit;
 #[cfg(test)]
 pub(crate) use unit_admission::ordered_input_fixture;
 #[path = "program_execution/unit_sources.rs"]

@@ -33,6 +33,15 @@ impl SelectedExecutableCode {
         Self::project_admitted(&admitted, canonical_v3)
     }
 
+    /// Admit a product canonically encoded by the selected local compiler.
+    /// This permits the exact ordered-input tuple in addition to the existing
+    /// tuples. Raw import and worker callers must use `admit`.
+    pub fn admit_selected_compiler(canonical_v3: Arc<[u8]>) -> Result<Rc<Self>, String> {
+        let admitted = crate::program_execution::admit_selected_compiler_unit(&canonical_v3)
+            .map_err(|error| error.to_string())?;
+        Self::project_admitted(&admitted, canonical_v3)
+    }
+
     pub(crate) fn from_admitted(
         admitted: &crate::AdmittedExecutableUnit,
     ) -> Result<Rc<Self>, String> {

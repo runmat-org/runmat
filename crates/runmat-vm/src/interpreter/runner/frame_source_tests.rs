@@ -270,6 +270,60 @@ end
         crate::admit_executable_unit(&staged_bytes),
         Err(crate::ExecutableUnitAdmissionError::ComponentRevisions(_)),
     ));
+    let unselected = registry
+        .get_current(variadic)
+        .unwrap()
+        .binding_origin
+        .unwrap();
+    let staged_product = std::sync::Arc::<[u8]>::from(staged_bytes.clone());
+    assert!(crate::SelectedExecutableCode::admit(staged_product.clone()).is_err());
+    let selected_product =
+        crate::SelectedExecutableCode::admit_selected_compiler(staged_product).unwrap();
+    assert!(selected_product.body_digest(unselected).is_some());
+
+    // The full declaration/analysis/layout components are retained for this
+    // function-only projection. The sibling's body is not selected.
+    let mut selected_registry = registry.clone();
+    assert!(selected_registry.remove(variadic).is_some());
+    let selected_only = fixture.envelope(&mir, &selected_registry, OrderedInputs);
+    let code = crate::SelectedExecutableCode::admit_selected_compiler(
+        selected_only.canonical_bytes().unwrap().into(),
+    )
+    .unwrap();
+    assert!(code.body_digest(origin).is_some());
+    assert!(code.body_digest(unselected).is_none());
+
+    let mut claimed = selected_only;
+    claimed
+        .manifest
+        .regions
+        .push(fixture::claim_region(unselected.function));
+    let error = crate::SelectedExecutableCode::admit_selected_compiler(
+        claimed.canonical_bytes().unwrap().into(),
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("absent from the executable registry"),
+        "{error}"
+    );
+
+    let mut damaged_layout = layout.clone();
+    damaged_layout
+        .functions
+        .get_mut(&variadic)
+        .unwrap()
+        .local_count = 0;
+    let damaged = OrderedFixture {
+        layout: &damaged_layout,
+        ..fixture
+    }
+    .envelope(&mir, &selected_registry, OrderedInputs);
+    let error = crate::SelectedExecutableCode::admit_selected_compiler(
+        damaged.canonical_bytes().unwrap().into(),
+    )
+    .unwrap_err();
+    assert!(error.contains("VM binding slot"), "{error}");
+
     let staged = fixture::admit(&staged_bytes).unwrap();
     let compiled = staged.registry().get_current(selected).unwrap();
     assert_eq!(

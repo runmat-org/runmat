@@ -642,6 +642,12 @@ pub fn admit_executable_unit(
     admit_executable_unit_with_ordered_inputs(bytes, false)
 }
 
+pub(crate) fn admit_selected_compiler_unit(
+    bytes: &[u8],
+) -> Result<AdmittedExecutableUnit, ExecutableUnitAdmissionError> {
+    admit_executable_unit_with_ordered_inputs(bytes, true)
+}
+
 fn admit_executable_unit_with_ordered_inputs(
     bytes: &[u8],
     stage_ordered_inputs: bool,
@@ -768,7 +774,7 @@ fn admit_executable_unit_with_ordered_inputs(
         static_import::admit(&envelope, &bytecode, &registry)?;
     if has_ordered_inputs {
         ordered_inputs::hydrate(
-            &envelope.manifest.identity.program,
+            &envelope.manifest,
             &source_map,
             &mir,
             &analysis,

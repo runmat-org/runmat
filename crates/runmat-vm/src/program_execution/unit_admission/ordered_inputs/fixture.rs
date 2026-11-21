@@ -13,11 +13,42 @@ pub(crate) const SOURCE_PATH: &str = "selected.m";
 pub(crate) fn admit(
     bytes: &[u8],
 ) -> Result<super::super::AdmittedExecutableUnit, super::super::ExecutableUnitAdmissionError> {
-    super::super::admit_executable_unit_with_ordered_inputs(bytes, true)
+    super::super::admit_selected_compiler_unit(bytes)
 }
 
 pub(crate) fn json(value: &impl serde::Serialize) -> Vec<u8> {
     serde_json::to_vec(&serde_json::to_value(value).unwrap()).unwrap()
+}
+
+pub(crate) fn claim_region(
+    function: runmat_types::ProgramFunctionId,
+) -> runmat_types::RegionContract {
+    use runmat_types::{
+        ProgramPointId, ProgramSpan, RegionContract, RegionId, RegionProvenance,
+        REGION_CONTRACT_SCHEMA_VERSION,
+    };
+    RegionContract {
+        schema_version: REGION_CONTRACT_SCHEMA_VERSION,
+        id: RegionId {
+            function,
+            ordinal: 0,
+        },
+        source: ProgramSourceId(0),
+        span: ProgramSpan { start: 0, end: 1 },
+        entry: ProgramPointId {
+            function,
+            block: 0,
+            position: 0,
+        },
+        exits: Vec::new(),
+        live_in: Vec::new(),
+        live_out: Vec::new(),
+        value_facts: Vec::new(),
+        effects: Default::default(),
+        capabilities: Default::default(),
+        guards: Vec::new(),
+        provenance: RegionProvenance::Inferred,
+    }
 }
 
 pub(crate) struct OrderedFixture<'a> {
