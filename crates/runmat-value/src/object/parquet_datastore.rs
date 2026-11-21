@@ -52,6 +52,7 @@ struct State<S, P> {
 #[derive(Debug)]
 pub struct SelectedDatastoreCursor<S, P> {
     session: Option<Weak<()>>,
+    supplied_inventory: bool,
     state: Mutex<State<S, P>>,
 }
 
@@ -83,9 +84,16 @@ impl<S, P: Copy + Default + Ord> SelectedDatastoreCursor<S, P> {
         self.session.is_some()
     }
 
+    /// This cursor was issued over a fully resolved file inventory, rather
+    /// than an authored file/folder search that still needs its filters.
+    pub fn has_supplied_inventory(&self) -> bool {
+        self.supplied_inventory
+    }
+
     fn with_source(session: Option<Weak<()>>, source: Option<Arc<S>>) -> Self {
         Self {
             session,
+            supplied_inventory: source.is_some(),
             state: Mutex::new(State {
                 source,
                 position: P::default(),

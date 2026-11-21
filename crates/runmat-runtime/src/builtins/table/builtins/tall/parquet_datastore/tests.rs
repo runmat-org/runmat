@@ -769,6 +769,107 @@ async fn verify_empty_file(runtime: &RuntimeContext) {
     }
 }
 
+async fn verify_files_store(runtime: &RuntimeContext, base: &MemoryFsProvider) {
+    use crate::object::{
+        indexing::{ObjectSubscript, ObjectSubscriptPath},
+        protocol::{assign_subscript_path_in_context, read_subscript_path_in_context},
+    };
+    let call = crate::call_builtin_async_in_context;
+    let ds = call(
+        runtime,
+        "parquetDatastore",
+        &[Value::from("datasets/first.parquet")],
+    )
+    .await
+    .unwrap();
+    let original_plan = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
+    let alias = RootedValue::in_context(ds.value().clone(), runtime).unwrap();
+    let store = |field: &'static str, value| {
+        assign_subscript_path_in_context(
+            runtime,
+            alias.value().clone(),
+            ObjectSubscriptPath::single(ObjectSubscript::member(field)),
+            vec![value],
+            None,
+        )
+    };
+    let read = || cursor::methods::read_group(runtime, &ds, || {});
+    assert_eq!(
+        typed_ids(&read().await.unwrap()),
+        [FIRST, FIRST + 1].map(NumericScalar::U64)
+    );
+
+    let original = cursor::snapshot(ds.value(), "test").unwrap();
+    let active = original
+        .parquet_datastore_cursor()
+        .unwrap()
+        .begin(&runtime.session_lease())
+        .unwrap();
+    let error = store("Files", names(&["/data/preview-extra.parquet"]))
+        .await
+        .unwrap_err();
+    assert_eq!(error.identifier(), Some("RunMat:parquetDatastore:Busy"));
+    drop(active);
+
+    base.write(
+        Path::new("/data/live-parquet-only.parquet"),
+        b"not a pinned file",
+    )
+    .await
+    .unwrap();
+    assert!(store("Files", names(&["/data/live-parquet-only.parquet"]))
+        .await
+        .is_err());
+    assert!(store(
+        "Files",
+        names(&["/data/preview-extra.parquet", "/data/mismatched.parquet"])
+    )
+    .await
+    .is_err());
+    assert_eq!(
+        typed_ids(&read().await.unwrap()),
+        [FIRST + 2, FIRST + 3].map(NumericScalar::U64)
+    );
+
+    let paths = ["/data/preview-extra.parquet", "/data/datasets/second.parq"];
+    store("Files", names(&paths)).await.unwrap();
+    assert_eq!(
+        typed_ids(&read().await.unwrap()),
+        [FIRST + 7, FIRST + 8, FIRST + 9].map(NumericScalar::U64)
+    );
+
+    let property = |name: &'static str| {
+        read_subscript_path_in_context(
+            runtime,
+            ds.value().clone(),
+            ObjectSubscriptPath::single(ObjectSubscript::member(name)),
+            None,
+        )
+    };
+    let files = property("Files").await.unwrap();
+    assert_eq!(
+        crate::builtins::table::parsing::string_list(files.value()).unwrap(),
+        paths
+    );
+    let folders = property("Folders").await.unwrap();
+    let Value::Cell(cell) = folders.value() else {
+        panic!("Folders must be a column of character vectors");
+    };
+    assert_eq!((cell.rows, cell.cols), (2, 1));
+    assert_eq!(
+        crate::builtins::table::parsing::string_list(folders.value()).unwrap(),
+        ["/data", "/data/datasets"]
+    );
+    assert!(store("Folders", names(&["/data/datasets"])).await.is_err());
+    let output = call(runtime, "gather", &[original_plan.value().clone()])
+        .await
+        .unwrap();
+    assert_eq!(
+        typed_ids(&output),
+        [FIRST, FIRST + 1, FIRST + 2, FIRST + 3].map(NumericScalar::U64)
+    );
+}
+
 #[test]
 fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types() {
     let _lock = runmat_filesystem::provider_override_lock();
@@ -890,6 +991,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 verify_preview(&runtime).await;
                 verify_numeric_cursor(&runtime, &paths).await;
                 verify_empty_file(&runtime).await;
+                verify_files_store(&runtime, &base).await;
                 verify_file_set_input(&runtime).await;
                 let cursor = verify_cursor(&runtime, &paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])

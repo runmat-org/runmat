@@ -33,6 +33,17 @@ impl Options {
         object: &ObjectInstance,
         caller: &'static str,
     ) -> BuiltinResult<Self> {
+        if object
+            .parquet_datastore_cursor()
+            .is_some_and(|owner| owner.has_supplied_inventory())
+        {
+            return Ok(Self {
+                include_subfolders: false,
+                extensions: Extensions::All,
+                match_explicit_files: false,
+                allow_patterns: false,
+            });
+        }
         let include_subfolders = match object.property("IncludeSubfolders") {
             Some(Value::Bool(value)) => *value,
             None => false,

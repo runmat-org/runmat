@@ -314,6 +314,30 @@ pub(super) async fn store_handle(
         Store::Stored => {
             let selected =
                 SelectedHandleMutation::capture(context, &handle).map_err(publication_error)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::builtins::table::builtins::tall::replaces_files(selected.original(), &field) {
+                let original = selected.original().clone();
+                let (replacement, fence) =
+                    crate::builtins::table::builtins::tall::prepare_files_store(
+                        context, &original, &rhs,
+                    )
+                    .await?;
+                let replacement =
+                    RootedValue::in_optional_context(Value::Object(replacement), context)?;
+                fence.check()?;
+                selected
+                    .publish(replacement, |live| {
+                        if !matches!(admit(live, &field, caller)?, Store::Stored) {
+                            return Err(mex(
+                                "RunMat:PropertyChanged",
+                                "Property changed before assignment",
+                            ));
+                        }
+                        Ok(())
+                    })
+                    .map_err(publication_error)?;
+                return RootedValue::in_optional_context(Value::HandleObject(handle), context);
+            }
             let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
             #[cfg(not(target_arch = "wasm32"))]

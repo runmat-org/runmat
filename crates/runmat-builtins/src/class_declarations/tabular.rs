@@ -31,12 +31,16 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
             kind: ClassKind::Handle,
             is_sealed: false,
             is_abstract: false,
-            properties: std::iter::once("Files")
+            properties: ["Files", "Folders"]
+                .into_iter()
                 .chain(crate::ParquetDatastoreControl::ALL.map(|control| control.label()))
                 .map(|name| ExternalPropertyDeclaration {
                     name: name.into(),
                     attributes: PropertyAttributes {
-                        set_access: if matches!(name, "FileExtensions" | "IncludeSubfolders") {
+                        set_access: if matches!(
+                            name,
+                            "Folders" | "FileExtensions" | "IncludeSubfolders"
+                        ) {
                             MemberAccess::Private
                         } else {
                             MemberAccess::Public

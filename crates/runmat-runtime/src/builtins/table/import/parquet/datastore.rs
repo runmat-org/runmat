@@ -173,7 +173,7 @@ impl DatastoreProjectionOptions {
                     ReadSize | BlockSize => {}
                     control => options.set(control, value)?,
                 },
-                None if name == "Files" => {}
+                None if matches!(name, "Files" | "Folders") => {}
                 _ => {
                     return Err(invalid_argument(
                         "parquetDatastore: unexpected descriptor property",

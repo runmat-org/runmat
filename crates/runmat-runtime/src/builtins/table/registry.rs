@@ -49,7 +49,7 @@ pub fn ensure_table_class_registered() {
                 "UniformRead",
             ],
         );
-        let mut parquet_properties = vec!["Files"];
+        let mut parquet_properties = vec!["Files", "Folders"];
         parquet_properties
             .extend(runmat_builtins::ParquetDatastoreControl::ALL.map(|field| field.label()));
         register_descriptor_class(
@@ -131,7 +131,7 @@ fn register_descriptor_class(
                 is_dependent: false,
                 get_access: MemberAccess::Public,
                 set_access: if name == PARQUET_DATASTORE_CLASS
-                    && matches!(*property_name, "FileExtensions" | "IncludeSubfolders")
+                    && matches!(*property_name, "Folders" | "FileExtensions" | "IncludeSubfolders")
                 {
                     MemberAccess::Private
                 } else {

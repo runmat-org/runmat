@@ -18,6 +18,8 @@ use runmat_value::{DeferredTallPlan, ObjectInstance, Value};
 use std::{path::PathBuf, sync::Weak};
 
 pub(super) mod cursor;
+mod files_store;
+pub(crate) use files_store::{prepare_files_store, replaces_files};
 
 pub(in crate::builtins::table::builtins) async fn variable_names(
     runtime: &RuntimeContext,
