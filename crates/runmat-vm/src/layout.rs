@@ -6,6 +6,9 @@ use runmat_mir::{MirAssembly, MirLocalId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+mod ordered_inputs;
+pub use ordered_inputs::VmOrderedFunctionInputs;
+
 /// Portable schema for serialized [`VmAssemblyLayout`] payloads.
 pub const VM_LAYOUT_SCHEMA_VERSION: u16 = 5;
 

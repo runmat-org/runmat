@@ -115,7 +115,7 @@ pub use interpreter::CompletedFrameProjection;
 pub use interpreter::PersistentBinding;
 pub use layout::{
     derive_layout, remap_layout_function_ids, LayoutError, VmAssemblyLayout, VmEntrypointLayout,
-    VmFrameAbi, VmFunctionLayout, VmSlotId, VM_LAYOUT_SCHEMA_VERSION,
+    VmFrameAbi, VmFunctionLayout, VmOrderedFunctionInputs, VmSlotId, VM_LAYOUT_SCHEMA_VERSION,
 };
 pub use program_execution::callable_admission::{
     select_retained_worker_callable, select_worker_callable,

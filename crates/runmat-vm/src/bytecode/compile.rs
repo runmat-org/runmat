@@ -1150,15 +1150,11 @@ fn compile_semantic_functions(
                         function_layout
                             .binding_slots
                             .get(&validation.binding)
-                            .map(
-                                |slot| crate::bytecode::program::FunctionArgumentValidation {
-                                    input_slot: slot.0,
-                                    size: validation.size.clone(),
-                                    class_name: validation.class_name.clone(),
-                                    validators: validation.validators.clone(),
-                                    default_value: validation.default_value.clone(),
-                                },
-                            )
+                            .map(|slot| {
+                                crate::bytecode::program::FunctionArgumentValidation::from_mir(
+                                    slot.0, validation,
+                                )
+                            })
                     })
                     .collect(),
                 resume_points,

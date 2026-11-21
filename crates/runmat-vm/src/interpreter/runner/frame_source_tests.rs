@@ -101,6 +101,154 @@ fn call_frame_basis_uses_selected_body_or_exact_script_table() {
 }
 
 #[test]
+fn ordered_semantic_entry_preserves_positions_source_and_legacy_frame() {
+    use runmat_runtime::{call::RootedFunctionArguments, execution::RootedValues};
+    use runmat_types::{
+        FunctionInputLayout,
+        FunctionInputTarget::{Bind, Ignore},
+    };
+    let source = r#"
+function [counts, result] = selected(x, y)
+    arguments
+        x (1,1) double {mustBePositive}
+        y (1,1) double = 5
+    end
+    if x > 40
+        error('ordered fixture source');
+    end
+    counts = 10 * nargin + nargout;
+    result = x + y;
+end
+function result = variadic(x, varargin)
+    result = x + varargin{1} + nargin;
+end
+"#;
+    let ast = runmat_parser::parse(source).unwrap();
+    let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty()).unwrap();
+    let mir = runmat_mir::lowering::lower_assembly(&hir.assembly).unwrap();
+    let layout = crate::derive_layout(&hir.assembly, &mir).unwrap();
+    let runtime = selected_runtime_for(source);
+    let source_ref = runtime.program_source_ref(ProgramSourceId(0)).unwrap();
+    let owner = runmat_runtime::source_context::SelectedProgramSourceOwner::capture(
+        &runtime,
+        runtime.portable_program_source_map().unwrap(),
+    )
+    .unwrap();
+    let program = Digest::sha256(source.as_bytes());
+    let mut bodies = crate::compile_semantic_function_registry(&hir.assembly, &mir).unwrap();
+    let functions = bodies.keys().copied().collect::<Vec<_>>();
+    for body in bodies.values_mut() {
+        body.source_id = Some(crate::BytecodeSourceRef::Runtime(source_ref));
+        body.binding_origin = Some(runmat_execution::FunctionBindingOrigin {
+            program,
+            function: body.portable_function,
+        });
+    }
+    let mut registry = FunctionRegistry::new(bodies);
+    registry
+        .attach_selected_program_source_owner(functions, program, &owner)
+        .unwrap();
+    let selected = hir
+        .assembly
+        .functions
+        .iter()
+        .find(|body| body.name.0 == "selected")
+        .unwrap()
+        .id;
+    let variadic = hir
+        .assembly
+        .functions
+        .iter()
+        .find(|body| body.name.0 == "variadic")
+        .unwrap()
+        .id;
+    let project = |function, body: &crate::FunctionBytecode| {
+        let abi = &mir.bodies[&function].abi;
+        let (positions, minimum) = if function == selected {
+            (
+                vec![
+                    Ignore,
+                    Bind(abi.fixed_inputs[0]),
+                    Ignore,
+                    Bind(abi.fixed_inputs[1]),
+                ],
+                2,
+            )
+        } else {
+            (vec![Ignore, Bind(abi.fixed_inputs[0]), Ignore], 0)
+        };
+        let inputs =
+            FunctionInputLayout::checked(function, positions, minimum, abi.varargin).unwrap();
+        let projected = mir.project_ordered_function_inputs(&inputs).unwrap();
+        layout.functions[&function]
+            .project_ordered_function_inputs(&projected, body)
+            .unwrap()
+    };
+    let body = registry.get_current(selected).unwrap();
+    let body_bytes = serde_json::to_vec(body).unwrap();
+    let abi_bytes = serde_json::to_vec(&layout.functions[&selected].frame_abi).unwrap();
+    assert_eq!(project(selected, body).targets().fixed().len(), 4);
+    assert_eq!(serde_json::to_vec(body).unwrap(), body_bytes);
+    assert_eq!(
+        serde_json::to_vec(&layout.functions[&selected].frame_abi).unwrap(),
+        abi_bytes
+    );
+    let run = |function: runmat_hir::FunctionId, values, count, ordered| {
+        futures::executor::block_on(invoke_rooted_semantic_function(
+            function.0,
+            RootedFunctionArguments::ordinary(RootedValues::in_context(values, &runtime).unwrap()),
+            count,
+            &registry,
+            runtime.clone(),
+            FunctionExecutionOptions {
+                ordered_inputs: ordered,
+                ..FunctionExecutionOptions::ordinary(None)
+            },
+            None,
+        ))
+    };
+    let input = |x| vec![Value::string("ignored"), Value::Num(x)];
+    let ordered = || Some(project(selected, body));
+    assert_eq!(
+        run(selected, input(7.), 2, ordered()).unwrap().as_slice(),
+        &[Value::Num(22.), Value::Num(12.)]
+    );
+    assert_eq!(
+        run(selected, vec![Value::Num(7.)], 1, None)
+            .unwrap()
+            .as_slice(),
+        &[Value::Num(11.)]
+    );
+    let missing = run(selected, vec![Value::string("ignored")], 2, ordered()).unwrap_err();
+    assert_eq!(missing.identifier(), Some("RunMat:NotEnoughInputs"));
+    let invalid = run(selected, input(-1.), 2, ordered()).unwrap_err();
+    assert_eq!(
+        invalid.identifier(),
+        Some("RunMat:ArgumentValidationFunction")
+    );
+    assert!(invalid.message().contains("argument #2"));
+    let error = run(selected, input(41.), 1, ordered()).unwrap_err();
+    assert!(error.context.call_frames.iter().any(|frame| {
+        frame.function == "selected"
+            && frame.source_id == runtime.program_source_id(ProgramSourceId(0)).map(|id| id.0)
+    }));
+    let rest = project(variadic, registry.get_current(variadic).unwrap());
+    let args = vec![
+        Value::string("ignored"),
+        Value::Num(3.),
+        Value::string("ignored"),
+        Value::Num(8.),
+    ];
+    assert_eq!(
+        run(variadic, args, 1, Some(rest)).unwrap().as_slice(),
+        &[Value::Num(15.)]
+    );
+    let mut replacement = body.clone();
+    replacement.definition_owner = std::sync::Arc::default();
+    assert!(project(selected, body).verify_entry(&replacement).is_err());
+}
+
+#[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn semantic_profiler_records_selected_bodies_nested_parents_and_language_error_exit() {
     use runmat_runtime::context::{ProfilerCapacities, ProfilerHistoryMode};

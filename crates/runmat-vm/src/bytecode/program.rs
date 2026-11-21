@@ -668,6 +668,21 @@ pub struct FunctionArgumentValidation {
     pub default_value: Option<FunctionArgDefaultValue>,
 }
 
+impl FunctionArgumentValidation {
+    pub(crate) fn from_mir(
+        input_slot: usize,
+        validation: &runmat_types::FunctionArgumentValidation,
+    ) -> Self {
+        Self {
+            input_slot,
+            size: validation.size.clone(),
+            class_name: validation.class_name.clone(),
+            validators: validation.validators.clone(),
+            default_value: validation.default_value.clone(),
+        }
+    }
+}
+
 /// Cheap immutable execution snapshots; authoring mutations copy on write.
 /// The serialized representation remains the prior registry record, not an
 /// Rc or a process-local owner token.

@@ -798,6 +798,7 @@ impl PreparedFunctionStatementStop<'_> {
             FunctionExecutionOptions {
                 lexical_environment,
                 statement_stop: self.stop,
+                ordered_inputs: None,
             },
             dynamic_admission,
         )

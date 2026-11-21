@@ -14,7 +14,10 @@ use crate::runtime::globals as runtime_globals;
 use crate::runtime::workspace::{
     workspace_assign, workspace_clear, workspace_lookup, workspace_remove, workspace_snapshot,
 };
-use runmat_runtime::call::function_abi::{collect_function_outputs, FunctionInputSpec};
+use runmat_runtime::call::function_abi::{
+    collect_function_outputs, prepare_function_inputs_for_targets_rooted,
+    prepare_function_inputs_rooted, FunctionInputSpec,
+};
 use runmat_runtime::context::RuntimeInvocationArity;
 use runmat_runtime::{
     user_functions,
@@ -377,6 +380,9 @@ async fn invoke_semantic_function_with_captures(
 pub(crate) struct FunctionExecutionOptions {
     pub(crate) lexical_environment: Option<runmat_value::LexicalEnvironment>,
     pub(crate) statement_stop: Option<Box<super::statement_stop::StatementStop>>,
+    // Reserved for the versioned function-definition product. Legacy
+    // dispatch and artifact hydration cannot select this in-memory layout.
+    pub(crate) ordered_inputs: Option<crate::VmOrderedFunctionInputs>,
 }
 
 impl FunctionExecutionOptions {
@@ -384,6 +390,7 @@ impl FunctionExecutionOptions {
         Self {
             lexical_environment,
             statement_stop: None,
+            ordered_inputs: None,
         }
     }
 }
@@ -406,6 +413,7 @@ async fn invoke_semantic_function_with_rooted_captures(
     let FunctionExecutionOptions {
         lexical_environment,
         statement_stop,
+        ordered_inputs,
     } = execution;
     let runtime = runtime.inherit_same_session_environment();
     let runtime = runtime.with_constructor_receiver_for_method(
@@ -461,6 +469,7 @@ async fn invoke_semantic_function_with_rooted_captures(
                         FunctionExecutionOptions {
                             lexical_environment,
                             statement_stop,
+                            ordered_inputs,
                         },
                     )
                     .await
@@ -508,6 +517,7 @@ async fn invoke_semantic_function_with_captures_inner(
     let FunctionExecutionOptions {
         lexical_environment,
         statement_stop,
+        ordered_inputs,
     } = execution;
     let _inherited_environment_roots = lexical_environment
         .as_ref()
@@ -518,6 +528,11 @@ async fn invoke_semantic_function_with_captures_inner(
         let message = format!("Undefined semantic function: {function}");
         mex("UndefinedSemanticFunction", &message)
     })?;
+    if let Some(inputs) = &ordered_inputs {
+        inputs
+            .verify_entry(func)
+            .map_err(|error| mex("InvalidInputSlot", error))?;
+    }
     // The entered body, not a numeric caller ID or ambient name, selects the
     // instruction-site namespace for this invocation's static imports.
     let runtime = if func.selected_executable_product.is_some() {
@@ -626,6 +641,7 @@ async fn invoke_semantic_function_with_captures_inner(
             driver,
             lexical_environment,
             statement_stop,
+            ordered_inputs,
         },
         supplied,
         vars,
@@ -642,6 +658,20 @@ struct OwnedFunctionEntry<'a> {
     driver: ProcessDriverHandle,
     lexical_environment: Option<runmat_value::LexicalEnvironment>,
     statement_stop: Option<Box<super::statement_stop::StatementStop>>,
+    ordered_inputs: Option<crate::VmOrderedFunctionInputs>,
+}
+
+fn input_spec(
+    input_index: usize,
+    validation: &crate::bytecode::program::FunctionArgumentValidation,
+) -> FunctionInputSpec<'_> {
+    FunctionInputSpec {
+        input_index,
+        size: validation.size.as_ref(),
+        class_name: validation.class_name.as_deref(),
+        validators: &validation.validators,
+        default_value: validation.default_value.as_ref(),
+    }
 }
 
 async fn invoke_semantic_function_with_owned_inputs(
@@ -664,6 +694,7 @@ async fn invoke_semantic_function_with_owned_inputs(
         driver,
         lexical_environment,
         statement_stop,
+        ordered_inputs,
     } = entry;
     let mut constructor_instance_slot = None;
     if let Some(receiver) = runtime.captured_constructor_receiver().filter(|_| {
@@ -686,42 +717,70 @@ async fn invoke_semantic_function_with_owned_inputs(
         drop(retired);
         constructor_instance_slot = Some(slot);
     }
-    let input_specs = func
-        .argument_validations
-        .iter()
-        .map(|validation| {
-            let input_index = func
-                .input_slots
-                .iter()
-                .position(|slot| *slot == validation.input_slot)
-                .ok_or_else(|| mex("InvalidInputSlot", "function argument slot out of bounds"))?;
-            Ok(FunctionInputSpec {
-                input_index,
-                size: validation.size.as_ref(),
-                class_name: validation.class_name.as_deref(),
-                validators: &validation.validators,
-                default_value: validation.default_value.as_ref(),
+    let prepared = if let Some(inputs) = &ordered_inputs {
+        let specs = inputs
+            .argument_validations()
+            .map(|(ordinal, validation)| input_spec(ordinal, validation))
+            .collect::<Vec<_>>();
+        let positions = inputs.targets();
+        prepare_function_inputs_for_targets_rooted(
+            &func.display_name,
+            supplied,
+            positions.fixed(),
+            positions.minimum_fixed(),
+            positions.varargin().is_some(),
+            &specs,
+            Some(&runtime),
+        )
+        .await?
+    } else {
+        let specs = func
+            .argument_validations
+            .iter()
+            .map(|validation| {
+                let ordinal = func
+                    .input_slots
+                    .iter()
+                    .position(|slot| *slot == validation.input_slot)
+                    .ok_or_else(|| {
+                        mex("InvalidInputSlot", "function argument slot out of bounds")
+                    })?;
+                Ok(input_spec(ordinal, validation))
             })
-        })
-        .collect::<Result<Vec<_>, RuntimeError>>()?;
-    let prepared = runmat_runtime::call::function_abi::prepare_function_inputs_rooted(
-        &func.display_name,
-        supplied,
-        func.input_slots.len(),
-        func.varargin_slot.is_some(),
-        &input_specs,
-        Some(&runtime),
-    )
-    .await?;
+            .collect::<Result<Vec<_>, RuntimeError>>()?;
+        prepare_function_inputs_rooted(
+            &func.display_name,
+            supplied,
+            func.input_slots.len(),
+            func.varargin_slot.is_some(),
+            &specs,
+            Some(&runtime),
+        )
+        .await?
+    };
     let mut missing_input_slots = HashSet::new();
-    for (slot, value) in func
-        .input_slots
-        .iter()
-        .copied()
-        .zip(prepared.fixed.iter().cloned())
-    {
+    for (ordinal, value) in prepared.fixed.iter().enumerate() {
+        let slot = if let Some(inputs) = &ordered_inputs {
+            match inputs.targets().fixed().get(ordinal) {
+                Some(runmat_types::FunctionInputTarget::Bind(slot)) => slot.0,
+                Some(runmat_types::FunctionInputTarget::Ignore) => continue,
+                None => {
+                    return Err(mex(
+                        "InvalidInputSlot",
+                        "prepared input exceeds its ordered frame",
+                    ))
+                }
+            }
+        } else {
+            *func.input_slots.get(ordinal).ok_or_else(|| {
+                mex(
+                    "InvalidInputSlot",
+                    "prepared input exceeds its declared frame",
+                )
+            })?
+        };
         if let Some(value) = value {
-            let retired = vars.replace_owned(slot, value).ok_or_else(|| {
+            let retired = vars.replace_owned(slot, value.clone()).ok_or_else(|| {
                 mex(
                     "InvalidInputSlot",
                     "function argument slot is outside its frame",
