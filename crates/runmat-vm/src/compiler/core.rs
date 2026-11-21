@@ -507,6 +507,20 @@ impl Compiler {
     }
 
     pub fn compile(&mut self) -> Result<(), CompileError> {
+        self.compile_function_body(None)
+    }
+
+    pub(crate) fn compile_selected_ordered_body(
+        &mut self,
+        ordered: &runmat_mir::MirFunctionInputLayout<'_>,
+    ) -> Result<(), CompileError> {
+        self.compile_function_body(Some(ordered))
+    }
+
+    fn compile_function_body(
+        &mut self,
+        ordered: Option<&runmat_mir::MirFunctionInputLayout<'_>>,
+    ) -> Result<(), CompileError> {
         let Some(function) = self.function else {
             return Err(CompileError::new("compiler missing selected function"));
         };
@@ -526,10 +540,20 @@ impl Compiler {
             .body
             .clone()
             .ok_or_else(|| CompileError::new("compiler missing MIR body"))?;
-        if body.abi.ordered_inputs.is_some() {
-            return Err(CompileError::new(
-                "MIR function requires ordered executable input support",
-            ));
+        match (body.abi.ordered_inputs.is_some(), ordered) {
+            (false, None) => {}
+            (true, Some(checked))
+                if checked.body().function == function && checked.body().abi == body.abi => {}
+            (true, None) => {
+                return Err(CompileError::new(
+                    "MIR function requires ordered executable input support",
+                ));
+            }
+            _ => {
+                return Err(CompileError::new(
+                    "selected ordered inputs do not belong to the compiled MIR function",
+                ));
+            }
         }
         body.validate_expression_regions().map_err(|error| {
             CompileError::new(format!("invalid MIR expression region: {error}"))

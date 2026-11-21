@@ -855,7 +855,11 @@ mod tests {
         assert_eq!(inputs.targets().bound_positions().next().unwrap().0, 1);
         assert_eq!(body.input_slots.len(), 1);
         assert!(bytecode.layout.is_some());
-        assert!(runmat_vm::encode_interpreter_program_v2(&bytecode.function_registry).is_err());
+        let error = runmat_vm::encode_interpreter_program_v2(&bytecode.function_registry)
+            .expect_err("standalone encoding must refuse the checked function inputs");
+        assert!(error
+            .to_string()
+            .contains("ordered inputs require the enclosing compiler product"));
     }
 
     #[test]
@@ -906,7 +910,7 @@ mod tests {
     fn script_entry_and_companion_body_keep_distinct_admitted_sources() {
         let profile = FrontendProfile::selected_ordered_inputs();
         let ast = runmat_parser::parse_with_profile(
-            "value = companion(); function y = companion(); y = 2; end",
+            "value = companion('ignored', 2); function y = companion(~, x); y = x; end",
             profile.parse_profile(ParserOptions::default()),
         )
         .unwrap();
@@ -937,6 +941,7 @@ mod tests {
             companion_body.source_id,
             Some(runmat_vm::BytecodeSourceRef::Program(companion))
         );
+        assert_eq!(companion_body.input_slots.len(), 1);
     }
 
     #[test]

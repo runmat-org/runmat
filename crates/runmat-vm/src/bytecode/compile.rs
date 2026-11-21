@@ -948,11 +948,30 @@ fn compile_semantic_functions(
         if Some(function.id) == entry_target {
             continue;
         }
+        let selected_inputs = if mir
+            .bodies
+            .get(&function.id)
+            .is_some_and(|body| body.abi.ordered_inputs.is_some())
+        {
+            Some(
+                mir.retained_ordered_function_inputs(function.id)
+                    .map_err(CompileError::new)?
+                    .ok_or_else(|| {
+                        CompileError::new("selected ordered inputs were not retained")
+                    })?,
+            )
+        } else {
+            None
+        };
         let mut compiler = Compiler::new_for_function(hir, mir, layout.clone(), function.id)?;
         if let Some(initializer) = selected.get(&function.id) {
             compiler.select_frozen_initializer(&initializer.class, &initializer.parent)?;
         }
-        compiler.compile()?;
+        if let Some(checked) = &selected_inputs {
+            compiler.compile_selected_ordered_body(checked)?;
+        } else {
+            compiler.compile()?;
+        }
         crate::bytecode::validate_sequence_register_flow(&compiler.instructions)
             .map_err(CompileError::new)?;
         // Compilation seals statement PCs and resume points into its own
@@ -1214,15 +1233,7 @@ fn compile_semantic_functions(
                 collective_contracts: Vec::new(),
             },
         );
-        if mir
-            .bodies
-            .get(&function.id)
-            .is_some_and(|body| body.abi.ordered_inputs.is_some())
-        {
-            let selected = mir
-                .retained_ordered_function_inputs(function.id)
-                .map_err(CompileError::new)?
-                .ok_or_else(|| CompileError::new("selected ordered inputs were not retained"))?;
+        if let Some(selected) = selected_inputs {
             let body = functions
                 .get_mut(&function.id)
                 .expect("just inserted function");

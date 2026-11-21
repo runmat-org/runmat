@@ -228,13 +228,24 @@ end
     .unwrap();
     assert!(crate::encode_interpreter_program_v2(&live_registry).is_err());
     let live = live_registry.functions.get_mut(&selected).unwrap();
+    let previous_proof = std::sync::Arc::clone(
+        live.ordered_inputs
+            .as_ref()
+            .expect("emitted ordered function proof"),
+    );
     assert!(live.verify_ordered_inputs().is_ok());
     let origin =
         runmat_execution::FunctionBindingOrigin::from_revision(&program, live.portable_function)
             .unwrap();
     live.attach_compiler_binding_origin(origin).unwrap();
     assert_eq!(live.binding_origin, Some(origin));
-    assert!(live.verify_ordered_inputs().is_ok());
+    assert!(previous_proof.verify_entry(live).is_err());
+    assert!(live
+        .ordered_inputs
+        .as_ref()
+        .unwrap()
+        .verify_entry(live)
+        .is_ok());
     assert!(live
         .attach_compiler_binding_origin(runmat_execution::FunctionBindingOrigin {
             program: runmat_execution::Digest::sha256("different selected product"),
