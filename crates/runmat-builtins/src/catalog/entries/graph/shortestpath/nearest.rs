@@ -109,13 +109,13 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["graph", "digraph", "shortestpath", "distances"],
     sections: &[
         BuiltinDocumentationSection { heading: "Choose a source and direction", paragraphs: &[
-            "Pass a one-based node index to get a numeric column, or a node name to get a column of names. Set the radius to Inf for all reachable nodes. With a digraph, set Direction='incoming' to follow paths into the source. The default follows paths out of it.",
+            "Pass a one-based index to get a numeric column. Pass a string scalar or character vector to get a cell column of character vectors. Set the radius to `Inf` for all reachable nodes. With a `digraph`, set `Direction='incoming'` to follow paths into the source; the default follows paths out of it.",
         ] },
         BuiltinDocumentationSection { heading: "Choose a distance method", paragraphs: &[
             "Method defaults to 'auto': use edge weights when present and one per edge otherwise. Use 'unweighted' to count edges even in a weighted graph. Use 'positive' to require nonnegative weights. Use 'mixed' for a digraph with negative weights. A negative-weight cycle makes shortest paths undefined.",
         ] },
         BuiltinDocumentationSection { heading: "Execution", paragraphs: &[
-            "Path search runs on the host and currently requires an unbounded host workspace.",
+            "Path search runs on the host. In a session with a memory limit, graph scratch and the requested results must fit within that session's budget.",
         ] },
     ],
     examples: &[BuiltinExample {

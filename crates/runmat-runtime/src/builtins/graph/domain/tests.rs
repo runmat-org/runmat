@@ -651,7 +651,7 @@ fn nearest_selects_method_direction_node_kind_and_output_prefix() {
         numeric(vec![3.0, -2.0, 4.0, 0.0, 1.0], 1, 5),
         Value::StringArray(
             StringArray::new(
-                ["A", "B", "C", "D", "E"].map(str::to_owned).into(),
+                ["A", "B😀", "C", "D", "E"].map(str::to_owned).into(),
                 vec![1, 5],
             )
             .unwrap(),
@@ -668,20 +668,27 @@ fn nearest_selects_method_direction_node_kind_and_output_prefix() {
         ))
     };
     let ids = nearest(Value::Num(1.0), 1.0, Vec::new()).unwrap();
-    assert_eq!(tensor_data(ids), vec![3.0]);
+    assert_eq!(tensor_data(ids.value().as_slice()[0].clone()), vec![3.0]);
     let unweighted = nearest(
         Value::Num(1.0),
         1.0,
         vec![Value::string("Method"), Value::string("unweighted")],
     )
     .unwrap();
-    assert_eq!(tensor_data(unweighted), vec![2.0, 3.0]);
+    assert_eq!(
+        tensor_data(unweighted.value().as_slice()[0].clone()),
+        vec![2.0, 3.0]
+    );
     let positive = nearest(
         Value::Num(1.0),
         3.0,
         vec![Value::string("Method"), Value::string("positive")],
     );
     assert!(positive.unwrap_err().to_string().contains("nonnegative"));
+
+    // Exercise the same solver under a selected finite grant. Construct the
+    // graph outside the grant so this checks the solver's scratch lifetime.
+    check_nearest_path_scratch(&graph);
 
     let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
     let result = nearest(
@@ -695,16 +702,15 @@ fn nearest_selects_method_direction_node_kind_and_output_prefix() {
         ],
     )
     .unwrap();
-    let Value::OutputList(outputs) = result else {
-        panic!("expected two outputs");
-    };
+    let outputs = result.value().as_slice();
+    assert_eq!(outputs.len(), 2);
     let Value::Cell(names) = &outputs[0] else {
         panic!("expected a cell array of names");
     };
     assert_eq!(names.shape.as_slice(), &[2, 1]);
     assert_eq!(
         super::parsing::parse_string_vector(&outputs[0]).unwrap(),
-        ["B", "A"]
+        ["B😀", "A"]
     );
     assert_eq!(tensor_data(outputs[1].clone()), vec![-2.0, 1.0]);
     let Value::OutputList(outputs) = block_on(shortestpath_builtin(
@@ -716,6 +722,109 @@ fn nearest_selects_method_direction_node_kind_and_output_prefix() {
         panic!("expected path and distance");
     };
     assert_eq!(outputs[1], Value::Num(1.0));
+}
+
+fn check_nearest_path_scratch(graph: &Value) {
+    use super::paths::{PathDirection, PathMethod, PathWorkspace, ShortestPaths};
+    use crate::context::host_effect::ManagedHostEffectLedger;
+    use crate::context::{
+        ParallelCapability, RuntimeContext, RuntimeParallelResources, RuntimeParallelService,
+        RuntimeServicePorts,
+    };
+    use std::rc::Rc;
+
+    struct FiniteGraphHost(ManagedHostEffectLedger);
+    impl RuntimeParallelService for FiniteGraphHost {
+        fn supports(&self, _: ParallelCapability) -> bool {
+            false
+        }
+
+        fn placement_resources(&self) -> RuntimeParallelResources {
+            let snapshot = self.0.snapshot();
+            RuntimeParallelResources {
+                memory_available_bytes: Some(snapshot.free_bytes()),
+                epoch: snapshot.epoch,
+                ..RuntimeParallelResources::default()
+            }
+        }
+
+        fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+            Some(self.0.clone())
+        }
+    }
+
+    let input = super::construction::graph_data(graph, "nearest").unwrap();
+    for capacity in [1, 16_384] {
+        let ledger = ManagedHostEffectLedger::new_with_epoch(capacity, 1);
+        let runtime =
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default()
+                        .with_parallel(Rc::new(FiniteGraphHost(ledger.clone()))),
+                );
+        let before = ledger.snapshot().free_bytes();
+        let _selected = runtime.enter();
+        let workspace = PathWorkspace::capture(Some(&runtime), "nearest").unwrap();
+        let result = ShortestPaths::prepare(
+            (&input).into(),
+            PathDirection::Outgoing,
+            PathMethod::Unweighted,
+            workspace,
+        );
+        if capacity == 1 {
+            assert!(
+                result.is_err(),
+                "a finite graph must not bypass the scratch grant"
+            );
+        } else {
+            let paths = result.unwrap();
+            let prepared = ledger.snapshot().free_bytes();
+            assert!(prepared < before, "adjacency must retain its grant");
+            let labels = paths.from(0).unwrap();
+            assert_eq!(&labels.distances[..3], &[0.0, 1.0, 1.0]);
+            assert!(ledger.snapshot().free_bytes() < prepared);
+            drop(labels);
+            assert_eq!(ledger.snapshot().free_bytes(), prepared);
+        }
+        assert_eq!(ledger.snapshot().free_bytes(), before);
+    }
+
+    // The public selected invocation must also own the decoded edges, the
+    // returned cell and char backing, and the two-result carrier.
+    let ledger = ManagedHostEffectLedger::new_with_epoch(65_536, 1);
+    let runtime = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(FiniteGraphHost(ledger.clone()))),
+        );
+    let _selected = runtime.enter();
+    let _outputs = crate::output_count::push_output_count(Some(2)).unwrap();
+    let before = ledger.snapshot().free_bytes();
+    let args = crate::builtins::common::test_support::builtin_arguments(vec![
+        Value::string("Method"),
+        Value::string("unweighted"),
+    ]);
+    let result = block_on(nearest_builtin(
+        Some(runtime.clone()),
+        graph.clone(),
+        Value::string("A"),
+        Value::Num(1.0),
+        args,
+    ))
+    .expect("selected named nearest");
+    assert!(result.value().has_retained_output_claim());
+    let [Value::Cell(names), Value::Tensor(distances)] = result.value().as_slice() else {
+        panic!("expected matched named and numeric column outputs");
+    };
+    assert_eq!(names.shape.as_slice(), &[2, 1]);
+    assert_eq!(distances.shape(), &[2, 1]);
+    assert_eq!(distances.as_f64_slice().unwrap(), &[1.0, 1.0]);
+    assert_eq!(
+        super::parsing::parse_string_vector(&result.value().as_slice()[0]).unwrap(),
+        ["B😀", "C"]
+    );
+    assert!(ledger.snapshot().free_bytes() < before);
+    drop(result);
+    assert_eq!(ledger.snapshot().free_bytes(), before);
 }
 
 #[test]
@@ -751,7 +860,7 @@ fn graph_path_cycle_policy_is_shared_and_unweighted_paths_ignore_it() {
         builtin_arguments(vec![Value::string("Method"), Value::string("unweighted")]),
     ))
     .unwrap();
-    assert_eq!(tensor_data(ids), vec![2.0]);
+    assert_eq!(tensor_data(ids.value().as_slice()[0].clone()), vec![2.0]);
 }
 
 #[test]

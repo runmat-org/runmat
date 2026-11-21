@@ -23,7 +23,14 @@ pub(super) enum TwoOutputRequest {
 }
 
 pub(super) fn checked_two_output_request(name: &'static str) -> BuiltinResult<TwoOutputRequest> {
-    match crate::output_count::current_output_count() {
+    select_two_output_request(name, crate::output_count::current_output_count())
+}
+
+pub(super) fn select_two_output_request(
+    name: &'static str,
+    requested: Option<usize>,
+) -> BuiltinResult<TwoOutputRequest> {
+    match requested {
         Some(0) => Ok(TwoOutputRequest::Discarded),
         Some(1) => Ok(TwoOutputRequest::Single),
         Some(2) => Ok(TwoOutputRequest::Pair),
@@ -209,10 +216,10 @@ pub(super) async fn shortestpath_builtin(
         PathMethod::Auto,
         "shortestpath",
     )?;
-    let (distances, previous) = paths.from(source)?;
-    let path = reconstruct_path(source, target, &previous);
+    let labels = paths.from(source)?;
+    let path = reconstruct_path(source, target, &labels.previous);
     let path_value = node_list_value(&graph, &path, "shortestpath")?;
-    let distance = distances[target];
+    let distance = labels.distances[target];
     match output_count {
         TwoOutputRequest::Discarded => Ok(Value::output_list(Vec::new())),
         TwoOutputRequest::Single => Ok(Value::output_list(vec![path_value])),
@@ -245,9 +252,9 @@ pub(super) async fn distances_builtin(
         "distances",
     )?;
     for (source_row, source) in sources.iter().copied().enumerate() {
-        let (distances, _) = paths.from(source)?;
+        let labels = paths.from(source)?;
         for (target_col, target) in targets.iter().copied().enumerate() {
-            data[source_row + target_col * sources.len()] = distances[target];
+            data[source_row + target_col * sources.len()] = labels.distances[target];
         }
     }
     tensor_value(data, vec![sources.len(), targets.len()], "distances")
