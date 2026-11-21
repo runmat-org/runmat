@@ -31,6 +31,26 @@ pub fn standard_class_array_shape(
 /// Mutable runtime registrations and static property values are intentionally
 /// not visible through this interface.
 pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(standard::UNIT_TEST_XML_PLUGIN) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::UNIT_TEST_RUNNER_PLUGIN.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: vec![ExternalMethodDeclaration {
+                name: "producingJUnitFormat".into(),
+                attributes: MethodAttributes::default(),
+                is_static: true,
+                callable: CallableIdentity::Builtin(BuiltinId(
+                    "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat".into(),
+                )),
+                implicit_class_argument: None,
+            }],
+            array_shape: None,
+        });
+    }
     if identity.is(standard::UNIT_TEST_RUNNER) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

@@ -1,6 +1,7 @@
 use runmat_builtins::{
     BuiltinDescriptor, TESTRUNNER_DESCRIPTOR, TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
     WITH_DEFAULT_PLUGINS_DESCRIPTOR, WITH_NO_PLUGINS_DESCRIPTOR, WITH_TEXT_OUTPUT_DESCRIPTOR,
+    XML_PLUGIN_FOR_JUNIT_DESCRIPTOR,
 };
 use runmat_value::Value;
 
@@ -11,6 +12,10 @@ const TEST_RUNNER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::UNIT_TEST_RUNNER;
 const TEXT_OUTPUT_PROPERTY: &str = "__runmat_runner_text_output";
 const RECORD_LOGGING_PROPERTY: &str = "__runmat_runner_record_logging";
+const JUNIT_FILENAME_PROPERTY: &str = "__runmat_junit_filename";
+const JUNIT_DETAIL_PROPERTY: &str = "__runmat_junit_detail";
+const XML_PLUGIN_CLASS: runmat_types::StaticClassIdentity =
+    runmat_types::standard::UNIT_TEST_XML_PLUGIN;
 
 #[runmat_macros::runtime_builtin(
     name = "testrunner",
@@ -121,6 +126,113 @@ fn validate_constructor_outputs(
         builtin,
         runtime,
     )
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::testrunner"
+)]
+async fn xml_plugin_for_junit(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    let runtime = runtime.as_ref();
+    validate_constructor_outputs(
+        runtime,
+        &XML_PLUGIN_FOR_JUNIT_DESCRIPTOR,
+        "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
+    )?;
+    let filename = match args.first() {
+        Some(filename) => filename,
+        None => return Err(junit_plugin_error("expected an XML filename")),
+    };
+    let detail = match args.len() {
+        1 => TestVerbosity::Detailed,
+        3 if scalar_text(runtime, &args[1])?
+            .as_str()
+            .eq_ignore_ascii_case("OutputDetail") =>
+        {
+            TestVerbosity::from_option_value(runtime, &args[2])?.ok_or_else(|| {
+                junit_plugin_error("OutputDetail requires a verbosity level from 0 to 4")
+            })?
+        }
+        _ => {
+            return Err(junit_plugin_error(
+                "expected an XML filename and optional OutputDetail",
+            ))
+        }
+    };
+    let filename = scalar_text(runtime, filename)?;
+    if filename.as_str().contains('\0')
+        || !std::path::Path::new(filename.as_str())
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("xml"))
+    {
+        return Err(junit_plugin_error("report filename must end in .xml"));
+    }
+    crate::testing::ensure_testing_classes();
+    let create = crate::new_handle_object_builtin(XML_PLUGIN_CLASS.into());
+    let plugin = match runtime {
+        Some(runtime) => runtime.scope(create).await?,
+        None => create.await?,
+    };
+    let plugin = crate::execution::RootedValue::in_optional_context(plugin, runtime)?;
+    let path = crate::execution::RootedValue::in_optional_context(
+        Value::String(filename.into()),
+        runtime,
+    )?;
+    let detail = crate::execution::RootedValue::in_optional_context(
+        Value::Num(f64::from(detail as u8)),
+        runtime,
+    )?;
+    set_runner_property(runtime, plugin.value(), JUNIT_FILENAME_PROPERTY, &path)?;
+    set_runner_property(runtime, plugin.value(), JUNIT_DETAIL_PROPERTY, &detail)?;
+    Ok(plugin)
+}
+
+pub struct JunitPluginSettings {
+    pub filename: runmat_value::Utf8Text,
+    pub detail: TestVerbosity,
+}
+
+/// Decode only a built-in XMLPlugin. The caller still owns filesystem admission.
+pub fn junit_plugin_settings(plugin: &Value) -> BuiltinResult<Option<JunitPluginSettings>> {
+    let Value::HandleObject(handle) = plugin else {
+        return Ok(None);
+    };
+    if !handle.class_name.is(XML_PLUGIN_CLASS) {
+        return Ok(None);
+    }
+    if !handle.valid {
+        return Err(junit_plugin_error("invalid XMLPlugin instance"));
+    }
+    runmat_gc::gc_with_value(&handle.target, |target| {
+        let Value::Object(object) = target else {
+            return Err(junit_plugin_error("invalid XMLPlugin instance"));
+        };
+        if !object.is_class(XML_PLUGIN_CLASS) || object.selected_class().is_some() {
+            return Err(junit_plugin_error("invalid XMLPlugin instance"));
+        }
+        let filename = match object.property(JUNIT_FILENAME_PROPERTY) {
+            Some(Value::String(runmat_value::StringElement::Text(filename))) => filename.clone(),
+            _ => return Err(junit_plugin_error("missing XMLPlugin filename")),
+        };
+        let detail = object
+            .property(JUNIT_DETAIL_PROPERTY)
+            .and_then(TestVerbosity::from_numeric_scalar)
+            .ok_or_else(|| junit_plugin_error("invalid XMLPlugin verbosity"))?;
+        Ok(Some(JunitPluginSettings { filename, detail }))
+    })
+    .map_err(|_| junit_plugin_error("invalid XMLPlugin instance"))?
+}
+
+fn junit_plugin_error(message: &str) -> crate::RuntimeError {
+    build_runtime_error(message)
+        .with_identifier("RunMat:Testing:InvalidXmlPlugin")
+        .with_builtin("matlab.unittest.plugins.XMLPlugin.producingJUnitFormat")
+        .build()
 }
 
 async fn new_runner(

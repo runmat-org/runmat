@@ -86,6 +86,11 @@ pub fn ensure_testing_classes() {
             &[],
         );
         register_plain_class(
+            runmat_types::standard::UNIT_TEST_XML_PLUGIN.display_name(),
+            Some(runmat_types::standard::UNIT_TEST_RUNNER_PLUGIN.display_name()),
+            &[],
+        );
+        register_plain_class(
             "matlab.unittest.plugins.CodeCoveragePlugin",
             Some("matlab.unittest.plugins.TestRunnerPlugin"),
             &["Folders", "IncludingSubfolders"],

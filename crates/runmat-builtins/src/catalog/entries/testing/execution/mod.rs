@@ -327,6 +327,7 @@ pub const TEST_RUNNER_RUN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
     effects: &[
         EffectKind::EnvironmentRead,
         EffectKind::FilesystemRead,
+        EffectKind::FilesystemWrite,
         EffectKind::UserInterface,
         EffectKind::Clock,
         EffectKind::HostCallback,

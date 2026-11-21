@@ -119,8 +119,13 @@ assert(results.Failed && isempty(fieldnames(results.Details)));
         &runtime,
         r#"
 runner = testrunner("minimal", OutputDetail="Verbose", LoggingLevel=4);
+plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('/browser-results.xml');
+runner.addPlugin(plugin);
 results = runner.run(suite);
 assert(results.Failed && isempty(fieldnames(results.Details)));
+xml = fileread('/browser-results.xml');
+assert(contains(xml, 'name="testFailure"') && contains(xml, '<failure '));
+assert(contains(xml, 'browser comparison failed') && ~contains(xml, 'browser diagnostic'));
 "#,
     )
     .await;

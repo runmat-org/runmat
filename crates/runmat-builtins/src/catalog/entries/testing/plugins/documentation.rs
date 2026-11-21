@@ -78,3 +78,29 @@ pub(super) const CODE_COVERAGE_FOR_FOLDER: BuiltinDocumentation = BuiltinDocumen
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
 };
+
+pub(super) const XML_PLUGIN_FOR_JUNIT: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.plugins.XMLPlugin.producingJUnitFormat"),
+    slug: Some("matlab.unittest.plugins.XMLPlugin.producingJUnitFormat"),
+    summary: "Create a plugin that writes a JUnit XML report.",
+    description: "`XMLPlugin.producingJUnitFormat(filename)` creates a plugin for `runner.addPlugin(plugin)`. The runner writes the report after executing its suite.",
+    keywords: &["test", "runner", "JUnit", "XML"],
+    related: &["testrunner", "matlab.unittest.TestRunner.addPlugin"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Choose an output file", paragraphs: &["Pass a character vector or string scalar ending in .xml. The runner resolves a relative filename in the caller's current folder when it runs the suite. It uses the caller's selected filesystem and overwrites an existing report if that filesystem permits it. The constructor does not open or create the file."] },
+        BuiltinDocumentationSection { heading: "Choose failure details", paragraphs: &["Pass `'OutputDetail', level` to select the amount of failure information. The default is `Detailed` (3). Levels range from `None` (0) through `Verbose` (4). A test failure still appears in the report when its details are omitted. The plugin does not add console output or diagnostic records to a minimal runner."] },
+    ],
+    examples: &[],
+    example_exemption: Some("The testrunner native and browser fixtures run a minimal suite with the XML plugin and read its report."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB XMLPlugin.producingJUnitFormat", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.xmlplugin.producingjunitformat.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink { label: "Selected JUnit report publication", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-core/src/testing/runtime_adapter/junit.rs") }],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native selected runner and JUnit artifact", location: "crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection" }],
+        notes: &[],
+    },
+    introduced: None,
+    status: None,
+};

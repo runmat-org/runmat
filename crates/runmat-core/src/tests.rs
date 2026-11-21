@@ -10859,6 +10859,30 @@ end
         result.properties().get("Details"),
         Some(runmat_value::Value::Struct(details)) if details.fields.is_empty()
     ));
+    let report_path = tmp.path().join("selection-results.xml");
+    std::fs::write(&report_path, "replace this report").expect("old report");
+    let junit = execute_text_request(
+        &mut session,
+        r#"
+        import matlab.unittest.plugins.XMLPlugin
+        suite = testsuite('selectionTests.m', 'Name', 'testAlpha');
+        runner = testrunner("minimal");
+        plugin = XMLPlugin.producingJUnitFormat('selection-results.xml', 'OutputDetail', 0);
+        assert(isa(plugin, 'matlab.unittest.plugins.XMLPlugin'));
+        runner.addPlugin(plugin);
+        results = runner.run(suite);
+        assert(results.Failed && isempty(fieldnames(results.Details)));
+        "#,
+    )
+    .expect("exec succeeds");
+    assert!(junit.diagnostics.is_empty(), "{:?}", junit.diagnostics);
+    assert!(junit.streams.iter().next().is_none());
+    let xml = std::fs::read_to_string(&report_path).expect("selected report");
+    assert!(
+        xml.starts_with("<?xml") && xml.contains("name=\"testAlpha\"") && xml.contains("<failure "),
+        "{xml}"
+    );
+    assert!(!xml.contains("alpha-failed") && !xml.contains("replace this report"), "{xml}");
     let recorded = execute_text_request(
         &mut session,
         r#"

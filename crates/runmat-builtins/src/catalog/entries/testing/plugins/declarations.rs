@@ -72,6 +72,41 @@ pub const CODE_COVERAGE_FOR_FOLDER_DESCRIPTOR: BuiltinDescriptor = BuiltinDescri
     errors: COVERAGE_ERRORS,
 };
 
+const XML_INPUTS: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "filename",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Text filename ending in .xml, resolved when the suite runs.",
+    },
+    BuiltinParamDescriptor {
+        name: "outputDetail",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Optional OutputDetail name-value pair; the default level is Detailed.",
+    },
+];
+pub const XML_PLUGIN_FOR_JUNIT_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: &[BuiltinSignatureDescriptor {
+        label: "plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(filename, ...)",
+        inputs: XML_INPUTS,
+        outputs: OBJECT_OUTPUT,
+    }],
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: &[
+        BuiltinErrorDescriptor {
+            code: "RM.TESTING.XML_PLUGIN_INPUT",
+            identifier: Some("RunMat:Testing:InvalidXmlPlugin"),
+            when: "The filename or OutputDetail arguments are invalid.",
+            message: "expected an XML filename and optional OutputDetail",
+        },
+        crate::TEST_RUNNER_ERROR_TOO_MANY_OUTPUTS,
+    ],
+};
+
 const PLACEMENT: BuiltinPlacementContract = BuiltinPlacementContract {
     preparation: BuiltinOperandPreparation::RuntimeOwned,
     portability: BuiltinPortability::NativeAndWasm,
@@ -134,8 +169,20 @@ pub const CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(
     &CODE_COVERAGE_FOR_FOLDER_DESCRIPTOR,
     inference::code_coverage_for_folder,
 );
+pub const XML_PLUGIN_FOR_JUNIT_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut xml = entry(
+        "matlab.unittest.plugins.XMLPlugin.producingJUnitFormat",
+        documentation::XML_PLUGIN_FOR_JUNIT,
+        &XML_PLUGIN_FOR_JUNIT_DESCRIPTOR,
+        inference::xml_plugin_for_junit,
+    );
+    xml.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    xml.contract.effects = &[EffectKind::MaySuspend, EffectKind::MayThrow];
+    xml
+};
 
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &TEST_RUNNER_PLUGIN_CATALOG_ENTRY,
     &CODE_COVERAGE_FOR_FOLDER_CATALOG_ENTRY,
+    &XML_PLUGIN_FOR_JUNIT_CATALOG_ENTRY,
 ];

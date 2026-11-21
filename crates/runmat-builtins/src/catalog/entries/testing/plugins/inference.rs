@@ -207,3 +207,33 @@ pub(super) fn code_coverage_for_folder(
         diagnostics,
     )
 }
+
+pub(super) fn xml_plugin_for_junit(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !matches!(request.arguments.len(), 1 | 3) {
+        diagnostics.push(argument_error(
+            "RM-TESTING-XML-PLUGIN-ARITY",
+            "expected an XML filename and optional OutputDetail",
+            request.arguments.len(),
+        ));
+    }
+    if let Some(name) = request.literals.literal_string_at(1) {
+        if !name.eq_ignore_ascii_case("OutputDetail") {
+            diagnostics.push(argument_error(
+                "RM-TESTING-XML-PLUGIN-OPTION",
+                "expected OutputDetail",
+                1,
+            ));
+        }
+    }
+    let mut output = plugin(runmat_types::standard::UNIT_TEST_XML_PLUGIN, BTreeMap::new());
+    if let ValueKindFact::Object(object) = &mut output.kind {
+        object.handle_semantics = Some(true);
+    }
+    output.alias = runmat_types::AliasFact::Identity;
+    output.mutation = runmat_types::MutationFact::HandleSemantics;
+    finish_fixed(entry, request, output, diagnostics)
+}

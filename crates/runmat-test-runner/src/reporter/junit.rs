@@ -1,5 +1,5 @@
 use runmat_test::event::TestEvent;
-use runmat_test::result::RunResult;
+use runmat_test::result::{Diagnostic, DiagnosticSeverity, RunResult};
 
 use super::location::primary_diagnostic;
 use super::{RenderedReport, Reporter};
@@ -8,6 +8,25 @@ use crate::RunnerResult;
 #[derive(Default)]
 pub struct JunitReporter {
     process_output: super::process_output::ProcessOutputReports,
+    plugin_detail: Option<JunitFailureDetail>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum JunitFailureDetail {
+    None,
+    Terse,
+    Concise,
+    Detailed,
+    Verbose,
+}
+
+impl JunitReporter {
+    pub fn for_xml_plugin(detail: JunitFailureDetail) -> Self {
+        Self {
+            plugin_detail: Some(detail),
+            ..Self::default()
+        }
+    }
 }
 
 impl Reporter for JunitReporter {
@@ -24,7 +43,19 @@ impl Reporter for JunitReporter {
             failures
         );
         for test in &result.tests {
-            let diagnostic = primary_diagnostic(test);
+            let failure_diagnostics = || {
+                test.attempts.last().into_iter().flat_map(|attempt| {
+                    attempt
+                        .diagnostics
+                        .iter()
+                        .filter(|item| item.severity == DiagnosticSeverity::Error)
+                })
+            };
+            let diagnostic = if self.plugin_detail.is_some() {
+                failure_diagnostics().next()
+            } else {
+                primary_diagnostic(test)
+            };
             let name = test
                 .report_identity
                 .as_ref()
@@ -68,12 +99,33 @@ impl Reporter for JunitReporter {
                 let identifier = diagnostic
                     .map(|diagnostic| diagnostic.identifier.as_str())
                     .unwrap_or("runmat:test:Failed");
-                xml.push_str(&format!(
-                    "<failure type=\"{}\" message=\"{}\">{}</failure>",
-                    escape_xml(identifier),
-                    escape_xml(message),
-                    escape_xml(message)
-                ));
+                match self.plugin_detail {
+                    Some(JunitFailureDetail::None) => {
+                        xml.push_str(&format!("<failure type=\"{}\"/>", escape_xml(identifier)));
+                    }
+                    detail => {
+                        xml.push_str(&format!(
+                            "<failure type=\"{}\" message=\"{}\">",
+                            escape_xml(identifier),
+                            escape_xml(message),
+                        ));
+                        if let Some(detail) =
+                            detail.filter(|level| *level >= JunitFailureDetail::Concise)
+                        {
+                            for failure in failure_diagnostics() {
+                                append_failure_detail(&mut xml, failure, detail);
+                            }
+                            if diagnostic.is_none() {
+                                xml.push_str(&escape_xml(message));
+                            }
+                        } else {
+                            xml.push_str(&escape_xml(message));
+                        }
+                        xml.push_str("</failure>");
+                    }
+                }
+            } else if self.plugin_detail.is_some() && !test.state.is_success() {
+                xml.push_str("<skipped/>");
             }
             xml.push_str("</testcase>\n");
         }
@@ -89,6 +141,26 @@ impl Reporter for JunitReporter {
             media_type: "application/junit+xml".into(),
             bytes: xml.into_bytes(),
         })
+    }
+}
+
+fn append_failure_detail(xml: &mut String, diagnostic: &Diagnostic, detail: JunitFailureDetail) {
+    let (framework, user) = diagnostic.qualification_messages();
+    xml.push_str(&escape_xml(framework));
+    xml.push('\n');
+    if let Some(user) = user {
+        xml.push_str(&escape_xml(user));
+        xml.push('\n');
+    }
+    if detail >= JunitFailureDetail::Detailed {
+        if let Some(label) = super::location::source_label(diagnostic) {
+            xml.push_str(&escape_xml(&label));
+            xml.push('\n');
+        }
+    }
+    if detail == JunitFailureDetail::Verbose {
+        xml.push_str(&escape_xml(&diagnostic.identifier));
+        xml.push('\n');
     }
 }
 

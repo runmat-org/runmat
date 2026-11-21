@@ -7,9 +7,12 @@ use runmat_value::Value;
 
 use crate::{CompatMode, RunMatSession};
 
+mod junit;
+
 #[derive(Default)]
 struct MatlabRunOptions {
     coverage: Option<MatlabCoverageSelection>,
+    junit: Vec<runmat_runtime::builtins::testing::testrunner::JunitPluginSettings>,
     // An explicit suite runner may be silent or record no diagnostics.
     // Only an implicit runtests runner takes the default plugin settings.
     runner: Option<TestRunnerOutput>,
@@ -59,6 +62,17 @@ pub(crate) fn services(
         move |caller, suite, plugins, output| {
             let args = suite_targets(suite);
             let coverage = plugins.iter().find_map(coverage_plugin_selection);
+            let junit = match plugins.iter().try_fold(Vec::new(), |mut reports, plugin| {
+                if let Some(report) =
+                    runmat_runtime::builtins::testing::testrunner::junit_plugin_settings(plugin)?
+                {
+                    reports.push(report);
+                }
+                Ok::<_, runmat_runtime::RuntimeError>(reports)
+            }) {
+                Ok(reports) => reports,
+                Err(error) => return Box::pin(async move { Err(error) }),
+            };
             let args =
                 match runmat_runtime::call::BuiltinArguments::from_borrowed(&args, caller.as_ref())
                 {
@@ -70,6 +84,7 @@ pub(crate) fn services(
                 args,
                 MatlabRunOptions {
                     coverage,
+                    junit,
                     runner: Some(output),
                 },
             )
@@ -165,6 +180,7 @@ async fn run_arguments(
 ) -> runmat_runtime::BuiltinResult<Value> {
     let (snapshot, selected_names, requested_coverage, runner_text) =
         snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref()).await?;
+    let report_targets = junit::capture(caller.as_ref(), options.junit).await?;
     let runner = options
         .runner
         .unwrap_or_else(|| TestRunnerOutput::with_default_plugins(runner_text));
@@ -243,6 +259,7 @@ async fn run_arguments(
     let coverage = options
         .coverage
         .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
+    junit::write_reports(report_targets, &run, &runtime).await?;
     let value = result_value(&runtime, &run, coverage.as_ref(), runner.record_logging)?;
     if let Some((settings, destination)) = reporter {
         super::runner_text::report_summary(&destination, &run, settings)?;

@@ -405,6 +405,8 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.TestRunner");
     pub const UNIT_TEST_RUNNER_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
+    pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
     pub const UNIT_TEST_CODE_COVERAGE_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.CodeCoveragePlugin");
     pub const UNIT_TEST_IS_EQUAL_TO: StaticClassIdentity =
