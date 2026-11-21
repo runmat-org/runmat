@@ -23,6 +23,12 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
             "<html><head><title>Fixture</title></head><body>Calibrate an &#x03b1; model</body>",
         )
         .unwrap();
+        fs::write(
+            root.join("implicit-body.html"),
+            "<!doctype html><html><head><title>Retained</title>\
+             <main>implicitbodymarker <svg><title>graphiclabelmarker</title></svg></main></html>",
+        )
+        .unwrap();
         fs::write(root.join("untitled.html"), "<p>bracket</p>").unwrap();
         fs::write(
             root.join("graphic-without-document-title.html"),
@@ -72,6 +78,13 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
         );
         assert_eq!(search("α").await.unwrap()[0].title, "Fixture");
         assert_eq!(
+            search("implicitbodymarker").await.unwrap(),
+            [LocalDocumentationHit {
+                path: "implicit-body.html".to_owned(),
+                title: "Retained".to_owned(),
+            }]
+        );
+        assert_eq!(
             search("visibleliteralmarker β").await.unwrap(),
             [LocalDocumentationHit {
                 path: "form.html".to_owned(),
@@ -86,6 +99,7 @@ fn local_documentation_index_searches_html_and_keeps_the_previous_complete_index
             "comment",
             "css",
             "orphangraphicmarker",
+            "graphiclabelmarker",
             "inerttemplatemarker",
         ] {
             assert!(search(private_term).await.unwrap().is_empty());
@@ -322,7 +336,7 @@ fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() 
             <productinfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
                          xsi:noNamespaceSchemaLocation="http://example.invalid/productinfo.xsd">
             <matlabrelease>R2026a</matlabrelease><name>{name}</name>
-            <type>package</type><icon/><help_location>{location}</help_location>
+            <type>toolbox</type><icon/><help_location>{location}</help_location>
             <help_contents_icon/></productinfo>"#
         )
     }
@@ -393,6 +407,18 @@ fn selected_toolbox_folder_forms_require_authored_location_and_original_scope() 
             }),
         );
         build(&runtime, absolute(&docs), 0).await.unwrap();
+        assert_eq!(fs::read(&index_file).unwrap(), first);
+        // Read RunMat's older descriptor spelling without changing the saved metadata.
+        fs::write(
+            &descriptor,
+            info("Exact &amp; Toolbox", "docs").replacen(
+                "<type>toolbox</type>",
+                "<type>package</type>",
+                1,
+            ),
+        )
+        .unwrap();
+        build(&runtime, relative(&docs), 0).await.unwrap();
         assert_eq!(fs::read(&index_file).unwrap(), first);
         assert!(crate::call_builtin_sequence_async_with_outputs(
             "builddocsearchdb",

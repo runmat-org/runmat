@@ -121,7 +121,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Select the documentation folder",
             paragraphs: &[
-                "Add the toolbox root to your RunMat search path. For a toolbox at `upslope` whose `info.xml` declares `html` as its `help_location`, run `addpath('upslope'); builddocsearchdb(fullfile('upslope', 'html'));` from the parent folder. The command form `builddocsearchdb ./upslope/html` selects the same relative folder.",
+                "Add the toolbox root to your RunMat search path. For a toolbox at `upslope` whose `info.xml` declares `<type>toolbox</type>` and an `html` help folder, run `addpath('upslope'); builddocsearchdb(fullfile('upslope', 'html'));` from the parent folder. The command form `builddocsearchdb ./upslope/html` selects the same relative folder.",
                 "A relative folder must match the declared help location of a toolbox on the selected search path. For a standalone documentation folder without toolbox metadata, add that folder to the search path and pass its absolute path. A declaration cannot grant access outside its toolbox. RunMat does not index its installation documentation through this command.",
             ],
         },

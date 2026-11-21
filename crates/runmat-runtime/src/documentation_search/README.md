@@ -37,8 +37,9 @@ recorded installation root even if it was removed from the live search path.
 An XML declaration cannot grant access outside its toolbox; an external help
 folder needs its own explicit absolute path entry.
 
-The optional toolbox metadata records the authored name, product type, and
-release. The XML parser does not fetch schemas or execute stylesheets. The
+Use `<type>toolbox</type>` in a toolbox's `info.xml`. RunMat also reads its
+earlier `package` spelling. The index records the authored name, product type,
+and release. The XML parser does not fetch schemas or execute stylesheets. The
 [MathWorks toolbox authoring guide](https://www.mathworks.com/help/matlab/matlab_prog/display-custom-documentation.html)
 also describes `helptoc.xml` and product icons for the documentation viewer;
 this search indexer does not consume those presentation files.
@@ -64,11 +65,10 @@ explicitly selected folder. Runtime checks that the original folder, search
 path and filesystem still match. It then verifies the exact index result and
 the actual HTML title and text before asking the installed viewer to open a tab.
 
-The viewer receives generated text reports. It does not receive source
-HTML, links, styling, images, scripts or file URLs. The Desktop UI still
-needs a toolbox picker and a worker request that owns the viewer for the
-duration of the search. Navigation through authored links and assets needs
-a viewer that can authorize each resource under the selected toolbox.
+In Desktop, **Help → Search toolbox documentation** opens a picker for the
+indexed folder in the current local project. The worker retains that project
+and the selected viewer for the search. The viewer shows generated text and
+relative paths. It does not load the source HTML, styling, images, or links.
 
 RunMat writes `runmat-helpsearch-v1.json`. The
 [MathWorks reference](https://www.mathworks.com/help/matlab/ref/builddocsearchdb.html)

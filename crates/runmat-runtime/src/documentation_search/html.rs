@@ -26,6 +26,37 @@ impl Text {
     }
 }
 
+fn starts_body(name: &str, start: bool) -> bool {
+    // In the HTML "in head" insertion mode, a start tag outside this
+    // set ends an omitted head. Do not infer the transition from a list
+    // of particular body elements: <main>, custom elements, and other
+    // content start the body just as <p> does.
+    if start {
+        !matches!(
+            name,
+            "html"
+                | "head"
+                | "base"
+                | "basefont"
+                | "bgsound"
+                | "link"
+                | "meta"
+                | "title"
+                | "noscript"
+                | "noframes"
+                | "style"
+                | "script"
+                | "template"
+        )
+    } else {
+        matches!(name, "body" | "html" | "br")
+    }
+}
+
+fn is_html_space(character: char) -> bool {
+    matches!(character, ' ' | '\t' | '\n' | '\r' | '\x0c')
+}
+
 #[derive(Default)]
 struct Extract(RefCell<Text>);
 
@@ -39,6 +70,9 @@ impl TokenSink for Extract {
             Token::TagToken(tag) => {
                 let start = tag.kind == TagKind::StartTag;
                 let name = tag.name.as_ref();
+                if text.template_depth == 0 && !text.body_started && starts_body(name, start) {
+                    text.begin_body();
+                }
                 match name {
                     "script" | "style" | "noscript" | "xmp" | "iframe" | "noembed" | "noframes" => {
                         text.ignored_raw = start;
@@ -62,7 +96,6 @@ impl TokenSink for Extract {
                     }
                     "textarea" => {
                         if text.template_depth == 0 {
-                            text.begin_body();
                             text.body.push(' ');
                         }
                         if start {
@@ -71,26 +104,20 @@ impl TokenSink for Extract {
                             return RawData(RawKind::Rcdata);
                         }
                     }
-                    "svg" | "math" if start && text.template_depth == 0 => {
-                        // An embedded graphic starts the body even if the
-                        // author omitted the body tag. Its title is not the
-                        // document's title.
-                        text.begin_body();
-                    }
-                    "title" if text.template_depth == 0 && !text.body_started => {
-                        if start && text.title.is_empty() {
-                            text.reading_title = true;
+                    "title" => {
+                        text.reading_title = start
+                            && text.template_depth == 0
+                            && !text.body_started
+                            && text.title.is_empty();
+                        text.ignored_raw = start && !text.reading_title;
+                        if start {
                             return RawData(RawKind::Rcdata);
                         }
-                        text.reading_title = false;
                     }
-                    "body" if text.template_depth == 0 => text.begin_body(),
-                    "br" | "hr" | "p" | "div" | "section" | "li" | "tr" | "td" | "th" | "pre"
-                    | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-                        if text.template_depth == 0 =>
+                    "br" | "hr" | "p" | "div" | "section" | "main" | "article" | "li" | "tr"
+                    | "td" | "th" | "pre" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+                        if text.template_depth == 0 && text.body_started =>
                     {
-                        // HTML permits omitting both head and body end tags.
-                        text.begin_body();
                         text.body.push(' ');
                     }
                     _ => {}
@@ -99,9 +126,13 @@ impl TokenSink for Extract {
             Token::CharacterTokens(chars) if text.template_depth == 0 && !text.ignored_raw => {
                 if text.reading_title {
                     text.title.push_str(&chars);
-                } else if !text.in_head {
-                    text.body_started |= chars.chars().any(|character| !character.is_whitespace());
-                    text.body.push_str(&chars);
+                } else {
+                    if !text.body_started && chars.chars().any(|ch| !is_html_space(ch)) {
+                        text.begin_body();
+                    }
+                    if !text.in_head {
+                        text.body.push_str(&chars);
+                    }
                 }
             }
             _ => {}

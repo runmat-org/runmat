@@ -195,7 +195,7 @@ async fn read_info(
     }
     let kind = match fields[2].1.trim() {
         "matlab" => LocalToolboxKind::Matlab,
-        "package" => LocalToolboxKind::Package,
+        "toolbox" | "package" => LocalToolboxKind::Package,
         "simulink" => LocalToolboxKind::Simulink,
         "blockset" => LocalToolboxKind::Blockset,
         "links_targets" => LocalToolboxKind::LinksTargets,
