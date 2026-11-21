@@ -180,7 +180,7 @@ async fn run_arguments(
 ) -> runmat_runtime::BuiltinResult<Value> {
     let (snapshot, selected_names, requested_coverage, runner_text) =
         snapshot_from_arguments(compat, project.as_ref(), args, caller.as_ref()).await?;
-    let report_targets = junit::capture(caller.as_ref(), options.junit).await?;
+    let report_targets = junit::capture(caller.as_ref(), options.junit)?;
     let runner = options
         .runner
         .unwrap_or_else(|| TestRunnerOutput::with_default_plugins(runner_text));
