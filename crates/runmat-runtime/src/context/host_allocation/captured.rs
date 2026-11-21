@@ -6,6 +6,7 @@ use super::{
 use crate::context::{RuntimeContext, RuntimeContextLocalId};
 use runmat_execution::CancellationToken;
 
+#[derive(Clone)]
 pub(crate) struct CapturedHostAllocation {
     context: RuntimeContextLocalId,
     cancellation: CancellationToken,

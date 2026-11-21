@@ -7,7 +7,7 @@ mod clip;
 mod dictionary;
 mod mat;
 mod row_append;
-pub(crate) use self::labels::categorical_label_view;
+pub(crate) use self::labels::{categorical_label_view, CategoricalLabelView};
 pub(crate) use clip::clip_categorical;
 pub(crate) use dictionary::{
     append_categorical_category, categorical_bin_column, categorical_bin_column_with_shape,
@@ -514,16 +514,25 @@ fn categorical_object_from_code_tensor(
 ) -> BuiltinResult<Value> {
     let category_count = categories.len();
     let mut object = runmat_value::UnboundedObjectBuilder::with_property_capacity(class, 4);
-    object.insert("Codes".to_string(), Value::Tensor(codes));
-    object.insert(
-        "Categories".to_string(),
-        Value::StringArray(
-            StringArray::new(categories, vec![1, category_count]).map_err(invalid_variable)?,
-        ),
-    );
-    object.insert("Ordinal".to_string(), Value::Bool(ordinal));
-    object.insert("Protected".to_string(), Value::Bool(ordinal || protected));
+    let categories = StringArray::new(categories, vec![1, category_count]).map_err(invalid_variable)?;
+    for (name, value) in categorical_code_fields(codes, categories, ordinal, protected) {
+        object.insert(name.to_owned(), value);
+    }
     Ok(Value::Object(object.finish()))
+}
+
+fn categorical_code_fields(
+    codes: Tensor,
+    categories: StringArray,
+    ordinal: bool,
+    protected: bool,
+) -> [(&'static str, Value); 4] {
+    [
+        ("Codes", Value::Tensor(codes)),
+        ("Categories", Value::StringArray(categories)),
+        ("Ordinal", Value::Bool(ordinal)),
+        ("Protected", Value::Bool(ordinal || protected)),
+    ]
 }
 
 fn legacy_numeric_values(

@@ -26,6 +26,7 @@ const MAX_CAT_DIMENSION: usize = 1024;
 const BUILTIN_NAME: &str = "cat";
 
 mod managed;
+pub(crate) use managed::mapped_column_codes;
 pub(crate) mod symbolic;
 
 fn is_like_name(value: &Value) -> bool {
@@ -278,6 +279,35 @@ pub(crate) fn is_canonical_host_binding(binding: crate::builtin::RuntimeBuiltinB
 pub(crate) fn concatenate_host_values(dim_zero: usize, inputs: Vec<Value>) -> BuiltinResult<Value> {
     let inputs = BuiltinArguments::from_borrowed(&inputs, None)?;
     cat_host_values(dim_zero, inputs, &LikeSpec::default(), None)
+}
+
+/// Selected host-only assembly of measured, rooted column fragments. This
+/// takes the existing caller's budget, rather than selecting a new owner.
+pub(crate) fn concatenate_captured_columns(
+    context: &crate::context::RuntimeContext,
+    captured: &crate::context::host_allocation::CapturedHostAllocation,
+    inputs: &[Value],
+) -> BuiltinResult<Value> {
+    captured
+        .check(context)
+        .map_err(|cause| managed::admission_error(context, cause))?;
+    let result = match inputs {
+        [value] => value.clone(),
+        [] => return Err(cat_err("cat: measured column has no shape-bearing input")),
+        _ => {
+            let values = FunctionArgumentView::from_slice(inputs);
+            match determine_category(values, &LikeSpec::default())? {
+                CatCategory::Numeric => managed::numeric_captured(context, captured, 0, values)?,
+                CatCategory::Logical => managed::logical_captured(context, captured, 0, values)?,
+                CatCategory::String => managed::strings(context, captured, 0, values)?,
+                _ => return Err(cat_err("cat: measured column has no managed assembly owner")),
+            }
+        }
+    };
+    captured
+        .check(context)
+        .map_err(|cause| managed::admission_error(context, cause))?;
+    Ok(result)
 }
 
 fn cat_host_values(

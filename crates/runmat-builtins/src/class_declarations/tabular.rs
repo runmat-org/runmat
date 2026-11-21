@@ -2,6 +2,77 @@
 use super::*;
 
 pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(crate::FILE_SET_CLASS) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::HANDLE.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: Vec::new(),
+            array_shape: None,
+        });
+    }
+    if identity.is(crate::ROWFILTER_STANDARD_CLASS) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: None,
+            kind: ClassKind::Value,
+            is_sealed: false,
+            is_abstract: false,
+            properties: Vec::new(),
+            methods: [
+                "subsref", "eq", "ne", "lt", "le", "gt", "ge", "and", "or", "not",
+            ]
+            .into_iter()
+            .map(|method| {
+                public_instance_method(
+                    crate::ROWFILTER_STANDARD_CLASS,
+                    StaticMethodName::new(method),
+                )
+            })
+            .collect(),
+            array_shape: None,
+        });
+    }
+    if identity.is(crate::PARQUET_DATASTORE_CLASS) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::HANDLE.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: ["Files", "Folders"]
+                .into_iter()
+                .chain(crate::ParquetDatastoreControl::ALL.map(|control| control.label()))
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes {
+                        set_access: if matches!(
+                            name,
+                            "Folders" | "FileExtensions" | "IncludeSubfolders"
+                        ) {
+                            MemberAccess::Private
+                        } else {
+                            MemberAccess::Public
+                        },
+                        ..PropertyAttributes::default()
+                    },
+                })
+                .collect(),
+            methods: ["hasdata", "preview", "read", "readall", "reset"]
+                .into_iter()
+                .map(|method| {
+                    public_instance_method(
+                        crate::PARQUET_DATASTORE_CLASS,
+                        StaticMethodName::new(method),
+                    )
+                })
+                .collect(),
+            array_shape: None,
+        });
+    }
     if identity.is(standard::TABULAR) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

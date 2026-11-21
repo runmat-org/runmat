@@ -204,6 +204,19 @@ impl AttemptSuccess {
     pub fn validate_for_portable_transport(&self, task: &TaskRequest) -> crate::RunnerResult<()> {
         use runmat_execution::value::{ValueLimits, ValuePayload, ValueTransportContext};
 
+        if matches!(
+            &task.executable,
+            runmat_execution::TaskExecutableIdentity::SelectedLocalParquet(_)
+        ) && !matches!(
+            self,
+            Self::Values { outputs, result_objects, .. }
+                if outputs.is_empty() && result_objects.is_empty()
+        ) {
+            return Err(crate::RunnerError::Invalid(
+                "selected local Parquet cannot publish portable outputs or objects".into(),
+            ));
+        }
+
         let owned = matches!(
             &task.executable,
             runmat_execution::TaskExecutableIdentity::OwnedBuiltin(_)

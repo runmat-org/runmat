@@ -15,6 +15,12 @@ pub(crate) async fn execute(
     operation: LogicalBinaryOperator,
 ) -> BuiltinResult<RootedValue> {
     let contract = contract::binary(operation);
+    if let Some(result) =
+        crate::object::dispatch::try_logical_overload(context, &lhs, Some(&rhs), contract.name)
+            .await?
+    {
+        return Ok(result);
+    }
     let _inputs = RootedValueLease::for_values([&lhs, &rhs].into_iter())
         .map_err(|error| error.into_runtime_error())?;
     match crate::builtins::table::plan_binary(lhs, rhs)

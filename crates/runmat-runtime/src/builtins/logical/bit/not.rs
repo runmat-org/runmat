@@ -55,16 +55,20 @@ pub const FUSION_SPEC: BuiltinFusionSpec = BuiltinFusionSpec {
 #[runtime_builtin(
     name = "not",
     binding_variant = "default",
+    context = true,
     builtin_path = "crate::builtins::logical::bit::not"
 )]
-async fn not_builtin(value: Value) -> crate::BuiltinResult<crate::execution::RootedValue> {
-    super::truth::unary(value, LogicalUnaryOperator::Not).await
+async fn not_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    value: Value,
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    super::truth::unary(runtime.as_ref(), value, LogicalUnaryOperator::Not).await
 }
 
 #[cfg(all(test, feature = "wgpu"))]
 async fn not_host(value: Value) -> crate::BuiltinResult<Value> {
     // Terminal numerical test route: logical outputs contain no GC child.
-    super::truth::unary(value, LogicalUnaryOperator::Not)
+    super::truth::unary(None, value, LogicalUnaryOperator::Not)
         .await
         .map(|owned| owned.with_owned(|value| value))
 }

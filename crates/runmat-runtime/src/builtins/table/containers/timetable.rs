@@ -314,9 +314,25 @@ pub(in crate::builtins::table) fn validate_explicit_row_times(
     value: &Value,
     height: usize,
 ) -> BuiltinResult<()> {
+    let vector_shape = |shape: &[usize]| {
+        shape.first().copied().unwrap_or(1) == height
+            && shape.get(1).copied().unwrap_or(1) == 1
+            && shape.iter().skip(2).all(|&extent| extent == 1)
+    };
     let field = match value {
         Value::Object(object) if object.is_class(runmat_types::standard::DATETIME) => {
-            runmat_value::zoned_datetime::civil_serial(object).map_err(invalid_argument)?
+            if let Some(zoned) = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+                .map_err(invalid_argument)?
+            {
+                return if zoned.len() == height && vector_shape(zoned.shape()) {
+                    Ok(())
+                } else {
+                    Err(invalid_argument(format!(
+                        "array2timetable: RowTimes must be a {height}-by-1 vector"
+                    )))
+                };
+            }
+            object.property(runmat_builtins::DATETIME_SERIAL_PROPERTY)
         }
         Value::Object(object) if object.is_class(runmat_types::standard::DURATION) => {
             object.property(runmat_builtins::DURATION_DAYS_PROPERTY)
@@ -331,12 +347,7 @@ pub(in crate::builtins::table) fn validate_explicit_row_times(
     // an ordinary one-element Tensor just to inspect its geometry.
     let valid = match field {
         Some(Value::Num(_)) => height == 1,
-        Some(Value::Tensor(tensor)) => {
-            tensor.len() == height
-                && tensor.shape().first().copied().unwrap_or(1) == height
-                && tensor.shape().get(1).copied().unwrap_or(1) == 1
-                && tensor.shape().iter().skip(2).all(|&extent| extent == 1)
-        }
+        Some(Value::Tensor(tensor)) => tensor.len() == height && vector_shape(tensor.shape()),
         _ => false,
     };
     if !valid {
@@ -470,11 +481,9 @@ pub(in crate::builtins::table) fn set_timetable_row_times(
         )
     });
     let rows = value_row_count(&times)?;
-    // Data variables can borrow zoned geometry. RowTimes still use the
-    // civil-time selector and must not acquire a zoned backing by that route.
     if let Value::Object(object) = &times {
         if object.is_class(runmat_types::standard::DATETIME) {
-            let _ = runmat_value::zoned_datetime::civil_serial(object).map_err(invalid_argument)?;
+            validate_explicit_row_times(&times, height)?;
         }
     }
     if rows != height {

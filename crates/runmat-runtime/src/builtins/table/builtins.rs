@@ -6,6 +6,7 @@ pub(crate) mod conversions;
 mod indexing;
 mod io;
 mod predicates;
+pub(crate) mod row_filter;
 mod selectors;
 pub(crate) mod tall;
 mod timetable;

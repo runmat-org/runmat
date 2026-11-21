@@ -581,6 +581,17 @@ impl ExactObjectBuilder {
     ) -> Result<usize, ExactHostNumericAllocationError> {
         NativeObjectPayload::analyzer_report_requested_bytes(report)
     }
+    pub fn parquet_datastore_cursor_requested_bytes() -> usize {
+        NativeObjectPayload::parquet_datastore_cursor_requested_bytes()
+    }
+    pub fn try_set_parquet_datastore_cursor(
+        &mut self,
+        cursor: super::super::ParquetDatastoreCursor,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<bool, ExactHostNumericAllocationError> {
+        let value = NativeObjectPayload::parquet_datastore_cursor_exact(cursor, permit)?;
+        Ok(self.try_set_native(value))
+    }
     pub fn try_set_analyzer_report_evidence(
         &mut self,
         report: super::super::AnalyzerReportEvidence,

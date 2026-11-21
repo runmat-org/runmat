@@ -388,6 +388,25 @@ impl FsProvider for SelectedFsProvider {
             .read_version_range(path, version, size, snapshot, offset, length)
             .await
     }
+
+    fn supports_version_range_into(&self) -> bool {
+        self.read && self.inner.supports_version_range_into()
+    }
+
+    fn read_version_range_into(
+        &self,
+        path: &Path,
+        version: &str,
+        size: u64,
+        snapshot: &str,
+        offset: u64,
+        destination: &mut [u8],
+    ) -> io::Result<()> {
+        self.require_read()?;
+        self.require_absolute(path)?;
+        self.inner
+            .read_version_range_into(path, version, size, snapshot, offset, destination)
+    }
     async fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
         self.require_write()?;
         self.require_absolute(path)?;

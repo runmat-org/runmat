@@ -33,6 +33,7 @@ pub fn ensure_table_class_registered() {
         register_plain_object_class(TIMERANGE_CLASS, &["Start", "End", "Inclusivity"]);
         register_plain_object_class(VARTYPE_CLASS, &["Type"]);
         register_plain_object_class(ROWFILTER_CLASS, &["Variables", "Predicate"]);
+        register_plain_object_class(runmat_builtins::ROWFILTER_STANDARD_CLASS, &[]);
         register_plain_object_class(
             ARRAY_DATASTORE_CLASS,
             &["Data", "ReadSize", "IterationDimension", "OutputType"],
@@ -48,7 +49,15 @@ pub fn ensure_table_class_registered() {
                 "UniformRead",
             ],
         );
-        register_plain_object_class(PARQUET_DATASTORE_CLASS, &["Files", "ReadSize", "BlockSize"]);
+        let mut parquet_properties = vec!["Files", "Folders"];
+        parquet_properties
+            .extend(runmat_builtins::ParquetDatastoreControl::ALL.map(|field| field.label()));
+        register_descriptor_class(
+            PARQUET_DATASTORE_CLASS,
+            &parquet_properties,
+            Some(standard::HANDLE),
+        );
+        register_descriptor_class(runmat_builtins::FILE_SET_CLASS, &[], Some(standard::HANDLE));
         register_plain_object_class(UITABLE_CLASS, &["Data", "ColumnName", "RowName"]);
     });
 }
@@ -103,6 +112,14 @@ fn register_tabular_class(name: runmat_types::StaticClassIdentity) {
 }
 
 fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property_names: &[&str]) {
+    register_descriptor_class(name, property_names, None);
+}
+
+fn register_descriptor_class(
+    name: runmat_types::StaticClassIdentity,
+    property_names: &[&str],
+    parent: Option<runmat_types::StaticClassIdentity>,
+) {
     let mut properties = HashMap::new();
     for property_name in property_names {
         properties.insert(
@@ -114,7 +131,13 @@ fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property
                 is_constant: false,
                 is_dependent: false,
                 get_access: MemberAccess::Public,
-                set_access: MemberAccess::Public,
+                set_access: if name == PARQUET_DATASTORE_CLASS
+                    && matches!(*property_name, "Folders" | "FileExtensions" | "IncludeSubfolders")
+                {
+                    MemberAccess::Private
+                } else {
+                    MemberAccess::Public
+                },
                 default_value: None,
             },
         );
@@ -125,9 +148,15 @@ fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property
             display: None,
             events: Default::default(),
             name: name.into(),
-            parent: None,
+            parent: parent.map(runmat_types::StaticClassIdentity::owned),
             properties,
-            methods: HashMap::new(),
+            methods: if name == PARQUET_DATASTORE_CLASS
+                || name == runmat_builtins::ROWFILTER_STANDARD_CLASS
+            {
+                crate::class_registry::standard_runtime_methods(name)
+            } else {
+                HashMap::new()
+            },
         },
     );
 }
