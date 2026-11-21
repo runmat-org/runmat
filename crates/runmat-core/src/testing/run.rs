@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use runmat_runtime::context::RuntimeObservationClockMode;
 use runmat_test::context::TestExecutionContext;
-use runmat_test::descriptor::{ProcedureKind, TestSelector};
+use runmat_test::descriptor::{FixtureScope, ProcedureKind, TestSelector};
 use runmat_test::discovery::{FrozenTestRunSnapshot, TestDiscovery};
 use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEvent, TestEventPayload};
 use runmat_test::identity::{TestId, TestIdentityInput};
@@ -195,6 +195,19 @@ impl RunMatSession {
             None => Vec::new(),
         };
         let shared = SharedFixtures::materialize(self, &catalog, &mut discovery, &control).await?;
+        // Method descriptors name their defining files, which can be
+        // ancestors. Construction authority belongs to the discovered suite.
+        let selected_classes = discovery
+            .suites
+            .iter()
+            .filter(|suite| {
+                suite
+                    .tests
+                    .iter()
+                    .any(|test| test.procedure.kind == ProcedureKind::Method)
+            })
+            .map(|suite| (suite.id.clone(), suite.source.clone()))
+            .collect::<BTreeMap<_, _>>();
         let plan =
             discovery.into_plan_with_local_shared_fixtures("runmat-core", &shared.retained)?;
         let parameters = plan
@@ -265,7 +278,28 @@ impl RunMatSession {
                 .select(&fixture_runtime, shared.group(&group.id), &prebuilt)
                 .await?;
             executor.bind_shared_fixture_receivers(active_shared.retained_receivers());
-            let case = LifecycleCase {
+            let class_source = selected_classes.get(&suite.id);
+            let admitted_class = executor.prepare_class_case(class_source).await;
+            let class_scope = FixtureScopeKey {
+                scope: FixtureScope::Class,
+                identity: group.id.as_str().to_owned(),
+            };
+            let phase_scope = |scope: FixtureScope, fixture_id: &str| {
+                if class_source.is_some() && scope == FixtureScope::Class {
+                    class_scope.clone()
+                } else {
+                    FixtureScopeKey {
+                        scope,
+                        identity: if class_source.is_some() && scope == FixtureScope::Test {
+                            test.id.as_str()
+                        } else {
+                            fixture_id
+                        }
+                        .to_owned(),
+                    }
+                }
+            };
+            let mut case = LifecycleCase {
                 context: TestExecutionContext {
                     run_id: plan.run_id.clone(),
                     test_id: test.id.clone(),
@@ -277,10 +311,7 @@ impl RunMatSession {
                     .iter()
                     .filter_map(|fixture| {
                         fixture.setup.clone().map(|procedure| LifecycleStep {
-                            scope: FixtureScopeKey {
-                                scope: fixture.scope,
-                                identity: fixture.id.as_str().to_owned(),
-                            },
+                            scope: phase_scope(fixture.scope, fixture.id.as_str()),
                             procedure,
                         })
                     })
@@ -291,19 +322,33 @@ impl RunMatSession {
                     .iter()
                     .filter_map(|fixture| {
                         fixture.teardown.clone().map(|procedure| LifecycleStep {
-                            scope: FixtureScopeKey {
-                                scope: fixture.scope,
-                                identity: fixture.id.as_str().to_owned(),
-                            },
+                            scope: phase_scope(fixture.scope, fixture.id.as_str()),
                             procedure,
                         })
                     })
                     .collect(),
             };
+            if class_source.is_some() {
+                // The method receives a copy only after all class setup
+                // has completed on the selected class-level receiver.
+                case.setups.sort_by_key(|step| step.scope.scope);
+            }
             let started = clock.as_ref().and_then(|clock| clock.observe());
-            let outcome = lifecycle
-                .execute(&case, &mut executor, &cancellation, &mut sink)
-                .await;
+            let outcome = if admitted_class {
+                lifecycle
+                    .execute_with_admitted_class(
+                        &case,
+                        &mut executor,
+                        &cancellation,
+                        &mut sink,
+                        &class_scope,
+                    )
+                    .await
+            } else {
+                lifecycle
+                    .execute(&case, &mut executor, &cancellation, &mut sink)
+                    .await
+            };
             let duration = clock
                 .as_ref()
                 .zip(started)

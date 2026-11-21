@@ -109,6 +109,51 @@ impl LifecycleEngine {
         S: EventSink,
         C: CancellationProbe,
     {
+        self.execute_selected(case, executor, cancellation, events, None, hook)
+            .await
+    }
+
+    /// The scheduler has already constructed the actual class receiver.
+    /// Its declared class teardown is active even if it has no setup method.
+    pub async fn execute_with_admitted_class<E, S, C>(
+        &self,
+        case: &LifecycleCase,
+        executor: &mut E,
+        cancellation: &C,
+        events: &mut SequencedEventSink<'_, S>,
+        class_scope: &FixtureScopeKey,
+    ) -> LifecycleOutcome
+    where
+        E: TestExecutor,
+        S: EventSink,
+        C: CancellationProbe,
+    {
+        debug_assert_eq!(class_scope.scope, FixtureScope::Class);
+        self.execute_selected(
+            case,
+            executor,
+            cancellation,
+            events,
+            Some(class_scope),
+            None,
+        )
+        .await
+    }
+
+    async fn execute_selected<E, S, C>(
+        &self,
+        case: &LifecycleCase,
+        executor: &mut E,
+        cancellation: &C,
+        events: &mut SequencedEventSink<'_, S>,
+        class_scope: Option<&FixtureScopeKey>,
+        hook: Option<&mut dyn RunTestMethodHook>,
+    ) -> LifecycleOutcome
+    where
+        E: TestExecutor,
+        S: EventSink,
+        C: CancellationProbe,
+    {
         let test_scope = FixtureScopeKey {
             scope: FixtureScope::Test,
             identity: case.context.test_id.as_str().to_owned(),
@@ -124,6 +169,9 @@ impl LifecycleEngine {
             active_keys: BTreeSet::new(),
             executed: Vec::new(),
         };
+        if let Some(scope) = class_scope {
+            progress.admit_scope(scope);
+        }
 
         events.emit(TestEventPayload::TestStarted {
             test_id: case.context.test_id.clone(),

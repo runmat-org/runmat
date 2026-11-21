@@ -9,7 +9,9 @@ use runmat_runtime::testing::{
     RuntimeTeardownAction, RuntimeTeardownInvocation,
 };
 use runmat_test::context::TestCommand;
-use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
+use runmat_test::descriptor::{
+    FixtureScope, ParameterDescriptor, ProcedureDescriptor, ProcedureKind, SourceDescriptor,
+};
 use runmat_test::executor::{
     ExecutionFailure, ExecutionFault, ExecutionFuture, ExecutionRequest, ExecutionResponse,
     TestExecutor,
@@ -17,6 +19,7 @@ use runmat_test::executor::{
 use runmat_test::identity::TestId;
 use runmat_test::protocol::ProtocolLimits;
 
+use crate::session::RetainedTestClassExecution;
 use crate::{ExecutableUnit, InvocationControl, ProcedureInvocation, RunError, RunMatSession};
 
 use super::source_catalog::TestSourceCatalog;
@@ -32,6 +35,15 @@ enum RetainedTestCallbackRoute {
     Runtime {
         runtime: runmat_runtime::context::RuntimeContext,
         callable: runmat_runtime::call::descriptor::RepeatableCallable,
+    },
+}
+
+enum TestProcedureInvocation<'a> {
+    Ordinary(ProcedureInvocation),
+    Class {
+        selected: &'a RetainedTestClassExecution,
+        receiver: &'a RootedValue,
+        parameters: &'a [ParameterDescriptor],
     },
 }
 
@@ -53,6 +65,7 @@ pub struct CoreTestExecutor<'a> {
     local_artifacts: Option<LocalTestArtifacts>,
     record_passing: bool,
     shared_fixture_receivers: Rc<[RootedValue]>,
+    selected_class: Option<Result<Box<RetainedTestClassExecution>, ExecutionFailure>>,
 }
 
 impl<'a> CoreTestExecutor<'a> {
@@ -77,6 +90,7 @@ impl<'a> CoreTestExecutor<'a> {
             local_artifacts: None,
             record_passing: false,
             shared_fixture_receivers: Rc::default(),
+            selected_class: None,
         }
     }
 
@@ -94,6 +108,44 @@ impl<'a> CoreTestExecutor<'a> {
 
     pub(super) fn bind_shared_fixture_receivers(&mut self, fixtures: Rc<[RootedValue]>) {
         self.shared_fixture_receivers = fixtures;
+    }
+
+    pub(super) async fn prepare_class_case(
+        &mut self,
+        class_source: Option<&SourceDescriptor>,
+    ) -> bool {
+        self.selected_class = None;
+        let Some(class_source) = class_source else {
+            return false;
+        };
+        let selected = self.construct_class_case(class_source).await.map(Box::new);
+        let admitted = selected.is_ok();
+        self.selected_class = Some(selected);
+        admitted
+    }
+
+    async fn construct_class_case(
+        &mut self,
+        source: &SourceDescriptor,
+    ) -> Result<RetainedTestClassExecution, ExecutionFailure> {
+        let class = runmat_types::ClassIdentity::new(&source.semantic_path)
+            .map_err(|source| uncaught(source.to_string()))?;
+        let executable = self.catalog.executable_source(source).map_err(uncaught)?;
+        let unit = self
+            .session
+            .compile_test_executable_unit(executable, source, self.catalog.snapshot(), false)
+            .await
+            .map_err(run_error_failure)?;
+        self.units
+            .entry(format!(
+                "{}:{}",
+                source.owner_identity, source.relative_path
+            ))
+            .or_insert_with(|| unit.clone());
+        self.session
+            .construct_retained_test_class(unit, class, &self.control)
+            .await
+            .map_err(run_error_failure)
     }
 
     pub(super) fn take_exceptions(&mut self) -> BTreeMap<u64, RuntimeErrorOwner> {
@@ -150,6 +202,19 @@ impl<'a> CoreTestExecutor<'a> {
             return self.execute_runtime_teardown(request, teardown).await;
         }
 
+        if let Some(selected) = self.selected_class.take() {
+            let mut selected = match selected {
+                Ok(selected) => selected,
+                Err(error) => {
+                    self.selected_class = Some(Err(error.clone()));
+                    return Err(error);
+                }
+            };
+            let outcome = self.execute_class_phase(request, &mut selected).await;
+            self.selected_class = Some(Ok(selected));
+            return outcome;
+        }
+
         let unit = self.unit_for(&request.procedure).await?;
         let parameters = self
             .parameters
@@ -163,8 +228,39 @@ impl<'a> CoreTestExecutor<'a> {
             parameters,
         )
         .map_err(|error| run_error_failure(RunError::Runtime(error)))?;
-        self.execute_invocation(request, unit, invocation, failure_receiver)
-            .await
+        self.execute_invocation(
+            request,
+            unit,
+            TestProcedureInvocation::Ordinary(invocation),
+            failure_receiver,
+        )
+        .await
+    }
+
+    async fn execute_class_phase(
+        &mut self,
+        request: &ExecutionRequest,
+        selected: &mut RetainedTestClassExecution,
+    ) -> Result<ExecutionResponse, ExecutionFailure> {
+        let receiver = selected
+            .receiver(request.scope.scope == FixtureScope::Class)
+            .map_err(run_error_failure)?;
+        let parameters = self
+            .parameters
+            .get(&request.context.test_id)
+            .cloned()
+            .unwrap_or_default();
+        self.execute_invocation(
+            request,
+            selected.unit().clone(),
+            TestProcedureInvocation::Class {
+                selected,
+                receiver: &receiver,
+                parameters: &parameters,
+            },
+            Some(receiver.clone()),
+        )
+        .await
     }
 
     async fn unit_for(
@@ -211,7 +307,7 @@ impl<'a> CoreTestExecutor<'a> {
         &mut self,
         request: &ExecutionRequest,
         unit: ExecutableUnit,
-        invocation: ProcedureInvocation,
+        invocation: TestProcedureInvocation<'_>,
         failure_receiver: Option<RootedValue>,
     ) -> Result<ExecutionResponse, ExecutionFailure> {
         let runtime = self.session.runtime_context().clone();
@@ -251,10 +347,28 @@ impl<'a> CoreTestExecutor<'a> {
             handle.bind_shared_fixture_receivers(Rc::clone(&self.shared_fixture_receivers));
         }
         reset_console_output(&runtime);
-        let result = self
-            .session
-            .invoke_executable(&unit, invocation, &self.control)
-            .await;
+        let result = match invocation {
+            TestProcedureInvocation::Ordinary(invocation) => {
+                self.session
+                    .invoke_executable(&unit, invocation, &self.control)
+                    .await
+            }
+            TestProcedureInvocation::Class {
+                selected,
+                receiver,
+                parameters,
+            } => {
+                selected
+                    .invoke(
+                        self.session,
+                        &request.procedure,
+                        receiver,
+                        parameters,
+                        &self.control,
+                    )
+                    .await
+            }
+        };
         for id in previous_callbacks..callbacks.registration_count() {
             self.failure_callback_units.insert(id as u64, unit.clone());
         }
@@ -444,7 +558,9 @@ impl<'a> CoreTestExecutor<'a> {
                 .execute_invocation(
                     request,
                     teardown.unit,
-                    ProcedureInvocation::retained_callable(callback, arguments),
+                    TestProcedureInvocation::Ordinary(ProcedureInvocation::retained_callable(
+                        callback, arguments,
+                    )),
                     None,
                 )
                 .await;

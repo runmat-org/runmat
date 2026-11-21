@@ -81,7 +81,10 @@ impl AdmittedSelectedMethodFrame {
 }
 
 impl RuntimeContext {
-    pub(crate) fn with_selected_method_body(
+    /// Entrust the selected executor with a receiver-method intent. Entry
+    /// must still authenticate the exact receiver declaration and body lease.
+    #[doc(hidden)]
+    pub fn with_selected_method_body(
         mut self,
         facts: Rc<runmat_value::SelectedObjectClassFacts>,
         owner: runmat_types::ClassMethodOwner,

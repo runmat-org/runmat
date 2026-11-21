@@ -196,18 +196,50 @@ end"#;
             .write_project_path("/suite/fixture-support/marker", b"")
             .unwrap();
         let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.PathFixture('fixture-support')}) SharedPathTest < matlab.unittest.TestCase
+  properties
+    ClassState = 0
+    MethodState = 0
+  end
+  methods(TestClassSetup)
+    function prepareClass(testCase)
+      assert(testCase.ClassState == 0 && testCase.MethodState == 0);
+      testCase.ClassState = 41;
+    end
+  end
+  methods(TestMethodSetup)
+    function prepareMethod(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 0);
+      testCase.MethodState = 17;
+    end
+  end
   methods(Test, TestTags={'fixture-owned'})
     function testFirst(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 17);
+      testCase.MethodState = 19;
       fixture = testCase.getSharedTestFixtures();
       assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));
       assert(contains(fixture.Folders(1), 'fixture-support'));
       assert(contains(path(), 'fixture-support'));
     end
     function testSecond(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 17);
+      testCase.MethodState = 19;
       fixture = testCase.getSharedTestFixtures("matlab.unittest.fixtures.PathFixture");
       assert(contains(fixture.Folders(1), 'fixture-support'));
       assert(isempty(testCase.getSharedTestFixtures("matlab.unittest.fixtures.TemporaryFolderFixture")));
       assert(contains(path(), 'fixture-support'));
+    end
+  end
+  methods(TestMethodTeardown)
+    function finishMethod(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 19);
+      disp('retained-method-teardown');
+    end
+  end
+  methods(TestClassTeardown)
+    function finishClass(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 0);
+      disp('retained-class-teardown');
     end
   end
 end"#;
@@ -239,6 +271,13 @@ end"#;
             "{:?}",
             run.results
         );
+        for result in &run.results {
+            let output = &result.attempts[0].output;
+            assert_eq!(output.matches("retained-method-teardown").count(), 1);
+        }
+        assert!(run.results.iter().any(|result| result.attempts[0]
+            .output
+            .contains("retained-class-teardown")));
         assert!(
             runmat_test::plan::validate_plan(&run.plan).is_err(),
             "the live class fixture cannot be replayed by a portable worker"

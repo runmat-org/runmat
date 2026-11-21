@@ -1,0 +1,238 @@
+//! One local class-test lifecycle retains its selected source graph.
+
+use runmat_runtime::call::BuiltinArguments;
+use runmat_runtime::context::RuntimeContext;
+use runmat_runtime::execution::RootedValue;
+use runmat_runtime::object::protocol::{
+    resolve_declared_object_method, ObjectAccessContext, ResolvedObjectMethodTarget,
+};
+use runmat_runtime::testing::SelectedTestClassInstance;
+use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
+use runmat_types::{ClassIdentity, FunctionId, MethodName};
+use runmat_value::BoundFunctionBinding;
+
+use super::{
+    ensure_invocation_allowed, runtime_error, DirectInvocation, InvocationResult,
+    PreparedDirectExecutable, RunError, RunMatSession,
+};
+use crate::{ExecutableUnit, InvocationControl};
+
+pub(crate) struct RetainedTestClassExecution {
+    unit: ExecutableUnit,
+    prepared: PreparedDirectExecutable,
+    class: SelectedTestClassInstance,
+    method: Option<SelectedTestClassInstance>,
+}
+
+impl RunMatSession {
+    pub(crate) async fn construct_retained_test_class(
+        &mut self,
+        unit: ExecutableUnit,
+        class: ClassIdentity,
+        control: &InvocationControl,
+    ) -> Result<RetainedTestClassExecution, RunError> {
+        let source = unit.primary_source_id().map_err(case_error)?;
+        let function = unit
+            .source_constructor_function_id(&class, source)
+            .ok_or_else(|| {
+                case_error("the frozen test class source does not own this constructor")
+            })?;
+        let prepared = self.prepare_direct_executable(&unit)?;
+        let runtime = prepared.runtime.clone();
+        let binding = prepared
+            .bytecode
+            .function_registry
+            .exact_bound_binding(function)
+            .ok_or_else(|| case_error("the selected test class constructor has no live binding"))?;
+        let arguments = BuiltinArguments::from_borrowed(&[], Some(&runtime))?;
+        let output = self
+            .invoke_retained_test_binding(
+                &unit,
+                &prepared,
+                &runtime,
+                binding.clone(),
+                arguments,
+                1,
+                control,
+            )
+            .await?
+            .try_into_single()?;
+        let class = SelectedTestClassInstance::admit(&runtime, class, binding, output)?;
+        Ok(RetainedTestClassExecution {
+            unit,
+            prepared,
+            class,
+            method: None,
+        })
+    }
+
+    async fn invoke_retained_test_binding(
+        &mut self,
+        unit: &ExecutableUnit,
+        prepared: &PreparedDirectExecutable,
+        runtime: &RuntimeContext,
+        binding: BoundFunctionBinding,
+        arguments: BuiltinArguments,
+        requested_outputs: usize,
+        control: &InvocationControl,
+    ) -> InvocationResult {
+        ensure_invocation_allowed(control, runtime)?;
+        let _input = self.install_lifecycle_input();
+        let mut result = runtime
+            .scope(self.invoke_executable_in_context(
+                unit,
+                DirectInvocation::Bound {
+                    binding,
+                    arguments,
+                    requested_outputs,
+                },
+                control,
+                runtime,
+                &prepared.bytecode,
+                None,
+            ))
+            .await;
+        if let Some(host) = runtime.service_ports().host() {
+            if let Err(failure) = host.check_execution() {
+                result = Err(failure.into());
+            }
+        }
+        self.settle_executable_lifecycle(result).await
+    }
+}
+
+impl RetainedTestClassExecution {
+    pub(crate) fn unit(&self) -> &ExecutableUnit {
+        &self.unit
+    }
+
+    pub(crate) fn receiver(&mut self, class_level: bool) -> Result<RootedValue, RunError> {
+        if class_level {
+            return Ok(self.class.receiver().clone());
+        }
+        if self.method.is_none() {
+            self.method = Some(self.class.copy_for_method(&self.prepared.runtime)?);
+        }
+        Ok(self
+            .method
+            .as_ref()
+            .expect("selected method instance")
+            .receiver()
+            .clone())
+    }
+
+    pub(crate) async fn invoke(
+        &self,
+        session: &mut RunMatSession,
+        procedure: &ProcedureDescriptor,
+        receiver: &RootedValue,
+        parameters: &[ParameterDescriptor],
+        control: &InvocationControl,
+    ) -> InvocationResult {
+        let name = match procedure.kind {
+            ProcedureKind::Method => procedure.semantic_path.rsplit('/').next(),
+            ProcedureKind::Fixture | ProcedureKind::Teardown => {
+                Some(procedure.display_name.as_str())
+            }
+            _ => None,
+        }
+        .ok_or_else(|| case_error("the selected test procedure is not an instance method"))?;
+        let runtime = &self.prepared.runtime;
+        let method = {
+            let _selected = runtime.enter();
+            resolve_declared_object_method(
+                receiver.value(),
+                &MethodName::from(name),
+                &ObjectAccessContext::default(),
+            )?
+        }
+        .ok_or_else(|| case_error("the selected test instance has no matching method"))?;
+        let ResolvedObjectMethodTarget::Selected(facts, owner, binding) = method.target else {
+            return Err(case_error(
+                "the test method does not belong to the frozen class product",
+            ));
+        };
+        let id = FunctionId(binding.function);
+        let function = self
+            .unit
+            .mir()
+            .functions
+            .get(&id)
+            .filter(|code| code.class_method_owner.as_ref() == Some(&owner))
+            .ok_or_else(|| {
+                case_error("the selected test method has no original compiler definition")
+            })?;
+        self.unit
+            .source_map()
+            .entries()
+            .iter()
+            .find(|source| source.source_id == function.source)
+            .filter(|source| {
+                source.owner_identity == procedure.source.owner_identity
+                    && source.relative_path == procedure.source.relative_path
+            })
+            .ok_or_else(|| {
+                case_error("the selected method source differs from the frozen discovery result")
+            })?;
+        if function.span.start != procedure.source.span.start_byte as usize
+            || function.span.end != procedure.source.span.end_byte as usize
+        {
+            return Err(case_error(
+                "the selected method span differs from the frozen discovery result",
+            ));
+        }
+        let code = self
+            .prepared
+            .bytecode
+            .function_registry
+            .get_owned(
+                id,
+                binding.authority.local_lease(id.0).ok_or_else(|| {
+                    case_error("the selected test method has no definition lease")
+                })?,
+            )
+            .ok_or_else(|| {
+                case_error("the selected method's original definition is unavailable")
+            })?;
+        let [_, inputs @ ..] = code.input_slots.as_slice() else {
+            return Err(case_error(
+                "the selected test method has no receiver parameter",
+            ));
+        };
+        let mut args = Vec::with_capacity(code.input_slots.len());
+        args.push(receiver.value().clone());
+        for slot in inputs {
+            let name = code
+                .var_names
+                .get(slot)
+                .ok_or_else(|| case_error("the selected test parameter has no name"))?;
+            let value = parameters
+                .iter()
+                .find(|parameter| &parameter.name == name)
+                .ok_or_else(|| {
+                    case_error("the selected test method parameter was not discovered")
+                })?;
+            args.push(crate::testing::test_parameter_from_json(&value.value).map_err(case_error)?);
+        }
+        let arguments = BuiltinArguments::from_borrowed(&args, Some(runtime))?;
+        let runtime = runtime
+            .clone()
+            .with_selected_object_class(facts.clone())
+            .with_selected_method_body(facts, owner, binding.clone());
+        session
+            .invoke_retained_test_binding(
+                &self.unit,
+                &self.prepared,
+                &runtime,
+                binding,
+                arguments,
+                0,
+                control,
+            )
+            .await
+    }
+}
+
+fn case_error(message: impl Into<String>) -> RunError {
+    runtime_error("RunMat:Testing:SelectedTestCase", message)
+}

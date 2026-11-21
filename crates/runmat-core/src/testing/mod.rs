@@ -13,6 +13,7 @@ mod shared_fixtures;
 mod source_catalog;
 mod snapshot_environment;
 mod value;
+pub(crate) use value::from_json as test_parameter_from_json;
 
 pub use attempt::CoreTestAttempt;
 pub use executor::CoreTestExecutor;

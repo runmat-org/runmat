@@ -178,6 +178,47 @@ pub(crate) fn invoke_selected_graph_bound_in_context(
     )
 }
 
+/// Enter an already admitted local definition graph with its selected root
+/// binding. A session host keeping a live receiver can reuse the same graph
+/// for several method turns without remapping or republishing the receiver.
+#[doc(hidden)]
+pub async fn invoke_local_retained_bound_in_context(
+    runtime: runmat_runtime::context::RuntimeContext,
+    binding: runmat_value::BoundFunctionBinding,
+    arguments: runmat_runtime::call::RootedFunctionArguments,
+    requested_outputs: usize,
+    registry: &FunctionRegistry,
+    dynamic_admission: DynamicEvalAdmissionPort,
+) -> VmResult<runmat_runtime::execution::RootedValueSequence> {
+    let function = runmat_hir::FunctionId(binding.function);
+    let registry = registry
+        .owned_view(function, &binding.authority)
+        .ok_or_else(|| {
+            mex(
+                "UnavailableBoundFunction",
+                "retained class procedure has no live definition graph",
+            )
+        })?;
+    let driver = ProcessContinuationDriver::new_with_dynamic_admission_in_context(
+        &runtime,
+        Some(dynamic_admission),
+    )?;
+    let handle = driver.handle();
+    driver
+        .drive_in_context(&runtime, || {
+            invoke_selected_graph_bound_in_context(
+                runtime.clone(),
+                binding,
+                arguments,
+                requested_outputs,
+                registry,
+                None,
+                Some(handle),
+            )
+        })?
+        .await
+}
+
 /// Host-selected source admission remains invocation-local across queued
 /// semantic calls. Imported pure selected products may have no local source
 /// capability; that absence must remain explicit until source is demanded.

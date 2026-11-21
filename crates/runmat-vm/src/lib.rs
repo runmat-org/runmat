@@ -96,11 +96,11 @@ pub use interpreter::runner::{
 };
 pub use interpreter::runner::{
     interpret_resume_in_context, interpret_resume_with_dynamic_admission_in_context,
-    interpret_resume_with_environment_in_context, prepare_admitted_execution_metadata,
-    prepare_admitted_execution_metadata_batch, prepare_admitted_execution_metadata_for_class_batch,
-    prepare_native_execution_metadata, unresolved_admitted_class_parents,
-    unresolved_admitted_class_parents_for, DynamicResumeSelection, SelectedClassProduct,
-    SelectedDeclarationProduct,
+    interpret_resume_with_environment_in_context, invoke_local_retained_bound_in_context,
+    prepare_admitted_execution_metadata, prepare_admitted_execution_metadata_batch,
+    prepare_admitted_execution_metadata_for_class_batch, prepare_native_execution_metadata,
+    unresolved_admitted_class_parents, unresolved_admitted_class_parents_for,
+    DynamicResumeSelection, SelectedClassProduct, SelectedDeclarationProduct,
 };
 pub use interpreter::state::{
     InterpreterCompletionBoundary, InterpreterOutcome, InterpreterResumeState, InterpreterState,
