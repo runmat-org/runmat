@@ -215,12 +215,14 @@ fn strip_stmt(stmt: &Stmt) -> Stmt {
             attributes,
             name,
             super_class,
+            direct_superclasses,
             members,
             ..
         } => Stmt::ClassDef {
             attributes: attributes.clone(),
             name: name.clone(),
             super_class: super_class.clone(),
+            direct_superclasses: direct_superclasses.clone(),
             members: members.iter().map(strip_class_member).collect(),
             span: Span::default(),
         },

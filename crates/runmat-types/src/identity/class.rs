@@ -413,6 +413,8 @@ pub mod standard {
         StaticClassIdentity::new("matlab.unittest.TestSuite");
     pub const UNIT_TEST_RUNNER_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.TestRunnerPlugin");
+    pub const UNIT_TEST_PARALLELIZABLE: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.unittest.plugins.Parallelizable");
     pub const UNIT_TEST_XML_PLUGIN: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.plugins.XMLPlugin");
     pub const UNIT_TEST_RECORDING_PLUGIN: StaticClassIdentity =

@@ -53,4 +53,5 @@ pub use terminator::*;
 /// Version 16 adds external deferred targets (`MirRvalue::ExternalFuture`).
 /// Version 18 retains original program-source ownership on class declarations.
 /// Version 20 carries optional results for bare selected method statements.
-pub const MIR_SCHEMA_VERSION: u16 = 20;
+/// Version 21 retains ordered direct-superclass declarations for staged code.
+pub const MIR_SCHEMA_VERSION: u16 = 21;

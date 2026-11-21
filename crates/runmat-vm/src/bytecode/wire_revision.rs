@@ -12,6 +12,26 @@ pub enum InstructionWireRevision {
 }
 
 impl InstructionWireRevision {
+    /// Choose the paired wire for fresh compiler output. Imported artifacts
+    /// must instead preserve their separately admitted original revision.
+    pub fn for_compiled_instructions<'a>(
+        mut instructions: impl Iterator<Item = &'a Instr>,
+    ) -> Self {
+        if instructions.any(|instruction| {
+            matches!(
+                instruction,
+                Instr::RegisterClass {
+                    direct_superclasses: Some(_),
+                    ..
+                }
+            )
+        }) {
+            Self::DirectSuperclasses
+        } else {
+            Self::default()
+        }
+    }
+
     pub fn from_pair(bytecode: u16, registry: u16) -> Option<Self> {
         match (bytecode, registry) {
             (27, 19) => Some(Self::Legacy),

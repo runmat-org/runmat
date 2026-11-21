@@ -96,6 +96,7 @@ pub(super) fn lower_selected_root_default_constructor(
     let Some(Stmt::ClassDef {
         name: declared,
         super_class: None,
+        direct_superclasses: None,
         members,
         span,
         ..

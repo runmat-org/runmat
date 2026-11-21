@@ -122,6 +122,7 @@ pub fn prepare_selected_class_projection(
             },
         );
     }
+    add_staged_plugin_bases(&mut proposed)?;
     // Builtin classes are the only external ancestry admitted here. A
     // selected custom parent must be in the same exact product projection.
     let baseline = RuntimeClassState::default();
@@ -249,6 +250,9 @@ fn register_classes(
         super::retained::note_default_roots(&registration.class);
     }
     let retired = super::with_state_mut(|state| {
+        if matches!(parent_admission, preflight::ParentAdmission::Closed) {
+            add_staged_plugin_bases(&mut proposed)?;
+        }
         let order = preflight::validate(&proposed, state, parent_admission)?;
         let mut retired = Vec::with_capacity(order.len());
         for name in order {
@@ -278,6 +282,74 @@ fn register_classes(
         Ok::<_, crate::RuntimeError>(retired)
     })?;
     drop(retired);
+    Ok(())
+}
+
+fn staged_plugin_base_identities() -> [runmat_types::StaticClassIdentity; 2] {
+    use runmat_types::standard::*;
+    [UNIT_TEST_RUNNER_PLUGIN, UNIT_TEST_PARALLELIZABLE]
+}
+
+fn staged_plugin_parents(identity: runmat_types::StaticClassIdentity) -> DirectSuperclasses {
+    use runmat_types::standard::*;
+    if identity == UNIT_TEST_PARALLELIZABLE {
+        DirectSuperclasses {
+            names: Vec::new(),
+            handle_compatible: Some(true),
+        }
+    } else {
+        DirectSuperclasses {
+            names: vec![HANDLE.owned()],
+            handle_compatible: None,
+        }
+    }
+}
+
+/// The compiled multi-parent product can retain these framework superclass
+/// declarations. They install no plugin methods, constructors or providers.
+/// Ordinary one-parent products do not enter this staged route.
+fn add_staged_plugin_bases(
+    proposed: &mut BTreeMap<ClassIdentity, CheckedClassRegistration<DirectSuperclasses>>,
+) -> Result<(), crate::RuntimeError> {
+    use runmat_types::standard::UNIT_TEST_PARALLELIZABLE;
+    let staged = proposed.values().any(|reg| {
+        reg.class.parent.names.len() > 1
+            && reg
+                .class
+                .parent
+                .names
+                .iter()
+                .any(|name| name.is(UNIT_TEST_PARALLELIZABLE))
+    });
+    if !staged {
+        return Ok(());
+    }
+    for identity in staged_plugin_base_identities() {
+        if proposed.contains_key(&identity.owned()) {
+            return Err(error(
+                "RunMat:ClassProductInvalid",
+                "a selected source cannot replace a framework plugin superclass",
+            ));
+        }
+        let name = identity.owned();
+        proposed.insert(
+            name.clone(),
+            CheckedClassRegistration {
+                class: RuntimeClass {
+                    name,
+                    parent: staged_plugin_parents(identity),
+                    display: None,
+                    properties: Default::default(),
+                    events: Default::default(),
+                    methods: Default::default(),
+                },
+                is_abstract: true,
+                is_sealed: false,
+                method_bindings: Default::default(),
+                enumerations: Default::default(),
+            },
+        );
+    }
     Ok(())
 }
 

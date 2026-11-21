@@ -93,7 +93,15 @@ fn compile_with_bound_analysis(
         #[cfg(feature = "native-accel")]
         stage_analysis,
     )?;
-    let function_registry = FunctionRegistry::new(bound_functions.clone());
+    let mut function_registry = FunctionRegistry::new(bound_functions.clone());
+    let artifact_revision = super::InstructionWireRevision::for_compiled_instructions(
+        c.instructions.iter().chain(
+            bound_functions
+                .values()
+                .flat_map(|function| &function.instructions),
+        ),
+    );
+    function_registry.artifact_revision = artifact_revision;
     #[cfg(feature = "native-accel")]
     function_registry.finalize_selected_image_views();
     let (mut var_names, initially_unassigned_slots) = c
@@ -229,7 +237,7 @@ fn compile_with_bound_analysis(
     let stack_geometry =
         crate::bytecode::derive_stack_geometry(&c.instructions).map_err(CompileError::new)?;
     let bytecode = Bytecode {
-        artifact_revision: super::InstructionWireRevision::default(),
+        artifact_revision,
         active_function: entrypoint_target,
         active_class_method_owner: None,
         instructions: c.instructions,

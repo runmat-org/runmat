@@ -47,6 +47,21 @@ pub(super) fn lower(
         if parent.is_none() && matches!(class.kind, runmat_types::ClassKind::Handle) {
             parent = Some(runmat_types::standard::HANDLE.owned());
         }
+        let (direct_superclasses, handle_compatible) =
+            if let Some(direct) = &class.inheritance.direct_superclasses {
+                if class.inheritance.declared_super_class.is_some()
+                    || class.inheritance.builtin_super_class.is_some()
+                    || class.inheritance.resolved_super_class.is_some()
+                {
+                    return Err(NativeCodegenError::new(
+                        "native.lowering.class_parent",
+                        "class has competing superclass declarations",
+                    ));
+                }
+                (direct.names.clone(), direct.handle_compatible)
+            } else {
+                (parent.into_iter().collect(), None)
+            };
         let properties = class
             .properties
             .iter()
@@ -118,8 +133,8 @@ pub(super) fn lower(
         classes.push(NativeClassDeclaration {
             display: Some(class.display_declaration().attributes()),
             class: identity,
-            direct_superclasses: parent.into_iter().collect(),
-            handle_compatible: None,
+            direct_superclasses,
+            handle_compatible,
             is_sealed: class.is_sealed,
             is_abstract: class.is_abstract,
             properties,
