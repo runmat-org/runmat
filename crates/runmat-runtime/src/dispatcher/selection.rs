@@ -203,10 +203,7 @@ pub(super) fn select_instance_method(
         // including a typed empty result. The closed family excludes
         // source-selected receivers; an ordinary nominal array does not
         // gain an instance method solely by carrying the same class name.
-        Value::ObjectArray(array)
-            if array.builtin_family()
-                == Some(runmat_value::BuiltinObjectArrayFamily::DiagnosticRecord) =>
-        {
+        Value::ObjectArray(array) if crate::testing::admits_diagnostic_record_array(array) => {
             array.class_name()
         }
         _ => return Ok(None),

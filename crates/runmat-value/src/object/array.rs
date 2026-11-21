@@ -30,7 +30,7 @@ pub use family::BuiltinObjectArrayFamily;
 /// under its common class. Scalar objects continue to use `Value::Object` and
 /// `Value::HandleObject`; this type represents zero or multiple elements
 /// without falling back to a cell array.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct ObjectArray {
     class_name: SharedClassIdentity,
     data: OutputListStorage,
@@ -41,6 +41,19 @@ pub struct ObjectArray {
     // ClassIdentity remain distinct; no current-name lookup is licensed.
     selected_provenance: ExactArrayStorage<Rc<SelectedObjectClassFacts>>,
     unselected_provenance: bool,
+    admitted_builtin_family: Option<BuiltinObjectArrayFamily>,
+}
+
+impl PartialEq for ObjectArray {
+    fn eq(&self, other: &Self) -> bool {
+        // Family admission authorizes dispatch. It is not a visible array
+        // field and cannot change equality of otherwise identical values.
+        self.class_name == other.class_name
+            && self.data == other.data
+            && self.shape == other.shape
+            && self.selected_provenance == other.selected_provenance
+            && self.unselected_provenance == other.unselected_provenance
+    }
 }
 
 impl ObjectArray {
@@ -106,6 +119,7 @@ impl ObjectArray {
             shape,
             selected_provenance: ExactArrayStorage::empty(),
             unselected_provenance: false,
+            admitted_builtin_family: family,
         })
     }
     pub fn new(
@@ -165,6 +179,21 @@ impl ObjectArray {
         BuiltinObjectArrayFamily::from_root(self.class_name())
     }
 
+    /// Admission retained from the actual family builder. A concrete empty
+    /// array has no elements to authenticate its builtin receiver otherwise.
+    pub fn admitted_builtin_family(&self) -> Option<BuiltinObjectArrayFamily> {
+        self.admitted_builtin_family
+    }
+
+    /// Preserve the original constructor on a reshape, copy or selection.
+    /// A nominal DiagnosticRecord class cannot mint a new family proof.
+    pub fn builtin_family_for_projection(&self) -> Option<BuiltinObjectArrayFamily> {
+        self.admitted_builtin_family.or_else(|| {
+            self.builtin_family()
+                .filter(|family| *family != BuiltinObjectArrayFamily::DiagnosticRecord)
+        })
+    }
+
     /// Admit a concrete builtin layer value; selected/source and handle
     /// products keep their ordinary class authority.
     pub fn builtin_layer_leaf(value: &Value) -> Option<runmat_types::StaticClassIdentity> {
@@ -205,7 +234,10 @@ impl ObjectArray {
         if index >= self.data.len() || !self.data.is_unique() {
             return Err(value);
         }
-        if let Some(family) = self.builtin_family() {
+        if let Some(family) = self
+            .admitted_builtin_family
+            .or_else(|| self.builtin_family())
+        {
             // Provider walks and value copies may replace an existing leaf
             // payload, but changing its concrete class needs array admission.
             if family
@@ -263,7 +295,10 @@ impl ObjectArray {
             .map(Rc::as_ptr)
             .collect::<HashSet<_>>();
         for facts in provenance {
-            if self.builtin_family().is_some() || facts.class() != self.class_name.as_identity() {
+            if self.admitted_builtin_family.is_some()
+                || self.builtin_family().is_some()
+                || facts.class() != self.class_name.as_identity()
+            {
                 return Err("object-array selected product has a different class".into());
             }
             if !self.is_empty() {
@@ -287,6 +322,7 @@ impl ObjectArray {
             shape,
             selected_provenance,
             unselected_provenance,
+            admitted_builtin_family,
         } = self;
         match data.try_into_owned() {
             Ok(data) => Ok(data),
@@ -296,6 +332,7 @@ impl ObjectArray {
                 shape,
                 selected_provenance,
                 unselected_provenance,
+                admitted_builtin_family,
             }),
         }
     }
@@ -361,10 +398,16 @@ impl ObjectArray {
                     .ok_or_else(|| format!("object array index {} is out of bounds", index + 1))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let selected = if let Some(family) = self.builtin_family() {
-            let class = family
-                .common_class(data.iter().map(Some))
-                .ok_or("object array contains a value outside its builtin class family")?;
+        let selected = if let Some(family) = self.builtin_family_for_projection() {
+            let class = if data.is_empty() {
+                family
+                    .leaf_class(self.class_name())
+                    .unwrap_or(family.root())
+            } else {
+                family
+                    .common_class(data.iter().map(Some))
+                    .ok_or("object array contains a value outside its builtin class family")?
+            };
             Self::from_shared_family_storage_unbounded(
                 family,
                 class.owned().into(),

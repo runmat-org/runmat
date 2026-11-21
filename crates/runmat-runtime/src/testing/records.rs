@@ -4,7 +4,7 @@ mod exception;
 mod filter;
 mod stack;
 
-pub(crate) use filter::{select, RecordSelection};
+pub(crate) use filter::{admits_diagnostic_record_array, select, RecordSelection};
 
 use std::collections::BTreeMap;
 

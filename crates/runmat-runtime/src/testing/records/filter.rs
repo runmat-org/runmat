@@ -4,7 +4,7 @@ use runmat_types::standard::{
     UNIT_TEST_DIAGNOSTIC_RECORD, UNIT_TEST_EXCEPTION_RECORD, UNIT_TEST_LOGGED_RECORD,
     UNIT_TEST_QUALIFICATION_RECORD,
 };
-use runmat_value::{BuiltinObjectArrayFamily, Value};
+use runmat_value::{BuiltinObjectArrayFamily, ObjectArray, Value};
 
 use crate::context::RuntimeContext;
 use crate::execution::object_array::{Class, ObjectArrayConstruction};
@@ -19,6 +19,23 @@ pub(crate) enum RecordSelection {
     Passed,
 }
 
+pub(crate) fn admits_diagnostic_record_array(array: &ObjectArray) -> bool {
+    let family = BuiltinObjectArrayFamily::DiagnosticRecord;
+    if array.admitted_builtin_family() == Some(family) {
+        return true;
+    }
+    // Ordinary concatenation can assemble homogeneous real record values.
+    // Without any elements it cannot authenticate a same-named class by
+    // observation; only the family constructor may attest to such an array.
+    !array.is_empty()
+        && family.leaf_class(array.class_name()).is_some_and(|leaf| {
+            array
+                .data()
+                .iter()
+                .all(|value| family.leaf(value) == Some(leaf))
+        })
+}
+
 pub(crate) fn select(
     runtime: Option<&RuntimeContext>,
     records: Value,
@@ -27,15 +44,10 @@ pub(crate) fn select(
     super::super::ensure_testing_classes();
     let family = BuiltinObjectArrayFamily::DiagnosticRecord;
     let (items, preserve_column) = match &records {
-        Value::ObjectArray(array)
-            if array.class_name().is(UNIT_TEST_DIAGNOSTIC_RECORD)
-                || family.leaf_class(array.class_name()).is_some() =>
-        {
-            (
-                array.data(),
-                array.shape().len() == 2 && array.shape()[0] != 1 && array.shape()[1] == 1,
-            )
-        }
+        Value::ObjectArray(array) if admits_diagnostic_record_array(array) => (
+            array.data(),
+            array.shape().len() == 2 && array.shape()[0] != 1 && array.shape()[1] == 1,
+        ),
         Value::Object(_) if family.leaf(&records).is_some() => {
             (std::slice::from_ref(&records), false)
         }
