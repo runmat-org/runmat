@@ -139,37 +139,54 @@ async fn capture_authored_disp(
     style: DisplayPresentation,
 ) -> BuiltinResult<Option<Value>> {
     let allocation_error = |error| allocation_error(runtime, error);
-    let (selected, capture) = runtime.with_formatted_display_capture(style)?;
-    let dispatch = selected.scope(async {
-        let args = BuiltinArguments::from_borrowed(std::slice::from_ref(value), Some(&selected))?;
-        crate::dispatcher::try_call_retained_instance_method_sequence(
-            "disp",
-            &args,
-            Some(0),
-            Some(&selected),
+    let (selected, capture) = runtime.with_formatted_display_capture(style, authority)?;
+    let dispatched = {
+        let dispatch = selected.construct_result_unboxed(|selected| async move {
+            let args =
+                BuiltinArguments::from_borrowed(std::slice::from_ref(value), Some(&selected))?;
+            crate::dispatcher::try_call_retained_instance_method_sequence(
+                "disp",
+                &args,
+                Some(0),
+                Some(&selected),
+            )
+            .await
+        });
+        let mut dispatch = std::pin::pin!(dispatch);
+        let cancellation = authority.cancellation_token();
+        crate::execution::await_cancellable_with_token(
+            &cancellation,
+            poll_fn(|cx| {
+                authority.check(runtime).map_err(allocation_error)?;
+                let result = dispatch.as_mut().poll(cx);
+                authority.check(runtime).map_err(allocation_error)?;
+                result
+            }),
         )
         .await
-    });
-    let mut dispatch = std::pin::pin!(dispatch);
-    let cancellation = authority.cancellation_token();
-    let dispatched = crate::execution::await_cancellable_with_token(
-        &cancellation,
-        poll_fn(|cx| {
-            authority.check(runtime).map_err(allocation_error)?;
-            let result = dispatch.as_mut().poll(cx);
-            authority.check(runtime).map_err(allocation_error)?;
-            result
-        }),
-    )
-    .await
-    .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))??;
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))??
+        .is_some()
+    };
     authority.check(runtime).map_err(allocation_error)?;
-    if dispatched.is_none() {
+    if !dispatched {
         return Ok(None);
     }
-    let text = capture.finish_text()?;
+    let text = finish_captured_display(runtime, authority, capture)?;
     authority.check(runtime).map_err(allocation_error)?;
-    Ok(Some(Value::string(text)))
+    Ok(Some(text))
+}
+
+pub(super) fn finish_captured_display(
+    runtime: &RuntimeContext,
+    authority: &CapturedHostAllocation,
+    capture: crate::console::CaptureLease,
+) -> BuiltinResult<Value> {
+    if authority.is_managed() {
+        let entries = capture.finish();
+        let text = materialize::write(runtime, authority, |out| entries.write_text(out))?;
+        return Ok(Value::String(text.into()));
+    }
+    Ok(Value::string(capture.finish_text()?))
 }
 
 fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> RuntimeError {

@@ -1,6 +1,6 @@
 use super::{
-    ContextFuture, RuntimeContextGuard, RuntimeContextState, RuntimeInvocationArity,
-    RuntimeServicePorts,
+    ContextFuture, PreparedRuntimeScope, RuntimeContextGuard, RuntimeContextState,
+    RuntimeInvocationArity, RuntimeServicePorts,
 };
 use crate::execution::RuntimeExecutionServices;
 use runmat_execution::cancellation::{CancellationSource, CancellationToken};
@@ -809,7 +809,11 @@ impl RuntimeContext {
     pub(crate) fn with_formatted_display_capture(
         &self,
         presentation: runmat_value::DisplayPresentation,
-    ) -> Result<(Self, crate::console::CaptureLease), crate::RuntimeError> {
+        authority: &super::host_allocation::CapturedHostAllocation,
+    ) -> Result<(PreparedRuntimeScope, crate::console::CaptureLease), crate::RuntimeError> {
+        use super::host_allocation::{HostAllocationError, HostAllocationPlan};
+        use runmat_value::DisplayFormatOwner;
+
         const NAME: &str = "formattedDisplayText";
         // This bounds chains of authored dispatch interleaved with capture;
         // it does not change recursion for ordinary user function calls.
@@ -822,32 +826,50 @@ impl RuntimeContext {
             return Err(crate::build_runtime_error(
                 "formattedDisplayText: authored display capture nesting limit exceeded",
             )
-                .with_builtin(NAME)
-                .with_identifier("RunMat:formattedDisplayText:RecursionLimit")
-                .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
-                .build());
+            .with_builtin(NAME)
+            .with_identifier("RunMat:formattedDisplayText:RecursionLimit")
+            .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+            .build());
         }
-        super::host_allocation::require_unbounded_workspace(
-            Some(self),
-            NAME,
-            "authored display capture requires an unbounded workspace",
+        let admission = |cause| crate::console::console_admission(Some(self), cause);
+        authority.check(self).map_err(admission)?;
+        let owner = if authority.is_managed() {
+            let bytes = u64::try_from(DisplayFormatOwner::admitted_requested_bytes())
+                .map_err(|_| admission(HostAllocationError::Overflow))?;
+            let retained =
+                HostAllocationPlan::retained_exact_output_bytes(bytes, 1).map_err(admission)?;
+            let receipt = authority
+                .admit(
+                    self,
+                    HostAllocationPlan::new(0, retained).map_err(admission)?,
+                )
+                .map_err(admission)?
+                .ok_or_else(|| admission(HostAllocationError::MissingManagedOwner))?;
+            let permit = receipt.output_permit(self).map_err(admission)?;
+            let owner = DisplayFormatOwner::try_admit_presentation(presentation, &permit)
+                .map_err(|cause| admission(cause.into()))?;
+            receipt.checkpoint(self).map_err(admission)?;
+            owner
+        } else {
+            DisplayFormatOwner::with_presentation(presentation)
+        };
+        let parent = self.clone().with_selected_builtin_output_projection();
+        let mut scope = parent.prepare_poll_scope_with_console(
+            super::scope::PollConsoleScope::Isolated,
+            Some(authority),
         )?;
-        let mut child = self.clone();
-        child.capture_poll_call_projection();
-        child.capture_poll_output_projection();
-        child.call_projection_lineage = Rc::new(());
+        let child = scope.selected_context_mut();
         child.formatted_display_scope = Some(FormattedDisplayScope {
-            owner: runmat_value::DisplayFormatOwner::with_presentation(presentation),
+            owner,
             depth: depth + 1,
         });
-        child.console_capture_projection =
-            super::poll_projection::PollProjection::legacy(Default::default());
         let capture = crate::console::ConsoleCaptureProjection::begin(
             &child.console_capture_projection,
-            &child,
+            child,
         )
         .map_err(|error| crate::console::console_admission(Some(self), error))?;
-        Ok((child, capture))
+        authority.check(self).map_err(admission)?;
+        Ok((scope, capture))
     }
 
     /// Start a command with its own figure-change receipt. Clones made by
@@ -1690,10 +1712,25 @@ impl RuntimeContext {
     }
 
     pub(super) fn capture_poll_projections(&mut self) {
+        self.capture_poll_projections_with_console(super::scope::PollConsoleScope::Inherit);
+    }
+
+    pub(super) fn capture_poll_projections_with_console(
+        &mut self,
+        console: super::scope::PollConsoleScope,
+    ) {
         self.capture_poll_source_catalog();
         self.capture_poll_debug_frames();
         self.capture_poll_call_projection();
-        self.capture_poll_console_capture_projection();
+        match console {
+            super::scope::PollConsoleScope::Inherit => {
+                self.capture_poll_console_capture_projection()
+            }
+            super::scope::PollConsoleScope::Isolated => {
+                self.console_capture_projection =
+                    super::poll_projection::PollProjection::legacy(Default::default());
+            }
+        }
         self.capture_poll_output_projection();
     }
 
@@ -1758,6 +1795,7 @@ impl RuntimeContext {
 
     pub(super) fn poll_local_projection_quote(
         &self,
+        console: super::scope::PollConsoleScope,
     ) -> Option<super::poll_projection::PollProjectionQuote> {
         let call_owner = self.selected_call_projection();
         let call_state = self.state.call.borrow();
@@ -1765,10 +1803,13 @@ impl RuntimeContext {
             .borrow()
             .poll_snapshot_retained_quote(&call_state)?;
         drop(call_state);
-        let console_scratch = self
-            .selected_console_capture_projection()
-            .borrow()
-            .poll_snapshot_scratch_bytes()?;
+        let console_scratch = match console {
+            super::scope::PollConsoleScope::Inherit => self
+                .selected_console_capture_projection()
+                .borrow()
+                .poll_snapshot_scratch_bytes()?,
+            super::scope::PollConsoleScope::Isolated => 0,
+        };
         let output = super::poll_projection::PollProjection::<
             super::output_projection::InvocationOutputProjection,
         >::quote(0)
@@ -1794,6 +1835,7 @@ impl RuntimeContext {
         mut self,
         permit: &super::host_allocation::HostOutputPermit,
         scratch: std::sync::Arc<super::host_effect::ManagedHostEffectStageReservation>,
+        console: super::scope::PollConsoleScope,
     ) -> Result<Self, super::host_allocation::HostAllocationError> {
         let output = self
             .output_projection
@@ -1807,10 +1849,16 @@ impl RuntimeContext {
                 .poll_snapshot(&call_state, &self, permit.clone());
             snapshot?
         };
-        let console = self
-            .selected_console_capture_projection()
-            .borrow()
-            .poll_snapshot(&self, permit.clone())?;
+        let console = match console {
+            super::scope::PollConsoleScope::Inherit => self
+                .selected_console_capture_projection()
+                .borrow()
+                .poll_snapshot(&self, permit.clone())?,
+            super::scope::PollConsoleScope::Isolated => {
+                crate::console::ConsoleCaptureProjection::default()
+                    .poll_snapshot(&self, permit.clone())?
+            }
+        };
         self.output_projection =
             super::poll_projection::PollProjection::prepare(output, permit, scratch.clone())
                 .map_err(super::host_allocation::HostAllocationError::Numeric)?;
@@ -1865,10 +1913,7 @@ impl RuntimeContext {
             active
                 .filter(|active| {
                     Rc::ptr_eq(active.state(), &self.state)
-                        && Rc::ptr_eq(
-                            &active.call_projection_lineage,
-                            &self.call_projection_lineage,
-                        )
+                        && active.same_call_projection_lineage(self)
                 })
                 .map(|active| active.console_capture_projection().clone())
                 .unwrap_or_else(|| self.console_capture_projection.clone())
@@ -1887,14 +1932,25 @@ impl RuntimeContext {
             active
                 .filter(|active| {
                     Rc::ptr_eq(active.state(), &self.state)
-                        && Rc::ptr_eq(
-                            &active.call_projection_lineage,
-                            &self.call_projection_lineage,
-                        )
+                        && active.same_call_projection_lineage(self)
                 })
                 .map(|active| active.call_projection().clone())
                 .unwrap_or_else(|| self.call_projection.clone())
         })
+    }
+
+    fn same_call_projection_lineage(&self, other: &Self) -> bool {
+        match (
+            &self.formatted_display_scope,
+            &other.formatted_display_scope,
+        ) {
+            (Some(left), Some(right)) => left.owner.same_owner(&right.owner),
+            (None, None) => Rc::ptr_eq(
+                &self.call_projection_lineage,
+                &other.call_projection_lineage,
+            ),
+            _ => false,
+        }
     }
 
     pub(crate) fn debug_projection(

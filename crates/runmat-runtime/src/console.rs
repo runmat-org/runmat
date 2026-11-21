@@ -566,11 +566,9 @@ fn captured_text(entries: CapturedConsoleEntries) -> Result<String, crate::Runti
         ));
     }
     let mut out = String::new();
-    for entry in entries {
-        if matches!(entry.stream, ConsoleStream::Stdout | ConsoleStream::Stderr) {
-            out.push_str(&entry.text);
-        }
-    }
+    entries
+        .write_text(&mut out)
+        .expect("writing captured text to a String");
     Ok(out)
 }
 

@@ -430,6 +430,10 @@ impl PreparedRuntimeScope {
     pub(crate) fn enter(&self) -> RuntimeContextGuard {
         RuntimeContextGuard::enter(self.context.clone())
     }
+
+    pub(super) fn selected_context_mut(&mut self) -> &mut RuntimeContext {
+        &mut self.context
+    }
     /// Admit the concrete future owner before its factory is invoked.
     pub fn prepare_future<F: Future>(self) -> Result<PreparedRuntimeFutureScope<F>, RuntimeError> {
         let bytes = u64::try_from(std::mem::size_of::<F>()).map_err(|_| {
@@ -648,28 +652,52 @@ fn checkpoint_unbounded_factory(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum PollConsoleScope {
+    Inherit,
+    Isolated,
+}
+
 impl RuntimeContext {
     /// Prepare every mutable poll-local projection before a child future can
     /// be published. Unbounded execution preserves the legacy snapshot path;
     /// managed execution owns exact projection claims and scratch headroom.
     pub fn prepare_poll_scope(&self) -> Result<PreparedRuntimeScope, RuntimeError> {
-        let policy = HostAllocationReceipt::policy(Some(self)).map_err(|source| {
-            scope_allocation_error(self, "poll scope authority is unavailable", source)
-        })?;
-        if policy == HostAllocationPolicy::Unbounded {
-            return Ok(prepare_unbounded_poll_scope(self));
+        self.prepare_poll_scope_with_console(PollConsoleScope::Inherit, None)
+    }
+
+    pub(super) fn prepare_poll_scope_with_console(
+        &self,
+        console: PollConsoleScope,
+        authority: Option<&super::host_allocation::CapturedHostAllocation>,
+    ) -> Result<PreparedRuntimeScope, RuntimeError> {
+        let managed = if let Some(authority) = authority {
+            authority.check(self).map_err(|source| {
+                scope_allocation_error(self, "poll scope lost its original workspace", source)
+            })?;
+            authority.is_managed()
+        } else {
+            HostAllocationReceipt::policy(Some(self)).map_err(|source| {
+                scope_allocation_error(self, "poll scope authority is unavailable", source)
+            })? == HostAllocationPolicy::Managed
+        };
+        if !managed {
+            return Ok(prepare_unbounded_poll_scope(self, console));
         }
 
-        prepare_managed_poll_scope(self)
+        prepare_managed_poll_scope(self, console, authority)
     }
 }
 
 /// Keep the ordinary projection snapshot independent of the substantially
 /// larger managed admission state. This function still runs synchronously at
 /// the caller's queue boundary, before the child future is constructed.
-fn prepare_unbounded_poll_scope(context: &RuntimeContext) -> PreparedRuntimeScope {
+fn prepare_unbounded_poll_scope(
+    context: &RuntimeContext,
+    console: PollConsoleScope,
+) -> PreparedRuntimeScope {
     let mut context = context.clone().with_effective_value_tracing();
-    context.capture_poll_projections();
+    context.capture_poll_projections_with_console(console);
     PreparedRuntimeScope { context }
 }
 
@@ -677,12 +705,14 @@ fn prepare_unbounded_poll_scope(context: &RuntimeContext) -> PreparedRuntimeScop
 /// no longer inflating every ordinary caller's active frame.
 fn prepare_managed_poll_scope(
     context: &RuntimeContext,
+    console: PollConsoleScope,
+    authority: Option<&super::host_allocation::CapturedHostAllocation>,
 ) -> Result<PreparedRuntimeScope, RuntimeError> {
     let quote = context
         .poll_source_debug_quote()
         .and_then(|source| {
             context
-                .poll_local_projection_quote()
+                .poll_local_projection_quote(console)
                 .and_then(|local| source.checked_add(local))
         })
         .ok_or_else(|| {
@@ -702,15 +732,18 @@ fn prepare_managed_poll_scope(
     let plan = HostAllocationPlan::new(quote.scratch_bytes, retained).map_err(|source| {
         scope_allocation_error(context, "poll scope allocation geometry overflowed", source)
     })?;
-    let receipt = HostAllocationReceipt::admit(Some(context), plan)
-        .map_err(|source| scope_allocation_error(context, "poll scope admission failed", source))?
-        .ok_or_else(|| {
-            scope_allocation_error(
-                context,
-                "managed poll scope lost its allocation authority",
-                HostAllocationError::MissingManagedOwner,
-            )
-        })?;
+    let receipt = match authority {
+        Some(authority) => authority.admit(context, plan),
+        None => HostAllocationReceipt::admit(Some(context), plan),
+    }
+    .map_err(|source| scope_allocation_error(context, "poll scope admission failed", source))?
+    .ok_or_else(|| {
+        scope_allocation_error(
+            context,
+            "managed poll scope lost its allocation authority",
+            HostAllocationError::MissingManagedOwner,
+        )
+    })?;
     let permit = receipt.output_permit(context).map_err(|source| {
         scope_allocation_error(context, "poll scope output authority changed", source)
     })?;
@@ -721,7 +754,9 @@ fn prepare_managed_poll_scope(
         .with_admitted_poll_source_catalog(&permit, scratch.clone())
         .and_then(|context| context.with_admitted_poll_debug_frames(&permit, scratch.clone()))
         .map_err(HostAllocationError::Numeric)
-        .and_then(|context| context.with_admitted_poll_local_projections(&permit, scratch));
+        .and_then(|context| {
+            context.with_admitted_poll_local_projections(&permit, scratch, console)
+        });
     receipt.checkpoint(context).map_err(|source| {
         scope_allocation_error(context, "poll scope authority changed", source)
     })?;

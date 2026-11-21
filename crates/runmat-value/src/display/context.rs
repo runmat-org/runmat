@@ -1,6 +1,8 @@
 //! Poll-local selection of the session's display presentation.
 
 use super::FormatMode;
+use crate::{ExactHostAllocationClaim, ExactHostAllocationPermit, ExactHostNumericAllocationError};
+use runmat_execution::resource::ExactShared;
 use runmat_thread_local::runmat_thread_local;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -39,8 +41,27 @@ impl DisplayPresentation {
 }
 
 /// The mutable presentation for one session, shared by nested invocations.
-#[derive(Clone, Debug)]
-pub struct DisplayFormatOwner(Rc<Cell<DisplayPresentation>>);
+#[derive(Clone)]
+pub struct DisplayFormatOwner(DisplayFormatBacking);
+
+#[derive(Clone)]
+enum DisplayFormatBacking {
+    Ordinary(Rc<Cell<DisplayPresentation>>),
+    Admitted(ExactShared<AdmittedDisplayFormat>),
+}
+
+struct AdmittedDisplayFormat {
+    presentation: Cell<DisplayPresentation>,
+    _claim: ExactHostAllocationClaim,
+}
+
+impl std::fmt::Debug for DisplayFormatOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("DisplayFormatOwner")
+            .field(&self.cell().get())
+            .finish()
+    }
+}
 
 impl Default for DisplayFormatOwner {
     fn default() -> Self {
@@ -57,17 +78,53 @@ impl DisplayFormatOwner {
     }
 
     pub fn with_presentation(presentation: DisplayPresentation) -> Self {
-        Self(Rc::new(Cell::new(presentation)))
+        Self(DisplayFormatBacking::Ordinary(Rc::new(Cell::new(
+            presentation,
+        ))))
+    }
+
+    pub fn admitted_requested_bytes() -> usize {
+        ExactShared::<AdmittedDisplayFormat>::requested_bytes()
+    }
+
+    pub fn try_admit_presentation(
+        presentation: DisplayPresentation,
+        permit: &dyn ExactHostAllocationPermit,
+    ) -> Result<Self, ExactHostNumericAllocationError> {
+        let claim = permit.reserve_exact_claim(Self::admitted_requested_bytes())?;
+        let owner = ExactShared::try_new(AdmittedDisplayFormat {
+            presentation: Cell::new(presentation),
+            _claim: claim,
+        })
+        .map_err(|_| ExactHostNumericAllocationError::AllocationFailed)?;
+        Ok(Self(DisplayFormatBacking::Admitted(owner)))
+    }
+
+    pub fn same_owner(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (DisplayFormatBacking::Ordinary(a), DisplayFormatBacking::Ordinary(b)) => {
+                Rc::ptr_eq(a, b)
+            }
+            (DisplayFormatBacking::Admitted(a), DisplayFormatBacking::Admitted(b)) => a.ptr_eq(b),
+            _ => false,
+        }
+    }
+
+    fn cell(&self) -> &Cell<DisplayPresentation> {
+        match &self.0 {
+            DisplayFormatBacking::Ordinary(cell) => cell,
+            DisplayFormatBacking::Admitted(owner) => &owner.get().presentation,
+        }
     }
 
     pub fn get(&self) -> FormatMode {
-        self.0.get().numeric
+        self.cell().get().numeric
     }
 
     pub fn set(&self, mode: FormatMode) {
-        let mut presentation = self.0.get();
+        let mut presentation = self.cell().get();
         presentation.numeric = mode;
-        self.0.set(presentation);
+        self.cell().set(presentation);
     }
 }
 
@@ -122,13 +179,13 @@ pub fn set_display_spacing(spacing: DisplaySpacing) {
 
 pub fn get_display_presentation() -> DisplayPresentation {
     let selected = SELECTED_OWNER.with(|slot| slot.borrow().clone());
-    selected.map_or_else(|| BARE_FORMAT.with(Cell::get), |owner| owner.0.get())
+    selected.map_or_else(|| BARE_FORMAT.with(Cell::get), |owner| owner.cell().get())
 }
 
 fn set_display_presentation(presentation: DisplayPresentation) {
     let selected = SELECTED_OWNER.with(|slot| slot.borrow().clone());
     if let Some(owner) = selected {
-        owner.0.set(presentation);
+        owner.cell().set(presentation);
     } else {
         BARE_FORMAT.with(|slot| slot.set(presentation));
     }
