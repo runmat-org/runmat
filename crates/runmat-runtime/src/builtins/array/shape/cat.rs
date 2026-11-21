@@ -26,6 +26,7 @@ const MAX_CAT_DIMENSION: usize = 1024;
 const BUILTIN_NAME: &str = "cat";
 
 mod managed;
+pub(crate) use managed::mapped_column_codes;
 pub(crate) mod symbolic;
 
 fn is_like_name(value: &Value) -> bool {

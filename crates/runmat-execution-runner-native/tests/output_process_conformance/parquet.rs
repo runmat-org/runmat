@@ -48,12 +48,40 @@ pub(super) async fn witness() {
         // Each file-mode partition has multiple physical batches. The real
         // parent must consume them in order and still settle both workers.
         let row_groups = Value::Tensor(
-            runmat_value::Tensor::new(vec![1.0, (data.len() - 1) as f64], vec![1, 2])
-                .unwrap(),
+            runmat_value::Tensor::new(vec![1.0, (data.len() - 1) as f64], vec![1, 2]).unwrap(),
         );
         let shape = vec![data.len(), 1];
+        let mut category = runmat_value::UnboundedObjectBuilder::with_property_capacity(
+            runmat_types::standard::CATEGORICAL,
+            4,
+        );
+        category.insert(
+            "Codes".into(),
+            Value::Tensor(
+                runmat_value::Tensor::new(
+                    (0..data.len()).map(|row| (1 + row % 2) as f64).collect(),
+                    shape.clone(),
+                )
+                .unwrap(),
+            ),
+        );
+        category.insert(
+            "Categories".into(),
+            Value::StringArray(
+                runmat_value::StringArray::new(vec!["low".into(), "high".into()], vec![1, 2])
+                    .unwrap(),
+            ),
+        );
+        category.insert("Ordinal".into(), Value::Bool(true));
+        category.insert("Protected".into(), Value::Bool(true));
         let column = Value::Tensor(runmat_value::Tensor::new(data, shape).unwrap());
-        let table = call(&runtime, "table", &[column]).await.unwrap();
+        let table = call(
+            &runtime,
+            "table",
+            &[column, Value::Object(category.finish())],
+        )
+        .await
+        .unwrap();
         let temp = format!("/parquet/stage-{file}.parquet");
         call(
             &runtime,
@@ -151,6 +179,28 @@ pub(super) async fn witness() {
             .await
             .unwrap();
             assert_eq!(parallel.value(), serial.value());
+            let Value::Object(table) = parallel.value() else {
+                panic!("typed table")
+            };
+            let Some(Value::Struct(columns)) = table.property("__table_variables") else {
+                panic!("table columns");
+            };
+            let Some(Value::Object(category)) = columns.fields.get("Var2") else {
+                panic!("ordered categorical worker column");
+            };
+            assert!(category.is_class(runmat_types::standard::CATEGORICAL));
+            assert_eq!(category.property("Ordinal"), Some(&Value::Bool(true)));
+            assert_eq!(category.property("Protected"), Some(&Value::Bool(true)));
+            let Some(Value::Tensor(codes)) = category.property("Codes") else {
+                panic!("ordered categorical worker codes");
+            };
+            assert_eq!(codes.shape(), &[5, 1]);
+            for (row, expected) in [1.0, 2.0, 1.0, 2.0, 1.0].into_iter().enumerate() {
+                assert_eq!(
+                    codes.numeric_value_at(row),
+                    Some(runmat_value::NumericScalar::F64(expected))
+                );
+            }
         })
         .await
         .unwrap();

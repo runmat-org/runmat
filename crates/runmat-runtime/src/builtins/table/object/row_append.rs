@@ -275,12 +275,19 @@ enum ArrayAppendLayout {
 }
 
 impl ArrayRowAppend {
-    pub(in crate::builtins::table) fn new(value: &Value) -> BuiltinResult<Self> {
+    pub(in crate::builtins::table) fn new(
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        value: &Value,
+    ) -> BuiltinResult<Self> {
         let layout = match value {
             Value::Object(object) if object.is_class(CATEGORICAL_CLASS) => {
-                ArrayAppendLayout::Categorical(CategoricalRowAppend::new(object)?)
+                ArrayAppendLayout::Categorical(CategoricalRowAppend::new(runtime, allocation, object)?)
             }
-            value => ArrayAppendLayout::Array(ColumnRows::read(value)?.0),
+            value => {
+                check(runtime, allocation)?;
+                ArrayAppendLayout::Array(ColumnRows::read(value)?.0)
+            }
         };
         Ok(Self(layout))
     }
@@ -291,9 +298,10 @@ impl ArrayRowAppend {
         allocation: &CapturedHostAllocation,
         value: &Value,
     ) -> BuiltinResult<usize> {
-        check(runtime, allocation)?;
+        check_liveness(runtime, allocation)?;
         let rows = match (&mut self.0, value) {
             (ArrayAppendLayout::Array(schema), value) => {
+                check(runtime, allocation)?;
                 let (actual, rows) = ColumnRows::read(value)?;
                 if actual != *schema {
                     return Err(invalid_variable(
@@ -309,7 +317,7 @@ impl ArrayRowAppend {
                 return Err(invalid_variable("row batches changed categorical class"));
             }
         };
-        check(runtime, allocation)?;
+        check_liveness(runtime, allocation)?;
         Ok(rows)
     }
 
@@ -319,12 +327,12 @@ impl ArrayRowAppend {
         allocation: &CapturedHostAllocation,
         values: Vec<Value>,
     ) -> BuiltinResult<Value> {
-        check(runtime, allocation)?;
+        check_liveness(runtime, allocation)?;
         let value = match &self.0 {
             ArrayAppendLayout::Array(schema) => schema.finish(runtime, allocation, values)?,
             ArrayAppendLayout::Categorical(schema) => schema.finish(runtime, values).await?,
         };
-        check(runtime, allocation)?;
+        check_liveness(runtime, allocation)?;
         Ok(value)
     }
 }
@@ -355,7 +363,10 @@ impl TabularRowAppend {
         let variables = variables(source)?;
         let columns = names
             .iter()
-            .map(|name| variable(variables, name).and_then(ArrayRowAppend::new))
+            .map(|name| {
+                variable(variables, name)
+                    .and_then(|value| ArrayRowAppend::new(runtime, allocation, value))
+            })
             .collect::<BuiltinResult<_>>()?;
         let row_times = timetable_row_times_ref(source)?
             .map(|times| ColumnRows::read(times).map(|(schema, _)| schema))

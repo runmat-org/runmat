@@ -13,10 +13,12 @@ const CHECKPOINT_CHUNK: usize = 4096;
 mod character;
 mod complex;
 mod layers;
+mod mapped;
 mod strings;
 pub(super) use character::character;
 pub(super) use complex::complex;
 pub(super) use layers::{is_layer_value, layers};
+pub(crate) use mapped::mapped_column_codes;
 pub(super) use strings::strings;
 
 pub(super) fn admission_error(
@@ -235,6 +237,31 @@ fn fill_elements(
     if geometry.len == 0 {
         return checkpoint();
     }
+    let mut destination = 0usize;
+    for chunk in source_chunks(dim_zero, values, shape, geometry)? {
+        let (_, value, source) = chunk?;
+        for source_index in source {
+            if destination.is_multiple_of(CHECKPOINT_CHUNK) {
+                checkpoint()?;
+            }
+            write(destination, value, source_index)?;
+            destination += 1;
+        }
+    }
+    if destination != geometry.len {
+        return Err(cat_err("cat: assembly did not fill admitted output"));
+    }
+    checkpoint()
+}
+
+type SourceChunk<'a> = (usize, &'a Value, std::ops::Range<usize>);
+
+fn source_chunks<'a>(
+    dim_zero: usize,
+    values: FunctionArgumentView<'a>,
+    shape: &[usize],
+    geometry: &CatGeometry,
+) -> BuiltinResult<impl Iterator<Item = BuiltinResult<SourceChunk<'a>>> + 'a> {
     let inner = if dim_zero == 0 {
         1
     } else {
@@ -247,34 +274,27 @@ fn fill_elements(
         checked_extent_product(&shape[dim_zero + 1..])
             .ok_or_else(|| cat_err("cat: outer dimension overflow"))?
     };
-    let mut destination = 0usize;
-    for outer_index in 0..outer {
-        for value in values {
-            if !active(value, geometry.has_nonempty)? {
-                continue;
-            }
-            let chunk = extent(value, dim_zero)?
-                .checked_mul(inner)
-                .ok_or_else(|| cat_err("cat: source chunk size overflow"))?;
-            let offset = outer_index
-                .checked_mul(chunk)
-                .ok_or_else(|| cat_err("cat: source offset overflow"))?;
-            let end = offset
-                .checked_add(chunk)
-                .ok_or_else(|| cat_err("cat: source range overflow"))?;
-            for source_index in offset..end {
-                if destination.is_multiple_of(CHECKPOINT_CHUNK) {
-                    checkpoint()?;
+    let has_nonempty = geometry.has_nonempty;
+    Ok((0..outer).flat_map(move |outer_index| {
+        values.iter().enumerate().filter_map(move |(ordinal, value)| {
+            let selected: BuiltinResult<Option<SourceChunk<'a>>> = (|| {
+                if !active(value, has_nonempty)? {
+                    return Ok(None);
                 }
-                write(destination, value, source_index)?;
-                destination += 1;
-            }
-        }
-    }
-    if destination != geometry.len {
-        return Err(cat_err("cat: assembly did not fill admitted output"));
-    }
-    checkpoint()
+                let chunk = extent(value, dim_zero)?
+                    .checked_mul(inner)
+                    .ok_or_else(|| cat_err("cat: source chunk size overflow"))?;
+                let offset = outer_index
+                    .checked_mul(chunk)
+                    .ok_or_else(|| cat_err("cat: source offset overflow"))?;
+                let end = offset
+                    .checked_add(chunk)
+                    .ok_or_else(|| cat_err("cat: source range overflow"))?;
+                Ok(Some((ordinal, value, offset..end)))
+            })();
+            selected.transpose()
+        })
+    }))
 }
 
 pub(super) fn numeric(
@@ -293,7 +313,6 @@ pub(super) fn numeric_captured(
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
-    let geometry = inspect_geometry(dim_zero, values)?;
     let integer = leftmost_integer_target(values);
     let dtype = integer.map(NumericDType::from).unwrap_or_else(|| {
         if values.iter().any(|value| {
@@ -304,6 +323,7 @@ pub(super) fn numeric_captured(
             NumericDType::F64
         }
     });
+    let geometry = inspect_geometry(dim_zero, values)?;
     let scratch = HostTypedWorkspace::<usize>::quoted_bytes(geometry.rank)
         .map_err(|cause| admission_error(context, cause))?;
     let retained = HostAllocationPlan::retained_tensor_bytes_for_dimensions(
@@ -336,10 +356,7 @@ pub(super) fn numeric_captured(
         &geometry,
         |destination, value, source_index| {
             output
-                .set_value(
-                    destination,
-                    convert_scalar(source_scalar(value, source_index)?, dtype, integer),
-                )
+                .set_value(destination, convert_scalar(source_scalar(value, source_index)?, dtype, integer))
                 .map_err(cat_err)
         },
     )?;

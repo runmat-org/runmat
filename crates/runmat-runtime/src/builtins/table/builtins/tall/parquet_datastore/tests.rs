@@ -1,6 +1,7 @@
 use super::*;
 use arrow_array::{
-    ArrayRef, RecordBatch, StringArray as ArrowStringArray, Time64MicrosecondArray,
+    builder::StringDictionaryBuilder, types::Int32Type, Array, ArrayRef, RecordBatch,
+    StringArray as ArrowStringArray, Time64MicrosecondArray,
     TimestampNanosecondArray, UInt64Array,
 };
 use futures::executor::block_on;
@@ -25,6 +26,64 @@ fn encoded(groups: &[RecordBatch]) -> Vec<u8> {
     }
     writer.close().unwrap();
     bytes
+}
+
+fn categorical_group(labels: &[Option<&str>]) -> RecordBatch {
+    let mut dictionary = StringDictionaryBuilder::<Int32Type>::new();
+    for label in labels {
+        if let Some(label) = label {
+            dictionary.append(label).unwrap();
+        } else {
+            dictionary.append_null();
+        }
+    }
+    let array = dictionary.finish();
+    let schema = arrow_schema::Schema::new(vec![arrow_schema::Field::new(
+        "kind", array.data_type().clone(), true,
+    )]);
+    RecordBatch::try_new(Arc::new(schema), vec![Arc::new(array)]).unwrap()
+}
+
+async fn verify_categorical_cursor(runtime: &RuntimeContext) {
+    let call = crate::call_builtin_async_in_context;
+    let ds = call(runtime, "parquetDatastore", &[
+        names(&["categories-a.parquet", "categories-b.parquet"]),
+        Value::from("ReadSize"), Value::from("rowgroup"),
+    ]).await.unwrap();
+    let verify = |result: &RootedValue, labels: &[Option<&str>], levels: Option<&[&str]>| {
+        let Value::Object(table) = result.value() else { panic!("categorical table") };
+        let columns = crate::builtins::table::table_variables_ref(table).unwrap().unwrap();
+        let Some(Value::Object(column)) = columns.fields.get("kind") else {
+            panic!("categorical dictionary column");
+        };
+        let view = crate::builtins::table::categorical_label_view(column).unwrap();
+        let Some(Value::Tensor(codes)) = column.property("Codes") else { panic!("codes") };
+        assert_eq!(codes.shape(), &[labels.len(), 1]);
+        for (row, label) in labels.iter().enumerate() {
+            assert_eq!(view.observation_label_at(row).unwrap(), *label);
+        }
+        if let Some(levels) = levels {
+            let Some(Value::StringArray(dictionary)) = column.property("Categories") else {
+                panic!("categorical dictionary");
+            };
+            assert_eq!(dictionary.data().iter().map(|label| label.as_str()).collect::<Vec<_>>(),
+                levels.iter().copied().map(Some).collect::<Vec<_>>());
+        }
+    };
+    let first = cursor::methods::read_group(runtime, &ds, || {}).await.unwrap();
+    verify(&first, &[Some("β"), None], None);
+    let all = call(runtime, "readall", &[ds.value().clone()]).await.unwrap();
+    verify(
+        &all,
+        &[Some("β"), None, Some("blue"), Some("blue"), Some("green"), Some("blue"), None],
+        Some(&["β", "blue", "green"]),
+    );
+    let next = cursor::methods::read_group(runtime, &ds, || {}).await.unwrap();
+    verify(&next, &[Some("blue")], None);
+    let tall = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
+    let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(3.0)]).await.unwrap();
+    let gathered = call(runtime, "gather", &[suffix.value().clone()]).await.unwrap();
+    verify(&gathered, &[Some("green"), Some("blue"), None], Some(&["β", "blue", "green"]));
 }
 
 fn group(ids: &[u64], notes: Vec<String>) -> RecordBatch {
@@ -984,6 +1043,14 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
         vec!["extra".to_owned(); 3],
     )]);
     let empty = encoded(&[group(&[], Vec::new())]);
+    let categories_a = encoded(&[
+        categorical_group(&[Some("β"), None]),
+        categorical_group(&[Some("blue")]),
+    ]);
+    let categories_b = encoded(&[
+        categorical_group(&[Some("blue"), Some("green")]),
+        categorical_group(&[Some("blue"), None]),
+    ]);
     block_on(async {
         let mut entries = Vec::new();
         for (path, bytes) in [
@@ -994,6 +1061,8 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             ("/data/mismatched.parquet", mismatched),
             ("/data/preview-extra.parquet", extra),
             ("/data/empty.parquet", empty),
+            ("/data/categories-a.parquet", categories_a),
+            ("/data/categories-b.parquet", categories_b),
         ] {
             let version = base
                 .publish_output(Path::new(path), &bytes, None)
@@ -1019,6 +1088,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
         let selected = scope.pinned(provider).unwrap();
         let (cursor, file_set) = selected
             .run(async {
+                verify_categorical_cursor(&runtime).await;
                 let paths = Value::StringArray(
                     StringArray::new(
                         vec![

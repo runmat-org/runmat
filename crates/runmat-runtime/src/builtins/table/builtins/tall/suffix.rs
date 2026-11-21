@@ -73,7 +73,7 @@ impl Suffix {
                 physical
             }
             (None, None) => {
-                let mut schema = ArrayRowAppend::new(value.value())?;
+                let mut schema = ArrayRowAppend::new(runtime, allocation, value.value())?;
                 let physical = schema.observe(runtime, allocation, value.value()).await?;
                 self.schema = Some(Schema::Array(schema));
                 self.empty = None;

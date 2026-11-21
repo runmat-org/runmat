@@ -3,7 +3,9 @@ use crate::context::{
     host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
     RuntimeParallelService, RuntimeServicePorts,
 };
-use runmat_value::{zoned_datetime::ZonedArray, IntValue, NumericScalar, StringElement};
+use runmat_value::{
+    zoned_datetime::ZonedArray, IntValue, IntegerStorage, NumericScalar, StringElement,
+};
 use std::rc::Rc;
 
 struct Finite(ManagedHostEffectLedger);
@@ -41,6 +43,121 @@ fn measure(fragments: &[Value]) -> ColumnRows {
         assert!(observed == layout);
     }
     layout
+}
+
+fn category_fragment(names: &[&str], codes: Tensor, ordinal: bool, protected: bool) -> Value {
+    let mut object =
+        runmat_value::UnboundedObjectBuilder::with_property_capacity(CATEGORICAL_CLASS, 4);
+    let dictionary = StringArray::from_elements_unbounded(
+        names
+            .iter()
+            .map(|name| StringElement::text(*name))
+            .collect(),
+        vec![1, names.len()],
+    )
+    .unwrap();
+    for (name, value) in [
+        ("Codes", Value::Tensor(codes)),
+        ("Categories", Value::StringArray(dictionary)),
+        ("Ordinal", Value::Bool(ordinal)),
+        ("Protected", Value::Bool(protected)),
+    ] {
+        object.insert(name.into(), value);
+    }
+    Value::Object(object.finish())
+}
+
+#[test]
+fn measured_categorical_columns_use_real_row_append_and_retire() {
+    futures::executor::block_on(async {
+        let ledger = ManagedHostEffectLedger::new(1 << 20);
+        let runtime = runtime(&ledger);
+        let allocation = CapturedHostAllocation::capture(&runtime).unwrap();
+        let first_codes = Tensor::new_integer(IntegerStorage::U8(vec![2, 1]), vec![2, 1]).unwrap();
+        let second_codes = Tensor::new(vec![1.0, f64::NAN, 2.0, 2.0], vec![2, 2]).unwrap();
+        let first = category_fragment(&["β", "red"], first_codes, false, false);
+        let second = category_fragment(
+            &["green", "red"],
+            Tensor::new(vec![1.0, f64::NAN, 2.0], vec![3, 1]).unwrap(),
+            false,
+            false,
+        );
+        let mut union = ArrayRowAppend::new(&runtime, &allocation, &first).unwrap();
+        union.observe(&runtime, &allocation, &first).await.unwrap();
+        union.observe(&runtime, &allocation, &second).await.unwrap();
+        // Suffix evaluation can discard all observations in the first batch;
+        // the real column owner still publishes its dictionary entries.
+        let result = union
+            .finish(&runtime, &allocation, vec![second])
+            .await
+            .unwrap();
+        let Value::Object(object) = &result else {
+            panic!("categorical result");
+        };
+        let Some(Value::StringArray(dictionary)) = object.property("Categories") else {
+            panic!("categorical dictionary");
+        };
+        assert_eq!(
+            dictionary
+                .data()
+                .iter()
+                .map(StringElement::as_str)
+                .collect::<Vec<_>>(),
+            [Some("β"), Some("red"), Some("green")]
+        );
+        let Some(Value::Tensor(codes)) = object.property("Codes") else {
+            panic!("typed observation codes");
+        };
+        assert_eq!(codes.shape(), &[3, 1]);
+        assert_eq!(codes.numeric_value_at(0), Some(NumericScalar::F64(3.0)));
+        assert!(matches!(codes.numeric_value_at(1), Some(NumericScalar::F64(n)) if n.is_nan()));
+        assert_eq!(codes.numeric_value_at(2), Some(NumericScalar::F64(2.0)));
+        assert!(ledger.snapshot().live_claimed_bytes > 0);
+        drop((result, union));
+        assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+        for ordinal in [false, true] {
+            let original =
+                category_fragment(&["red", "green"], second_codes.clone(), ordinal, true);
+            let reordered =
+                category_fragment(&["green", "red"], second_codes.clone(), ordinal, true);
+            let mut plan = ArrayRowAppend::new(&runtime, &allocation, &original).unwrap();
+            plan.observe(&runtime, &allocation, &original)
+                .await
+                .unwrap();
+            assert_eq!(
+                plan.observe(&runtime, &allocation, &reordered)
+                    .await
+                    .is_err(),
+                ordinal
+            );
+            let second = if ordinal { original.clone() } else { reordered };
+            let output = plan
+                .finish(&runtime, &allocation, vec![original, second])
+                .await
+                .unwrap();
+            let Value::Object(output) = output else {
+                panic!("protected column")
+            };
+            assert_eq!(output.property("Ordinal"), Some(&Value::Bool(ordinal)));
+            assert_eq!(output.property("Protected"), Some(&Value::Bool(true)));
+            let Some(Value::Tensor(codes)) = output.property("Codes") else {
+                panic!("matrix codes");
+            };
+            assert_eq!(codes.shape(), &[4, 2]);
+            assert_eq!(codes.numeric_value_at(0), Some(NumericScalar::F64(1.0)));
+            assert_eq!(
+                codes.numeric_value_at(2),
+                Some(NumericScalar::F64(if ordinal { 1.0 } else { 2.0 }))
+            );
+            assert_eq!(
+                codes.numeric_value_at(6),
+                Some(NumericScalar::F64(if ordinal { 2.0 } else { 1.0 }))
+            );
+            drop((output, plan));
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+        }
+    });
 }
 
 fn instant(seconds: i64, nanos: u32) -> Value {
