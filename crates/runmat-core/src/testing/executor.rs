@@ -341,7 +341,6 @@ impl<'a> CoreTestExecutor<'a> {
                 LocalDiagnostic {
                     message: text,
                     artifact_receipt: None,
-                    publication_failed: false,
                 },
             ));
         }

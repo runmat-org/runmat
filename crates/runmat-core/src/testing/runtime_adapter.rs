@@ -935,6 +935,7 @@ mod tests {
             None,
             args,
             None,
+            false,
         ))
         .unwrap();
         assert_eq!(snapshot.sources.len(), 1);
