@@ -3,7 +3,7 @@ use super::relative;
 use crate::syntax::{parse_assembly_in, parse_drawing_in};
 
 fn part(name: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart {name} {{\n}}\n")
+    format!("part {name} {{\n}}\n")
 }
 
 fn scope(files: &[(&str, &str)]) -> ModuleScope {
@@ -13,7 +13,7 @@ fn scope(files: &[(&str, &str)]) -> ModuleScope {
 /// A drawing in `drawings/` whose view shows the model `model`.
 fn drawing(model: &str) -> String {
     format!(
-        "runmat 0.7\nstd 1\n\ndrawing l_bracket {{\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view front = standard(orientation = front, sheet = \"1\", model = {model}, at = [150, 165], display = hidden_lines)\n}}\n"
+        "drawing l_bracket {{\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view front = standard(orientation = front, sheet = \"1\", model = {model}, at = [150, 165], display = hidden_lines)\n}}\n"
     )
 }
 
@@ -61,7 +61,7 @@ fn a_part_name_the_file_does_not_declare_lists_the_parts_it_holds() {
 
 #[test]
 fn a_file_of_another_kind_says_what_it_holds() {
-    let rig = "runmat 0.7\nstd 1\n\nassembly rig {\n}\n";
+    let rig = "assembly rig {\n}\n";
     let (messages, _) = drawing_messages(
         r#"{ part = rig, from = "../rig.assembly" }"#,
         &[("/p/rig.assembly", rig)],
@@ -103,7 +103,7 @@ fn a_missing_path_says_so_and_suggests_the_nearest_real_one() {
 
 #[test]
 fn an_assembly_uses_a_part_from_its_file() {
-    let text = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part bracket from \"parts/bracket.part\" as b\n    use part bracket from \"./parts\" as c\n}\n";
+    let text = "assembly rig {\n    use part bracket from \"parts/bracket.part\" as b\n    use part bracket from \"./parts\" as c\n}\n";
     let bracket = part("bracket");
     let files = [
         ("/p/rig.assembly", text),
@@ -125,10 +125,8 @@ fn an_assembly_uses_a_part_from_its_file() {
 
 #[test]
 fn file_form_uses_count_toward_folder_cycles() {
-    let a =
-        "runmat 0.7\nstd 1\n\nassembly a {\n    use assembly b from \"../b/b.assembly\" as b\n}\n";
-    let b =
-        "runmat 0.7\nstd 1\n\nassembly b {\n    use assembly a from \"../a/a.assembly\" as a\n}\n";
+    let a = "assembly a {\n    use assembly b from \"../b/b.assembly\" as b\n}\n";
+    let b = "assembly b {\n    use assembly a from \"../a/a.assembly\" as a\n}\n";
     let s = scope(&[("/p/a/a.assembly", a), ("/p/b/b.assembly", b)]);
     assert!(!s.problems().is_empty(), "the cycle is found");
 }

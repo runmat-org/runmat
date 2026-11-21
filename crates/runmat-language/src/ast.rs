@@ -304,6 +304,8 @@ view!(Link, Link);
 view!(Solved, Solved);
 view!(BlockStatement, BlockStatement);
 view!(Command, Command);
+// `assign <value> to <target>`: in design files a `Statement::Fea` node of this kind.
+view!(Assign, PropertyAssignment);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Statement {
@@ -482,6 +484,18 @@ impl Link {
     }
 }
 
+impl Assign {
+    /// What is assigned (`material.pex`).
+    pub fn value(&self) -> Option<Expr> {
+        self.0.children().find_map(Expr::cast)
+    }
+
+    /// What it is assigned to (`feature.manifold.body`).
+    pub fn target(&self) -> Option<Expr> {
+        self.0.children().filter_map(Expr::cast).nth(1)
+    }
+}
+
 impl Solved {
     pub fn block(&self) -> Option<Block> {
         self.0.child(NodeKind::Block).map(Block)
@@ -593,10 +607,14 @@ fn exprs(node: &SyntaxNode) -> Vec<Expr> {
     node.children().filter_map(Expr::cast).collect()
 }
 
+/// A path's segments, a quoted segment (`R1."1"`) decoded.
 fn path_segments(node: &SyntaxNode) -> Vec<String> {
     node.significant_tokens()
         .filter(|token| token.kind() != FeaTokenKind::Dot)
-        .map(|token| token.text().to_string())
+        .map(|token| match token.kind() {
+            FeaTokenKind::String => decode_string(token.text()),
+            _ => token.text().to_string(),
+        })
         .collect()
 }
 

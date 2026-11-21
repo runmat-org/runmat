@@ -4,11 +4,10 @@ keywords: [schematic components, library parts, MPN, component value, tolerance,
 ---
 # Components and library parts
 
-`component <designator> = { part = "<mpn>" }` places a part. The part comes from the parts library or from a `part "<mpn>" = { … }` declaration in the file; see [The parts library](/docs/ecad/parts-library).
+`component <designator> : "<mpn>"` places a part. The type after `:` is the library entry, named by its MPN; it comes from the parts library or from a `part "<mpn>" = { … }` declaration in the file; see [The parts library](/docs/ecad/parts-library). Write an MPN that is a plain identifier without quotes (`component U1 : LDO33`); quote any other (`component U1 : "LDO-3V3"`). A component with fields adds a record: `component R1 : "R0402-10K" = { value = 10 kohm ± 1 % }`.
 
 | Field | Meaning |
 |---|---|
-| `part` | the library part, by MPN |
 | `value` | the component's value with its tolerance: `value = 10 kohm ± 1 %` |
 | `classes` | component classes, for board rules and rooms |
 | `properties` | typed properties |
@@ -24,7 +23,7 @@ A value carries its unit and, optionally, its tolerance: `value = 10 kohm ± 1 %
 
 ```circuit fragment
 sheet main {
-    component R3 = { part = "R0402-1K", value = ledResistor(vs = 3.3 V, vf = 2 V, i = 2 mA) as ohm }
+    component R3 : "R0402-1K" = { value = ledResistor(vs = 3.3 V, vf = 2 V, i = 2 mA) as ohm }
 }
 ```
 

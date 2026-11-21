@@ -94,7 +94,14 @@ impl ValueSyntax for CadValues {
         super::forms::tag_field(scope, key)
     }
 
+    fn wrapped_variant(&self, key: &str, variant: &str) -> bool {
+        super::forms::wrapped_variant(key, variant)
+    }
+
     fn lower_keyed(&self, key: &str, expr: &Expr) -> Option<Result<Json, LowerError>> {
+        if key == MATERIAL_FIELD {
+            return lower_material(expr);
+        }
         if !PLANE_FIELDS.contains(&key) {
             return None;
         }
@@ -106,6 +113,9 @@ impl ValueSyntax for CadValues {
     }
 
     fn print_keyed(&self, key: &str, value: &Json) -> Option<String> {
+        if key == MATERIAL_FIELD {
+            return print_material(value);
+        }
         if !PLANE_FIELDS.contains(&key) {
             return None;
         }
@@ -136,6 +146,9 @@ impl ValueSyntax for DocumentValues<'_> {
     fn tag_field(&self, scope: Option<&str>, key: &str) -> Option<&'static str> {
         CadValues.tag_field(scope, key)
     }
+    fn wrapped_variant(&self, key: &str, variant: &str) -> bool {
+        CadValues.wrapped_variant(key, variant)
+    }
     fn lower_keyed(&self, key: &str, expr: &Expr) -> Option<Result<Json, LowerError>> {
         CadValues.lower_keyed(key, expr)
     }
@@ -151,6 +164,25 @@ impl ValueSyntax for DocumentValues<'_> {
     fn document_path(&self) -> Option<&str> {
         Some(self.path)
     }
+}
+
+/// The field naming a material: the reference `material.pex`, which the model keeps as the
+/// text `"material.pex"`.
+const MATERIAL_FIELD: &str = "material";
+
+fn lower_material(expr: &Expr) -> Option<Result<Json, LowerError>> {
+    let Expr::Reference(reference) = expr else {
+        return None;
+    };
+    match reference.segments().as_slice() {
+        [kind, name] if kind == "material" => Some(Ok(Json::String(format!("material.{name}")))),
+        _ => None,
+    }
+}
+
+fn print_material(value: &Json) -> Option<String> {
+    let name = value.as_str()?.strip_prefix("material.")?;
+    is_identifier(name).then(|| format!("material.{name}"))
 }
 
 /// Fields that hold only planes, so a face reference there is the plane of that face

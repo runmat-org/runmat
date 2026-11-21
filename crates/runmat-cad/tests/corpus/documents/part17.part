@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -21,42 +18,42 @@ part bracket {
         l3 = line(start = [35 mm, 15 mm], end = [25 mm, 15 mm])
         l4 = line(start = [25 mm, 15 mm], end = [25 mm, 5 mm])
     }
-    feature pk2 = extrude(profile = sketch.s_pk2, distance = input.md, reverse, mode = cut)
+    feature pk2 = extrude(profile = sketch.s_pk2, distance = input.md, reverse = true, mode = cut)
     feature mp = plane.angle(base = origin.yz, axis = origin.z, angle = -45 deg)
-    feature mir = mirror(features = [pk2], plane = plane.mp, suppressed)
+    feature mir = mirror(features = [pk2], plane = plane.mp, suppressed = true)
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 
     region mir_floor : face = {
         select = [
             {
-                ref = name,
-                kind = face,
+                ref = name
+                kind = face
                 name = {
-                    form = copy,
-                    base = bf3eb921d0db60d7cabf7d22fd055413,
-                    whole = bf3eb921d0db60d7cabf7d22fd055413,
-                    pattern = mir,
+                    form = copy
+                    base = bf3eb921d0db60d7cabf7d22fd055413
+                    whole = bf3eb921d0db60d7cabf7d22fd055413
+                    pattern = mir
                     instance = { instance = mirror }
                 }
-            }
-        ],
+            },
+        ]
         expect = exactly_one
     }
     region mir_wall : face = {
         select = [
             {
-                ref = name,
-                kind = face,
+                ref = name
+                kind = face
                 name = {
-                    form = copy,
-                    base = "493373e2750901efc3fa5741797dfab1",
-                    whole = "493373e2750901efc3fa5741797dfab1",
-                    pattern = mir,
+                    form = copy
+                    base = "493373e2750901efc3fa5741797dfab1"
+                    whole = "493373e2750901efc3fa5741797dfab1"
+                    pattern = mir
                     instance = { instance = mirror }
                 }
-            }
-        ],
+            },
+        ]
         expect = exactly_one
     }
     region seed_floor : face = { select = [feature.pk2.face.end], expect = exactly_one }

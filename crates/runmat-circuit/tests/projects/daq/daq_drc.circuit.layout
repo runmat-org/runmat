@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 use circuit daq
 
 layout daq_drc {
@@ -773,47 +770,47 @@ layout daq_drc {
     pour GND = { layers = [B.Cu], outline = [[0.5, 0.5], [89.5, 0.5], [89.5, 59.5], [0.5, 59.5]], connect = thermal_tht }
     pour "+1V2" = { layers = [In3.Cu], outline = [[59.6, 26.4], [59.6, 33.6], [57.6, 33.6], [57.6, 39.5], [82, 39.5], [82, 49.5], [54.4, 49.5], [54.4, 33.6], [52.4, 33.6], [52.4, 26.4]], priority = 1 }
     package C_0402_1005Metric_IPCN = {
-        description = "C chip 0402 (1005 metric), IPC-7351B density B",
+        description = "C chip 0402 (1005 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [0.515, 0.57], at = [-0.3775, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd }
-        ],
-        courtyard = rect([-0.79, -0.44], [0.79, 0.44]),
-        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)],
+            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd },
+        ]
+        courtyard = rect([-0.79, -0.44], [0.79, 0.44])
+        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)]
         body = { height = 0.35, model = "${RUNMAT_3DMODELS}/C_0402_1005Metric_IPCN.step" }
     }
     package C_0805_2012Metric_IPCN = {
-        description = "C chip 0805 (2012 metric), IPC-7351B density B",
+        description = "C chip 0805 (2012 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [1.26, 1.46], at = [-0.825, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [1.26, 1.46], at = [0.825, 0], layers = smd }
-        ],
-        courtyard = rect([-1.71, -0.98], [1.71, 0.98]),
-        fab = [rect([-1, -0.625], [1, 0.625]), text([0, 0], "${REFERENCE}", size = 0.5)],
+            { number = "2", shape = roundrect, size = [1.26, 1.46], at = [0.825, 0], layers = smd },
+        ]
+        courtyard = rect([-1.71, -0.98], [1.71, 0.98])
+        fab = [rect([-1, -0.625], [1, 0.625]), text([0, 0], "${REFERENCE}", size = 0.5)]
         body = { height = 0.6, model = "${RUNMAT_3DMODELS}/C_0805_2012Metric_IPCN.step" }
     }
     package LED_0603_1608Metric_IPCN = {
-        description = "LED chip 0603 (1608 metric), IPC-7351B density B",
+        description = "LED chip 0603 (1608 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [0.96, 0.96], at = [-0.75, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [0.96, 0.96], at = [0.75, 0], layers = smd }
-        ],
-        courtyard = rect([-1.48, -0.73], [1.48, 0.73]),
-        silk = [circle([-1.53, 0], 0.1, fill = true)],
-        fab = [rect([-0.8, -0.4], [0.8, 0.4]), text([0, 0], "${REFERENCE}", size = 0.32)],
+            { number = "2", shape = roundrect, size = [0.96, 0.96], at = [0.75, 0], layers = smd },
+        ]
+        courtyard = rect([-1.48, -0.73], [1.48, 0.73])
+        silk = [circle([-1.53, 0], 0.1, fill = true)]
+        fab = [rect([-0.8, -0.4], [0.8, 0.4]), text([0, 0], "${REFERENCE}", size = 0.32)]
         body = { height = 0.45, model = "${RUNMAT_3DMODELS}/LED_0603_1608Metric_IPCN.step" }
     }
     package "MountingHole_3.2mm_Pad6mm" = {
-        description = "Mounting hole, drill 3.2 mm, plated pad 6 mm",
+        description = "Mounting hole, drill 3.2 mm, plated pad 6 mm"
         pads = [
-            { number = "1", shape = circle, size = [6, 6], at = [0, 0], layers = through, drill = 3.2 }
-        ],
-        courtyard = rect([-3.25, -3.25], [3.25, 3.25]),
-        fab = [rect([-3, -3], [3, 3]), text([0, 0], "${REFERENCE}")],
+            { number = "1", shape = circle, size = [6, 6], at = [0, 0], layers = through, drill = 3.2 },
+        ]
+        courtyard = rect([-3.25, -3.25], [3.25, 3.25])
+        fab = [rect([-3, -3], [3, 3]), text([0, 0], "${REFERENCE}")]
         body = { model = "${RUNMAT_3DMODELS}/MountingHole_3.2mm_Pad6mm.step" }
     }
     package "USB-C_1x12_P0.5mm" = {
-        description = "USB-C 12 pins",
+        description = "USB-C 12 pins"
         pads = [
             { number = "1", shape = roundrect, size = [0.3, 1], at = [-2.75, -3.65], layers = smd },
             { number = "2", shape = roundrect, size = [0.3, 1], at = [-2.25, -3.65], layers = smd },
@@ -828,9 +825,9 @@ layout daq_drc {
             { number = "11", shape = roundrect, size = [0.3, 1], at = [2.25, -3.65], layers = smd },
             { number = "12", shape = roundrect, size = [0.3, 1], at = [2.75, -3.65], layers = smd },
             { number = "MP1", shape = oval, size = [1, 2.1], at = [-4.32, 0], layers = through, drill = 0.6 },
-            { number = "MP2", shape = oval, size = [1, 2.1], at = [4.32, 0], layers = through, drill = 0.6 }
-        ],
-        courtyard = rect([-5.32, -4.65], [5.32, 4.15]),
+            { number = "MP2", shape = oval, size = [1, 2.1], at = [4.32, 0], layers = through, drill = 0.6 },
+        ]
+        courtyard = rect([-5.32, -4.65], [5.32, 4.15])
         silk = [
             line([-4.58, -3.76], [-3.16, -3.76]),
             line([3.16, -3.76], [4.58, -3.76]),
@@ -838,13 +835,13 @@ layout daq_drc {
             line([4.58, 1.31], [4.58, 3.76]),
             line([-4.58, 3.76], [4.58, 3.76]),
             line([-4.58, -3.76], [-4.58, -1.31]),
-            line([-4.58, 1.31], [-4.58, 3.76])
-        ],
-        fab = [rect([-4.47, -3.65], [4.47, 3.65]), text([0, 0], "${REFERENCE}")],
+            line([-4.58, 1.31], [-4.58, 3.76]),
+        ]
+        fab = [rect([-4.47, -3.65], [4.47, 3.65]), text([0, 0], "${REFERENCE}")]
         body = { height = 3, model = "${RUNMAT_3DMODELS}/USB-C_1x12_P0.5mm.step" }
     }
     package "PinHeader_2x05_P2.54mm_Vertical" = {
-        description = "Pin header 2x5, pitch 2.54 mm",
+        description = "Pin header 2x5, pitch 2.54 mm"
         pads = [
             { number = "1", shape = rect, size = [1.7, 1.7], at = [-1.27, 5.08], layers = through, drill = 1 },
             { number = "2", shape = oval, size = [1.7, 1.7], at = [1.27, 5.08], layers = through, drill = 1 },
@@ -855,41 +852,41 @@ layout daq_drc {
             { number = "7", shape = oval, size = [1.7, 1.7], at = [-1.27, -2.54], layers = through, drill = 1 },
             { number = "8", shape = oval, size = [1.7, 1.7], at = [1.27, -2.54], layers = through, drill = 1 },
             { number = "9", shape = oval, size = [1.7, 1.7], at = [-1.27, -5.08], layers = through, drill = 1 },
-            { number = "10", shape = oval, size = [1.7, 1.7], at = [1.27, -5.08], layers = through, drill = 1 }
-        ],
-        courtyard = rect([-3.04, -6.85], [3.04, 6.85]),
+            { number = "10", shape = oval, size = [1.7, 1.7], at = [1.27, -5.08], layers = through, drill = 1 },
+        ]
+        courtyard = rect([-3.04, -6.85], [3.04, 6.85])
         silk = [
             line([-2.65, -6.46], [2.65, -6.46]),
             line([2.65, -6.46], [2.65, 6.46]),
             line([-2.65, 6.46], [2.65, 6.46]),
-            line([-2.65, -6.46], [-2.65, 6.46])
-        ],
-        fab = [rect([-2.54, -6.35], [2.54, 6.35]), text([0, 0], "${REFERENCE}")],
+            line([-2.65, -6.46], [-2.65, 6.46]),
+        ]
+        fab = [rect([-2.54, -6.35], [2.54, 6.35]), text([0, 0], "${REFERENCE}")]
         body = { height = 8.5, model = "${RUNMAT_3DMODELS}/PinHeader_2x05_P2.54mm_Vertical.step" }
     }
     package L_1210_3225Metric_IPCN = {
-        description = "L chip 1210 (3225 metric), IPC-7351B density B",
+        description = "L chip 1210 (3225 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [1.26, 2.71], at = [-1.425, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [1.26, 2.71], at = [1.425, 0], layers = smd }
-        ],
-        courtyard = rect([-2.31, -1.61], [2.31, 1.61]),
-        silk = [line([-0.535, -1.36], [0.535, -1.36]), line([-0.535, 1.36], [0.535, 1.36])],
-        fab = [rect([-1.6, -1.25], [1.6, 1.25]), text([0, 0], "${REFERENCE}")],
+            { number = "2", shape = roundrect, size = [1.26, 2.71], at = [1.425, 0], layers = smd },
+        ]
+        courtyard = rect([-2.31, -1.61], [2.31, 1.61])
+        silk = [line([-0.535, -1.36], [0.535, -1.36]), line([-0.535, 1.36], [0.535, 1.36])]
+        fab = [rect([-1.6, -1.25], [1.6, 1.25]), text([0, 0], "${REFERENCE}")]
         body = { height = 0.6, model = "${RUNMAT_3DMODELS}/L_1210_3225Metric_IPCN.step" }
     }
     package R_0402_1005Metric_IPCN = {
-        description = "R chip 0402 (1005 metric), IPC-7351B density B",
+        description = "R chip 0402 (1005 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [0.515, 0.57], at = [-0.3775, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd }
-        ],
-        courtyard = rect([-0.79, -0.44], [0.79, 0.44]),
-        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)],
+            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd },
+        ]
+        courtyard = rect([-0.79, -0.44], [0.79, 0.44])
+        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)]
         body = { height = 0.35, model = "${RUNMAT_3DMODELS}/R_0402_1005Metric_IPCN.step" }
     }
     package "BGA-256_16x16_17x17mm_Layout16x16_P1mm_Ball0.5mm_IPCN" = {
-        description = "BGA 256 balls, 16x16 at 1 mm",
+        description = "BGA 256 balls, 16x16 at 1 mm"
         pads = [
             { number = "A1", shape = circle, size = [0.4, 0.4], at = [-7.5, 7.5], layers = smd },
             { number = "A2", shape = circle, size = [0.4, 0.4], at = [-6.5, 7.5], layers = smd },
@@ -1146,25 +1143,25 @@ layout daq_drc {
             { number = "T13", shape = circle, size = [0.4, 0.4], at = [4.5, -7.5], layers = smd },
             { number = "T14", shape = circle, size = [0.4, 0.4], at = [5.5, -7.5], layers = smd },
             { number = "T15", shape = circle, size = [0.4, 0.4], at = [6.5, -7.5], layers = smd },
-            { number = "T16", shape = circle, size = [0.4, 0.4], at = [7.5, -7.5], layers = smd }
-        ],
-        courtyard = rect([-8.75, -8.75], [8.75, 8.75]),
+            { number = "T16", shape = circle, size = [0.4, 0.4], at = [7.5, -7.5], layers = smd },
+        ]
+        courtyard = rect([-8.75, -8.75], [8.75, 8.75])
         silk = [
             line([-8.61, -8.61], [8.61, -8.61]),
             line([8.61, -8.61], [8.61, 8.61]),
             line([-8.61, 8.61], [8.61, 8.61]),
             line([-8.61, -8.61], [-8.61, 8.61]),
-            circle([-8.8, 8.8], 0.1, fill = true)
-        ],
-        fab = [rect([-8.5, -8.5], [8.5, 8.5]), text([0, 0], "${REFERENCE}")],
+            circle([-8.8, 8.8], 0.1, fill = true),
+        ]
+        fab = [rect([-8.5, -8.5], [8.5, 8.5]), text([0, 0], "${REFERENCE}")]
         body = {
-            height = 1.2,
-            material = "material.mold_compound_epoxy",
+            height = 1.2
+            material = material.mold_compound_epoxy
             model = "${RUNMAT_3DMODELS}/BGA-256_16x16_17x17mm_Layout16x16_P1mm_Ball0.5mm_IPCN.step"
         }
     }
     package "QFN-16_3x3mm_P0.5mm_EP1.5x1.5mm_IPCN" = {
-        description = "QFN 16 pins, pitch 0.5 mm, IPC-7351B density B",
+        description = "QFN 16 pins, pitch 0.5 mm, IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [0.865, 0.19], at = [-1.4025, 0.75], layers = smd },
             { number = "2", shape = roundrect, size = [0.865, 0.19], at = [-1.4025, 0.25], layers = smd },
@@ -1182,9 +1179,9 @@ layout daq_drc {
             { number = "14", shape = roundrect, size = [0.19, 0.865], at = [0.25, 1.4025], layers = smd },
             { number = "15", shape = roundrect, size = [0.19, 0.865], at = [-0.25, 1.4025], layers = smd },
             { number = "16", shape = roundrect, size = [0.19, 0.865], at = [-0.75, 1.4025], layers = smd },
-            { number = "17", shape = roundrect, size = [1.5, 1.5], ratio = 0.05, at = [0, 0], layers = smd, paste_expand = -0.15, thermal = true }
-        ],
-        courtyard = rect([-2.09, -2.09], [2.09, 2.09]),
+            { number = "17", shape = roundrect, size = [1.5, 1.5], ratio = 0.05, at = [0, 0], layers = smd, paste_expand = -0.15, thermal = true },
+        ]
+        courtyard = rect([-2.09, -2.09], [2.09, 2.09])
         silk = [
             line([-1.61, -1.61], [-1.105, -1.61]),
             line([1.105, -1.61], [1.61, -1.61]),
@@ -1194,16 +1191,16 @@ layout daq_drc {
             line([1.105, 1.61], [1.61, 1.61]),
             line([-1.61, -1.61], [-1.61, -1.105]),
             line([-1.61, 1.105], [-1.61, 1.61]),
-            circle([-2.135, 0.75], 0.1, fill = true)
-        ],
-        fab = [rect([-1.5, -1.5], [1.5, 1.5]), text([0, 0], "${REFERENCE}")],
+            circle([-2.135, 0.75], 0.1, fill = true),
+        ]
+        fab = [rect([-1.5, -1.5], [1.5, 1.5]), text([0, 0], "${REFERENCE}")]
         body = {
-            height = 0.9,
+            height = 0.9
             model = "${RUNMAT_3DMODELS}/QFN-16_3x3mm_P0.5mm_EP1.5x1.5mm_IPCN.step"
         }
     }
     package "SOIC-8_3.9x5.18mm_P1.27mm_IPCN" = {
-        description = "SOIC 8 pins, pitch 1.27 mm, IPC-7351B density B",
+        description = "SOIC 8 pins, pitch 1.27 mm, IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [2.18, 0.58], at = [-2.365, 1.905], layers = smd },
             { number = "2", shape = roundrect, size = [2.18, 0.58], at = [-2.365, 0.635], layers = smd },
@@ -1212,9 +1209,9 @@ layout daq_drc {
             { number = "5", shape = roundrect, size = [2.18, 0.58], at = [2.365, -1.905], layers = smd },
             { number = "6", shape = roundrect, size = [2.18, 0.58], at = [2.365, -0.635], layers = smd },
             { number = "7", shape = roundrect, size = [2.18, 0.58], at = [2.365, 0.635], layers = smd },
-            { number = "8", shape = roundrect, size = [2.18, 0.58], at = [2.365, 1.905], layers = smd }
-        ],
-        courtyard = rect([-3.71, -2.84], [3.71, 2.84]),
+            { number = "8", shape = roundrect, size = [2.18, 0.58], at = [2.365, 1.905], layers = smd },
+        ]
+        courtyard = rect([-3.71, -2.84], [3.71, 2.84])
         silk = [
             line([-2.06, -2.7], [2.06, -2.7]),
             line([2.06, -2.7], [2.06, -2.455]),
@@ -1228,13 +1225,13 @@ layout daq_drc {
             line([-2.06, -0.085], [-2.06, 0.085]),
             line([-2.06, 1.185], [-2.06, 1.355]),
             line([-2.06, 2.455], [-2.06, 2.7]),
-            circle([-3.755, 1.905], 0.1, fill = true)
-        ],
-        fab = [rect([-1.95, -2.59], [1.95, 2.59]), text([0, 0], "${REFERENCE}")],
+            circle([-3.755, 1.905], 0.1, fill = true),
+        ]
+        fab = [rect([-1.95, -2.59], [1.95, 2.59]), text([0, 0], "${REFERENCE}")]
         body = { height = 1.75, model = "${RUNMAT_3DMODELS}/SOIC-8_3.9x5.18mm_P1.27mm_IPCN.step" }
     }
     package "MSOP-10_3x3mm_P0.5mm_IPCN" = {
-        description = "MSOP 10 pins, pitch 0.5 mm, IPC-7351B density B",
+        description = "MSOP 10 pins, pitch 0.5 mm, IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [1.56, 0.25], at = [-2.1, 1], layers = smd },
             { number = "2", shape = roundrect, size = [1.56, 0.25], at = [-2.1, 0.5], layers = smd },
@@ -1245,9 +1242,9 @@ layout daq_drc {
             { number = "7", shape = roundrect, size = [1.56, 0.25], at = [2.1, -0.5], layers = smd },
             { number = "8", shape = roundrect, size = [1.56, 0.25], at = [2.1, 0], layers = smd },
             { number = "9", shape = roundrect, size = [1.56, 0.25], at = [2.1, 0.5], layers = smd },
-            { number = "10", shape = roundrect, size = [1.56, 0.25], at = [2.1, 1], layers = smd }
-        ],
-        courtyard = rect([-3.13, -1.75], [3.13, 1.75]),
+            { number = "10", shape = roundrect, size = [1.56, 0.25], at = [2.1, 1], layers = smd },
+        ]
+        courtyard = rect([-3.13, -1.75], [3.13, 1.75])
         silk = [
             line([-1.61, -1.61], [1.61, -1.61]),
             line([1.61, -1.61], [1.61, -1.385]),
@@ -1255,38 +1252,38 @@ layout daq_drc {
             line([-1.61, 1.61], [1.61, 1.61]),
             line([-1.61, -1.61], [-1.61, -1.385]),
             line([-1.61, 1.385], [-1.61, 1.61]),
-            circle([-3.18, 1], 0.1, fill = true)
-        ],
-        fab = [rect([-1.5, -1.5], [1.5, 1.5]), text([0, 0], "${REFERENCE}")],
+            circle([-3.18, 1], 0.1, fill = true),
+        ]
+        fab = [rect([-1.5, -1.5], [1.5, 1.5]), text([0, 0], "${REFERENCE}")]
         body = { height = 1.1, model = "${RUNMAT_3DMODELS}/MSOP-10_3x3mm_P0.5mm_IPCN.step" }
     }
     package "SOT-23-5_IPCN" = {
-        description = "SOT-23 5 pins, IPC-7351B density B",
+        description = "SOT-23 5 pins, IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [1.58, 0.57], at = [-0.885, 0.95], layers = smd },
             { number = "2", shape = roundrect, size = [1.58, 0.57], at = [-0.885, 0], layers = smd },
             { number = "3", shape = roundrect, size = [1.58, 0.57], at = [-0.885, -0.95], layers = smd },
             { number = "4", shape = roundrect, size = [1.58, 0.57], at = [0.885, -0.95], layers = smd },
-            { number = "5", shape = roundrect, size = [1.58, 0.57], at = [0.885, 0.95], layers = smd }
-        ],
-        courtyard = rect([-1.93, -1.7], [1.93, 1.7]),
+            { number = "5", shape = roundrect, size = [1.58, 0.57], at = [0.885, 0.95], layers = smd },
+        ]
+        courtyard = rect([-1.93, -1.7], [1.93, 1.7])
         silk = [
             line([-0.91, -1.56], [0.91, -1.56]),
             line([0.91, -0.405], [0.91, 0.405]),
             line([-0.91, 1.56], [0.91, 1.56]),
-            circle([-1.975, 0.95], 0.1, fill = true)
-        ],
-        fab = [rect([-0.8, -1.45], [0.8, 1.45]), text([0, 0], "${REFERENCE}", size = 0.64)],
+            circle([-1.975, 0.95], 0.1, fill = true),
+        ]
+        fab = [rect([-0.8, -1.45], [0.8, 1.45]), text([0, 0], "${REFERENCE}", size = 0.64)]
         body = { height = 1.1, model = "${RUNMAT_3DMODELS}/SOT-23-5_IPCN.step" }
     }
     sync {
         version = 1
         compare = {
-            ignore = [],
-            ignored_parameters = [],
-            remove_unlinked_footprints = true,
-            relink_by_designator = true,
-            rooms_per_channel = true,
+            ignore = []
+            ignored_parameters = []
+            remove_unlinked_footprints = true
+            relink_by_designator = true
+            rooms_per_channel = true
             classes_per_channel = true
         }
         footprint C1 = "/ch[0]/CDA"
@@ -1366,108 +1363,108 @@ layout daq_drc {
         footprint U8 = "/ch[1]/U"
         footprint U9 = "/ch[2]/ADC"
         component "/C101" = {
-            designator = C101,
-            package = C_0805_2012Metric_IPCN,
+            designator = C101
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/C102" = {
-            designator = C102,
-            package = C_0805_2012Metric_IPCN,
+            designator = C102
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C103" = {
-            designator = C103,
-            package = C_0805_2012Metric_IPCN,
+            designator = C103
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C104" = {
-            designator = C104,
-            package = C_0402_1005Metric_IPCN,
+            designator = C104
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = SS1, "2" = GND }
         }
         component "/C105" = {
-            designator = C105,
-            package = C_0805_2012Metric_IPCN,
+            designator = C105
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/C106" = {
-            designator = C106,
-            package = C_0805_2012Metric_IPCN,
+            designator = C106
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+1V2", "2" = GND }
         }
         component "/C107" = {
-            designator = C107,
-            package = C_0402_1005Metric_IPCN,
+            designator = C107
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = SS2, "2" = GND }
         }
         component "/C108" = {
-            designator = C108,
-            package = C_0805_2012Metric_IPCN,
+            designator = C108
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/C109" = {
-            designator = C109,
-            package = C_0805_2012Metric_IPCN,
+            designator = C109
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = VREF, "2" = GND }
         }
         component "/C110" = {
-            designator = C110,
-            package = C_0805_2012Metric_IPCN,
+            designator = C110
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = NR, "2" = GND }
         }
         component "/C111" = {
-            designator = C111,
-            package = C_0402_1005Metric_IPCN,
+            designator = C111
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+1V2", "2" = GND }
         }
         component "/C112" = {
-            designator = C112,
-            package = C_0402_1005Metric_IPCN,
+            designator = C112
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+1V2", "2" = GND }
         }
         component "/C113" = {
-            designator = C113,
-            package = C_0402_1005Metric_IPCN,
+            designator = C113
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+1V2", "2" = GND }
         }
         component "/C114" = {
-            designator = C114,
-            package = C_0402_1005Metric_IPCN,
+            designator = C114
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+1V2", "2" = GND }
         }
         component "/C115" = {
-            designator = C115,
-            package = C_0805_2012Metric_IPCN,
+            designator = C115
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+1V2", "2" = GND }
         }
         component "/C116" = {
-            designator = C116,
-            package = C_0402_1005Metric_IPCN,
+            designator = C116
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C117" = {
-            designator = C117,
-            package = C_0402_1005Metric_IPCN,
+            designator = C117
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C118" = {
-            designator = C118,
-            package = C_0402_1005Metric_IPCN,
+            designator = C118
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C119" = {
-            designator = C119,
-            package = C_0402_1005Metric_IPCN,
+            designator = C119
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C120" = {
-            designator = C120,
-            package = C_0805_2012Metric_IPCN,
+            designator = C120
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/D1" = {
-            designator = D1,
-            package = LED_0603_1608Metric_IPCN,
+            designator = D1
+            package = LED_0603_1608Metric_IPCN
             pads = { "1" = LED, "2" = PG1 }
         }
         component "/H1" = { designator = H1, package = "MountingHole_3.2mm_Pad6mm", pads = { "1" = GND } }
@@ -1475,415 +1472,415 @@ layout daq_drc {
         component "/H3" = { designator = H3, package = "MountingHole_3.2mm_Pad6mm", pads = { "1" = GND } }
         component "/H4" = { designator = H4, package = "MountingHole_3.2mm_Pad6mm", pads = { "1" = GND } }
         component "/J1" = {
-            designator = J1,
-            package = "USB-C_1x12_P0.5mm",
+            designator = J1
+            package = "USB-C_1x12_P0.5mm"
             pads = {
-                "1" = GND,
-                "11" = "+5V",
-                "12" = GND,
-                "2" = "+5V",
-                "3" = CC1,
-                "9" = CC2,
-                MP1 = GND,
+                "1" = GND
+                "11" = "+5V"
+                "12" = GND
+                "2" = "+5V"
+                "3" = CC1
+                "9" = CC2
+                MP1 = GND
                 MP2 = GND
             }
         }
         component "/J2" = {
-            designator = J2,
-            package = "PinHeader_2x05_P2.54mm_Vertical",
+            designator = J2
+            package = "PinHeader_2x05_P2.54mm_Vertical"
             pads = {
-                "1" = AIN0,
-                "10" = GND,
-                "2" = GND,
-                "3" = AIN1,
-                "4" = GND,
-                "5" = AIN2,
-                "6" = GND,
+                "1" = AIN0
+                "10" = GND
+                "2" = GND
+                "3" = AIN1
+                "4" = GND
+                "5" = AIN2
+                "6" = GND
                 "8" = GND
             }
         }
         component "/L1" = {
-            designator = L1,
-            package = L_1210_3225Metric_IPCN,
+            designator = L1
+            package = L_1210_3225Metric_IPCN
             pads = { "1" = SW1, "2" = "+3V3" }
         }
         component "/L2" = {
-            designator = L2,
-            package = L_1210_3225Metric_IPCN,
+            designator = L2
+            package = L_1210_3225Metric_IPCN
             pads = { "1" = SW2, "2" = "+1V2" }
         }
         component "/R101" = {
-            designator = R101,
-            package = R_0402_1005Metric_IPCN,
+            designator = R101
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = LED }
         }
         component "/R102" = {
-            designator = R102,
-            package = R_0402_1005Metric_IPCN,
+            designator = R102
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = CC1, "2" = GND }
         }
         component "/R103" = {
-            designator = R103,
-            package = R_0402_1005Metric_IPCN,
+            designator = R103
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = CC2, "2" = GND }
         }
         component "/R104" = {
-            designator = R104,
-            package = R_0402_1005Metric_IPCN,
+            designator = R104
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = FB1 }
         }
         component "/R105" = {
-            designator = R105,
-            package = R_0402_1005Metric_IPCN,
+            designator = R105
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = FB1, "2" = GND }
         }
         component "/R106" = {
-            designator = R106,
-            package = R_0402_1005Metric_IPCN,
+            designator = R106
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "+1V2", "2" = FB2 }
         }
         component "/R107" = {
-            designator = R107,
-            package = R_0402_1005Metric_IPCN,
+            designator = R107
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = FB2, "2" = GND }
         }
         component "/U1" = {
-            designator = U1,
-            package = "BGA-256_16x16_17x17mm_Layout16x16_P1mm_Ball0.5mm_IPCN",
+            designator = U1
+            package = "BGA-256_16x16_17x17mm_Layout16x16_P1mm_Ball0.5mm_IPCN"
             pads = {
-                A1 = CONVST,
-                A2 = SCLK,
-                A3 = SDO0,
-                A4 = SDO1,
-                A5 = SDO2,
-                C8 = GND,
-                D10 = "+3V3",
-                D11 = "+3V3",
-                D12 = "+3V3",
-                D4 = "+3V3",
-                D5 = "+3V3",
-                D6 = "+3V3",
-                D7 = "+3V3",
-                D8 = "+3V3",
-                D9 = "+3V3",
-                F10 = GND,
-                F11 = "+1V2",
-                F6 = GND,
-                F7 = "+1V2",
-                F8 = GND,
-                F9 = "+1V2",
-                G10 = "+1V2",
-                G11 = GND,
-                G6 = "+1V2",
-                G7 = GND,
-                G8 = "+1V2",
-                G9 = GND,
-                H10 = GND,
-                H11 = "+1V2",
-                H6 = GND,
-                H7 = "+1V2",
-                H8 = GND,
-                H9 = "+1V2",
-                J10 = "+1V2",
-                J11 = GND,
-                J6 = "+1V2",
-                J7 = GND,
-                J8 = "+1V2",
-                J9 = GND,
-                K10 = GND,
-                K11 = "+1V2",
-                K6 = GND,
-                K7 = "+1V2",
-                K8 = GND,
-                K9 = "+1V2",
-                L10 = "+1V2",
-                L11 = GND,
-                L6 = "+1V2",
-                L7 = GND,
-                L8 = "+1V2",
-                L9 = GND,
-                N10 = "+3V3",
-                N11 = "+3V3",
-                N12 = "+3V3",
-                N4 = "+3V3",
-                N5 = "+3V3",
-                N6 = "+3V3",
-                N7 = "+3V3",
-                N8 = "+3V3",
-                N9 = "+3V3",
+                A1 = CONVST
+                A2 = SCLK
+                A3 = SDO0
+                A4 = SDO1
+                A5 = SDO2
+                C8 = GND
+                D10 = "+3V3"
+                D11 = "+3V3"
+                D12 = "+3V3"
+                D4 = "+3V3"
+                D5 = "+3V3"
+                D6 = "+3V3"
+                D7 = "+3V3"
+                D8 = "+3V3"
+                D9 = "+3V3"
+                F10 = GND
+                F11 = "+1V2"
+                F6 = GND
+                F7 = "+1V2"
+                F8 = GND
+                F9 = "+1V2"
+                G10 = "+1V2"
+                G11 = GND
+                G6 = "+1V2"
+                G7 = GND
+                G8 = "+1V2"
+                G9 = GND
+                H10 = GND
+                H11 = "+1V2"
+                H6 = GND
+                H7 = "+1V2"
+                H8 = GND
+                H9 = "+1V2"
+                J10 = "+1V2"
+                J11 = GND
+                J6 = "+1V2"
+                J7 = GND
+                J8 = "+1V2"
+                J9 = GND
+                K10 = GND
+                K11 = "+1V2"
+                K6 = GND
+                K7 = "+1V2"
+                K8 = GND
+                K9 = "+1V2"
+                L10 = "+1V2"
+                L11 = GND
+                L6 = "+1V2"
+                L7 = GND
+                L8 = "+1V2"
+                L9 = GND
+                N10 = "+3V3"
+                N11 = "+3V3"
+                N12 = "+3V3"
+                N4 = "+3V3"
+                N5 = "+3V3"
+                N6 = "+3V3"
+                N7 = "+3V3"
+                N8 = "+3V3"
+                N9 = "+3V3"
                 P8 = GND
             }
         }
         component "/U2" = {
-            designator = U2,
-            package = "QFN-16_3x3mm_P0.5mm_EP1.5x1.5mm_IPCN",
+            designator = U2
+            package = "QFN-16_3x3mm_P0.5mm_EP1.5x1.5mm_IPCN"
             pads = {
-                "1" = "+5V",
-                "10" = GND,
-                "11" = "+3V3",
-                "12" = SS1,
-                "17" = GND,
-                "2" = "+5V",
-                "3" = "+5V",
-                "4" = SW1,
-                "5" = SW1,
-                "6" = SW1,
-                "7" = FB1,
-                "8" = PG1,
+                "1" = "+5V"
+                "10" = GND
+                "11" = "+3V3"
+                "12" = SS1
+                "17" = GND
+                "2" = "+5V"
+                "3" = "+5V"
+                "4" = SW1
+                "5" = SW1
+                "6" = SW1
+                "7" = FB1
+                "8" = PG1
                 "9" = GND
             }
         }
         component "/U3" = {
-            designator = U3,
-            package = "QFN-16_3x3mm_P0.5mm_EP1.5x1.5mm_IPCN",
+            designator = U3
+            package = "QFN-16_3x3mm_P0.5mm_EP1.5x1.5mm_IPCN"
             pads = {
-                "1" = "+5V",
-                "10" = GND,
-                "11" = "+1V2",
-                "12" = SS2,
-                "17" = GND,
-                "2" = "+5V",
-                "3" = "+5V",
-                "4" = SW2,
-                "5" = SW2,
-                "6" = SW2,
-                "7" = FB2,
+                "1" = "+5V"
+                "10" = GND
+                "11" = "+1V2"
+                "12" = SS2
+                "17" = GND
+                "2" = "+5V"
+                "3" = "+5V"
+                "4" = SW2
+                "5" = SW2
+                "6" = SW2
+                "7" = FB2
                 "9" = GND
             }
         }
         component "/U4" = {
-            designator = U4,
-            package = "SOIC-8_3.9x5.18mm_P1.27mm_IPCN",
+            designator = U4
+            package = "SOIC-8_3.9x5.18mm_P1.27mm_IPCN"
             pads = { "2" = "+5V", "4" = GND, "5" = NR, "6" = VREF }
         }
         component "/ch[0]/ADC" = {
-            designator = U5,
-            package = "MSOP-10_3x3mm_P0.5mm_IPCN",
+            designator = U5
+            package = "MSOP-10_3x3mm_P0.5mm_IPCN"
             pads = {
-                "1" = VREF,
-                "10" = "+5V",
-                "2" = "/ch[0]/AIN",
-                "3" = GND,
-                "4" = GND,
-                "5" = CONVST,
-                "6" = SCLK,
-                "7" = SDO0,
-                "8" = "+3V3",
+                "1" = VREF
+                "10" = "+5V"
+                "2" = "/ch[0]/AIN"
+                "3" = GND
+                "4" = GND
+                "5" = CONVST
+                "6" = SCLK
+                "7" = SDO0
+                "8" = "+3V3"
                 "9" = "+3V3"
             }
         }
         component "/ch[0]/CDA" = {
-            designator = C1,
-            package = C_0402_1005Metric_IPCN,
+            designator = C1
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/ch[0]/CDD" = {
-            designator = C2,
-            package = C_0402_1005Metric_IPCN,
+            designator = C2
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/ch[0]/CDV" = {
-            designator = C3,
-            package = C_0402_1005Metric_IPCN,
+            designator = C3
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/ch[0]/CF" = {
-            designator = C4,
-            package = C_0402_1005Metric_IPCN,
+            designator = C4
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "/ch[0]/INF", "2" = GND }
         }
         component "/ch[0]/CO" = {
-            designator = C5,
-            package = C_0402_1005Metric_IPCN,
+            designator = C5
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "/ch[0]/AIN", "2" = GND }
         }
         component "/ch[0]/CREF" = {
-            designator = C6,
-            package = C_0805_2012Metric_IPCN,
+            designator = C6
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = VREF, "2" = GND }
         }
         component "/ch[0]/RF" = {
-            designator = R1,
-            package = R_0402_1005Metric_IPCN,
+            designator = R1
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[0]/FB", "2" = "/ch[0]/AMP" }
         }
         component "/ch[0]/RG" = {
-            designator = R2,
-            package = R_0402_1005Metric_IPCN,
+            designator = R2
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[0]/FB", "2" = GND }
         }
         component "/ch[0]/RO" = {
-            designator = R3,
-            package = R_0402_1005Metric_IPCN,
+            designator = R3
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[0]/AMP", "2" = "/ch[0]/AIN" }
         }
         component "/ch[0]/RS" = {
-            designator = R4,
-            package = R_0402_1005Metric_IPCN,
+            designator = R4
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = AIN0, "2" = "/ch[0]/INF" }
         }
         component "/ch[0]/U" = {
-            designator = U6,
-            package = "SOT-23-5_IPCN",
+            designator = U6
+            package = "SOT-23-5_IPCN"
             pads = {
-                "1" = "/ch[0]/AMP",
-                "2" = GND,
-                "3" = "/ch[0]/INF",
-                "4" = "/ch[0]/FB",
+                "1" = "/ch[0]/AMP"
+                "2" = GND
+                "3" = "/ch[0]/INF"
+                "4" = "/ch[0]/FB"
                 "5" = "+5V"
             }
         }
         component "/ch[1]/ADC" = {
-            designator = U7,
-            package = "MSOP-10_3x3mm_P0.5mm_IPCN",
+            designator = U7
+            package = "MSOP-10_3x3mm_P0.5mm_IPCN"
             pads = {
-                "1" = VREF,
-                "10" = "+5V",
-                "2" = "/ch[1]/AIN",
-                "3" = GND,
-                "4" = GND,
-                "5" = CONVST,
-                "6" = SCLK,
-                "7" = SDO1,
-                "8" = "+3V3",
+                "1" = VREF
+                "10" = "+5V"
+                "2" = "/ch[1]/AIN"
+                "3" = GND
+                "4" = GND
+                "5" = CONVST
+                "6" = SCLK
+                "7" = SDO1
+                "8" = "+3V3"
                 "9" = "+3V3"
             }
         }
         component "/ch[1]/CDA" = {
-            designator = C7,
-            package = C_0402_1005Metric_IPCN,
+            designator = C7
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/ch[1]/CDD" = {
-            designator = C8,
-            package = C_0402_1005Metric_IPCN,
+            designator = C8
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/ch[1]/CDV" = {
-            designator = C9,
-            package = C_0402_1005Metric_IPCN,
+            designator = C9
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/ch[1]/CF" = {
-            designator = C10,
-            package = C_0402_1005Metric_IPCN,
+            designator = C10
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "/ch[1]/INF", "2" = GND }
         }
         component "/ch[1]/CO" = {
-            designator = C11,
-            package = C_0402_1005Metric_IPCN,
+            designator = C11
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "/ch[1]/AIN", "2" = GND }
         }
         component "/ch[1]/CREF" = {
-            designator = C12,
-            package = C_0805_2012Metric_IPCN,
+            designator = C12
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = VREF, "2" = GND }
         }
         component "/ch[1]/RF" = {
-            designator = R5,
-            package = R_0402_1005Metric_IPCN,
+            designator = R5
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[1]/FB", "2" = "/ch[1]/AMP" }
         }
         component "/ch[1]/RG" = {
-            designator = R6,
-            package = R_0402_1005Metric_IPCN,
+            designator = R6
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[1]/FB", "2" = GND }
         }
         component "/ch[1]/RO" = {
-            designator = R7,
-            package = R_0402_1005Metric_IPCN,
+            designator = R7
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[1]/AMP", "2" = "/ch[1]/AIN" }
         }
         component "/ch[1]/RS" = {
-            designator = R8,
-            package = R_0402_1005Metric_IPCN,
+            designator = R8
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = AIN1, "2" = "/ch[1]/INF" }
         }
         component "/ch[1]/U" = {
-            designator = U8,
-            package = "SOT-23-5_IPCN",
+            designator = U8
+            package = "SOT-23-5_IPCN"
             pads = {
-                "1" = "/ch[1]/AMP",
-                "2" = GND,
-                "3" = "/ch[1]/INF",
-                "4" = "/ch[1]/FB",
+                "1" = "/ch[1]/AMP"
+                "2" = GND
+                "3" = "/ch[1]/INF"
+                "4" = "/ch[1]/FB"
                 "5" = "+5V"
             }
         }
         component "/ch[2]/ADC" = {
-            designator = U9,
-            package = "MSOP-10_3x3mm_P0.5mm_IPCN",
+            designator = U9
+            package = "MSOP-10_3x3mm_P0.5mm_IPCN"
             pads = {
-                "1" = VREF,
-                "10" = "+5V",
-                "2" = "/ch[2]/AIN",
-                "3" = GND,
-                "4" = GND,
-                "5" = CONVST,
-                "6" = SCLK,
-                "7" = SDO2,
-                "8" = "+3V3",
+                "1" = VREF
+                "10" = "+5V"
+                "2" = "/ch[2]/AIN"
+                "3" = GND
+                "4" = GND
+                "5" = CONVST
+                "6" = SCLK
+                "7" = SDO2
+                "8" = "+3V3"
                 "9" = "+3V3"
             }
         }
         component "/ch[2]/CDA" = {
-            designator = C13,
-            package = C_0402_1005Metric_IPCN,
+            designator = C13
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/ch[2]/CDD" = {
-            designator = C14,
-            package = C_0402_1005Metric_IPCN,
+            designator = C14
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/ch[2]/CDV" = {
-            designator = C15,
-            package = C_0402_1005Metric_IPCN,
+            designator = C15
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+5V", "2" = GND }
         }
         component "/ch[2]/CF" = {
-            designator = C16,
-            package = C_0402_1005Metric_IPCN,
+            designator = C16
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "/ch[2]/INF", "2" = GND }
         }
         component "/ch[2]/CO" = {
-            designator = C17,
-            package = C_0402_1005Metric_IPCN,
+            designator = C17
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "/ch[2]/AIN", "2" = GND }
         }
         component "/ch[2]/CREF" = {
-            designator = C18,
-            package = C_0805_2012Metric_IPCN,
+            designator = C18
+            package = C_0805_2012Metric_IPCN
             pads = { "1" = VREF, "2" = GND }
         }
         component "/ch[2]/RF" = {
-            designator = R9,
-            package = R_0402_1005Metric_IPCN,
+            designator = R9
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[2]/FB", "2" = "/ch[2]/AMP" }
         }
         component "/ch[2]/RG" = {
-            designator = R10,
-            package = R_0402_1005Metric_IPCN,
+            designator = R10
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[2]/FB", "2" = GND }
         }
         component "/ch[2]/RO" = {
-            designator = R11,
-            package = R_0402_1005Metric_IPCN,
+            designator = R11
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "/ch[2]/AMP", "2" = "/ch[2]/AIN" }
         }
         component "/ch[2]/RS" = {
-            designator = R12,
-            package = R_0402_1005Metric_IPCN,
+            designator = R12
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = AIN2, "2" = "/ch[2]/INF" }
         }
         component "/ch[2]/U" = {
-            designator = U10,
-            package = "SOT-23-5_IPCN",
+            designator = U10
+            package = "SOT-23-5_IPCN"
             pads = {
-                "1" = "/ch[2]/AMP",
-                "2" = GND,
-                "3" = "/ch[2]/INF",
-                "4" = "/ch[2]/FB",
+                "1" = "/ch[2]/AMP"
+                "2" = GND
+                "3" = "/ch[2]/INF"
+                "4" = "/ch[2]/FB"
                 "5" = "+5V"
             }
         }

@@ -18,7 +18,6 @@ impl FeaParser {
     pub(super) fn parse_design_file(&mut self, dialect: Dialect) {
         self.expression_mode = ExpressionMode::Design;
         let mut cursor = 0;
-        let mut seen_item = false;
         while !self.at(cursor, FeaTokenKind::EndOfFile) {
             cursor = self.skip_trivia(cursor);
             if self.at(cursor, FeaTokenKind::EndOfFile) {
@@ -27,7 +26,6 @@ impl FeaParser {
             let start = cursor;
             match self.scan_block_member(start) {
                 BlockMemberEnd::Nested(open) => {
-                    seen_item = true;
                     let word = self.lexeme(start).to_string();
                     if word == GenericForm::Use.word() {
                         let (_, next) = self.parse_design_block(open);
@@ -59,28 +57,28 @@ impl FeaParser {
                         || word == STD_HEADER_WORD)
                         && significant.len() >= 2;
                     if is_header {
-                        if seen_item {
-                            self.diagnostics.push(FeaSyntaxDiagnostic {
-                                kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
-                                span: self.token(start).span,
-                                message: "the version header comes before every other item".into(),
-                            });
-                        }
+                        // 0.7.4 files carry no version header: the project's `runmat.toml`
+                        // states its RunMat version once (`[package] runmat-version`).
+                        let span = self.range_span(start, end);
+                        self.diagnostics.push(FeaSyntaxDiagnostic {
+                            kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
+                            span,
+                            message: format!(
+                                "design files have no version header since 0.7.4; remove this `{word}` line (the project's `runmat.toml` states its RunMat version)"
+                            ),
+                        });
                         self.parse_version_header(&significant);
                     } else if word == GenericForm::Use.word() {
-                        seen_item = true;
                         self.parse_use_declaration(start, end, None);
                     } else if dialect.spec().value_declarations.contains(&word.as_str())
                         && self.is_value_statement(&significant)
                     {
-                        seen_item = true;
                         if let Some(range) = range {
                             self.parse_value_tail(&significant, range.span);
                             self.tree
                                 .node(NodeKind::Declaration, range.start, range.end);
                         }
                     } else if self.at(start, FeaTokenKind::Keyword(FeaKeyword::Import)) {
-                        seen_item = true;
                         if self.parse_import(start, end).is_some() {
                             if let Some(range) = range {
                                 self.tree.node(NodeKind::Import, range.start, range.end);
@@ -89,7 +87,6 @@ impl FeaParser {
                             self.tree.node(NodeKind::Error, range.start, range.end);
                         }
                     } else {
-                        seen_item = true;
                         self.diagnostics.push(FeaSyntaxDiagnostic {
                             kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                             span: self.token(start).span,
@@ -102,7 +99,7 @@ impl FeaParser {
                             self.tree.node(NodeKind::Error, range.start, range.end);
                         }
                     }
-                    cursor = self.consume_terminator(end);
+                    cursor = self.design_terminator(end);
                 }
                 BlockMemberEnd::Statement(_) | BlockMemberEnd::Close(_) => {
                     // A stray `}` at file level.
@@ -116,6 +113,19 @@ impl FeaParser {
                 }
             }
         }
+    }
+
+    /// Moves past a statement's line break. `;` no longer separates design statements.
+    fn design_terminator(&mut self, end: usize) -> usize {
+        if self.at(end, FeaTokenKind::Semicolon) {
+            self.diagnostics.push(FeaSyntaxDiagnostic {
+                kind: FeaSyntaxDiagnosticKind::ExpectedToken,
+                span: self.token(end).span,
+                message: "`;` does not separate statements; start the next one on a new line"
+                    .into(),
+            });
+        }
+        self.consume_terminator(end)
     }
 
     fn parse_version_header(&mut self, significant: &[usize]) {
@@ -175,7 +185,7 @@ impl FeaParser {
                 }
                 BlockMemberEnd::Statement(end) => {
                     self.parse_design_statement(start, end);
-                    cursor = self.consume_terminator(end);
+                    cursor = self.design_terminator(end);
                 }
                 BlockMemberEnd::Close(end) => {
                     if end > start {
@@ -373,6 +383,25 @@ impl FeaParser {
                 } else {
                     NodeKind::Check
                 }
+            }
+            w if w == GenericForm::Assign.word() => {
+                let to = significant
+                    .iter()
+                    .position(|index| self.at(*index, FeaTokenKind::Keyword(FeaKeyword::To)));
+                match to {
+                    Some(to) if to > 1 && to + 1 < significant.len() => {
+                        self.design_expression(&significant[1..to], span);
+                        self.design_expression(&significant[to + 1..], span);
+                    }
+                    _ => {
+                        self.diagnostics.push(FeaSyntaxDiagnostic {
+                            kind: FeaSyntaxDiagnosticKind::ExpectedToken,
+                            span,
+                            message: "an assignment is written `assign <value> to <target>`".into(),
+                        });
+                    }
+                }
+                NodeKind::PropertyAssignment
             }
             w if w == GenericForm::Link.word() => {
                 self.required_name(&significant, 1, "`link` requires a kind");

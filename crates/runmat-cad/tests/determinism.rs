@@ -83,7 +83,7 @@ fn rich() -> PartDocument {
         "top",
         TopoKind::Face,
         vec![Reference::end_cap("body")],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     d.regions.push(region(
         "cut_wall",

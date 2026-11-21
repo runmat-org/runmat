@@ -15,8 +15,8 @@ simulation filter {
     source VS = { p = net.SENSE, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 1 ms, rise = 1 us, fall = 1 us, width = 20 ms, period = 40 ms } }
     tolerance resistors = { match = "R*", value = 1 % }
     tolerance capacitors = { match = "C*", value = 10 % }
-    analysis step = tran { stop = 10 ms, step = 10 us }
-    analysis response = ac { from = 1 Hz, to = 100 kHz, points = 50 }
+    analysis step : tran = { stop = 10 ms, step = 10 us }
+    analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 50 }
     probe = [net.SENSE, net.ADC]
     measure corner = { of = response, bandwidth = net.ADC, spec = { min = 140 Hz, max = 180 Hz } }
     measure rise = { of = step, rise_time = net.ADC, from = 1 ms, to = 10 ms, spec = { max = 3 ms } }

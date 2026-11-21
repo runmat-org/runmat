@@ -150,6 +150,16 @@ impl FeaLexer {
 
     fn scan_string(&mut self, quote: char, start: usize) {
         self.advance();
+        if self.design && quote == '\'' {
+            self.diagnostics.push(FeaLexDiagnostic {
+                kind: FeaLexDiagnosticKind::InvalidCharacter,
+                span: Span {
+                    start,
+                    end: self.cursor,
+                },
+                message: "strings use double quotes: write \"…\"".to_string(),
+            });
+        }
         let mut terminated = false;
         while let Some(current) = self.peek() {
             if current == quote {

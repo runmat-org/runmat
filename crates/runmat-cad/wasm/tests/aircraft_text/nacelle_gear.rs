@@ -107,7 +107,7 @@ pub fn parts() -> Vec<(String, String)> {
         "titanium",
         "The pylon from the cowl's crown up into the wing box, 360 mm wide.",
         &format!(
-            "{}    feature pylon = extrude(profile = sketch.s, distance = 360 mm, symmetric)\n",
+            "{}    feature pylon = extrude(profile = sketch.s, distance = 360 mm, symmetric = true)\n",
             polygon("s", "origin.zx", &zx)
         ),
         "pylon",
@@ -126,7 +126,7 @@ pub fn parts() -> Vec<(String, String)> {
         "LG-AX-820",
         "steel_300m",
         "The axle across both wheels: its length is an input.",
-        "    input length : length = 1000 mm\n\n    sketch s on origin.zx {\n        c = circle(center = [0 mm, 0 mm], radius = 70 mm)\n    }\n    feature axle = extrude(profile = sketch.s, distance = input.length, symmetric)\n",
+        "    input length : length = 1000 mm\n\n    sketch s on origin.zx {\n        c = circle(center = [0 mm, 0 mm], radius = 70 mm)\n    }\n    feature axle = extrude(profile = sketch.s, distance = input.length, symmetric = true)\n",
         "axle",
     );
     let tyre = part(
@@ -142,7 +142,7 @@ pub fn parts() -> Vec<(String, String)> {
         "LG-HB-815",
         "aluminum_7075",
         "A wheel hub filling the tyre's rim: its radius is an input.",
-        "    input radius : length = 440 mm\n\n    sketch s on origin.zx {\n        c = circle(center = [0 mm, 0 mm], radius = input.radius)\n    }\n    feature hub = extrude(profile = sketch.s, distance = 200 mm, symmetric)\n",
+        "    input radius : length = 440 mm\n\n    sketch s on origin.zx {\n        c = circle(center = [0 mm, 0 mm], radius = input.radius)\n    }\n    feature hub = extrude(profile = sketch.s, distance = 200 mm, symmetric = true)\n",
         "hub",
     );
     [

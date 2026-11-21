@@ -71,7 +71,7 @@ fn a_cut_through_all_both_ways_cuts_the_components_it_names_only() {
         json!({ "type": "cut", "profile": ["feature:sketch1"], "end": "through_all_both", "components": [format!("occurrence:{}", c.uuid("plate"))] }),
     );
     assert!(
-        text.contains("operation cut1 = cut(profile = sketch.sketch1, extent = through_all, both, components = [plate])"),
+        text.contains("operation cut1 = cut(profile = sketch.sketch1, extent = through_all, both = true, components = [plate])"),
         "{text}"
     );
     let after = compile(&text);
@@ -93,7 +93,9 @@ fn a_cut_through_all_both_ways_cuts_the_components_it_names_only() {
         json!({ "name": "cut1", "type": "cut", "profile": ["feature:sketch1"], "end": "through_all_both" }),
     );
     assert!(
-        text.contains("operation cut1 = cut(profile = sketch.sketch1, extent = through_all, both)"),
+        text.contains(
+            "operation cut1 = cut(profile = sketch.sketch1, extent = through_all, both = true)"
+        ),
         "{text}"
     );
     assert_eq!(faces(&compile(&text), "block"), block + 4);
@@ -103,7 +105,7 @@ fn a_cut_through_all_both_ways_cuts_the_components_it_names_only() {
         &text,
         json!({ "command": "assembly.suppress", "selection": ["operation:cut1"] }),
     );
-    assert!(text.contains("both, suppressed)"), "{text}");
+    assert!(text.contains("both, suppressed = true)"), "{text}");
     assert_eq!(faces(&compile(&text), "plate"), plate);
     let text = run(
         &text,

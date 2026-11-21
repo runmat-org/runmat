@@ -204,7 +204,7 @@ pub(super) const STARTS_BOARD: &str = "board.outline";
 /// The layout a circuit's first board starts from: the circuit it lays out and an empty board,
 /// in the form the starter files take (`runmat 0.7`, `std 1`).
 pub(super) fn starter_layout(circuit_name: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\nuse circuit {circuit_name}\n\nlayout {circuit_name} {{\n}}\n")
+    format!("use circuit {circuit_name}\n\nlayout {circuit_name} {{\n}}\n")
 }
 
 /// Runs `run` with the starter layout beside the circuit, then turns the layout's change into

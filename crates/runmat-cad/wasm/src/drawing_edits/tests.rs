@@ -8,7 +8,7 @@ const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part
 const PART: &str = "/p/bracket.part";
 const PATH: &str = "/p/bracket.drawing";
 
-const EMPTY: &str = "runmat 0.7\nstd 1\n\ndrawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n}\n";
+const EMPTY: &str = "drawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n}\n";
 
 struct Bench {
     files: Files,
@@ -588,7 +588,7 @@ fn sheet_picks_parse_as_the_desktop_names_them() {
 #[test]
 fn standard_three_view_leaves_no_layout_findings() {
     // The Desktop's UI flows draw this 80 x 50 x 10 mm plate.
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch sketch1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature extrude1 = extrude(profile = sketch.sketch1, distance = 10 mm)\n}\n";
+    const PLATE: &str = "part plate {\n    sketch sketch1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])\n        l2 = line(start = [80 mm, 0 mm], end = [80 mm, 50 mm])\n        l3 = line(start = [80 mm, 50 mm], end = [0 mm, 50 mm])\n        l4 = line(start = [0 mm, 50 mm], end = [0 mm, 0 mm])\n    }\n    feature extrude1 = extrude(profile = sketch.sketch1, distance = 10 mm)\n}\n";
     for (model, scale, projection) in [
         ("plate.part", "1:2", "third"),
         ("bracket.part", "1:2", "third"),

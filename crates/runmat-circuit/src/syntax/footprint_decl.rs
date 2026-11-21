@@ -298,7 +298,7 @@ pub(crate) fn graphics_text(gs: &[Graphic], default_width: f64) -> String {
     if inline.len() <= 84 {
         return inline;
     }
-    format!("[\n{INDENT}{}\n]", items.join(&format!(",\n{INDENT}")))
+    format!("[\n{INDENT}{},\n]", items.join(&format!(",\n{INDENT}")))
 }
 
 /// Pad layer words: the pad kind and its copper span.
@@ -891,7 +891,7 @@ pub(crate) fn entries(package: &Package) -> Vec<(String, String)> {
     if !pads.is_empty() {
         entries.push((
             "pads".into(),
-            format!("[\n{INDENT}{}\n]", pads.join(&format!(",\n{INDENT}"))),
+            format!("[\n{INDENT}{},\n]", pads.join(&format!(",\n{INDENT}"))),
         ));
     }
     if !package.courtyard.is_empty() {
@@ -913,7 +913,14 @@ pub(crate) fn entries(package: &Package) -> Vec<(String, String)> {
         }
         body.push(("height".into(), mm_text(b.height)));
         if let Some(m) = &b.material {
-            body.push(("material".into(), quote(m)));
+            // A library material is a reference (`material.pa66_gf30`), never a string.
+            let reference = m.strip_prefix("material.").is_some_and(|rest| {
+                !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            });
+            body.push((
+                "material".into(),
+                if reference { m.clone() } else { quote(m) },
+            ));
         }
     }
     if let Some(m) = &package.model {

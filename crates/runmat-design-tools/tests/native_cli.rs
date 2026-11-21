@@ -5,9 +5,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-part plate {
+const PLATE: &str = r#"part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -15,17 +13,15 @@ part plate {
         l4 = line(start = l3.end, end = l1.start)
     }
     feature body = extrude(profile = sketch.s, distance = 10 mm)
-    output plate = { body = feature.body.body, material = "material.aluminum_6061" }
+    output plate = { body = feature.body.body, material = material.aluminum_6061 }
 }
 "#;
 
-const PAIR: &str = "runmat 0.7\nstd 1\nassembly pair {\n    use part plate as lower\n    use part plate as upper\n}\n";
+const PAIR: &str = "assembly pair {\n    use part plate as lower\n    use part plate as upper\n}\n";
 
-const SHEET: &str = r#"runmat 0.7
-std 1
-drawing sheet {
+const SHEET: &str = r#"drawing sheet {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [{ label = Sheet, source = { source = sheet_number } }]
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
@@ -34,7 +30,7 @@ drawing sheet {
         sheet = "1",
         model = { part = plate },
         at = [130, 120],
-        display = hidden_lines
+        display = hidden_lines,
     )
 }
 "#;

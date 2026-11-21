@@ -29,7 +29,6 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DrawingCollection {
-    Header,
     Format,
     Sheet,
     View,
@@ -40,7 +39,6 @@ pub enum DrawingCollection {
 impl DrawingCollection {
     fn word(self) -> &'static str {
         match self {
-            DrawingCollection::Header => "header",
             DrawingCollection::Format => "format",
             DrawingCollection::Sheet => "sheet",
             DrawingCollection::View => "view",
@@ -238,21 +236,6 @@ pub fn merge_drawings(
     model: Option<&dyn ModelReferences>,
 ) -> DrawingMerge {
     let mut conflicts = Vec::new();
-    let (header, hf) = merge_fields(
-        Some(&to_value(&base.header)),
-        &to_value(&ours.header),
-        &to_value(&theirs.header),
-    );
-    if !hf.is_empty() {
-        conflicts.push(DrawingConflict {
-            collection: DrawingCollection::Header,
-            id: "header".into(),
-            kind: DrawingConflictKind::BothChanged { fields: hf },
-            base: Some(to_value(&base.header)),
-            ours: Some(to_value(&ours.header)),
-            theirs: Some(to_value(&theirs.header)),
-        });
-    }
     let formats = merge_collection(
         DrawingCollection::Format,
         &base.formats,
@@ -295,7 +278,6 @@ pub fn merge_drawings(
     );
     let merged = DrawingDocument {
         path: ours.path.clone(),
-        header: serde_json::from_value(header).expect("a merged header is valid"),
         formats,
         sheets,
         views,

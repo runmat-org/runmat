@@ -23,12 +23,12 @@ const SECTION: &str = r#"
         source V5 = { p = "net.+5V", dc = 5 V }
         source V3 = { p = "net.+3V3", dc = 3.3 V }
         source VR = { p = net.VREF, dc = 4.096 V }
-        model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
+        spice_model OPA171 = { opamp = { a0 = 1000000, gbw = 3 MHz, sr = 1500000, rout = 10 ohm, vdrop = 0.02 V }, pins = ["IN+", "IN-", OUT, "V+", "V-"] }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 5 % }
-        analysis step = tran { stop = 20 us, step = 10 ns }
-        analysis response = ac { from = 100 Hz, to = 100 MHz, points = 50 }
-        analysis spread = monte_carlo { of = response, runs = 100, seed = 7 }
+        analysis step : tran = { stop = 20 us, step = 10 ns }
+        analysis response : ac = { from = 100 Hz, to = 100 MHz, points = 50 }
+        analysis spread : monte_carlo = { of = response, runs = 100, seed = 7 }
         probe = [net.IN, net.AIN]
         measure f3db = { of = response, bandwidth = net.AIN }
         measure f3db_spread = { of = spread, bandwidth = net.AIN }

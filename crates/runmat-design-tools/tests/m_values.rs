@@ -82,8 +82,8 @@ fn circuit_files() -> Files {
     );
     let read = |name: &str| std::fs::read_to_string(format!("{projects}/{name}")).expect(name);
     let circuit = read("io.circuit").replacen(
-        "component RS = { part = \"R0402-10K\" }",
-        &format!("component RS = {{ part = \"R0402-10K\", value = {CALL} }}"),
+        "component RS : \"R0402-10K\"",
+        &format!("component RS : \"R0402-10K\" = {{ value = {CALL} }}"),
         1,
     );
     assert!(circuit.contains(CALL), "the fixture has component RS");

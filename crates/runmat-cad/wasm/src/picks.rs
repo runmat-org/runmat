@@ -32,7 +32,7 @@ fn model(message: impl Into<String>) -> EditFailure {
 
 /// One expression's model value, as the part grammar lowers it.
 pub fn lower_text(text: &str) -> Result<Value, EditFailure> {
-    let source = format!("runmat 0.7\nstd 1\n\npart probe {{\n    let probe = {text}\n}}\n");
+    let source = format!("part probe {{\n    let probe = {text}\n}}\n");
     let syntax = parse_source(Dialect::Part, source);
     if !syntax.diagnostics.is_empty() {
         return Err(model(format!("`{text}` isn't a reference")));

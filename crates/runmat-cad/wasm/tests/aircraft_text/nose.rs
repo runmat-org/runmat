@@ -83,7 +83,7 @@ fn loft(feature: &str, stations: &[f64], setback: f64, inset: f64, mode: &str) -
             .iter()
             .map(|p| pt(p.0, p.1))
             .collect();
-        s += &format!("    sketch {sketch} on plane.{plane} {{\n        c = spline(points = [{}], closed)\n    }}\n", pts.join(", "));
+        s += &format!("    sketch {sketch} on plane.{plane} {{\n        c = spline(points = [{}], closed = true)\n    }}\n", pts.join(", "));
         profiles.push(format!("sketch.{sketch}"));
     }
     s += &format!(
@@ -262,7 +262,7 @@ fn nose_lining() -> String {
         body += &prism(pane, &format!("r{k}"), &format!("reveal{k}"), "cut", false);
     }
     body += &format!(
-        "{}    feature below = extrude(profile = sketch.below_s, distance = 5000 mm, symmetric, mode = cut)\n",
+        "{}    feature below = extrude(profile = sketch.below_s, distance = 5000 mm, symmetric = true, mode = cut)\n",
         super::text::rect("below_s", "origin.zx", -3_000.0, LINING_X - 10.0, super::FLOOR_Z, NOSE + 10.0)
     );
     part(

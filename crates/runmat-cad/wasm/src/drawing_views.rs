@@ -315,14 +315,11 @@ fn edit_view(
 mod tests {
     use super::*;
 
-    const PART: &str = "runmat 0.7\nstd 1\n\npart bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
+    const PART: &str = "part bracket {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n}\n";
 
     fn drawing() -> (Files, String) {
         let files: Files = [("/p/bracket.part".to_string(), PART.to_string())].into();
-        let text = r#"runmat 0.7
-std 1
-
-drawing bracket {
+        let text = r#"drawing bracket {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
     view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [100, 100], display = visible_lines)
@@ -410,10 +407,7 @@ drawing bracket {
     /// and a width dimension on the front.
     fn family() -> (Files, String) {
         let (files, _) = drawing();
-        let text = r#"runmat 0.7
-std 1
-
-drawing bracket {
+        let text = r#"drawing bracket {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
     view front = standard(orientation = front, sheet = "1", model = { part = bracket }, at = [100, 100], display = visible_lines)

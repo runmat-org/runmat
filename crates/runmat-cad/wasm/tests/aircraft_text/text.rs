@@ -1,7 +1,7 @@
 //! Text helpers shared by the airliner's files: numbers in millimetres, sketches, parts and
 //! placements.
 
-pub const HEADER: &str = "runmat 0.7\nstd 1\n\n";
+pub const HEADER: &str = "";
 
 pub fn mm(v: f64) -> String {
     let r = (v * 1000.0).round() / 1000.0 + 0.0;
@@ -212,7 +212,7 @@ fn paint(name: &str) -> Option<&'static str> {
 
 pub fn offset(x: f64, y: f64, z: f64) -> String {
     format!(
-        "placement = {{ placement = offset, offset = {{ translation = [{}, {}, {}] }} }}",
+        "placement = offset(translation = [{}, {}, {}])",
         mm(x),
         mm(y),
         mm(z)
@@ -221,7 +221,7 @@ pub fn offset(x: f64, y: f64, z: f64) -> String {
 
 pub fn offset_rot(x: f64, y: f64, z: f64, axis: [f64; 3], deg: f64) -> String {
     format!(
-        "placement = {{ placement = offset, offset = {{ translation = [{}, {}, {}], rotation = {{ rotation = axis_angle, axis = [{}, {}, {}], angle = {} deg }} }} }}",
+        "placement = offset(translation = [{}, {}, {}], rotation = axis_angle(axis = [{}, {}, {}], angle = {} deg))",
         mm(x),
         mm(y),
         mm(z),
@@ -234,7 +234,7 @@ pub fn offset_rot(x: f64, y: f64, z: f64, axis: [f64; 3], deg: f64) -> String {
 
 pub fn attach(frame: &str) -> String {
     format!(
-        "placement = {{ placement = attach, own = {{ anchor = origin }}, to = {{ frame = interface, part = airliner_skeleton, name = {frame} }} }}"
+        "placement = attach(own = {{ anchor = origin }}, to = {{ frame = interface, part = airliner_skeleton, name = {frame} }})"
     )
 }
 

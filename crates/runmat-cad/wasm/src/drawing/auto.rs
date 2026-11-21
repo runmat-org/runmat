@@ -227,10 +227,7 @@ pub fn auto(
             )
         }
         None if text.trim().is_empty() => {
-            let new = format!(
-                "runmat 0.7\nstd 1\n\ndrawing {} {{\n{body}\n}}\n",
-                stem(path)
-            );
+            let new = format!("drawing {} {{\n{body}\n}}\n", stem(path));
             (
                 new.clone(),
                 TextEdit::replace(

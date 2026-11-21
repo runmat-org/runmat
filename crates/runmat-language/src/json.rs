@@ -6,7 +6,7 @@
 //!
 //! | JSON | Text |
 //! |---|---|
-//! | `null` | `none` |
+//! | `null` | `none` (printed only for data a model keeps as `null`) |
 //! | `true`, `false` | `true`, `false` |
 //! | a number | the number (`-3`, `2.5`) |
 //! | a string | a bare word when it reads back as one (`exactly_one`), else a quoted string |
@@ -222,6 +222,14 @@ pub trait ValueSyntax {
         None
     }
 
+    /// Whether the variant `variant` of the tagged values in the field `key` keeps its fields
+    /// in one record named after itself (`{"placement": "offset", "offset": { … }}`). Such a
+    /// variant is written with the inner record's fields as arguments: `offset(translation =
+    /// …)`.
+    fn wrapped_variant(&self, _key: &str, _variant: &str) -> bool {
+        false
+    }
+
     /// Lowers the value of the field `key` when the field has a form of its own (a plane
     /// written as a face reference); `None` leaves it to the other rules.
     fn lower_keyed(&self, _key: &str, _expr: &Expr) -> Option<Result<Json, LowerError>> {
@@ -342,7 +350,16 @@ pub fn lower_record(
             ));
         };
         let child = join_path(path, &key);
-        let lowered = lower_field(&key, &value, hook, None, &child, spans)?;
+        // A first entry that is a tag field holding a bare word tags the record itself
+        // (`own = { anchor = origin }`), so its value stays the variant's name.
+        let self_tag = entries.is_empty() && hook.tag_field(None, &key).is_some();
+        let lowered = match bare_word(&value).filter(|_| self_tag) {
+            Some(variant) => {
+                spans.push((child.clone(), value.span()));
+                Json::String(variant)
+            }
+            None => lower_field(&key, &value, hook, None, &child, spans)?,
+        };
         entries.push((key, lowered));
     }
     Ok(entries)
@@ -367,9 +384,38 @@ pub fn lower_field(
             spans.push((path.to_string(), expr.span()));
             return Ok(Json::Object(vec![(tag.to_string(), Json::String(variant))]));
         }
+        if let Expr::Record(record) = expr {
+            let first = record.entries().into_iter().next();
+            if let Some(name) = first.as_ref().and_then(|entry| entry.name()) {
+                if name.text() == tag && tag == key {
+                    return Err(LowerError::new(
+                        expr.span(),
+                        format!("a variant is a call: write `{key} = <variant>(…)`, not a record tagged by `{tag}`"),
+                    ));
+                }
+            }
+        }
         if let Expr::Call(call) = expr {
             if let Some(variant) = call.callee().as_ref().and_then(bare_word) {
                 spans.push((path.to_string(), expr.span()));
+                if hook.wrapped_variant(key, &variant) {
+                    let inner = join_path(path, &variant);
+                    let mut fields = lower_arguments(call, hook, None, &inner, spans)?;
+                    // `pitch(pitch = 21.6 mm)`: the variant's one value written directly, as
+                    // [`print_field`] prints a variant whose value is not a record.
+                    let value = match fields.as_slice() {
+                        [(only, value)]
+                            if *only == variant && !matches!(value, Json::Object(_)) =>
+                        {
+                            fields.pop().map(|(_, value)| value).unwrap_or(Json::Null)
+                        }
+                        _ => Json::Object(fields),
+                    };
+                    return Ok(Json::Object(vec![
+                        (tag.to_string(), Json::String(variant.clone())),
+                        (variant, value),
+                    ]));
+                }
                 let mut entries = vec![(tag.to_string(), Json::String(variant))];
                 for (key, value) in lower_arguments(call, hook, None, path, spans)? {
                     if entries.iter().any(|(existing, _)| *existing == key) {
@@ -398,8 +444,8 @@ fn bare_word(expr: &Expr) -> Option<String> {
     }
 }
 
-/// Lowers a call's arguments as record entries: `name = value`, and a lone word as a flag
-/// (`through_all` is `through_all = true`). `scope` is the tag the call writes (see
+/// Lowers a call's arguments as record entries, each written `name = value` (an option is
+/// `through_all = true`). `scope` is the tag the call writes (see
 /// [`ValueSyntax::tag_field`]).
 pub fn lower_arguments(
     call: &ast::Call,
@@ -428,13 +474,15 @@ pub fn lower_arguments(
             }
             ast::Argument::Positional(expr) => match bare_word(&expr) {
                 Some(word) => {
-                    spans.push((join_path(path, &word), expr.span()));
-                    (word, Json::Bool(true))
+                    return Err(LowerError::new(
+                        expr.span(),
+                        format!("an option is turned on with `{word} = true`"),
+                    ))
                 }
                 None => {
                     return Err(LowerError::new(
                         expr.span(),
-                        "an argument is `name = value`, or a word that turns an option on",
+                        "an argument is written `name = value`",
                     ))
                 }
             },
@@ -586,13 +634,10 @@ pub fn print_json(value: &Json, hook: &dyn ValueSyntax, depth: usize) -> String 
             }
             let inner = INDENT.repeat(depth + 1);
             let mut out = String::from("[\n");
-            for (index, item) in printed.iter().enumerate() {
+            for item in &printed {
                 out.push_str(&inner);
                 out.push_str(item);
-                if index + 1 < printed.len() {
-                    out.push(',');
-                }
-                out.push('\n');
+                out.push_str(",\n");
             }
             out.push_str(&INDENT.repeat(depth));
             out.push(']');
@@ -609,8 +654,21 @@ pub fn print_record(entries: &[(String, Json)], hook: &dyn ValueSyntax, depth: u
     }
     let printed: Vec<String> = entries
         .iter()
-        .map(|(key, value)| {
-            let text = print_field(key, value, hook, None, depth + 1);
+        .enumerate()
+        .map(|(index, (key, value))| {
+            let text = match value {
+                // A record tagged by its own first entry (`own = { anchor = origin }`): the
+                // tag is a bare word ([`lower_record`] reads it back the same way).
+                Json::String(tag)
+                    if index == 0
+                        && hook.tag_field(None, key).is_some()
+                        && is_identifier(tag)
+                        && !NOT_BARE.contains(&tag.as_str()) =>
+                {
+                    tag.clone()
+                }
+                _ => print_field(key, value, hook, None, depth + 1),
+            };
             format!("{} = {text}", print_key(key))
         })
         .collect();
@@ -630,14 +688,15 @@ fn wrap(
     if fits(&inline, depth) {
         return inline;
     }
-    // Entries are separated by commas on every line: a number at the end of a line would
-    // otherwise take the next key as its unit.
+    // Over several lines a record has one entry per line and no commas; a call or a list has
+    // one item per line, each followed by a comma.
+    let record = open_long == "{";
     let inner = INDENT.repeat(depth + 1);
     let mut out = format!("{open_long}\n");
-    for (index, entry) in printed.iter().enumerate() {
+    for entry in printed {
         out.push_str(&inner);
         out.push_str(entry);
-        if index + 1 < printed.len() {
+        if !record {
             out.push(',');
         }
         out.push('\n');
@@ -670,6 +729,14 @@ pub fn print_field(
                 if rest.is_empty() {
                     return variant.clone();
                 }
+                if let [(inner_key, Json::Object(inner))] = rest {
+                    if inner_key == variant
+                        && hook.wrapped_variant(key, variant)
+                        && inner.iter().all(|(k, _)| is_identifier(k))
+                    {
+                        return format!("{variant}{}", print_arguments(inner, hook, None, depth));
+                    }
+                }
                 return format!("{variant}{}", print_arguments(rest, hook, None, depth));
             }
         }
@@ -690,8 +757,8 @@ pub fn print_field(
     text
 }
 
-/// Prints call arguments, `(name = value, flag)`; a `true` field whose name is a word is
-/// written as the word alone. Every key must be an identifier ([`is_identifier`]).
+/// Prints call arguments, `(name = value, flag = true)`. Every key must be an identifier
+/// ([`is_identifier`]).
 pub fn print_arguments(
     entries: &[(String, Json)],
     hook: &dyn ValueSyntax,
@@ -701,11 +768,6 @@ pub fn print_arguments(
     let printed: Vec<String> = entries
         .iter()
         .map(|(key, value)| {
-            let plain =
-                hook.print_keyed(key, value).is_none() && hook.tag_field(scope, key).is_none();
-            if plain && *value == Json::Bool(true) && is_identifier(key) {
-                return key.clone();
-            }
             format!(
                 "{} = {}",
                 key,

@@ -5,9 +5,6 @@ use runmat_language::tree::NodeKind;
 use runmat_language::{parse_source, Dialect};
 
 const PART: &str = r#"// A bracket, written by hand.
-runmat 0.7
-std 1
-
 use material aluminum from "./materials" as al
 use "./fasteners" as lib
 use part skeleton from "//wing/skeleton" @ "R3"
@@ -41,7 +38,7 @@ part bracket {
         expect exactly_one
     }
 
-    publish hardpoint = feature.body.face.end
+    export hardpoint = feature.body.face.end
     check mass_budget = part.bracket.mass <= 2 kg
     link verifies feature.body to "checks/mass.fea#check.mass_budget"
     tolerance = 10 mm ± 0.1 mm
@@ -59,8 +56,9 @@ fn a_part_parses_every_generic_form_without_diagnostics_and_keeps_every_byte() {
     assert!(syntax.diagnostics.is_empty(), "{:#?}", syntax.diagnostics);
     assert_eq!(syntax.syntax().text(), PART);
     let file = syntax.file();
-    assert_eq!(file.version(false).as_deref(), Some("0.7"));
-    assert_eq!(file.version(true).as_deref(), Some("1"));
+    // Design files carry no version header since 0.7.4.
+    assert_eq!(file.version(false), None);
+    assert_eq!(file.version(true), None);
     let items = file.items();
     assert_eq!(items.len(), 4);
     let Item::Use(material) = &items[0] else {
@@ -185,9 +183,7 @@ fn design_dialects_report_misplaced_and_malformed_items() {
         "{messages:?}"
     );
     assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("before every other item")),
+        messages.iter().any(|m| m.contains("no version header")),
         "{messages:?}"
     );
     assert!(
@@ -233,7 +229,7 @@ fn design_punctuation_stays_invalid_in_fea_sources() {
 
 #[test]
 fn a_name_the_fea_dialect_reserves_is_a_name_in_a_design() {
-    let text = "runmat 0.7\nstd 1\n\nuse circuit esc\n\nlayout esc {\n    net_class signal = { track_width = 0.15 mm, clearance = 0.15 mm }\n    net_class table = { track_width = 0.2 mm }\n    net DRV_EN : signal\n}\n";
+    let text = "use circuit esc\n\nlayout esc {\n    net_class signal = { track_width = 0.15 mm, clearance = 0.15 mm }\n    net_class table = { track_width = 0.2 mm }\n    net DRV_EN : signal\n}\n";
     let syntax = parse_source(Dialect::CircuitLayout, text);
     let messages: Vec<&str> = syntax
         .diagnostics
@@ -258,4 +254,41 @@ fn a_design_version_header_in_a_study_is_named_as_such() {
     assert!(headers
         .iter()
         .all(|(_, message)| message.contains("`.fea` sources have no version header")));
+}
+
+#[test]
+fn references_take_quoted_segments_and_scopes_take_the_assign_relation() {
+    let circuit = parse_source(
+        Dialect::Circuit,
+        "circuit c {\n    sheet main {\n        connect [net.\"+5V\", R1.\"1\", U1.\"A.IN+\"]\n    }\n}\n",
+    );
+    assert!(circuit.diagnostics.is_empty(), "{:?}", circuit.diagnostics);
+    let references: Vec<Vec<String>> = circuit
+        .syntax()
+        .descendants()
+        .into_iter()
+        .filter_map(ast::Reference::cast)
+        .map(|r| r.segments())
+        .collect();
+    assert!(references.contains(&vec!["net".to_string(), "+5V".to_string()]));
+    assert!(references.contains(&vec!["R1".to_string(), "1".to_string()]));
+    assert!(references.contains(&vec!["U1".to_string(), "A.IN+".to_string()]));
+
+    let part = parse_source(
+        Dialect::Part,
+        "part p {\n    assign material.pex to feature.pipe.body\n}\n",
+    );
+    assert!(part.diagnostics.is_empty(), "{:?}", part.diagnostics);
+    let assign = part
+        .syntax()
+        .descendants()
+        .into_iter()
+        .find_map(ast::Assign::cast)
+        .expect("an assign relation");
+    assert!(
+        matches!(assign.value(), Some(Expr::Reference(r)) if r.segments() == ["material", "pex"])
+    );
+    assert!(
+        matches!(assign.target(), Some(Expr::Reference(r)) if r.segments() == ["feature", "pipe", "body"])
+    );
 }

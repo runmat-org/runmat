@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part skin {
     sketch s on origin.xy {
         a = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])

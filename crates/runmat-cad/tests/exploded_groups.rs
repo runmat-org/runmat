@@ -7,15 +7,15 @@ const RIG: &str = r#"assembly rig {
     use part clip from "./parts" as clip
     pattern clips = linear(seeds = [clip], direction = [0, 1, 0], spacing = 750 mm, count = 4)
     mirror clips_port = {
-        seeds = [clips],
-        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] },
+        seeds = [clips]
+        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
         hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
     }
     exploded open = {
         steps = [
-            { id = clips_up, patterns = [[{ name = clips }]], motion = { motion = "translate", direction = { direction = "vector", vector = [0, 0, 1] }, distance = 50 mm } },
-            { id = port_out, mirrors = [[{ name = clips_port }]], motion = { motion = "translate", direction = { direction = "vector", vector = [0, -1, 0] }, distance = 20 mm, spacing = 5 mm } },
-            { id = mixed, occurrences = [[{ name = clip }]], patterns = [[{ name = wing }, { name = ribs }]], mirrors = [[{ name = wing }, { name = ribs_port }]], motion = { motion = "translate", direction = { direction = "vector", vector = [1, 0, 0] }, distance = 10 mm } }
+            { id = clips_up, patterns = [[{ name = clips }]], motion = translate(direction = { direction = "vector", vector = [0, 0, 1] }, distance = 50 mm) },
+            { id = port_out, mirrors = [[{ name = clips_port }]], motion = translate(direction = { direction = "vector", vector = [0, -1, 0] }, distance = 20 mm, spacing = 5 mm) },
+            { id = mixed, occurrences = [[{ name = clip }]], patterns = [[{ name = wing }, { name = ribs }]], mirrors = [[{ name = wing }, { name = ribs_port }]], motion = translate(direction = { direction = "vector", vector = [1, 0, 0] }, distance = 10 mm) },
         ]
     }
 }

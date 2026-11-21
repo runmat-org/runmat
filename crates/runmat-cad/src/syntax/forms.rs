@@ -25,8 +25,36 @@ use std::collections::BTreeSet;
 /// Fields that hold internally tagged values whose tag key is the field's name, anywhere in
 /// the CAD models: `mode = cut`, `extent = blind(distance = 10 mm)`.
 const TAG_FIELDS: &[&str] = &[
-    "extent", "mode", "layout", "seeds", "profile", "end", "relief", "rule", "motion", "hand",
+    "extent",
+    "mode",
+    "layout",
+    "seeds",
+    "profile",
+    "end",
+    "relief",
+    "rule",
+    "motion",
+    "hand",
+    "placement",
+    "rotation",
+    "anchor",
+    "action",
+    "context",
+    "domain",
+    "grip",
+    "spacing",
+    "when",
+    "column",
 ];
+
+/// Variants that keep their fields in one record named after the variant, written with that
+/// record's fields as arguments: `placement = offset(translation = …)` for
+/// `{"placement": "offset", "offset": {"translation": …}}`.
+const WRAPPED_VARIANTS: &[(&str, &str)] = &[("placement", "offset")];
+
+pub fn wrapped_variant(key: &str, variant: &str) -> bool {
+    WRAPPED_VARIANTS.contains(&(key, variant))
+}
 
 /// Fields of one entry kind's arguments that hold tagged values under another key.
 const SCOPED_TAG_FIELDS: &[(&str, &str, &str)] = &[

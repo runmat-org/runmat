@@ -11,11 +11,11 @@ fn call(function: &str, args: &[&str]) -> Value {
     serde_json::from_str(&runmat_geometry_wasm_host::cad::call(&request.to_string())).expect("json")
 }
 
-const HEAD: &str = "runmat 0.7\nstd 1\n\npart plate {\n";
+const HEAD: &str = "part plate {\n";
 
 /// A 40 x 20 x 10 mm plate with 4 mm holes through it at (30, 10) and (20, 10).
 fn plate() -> String {
-    format!("{HEAD}    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature h = hole(face = feature.body.face.end, at = {{ a = point(30 mm, 10 mm, 10 mm) }}, diameter = 4 mm, through_all)\n    feature g = hole(face = feature.body.face.end, at = {{ a = point(20 mm, 10 mm, 10 mm) }}, diameter = 4 mm, through_all)\n}}\n")
+    format!("{HEAD}    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature h = hole(face = feature.body.face.end, at = {{ a = point(30 mm, 10 mm, 10 mm) }}, diameter = 4 mm, through_all = true)\n    feature g = hole(face = feature.body.face.end, at = {{ a = point(20 mm, 10 mm, 10 mm) }}, diameter = 4 mm, through_all = true)\n}}\n")
 }
 
 /// A 10 x 10 mm square 10 mm from a construction centerline, in one sketch.

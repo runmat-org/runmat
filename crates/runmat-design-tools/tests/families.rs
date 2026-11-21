@@ -5,10 +5,7 @@
 use runmat_design_tools::{call, Files};
 use serde_json::{json, Value};
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     input width : length = 80 mm
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])
@@ -23,27 +20,21 @@ part plate {
 }
 "#;
 
-const PAIR: &str = r#"runmat 0.7
-std 1
-
-assembly pair {
+const PAIR: &str = r#"assembly pair {
     use part plate as lower
     use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 10 mm] } }
+        placement = offset(translation = [0 mm, 0 mm, 10 mm])
     }
 }
 "#;
 
 /// An assembly whose configurations move a plate (an input override), suppress one, and
 /// place a part configuration.
-const STACK: &str = r#"runmat 0.7
-std 1
-
-assembly stack {
+const STACK: &str = r#"assembly stack {
     input gap : length = 10 mm
     use part plate as lower
     use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, input.gap] } }
+        placement = offset(translation = [0 mm, 0 mm, input.gap])
         configuration = { select = named, name = wide }
     }
     configuration tall = { overrides = { gap = 30 mm } }

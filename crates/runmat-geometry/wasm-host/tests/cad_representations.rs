@@ -11,7 +11,7 @@ fn call(function: &str, args: &[&str]) -> Value {
 
 /// 100 × 60 × 10 mm plate with a 6 mm hole, a 20 mm hole, a 1.5 mm fillet on one top edge and
 /// a 0.5 mm chamfer on another.
-const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 60 mm])\n        l3 = line(start = [100 mm, 60 mm], end = [0 mm, 60 mm])\n        l4 = line(start = [0 mm, 60 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature small = hole(face = feature.body.face.end, at = { a = point(20 mm, 30 mm, 10 mm) }, diameter = 6 mm, through_all)\n    feature large = hole(face = feature.body.face.end, at = { a = point(70 mm, 30 mm, 10 mm) }, diameter = 20 mm, through_all)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1.5 mm)\n    feature bevel = chamfer(edges = [edges_between(feature.body.face.side(s1.l3), feature.body.face.end)], distance = 0.5 mm)\n    region top : face = { select = [feature.body.face.start], expect = exactly_one }\n    output plate = { body = feature.body.body }\n}\n";
+const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 60 mm])\n        l3 = line(start = [100 mm, 60 mm], end = [0 mm, 60 mm])\n        l4 = line(start = [0 mm, 60 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature small = hole(face = feature.body.face.end, at = { a = point(20 mm, 30 mm, 10 mm) }, diameter = 6 mm, through_all = true)\n    feature large = hole(face = feature.body.face.end, at = { a = point(70 mm, 30 mm, 10 mm) }, diameter = 20 mm, through_all = true)\n    feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1.5 mm)\n    feature bevel = chamfer(edges = [edges_between(feature.body.face.side(s1.l3), feature.body.face.end)], distance = 0.5 mm)\n    region top : face = { select = [feature.body.face.start], expect = exactly_one }\n    output plate = { body = feature.body.body }\n}\n";
 
 fn edit(text: &str, command: &str, values: Value) -> Value {
     let request = json!({ "command": command, "values": values }).to_string();
@@ -100,7 +100,7 @@ fn a_thin_plate_has_a_mid_surface_with_its_thickness() {
 
 #[test]
 fn a_bar_is_a_beam_and_a_holed_plate_is_refused_by_name() {
-    let bar = "runmat 0.7\nstd 1\n\npart bar {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 300 mm)\n}\n";
+    let bar = "part bar {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 300 mm)\n}\n";
     let request = json!({ "command": "simulate.representation", "values": { "kind": "beam", "name": "spar" } }).to_string();
     let out = call("edit", &["/p/bar.part", bar, "{}", &request]);
     assert_eq!(out["ok"], true, "{out}");
@@ -149,8 +149,8 @@ fn a_bar_is_a_beam_and_a_holed_plate_is_refused_by_name() {
 
 #[test]
 fn a_component_at_beam_draws_its_parts_beam() {
-    let bar = "runmat 0.7\nstd 1\n\npart bar {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 300 mm)\n    representation spar : beam = {}\n}\n";
-    let frame = "runmat 0.7\nstd 1\n\nassembly frame {\n    use part bar as a\n}\n";
+    let bar = "part bar {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [20 mm, 0 mm])\n        l2 = line(start = [20 mm, 0 mm], end = [20 mm, 10 mm])\n        l3 = line(start = [20 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 300 mm)\n    representation spar : beam = {}\n}\n";
+    let frame = "assembly frame {\n    use part bar as a\n}\n";
     let files = json!({ "/p/bar.part": bar }).to_string();
     let pick = |c: &Value| {
         format!(

@@ -9,9 +9,6 @@ An exploded view pulls an assembly apart in named steps, for assembly instructio
 This tray holds a row of four pegs and their mirror image on the far side. The view lifts the lid, raises the near row, and slides the far row out, each further peg 5 mm more than the one before.
 
 ```part file=tray.part
-runmat 0.7
-std 1
-
 part tray {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, -40 mm], end = [120 mm, -40 mm])
@@ -25,9 +22,6 @@ part tray {
 ```
 
 ```part file=peg.part
-runmat 0.7
-std 1
-
 part peg {
     sketch s on origin.xy {
         l1 = line(start = [-4 mm, -4 mm], end = [4 mm, -4 mm])
@@ -41,31 +35,28 @@ part peg {
 ```
 
 ```assembly file=pegboard.assembly
-runmat 0.7
-std 1
-
 assembly pegboard {
     use part tray as tray
     use part tray as lid {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 30 mm] } }
+        placement = offset(translation = [0 mm, 0 mm, 30 mm])
     }
     use part peg as peg {
-        placement = { placement = offset, offset = { translation = [15 mm, 20 mm, 10 mm] } }
+        placement = offset(translation = [15 mm, 20 mm, 10 mm])
     }
 
     pattern pegs = linear(seeds = [peg], direction = [1, 0, 0], spacing = 30 mm, count = 4)
     mirror pegs_far = {
-        seeds = [pegs],
-        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] },
+        seeds = [pegs]
+        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
         hand = symmetric(point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
     }
 
     exploded service = {
         steps = [
-            { id = lid_off, occurrences = [[{ name = lid }]], motion = { motion = "translate", direction = { direction = "vector", vector = [0, 0, 1] }, distance = 60 mm } },
-            { id = near_pegs_up, patterns = [[{ name = pegs }]], motion = { motion = "translate", direction = { direction = "vector", vector = [0, 0, 1] }, distance = 30 mm } },
-            { id = far_pegs_out, mirrors = [[{ name = pegs_far }]], motion = { motion = "translate", direction = { direction = "vector", vector = [0, -1, 0] }, distance = 40 mm, spacing = 5 mm } }
-        ],
+            { id = lid_off, occurrences = [[{ name = lid }]], motion = translate(direction = { direction = "vector", vector = [0, 0, 1] }, distance = 60 mm) },
+            { id = near_pegs_up, patterns = [[{ name = pegs }]], motion = translate(direction = { direction = "vector", vector = [0, 0, 1] }, distance = 30 mm) },
+            { id = far_pegs_out, mirrors = [[{ name = pegs_far }]], motion = translate(direction = { direction = "vector", vector = [0, -1, 0] }, distance = 40 mm, spacing = 5 mm) },
+        ]
         lines = [{ id = lid_trail, occurrence = [{ name = lid }] }]
     }
 }

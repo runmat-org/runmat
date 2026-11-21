@@ -8,7 +8,7 @@ use runmat_cad_wasm::runtime::{dependencies, Files};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-const PART: &str = "runmat 0.7\nstd 1\n\npart boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    let outer = withLift(base = base, lift = input.lift) as m\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = outer)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+const PART: &str = "part boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    let outer = withLift(base = base, lift = input.lift) as m\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = outer)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
 const BASE: &str = "function rb = baseRadius(lift)\nrb = 2 * lift;\nend\n";
 const WITH_LIFT: &str = "function r = withLift(base, lift)\nr = base + lift;\nend\n";
 
@@ -96,7 +96,7 @@ fn a_part_whose_values_call_m_functions_compiles_in_rounds_until_nothing_is_pend
 fn an_error_the_function_raised_reaches_the_diagnostics_and_a_part_without_calls_lists_none() {
     assert!(!dependencies(
         "/p/plain.part",
-        "runmat 0.7\nstd 1\n\npart plain {\n    input t : length = 5 mm\n}\n"
+        "part plain {\n    input t : length = 5 mm\n}\n"
     )
     .contains(&"/p/".to_owned()));
     let files: Files = [

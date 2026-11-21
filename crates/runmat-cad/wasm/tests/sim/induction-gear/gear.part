@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A spur gear in its induction-hardening coil: a 24-tooth, module 4 gear in 42CrMo4 steel
 // (104 mm over the tips, 20 mm face, 30 mm bore) inside a single-turn water-cooled copper
 // coil, 6 x 10 mm in section, 4 mm clear of the tips. The coil's two leads run out along +x
@@ -197,10 +194,10 @@ part gear {
             feature.air.face.side(air_s.front),
             feature.air.face.side(air_s.right),
             feature.air.face.side(air_s.back),
-            feature.air.face.side(air_s.left)
-        ],
-        expect = at_least_one,
-        body = feature.air.body,
+            feature.air.face.side(air_s.left),
+        ]
+        expect = one_or_more
+        body = feature.air.body
         label = "Outer boundary"
     }
 

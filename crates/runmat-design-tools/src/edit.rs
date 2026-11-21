@@ -787,10 +787,10 @@ mod tests {
             old: old.into(),
             new: new.into(),
         };
-        let file = "circuit fc {\n    sheet pwr {\n        component U3 = { part = \"LDO-3V3-SOT23\" }\n        component C18 = { part = \"C0402-1U\" }\n        component C19 = { part = \"C0402-1U\" }\n    }\n}\n";
-        let old = "        component U3 = { part = \"LDO-3V3\" }\n        component C18 = { part = \"C0402-1UF\" }\n";
+        let file = "circuit fc {\n    sheet pwr {\n        component U3 : \"LDO-3V3-SOT23\"\n        component C18 : \"C0402-1U\"\n        component C19 : \"C0402-1U\"\n    }\n}\n";
+        let old = "        component U3 : \"LDO-3V3\"\n        component C18 : \"C0402-1UF\"\n";
         let message = replaced(file, &[r(old, "x")]).unwrap_err().message;
-        assert!(message.contains("lines 3-4 are nearest and read exactly:\n        component U3 = { part = \"LDO-3V3-SOT23\" }\n        component C18 = { part = \"C0402-1U\" }\ncopy `old` from them"), "{message}");
+        assert!(message.contains("lines 3-4 are nearest and read exactly:\n        component U3 : \"LDO-3V3-SOT23\"\n        component C18 : \"C0402-1U\"\ncopy `old` from them"), "{message}");
         // Nothing in common: the plain advice.
         assert!(replaced("a\n", &[r("zzz", "b")])
             .unwrap_err()

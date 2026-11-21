@@ -5,10 +5,7 @@ use runmat_cad::syntax::edit::EditFailure;
 use runmat_cad::syntax::parse_part;
 use runmat_cad::syntax::rename::{rename_in_drawing, rename_part_item, RenameKind};
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     input width : length = 40 mm
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])
@@ -25,7 +22,7 @@ part plate {
     feature hole = extrude(profile = sketch.s2, distance = 10 mm)
     feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1 mm)
     region top : face = { select = [feature.body.face.end], expect = exactly_one }
-    publish deck = region(region = top)
+    export deck = region(region = top)
     configuration short = { width = 30 mm, suppress = [feature.round] }
     rollback_after = round
 }
@@ -97,10 +94,7 @@ fn a_clash_or_a_bad_name_is_refused_with_the_reason() {
 
 #[test]
 fn a_drawing_of_the_part_follows_a_feature_rename() {
-    let drawing = r#"runmat 0.7
-std 1
-
-drawing plate {
+    let drawing = r#"drawing plate {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
     view front = standard(orientation = front, sheet = "1", model = { part = plate }, at = [100, 100], display = visible_lines)
@@ -205,10 +199,7 @@ fn every_corpus_feature_renames_cleanly() {
     assert!(renamed > 15, "only {renamed} features renamed");
 }
 
-const BRACKET: &str = r#"runmat 0.7
-std 1
-
-part bracket {
+const BRACKET: &str = r#"part bracket {
     input width : length = 40 mm
     sketch s1 on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])
@@ -223,10 +214,7 @@ part bracket {
 "#;
 
 /// Another part with an input of the same name: its values never follow.
-const SPACER: &str = r#"runmat 0.7
-std 1
-
-part spacer {
+const SPACER: &str = r#"part spacer {
     input width : length = 5 mm
     sketch s1 on origin.xy {
         c1 = circle(center = [0 mm, 0 mm], radius = input.width)
@@ -236,10 +224,7 @@ part spacer {
 }
 "#;
 
-const SUB: &str = r#"runmat 0.7
-std 1
-
-assembly sub {
+const SUB: &str = r#"assembly sub {
     use part bracket as left {
         configuration = { select = inputs, values = { width = 30 mm } }
     }
@@ -249,10 +234,7 @@ assembly sub {
 }
 "#;
 
-const TOP: &str = r#"runmat 0.7
-std 1
-
-assembly top {
+const TOP: &str = r#"assembly top {
     use assembly sub as unit {
         override left {
             input.width = 25 mm

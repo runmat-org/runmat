@@ -688,7 +688,7 @@ mod tests {
     use super::*;
     use crate::runtime::compile_assembly;
 
-    const PLATE: &str = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+    const PLATE: &str = "part plate {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n}\n";
 
     fn run(path: &str, text: &str, request: Value) -> Value {
         serde_json::from_str(&edit_json(path, text, &Files::new(), &request.to_string())).unwrap()
@@ -831,7 +831,7 @@ mod tests {
 
     #[test]
     fn assembly_components_delete_and_suppress_by_their_outline_ids() {
-        let assembly = "runmat 0.7\nstd 1\n\nassembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = { placement = offset, offset = { translation = [100 mm, 0 mm, 0 mm] } }\n    }\n}\n";
+        let assembly = "assembly rig {\n    use part plate as a\n    use part plate as b {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
         let files: Files = [("/p/plate.part".to_owned(), PLATE.to_owned())].into();
         let (index, _, _) = compile_assembly("/p/rig.assembly", assembly, &files).unwrap();
         let b = index["occurrences"]

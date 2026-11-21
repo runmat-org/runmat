@@ -1,18 +1,15 @@
-runmat 0.7
-std 1
-
 // The L bracket as an agent drew it: four views, GD&T, and its notes as long single lines placed
 // by hand along the bottom of the sheet, over the title block. The layout wraps each note to the
 // room it has and moves the ones with no room clear of the title block, the border and each other.
 drawing l_bracket {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [
             { label = "Title", source = { source = property, name = description } },
             { label = "Material", source = { source = property, name = material } },
             { label = "Scale", source = { source = scale } },
             { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } }
+            { label = "Rev", source = { source = revision } },
         ]
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }

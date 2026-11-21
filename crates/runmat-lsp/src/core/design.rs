@@ -667,12 +667,12 @@ impl DesignDocumentAnalysis {
                             ));
                         }
                     }
-                    "publish" => {
+                    "export" => {
                         if let Some(row) = named("publishes", "name") {
                             out.push(if row["ok"].as_bool() == Some(false) {
-                                "**Publish**, doesn't resolve".into()
+                                "**Export**, doesn't resolve".into()
                             } else {
-                                "**Publish**, resolves".into()
+                                "**Export**, resolves".into()
                             });
                         }
                     }
@@ -864,6 +864,9 @@ impl DesignDocumentAnalysis {
         }
         if let Some(field) = assigned_field(before) {
             items.extend(self.value_completions(field));
+        } else if self.dialect == Dialect::Circuit && component_type_slot(before) {
+            // `component U1 : ` takes a library entry as its type.
+            items.extend(self.value_completions("device"));
         }
         let mut words: Vec<(&String, &TokenClass)> = vocabulary.words.iter().collect();
         words.sort_by_key(|(word, _)| *word);
@@ -1031,7 +1034,7 @@ impl DesignDocumentAnalysis {
         (!pins.is_empty()).then_some(pins)
     }
 
-    /// Values for `<field> = `: parts for `part`, packages for `package`, nets for `class`'s
+    /// Values for `<field> = `: library parts for `device` (and a component's type), packages for `package`, nets for `class`'s
     /// kin, sheets for `sheet`.
     fn value_completions(&self, field: &str) -> Vec<CompletionItem> {
         let item = |label: String, detail: &str, kind: CompletionItemKind| CompletionItem {
@@ -1046,7 +1049,7 @@ impl DesignDocumentAnalysis {
                 .unwrap_or_else(runmat_circuit::fixture::standard_pool)
         };
         match (self.dialect, field) {
-            (Dialect::Circuit, "part") => {
+            (Dialect::Circuit, "device") => {
                 let pool = pool();
                 pool.parts
                     .values()
@@ -1165,7 +1168,7 @@ fn symbol_kind(kind: &str) -> SymbolKind {
         "net_class" | "component_class" | "material" => SymbolKind::STRUCT,
         "component" | "footprint" | "instance" | "occurrence" => SymbolKind::OBJECT,
         "configuration" | "variant" => SymbolKind::ENUM,
-        "publish" | "output" => SymbolKind::INTERFACE,
+        "export" | "output" => SymbolKind::INTERFACE,
         _ => SymbolKind::CONSTANT,
     }
 }
@@ -1305,4 +1308,16 @@ fn encode(source: &str, tokens: Vec<(Span, TokenClass)>) -> SemanticTokens {
         result_id: None,
         data,
     }
+}
+
+/// The cursor sits in a component's type slot: `component U1 : ` or `component U1 : "LDO`.
+fn component_type_slot(before: &str) -> bool {
+    let line = before.trim_start();
+    let Some(rest) = line.strip_prefix("component ") else {
+        return false;
+    };
+    let Some((name, ty)) = rest.split_once(':') else {
+        return false;
+    };
+    !name.trim().is_empty() && !name.contains('=') && !ty.contains('=')
 }

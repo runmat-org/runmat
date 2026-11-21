@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 use circuit usb_bridge
 
 layout usb_bridge {
@@ -176,58 +173,58 @@ layout usb_bridge {
     via BOOT0 = { at = [-7.9, -0.9775], size = 0.45, drill = 0.2 }
     pour GND = { layers = [B.Cu], outline = [[-14.6, -9.6], [14.6, -9.6], [14.6, 9.6], [-14.6, 9.6]] }
     package C_0402_1005Metric_IPCN = {
-        description = "C chip 0402 (1005 metric), IPC-7351B density B",
+        description = "C chip 0402 (1005 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [0.515, 0.57], at = [-0.3775, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd }
-        ],
-        courtyard = rect([-0.79, -0.44], [0.79, 0.44]),
-        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)],
+            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd },
+        ]
+        courtyard = rect([-0.79, -0.44], [0.79, 0.44])
+        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)]
         body = { height = 0.35, model = "${RUNMAT_3DMODELS}/C_0402_1005Metric_IPCN.step" }
     }
     package C_0603_1608Metric_IPCN = {
-        description = "C chip 0603 (1608 metric), IPC-7351B density B",
+        description = "C chip 0603 (1608 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [0.96, 0.96], at = [-0.75, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [0.96, 0.96], at = [0.75, 0], layers = smd }
-        ],
-        courtyard = rect([-1.48, -0.73], [1.48, 0.73]),
-        fab = [rect([-0.8, -0.4], [0.8, 0.4]), text([0, 0], "${REFERENCE}", size = 0.32)],
+            { number = "2", shape = roundrect, size = [0.96, 0.96], at = [0.75, 0], layers = smd },
+        ]
+        courtyard = rect([-1.48, -0.73], [1.48, 0.73])
+        fab = [rect([-0.8, -0.4], [0.8, 0.4]), text([0, 0], "${REFERENCE}", size = 0.32)]
         body = { height = 0.45, model = "${RUNMAT_3DMODELS}/C_0603_1608Metric_IPCN.step" }
     }
     package "JST-SH_1x04_P1mm" = {
-        description = "JST-SH 4 pins",
+        description = "JST-SH 4 pins"
         pads = [
             { number = "1", shape = roundrect, size = [0.6, 1.55], at = [-1.5, -2.125], layers = smd },
             { number = "2", shape = roundrect, size = [0.6, 1.55], at = [-0.5, -2.125], layers = smd },
             { number = "3", shape = roundrect, size = [0.6, 1.55], at = [0.5, -2.125], layers = smd },
             { number = "4", shape = roundrect, size = [0.6, 1.55], at = [1.5, -2.125], layers = smd },
             { number = "MP1", shape = roundrect, size = [1.2, 1.8], at = [-2.85, 1.1], layers = smd },
-            { number = "MP2", shape = roundrect, size = [1.2, 1.8], at = [2.85, 1.1], layers = smd }
-        ],
-        courtyard = rect([-3.95, -3.4], [3.95, 2.63]),
+            { number = "MP2", shape = roundrect, size = [1.2, 1.8], at = [2.85, 1.1], layers = smd },
+        ]
+        courtyard = rect([-3.95, -3.4], [3.95, 2.63])
         silk = [
             line([-3.11, -2.235], [-2.06, -2.235]),
             line([2.06, -2.235], [3.11, -2.235]),
             line([3.11, -2.235], [3.11, -0.06]),
             line([-1.99, 2.235], [1.99, 2.235]),
-            line([-3.11, -2.235], [-3.11, -0.06])
-        ],
-        fab = [rect([-3, -2.125], [3, 2.125]), text([0, 0], "${REFERENCE}")],
+            line([-3.11, -2.235], [-3.11, -0.06]),
+        ]
+        fab = [rect([-3, -2.125], [3, 2.125]), text([0, 0], "${REFERENCE}")]
         body = { height = 3, model = "${RUNMAT_3DMODELS}/JST-SH_1x04_P1mm.step" }
     }
     package R_0402_1005Metric_IPCN = {
-        description = "R chip 0402 (1005 metric), IPC-7351B density B",
+        description = "R chip 0402 (1005 metric), IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [0.515, 0.57], at = [-0.3775, 0], layers = smd },
-            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd }
-        ],
-        courtyard = rect([-0.79, -0.44], [0.79, 0.44]),
-        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)],
+            { number = "2", shape = roundrect, size = [0.515, 0.57], at = [0.3775, 0], layers = smd },
+        ]
+        courtyard = rect([-0.79, -0.44], [0.79, 0.44])
+        fab = [rect([-0.5, -0.25], [0.5, 0.25]), text([0, 0], "${REFERENCE}", size = 0.2)]
         body = { height = 0.35, model = "${RUNMAT_3DMODELS}/R_0402_1005Metric_IPCN.step" }
     }
     package "LQFP-48_7x7mm_P0.5mm_IPCN" = {
-        description = "LQFP 48 pins, pitch 0.5 mm, IPC-7351B density B",
+        description = "LQFP 48 pins, pitch 0.5 mm, IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [1.66, 0.25], at = [-4.125, 2.75], layers = smd },
             { number = "2", shape = roundrect, size = [1.66, 0.25], at = [-4.125, 2.25], layers = smd },
@@ -276,9 +273,9 @@ layout usb_bridge {
             { number = "45", shape = roundrect, size = [0.25, 1.66], at = [-1.25, 4.125], layers = smd },
             { number = "46", shape = roundrect, size = [0.25, 1.66], at = [-1.75, 4.125], layers = smd },
             { number = "47", shape = roundrect, size = [0.25, 1.66], at = [-2.25, 4.125], layers = smd },
-            { number = "48", shape = roundrect, size = [0.25, 1.66], at = [-2.75, 4.125], layers = smd }
-        ],
-        courtyard = rect([-5.21, -5.21], [5.21, 5.21]),
+            { number = "48", shape = roundrect, size = [0.25, 1.66], at = [-2.75, 4.125], layers = smd },
+        ]
+        courtyard = rect([-5.21, -5.21], [5.21, 5.21])
         silk = [
             line([-3.61, -3.61], [-3.135, -3.61]),
             line([3.135, -3.61], [3.61, -3.61]),
@@ -288,38 +285,38 @@ layout usb_bridge {
             line([3.135, 3.61], [3.61, 3.61]),
             line([-3.61, -3.61], [-3.61, -3.135]),
             line([-3.61, 3.135], [-3.61, 3.61]),
-            circle([-5.255, 2.75], 0.1, fill = true)
-        ],
-        fab = [rect([-3.5, -3.5], [3.5, 3.5]), text([0, 0], "${REFERENCE}")],
+            circle([-5.255, 2.75], 0.1, fill = true),
+        ]
+        fab = [rect([-3.5, -3.5], [3.5, 3.5]), text([0, 0], "${REFERENCE}")]
         body = { height = 1.6, model = "${RUNMAT_3DMODELS}/LQFP-48_7x7mm_P0.5mm_IPCN.step" }
     }
     package "SOT-23-5_IPCN" = {
-        description = "SOT-23 5 pins, IPC-7351B density B",
+        description = "SOT-23 5 pins, IPC-7351B density B"
         pads = [
             { number = "1", shape = roundrect, size = [1.58, 0.57], at = [-0.885, 0.95], layers = smd },
             { number = "2", shape = roundrect, size = [1.58, 0.57], at = [-0.885, 0], layers = smd },
             { number = "3", shape = roundrect, size = [1.58, 0.57], at = [-0.885, -0.95], layers = smd },
             { number = "4", shape = roundrect, size = [1.58, 0.57], at = [0.885, -0.95], layers = smd },
-            { number = "5", shape = roundrect, size = [1.58, 0.57], at = [0.885, 0.95], layers = smd }
-        ],
-        courtyard = rect([-1.93, -1.7], [1.93, 1.7]),
+            { number = "5", shape = roundrect, size = [1.58, 0.57], at = [0.885, 0.95], layers = smd },
+        ]
+        courtyard = rect([-1.93, -1.7], [1.93, 1.7])
         silk = [
             line([-0.91, -1.56], [0.91, -1.56]),
             line([0.91, -0.405], [0.91, 0.405]),
             line([-0.91, 1.56], [0.91, 1.56]),
-            circle([-1.975, 0.95], 0.1, fill = true)
-        ],
-        fab = [rect([-0.8, -1.45], [0.8, 1.45]), text([0, 0], "${REFERENCE}", size = 0.64)],
+            circle([-1.975, 0.95], 0.1, fill = true),
+        ]
+        fab = [rect([-0.8, -1.45], [0.8, 1.45]), text([0, 0], "${REFERENCE}", size = 0.64)]
         body = { height = 1.1, model = "${RUNMAT_3DMODELS}/SOT-23-5_IPCN.step" }
     }
     sync {
         version = 1
         compare = {
-            ignore = [],
-            ignored_parameters = [],
-            remove_unlinked_footprints = true,
-            relink_by_designator = true,
-            rooms_per_channel = true,
+            ignore = []
+            ignored_parameters = []
+            remove_unlinked_footprints = true
+            relink_by_designator = true
+            rooms_per_channel = true
             classes_per_channel = true
         }
         footprint C1 = "/C1"
@@ -333,68 +330,68 @@ layout usb_bridge {
         footprint U1 = "/U1"
         footprint U2 = "/U2"
         component "/C1" = {
-            designator = C1,
-            package = C_0402_1005Metric_IPCN,
+            designator = C1
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = VBUS, "2" = GND }
         }
         component "/C2" = {
-            designator = C2,
-            package = C_0402_1005Metric_IPCN,
+            designator = C2
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C3" = {
-            designator = C3,
-            package = C_0402_1005Metric_IPCN,
+            designator = C3
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C4" = {
-            designator = C4,
-            package = C_0402_1005Metric_IPCN,
+            designator = C4
+            package = C_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = GND }
         }
         component "/C5" = {
-            designator = C5,
-            package = C_0603_1608Metric_IPCN,
+            designator = C5
+            package = C_0603_1608Metric_IPCN
             pads = { "1" = VCAP, "2" = GND }
         }
         component "/J1" = {
-            designator = J1,
-            package = "JST-SH_1x04_P1mm",
+            designator = J1
+            package = "JST-SH_1x04_P1mm"
             pads = { "1" = VBUS, "2" = USB_DN, "3" = USB_DP, "4" = GND }
         }
         component "/R1" = {
-            designator = R1,
-            package = R_0402_1005Metric_IPCN,
+            designator = R1
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = "+3V3", "2" = NRST }
         }
         component "/R2" = {
-            designator = R2,
-            package = R_0402_1005Metric_IPCN,
+            designator = R2
+            package = R_0402_1005Metric_IPCN
             pads = { "1" = BOOT0, "2" = GND }
         }
         component "/U1" = {
-            designator = U1,
-            package = "LQFP-48_7x7mm_P0.5mm_IPCN",
+            designator = U1
+            package = "LQFP-48_7x7mm_P0.5mm_IPCN"
             pads = {
-                "1" = "+3V3",
-                "22" = VCAP,
-                "23" = GND,
-                "24" = "+3V3",
-                "32" = USB_DN,
-                "33" = USB_DP,
-                "35" = GND,
-                "36" = "+3V3",
-                "44" = BOOT0,
-                "47" = GND,
-                "48" = "+3V3",
-                "7" = NRST,
-                "8" = GND,
+                "1" = "+3V3"
+                "22" = VCAP
+                "23" = GND
+                "24" = "+3V3"
+                "32" = USB_DN
+                "33" = USB_DP
+                "35" = GND
+                "36" = "+3V3"
+                "44" = BOOT0
+                "47" = GND
+                "48" = "+3V3"
+                "7" = NRST
+                "8" = GND
                 "9" = "+3V3"
             }
         }
         component "/U2" = {
-            designator = U2,
-            package = "SOT-23-5_IPCN",
+            designator = U2
+            package = "SOT-23-5_IPCN"
             pads = { "1" = VBUS, "2" = GND, "3" = VBUS, "5" = "+3V3" }
         }
         net_class supply = { track_width = "0.25 mm" }

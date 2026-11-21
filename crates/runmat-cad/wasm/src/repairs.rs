@@ -314,7 +314,7 @@ mod tests {
     const SKETCH: &str = "    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        l2 = line(start = [40 mm, 0 mm], end = [40 mm, 20 mm])\n        l3 = line(start = [40 mm, 20 mm], end = [0 mm, 20 mm])\n        l4 = line(start = [0 mm, 20 mm], end = [0 mm, 0 mm])\n    }\n";
 
     fn part(features: &str) -> String {
-        format!("runmat 0.7\nstd 1\n\npart plate {{\n{SKETCH}{features}}}\n")
+        format!("part plate {{\n{SKETCH}{features}}}\n")
     }
 
     fn errors(text: &str) -> Vec<runmat_cad::diagnostics::Diagnostic> {

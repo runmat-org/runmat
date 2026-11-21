@@ -9,10 +9,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::process::Command;
 
-const PLATE: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PLATE: &str = r#"part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
         l2 = line(start = l1.end, end = [80 mm, 50 mm])
@@ -20,17 +17,14 @@ part plate {
         l4 = line(start = l3.end, end = l1.start)
     }
     feature body = extrude(profile = sketch.s, distance = 10 mm)
-    output plate = { body = feature.body.body, part_number = "PL-80", material = "material.aluminum_6061" }
+    output plate = { body = feature.body.body, part_number = "PL-80", material = material.aluminum_6061 }
 }
 "#;
 
-const PAIR: &str = r#"runmat 0.7
-std 1
-
-assembly pair {
+const PAIR: &str = r#"assembly pair {
     use part plate as lower
     use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 10 mm] } }
+        placement = offset(translation = [0 mm, 0 mm, 10 mm])
     }
 }
 "#;

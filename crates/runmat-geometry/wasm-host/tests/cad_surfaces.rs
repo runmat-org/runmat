@@ -11,7 +11,7 @@ fn call(function: &str, args: &[&str]) -> Value {
 
 /// A part with planar patches, one per (sketch, x0, x1) on the XY plane, 20 mm deep.
 fn patches(spans: &[(&str, f64, f64)]) -> String {
-    let mut text = String::from("runmat 0.7\nstd 1\n\npart skin {\n");
+    let mut text = String::from("part skin {\n");
     for (name, x0, x1) in spans {
         text += &format!(
             "    sketch {name} on origin.xy {{\n        a = line(start = [{x0} mm, 0 mm], end = [{x1} mm, 0 mm])\n        b = line(start = [{x1} mm, 0 mm], end = [{x1} mm, 20 mm])\n        c = line(start = [{x1} mm, 20 mm], end = [{x0} mm, 20 mm])\n        e = line(start = [{x0} mm, 20 mm], end = [{x0} mm, 0 mm])\n    }}\n    feature p_{name} = surface.planar(profile = sketch.{name})\n"

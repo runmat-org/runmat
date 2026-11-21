@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn mass_properties_of_a_part_list_its_material_and_mass() {
-    let text = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = \"material.aluminum\" }\n}\n";
+    let text = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum }\n}\n";
     let out: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
@@ -32,7 +32,7 @@ fn mass_properties_of_a_part_list_its_material_and_mass() {
 /// summary and the row, and the problem names the part and the material it looked for.
 #[test]
 fn mass_properties_of_an_unknown_material_are_unknown() {
-    let text = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = \"material.unobtainium\" }\n}\n";
+    let text = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.unobtainium }\n}\n";
     let out: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
@@ -115,7 +115,7 @@ pub(crate) fn frame() -> String {
 fn draft_analysis_bands_a_blocks_faces_against_the_pull() {
     // A 100 x 10 x 10 mm block pulled along +Z: the top releases, the bottom from the
     // other half, the four walls need draft.
-    let text = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body }\n}\n";
+    let text = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body }\n}\n";
     let out: Value = serde_json::from_str(&analyze_json(
         "/p/block.part",
         text,
@@ -217,9 +217,7 @@ fn a_weldment_lists_its_members_by_length_and_end_angle() {
 }
 
 fn sketch_check(sketch: &str, values: Value) -> Value {
-    let text = format!(
-        "runmat 0.7\nstd 1\n\npart p {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n}}\n"
-    );
+    let text = format!("part p {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n}}\n");
     let mut values = values;
     values["sketch"] = json!("s1");
     serde_json::from_str(&analyze_json(
@@ -306,7 +304,7 @@ fn check_sketch_for_revolve_wants_an_axis_beside_the_profile() {
     assert_eq!(findings(&out, "No axis"), 1, "{out}");
     assert_eq!(out["rows"][0]["severity"], "warning");
     let beside = format!(
-        "{SQUARE}        a1 = line(start = [-5 mm, 0 mm], end = [-5 mm, 20 mm], construction)\n"
+        "{SQUARE}        a1 = line(start = [-5 mm, 0 mm], end = [-5 mm, 20 mm], construction = true)\n"
     );
     let out = sketch_check(&beside, json!({ "for": "revolve" }));
     assert!(out["rows"].as_array().unwrap().is_empty(), "{out}");
@@ -319,7 +317,7 @@ fn check_sketch_for_revolve_wants_an_axis_beside_the_profile() {
         "{out}"
     );
     let through = format!(
-        "{SQUARE}        a1 = line(start = [10 mm, -5 mm], end = [10 mm, 25 mm], construction)\n"
+        "{SQUARE}        a1 = line(start = [10 mm, -5 mm], end = [10 mm, 25 mm], construction = true)\n"
     );
     let out = sketch_check(&through, json!({ "for": "revolve" }));
     assert_eq!(findings(&out, "Crosses the axis"), 1, "{out}");
@@ -342,7 +340,7 @@ fn check_sketch_for_a_sweep_path_takes_one_open_chain() {
     assert_eq!(findings(&out, "Pieces"), 1, "{out}");
 }
 
-const BLOCK_100: &str = "runmat 0.7\nstd 1\n\npart block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = \"material.aluminum\" }\n}\n";
+const BLOCK_100: &str = "part block {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        l2 = line(start = [100 mm, 0 mm], end = [100 mm, 10 mm])\n        l3 = line(start = [100 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output block = { body = feature.body.body, material = material.aluminum }\n}\n";
 
 fn run_on(files: &Files, command: &str, values: Value) -> Value {
     serde_json::from_str(&analyze_json(
@@ -442,9 +440,9 @@ fn cost_lists_each_line_from_the_rates_entered() {
     assert_eq!(out["message"], "set the build rate");
 }
 
-const SMALL: &str = "runmat 0.7\nstd 1\n\npart small {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output small = { body = feature.body.body, material = \"material.aluminum\" }\n}\n";
+const SMALL: &str = "part small {\n    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [10 mm, 0 mm])\n        l2 = line(start = [10 mm, 0 mm], end = [10 mm, 10 mm])\n        l3 = line(start = [10 mm, 10 mm], end = [0 mm, 10 mm])\n        l4 = line(start = [0 mm, 10 mm], end = [0 mm, 0 mm])\n    }\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output small = { body = feature.body.body, material = material.aluminum }\n}\n";
 
-const PAIR: &str = "runmat 0.7\nstd 1\n\nassembly pair {\n    use part block as big\n    use part small as a {\n        placement = { placement = offset, offset = { translation = [0 mm, 30 mm, 0 mm] } }\n    }\n    use part small as b {\n        placement = { placement = offset, offset = { translation = [20 mm, 30 mm, 0 mm] } }\n    }\n}\n";
+const PAIR: &str = "assembly pair {\n    use part block as big\n    use part small as a {\n        placement = offset(translation = [0 mm, 30 mm, 0 mm])\n    }\n    use part small as b {\n        placement = offset(translation = [20 mm, 30 mm, 0 mm])\n    }\n}\n";
 
 #[test]
 fn assembly_visualization_sorts_and_colors_components_by_mass_and_count() {

@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // A plain journal bearing: a 50 mm steel shaft running in a 40 mm long bronze bush, and the oil
 // film between them, fed through a 4 mm hole at the top of the bush. The radial clearance is
 // 50 um (c / R = 0.002, a usual figure for a 50 mm journal); under load the shaft sits
@@ -50,8 +47,8 @@ part bearing {
     feature bush = extrude(profile = sketch.bush_s, distance = input.bush_length)
     feature bush_cut = boolean.subtract(target = feature.bush.body, tools = [feature.film.body, feature.shaft.body], keep_tools = true)
 
-    region shaft_surface : face = { select = [feature.shaft.face.side(shaft_s.journal)], expect = at_least_one, body = feature.film.body, label = "Shaft surface" }
-    region bush_surface : face = { select = [feature.film.face.side(bore_s.bore)], expect = at_least_one, body = feature.film.body, label = "Bush surface" }
+    region shaft_surface : face = { select = [feature.shaft.face.side(shaft_s.journal)], expect = one_or_more, body = feature.film.body, label = "Shaft surface" }
+    region bush_surface : face = { select = [feature.film.face.side(bore_s.bore)], expect = one_or_more, body = feature.film.body, label = "Bush surface" }
     region feed : face = { select = [feature.feed_hole.face.end], expect = exactly_one, body = feature.film.body, label = "Feed hole" }
 
     output film = { body = feature.film.body, label = "Film", color = "#D08A1E" }

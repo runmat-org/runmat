@@ -66,7 +66,7 @@ pub fn simulation_layout(source: &str) -> SimulationLayout {
                     }),
                     Statement::Value(v) => {
                         let keyword = v.keyword();
-                        let library = if keyword == "model" {
+                        let library = if keyword == super::words::MODEL {
                             v.value()
                                 .and_then(|e| val(&e).ok())
                                 .and_then(|x| library_of(&x))

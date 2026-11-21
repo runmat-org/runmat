@@ -44,9 +44,6 @@ end
 ```
 
 ```part m file=disc_cam.part
-runmat 0.7
-std 1
-
 // A disc cam whose profile comes from its motion law, computed in MATLAB code: camBaseRadius.m
 // sizes the base circle for the pressure-angle limit, and camRadius.m gives the pitch radius at
 // each 30 deg station (cycloidal rise, dwell, cycloidal return). Change an input and the
@@ -74,7 +71,7 @@ part disc_cam {
 
     sketch profile on origin.xy {
         // Station points at r(theta) * [cos theta, sin theta].
-        lobe = spline(points = [[r0, 0 mm], [r30 * 0.866025, r30 * 0.5], [r60 * 0.5, r60 * 0.866025], [0 mm, r90], [r120 * -0.5, r120 * 0.866025], [r150 * -0.866025, r150 * 0.5], [-r180, 0 mm], [r210 * -0.866025, r210 * -0.5], [r240 * -0.5, r240 * -0.866025], [0 mm, -r270], [r300 * 0.5, r300 * -0.866025], [r330 * 0.866025, r330 * -0.5]], closed)
+        lobe = spline(points = [[r0, 0 mm], [r30 * 0.866025, r30 * 0.5], [r60 * 0.5, r60 * 0.866025], [0 mm, r90], [r120 * -0.5, r120 * 0.866025], [r150 * -0.866025, r150 * 0.5], [-r180, 0 mm], [r210 * -0.866025, r210 * -0.5], [r240 * -0.5, r240 * -0.866025], [0 mm, -r270], [r300 * 0.5, r300 * -0.866025], [r330 * 0.866025, r330 * -0.5]], closed = true)
     }
     feature disc = extrude(profile = sketch.profile, distance = input.thickness)
 }
@@ -125,20 +122,17 @@ end
 ```
 
 ```circuit m file=lowpass.circuit
-runmat 0.7
-std 1
-
 circuit lowpass {
     root = main
     sheet main {
         port IN : in
         port OUT : out
-        component R1 = { part = "R0402-10K", value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }
-        component C1 = { part = "C0402-1U", value = 100 nF }
+        component R1 : "R0402-10K" = { value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }
+        component C1 : "C0402-1U" = { value = 100 nF }
         net GND = { global = true, power_flag = true }
-        connect = [port.IN, net.IN, "R1.1"]
-        connect = [port.OUT, net.OUT, "R1.2", "C1.1"]
-        connect = [net.GND, "C1.2"]
+        connect [port.IN, net.IN, R1."1"]
+        connect [port.OUT, net.OUT, R1."2", C1."1"]
+        connect [net.GND, C1."2"]
     }
 }
 ```

@@ -54,7 +54,7 @@ use crate::modules::ModuleScope;
 use crate::scope::UseDecl;
 use runmat_language::document::{
     parse_document, print_document, Collection, DocumentGrammar, DocumentModel, DocumentSyntax,
-    LinkGrammar, PrintError, Tagged, UseItem,
+    LinkGrammar, PrintError, Relation, Tagged, UseItem,
 };
 use runmat_language::json::Json;
 use runmat_language::{Dialect, FeaSyntaxDiagnostic};
@@ -72,6 +72,7 @@ const fn named(word: &'static str, field: &'static str, site: &'static str) -> C
         tagged: None,
         site,
         unique: true,
+        relation: None,
     }
 }
 
@@ -103,7 +104,6 @@ pub const PART: DocumentGrammar = DocumentGrammar {
     declaration: "part",
     name_field: None,
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         INPUT,
         LET,
@@ -131,10 +131,15 @@ pub const PART: DocumentGrammar = DocumentGrammar {
                 tag: "publishes",
                 extras: &["auto"],
             }),
-            ..named("publish", "publishes", "publish")
+            ..named("export", "publishes", "publish")
         },
+        // `assign material.pex to feature.manifold.body`.
         Collection {
             id: None,
+            relation: Some(Relation {
+                value: "material",
+                target: "body",
+            }),
             ..named("material", "materials", "material")
         },
         named("configuration", "configurations", "configuration"),
@@ -168,7 +173,7 @@ pub const PART: DocumentGrammar = DocumentGrammar {
             ..named("annotation", "annotations", "annotation")
         },
         // Annotation views: `view front_pmi = { from = [0, -1, 0], up = [0, 0, 1] }`.
-        named("view", "views", "view"),
+        named("camera", "views", "view"),
     ],
     links: Some(LINKS),
 };
@@ -180,7 +185,6 @@ pub const ASSEMBLY: DocumentGrammar = DocumentGrammar {
     declaration: "assembly",
     name_field: Some("name"),
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         INPUT,
         LET,
@@ -225,7 +229,7 @@ pub const ASSEMBLY: DocumentGrammar = DocumentGrammar {
         named("envelope", "envelopes", "envelope"),
         // `contact c1 = { a = { occurrence = [{ name = lower }], face = top }, b = …, bonded = true }`
         named("contact", "contacts", "contact"),
-        named("publish", "publishes", "publish"),
+        named("export", "publishes", "publish"),
         named("configuration", "configurations", "configuration"),
         named("display_state", "display_states", "display_state"),
         named("property", "properties", "property"),
@@ -235,7 +239,7 @@ pub const ASSEMBLY: DocumentGrammar = DocumentGrammar {
         // `position open = { values = [{ mate = hinge, value = 90 deg }] }`
         named("position", "positions", "position"),
         // `view hero = { from = [-0.62, 0.7, -0.36], up = [0, 0, 1], default = true }`
-        named("view", "views", "view"),
+        named("camera", "views", "view"),
     ],
     links: Some(LINKS),
 };
@@ -246,7 +250,6 @@ pub const DRAWING: DocumentGrammar = DocumentGrammar {
     declaration: "drawing",
     name_field: None,
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         named("format", "formats", "format"),
         named("sheet", "sheets", "sheet"),

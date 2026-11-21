@@ -106,8 +106,8 @@ pub struct BodyDisplay {
     /// absent: the part's appearance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[f32; 4]>,
-    /// The body's material (`material.douglas_fir_lumber`): its output's, a `material = { body,
-    /// material }` statement's, else the part's. A section view hatches the cut by it.
+    /// The body's material (`material.douglas_fir_lumber`): its output's, an `assign <material> to <body>`
+    /// relation's, else the part's. A section view hatches the cut by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub material: Option<String>,
     /// The sheet metal's flat pattern (`sheet_metal.flat_pattern`), kept apart from the model: the

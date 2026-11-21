@@ -7,9 +7,6 @@ keywords: [engineering drawing, 2D drawing, title block, section view, detail vi
 A `.drawing` file lays out sheets of views of a part or an assembly, and annotates them by reference to the model. A dimension names the faces it measures and a GD&T frame names a tolerance in the part's PMI, so the drawing follows the model as it changes and a reference that stops resolving is an error on the annotation.
 
 ```part file=bracket.part
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -22,15 +19,15 @@ part bracket {
         l4 = line(start = [0 mm, input.depth], end = [0 mm, 0 mm])
     }
     feature body = extrude(profile = sketch.s1, distance = input.thickness)
-    feature mount = hole(face = feature.body.face.end, at = { a = point(15 mm, 25 mm, 10 mm), b = point(65 mm, 25 mm, 10 mm) }, diameter = 6.6 mm, through_all)
+    feature mount = hole(face = feature.body.face.end, at = { a = point(15 mm, 25 mm, 10 mm), b = point(65 mm, 25 mm, 10 mm) }, diameter = 6.6 mm, through_all = true)
     feature round = fillet(edges = [edges_between(feature.body.face.side(s1.l1), feature.body.face.end)], radius = 1.5 mm)
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum_6061" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum_6061 }
 
     region top : face = { select = [feature.body.face.end], expect = exactly_one }
-    region mounting : face = { select = [feature.mount.face.wall(a), feature.mount.face.wall(b)], expect = at_least_one, label = "Mounting bores" }
-    publish top = region(region = top)
-    publish thickness = value(input = thickness)
+    region mounting : face = { select = [feature.mount.face.wall(a), feature.mount.face.wall(b)], expect = one_or_more, label = "Mounting bores" }
+    export top = region(region = top)
+    export thickness = value(input = thickness)
 
     datum A = { on = feature.body.face.start }
     datum B = { on = feature.body.face.side(s1.l1) }
@@ -49,19 +46,16 @@ part bracket {
 ```
 
 ```drawing file=bracket.drawing
-runmat 0.7
-std 1
-
 drawing bracket {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [
             { label = "Title", source = { source = literal, text = "Mounting bracket" } },
             { label = "Part number", source = { source = property, name = part_number } },
             { label = "Material", source = { source = property, name = material } },
             { label = "Scale", source = { source = scale } },
             { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } }
+            { label = "Rev", source = { source = revision } },
         ]
     }
 
@@ -108,12 +102,9 @@ drawing bracket {
 A view's `from` names the folder that holds the design (`".."`) or the design's file (`"../bracket.part"`). With the file form, `part =` is optional, and the view shows the part that file declares. A drawing kept in a `drawings/` folder reaches the bracket one level up either way:
 
 ```drawing file=drawings/bracket_shop.drawing
-runmat 0.7
-std 1
-
 drawing bracket_shop {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [{ label = "Sheet", source = { source = sheet_number } }]
     }
     sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
@@ -172,7 +163,7 @@ annotation floor_2 = level(label = "2ND FLOOR", datum = second_floor, occurrence
 
 A level mark prints the level's height above the model's origin in the sheet's units. In feet and inches the elevation always carries its feet: `EL. 0'-0"`, `EL. -0'-8"`, `EL. 10'-1 3/4"`.
 
-`grids` reads the datum planes an occurrence's part publishes (`publish grid_1 = datum(…)` in a skeleton) and pairs each with a label. Each grid line runs across the view as a chain line and ends in a bubble beyond the view's dimension rows. Grids measured left to right put their bubbles on the side the view's horizontal dimensions use; grids measured bottom to top use the vertical dimensions' side. The dimensions between neighboring grids join the view's dimension rows as a chain.
+`grids` reads the datum planes an occurrence's part publishes (`export grid_1 = datum(…)` in a skeleton) and pairs each with a label. Each grid line runs across the view as a chain line and ends in a bubble beyond the view's dimension rows. Grids measured left to right put their bubbles on the side the view's horizontal dimensions use; grids measured bottom to top use the vertical dimensions' side. The dimensions between neighboring grids join the view's dimension rows as a chain.
 
 `door_swing` draws from the door occurrence's own geometry. The leaf is the door's thinnest body across the wall (the slab, not the frame), and the leaf is as wide as that body. `hinge = start` hangs the leaf at the door's x = 0, `hinge = end` at the far end of the opening. `swing = positive` opens it toward the door's +y, `swing = negative` toward -y.
 
@@ -196,7 +187,7 @@ annotation swing_d1 = door_swing(door = [{ name = envelope }, { name = d1_a_l1_2
 | `cut_list(view)` | a weldment's structural members, one row per group of identical members: item, quantity, profile, material, cut length and end angles |
 
 ```drawing fragment
-table bom = bom(view = front, include_fasteners, sheet = "1")
+table bom = bom(view = front, include_fasteners = true, sheet = "1")
 table revs = revision(rows = [{ rev = "A", description = "First release", date = "2026-11-05", by = "NA" }], sheet = "1", at = [300, 280])
 ```
 
@@ -209,9 +200,9 @@ table notes = notes(
     rows = [
         "MATERIAL: {material}.",
         "BREAK SHARP EDGES 0.2 TO 0.5 MM; DEBURR ALL HOLES BOTH SIDES.",
-        "GENERAL TOLERANCES: ISO 2768-mK WHERE NO INDIVIDUAL TOLERANCE IS SHOWN."
+        "GENERAL TOLERANCES: ISO 2768-mK WHERE NO INDIVIDUAL TOLERANCE IS SHOWN.",
     ],
-    sheet = "1"
+    sheet = "1",
 )
 ```
 

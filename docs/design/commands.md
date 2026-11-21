@@ -769,7 +769,7 @@ This file is generated from the command catalog.
 - `simulate.publish`: Publish a region, frame, value or path for assemblies and studies to use.
   - Required: `name` (text); `target` (one of `region`, `frame`, `value`, `path`, default `region`); `item` (pick: region or mate connector or input) when `target` is region or frame or value; `edges` (picks: edge) when `target` is path
 - `simulate.region`: Name faces, edges or bodies so studies can load and fix them.
-  - Required: `name` (text); `kind` (one of `face`, `edge`, `body`, `vertex`, default `face`); `select` (picks: face or edge or body or vertex); `expect` (one of `at_least_one`, `exactly_one`, `any`, default `at_least_one`)
+  - Required: `name` (text); `kind` (one of `face`, `edge`, `body`, `vertex`, default `face`); `select` (picks: face or edge or body or vertex); `expect` (one of `one_or_more`, `exactly_one`, `any`, default `one_or_more`)
 - `simulate.representation`: Add an analysis representation for meshing: defeatured, mid-surface or beam. Full draws the design itself.
   - Required: `kind` (one of `full`, `defeatured`, `midsurface`, `beam`, default `full`); `name` (text) when `kind` is defeatured or midsurface or beam; `max_fillet` (number in mm, default 2) when `kind` is defeatured; `max_hole` (number in mm, default 3) when `kind` is defeatured; `max_chamfer` (number in mm, default 1) when `kind` is defeatured
   - Optional: `body` (pick: body) when `kind` is midsurface or beam; `keep_regions` (true or false, default true) when `kind` is defeatured

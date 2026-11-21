@@ -4,7 +4,7 @@ keywords: [parts library, component library, MPN, part search, footprints, symbo
 ---
 # The parts library
 
-A circuit names each component's part by MPN: `component U1 = { part = "LDO-3V3-SOT23" }`. The part comes from the parts library or from a declaration in the circuit itself, so a circuit carries every part it uses and opens the same anywhere.
+A circuit names each component's part by MPN: `component U1 : "LDO-3V3-SOT23"`. The part comes from the parts library or from a declaration in the circuit itself, so a circuit carries every part it uses and opens the same anywhere.
 
 ## Finding parts in Search
 
@@ -23,7 +23,7 @@ Select a part to see its symbol, footprint and 3D body, its parameters, datashee
 Select a part in Search and choose **Place** to put it on the open circuit's shown sheet. Each part found in Search carries its manufacturer, package, pins with pad numbers and electrical types, parameters, datasheet and SPICE model. Placing writes two things into the circuit, as the smallest text change:
 
 - a `part "<mpn>" = { … }` declaration, unless the circuit or the built-in library already has that MPN;
-- a `component U<n> = { part = "<mpn>" }` on the selected sheet.
+- a `component U<n> : "<mpn>"` on the selected sheet.
 
 A vendor part with no pinout has no symbol yet, so Place stays off for it. Open a KiCad library that holds its symbol and place it from the Library group.
 
@@ -31,16 +31,16 @@ A vendor part with no pinout has no symbol yet, so Place stays off for it. Open 
 
 ```circuit fragment
 part "BUCK-60V-3A" = {
-    manufacturer = "Sample Catalog",
-    description = "60 V 3 A synchronous buck",
-    category = regulator,
-    package = "SOT23-6",
-    datasheet = "https://example.com/buck.pdf",
-    params = { vin_max = "60 V" },
+    manufacturer = "Sample Catalog"
+    description = "60 V 3 A synchronous buck"
+    category = regulator
+    package = "SOT23-6"
+    datasheet = "https://example.com/buck.pdf"
+    params = { vin_max = "60 V" }
     pins = [
         { name = BST, pad = "1", type = passive },
-        { name = GND, pad = "2", type = power_in }
-    ],
+        { name = GND, pad = "2", type = power_in },
+    ]
     spice = { model = BUCK60, library = "models/buck.lib", nodes = [VIN, SW, FB, GND] }
 }
 ```

@@ -3,42 +3,39 @@ use crate::runtime::Files;
 use serde_json::{json, Value};
 
 /// A block with a frame layout above it and an L-shaped sketch to save as a profile.
-const FRAME: &str = "runmat 0.7\nstd 1\n\npart frame {\n    sketch base on origin.xy {\n        b1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        b2 = line(start = [100 mm, 0 mm], end = [100 mm, 60 mm])\n        b3 = line(start = [100 mm, 60 mm], end = [0 mm, 60 mm])\n        b4 = line(start = [0 mm, 60 mm], end = [0 mm, 0 mm])\n    }\n    feature block = extrude(profile = sketch.base, distance = 10 mm)\n    sketch layout on origin.zx {\n        bottom = line(start = [0 mm, 200 mm], end = [400 mm, 200 mm])\n        right = line(start = [400 mm, 200 mm], end = [400 mm, 500 mm])\n    }\n    sketch ell on origin.xy {\n        e1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        e2 = line(start = [40 mm, 0 mm], end = [40 mm, 5 mm])\n        e3 = line(start = [40 mm, 5 mm], end = [5 mm, 5 mm])\n        e4 = line(start = [5 mm, 5 mm], end = [5 mm, 40 mm])\n        e5 = line(start = [5 mm, 40 mm], end = [0 mm, 40 mm])\n        e6 = line(start = [0 mm, 40 mm], end = [0 mm, 0 mm])\n    }\n}\n";
+const FRAME: &str = "part frame {\n    sketch base on origin.xy {\n        b1 = line(start = [0 mm, 0 mm], end = [100 mm, 0 mm])\n        b2 = line(start = [100 mm, 0 mm], end = [100 mm, 60 mm])\n        b3 = line(start = [100 mm, 60 mm], end = [0 mm, 60 mm])\n        b4 = line(start = [0 mm, 60 mm], end = [0 mm, 0 mm])\n    }\n    feature block = extrude(profile = sketch.base, distance = 10 mm)\n    sketch layout on origin.zx {\n        bottom = line(start = [0 mm, 200 mm], end = [400 mm, 200 mm])\n        right = line(start = [400 mm, 200 mm], end = [400 mm, 500 mm])\n    }\n    sketch ell on origin.xy {\n        e1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])\n        e2 = line(start = [40 mm, 0 mm], end = [40 mm, 5 mm])\n        e3 = line(start = [40 mm, 5 mm], end = [5 mm, 5 mm])\n        e4 = line(start = [5 mm, 5 mm], end = [5 mm, 40 mm])\n        e5 = line(start = [5 mm, 40 mm], end = [0 mm, 40 mm])\n        e6 = line(start = [0 mm, 40 mm], end = [0 mm, 0 mm])\n    }\n}\n";
 
-const FIXTURES: &str = r#"runmat 0.7
-std 1
-
-part fixtures {
+const FIXTURES: &str = r#"part fixtures {
     feature_def slot = {
         params = [
             { name = width, kind = length, default = 6 mm },
             { name = length, kind = length, default = 20 mm },
-            { name = depth, kind = length, default = 3 mm }
-        ],
+            { name = depth, kind = length, default = 3 mm },
+        ]
         features = [
             {
-                id = s,
+                id = s
                 kind = {
-                    feature = sketch,
-                    plane = origin.xy,
+                    feature = sketch
+                    plane = origin.xy
                     entities = [
                         { id = a, geometry = { entity = line, start = { point = coords, x = 10 mm, y = 10 mm }, end = { point = coords, x = input.length, y = 10 mm } } },
                         { id = b, geometry = { entity = line, start = { point = coords, x = input.length, y = 10 mm }, end = { point = coords, x = input.length, y = input.width } } },
                         { id = c, geometry = { entity = line, start = { point = coords, x = input.length, y = input.width }, end = { point = coords, x = 10 mm, y = input.width } } },
-                        { id = d, geometry = { entity = line, start = { point = coords, x = 10 mm, y = input.width }, end = { point = coords, x = 10 mm, y = 10 mm } } }
+                        { id = d, geometry = { entity = line, start = { point = coords, x = 10 mm, y = input.width }, end = { point = coords, x = 10 mm, y = 10 mm } } },
                     ]
                 }
             },
             {
-                id = cut,
+                id = cut
                 kind = { feature = extrude, profile = sketch.s, extent = blind(distance = input.depth), reverse = true, mode = cut }
-            }
+            },
         ]
     }
 }
 "#;
 
-const PIN: &str = "runmat 0.7\nstd 1\n\npart pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [150 mm, 30 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
+const PIN: &str = "part pin {\n    input d : length = 6 mm\n    sketch s on origin.xy {\n        c = circle(center = [150 mm, 30 mm], radius = input.d)\n    }\n    feature body = extrude(profile = sketch.s, distance = 20 mm)\n}\n";
 
 fn run(text: &str, files: &Files, command: &str, values: Value) -> Value {
     let request = json!({ "command": command, "values": values });

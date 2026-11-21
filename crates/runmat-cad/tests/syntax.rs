@@ -85,7 +85,7 @@ fn bracket() -> PartDocument {
         "top",
         TopoKind::Face,
         vec![Reference::end_cap("body")],
-        Cardinality::AtLeastOne,
+        Cardinality::OneOrMore,
     ));
     d.regions.push(region(
         "cut_wall",
@@ -213,7 +213,6 @@ fn drawing() -> DrawingDocument {
     };
     DrawingDocument {
         path: FilePath::new("rig.drawing"),
-        header: Default::default(),
         formats: vec![SheetFormat {
             standard: Default::default(),
             units: Default::default(),
@@ -378,7 +377,7 @@ fn parts_round_trip_through_text() {
     round_trip_part(&bracket(), &[]);
     let text = round_trip_part(&rich(), &uses());
     assert!(
-        text.starts_with("runmat 0.7\nstd 1\n\nuse material aluminum from \"./materials\"\n"),
+        text.starts_with("use material aluminum from \"./materials\"\n"),
         "{text}"
     );
     assert!(text.contains("\npart bracket {\n"), "{text}");
@@ -399,13 +398,13 @@ fn parts_round_trip_through_text() {
         "{text}"
     );
     assert!(
-        text.contains("    feature body = extrude(profile = sketch.s1, distance = input.thickness, suppressed)\n"),
+        text.contains("    feature body = extrude(profile = sketch.s1, distance = input.thickness, suppressed = true)\n"),
         "{text}"
     );
     assert!(text.contains("    sketch s1 on origin.xy {\n        l1 = line(start = [0 mm, 0 mm], end = [input.width, 0 mm])\n"), "{text}");
     assert!(
         text.contains(
-            "    feature cut = extrude(profile = sketch.s_cut, through_all, mode = cut)\n"
+            "    feature cut = extrude(profile = sketch.s_cut, through_all = true, mode = cut)\n"
         ),
         "{text}"
     );
@@ -426,7 +425,7 @@ fn parts_round_trip_through_text() {
     );
     assert!(text.contains("    closed = true\n"), "{text}");
     assert!(
-        text.contains("    publish top = region(region = top)\n"),
+        text.contains("    export top = region(region = top)\n"),
         "{text}"
     );
 }
@@ -517,7 +516,7 @@ fn every_site_points_at_its_text() {
     assert_eq!(at("input.plate#maximum"), "input.thickness");
     assert!(at("region.top").starts_with("region top : face = {"));
     assert_eq!(at("publish.top#region"), "top");
-    assert!(at("material[0]").starts_with("material = {"));
+    assert!(at("material[0]").starts_with("assign material."));
     assert!(at("link[0]").starts_with("link verifies"));
     assert_eq!(at("closed"), "closed = true");
     assert!(at("document").starts_with("part bracket {"));
@@ -594,7 +593,7 @@ fn drawings_round_trip_through_text() {
         parsed.diagnostics
     );
     assert_eq!(parsed.document, Some(document), "{text}");
-    assert!(text.contains("\ndrawing rig {\n"), "{text}");
+    assert!(text.starts_with("drawing rig {\n"), "{text}");
     assert!(
         text.contains("    sheet 1") || text.contains("    sheet "),
         "{text}"
@@ -790,7 +789,7 @@ fn adding_removing_and_moving_features_keep_comments() {
 
     let change = edit::suppress_feature(&source, "plate.part", "round", true).unwrap();
     assert!(
-        change.source.contains("radius = 2 mm, suppressed)"),
+        change.source.contains("radius = 2 mm, suppressed = true)"),
         "{}",
         change.source
     );
@@ -840,7 +839,7 @@ fn adding_a_publish_and_removing_it_restores_the_source() {
     assert!(
         change
             .source
-            .contains("    publish face = region(region = top)\n"),
+            .contains("    export face = region(region = top)\n"),
         "{}",
         change.source
     );
@@ -887,10 +886,7 @@ fn a_section_view_keeps_its_title_offset_and_sides_through_text() {
 
 #[test]
 fn assembly_view_annotations_name_their_occurrences_through_text() {
-    let text = r#"runmat 0.7
-std 1
-
-drawing plans {
+    let text = r#"drawing plans {
     format d = { size = { size = ansi, name = D }, title_block = [], units = ft_in }
     sheet "1" = { format = d, scale = [1, 48], projection = third_angle }
     view plan = standard(orientation = top, sheet = "1", model = { assembly = house }, at = [300, 300], display = visible_lines)

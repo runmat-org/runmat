@@ -9,9 +9,6 @@ A pattern repeats occurrences by a layout, and a mirror reflects them. Each copy
 This frame repeats a rib every 50 mm, spokes around a hub, and mirrors the row of ribs to the far side.
 
 ```part file=rib.part
-runmat 0.7
-std 1
-
 part rib {
     sketch s on origin.yz {
         l1 = line(start = [0 mm, 0 mm], end = [40 mm, 0 mm])
@@ -25,9 +22,6 @@ part rib {
 ```
 
 ```part file=spoke.part
-runmat 0.7
-std 1
-
 part spoke {
     sketch s on origin.xy {
         l1 = line(start = [10 mm, -2 mm], end = [50 mm, -2 mm])
@@ -41,23 +35,20 @@ part spoke {
 ```
 
 ```assembly file=frame.assembly
-runmat 0.7
-std 1
-
 assembly frame {
     input pitch : length = 50 mm
     input rib_count : count = 6
 
     use part rib as rib
     use part spoke as spoke {
-        placement = { placement = offset, offset = { translation = [0 mm, 100 mm, 0 mm] } }
+        placement = offset(translation = [0 mm, 100 mm, 0 mm])
     }
 
     pattern ribs = linear(seeds = [rib], direction = [1, 0, 0], spacing = input.pitch, count = input.rib_count)
     pattern spokes = circular(seeds = [spoke], axis_point = [0 mm, 100 mm, 0 mm], axis = [0, 0, 1], count = 8, angle = 360 deg)
     mirror ribs_far = {
-        seeds = [ribs],
-        plane = { plane = explicit, point = [0 mm, 50 mm, 0 mm], normal = [0, 1, 0] },
+        seeds = [ribs]
+        plane = { plane = explicit, point = [0 mm, 50 mm, 0 mm], normal = [0, 1, 0] }
         hand = symmetric(point = [0 mm, 50 mm, 0 mm], normal = [0, 1, 0])
     }
 
@@ -75,7 +66,7 @@ assembly frame {
 | `grid` | `first`, `first_spacing`, `first_count`, `second`, `second_spacing`, `second_count` | a two-way array |
 | `circular` | `axis_point`, `axis`, `count`, `angle` | `count` equally spaced over `angle` |
 | `table` | `rows = [{ key, offset }]` | one copy per row, keyed by the row |
-| `follow_pattern` | `occurrence`, `publish` | one copy per key of a hole pattern a part publishes, the seed on the first key |
+| `follow_pattern` | `occurrence`, `export` | one copy per key of a hole pattern a part publishes, the seed on the first key |
 
 - `skip` leaves keyed copies out, and `when` makes the pattern conditional on the assembly's options.
 - A follow pattern keeps fasteners on their holes: when the part's hole pattern gains a hole, the assembly gains a fastener at the new key.
@@ -90,8 +81,8 @@ assembly frame {
 
 ```assembly fragment
 mirror ribs_port = {
-    seeds = [rib],
-    plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] },
+    seeds = [rib]
+    plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0] }
     hand = opposite(source = { definition = { kind = part, name = rib } }, configuration = { select = named, name = port }, point = [0 mm, 0 mm, 0 mm], normal = [0, 1, 0])
 }
 ```
@@ -105,9 +96,6 @@ See [Product families and configurations](/docs/mcad/guides/configurations) for 
 `fasteners <name> = { … }` lays out a fastener set along a path through a stack of occurrences, such as a riveted lap joint. The fastener's family is a part, found by name like any other design:
 
 ```part file=hi_lok.part
-runmat 0.7
-std 1
-
 part hi_lok {
     input diameter : length = 4.8 mm
     input grip : length = 6 mm
@@ -125,21 +113,21 @@ fasteners lap0 = {
         occurrence = [{ name = skin }],
         path = laps,
         chains = [lap0],
-        spacing = { spacing = pitch, pitch = 21.6 mm },
+        spacing = pitch(pitch = 21.6 mm),
         edge_distance = 2 * 4.8 mm,
-        rows = [{ key = r0, offset = 0 mm }, { key = r1, offset = 25 mm }]
-    ),
+        rows = [{ key = r0, offset = 0 mm }, { key = r1, offset = 25 mm }],
+    )
     fastener = {
-        family = { kind = part, name = hi_lok },
-        diameter = 4.8 mm,
-        grip = { grip = auto }
-    },
-    stack = [[{ name = skin }], [{ name = stringer }]],
+        family = { kind = part, name = hi_lok }
+        diameter = 4.8 mm
+        grip = auto
+    }
+    stack = [[{ name = skin }], [{ name = stringer }]]
     exceptions = [
         {
-            at = { at = station, station = 74.4 mm, chain = lap0, row = r0 },
-            action = { action = oversize, delta = 0.4 mm }
-        }
+            at = { at = station, station = 74.4 mm, chain = lap0, row = r0 }
+            action = oversize(delta = 0.4 mm)
+        },
     ]
 }
 ```

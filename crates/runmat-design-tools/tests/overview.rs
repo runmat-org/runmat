@@ -10,10 +10,7 @@ const IO_CIRCUIT: &str = include_str!("../../runmat-circuit/tests/projects/io/io
 const IO_LAYOUT: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit.layout");
 const IO_LOCK: &str = include_str!("../../runmat-circuit/tests/projects/io/io.circuit.lock");
 
-const PART: &str = r#"runmat 0.7
-std 1
-
-part plate {
+const PART: &str = r#"part plate {
     input width : length = 80 mm
     input depth : length = 50 mm
     input thickness : length = 10 mm
@@ -111,16 +108,13 @@ fn a_schematic_overview_reads_erc_its_board_and_its_simulation_sections() {
 #[test]
 fn a_part_overview_links_its_study_and_drawing() {
     // The agent scenes' drawing (scripts/site-captures/agent-scenes/files/bracket.drawing), of the plate.
-    let drawing = r#"runmat 0.7
-std 1
-
-drawing plate {
+    let drawing = r#"drawing plate {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [
             { label = "Part number", source = { source = property, name = part_number } },
             { label = Rev, source = { source = revision } },
-            { label = Sheet, source = { source = sheet_number } }
+            { label = Sheet, source = { source = sheet_number } },
         ]
     }
 
@@ -131,7 +125,7 @@ drawing plate {
         sheet = "1",
         model = { part = plate },
         at = [130, 120],
-        display = hidden_lines
+        display = hidden_lines,
     )
     view top = projected(
         from = front,
@@ -139,7 +133,7 @@ drawing plate {
         sheet = "1",
         model = { part = plate },
         at = [130, 215],
-        display = hidden_lines
+        display = hidden_lines,
     )
     view right = projected(
         from = front,
@@ -147,7 +141,7 @@ drawing plate {
         sheet = "1",
         model = { part = plate },
         at = [290, 120],
-        display = hidden_lines
+        display = hidden_lines,
     )
 }
 "#;

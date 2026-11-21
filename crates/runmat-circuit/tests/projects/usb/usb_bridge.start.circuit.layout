@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 use circuit usb_bridge
 
 layout usb_bridge {

@@ -11,7 +11,7 @@ use crate::ids::{
     RegionName,
 };
 use crate::model::items::{Link, Property};
-use crate::model::{PartDocument, VersionHeader};
+use crate::model::PartDocument;
 use crate::refs::lock::{ItemPath, LockSection};
 use crate::refs::{
     EntityName, Reference, ResolutionClass, ResolutionStats, ResolveOutcome, TopoKind,
@@ -35,7 +35,6 @@ pub const INDEX_FORMAT_VERSION: u32 = 3;
 pub struct PartIndex {
     pub format_version: u32,
     pub file: FilePath,
-    pub header: VersionHeader,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub configuration: Option<String>,
     pub final_key: CacheKey,
@@ -447,7 +446,6 @@ pub fn build_index(
     PartIndex {
         format_version: INDEX_FORMAT_VERSION,
         file: doc.path.clone(),
-        header: doc.header.clone(),
         configuration: result.configuration.as_ref().map(|c| c.0.clone()),
         final_key: result.final_key.clone(),
         file_state: part_file_state(doc),

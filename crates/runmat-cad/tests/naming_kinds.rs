@@ -486,7 +486,7 @@ fn arc_boss() -> Family {
                     "boss_rim",
                     TopoKind::Edge,
                     Reference::edges_between(side("ar"), Reference::end_cap("boss")),
-                    Cardinality::AtLeastOne,
+                    Cardinality::OneOrMore,
                     "boss",
                     Expect::Ok(1, any()),
                 ),
@@ -546,7 +546,7 @@ fn circle_pocket() -> Family {
                     "pk_edge",
                     TopoKind::Edge,
                     Reference::edges_between(wall, Reference::end_cap("pocket")),
-                    Cardinality::AtLeastOne,
+                    Cardinality::OneOrMore,
                     "pocket",
                     Expect::Ok(1, any()),
                 ),
@@ -782,7 +782,7 @@ fn groove() -> Family {
                     "blk_top_pieces",
                     TopoKind::Face,
                     Reference::end_cap("body"),
-                    Cardinality::AtLeastOne,
+                    Cardinality::OneOrMore,
                     "body",
                     Expect::Ok(2, plane_at([0.0, 0.0, 1.0], 2, 10.0)),
                 ),
@@ -881,7 +881,7 @@ fn sweep_probes(p: &Pv, segments: usize) -> Vec<Probe> {
             "sw_l2",
             TopoKind::Face,
             sweep_side(None),
-            Cardinality::AtLeastOne,
+            Cardinality::OneOrMore,
             "sw",
             Expect::Ok(segments, any()),
         ),
@@ -2192,7 +2192,7 @@ fn check_state(d: &PartDocument, r: &RegenResult) -> Result<(), String> {
             let Some(cr) = resolver.canonical_reference(&h) else {
                 return Err(format!("face {:?} has no canonical reference", h));
             };
-            match resolver.resolve(&cr, Some(TopoKind::Face), Cardinality::AtLeastOne) {
+            match resolver.resolve(&cr, Some(TopoKind::Face), Cardinality::OneOrMore) {
                 ResolveOutcome::Resolved(res) => {
                     let set = res.entities();
                     if !set.contains(&h) {
@@ -2471,7 +2471,7 @@ fn specials() -> Vec<Outcome> {
                 "lf_side_all",
                 TopoKind::Face,
                 loft_side(None),
-                Cardinality::AtLeastOne,
+                Cardinality::OneOrMore,
                 "lf",
                 Expect::Ok(1, any()),
             ),

@@ -395,7 +395,7 @@ mod tests {
     fn a_configuration_brings_back_a_feature_the_part_suppresses() {
         let parsed = crate::syntax::parse_part(
             "p.part",
-            "runmat 0.7\nstd 1\n\npart p {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature a = extrude(profile = sketch.s, distance = 2 mm)\n    feature b = extrude(profile = sketch.s, distance = 4 mm, suppressed = true)\n    output p = { body = feature.a.body }\n    configuration upper = { suppress = [feature.a], features = { b = { suppressed = false } } }\n}\n",
+            "part p {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }\n    feature a = extrude(profile = sketch.s, distance = 2 mm)\n    feature b = extrude(profile = sketch.s, distance = 4 mm, suppressed = true)\n    output p = { body = feature.a.body }\n    configuration upper = { suppress = [feature.a], features = { b = { suppressed = false } } }\n}\n",
         );
         let doc = parsed.document.unwrap_or_else(|| {
             panic!("the part parses ({} diagnostics)", parsed.diagnostics.len())

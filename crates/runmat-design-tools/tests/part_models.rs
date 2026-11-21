@@ -11,8 +11,8 @@ const FC: &str = include_str!(
 const MODELS: &str =
     include_str!("../../runmat-cad/wasm/tests/drone/electrical/flight_controller/fc_models.lib");
 
-const SECTION_BUCK: &str = "        model \"BUCK-36V-2A\" = { library = \"fc_models.lib\", subckt = BUCK36V_AVG, pins = [VIN, EN, BST, SW, FB, GND] }\n";
-const SECTION_LDO: &str = "        model \"LDO-3V3-SOT23\" = { library = \"fc_models.lib\", subckt = LDO33, pins = [VIN, EN, VOUT, GND] }\n";
+const SECTION_BUCK: &str = "        spice_model \"BUCK-36V-2A\" = { library = \"fc_models.lib\", subckt = BUCK36V_AVG, pins = [VIN, EN, BST, SW, FB, GND] }\n";
+const SECTION_LDO: &str = "        spice_model \"LDO-3V3-SOT23\" = { library = \"fc_models.lib\", subckt = LDO33, pins = [VIN, EN, VOUT, GND] }\n";
 
 /// The regulators as catalog parts that carry their SPICE models.
 fn declarations(buck_model: &str) -> String {

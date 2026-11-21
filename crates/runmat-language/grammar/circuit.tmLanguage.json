@@ -45,11 +45,11 @@
     },
     {
       "name": "keyword.control.circuit",
-      "match": "(?<![\\w])(?:constrain|property|circuit|publish|runmat|solved|sheet|check|input|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|property|circuit|export|runmat|solved|sheet|check|input|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.circuit",
-      "match": "(?<![\\w])(?:simulation|component|diff_pair|footprint|interface|net_class|tolerance|analysis|instance|blanket|circuit|connect|harness|measure|variant|no_erc|option|source|symbol|model|param|probe|sheet|part|port|root|text|bus|net)(?![\\w])"
+      "match": "(?<![\\w])(?:spice_model|simulation|component|diff_pair|footprint|interface|net_class|tolerance|analysis|instance|blanket|circuit|connect|harness|measure|variant|no_erc|option|source|symbol|param|probe|sheet|part|port|root|text|bus|net)(?![\\w])"
     },
     {
       "name": "keyword.other.circuit",
@@ -113,11 +113,11 @@
           "check",
           "circuit",
           "constrain",
+          "export",
           "input",
           "let",
           "link",
           "property",
-          "publish",
           "runmat",
           "sheet",
           "solved",
@@ -141,7 +141,6 @@
           "instance",
           "interface",
           "measure",
-          "model",
           "net",
           "net_class",
           "no_erc",
@@ -154,6 +153,7 @@
           "sheet",
           "simulation",
           "source",
+          "spice_model",
           "symbol",
           "text",
           "tolerance",

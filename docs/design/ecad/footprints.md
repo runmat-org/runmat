@@ -39,11 +39,8 @@ The BGA ball diameter defaults to half the pitch, and the SMD connector's pads d
 A `footprint` declaration is the full land pattern: pads, courtyard, silkscreen, fabrication drawing and 3D body. Put each one in its own library file under `electrical/library/footprints/`, so every board in the project can use it:
 
 ```circuit file=electrical/library/footprints/gps_lcc12.circuit
-runmat 0.7
-std 1
-
 footprint gps_lcc12 = {
-    description = "12-pad LCC GPS module, 10.1 x 9.7 mm",
+    description = "12-pad LCC GPS module, 10.1 x 9.7 mm"
     pads = [
         { number = "1", shape = rect, size = [1.5, 0.8], at = [-4.3, 3.175], layers = smd },
         { number = "2", shape = rect, size = [1.5, 0.8], at = [-4.3, 1.905], layers = smd },
@@ -56,11 +53,11 @@ footprint gps_lcc12 = {
         { number = "9", shape = rect, size = [1.5, 0.8], at = [4.3, -0.635], layers = smd },
         { number = "10", shape = rect, size = [1.5, 0.8], at = [4.3, 0.635], layers = smd },
         { number = "11", shape = rect, size = [1.5, 0.8], at = [4.3, 1.905], layers = smd },
-        { number = "12", shape = rect, size = [1.5, 0.8], at = [4.3, 3.175], layers = smd }
-    ],
-    courtyard = rect([-5.3, -5.1], [5.3, 5.1]),
-    silk = [line([-5.05, 4.85], [5.05, 4.85]), line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, 4.1], 0.15, fill = true)],
-    fab = [rect([-5.05, -4.85], [5.05, 4.85]), text([0, 0], "${REFERENCE}")],
+        { number = "12", shape = rect, size = [1.5, 0.8], at = [4.3, 3.175], layers = smd },
+    ]
+    courtyard = rect([-5.3, -5.1], [5.3, 5.1])
+    silk = [line([-5.05, 4.85], [5.05, 4.85]), line([-5.05, -4.85], [5.05, -4.85]), circle([-5.6, 4.1], 0.15, fill = true)]
+    fab = [rect([-5.05, -4.85], [5.05, 4.85]), text([0, 0], "${REFERENCE}")]
     body = { height = 2.4, model = "gps_module.step" }
 }
 ```
@@ -117,16 +114,13 @@ part `GPS-M12`: its footprint has 12 pads and its pins land on 10; pads `10`, `1
 A `.circuit` file with no `circuit` block is a library. It holds `footprint`, `symbol` and `part` declarations in any mix. A file uses a library with `use "<path>.circuit"`, with the path relative to the file, and a library can use other libraries:
 
 ```circuit file=electrical/library/parts.circuit
-runmat 0.7
-std 1
-
 use "footprints/gps_lcc12.circuit"
 
 part "GPS-M12" = {
-    manufacturer = "Sample Catalog",
-    description = "GPS receiver module, 12-pad LCC",
-    category = module,
-    package = gps_lcc12,
+    manufacturer = "Sample Catalog"
+    description = "GPS receiver module, 12-pad LCC"
+    category = module
+    package = gps_lcc12
     pins = [
         { name = VCC, pad = "1", type = power_in },
         { name = GND, pads = ["2", "6", "7", "12"], type = power_in },
@@ -134,23 +128,23 @@ part "GPS-M12" = {
         { name = RXD, pad = "4", type = input },
         { name = PPS, pad = "5", type = output },
         { name = RESET, pad = "8", type = input },
-        { name = ANT, pad = "9", type = passive }
-    ],
+        { name = ANT, pad = "9", type = passive },
+    ]
     nc = ["10", "11"]
 }
 
 part "ADC-12B-QFN24" = {
-    manufacturer = "Sample Catalog",
-    description = "12-bit 4-channel ADC, I2C",
-    category = adc,
-    package = "QFN24_4mm_P0.5_EP2.6",
+    manufacturer = "Sample Catalog"
+    description = "12-bit 4-channel ADC, I2C"
+    category = adc
+    package = "QFN24_4mm_P0.5_EP2.6"
     pins = [
         { name = VDD, pad = "1", type = power_in },
         { name = GND, pads = ["2", "25"], type = power_in },
         { name = AIN0, pad = "3", type = input },
         { name = SCL, pad = "4", type = input },
-        { name = SDA, pad = "5", type = bidirectional }
-    ],
+        { name = SDA, pad = "5", type = bidirectional },
+    ]
     nc = ["6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24"]
 }
 ```
@@ -158,23 +152,20 @@ part "ADC-12B-QFN24" = {
 A board names the parts by MPN as it names built-in ones:
 
 ```circuit file=electrical/sensor/sensor.circuit
-runmat 0.7
-std 1
-
 use "../library/parts.circuit"
 
 circuit sensor {
     sheet main {
-        component U1 = { part = "GPS-M12" }
-        component U2 = { part = "ADC-12B-QFN24" }
-        component P1 = { part = "PAD-WIRE-20AWG" }
+        component U1 : "GPS-M12"
+        component U2 : "ADC-12B-QFN24"
+        component P1 : "PAD-WIRE-20AWG"
         net GND = { global = true, power_flag = true }
         net "+3V3" = { global = true, power_flag = true }
-        connect = [net.GND, U1.GND, U2.GND]
-        connect = ["net.+3V3", U1.VCC, U2.VDD, U1.RESET]
-        connect = [net.SCL, U2.SCL, U1.TXD]
-        connect = [net.SDA, U2.SDA, U1.RXD]
-        connect = [net.SENSE, U2.AIN0, "P1.1"]
+        connect [net.GND, U1.GND, U2.GND]
+        connect [net."+3V3", U1.VCC, U2.VDD, U1.RESET]
+        connect [net.SCL, U2.SCL, U1.TXD]
+        connect [net.SDA, U2.SDA, U1.RXD]
+        connect [net.SENSE, U2.AIN0, P1."1"]
         no_erc = [U1.PPS, U1.ANT]
     }
 }
@@ -197,11 +188,11 @@ A part's schematic symbol is generated from its pins unless the part names a `sy
 
 ```circuit fragment
 symbol buffer = {
-    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]])],
+    body = [polygon([[-2.54, -2.54], [-2.54, 2.54], [2.54, 0]])]
     pins = [
         { name = IN, at = [-5.08, 0], dir = right },
         { name = OUT, at = [5.08, 0], dir = left },
-        { name = VCC, at = [0, 5.08], dir = down }
+        { name = VCC, at = [0, 5.08], dir = down },
     ]
 }
 ```
@@ -214,14 +205,14 @@ A device wired in the field, such as a breaker, a receptacle or a light fixture,
 
 ```circuit fragment
 part "RCPT-20A-TR" = {
-    manufacturer = "Sample Catalog",
-    description = "Duplex receptacle, NEMA 5-20R, tamper resistant",
-    category = receptacle,
-    package = none,
+    manufacturer = "Sample Catalog"
+    description = "Duplex receptacle, NEMA 5-20R, tamper resistant"
+    category = receptacle
+    package = none
     pins = [
         { name = HOT, type = passive },
         { name = NEU, type = passive },
-        { name = GND, type = passive }
+        { name = GND, type = passive },
     ]
 }
 ```

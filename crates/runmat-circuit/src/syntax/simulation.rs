@@ -14,7 +14,7 @@ use crate::simulation::{
     SimulationDef, SourceKind,
 };
 use crate::units::RegistryUnits;
-use runmat_language::ast::{self, Expr, Headed, Statement};
+use runmat_language::ast::{self, Headed, Statement};
 use runmat_language::json::format_f64;
 use runmat_rules::parse_quantity;
 use runmat_types::Span;
@@ -24,14 +24,14 @@ pub const WORD: &str = super::words::SIMULATION;
 pub const STATEMENTS: &[&str] = &[
     "sheet",
     "source",
-    "model",
+    "spice_model",
     "tolerance",
     "analysis",
     "probe",
     "measure",
     "option",
 ];
-/// The analysis kinds `analysis <name> = <kind> { … }` takes, for the reader, completion and the highlighter.
+/// The analysis kinds `analysis <name> : <kind> = { … }` takes, for the reader, completion and the highlighter.
 pub const ANALYSES: &[&str] = &[
     "op",
     "dc",
@@ -106,28 +106,6 @@ fn rec(v: &Val) -> Read<&[(String, Val)]> {
 }
 
 /// An expression, allowing `word { record }` applications: `(word, argument)`.
-fn applied(expr: Option<Expr>, span: Span) -> Read<(Option<String>, Option<Val>)> {
-    match expr {
-        Some(Expr::PrefixApplication(a)) => {
-            let callee = a
-                .callee()
-                .map(|c| val(&c))
-                .transpose()?
-                .map(|v| word(&v))
-                .transpose()?;
-            Ok((callee, a.argument().map(|x| val(&x)).transpose()?))
-        }
-        Some(e) => {
-            let v = val(&e)?;
-            match &v.v {
-                V::Word(w) => Ok((Some(w.clone()), None)),
-                _ => Ok((None, Some(v))),
-            }
-        }
-        None => Err(diagnostic(span, "expected a value")),
-    }
-}
-
 fn fields<'a>(v: &'a Val, allowed: &[&str], what: &str) -> Read<BTreeMap<&'a str, &'a Val>> {
     let mut out = BTreeMap::new();
     for (k, x) in rec(v)? {
@@ -183,7 +161,7 @@ pub(super) fn read(reader: &mut Reader<'_>, block: &ast::BlockStatement) -> Opti
                             })?)?;
                             sim.sources.insert(nm, read_source(&v, span)?);
                         }
-                        "model" => {
+                        "spice_model" => {
                             let v = val(&value.value().ok_or_else(|| {
                                 diagnostic(
                                     span,
@@ -204,7 +182,15 @@ pub(super) fn read(reader: &mut Reader<'_>, block: &ast::BlockStatement) -> Opti
                             sim.tolerances.insert(nm, t);
                         }
                         "analysis" => {
-                            let a = read_analysis(applied(value.value(), span)?, span)?;
+                            // `analysis <name> : <kind> = { … }`; the kind alone for `op`.
+                            let kind = value.type_text().ok_or_else(|| {
+                                diagnostic(
+                                    span,
+                                    "an analysis names its kind: `analysis response : ac = { … }`",
+                                )
+                            })?;
+                            let settings = value.value().map(|e| val(&e)).transpose()?;
+                            let a = read_analysis((Some(kind), settings), span)?;
                             sim.analyses.insert(nm, a);
                         }
                         "measure" => {

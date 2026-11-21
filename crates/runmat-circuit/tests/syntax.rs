@@ -208,12 +208,9 @@ fn round_trip(design: &Design) -> String {
 fn designs_round_trip_through_text() {
     let text = round_trip(&sensor_node());
     assert!(text.contains("circuit \"sensor-node\" {"), "{text}");
+    assert!(text.contains("        component U1 : TPS62130"), "{text}");
     assert!(
-        text.contains("        component U1 = { part = TPS62130 }"),
-        "{text}"
-    );
-    assert!(
-        text.contains("        connect = [U1.VIN, net.VIN]") || text.contains("connect = ["),
+        text.contains("        connect [U1.VIN, net.VIN]") || text.contains("connect ["),
         "{text}"
     );
     round_trip(&large_design(&LargeParams::default()));
@@ -304,7 +301,7 @@ fn parameters_tolerances_and_variants_read_back_exactly() {
 
 #[test]
 fn hand_written_circuits_read_with_any_known_unit_and_keep_source_keys() {
-    let text = "circuit c {\n    sheet main {\n        component R1 = { part = \"R0402\", value = 10 kohm ± 5 % }\n        net GND = { global = true }\n        connect = [\"R1.1\", net.GND]\n    }\n}\n";
+    let text = "circuit c {\n    sheet main {\n        component R1 : \"R0402\" = { value = 10 kohm ± 5 % }\n        net GND = { global = true }\n        connect [R1.\"1\", net.GND]\n    }\n}\n";
     let parsed = parse_circuit("c.circuit", text);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let design = parsed.design.unwrap();
@@ -317,7 +314,7 @@ fn hand_written_circuits_read_with_any_known_unit_and_keep_source_keys() {
     let key = &component.source;
     assert_eq!(
         &text[key.start as usize..key.end as usize],
-        "component R1 = { part = \"R0402\", value = 10 kohm ± 5 % }"
+        "component R1 : \"R0402\" = { value = 10 kohm ± 5 % }"
     );
     assert_eq!(main.connections[0].ends[0], Endpoint::pin("R1", "1"));
     assert!(main.nets[0].global);
@@ -346,8 +343,8 @@ fn misplaced_statements_are_diagnosed() {
 
 #[test]
 fn use_lines_read_print_and_resolve() {
-    let power = "runmat 0.7\nstd 1\n\ncircuit power {\n    net_class rail = { trace_width = 0.5 mm }\n    interface usb2 = { members = [DP, DN] }\n    sheet buck {\n        port VIN : power\n        instance ldo = { sheet = ldo }\n    }\n    sheet ldo {\n        port VIN : power\n    }\n}\n";
-    let main = "runmat 0.7\nstd 1\n\nuse sheet buck from \"./power\" as reg\nuse interface usb2 from \"./power\"\nuse library passives from \"lib/passives\" @ \"R3\"\nuse \"lib/connectors\" as conn\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
+    let power = "circuit power {\n    net_class rail = { trace_width = 0.5 mm }\n    interface usb2 = { members = [DP, DN] }\n    sheet buck {\n        port VIN : power\n        instance ldo = { sheet = ldo }\n    }\n    sheet ldo {\n        port VIN : power\n    }\n}\n";
+    let main = "use sheet buck from \"./power\" as reg\nuse interface usb2 from \"./power\"\nuse library passives from \"lib/passives\" @ \"R3\"\nuse \"lib/connectors\" as conn\n\ncircuit ctl {\n    sheet main {\n        instance r = { sheet = reg }\n    }\n}\n";
     let parsed = parse_circuit("ctl.circuit", main);
     assert!(parsed.diagnostics.is_empty(), "{:#?}", parsed.diagnostics);
     let mut design = parsed.design.unwrap();

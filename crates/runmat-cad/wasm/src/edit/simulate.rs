@@ -62,7 +62,7 @@ pub fn region(
         other => return Err(model(format!("a region holds no `{other}`"))),
     };
     let expect = match text(values, "expect") {
-        "" | "at_least_one" => Cardinality::AtLeastOne,
+        "" | "one_or_more" => Cardinality::OneOrMore,
         "exactly_one" => Cardinality::ExactlyOne,
         "any" => Cardinality::Any,
         other => return Err(model(format!("`{other}` isn't an expected count"))),
@@ -262,7 +262,7 @@ mod tests {
     use crate::runtime::Files;
     use serde_json::{json, Value};
 
-    const PUCK: &str = "runmat 0.7\nstd 1\n\npart puck {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    output puck = { body = feature.puck.body }\n}\n";
+    const PUCK: &str = "part puck {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 7 mm)\n    }\n    feature puck = extrude(profile = sketch.s, distance = 5 mm)\n    output puck = { body = feature.puck.body }\n}\n";
 
     fn run(text: &str, values: Value) -> Value {
         let request = json!({ "command": "simulate.region", "values": values });

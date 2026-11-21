@@ -211,7 +211,7 @@ fn read_value(text: &str) -> Result<crate::ir::Param, EditError> {
 /// units the way the file's do: `mass = 0.35 g` is grams.
 fn read_param(name: &str, text: &str) -> Option<crate::ir::Param> {
     let source = format!(
-        "runmat 0.7\nstd 1\n\ncircuit probe {{\n    root = main\n    sheet main {{\n        component X1 = {{ part = \"P\", {name} = {text} }}\n    }}\n}}\n"
+        "circuit probe {{\n    root = main\n    sheet main {{\n        component X1 : \"P\" = {{ {name} = {text} }}\n    }}\n}}\n"
     );
     let parsed = parse_circuit("/value.circuit", &source);
     if !parsed.diagnostics.is_empty() {

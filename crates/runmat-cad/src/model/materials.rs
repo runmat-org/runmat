@@ -357,7 +357,7 @@ mod tests {
     /// The first output of a one-line part with `output` written as given.
     fn output(fields: &str) -> PartOutput {
         let text = format!(
-            "runmat 0.7\nstd 1\n\npart p {{\n    sketch s on origin.xy {{\n        c = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }}\n    feature b = extrude(profile = sketch.s, distance = 10 mm)\n    output p = {{ body = feature.b.body{fields} }}\n}}\n"
+            "part p {{\n    sketch s on origin.xy {{\n        c = circle(center = [0 mm, 0 mm], radius = 5 mm)\n    }}\n    feature b = extrude(profile = sketch.s, distance = 10 mm)\n    output p = {{ body = feature.b.body{fields} }}\n}}\n"
         );
         let parsed = crate::syntax::parse_part("p.part", &text);
         let document = parsed.document.expect("parses");

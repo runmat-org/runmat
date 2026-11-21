@@ -7,9 +7,6 @@ keywords: [configurations, product family, design table, part number, suppress f
 A configuration is a named version of a part: different input values, features left out, a feature's own parameters changed, and its own part number. One file then describes a whole product family, and the BOM, title blocks and STEP exports carry each configuration's own identity.
 
 ```part
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm

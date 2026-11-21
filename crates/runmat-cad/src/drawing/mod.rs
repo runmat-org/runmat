@@ -36,7 +36,6 @@ use crate::assembly::model::RelPath;
 use crate::assembly::options::AxisValue;
 use crate::diagnostics::{Cause, DiagCode, DiagnosticReport, Severity, Site, Subject};
 use crate::ids::{ConfigurationName, FilePath, PropertyName};
-use crate::model::VersionHeader;
 use crate::refs::name::EntityName;
 use crate::refs::reference::Reference;
 use crate::regen::kernel::KernelError;
@@ -695,8 +694,6 @@ pub struct DrawingTable {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawingDocument {
     pub path: FilePath,
-    #[serde(default)]
-    pub header: VersionHeader,
     pub formats: Vec<SheetFormat>,
     pub sheets: Vec<Sheet>,
     pub views: Vec<View>,

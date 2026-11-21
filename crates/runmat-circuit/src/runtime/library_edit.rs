@@ -2,7 +2,7 @@
 //!
 //! The edit embeds the part in the circuit file as a `part "<mpn>" = { … }` declaration, unless
 //! the file already declares it or the built-in pool has that MPN, and adds
-//! `component <designator> = { part = "<mpn>" }` to the sheet. The designator is the next free
+//! `component <designator> : "<mpn>"` to the sheet. The designator is the next free
 //! one of the part's prefix (`U7`) unless the request names one. Both are the smallest text
 //! change: the declaration goes before the first sheet, the component after the sheet's last
 //! component (or at the top of an empty sheet).
@@ -191,12 +191,7 @@ pub(super) fn place(project: &Project, request: &EditRequest) -> Result<EditOutp
             piece,
         ));
     }
-    let line = format!(
-        "{} {} = {{ part = {} }}",
-        words::COMPONENT,
-        designator,
-        quote(&part.mpn)
-    );
+    let line = format!("{} {} : {}", words::COMPONENT, designator, quote(&part.mpn));
     let edit = match sheet.component_ends.last() {
         Some(&end) => TextEdit::replace(
             Span { start: end, end },

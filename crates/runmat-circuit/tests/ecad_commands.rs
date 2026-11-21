@@ -225,7 +225,7 @@ fn footprint_takes_the_library_part_with_the_same_value() {
             json!({ "footprint": "R0603" }),
         );
         assert!(
-            has_line(&next[CIRCUIT], r#"component RF = { part = "R0603-10K" }"#),
+            has_line(&next[CIRCUIT], r#"component RF : "R0603-10K""#),
             "{summary}"
         );
     }
@@ -254,10 +254,7 @@ fn change_part_maps_pins_by_name() {
             &["component:C900"],
             json!({ "part": "C0402-100N" }),
         );
-        assert!(has_line(
-            &next[CIRCUIT],
-            r#"component C900 = { part = "C0402-100N" }"#
-        ));
+        assert!(has_line(&next[CIRCUIT], r#"component C900 : "C0402-100N""#));
     }
     let e = run(
         CIRCUIT,
@@ -279,10 +276,10 @@ fn swap_pins_trades_connections_and_pads() {
             json!({ "swap": "pins", "pins": "1, 2" }),
         );
         assert!(
-            has_line(&next[CIRCUIT], r#"connect = ["net.+5V", "C900.2"]"#),
+            has_line(&next[CIRCUIT], r#"connect [net."+5V", C900."2"]"#),
             "{summary}"
         );
-        assert!(has_line(&next[CIRCUIT], r#"connect = [net.GND, "C900.1"]"#));
+        assert!(has_line(&next[CIRCUIT], r#"connect [net.GND, C900."1"]"#));
         let fp = line(&next[LAYOUT], "footprint C900");
         assert!(
             fp.contains(r#""1" = GND"#) && fp.contains(r#""2" = "+5V""#),
@@ -298,7 +295,7 @@ fn swap_pins_trades_connections_and_pads() {
     );
     assert!(has_line(
         &next[CIRCUIT],
-        "connect = [net.TIE_B, U.C.OUT, \"U.C.IN-\"]"
+        "connect [net.TIE_B, U.C.OUT, U.\"C.IN-\"]"
     ));
     let u1 = line(&next[LAYOUT], "footprint U1 ");
     assert!(

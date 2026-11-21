@@ -17,7 +17,7 @@ fn analyze(path: &str, text: &str, command: &str, values: Value) -> Value {
 
 /// A part from one sketch extruded 10 mm.
 fn extruded(name: &str, sketch: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart {name} {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output {name} = {{ body = feature.body.body, material = \"material.aluminum\" }}\n}}\n")
+    format!("part {name} {{\n    sketch s1 on origin.xy {{\n{sketch}    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    output {name} = {{ body = feature.body.body, material = material.aluminum }}\n}}\n")
 }
 
 /// A 100 × 20 mm rectangle (so the block is 100 × 20 × 10 mm).

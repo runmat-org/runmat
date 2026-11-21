@@ -218,19 +218,19 @@ fn circuit_hover_shows_parts_instances_and_pins() {
     assert!(errors.is_empty(), "{errors:#?}");
     let u = hover_text(
         &analysis,
-        at(CIRCUIT, "component U =", 0, "component ".len()),
+        at(CIRCUIT, "component U :", 0, "component ".len()),
     );
     assert!(u.contains("OPA4171"), "{u}");
     assert!(u.contains("Instances"), "{u}");
     let gnd = hover_text(&analysis, at(CIRCUIT, "net.GND", 0, 5));
     assert!(gnd.contains("pins"), "{gnd}");
-    // `"RS.1"` names component RS.
-    let rs = analysis.definition(&at(CIRCUIT, "\"RS.1\"", 0, 1)).unwrap();
+    // `RS."1"` names component RS.
+    let rs = analysis.definition(&at(CIRCUIT, "RS.\"1\"", 0, 0)).unwrap();
     assert_eq!(
         rs.range.start,
         at(CIRCUIT, "component RS", 0, "component ".len())
     );
-    let parts = analysis.completion_items(&at(CIRCUIT, "part = OPA4171", 0, "part = ".len()));
+    let parts = analysis.completion_items(&at(CIRCUIT, ": OPA4171", 0, ": ".len()));
     assert!(
         labels(&parts).contains(&"OPA4171"),
         "{:?}",
@@ -310,17 +310,23 @@ fn circuit_simulation_words_and_units_color_and_complete() {
 /// and hover says where it resolved from (report 12 §3.8).
 #[test]
 fn designs_named_by_symbol_go_to_their_declaration_across_folders() {
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part seat_frame as seat\n    use part rivet from hardware as rivet\n}\n";
+    let text = "assembly cabin {\n    use part seat_frame as seat\n    use part rivet from hardware as rivet\n}\n";
     let files = DesignFiles::from([
-        ("/p/cabin/seats.part".to_string(), "runmat 0.7\nstd 1\n\npart seats {\n    output seat_frame = { body = feature.b.body }\n}\n".to_string()),
-        ("/p/+hardware/rivet.part".to_string(), "runmat 0.7\nstd 1\n\npart rivet {\n}\n".to_string()),
+        (
+            "/p/cabin/seats.part".to_string(),
+            "part seats {\n    output seat_frame = { body = feature.b.body }\n}\n".to_string(),
+        ),
+        (
+            "/p/+hardware/rivet.part".to_string(),
+            "part rivet {\n}\n".to_string(),
+        ),
     ]);
     let analysis = analyze("/p/cabin/cabin.assembly", text, &files);
     let seat = analysis
         .definition(&at(text, "seat_frame", 0, 2))
         .expect("a definition");
     assert_eq!(seat.uri.path(), "/p/cabin/seats.part");
-    assert_eq!(seat.range.start, Position::new(4, 11), "the output's name");
+    assert_eq!(seat.range.start, Position::new(1, 11), "the output's name");
     let rivet = analysis
         .definition(&at(text, "rivet from", 0, 1))
         .expect("a definition");
@@ -347,9 +353,9 @@ fn designs_named_by_symbol_go_to_their_declaration_across_folders() {
 /// folder; a `use` of another folder's design of the same name is left alone.
 #[test]
 fn renaming_a_design_follows_the_resolver_across_folders() {
-    let cabin = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part seat_frame as seat\n}\n";
-    let top = "runmat 0.7\nstd 1\n\nassembly airliner {\n    use part seat_frame from \"./cabin\" as seat\n    use part seat_frame from \"./cockpit\" as pilot_seat\n}\n";
-    let part = "runmat 0.7\nstd 1\n\npart seat_frame {\n}\n";
+    let cabin = "assembly cabin {\n    use part seat_frame as seat\n}\n";
+    let top = "assembly airliner {\n    use part seat_frame from \"./cabin\" as seat\n    use part seat_frame from \"./cockpit\" as pilot_seat\n}\n";
+    let part = "part seat_frame {\n}\n";
     let files = DesignFiles::from([
         ("/p/cabin/seat_frame.part".to_string(), part.to_string()),
         ("/p/cockpit/seat_frame.part".to_string(), part.to_string()),
@@ -386,7 +392,7 @@ fn renaming_a_design_follows_the_resolver_across_folders() {
         .1[0];
     assert_eq!(
         top_edit.range.start,
-        Position::new(4, 13),
+        Position::new(1, 13),
         "the first use, of ./cabin"
     );
 }
@@ -398,18 +404,18 @@ fn use_lines_complete_designs_and_folders() {
     let files = DesignFiles::from([
         (
             "/p/cabin/seat_frame.part".to_string(),
-            "runmat 0.7\nstd 1\n\npart seat_frame {\n}\n".to_string(),
+            "part seat_frame {\n}\n".to_string(),
         ),
         (
             "/p/cabin/galley.part".to_string(),
-            "runmat 0.7\nstd 1\n\npart galley {\n}\n".to_string(),
+            "part galley {\n}\n".to_string(),
         ),
         (
             "/p/wing/rib.part".to_string(),
-            "runmat 0.7\nstd 1\n\npart rib {\n}\n".to_string(),
+            "part rib {\n}\n".to_string(),
         ),
     ]);
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part se\n}\n";
+    let text = "assembly cabin {\n    use part se\n}\n";
     let analysis = analyze("/p/cabin/cabin.assembly", text, &files);
     let labels: Vec<String> = analysis
         .completion_items(&at(text, "use part se", 0, 11))
@@ -417,7 +423,7 @@ fn use_lines_complete_designs_and_folders() {
         .map(|c| c.label)
         .collect();
     assert_eq!(labels, ["seat_frame"]);
-    let text = "runmat 0.7\nstd 1\n\nassembly cabin {\n    use part rib from \"\n}\n";
+    let text = "assembly cabin {\n    use part rib from \"\n}\n";
     let analysis = analyze("/p/cabin/cabin.assembly", text, &files);
     let labels: Vec<String> = analysis
         .completion_items(&at(text, "from \"", 0, 6))
@@ -432,7 +438,7 @@ fn use_lines_complete_designs_and_folders() {
 /// problem for it or for what depends on it.
 #[test]
 fn a_value_from_an_m_function_names_its_function_in_the_hover_and_reports_no_problem() {
-    let part = "runmat 0.7\nstd 1\n\npart boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    let half = input.lift / 2\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = base)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+    let part = "part boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    let half = input.lift / 2\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = base)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
     let files = DesignFiles::from([(
         "/p/baseRadius.m".to_string(),
         "function rb = baseRadius(lift)\nrb = 2 * lift;\nend\n".to_string(),
@@ -462,7 +468,7 @@ fn a_value_from_an_m_function_names_its_function_in_the_hover_and_reports_no_pro
 /// hover its function and file.
 #[test]
 fn a_parts_dependencies_list_the_folders_its_m_functions_can_be_in() {
-    let part = "runmat 0.7\nstd 1\n\npart boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = base)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+    let part = "part boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = base)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
     let function = "function rb = baseRadius(lift)\nrb = 2 * lift;\nend\n";
     for (path, folder) in [("/boss.part", "/"), ("/parts/boss.part", "/parts/")] {
         let listed = design_dependencies(Dialect::Part, path, part);
@@ -489,7 +495,7 @@ fn a_parts_dependencies_list_the_folders_its_m_functions_can_be_in() {
             "{hover}"
         );
     }
-    let plain = "runmat 0.7\nstd 1\n\npart plate {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 4 mm)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+    let plain = "part plate {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 4 mm)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
     assert!(design_dependencies(Dialect::Part, "/plate.part", plain).is_empty());
 }
 
@@ -498,7 +504,7 @@ fn a_parts_dependencies_list_the_folders_its_m_functions_can_be_in() {
 /// it evaluates too.
 #[test]
 fn a_value_the_host_ran_shows_in_the_hover_with_its_function() {
-    let part = "runmat 0.7\nstd 1\n\npart boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    let wide = base * 2\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = base)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
+    let part = "part boss {\n    input lift : length = 8 mm\n    let base = baseRadius(lift = input.lift) as m\n    let wide = base * 2\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = base)\n    }\n    feature disc = extrude(profile = sketch.s, distance = 5 mm)\n}\n";
     let files = DesignFiles::from([(
         "/p/baseRadius.m".to_string(),
         "function rb = baseRadius(lift)\nrb = 2 * lift;\nend\n".to_string(),
@@ -542,8 +548,8 @@ fn a_value_the_host_ran_shows_in_the_hover_with_its_function() {
 #[test]
 fn a_circuit_value_from_an_m_function_names_its_function_in_the_hover() {
     let circuit = CIRCUIT.replacen(
-        "component RS = { part = \"R0402-10K\" }",
-        "component RS = { part = \"R0402-10K\", value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }",
+        "component RS : \"R0402-10K\"",
+        "component RS : \"R0402-10K\" = { value = rcResistor(fc = 160 Hz, c = 100 nF) as ohm }",
         1,
     );
     assert!(
@@ -570,10 +576,7 @@ fn a_circuit_value_from_an_m_function_names_its_function_in_the_hover() {
 /// test double's limit, so the editor reports no error for the edit on either kernel.
 #[test]
 fn a_direct_edit_the_test_kernel_cant_make_is_not_reported_as_an_error() {
-    const RIVET: &str = r##"runmat 0.7
-std 1
-
-part rivet {
+    const RIVET: &str = r##"part rivet {
     sketch s on origin.yz {
         l1 = line(start = [0 mm, -16 mm], end = [2.4 mm, -16 mm])
         l2 = line(start = [2.4 mm, -16 mm], end = [2.4 mm, -3.6 mm])

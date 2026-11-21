@@ -11,9 +11,6 @@ RunMat ECAD keeps a schematic in a `.circuit` file and its board in a `.circuit.
 A 3.3 V regulator with its capacitors, a power LED, and an RC filter ahead of an ADC input, with a variant that leaves the LED off and a simulation of the filter:
 
 ```circuit file=sensor.circuit
-runmat 0.7
-std 1
-
 // A 3.3 V rail from a 5 V input, a power LED, and an RC filter ahead of an ADC input.
 circuit sensor {
     root = main
@@ -21,25 +18,25 @@ circuit sensor {
     variant lite = { overrides = { D1 = not_fitted } }
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0805-10U" }
-        component C2 = { part = "C0402-1U" }
-        component D1 = { part = "LED0603-G" }
-        component R1 = { part = "R0402-1K" }
-        component R2 = { part = "R0402-10K" }
-        component C3 = { part = "C0402-100N" }
-        component P1 = { part = "PAD-WIRE-20AWG" }
-        component P2 = { part = "PAD-WIRE-20AWG" }
-        component P3 = { part = "PAD-WIRE-20AWG" }
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0805-10U"
+        component C2 : "C0402-1U"
+        component D1 : "LED0603-G"
+        component R1 : "R0402-1K"
+        component R2 : "R0402-10K"
+        component C3 : "C0402-100N"
+        component P1 : "PAD-WIRE-20AWG"
+        component P2 : "PAD-WIRE-20AWG"
+        component P3 : "PAD-WIRE-20AWG"
         net GND = { class = power, global = true, power_flag = true }
         net VIN = { class = power, power_flag = true }
         net "+3V3" = { class = power, global = true }
-        connect = [net.VIN, "P1.1", U1.VIN, U1.EN, "C1.1"]
-        connect = [net.GND, "P2.1", U1.GND, "C1.2", "C2.2", D1.K, "C3.2"]
-        connect = ["net.+3V3", U1.VOUT, "C2.1", "R1.1"]
-        connect = [net.LED, "R1.2", D1.A]
-        connect = [net.SENSE, "P3.1", "R2.1"]
-        connect = [net.ADC, "R2.2", "C3.1"]
+        connect [net.VIN, P1."1", U1.VIN, U1.EN, C1."1"]
+        connect [net.GND, P2."1", U1.GND, C1."2", C2."2", D1.K, C3."2"]
+        connect [net."+3V3", U1.VOUT, C2."1", R1."1"]
+        connect [net.LED, R1."2", D1.A]
+        connect [net.SENSE, P3."1", R2."1"]
+        connect [net.ADC, R2."2", C3."1"]
         no_erc = [U1.NC]
     }
 
@@ -49,8 +46,8 @@ circuit sensor {
         source VS = { p = net.SENSE, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 1 ms, rise = 1 us, fall = 1 us, width = 20 ms, period = 40 ms } }
         tolerance resistors = { match = "R*", value = 1 % }
         tolerance capacitors = { match = "C*", value = 10 % }
-        analysis step = tran { stop = 10 ms, step = 10 us }
-        analysis response = ac { from = 1 Hz, to = 100 kHz, points = 50 }
+        analysis step : tran = { stop = 10 ms, step = 10 us }
+        analysis response : ac = { from = 1 Hz, to = 100 kHz, points = 50 }
         probe = [net.SENSE, net.ADC]
         measure corner = { of = response, bandwidth = net.ADC, spec = { min = 140 Hz, max = 180 Hz } }
         measure rise = { of = step, rise_time = net.ADC, from = 1 ms, to = 10 ms, spec = { max = 3 ms } }
@@ -62,9 +59,6 @@ circuit sensor {
 Its board, before placement:
 
 ```circuit.layout file=sensor.circuit.layout
-runmat 0.7
-std 1
-
 use circuit sensor
 
 layout sensor {
@@ -99,7 +93,7 @@ Inside a sheet:
 | `bus <name> = [<members>]` | a bus |
 | `harness <name> = <interface>` | a harness of an interface type |
 | `instance <name> = { sheet, repeat, designators, bind }` | a sheet placed as a block, or repeated as channels; `designators = "{prefix}{n}0{i}"` names each channel's parts |
-| `connect = [<endpoints>]` | joins every endpoint listed into one net |
+| `connect [<endpoints>]` | joins every endpoint listed into one net |
 | `no_erc = [<pins>]` | pins the electrical rules leave alone |
 | `diff_pair <name> = { p, n }` | a differential pair |
 | `blanket <name> = { nets, class, <params> }` | one class and set of parameters over several nets, such as `blanket rails = { nets = [VIN, GND], class = power }`; a net's own `class` wins |
@@ -110,9 +104,6 @@ Inside a sheet:
 A library `.circuit` holds `footprint`, `symbol` and `part` declarations at file level and no `circuit` block. A circuit or another library brings them into scope with `use "<path>.circuit"`, with the path relative to the file:
 
 ```circuit fragment
-runmat 0.7
-std 1
-
 use "../library/parts.circuit"
 ```
 

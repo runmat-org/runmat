@@ -83,7 +83,7 @@ fn floor_beam() -> String {
         "FUS-FB-400",
         "aluminum_7075",
         &format!("A floor beam: an I section {} deep across the fuselage at a frame, under the floor panels.", mm(BEAM_DEPTH)),
-        &format!("{}    feature beam = extrude(profile = sketch.s, distance = {}, symmetric)\n", polygon("s", "origin.zx", &pts), mm(span)),
+        &format!("{}    feature beam = extrude(profile = sketch.s, distance = {}, symmetric = true)\n", polygon("s", "origin.zx", &pts), mm(span)),
         "beam",
     )
 }
@@ -195,7 +195,7 @@ fn overhead_bin() -> String {
         "polycarbonate",
         "An overhead bin module: its back on the lining, its door curving down to the aisle.",
         &format!(
-            "{}    feature bin = extrude(profile = sketch.s, distance = {}, symmetric)\n",
+            "{}    feature bin = extrude(profile = sketch.s, distance = {}, symmetric = true)\n",
             outline("s", "origin.yz", &pts, 40.0),
             mm(BIN_LENGTH)
         ),

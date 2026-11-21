@@ -245,7 +245,7 @@ pub fn apply_document_appearance(
 
 /// Gives each output's body its own color (the output's `color`, else its material's
 /// appearance) when the part has more than one output, so a study part's solid, fluid and air
-/// bodies read apart; then gives every body a `material = { body, material }` statement names
+/// bodies read apart; then gives every body an `assign <material> to <body>` relation names
 /// that material's appearance, so a wall's batts, plates and foam read apart in one part. A body
 /// that already carries a color keeps it; a one-output part with no material statements draws in
 /// the part's appearance as before.
@@ -266,8 +266,8 @@ pub fn color_output_bodies(
     }
 }
 
-/// Names each body's material, which a section view hatches its cut by: a `material = { body,
-/// material }` statement's first, then its output's, then, in a one-output part, the part's.
+/// Names each body's material, which a section view hatches its cut by: an `assign <material> to <body>`
+/// relation's first, then its output's, then, in a one-output part, the part's.
 fn name_body_materials(
     doc: &crate::model::PartDocument,
     result: &crate::regen::engine::RegenResult,

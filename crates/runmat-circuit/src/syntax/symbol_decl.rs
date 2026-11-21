@@ -159,7 +159,7 @@ pub fn print(symbol: &Symbol) -> Result<String, PrintError> {
     }
     entries.push((
         "pins".into(),
-        format!("[\n{INDENT}{}\n]", pins.join(&format!(",\n{INDENT}"))),
+        format!("[\n{INDENT}{},\n]", pins.join(&format!(",\n{INDENT}"))),
     ));
     Ok(super::printer::record(&entries))
 }

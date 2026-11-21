@@ -204,7 +204,7 @@ pub fn print(part: &PartRecord) -> Result<String, PrintError> {
     }
     entries.push((
         "pins".into(),
-        format!("[\n{INDENT}{}\n]", pins.join(&format!(",\n{INDENT}"))),
+        format!("[\n{INDENT}{},\n]", pins.join(&format!(",\n{INDENT}"))),
     ));
     if !part.nc.is_empty() {
         entries.push((

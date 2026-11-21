@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 // The zinc-alloy element of a 20 A automotive blade fuse: two 6 x 18 mm blades, 0.8 mm thick,
 // joined across a 6 mm gap by a fusible link 0.6 mm wide. The link carries all the current
 // through 0.48 mm^2, so it runs far hotter than the blades and melts first.

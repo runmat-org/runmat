@@ -1,0 +1,139 @@
+// node --test scripts/design/convert-074.test.mjs
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { convertDesignSource, convertMarkdown, convertRust, convertTypeScript } from './convert-074.mjs';
+
+const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
+const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
+
+test('the header goes', () => {
+  assert.equal(converted('    let a = 1'), 'part p {\n    let a = 1\n}\n');
+});
+
+test('a word alone in a call becomes `word = true`, but not a sketch operand', () => {
+  const text = converted([
+    '    sketch s on origin.xy {',
+    '        c = spline(points = [[0 mm, 0 mm], [1 mm, 1 mm]], closed)',
+    '        constrain horizontal(l1)',
+    '    }',
+    '    feature body = extrude(profile = sketch.s, distance = 2 mm, suppressed)',
+  ].join('\n'));
+  assert.match(text, /closed = true\)/);
+  assert.match(text, /constrain horizontal\(l1\)/);
+  assert.match(text, /suppressed = true\)/);
+});
+
+test('renamed words', () => {
+  const text = converted([
+    '    region top : face = { select = [feature.b.face.end], expect = at_least_one }',
+    '    publish top = region(region = top)',
+    '    view hero = { from = [1, 0, 0], up = [0, 0, 1] }',
+    '    output p = { body = feature.b.body, material = "material.oak" }',
+  ].join('\n'));
+  assert.match(text, /expect = one_or_more/);
+  assert.match(text, /\n    export top = region\(region = top\)/);
+  assert.match(text, /\n    camera hero = \{/);
+  assert.match(text, /material = material\.oak \}/);
+});
+
+test('a tagged record becomes a call to its variant', () => {
+  const text = convertDesignSource([
+    'assembly a {',
+    '    use part p from "./p" as p1 {',
+    '        placement = { placement = offset, offset = { translation = [1 mm, 0 mm, 0 mm], rotation = { rotation = euler, yaw = 5 deg } } }',
+    '    }',
+    '}',
+    '',
+  ].join('\n'), 'assembly').text;
+  assert.match(text, /placement = offset\(translation = \[1 mm, 0 mm, 0 mm\], rotation = euler\(yaw = 5 deg\)\)/);
+});
+
+test('multi-line records lose their commas; multi-line calls end with one', () => {
+  const text = converted([
+    '    output p = {',
+    '        body = feature.b.body,',
+    '        part_number = "P-1"',
+    '    }',
+    '    feature f = fillet(',
+    '        edges = [feature.b.edge.e1],',
+    '        radius = 1 mm',
+    '    )',
+  ].join('\n'));
+  assert.match(text, /body = feature\.b\.body\n {8}part_number/);
+  assert.match(text, /radius = 1 mm,\n {4}\)/);
+});
+
+test('circuit analyses and SPICE models', () => {
+  const text = convertDesignSource([
+    'circuit c {',
+    '    simulation s {',
+    '        model "Q1" = { library = "x.lib", subckt = Q, pins = [A, B] }',
+    '        analysis r = ac { from = 1 Hz, to = 1 kHz, points = 10 }',
+    '        analysis p = op {}',
+    '    }',
+    '}',
+    '',
+  ].join('\n'), 'circuit').text;
+  assert.match(text, /spice_model "Q1" = \{/);
+  assert.match(text, /analysis r : ac = \{ from = 1 Hz/);
+  assert.match(text, /analysis p : op\n/);
+});
+
+test('embedded sources convert in Markdown, Rust and TypeScript', () => {
+  assert.equal(convertMarkdown('```part\nrunmat 0.7\nstd 1\n\npart p {\n}\n```\n'), '```part\npart p {\n}\n```\n');
+  assert.equal(convertRust('let s = "runmat 0.7\\nstd 1\\n\\npart p {\\n}\\n";'), 'let s = "part p {\\n}\\n";');
+  assert.equal(convertTypeScript("const s = 'runmat 0.7\\nstd 1\\n\\npart p {\\n}\\n';"), "const s = 'part p {\\n}\\n';");
+});
+
+test('converting twice changes nothing more', () => {
+  const once = converted('    feature body = extrude(profile = sketch.s, distance = 2 mm, through_all)');
+  assert.equal(convertDesignSource(once, 'part').text, once);
+});
+
+test('a component names its library entry as its type', () => {
+  const text = convertDesignSource([
+    'circuit c {',
+    '    sheet main {',
+    '        component J1 = { part = "CONN-SH-4P" }',
+    '        component R1 = { part = "R0402-10K", value = 10 kohm }',
+    '        component C1 = { part = C0402, variants = { lite = { part = "C0805", value = 1 uF } } }',
+    '        component U9 = { entity = buck, package = "SOT23" }',
+    '    }',
+    '}',
+    '',
+  ].join('\n'), 'circuit').text;
+  assert.match(text, /component J1 : "CONN-SH-4P"\n/);
+  assert.match(text, /component R1 : "R0402-10K" = \{ value = 10 kohm \}/);
+  assert.match(text, /component C1 : C0402 = \{ variants = \{ lite = \{ device = "C0805"/);
+  assert.match(text, /component U9 = \{ entity = buck/);
+});
+
+test('Rust format strings convert around their placeholders', () => {
+  assert.equal(
+    convertRust('format!("runmat 0.7\\nstd 1\\n\\npart {name} {{\\n    feature e = extrude(profile = sketch.s, through_all)\\n}}\\n")'),
+    'format!("part {name} {{\\n    feature e = extrude(profile = sketch.s, through_all = true)\\n}}\\n")',
+  );
+});
+
+test('a connection is a relation and its endpoints are references', () => {
+  const text = convertDesignSource([
+    'circuit c {',
+    '    sheet main {',
+    '        connect = [port.IN, net.IN, "R1.1", "net.+5V", U1."A.IN+", "instance.ch.SIG#2"]',
+    '        no_erc = ["U1.12"]',
+    '        instance ch : channel = { bind = { SIG = "net.X-1" } }',
+    '    }',
+    '}',
+    '',
+  ].join('\n'), 'circuit').text;
+  assert.match(text, /connect \[port\.IN, net\.IN, R1\."1", net\."\+5V", U1\."A\.IN\+", instance\.ch\."SIG#2"\]/);
+  assert.match(text, /no_erc = \[U1\."12"\]/);
+  assert.match(text, /SIG = net\."X-1"/);
+});
+
+test('a body material is an assign relation', () => {
+  assert.equal(
+    converted('    material = { body = feature.pipe.body, material = material.pex }'),
+    'part p {\n    assign material.pex to feature.pipe.body\n}\n',
+  );
+});

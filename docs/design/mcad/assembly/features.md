@@ -21,9 +21,6 @@ The features apply after placement, mates and sketches, in the order the file li
 ## Example
 
 ```part file=plate.part
-runmat 0.7
-std 1
-
 part plate {
     sketch s on origin.xy {
         l1 = line(start = [0 mm, 0 mm], end = [80 mm, 0 mm])
@@ -37,13 +34,10 @@ part plate {
 ```
 
 ```assembly file=stack.assembly
-runmat 0.7
-std 1
-
 assembly stack {
     use part plate as lower
     use part plate as upper {
-        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 20 mm] } }
+        placement = offset(translation = [0 mm, 0 mm, 20 mm])
     }
     sketch pocket on origin.xy {
         l1 = line(start = [30 mm, 15 mm], end = [50 mm, 15 mm])
@@ -55,7 +49,7 @@ assembly stack {
     sketch seam on origin.xy {
         w1 = line(start = [0 mm, 50 mm], end = [80 mm, 50 mm])
     }
-    operation slot = cut(profile = sketch.pocket, extent = through_all, both)
+    operation slot = cut(profile = sketch.pocket, extent = through_all, both = true)
     operation bolt = hole(profile = sketch.pocket, diameter = 6.6 mm, extent = through_all, size = "M6", counterbore = { diameter = 11 mm, depth = 6.5 mm }, components = [lower, upper])
     operation back = weld(path = sketch.seam, size = 5 mm, components = [lower])
 }

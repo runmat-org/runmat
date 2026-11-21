@@ -14,26 +14,23 @@ const K_B: f64 = 1.380_649e-23;
 const R: f64 = 1e3;
 const C: f64 = 1e-9;
 
-const RC: &str = r#"runmat 0.7
-std 1
-
-circuit rc {
+const RC: &str = r#"circuit rc {
     sheet main {
-        component R1 = { part = "R0402-1K" }
-        component C1 = { part = "C0402-1N" }
+        component R1 : "R0402-1K"
+        component C1 : "C0402-1N"
         net GND = { global = true }
-        connect = [net.IN, "R1.1"]
-        connect = [net.OUT, "R1.2", "C1.1"]
-        connect = [net.GND, "C1.2"]
+        connect [net.IN, R1."1"]
+        connect [net.OUT, R1."2", C1."1"]
+        connect [net.GND, C1."2"]
     }
 
     simulation lowpass {
         sheet = main
         source VIN = { p = net.IN, ac = 1 V, pulse = { from = 0 V, to = 1 V, delay = 0 s, rise = 1 ns } }
-        analysis step = tran { stop = 8 us, step = 10 ns }
-        analysis hiss = noise { output = net.OUT, input = VIN, from = 1 Hz, to = 10 GHz, points = 50 }
-        analysis hot = temperature { of = hiss, values = [-40 degC, 27 degC, 85 degC] }
-        analysis warm = temperature { of = step, values = [0 degC, 50 degC] }
+        analysis step : tran = { stop = 8 us, step = 10 ns }
+        analysis hiss : noise = { output = net.OUT, input = VIN, from = 1 Hz, to = 10 GHz, points = 50 }
+        analysis hot : temperature = { of = hiss, values = [-40 degC, 27 degC, 85 degC] }
+        analysis warm : temperature = { of = step, values = [0 degC, 50 degC] }
         probe = [net.OUT, "C1.1"]
         measure en = { of = hiss, output_noise = net.OUT }
         measure en_in = { of = hiss, input_noise = net.OUT, from = 1 Hz, to = 1 kHz }

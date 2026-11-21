@@ -77,7 +77,7 @@ fn a_components_value_and_part_are_written_in_its_statement() {
     let files = files();
     let next = ok(&files, "component:C900", "value", json!("4.7 uF ± 10 %"));
     let statement = line(&next[CIRCUIT], "component C900");
-    assert!(statement.contains("part = \"C0805-10U\""), "{statement}");
+    assert!(statement.contains(": \"C0805-10U\""), "{statement}");
     assert!(statement.contains("value = 4.7 uF"), "{statement}");
     // Only that statement changed.
     assert_eq!(
@@ -85,7 +85,7 @@ fn a_components_value_and_part_are_written_in_its_statement() {
         files[CIRCUIT].lines().count()
     );
     let next = ok(&files, "component:C900", "part", json!("C0402-100N"));
-    assert!(line(&next[CIRCUIT], "component C900").contains("part = \"C0402-100N\""));
+    assert!(line(&next[CIRCUIT], "component C900").contains(": \"C0402-100N\""));
 }
 
 #[test]
@@ -386,8 +386,8 @@ fn a_footprints_placement_shows_as_written_while_it_still_reads_so() {
 fn a_component_param_is_written_as_typed_and_read_by_its_name() {
     let mut files = files();
     let circuit = files[CIRCUIT].replace(
-        "component C900 = { part = \"C0805-10U\" }",
-        "component C900 = { part = \"C0805-10U\", mass = 0.35 g }",
+        "component C900 : \"C0805-10U\"",
+        "component C900 : \"C0805-10U\" = { mass = 0.35 g }",
     );
     files.insert(CIRCUIT.into(), circuit);
     let row = |files: &Files| {

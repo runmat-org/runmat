@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -27,13 +24,13 @@ part bracket {
         p1 = line(start = [20 mm, 63 mm], end = [20 mm + input.rise, 63 mm])
         p2 = line(start = [20 mm + input.rise, 63 mm], end = [20 mm + input.rise + 10 mm, 63 mm + input.run])
     }
-    feature sw = sweep(profile = sketch.s_swp, path = sketch.s_path, suppressed)
+    feature sw = sweep(profile = sketch.s_swp, path = sketch.s_path, suppressed = true)
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 
     region sw_l2_0 : face = { select = [feature.sw.face.side(s_swp.l2, ordinal = 0)], expect = exactly_one }
     region sw_l2_1 : face = { select = [feature.sw.face.side(s_swp.l2, ordinal = 1)], expect = exactly_one }
-    region sw_l2 : face = { select = [feature.sw.face.side(s_swp.l2)], expect = at_least_one }
+    region sw_l2 : face = { select = [feature.sw.face.side(s_swp.l2)], expect = one_or_more }
     region sw_start : face = { select = [feature.sw.face.start], expect = exactly_one }
     region sw_end : face = { select = [feature.sw.face.end], expect = exactly_one }
 }

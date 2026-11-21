@@ -582,7 +582,7 @@ pub fn statements_where(board: &Board, want: &dyn Fn(ItemId) -> bool) -> Vec<Pri
 
 /// The file's head: the version header and the `use` lines.
 pub fn print_head(uses: &[UseItem]) -> String {
-    let mut out = String::from("runmat 0.7\nstd 1\n\n");
+    let mut out = String::new();
     for u in uses {
         out.push_str(&u.print());
         out.push('\n');

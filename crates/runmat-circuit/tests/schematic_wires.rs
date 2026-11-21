@@ -9,17 +9,14 @@ use serde_json::{json, Value};
 const PATH: &str = "/p/reg.circuit";
 const LOCK: &str = "/p/reg.circuit.lock";
 
-const BLANK: &str = r#"runmat 0.7
-std 1
-
-circuit reg {
+const BLANK: &str = r#"circuit reg {
     root = main
 
     sheet main {
-        component U1 = { part = "LDO-3V3-SOT23" }
-        component C1 = { part = "C0603-1U-50V" }
-        component C2 = { part = "C0402-1U" }
-        connect = [U1.VIN, "C1.1"]
+        component U1 : "LDO-3V3-SOT23"
+        component C1 : "C0603-1U-50V"
+        component C2 : "C0402-1U"
+        connect [U1.VIN, C1."1"]
     }
 }
 "#;
@@ -229,7 +226,7 @@ fn a_45_degree_wire_draws_its_diagonal() {
         json!({ "from": ["pin:C1.2"], "to": ["pin:C2.1"], "path": [point(corner)], "mode": "diagonal" }),
     );
     assert!(
-        p.circuit.contains(r#"connect = ["C1.2", "C2.1"]"#),
+        p.circuit.contains(r#"connect [C1."2", C2."1"]"#),
         "{}",
         p.circuit
     );

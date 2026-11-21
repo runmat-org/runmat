@@ -4,53 +4,50 @@
 use runmat_circuit::runtime::{check, CompileOptions, Files};
 use runmat_circuit::syntax::{parse_circuit, print_circuit};
 
-const BRANCH: &str = r#"runmat 0.7
-std 1
-
-symbol breaker = {
-    body = [line([-1.27, 0], [1.27, 1.27])],
+const BRANCH: &str = r#"symbol breaker = {
+    body = [line([-1.27, 0], [1.27, 1.27])]
     pins = [
         { name = LINE, at = [-5.08, 0], dir = right },
-        { name = LOAD, at = [5.08, 0], dir = left }
+        { name = LOAD, at = [5.08, 0], dir = left },
     ]
 }
 
 part "BKR-1P-20A" = {
-    manufacturer = "Sample Catalog",
-    description = "Breaker, 1 pole, 20 A",
-    category = breaker,
-    package = none,
-    symbol = breaker,
+    manufacturer = "Sample Catalog"
+    description = "Breaker, 1 pole, 20 A"
+    category = breaker
+    package = none
+    symbol = breaker
     pins = [
         { name = LINE, type = passive },
-        { name = LOAD, type = passive }
+        { name = LOAD, type = passive },
     ]
 }
 
 part "RCPT-20A" = {
-    manufacturer = "Sample Catalog",
-    description = "Duplex receptacle, 20 A, 125 V",
-    category = receptacle,
-    package = none,
+    manufacturer = "Sample Catalog"
+    description = "Duplex receptacle, 20 A, 125 V"
+    category = receptacle
+    package = none
     pins = [
         { name = HOT, type = passive },
         { name = NEU, type = passive },
-        { name = GND, type = passive }
+        { name = GND, type = passive },
     ]
 }
 
 circuit branch {
     root = main
     sheet main {
-        component CB1 = { part = "BKR-1P-20A" }
-        component X1 = { part = "RCPT-20A" }
+        component CB1 : "BKR-1P-20A"
+        component X1 : "RCPT-20A"
         net L1 = { power_flag = true }
         net N = { global = true, power_flag = true }
         net EG = { global = true, power_flag = true }
-        connect = [net.L1, CB1.LINE]
-        connect = [net.C1, CB1.LOAD, X1.HOT]
-        connect = [net.N, X1.NEU]
-        connect = [net.EG, X1.GND]
+        connect [net.L1, CB1.LINE]
+        connect [net.C1, CB1.LOAD, X1.HOT]
+        connect [net.N, X1.NEU]
+        connect [net.EG, X1.GND]
     }
 }
 "#;
@@ -77,7 +74,7 @@ fn package_none_prints_back_and_a_missing_package_says_how_to_write_it() {
         .unwrap_or_else(|| panic!("{:?}", parsed.diagnostics));
     assert_eq!(design.parts["RCPT-20A"].package, "none");
     let printed = print_circuit(&design).unwrap();
-    assert!(printed.contains("package = none,"), "{printed}");
+    assert!(printed.contains("package = none\n"), "{printed}");
     let again = parse_circuit("/p/b.circuit", &printed);
     assert_eq!(
         again
@@ -89,7 +86,7 @@ fn package_none_prints_back_and_a_missing_package_says_how_to_write_it() {
     );
     let out = check(
         "/p/b.circuit",
-        &BRANCH.replace("    package = none,\n    symbol", "    symbol"),
+        &BRANCH.replace("    package = none\n    symbol", "    symbol"),
         &Files::new(),
         &CompileOptions::default(),
     );

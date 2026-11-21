@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_layout_without_its_circuit_is_a_diagnostic() {
-        let text = "runmat 0.7\nstd 1\n\nuse circuit io\n\nlayout io {\n}\n";
+        let text = "use circuit io\n\nlayout io {\n}\n";
         // The circuit is named by symbol, so the host lists the layout's folder.
         let deps: Vec<String> =
             serde_json::from_str(&dependencies("/p/io.circuit.layout", text)).unwrap();

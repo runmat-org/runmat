@@ -1,6 +1,3 @@
-runmat 0.7
-std 1
-
 part bracket {
     input width : length = 80 mm
     input depth : length = 50 mm
@@ -21,9 +18,9 @@ part bracket {
         l4 = line(start = [70 mm, 20 mm], end = [70 mm, 10 mm])
     }
     feature tool = extrude(profile = sketch.s_t, distance = input.tz)
-    feature uni = boolean.union(target = feature.body.body, tools = [feature.tool.body], suppressed)
+    feature uni = boolean.union(target = feature.body.body, tools = [feature.tool.body], suppressed = true)
 
-    output bracket = { body = feature.body.body, part_number = "BR-100", material = "material.aluminum" }
+    output bracket = { body = feature.body.body, part_number = "BR-100", material = material.aluminum }
 
     region tool_right : face = { select = [feature.tool.face.side(s_t.l2)], expect = exactly_one }
     region tool_top : face = { select = [feature.tool.face.end], expect = exactly_one }

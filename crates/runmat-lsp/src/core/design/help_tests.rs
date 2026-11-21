@@ -46,7 +46,7 @@ fn keywords_operations_arguments_values_and_units_hover() {
         argument.contains("**`diameter`** · length (mm) · argument of `hole`"),
         "{argument}"
     );
-    let flag = hover(&a, "through_all\n", 2);
+    let flag = hover(&a, "through_all = true", 2);
     assert!(flag.contains("argument of `hole`"), "{flag}");
     let unit = hover(&a, "mm)", 0);
     assert!(unit.contains("millimeter · length"), "{unit}");

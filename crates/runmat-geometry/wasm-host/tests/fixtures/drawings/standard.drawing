@@ -1,16 +1,13 @@
-runmat 0.7
-std 1
-
 drawing standard {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = [
             { label = "Title", source = { source = literal, text = "Bracket" } },
             { label = "Part number", source = { source = property, name = part_number } },
             { label = "Material", source = { source = property, name = material } },
             { label = "Scale", source = { source = scale } },
             { label = "Sheet", source = { source = sheet_number } },
-            { label = "Rev", source = { source = revision } }
+            { label = "Rev", source = { source = revision } },
         ]
     }
 
@@ -26,7 +23,7 @@ drawing standard {
         sheet = "1",
         model = { part = bracket },
         at = [300, 160],
-        display = hidden_lines
+        display = hidden_lines,
     )
     view b = detail(
         from = right,
@@ -37,7 +34,7 @@ drawing standard {
         model = { part = bracket },
         at = [345, 235],
         scale = [8, 1],
-        display = hidden_lines
+        display = hidden_lines,
     )
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)

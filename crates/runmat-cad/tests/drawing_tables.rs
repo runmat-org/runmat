@@ -554,7 +554,6 @@ fn drawing() -> DrawingDocument {
     };
     DrawingDocument {
         path: FilePath::new("rig.drawing"),
-        header: Default::default(),
         formats: vec![SheetFormat {
             standard: Default::default(),
             units: Default::default(),

@@ -316,7 +316,6 @@ pub fn compile_json_in(
     // prompt (Auto-drawing, add a view), not a syntax error.
     let empty = text.trim().is_empty().then(|| DrawingDocument {
         path: FilePath::new(path),
-        header: Default::default(),
         formats: Vec::new(),
         sheets: Vec::new(),
         views: Vec::new(),

@@ -1,10 +1,7 @@
 //! Drawing views on OCCT's exact hidden-line projection: a lug's rounded end, seen along the
 //! flat sides it runs into, keeps its outline (the tangent edges there are the silhouette).
 
-const LUG: &str = r#"runmat 0.7
-std 1
-
-part lug {
+const LUG: &str = r#"part lug {
     sketch s on origin.xy {
         l1 = line(start = [-14 mm, -7.5 mm], end = [0 mm, -7.5 mm])
         a1 = arc(center = [0 mm, 0 mm], start = [0 mm, -7.5 mm], end = [0 mm, 7.5 mm])
@@ -16,12 +13,9 @@ part lug {
 }
 "#;
 
-const DRAWING: &str = r#"runmat 0.7
-std 1
-
-drawing lug_views {
+const DRAWING: &str = r#"drawing lug_views {
     format a3 = {
-        size = { size = iso, name = A3 },
+        size = { size = iso, name = A3 }
         title_block = []
     }
     sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }

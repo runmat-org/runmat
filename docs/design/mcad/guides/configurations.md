@@ -13,9 +13,6 @@ This guide makes a family of angle brackets: a standard size, a long version, a 
 Start from a part whose sizes are inputs. Each configuration then sets inputs instead of copying geometry.
 
 ```part file=angle_bracket.part
-runmat 0.7
-std 1
-
 part angle_bracket {
     input length : length = 60 mm
     input width : length = 30 mm
@@ -36,7 +33,7 @@ part angle_bracket {
         b4 = line(start = [10 mm, 17 mm], end = [10 mm, 13 mm])
     }
     feature rib = extrude(profile = sketch.r, distance = 8 mm, mode = add)
-    feature bolt = hole(face = feature.body.face.end, at = { a = point(input.bolt_at, 6 mm, input.thickness) }, diameter = 5.5 mm, through_all)
+    feature bolt = hole(face = feature.body.face.end, at = { a = point(input.bolt_at, 6 mm, input.thickness) }, diameter = 5.5 mm, through_all = true)
 
     output angle_bracket = { body = feature.body.body, part_number = "AB-060", description = "Angle bracket, 60 mm" }
 
@@ -63,18 +60,15 @@ In the Desktop, the Configurations list activates a member and recompiles the pa
 An occurrence selects a member by name, or sets inputs directly for a one-off size:
 
 ```assembly file=frame.assembly
-runmat 0.7
-std 1
-
 assembly frame {
     use part angle_bracket as standard
     use part angle_bracket as long_one {
         configuration = { select = named, name = long }
-        placement = { placement = offset, offset = { translation = [0 mm, 50 mm, 0 mm] } }
+        placement = offset(translation = [0 mm, 50 mm, 0 mm])
     }
     use part angle_bracket as custom {
         configuration = { select = inputs, values = { length = 75 mm } }
-        placement = { placement = offset, offset = { translation = [0 mm, 100 mm, 0 mm] } }
+        placement = offset(translation = [0 mm, 100 mm, 0 mm])
     }
 }
 ```
@@ -86,14 +80,11 @@ The Outline labels each occurrence with its member or its input values in displa
 A mirror in an assembly reflects occurrences about a plane. For a part that is its own mirror image, `hand = symmetric(…)` reuses the same design. For a handed part, `hand = opposite(…)` places the opposite-hand member, so the BOM lists both part numbers. Its `point` and `normal` give the plane, in the part's own coordinates, about which that member mirrors the seed:
 
 ```assembly file=pair.assembly
-runmat 0.7
-std 1
-
 assembly pair {
     use part angle_bracket as right
     mirror left_side = {
-        seeds = [right],
-        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [1, 0, 0] },
+        seeds = [right]
+        plane = { plane = explicit, point = [0 mm, 0 mm, 0 mm], normal = [1, 0, 0] }
         hand = opposite(source = { definition = { kind = part, name = angle_bracket } }, configuration = { select = named, name = left }, point = [30 mm, 0 mm, 0 mm], normal = [1, 0, 0])
     }
 }
@@ -115,17 +106,14 @@ To try a size without adding a member, use a run instead: `design.inspect` with 
 An assembly has configurations of its own. Each one sets some of the assembly's inputs and can suppress components. A display state changes only what the view shows: it hides components and leaves the BOM, mass properties and studies as they are.
 
 ```assembly file=rack.assembly
-runmat 0.7
-std 1
-
 assembly rack {
     input spacing : length = 50 mm
     use part angle_bracket as first
     use part angle_bracket as second {
-        placement = { placement = offset, offset = { translation = [0 mm, input.spacing, 0 mm] } }
+        placement = offset(translation = [0 mm, input.spacing, 0 mm])
     }
     use part angle_bracket as spare {
-        placement = { placement = offset, offset = { translation = [0 mm, 150 mm, 0 mm] } }
+        placement = offset(translation = [0 mm, 150 mm, 0 mm])
     }
 
     configuration wide = { overrides = { spacing = 90 mm }, suppress = [spare] }

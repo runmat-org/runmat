@@ -6,13 +6,13 @@ use super::*;
 /// published as `top`.
 fn plate(x: f64) -> String {
     format!(
-        "runmat 0.7\nstd 1\n\npart plate {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])\n        l2 = line(start = [60 mm, 0 mm], end = [60 mm, 40 mm])\n        l3 = line(start = [60 mm, 40 mm], end = [0 mm, 40 mm])\n        l4 = line(start = [0 mm, 40 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature bore = hole(face = feature.body.face.end, at = {{ a = point({x} mm, 20 mm, 10 mm) }}, diameter = 6 mm, through_all)\n    output plate = {{ body = feature.body.body }}\n    region deck : face = {{ select = [feature.body.face.end], expect = exactly_one }}\n    publish top = region(region = deck)\n}}\n"
+        "part plate {{\n    sketch s1 on origin.xy {{\n        l1 = line(start = [0 mm, 0 mm], end = [60 mm, 0 mm])\n        l2 = line(start = [60 mm, 0 mm], end = [60 mm, 40 mm])\n        l3 = line(start = [60 mm, 40 mm], end = [0 mm, 40 mm])\n        l4 = line(start = [0 mm, 40 mm], end = [0 mm, 0 mm])\n    }}\n    feature body = extrude(profile = sketch.s1, distance = 10 mm)\n    feature bore = hole(face = feature.body.face.end, at = {{ a = point({x} mm, 20 mm, 10 mm) }}, diameter = 6 mm, through_all = true)\n    output plate = {{ body = feature.body.body }}\n    region deck : face = {{ select = [feature.body.face.end], expect = exactly_one }}\n    export top = region(region = deck)\n}}\n"
     )
 }
 
-const STACK: &str = "runmat 0.7\nstd 1\n\nassembly stack {\n    use part plate as lower\n    use part upper as upper {\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 10 mm] } }\n    }\n}\n";
+const STACK: &str = "assembly stack {\n    use part plate as lower\n    use part upper as upper {\n        placement = offset(translation = [0 mm, 0 mm, 10 mm])\n    }\n}\n";
 
-const MATED: &str = "runmat 0.7\nstd 1\n\nassembly stack {\n    use part plate as lower\n    use part upper as upper {\n        fixed = false\n        placement = { placement = offset, offset = { translation = [0 mm, 0 mm, 12 mm] } }\n    }\n\n    connector deck = { occurrence = [{ name = lower }], anchor = { anchor = published, name = top } }\n    connector seat = { occurrence = [{ name = upper }] }\n\n    mate rest = { kind = { mate = fasten }, a = deck, b = seat }\n}\n";
+const MATED: &str = "assembly stack {\n    use part plate as lower\n    use part upper as upper {\n        fixed = false\n        placement = offset(translation = [0 mm, 0 mm, 12 mm])\n    }\n\n    connector deck = { occurrence = [{ name = lower }], anchor = published(name = top) }\n    connector seat = { occurrence = [{ name = upper }] }\n\n    mate rest = { kind = { mate = fasten }, a = deck, b = seat }\n}\n";
 
 fn files(upper_x: f64) -> Files {
     let upper = plate(upper_x)
@@ -160,7 +160,7 @@ fn interface_check_passes_a_mate_on_a_published_connector_and_flags_it_when_it_g
 
     // The plate's connector renamed: the mate's interface is gone.
     let mut broken = f.clone();
-    let text = broken["/p/plate.part"].replace("publish top = ", "publish lid = ");
+    let text = broken["/p/plate.part"].replace("export top = ", "export lid = ");
     broken.insert("/p/plate.part".into(), text);
     let out = run(MATED, &broken, "assembly.interface-check", json!({}));
     let rows = out["rows"].as_array().unwrap();
@@ -183,7 +183,7 @@ fn interface_check_passes_a_mate_on_a_published_connector_and_flags_it_when_it_g
 fn interface_check_lists_what_the_assembly_publishes() {
     let text = MATED.replace(
         "    mate rest",
-        "    publish mount = { target = { publishes = connector, connector = deck } }\n    publish gone = { target = { publishes = connector, connector = nowhere } }\n\n    mate rest",
+        "    export mount = { target = { publishes = connector, connector = deck } }\n    export gone = { target = { publishes = connector, connector = nowhere } }\n\n    mate rest",
     );
     let out = run(&text, &files(30.0), "assembly.interface-check", json!({}));
     let rows = out["rows"].as_array().unwrap();

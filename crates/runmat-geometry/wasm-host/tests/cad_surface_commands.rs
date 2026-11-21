@@ -13,7 +13,7 @@ fn call(function: &str, args: &[&str]) -> Value {
 }
 
 fn part(body: &str) -> String {
-    format!("runmat 0.7\nstd 1\n\npart skin {{\n{body}}}\n")
+    format!("part skin {{\n{body}}}\n")
 }
 
 /// A closed 40 x 20 mm rectangle on the XY plane, its lines a (bottom), b, c, e.

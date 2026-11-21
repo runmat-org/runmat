@@ -6,16 +6,13 @@
 //! form back as source, so every dialect gets the same statement shapes:
 //!
 //! ```text
-//! runmat 0.7
-//! std 1
-//!
 //! use material aluminum from "./materials"
 //!
 //! part bracket {
 //!     input width : length = 80 mm                       // <word> <id> [: <type>] = <value>
 //!     feature body = extrude { profile = …, extent = … } // tagged: <tag> { fields }
-//!     publish hardpoint = { publishes = region, region = mount }
-//!     material = { body = …, material = … }              // an unnamed entry
+//!     export hardpoint = region(region = mount)
+//!     assign material.pex to feature.x.body             // an unnamed entry (a relation)
 //!     link verifies feature.body to "checks/mass.fea#check.mass_budget"
 //!     closed = true                                      // any other model field
 //! }
@@ -46,8 +43,6 @@ pub struct DocumentGrammar {
     pub name_field: Option<&'static str>,
     /// The model field holding the file path, filled from the path given to the parser.
     pub path_field: Option<&'static str>,
-    /// The model field holding `{ language, std }`, written as the version header.
-    pub header_field: Option<&'static str>,
     pub collections: &'static [Collection],
     pub links: Option<LinkGrammar>,
 }
@@ -73,6 +68,17 @@ pub struct Collection {
     /// Names are unique. When false (alternatives sharing a name), a repeated name's site key
     /// takes its ordinal: `occurrence.engine~2`.
     pub unique: bool,
+    /// Unnamed entries written as the relation `assign <value> to <target>`.
+    pub relation: Option<Relation>,
+}
+
+/// The two entry fields of an `assign <value> to <target>` relation.
+#[derive(Debug, Clone, Copy)]
+pub struct Relation {
+    /// The field `assign` names first (`material`).
+    pub value: &'static str,
+    /// The field after `to` (`body`).
+    pub target: &'static str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -377,18 +383,6 @@ pub fn parse_document(
             .fields
             .push((field.to_string(), Json::String(path.to_string())));
     }
-    if let Some(field) = grammar.header_field {
-        let mut header = Vec::new();
-        if let Some(language) = file.version(false) {
-            header.push(("language".to_string(), Json::String(language)));
-        }
-        if let Some(std) = file.version(true) {
-            header.push(("std".to_string(), Json::String(std)));
-        }
-        if !header.is_empty() {
-            parse.fields.push((field.to_string(), Json::Object(header)));
-        }
-    }
     let mut uses = Vec::new();
     let mut declaration_span = Span { start: 0, end: 0 };
     let mut seen_declaration = false;
@@ -541,9 +535,12 @@ impl Parse<'_> {
                     span,
                 );
             }
-            Statement::Publish(publish) => {
-                self.named_form("publish", publish.name(), publish.value(), span)
-            }
+            Statement::Publish(publish) => self.named_form(
+                crate::GenericForm::Publish.word(),
+                publish.name(),
+                publish.value(),
+                span,
+            ),
             Statement::Check(check) => match check.block() {
                 Some(block) => self.check_block(check.name(), block, span),
                 None => self.named_form("check", check.name(), check.value(), span),
@@ -594,6 +591,16 @@ impl Parse<'_> {
                 }
                 let word = target[0].clone();
                 if let Some(collection) = self.collection(&word) {
+                    if let Some(relation) = collection.relation {
+                        self.diagnostics.push(diagnostic(
+                            assignment.target_span(),
+                            format!(
+                                "a {word} is assigned with the relation `assign <{}> to <{}>`",
+                                relation.value, relation.target
+                            ),
+                        ));
+                        return;
+                    }
                     if collection.id.is_some() {
                         self.diagnostics.push(diagnostic(
                             assignment.target_span(),
@@ -607,6 +614,11 @@ impl Parse<'_> {
                 self.field(&word, assignment.target_span(), assignment.value(), span);
             }
             Statement::Link(link) => self.link(link, span),
+            Statement::Fea(node) if node.kind() == crate::tree::NodeKind::PropertyAssignment => {
+                if let Some(assign) = ast::Assign::cast(node.clone()) {
+                    self.assign(&assign, span);
+                }
+            }
             other => {
                 let word = match other {
                     Statement::Command(command) => command.word(),
@@ -1162,15 +1174,11 @@ impl Parse<'_> {
     }
 
     fn field(&mut self, word: &str, target: Span, value: Option<Expr>, span: Span) {
-        let reserved = [
-            self.grammar.name_field,
-            self.grammar.path_field,
-            self.grammar.header_field,
-        ]
-        .into_iter()
-        .flatten()
-        .chain(self.grammar.collections.iter().map(|c| c.field))
-        .chain(self.grammar.links.map(|l| l.field));
+        let reserved = [self.grammar.name_field, self.grammar.path_field]
+            .into_iter()
+            .flatten()
+            .chain(self.grammar.collections.iter().map(|c| c.field))
+            .chain(self.grammar.links.map(|l| l.field));
         if reserved.into_iter().any(|field| field == word) {
             self.diagnostics.push(diagnostic(
                 target,
@@ -1207,6 +1215,66 @@ impl Parse<'_> {
             }
             Err(error) => self.diagnostics.push(error),
         }
+    }
+
+    /// `assign <value> to <target>`: an entry of the collection that takes the relation.
+    fn assign(&mut self, assign: &ast::Assign, span: Span) {
+        let Some(collection) = self
+            .grammar
+            .collections
+            .iter()
+            .find(|collection| collection.relation.is_some())
+        else {
+            self.diagnostics.push(diagnostic(
+                span,
+                format!("a {} takes no `assign`", self.label()),
+            ));
+            return;
+        };
+        let relation = collection.relation.expect("found above");
+        let (Some(value), Some(target)) = (assign.value(), assign.target()) else {
+            return;
+        };
+        let Some((site, json_path)) = self.place(collection, None, span) else {
+            return;
+        };
+        let mut rest = Vec::new();
+        let mut written = Vec::new();
+        for (key, expr) in [(relation.target, &target), (relation.value, &value)] {
+            let mut spans = Vec::new();
+            let path = join_path(&json_path, key);
+            match crate::json::lower_field(key, expr, self.hook, None, key, &mut spans) {
+                Ok(item) => {
+                    self.record_spans(&site, &json_path, spans);
+                    self.json_spans.push((path, expr.span()));
+                    written.push((key.to_string(), item.clone(), expr.span()));
+                    rest.push((key.to_string(), item));
+                }
+                Err(error) => {
+                    self.diagnostics.push(lower_error(error));
+                    return;
+                }
+            }
+        }
+        let head_span = Span {
+            start: span.start,
+            end: value.span().start,
+        };
+        self.push_entry(
+            collection,
+            None,
+            None,
+            site,
+            &json_path,
+            span,
+            head_span,
+            Some(Span {
+                start: value.span().start,
+                end: target.span().end,
+            }),
+            rest,
+            written,
+        );
     }
 
     fn link(&mut self, link: &ast::Link, span: Span) {
@@ -1301,14 +1369,6 @@ pub fn print_document(
         .ok_or_else(|| PrintError("the model does not deserialise".into()))?
         .to_value();
     let mut out = String::new();
-    if let Some(header) = grammar.header_field.and_then(|field| json.get(field)) {
-        for (word, key) in [("runmat", "language"), ("std", "std")] {
-            if let Some(version) = header.get(key).and_then(Json::as_str) {
-                out.push_str(&format!("{word} {}\n", version_text(version)));
-            }
-        }
-        out.push('\n');
-    }
     for item in uses {
         out.push_str(&item.print());
         out.push('\n');
@@ -1356,7 +1416,7 @@ pub fn print_document(
     }
     let mut extra = Vec::new();
     for (key, value) in fields {
-        let handled = [grammar.name_field, grammar.path_field, grammar.header_field]
+        let handled = [grammar.name_field, grammar.path_field]
             .into_iter()
             .flatten()
             .chain(grammar.collections.iter().map(|c| c.field))
@@ -1393,19 +1453,6 @@ pub fn print_document(
     }
     out.push_str("}\n");
     Ok(out)
-}
-
-fn version_text(version: &str) -> String {
-    let stream = crate::lexical::tokenize_design(version);
-    let single_number = stream.diagnostics.is_empty()
-        && stream.tokens.len() == 2
-        && stream.tokens[0].kind == crate::lexical::FeaTokenKind::Number
-        && stream.tokens[0].span.end == version.len();
-    if single_number || is_bare_word(version) {
-        version.to_string()
-    } else {
-        quote(version)
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -1617,6 +1664,20 @@ fn print_entry(
         ) {
             return Ok(text);
         }
+    }
+    if let Some(relation) = collection.relation {
+        let get = |key: &str| rest.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        return match (get(relation.value), get(relation.target), rest.len()) {
+            (Some(value), Some(target), 2) => Ok(format!(
+                "assign {} to {}",
+                crate::json::print_field(relation.value, value, hook, None, 0),
+                crate::json::print_field(relation.target, target, hook, None, 0)
+            )),
+            _ => Err(PrintError(format!(
+                "a `{}` entry is written `assign <{}> to <{}>`",
+                collection.word, relation.value, relation.target
+            ))),
+        };
     }
     if let Some(text) = print_check_block(collection, &head, type_text.is_some(), &rest, hook) {
         return Ok(text);

@@ -33,11 +33,11 @@
     },
     {
       "name": "keyword.control.assembly",
-      "match": "(?<![\\w])(?:constrain|assembly|property|publish|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|assembly|property|export|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.assembly",
-      "match": "(?<![\\w])(?:configuration|display_state|occurrence|connector|fasteners|operation|envelope|exploded|position|property|contact|feature|pattern|publish|mirror|motion|sketch|mate|view|use)(?![\\w])"
+      "match": "(?<![\\w])(?:configuration|display_state|occurrence|connector|fasteners|operation|envelope|exploded|position|property|contact|feature|pattern|camera|export|mirror|motion|sketch|mate|use)(?![\\w])"
     },
     {
       "name": "keyword.other.assembly",
@@ -69,11 +69,11 @@
           "assembly",
           "check",
           "constrain",
+          "export",
           "input",
           "let",
           "link",
           "property",
-          "publish",
           "runmat",
           "solved",
           "std",
@@ -84,12 +84,14 @@
       {
         "scope": "storage.type.assembly",
         "words": [
+          "camera",
           "configuration",
           "connector",
           "contact",
           "display_state",
           "envelope",
           "exploded",
+          "export",
           "fasteners",
           "feature",
           "mate",
@@ -100,10 +102,8 @@
           "pattern",
           "position",
           "property",
-          "publish",
           "sketch",
-          "use",
-          "view"
+          "use"
         ]
       },
       {

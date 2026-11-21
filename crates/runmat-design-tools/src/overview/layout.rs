@@ -110,14 +110,8 @@ mod tests {
     #[test]
     fn a_standard_project_reports_its_folders_and_libraries() {
         let files: Files = [
-            (
-                "/w/drone/electrical/fc/fc.circuit",
-                "runmat 0.7\nstd 1\n\ncircuit fc {\n}\n",
-            ),
-            (
-                "/w/drone/electrical/library/parts.circuit",
-                "runmat 0.7\nstd 1\n",
-            ),
+            ("/w/drone/electrical/fc/fc.circuit", "circuit fc {\n}\n"),
+            ("/w/drone/electrical/library/parts.circuit", "// parts\n"),
             ("/w/drone/mechanical/frame/frame.part", ""),
         ]
         .into_iter()

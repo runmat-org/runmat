@@ -210,7 +210,7 @@ pub fn model_line(k: &str, m: &SimModel) -> String {
             ("pins".into(), pins(p)),
         ],
     };
-    format!("model {} = {}", name(k), record(&e))
+    format!("{} {} = {}", super::words::MODEL, name(k), record(&e))
 }
 
 pub fn tolerance_line(k: &str, t: &SimTolerance) -> String {
@@ -321,7 +321,10 @@ pub fn analysis_line(sim: &SimulationDef, k: &str, a: &SimAnalysis) -> String {
             )
         }
     };
-    format!("analysis {} = {body}", name(k))
+    match body.split_once(' ') {
+        Some((kind, settings)) => format!("analysis {} : {kind} = {settings}", name(k)),
+        None => format!("analysis {} : {body}", name(k)),
+    }
 }
 
 /// A probe as a section writes it: `net.X`, or a pin quoted as the `connect` lists write them

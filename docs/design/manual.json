@@ -307,6 +307,32 @@
       ]
     },
     {
+      "id": "language-converting",
+      "route": "/docs/design-language/converting-to-074",
+      "title": "Converting design files to 0.7.4",
+      "summary": "RunMat 0.7.4 reads one syntax across every design file type. The converter rewrites 0.7.2 files, Markdown code blocks and embedded sources, and keeps each design's meaning.",
+      "keywords": [
+        "convert",
+        "conversion",
+        "0.7.4",
+        "migration",
+        "syntax",
+        "version header",
+        "export",
+        "camera"
+      ],
+      "group": "Design language",
+      "order": 8,
+      "narrative": "docs/design/language/converting-to-074.md",
+      "examples": [],
+      "related_topics": [
+        {
+          "title": "The design language",
+          "href": "/docs/design-language"
+        }
+      ]
+    },
+    {
       "id": "mcad-start",
       "route": "/docs/mcad",
       "title": "Get started with MCAD",

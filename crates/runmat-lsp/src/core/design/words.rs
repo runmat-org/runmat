@@ -221,10 +221,15 @@ fn string_hover(
     let open = line_start + source[line_start..start].rfind('"')?;
     let close = start + source[start..].find('"')?;
     let text = &source[open + 1..close];
-    let head = source[line_start..open]
-        .trim_end()
-        .strip_suffix('=')?
-        .trim_end();
+    let before_open = source[line_start..open].trim_end();
+    // `component U1 : "LDO-3V3"`: the type is a library entry.
+    if dialect == Dialect::Circuit
+        && before_open.ends_with(':')
+        && before_open.trim_start().starts_with("component ")
+    {
+        return part_hover(&pool()?, text);
+    }
+    let head = before_open.strip_suffix('=')?.trim_end();
     let field = head
         .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .next()
@@ -239,7 +244,7 @@ fn string_hover(
                 ),
             })
         }
-        (Dialect::Circuit | Dialect::CircuitLayout, "part") => part_hover(&pool()?, text),
+        (Dialect::Circuit | Dialect::CircuitLayout, "device") => part_hover(&pool()?, text),
         (Dialect::CircuitLayout, "package") => package_hover(&pool()?, text),
         _ => None,
     }

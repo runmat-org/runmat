@@ -9,12 +9,6 @@ use runmat_language::Dialect;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct Header {
-    language: String,
-    std: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Input {
     name: String,
     kind: String,
@@ -68,7 +62,6 @@ struct Link {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Doc {
     path: String,
-    header: Header,
     inputs: Vec<Input>,
     features: Vec<Feature>,
     #[serde(default)]
@@ -85,7 +78,6 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
     declaration: "part",
     name_field: None,
     path_field: Some("path"),
-    header_field: Some("header"),
     collections: &[
         Collection {
             word: "input",
@@ -96,6 +88,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             tagged: None,
             site: "input",
             unique: true,
+            relation: None,
         },
         Collection {
             word: "feature",
@@ -110,6 +103,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             }),
             site: "feature",
             unique: true,
+            relation: None,
         },
         Collection {
             word: "material",
@@ -120,6 +114,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             tagged: None,
             site: "material",
             unique: true,
+            relation: None,
         },
     ],
     links: Some(LinkGrammar {
@@ -144,10 +139,6 @@ impl DocumentModel for Model {
 fn doc() -> Doc {
     Doc {
         path: "parts/plate.part".into(),
-        header: Header {
-            language: "0.7".into(),
-            std: "1".into(),
-        },
         inputs: vec![
             Input {
                 name: "width".into(),
@@ -212,17 +203,14 @@ fn a_model_prints_and_parses_back_to_the_same_model() {
         span: Default::default(),
     }];
     let text = print(&doc(), &uses);
-    let expected = r#"runmat 0.7
-std 1
-
-use material aluminum from "./materials" @ "R3" as al
+    let expected = r#"use material aluminum from "./materials" @ "R3" as al
 
 part plate {
     input width : length = 80
     input depth : length = { default = 8.5, maximum = 20 }
 
     feature body = extrude(profile = "sketch.profile", depth = 8)
-    feature round = fillet(edges = [e1, e2], radius = 2, suppressed)
+    feature round = fillet(edges = [e1, e2], radius = 2, suppressed = true)
 
     material = { body = body, material = aluminum }
 
@@ -250,12 +238,12 @@ part plate {
     };
     assert_eq!(
         at("feature.round"),
-        "feature round = fillet(edges = [e1, e2], radius = 2, suppressed)"
+        "feature round = fillet(edges = [e1, e2], radius = 2, suppressed = true)"
     );
     // The record form and named flags read as the same model.
     let old = text
         .replace(
-            "fillet(edges = [e1, e2], radius = 2, suppressed)",
+            "fillet(edges = [e1, e2], radius = 2, suppressed = true)",
             "fillet { edges = [e1, e2], radius = 2, suppressed = true }",
         )
         .replace("depth = 8)", "depth = 8, reverse = false)");
@@ -361,7 +349,6 @@ const CHECKED: DocumentGrammar = DocumentGrammar {
     declaration: "part",
     name_field: None,
     path_field: Some("path"),
-    header_field: None,
     collections: &[Collection {
         word: "check",
         field: "checks",
@@ -371,6 +358,7 @@ const CHECKED: DocumentGrammar = DocumentGrammar {
         tagged: None,
         site: "check",
         unique: true,
+        relation: None,
     }],
     links: None,
 };

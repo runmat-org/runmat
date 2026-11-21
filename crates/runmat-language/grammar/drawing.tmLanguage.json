@@ -33,7 +33,7 @@
     },
     {
       "name": "keyword.control.drawing",
-      "match": "(?<![\\w])(?:constrain|property|drawing|publish|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
+      "match": "(?<![\\w])(?:constrain|property|drawing|export|runmat|solved|check|input|link|when|let|std|use)(?![\\w])"
     },
     {
       "name": "storage.type.drawing",
@@ -69,11 +69,11 @@
           "check",
           "constrain",
           "drawing",
+          "export",
           "input",
           "let",
           "link",
           "property",
-          "publish",
           "runmat",
           "solved",
           "std",
