@@ -9,7 +9,8 @@ use runmat_vm::CompileError;
 use serde::{Deserialize, Serialize};
 mod compiler_profile;
 mod diagnostic_stage;
-pub use compiler_profile::{FrontendCompilerHooks, FrontendFunctionInventory, FrontendProfile};
+pub use compiler_profile::FrontendProfile;
+use compiler_profile::{FrontendCompilerHooks, FrontendFunctionInventory};
 pub use diagnostic_stage::DiagnosticStage;
 
 pub const DIAGNOSTIC_UNRESOLVED_FUNCTION: &str = "RM-RES0001";
@@ -762,25 +763,8 @@ mod tests {
 
     #[test]
     fn function_only_and_empty_compiler_products_keep_explicit_primary_source() {
-        fn compile_with_retained_layout(
-            hir: &runmat_hir::HirAssembly,
-            mir: &MirAssembly,
-            analysis: &AnalysisStore,
-        ) -> Result<FrontendFunctionInventory, CompileError> {
-            let legacy = FrontendCompilerHooks::default();
-            let mut product = (legacy.compile_functions)(hir, mir, analysis)?;
-            product.layout = Some(
-                runmat_vm::derive_layout(hir, mir)
-                    .map_err(|error| CompileError::new(error.to_string()))?,
-            );
-            Ok(product)
-        }
-
         let primary = runmat_types::ProgramSourceId(7);
-        let profile = FrontendProfile::selected_ordered_inputs(FrontendCompilerHooks {
-            compile_functions: compile_with_retained_layout,
-            ..Default::default()
-        });
+        let profile = FrontendProfile::selected_ordered_inputs();
         for source in ["function y = helper(); y = 1; end", "% empty source"] {
             let ast = runmat_parser::parse(source).unwrap();
             let sources = vec![primary; ast.body.len()];
@@ -834,8 +818,8 @@ mod tests {
     }
 
     #[test]
-    fn selected_ignored_syntax_reaches_the_owning_lowerer_without_a_legacy_product() {
-        let source = "function task(~)\n% An ignored context.\nend";
+    fn selected_ignored_syntax_reaches_the_owning_compiler_without_a_legacy_product() {
+        let source = "function y = task(~, x, ~)\ny = x + nargin;\nend";
         let legacy = analyze(source);
         assert_eq!(
             legacy.parse_failure.unwrap().position,
@@ -848,16 +832,30 @@ mod tests {
             CompatMode::Matlab,
             &LoweringContext::empty(),
             None,
-            FrontendProfile::selected_ordered_inputs(FrontendCompilerHooks::default()),
+            FrontendProfile::selected_ordered_inputs(),
         );
         assert!(selected.parse_failure.is_none());
-        let error = selected.lowering_failure.unwrap();
-        assert_eq!(
-            error.identifier.as_deref(),
-            Some("RunMat:FunctionInputLayoutUnsupported")
-        );
-        assert_eq!(error.span.map(|span| span.start), source.find('~'));
-        assert!(selected.bytecode.is_none());
+        assert!(selected.lowering_failure.is_none());
+        assert!(selected.compile_failure.is_none());
+        let bytecode = selected
+            .bytecode
+            .expect("selected ordered function inventory");
+        let mir = selected.mir.expect("selected ordered MIR");
+        let body = bytecode
+            .function_registry
+            .functions
+            .values()
+            .find(|body| body.display_name == "task")
+            .expect("selected task body");
+        let inputs = mir
+            .retained_ordered_function_inputs(body.function)
+            .unwrap()
+            .expect("ordered task input authority");
+        assert_eq!(inputs.targets().fixed().len(), 3);
+        assert_eq!(inputs.targets().bound_positions().next().unwrap().0, 1);
+        assert_eq!(body.input_slots.len(), 1);
+        assert!(bytecode.layout.is_some());
+        assert!(runmat_vm::encode_interpreter_program_v2(&bytecode.function_registry).is_err());
     }
 
     #[test]
@@ -906,7 +904,7 @@ mod tests {
 
     #[test]
     fn script_entry_and_companion_body_keep_distinct_admitted_sources() {
-        let profile = FrontendProfile::selected_ordered_inputs(FrontendCompilerHooks::default());
+        let profile = FrontendProfile::selected_ordered_inputs();
         let ast = runmat_parser::parse_with_profile(
             "value = companion(); function y = companion(); y = 2; end",
             profile.parse_profile(ParserOptions::default()),

@@ -6,17 +6,15 @@ use runmat_vm::{Bytecode, CompileError, FunctionRegistry, VmAssemblyLayout};
 /// VM functions compiled for source with no synthetic script entrypoint.
 /// A selected compiler can supply the checked frame layout at this boundary
 /// rather than asking a legacy consumer to derive it again.
-pub struct FrontendFunctionInventory {
+pub(super) struct FrontendFunctionInventory {
     pub registry: FunctionRegistry,
     pub layout: Option<VmAssemblyLayout>,
 }
 
-/// The owning compiler stages for a selected executable input profile.
-/// Each stage must preserve the incoming source IDs and positional inputs.
-/// The frontend still owns diagnostics, MIR analysis, and the construction
-/// of a function-only or declaration-only bytecode envelope.
+/// Canonical stages for one frontend profile. The frontend owns diagnostics,
+/// MIR analysis, and function-only or declaration-only product construction.
 #[derive(Clone, Copy)]
-pub struct FrontendCompilerHooks {
+pub(super) struct FrontendCompilerHooks {
     pub lower_hir: fn(&Program, &LoweringContext<'_>) -> Result<LoweringResult, HirError>,
     pub lower_mir: fn(&HirAssembly) -> Result<MirAssembly, HirError>,
     pub compile_script: fn(
@@ -56,6 +54,19 @@ fn compile_legacy_functions(
     })
 }
 
+fn compile_ordered_functions(
+    hir: &HirAssembly,
+    mir: &MirAssembly,
+    analysis: &AnalysisStore,
+) -> Result<FrontendFunctionInventory, CompileError> {
+    let (registry, layout) =
+        runmat_vm::compile_selected_ordered_function_registry(hir, mir, analysis)?;
+    Ok(FrontendFunctionInventory {
+        registry,
+        layout: Some(layout),
+    })
+}
+
 /// Shared parser and compiler selection for one frontend operation. Selecting
 /// syntax here neither admits a portable executable nor changes the default
 /// compiler for another caller.
@@ -66,12 +77,18 @@ pub struct FrontendProfile {
 }
 
 impl FrontendProfile {
-    /// Use the caller's ordered-aware HIR, MIR and VM stages together.
-    /// Hooks retain the ordinary ABI when the source has only named inputs.
-    pub fn selected_ordered_inputs(hooks: FrontendCompilerHooks) -> Self {
+    /// Use the checked ordered HIR, MIR and VM stages together.
+    /// Named-only source keeps the ordinary ABI; selecting this profile
+    /// does not enable portable transport or change the default frontend.
+    pub fn selected_ordered_inputs() -> Self {
         Self {
             ordered_inputs: true,
-            hooks,
+            hooks: FrontendCompilerHooks {
+                lower_hir: runmat_hir::lower_selected_ordered_inputs,
+                lower_mir: runmat_mir::lowering::lower_assembly_selected_ordered_inputs,
+                compile_script: runmat_vm::compile_selected_ordered_inputs,
+                compile_functions: compile_ordered_functions,
+            },
         }
     }
 
