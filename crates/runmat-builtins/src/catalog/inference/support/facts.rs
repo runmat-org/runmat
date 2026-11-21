@@ -26,6 +26,11 @@ pub(crate) fn intrinsic_half_fact(shape: ShapeFact) -> ValueFact {
     output
 }
 
+pub(crate) fn is_intrinsic_half(input: &ValueFact) -> bool {
+    matches!(&input.kind, ValueKindFact::Object(object)
+        if object.runtime_class.as_ref().is_some_and(|class| class.is(standard::HALF)))
+}
+
 pub(crate) fn materialize(output: &mut ValueFact) {
     output.storage = if output.is_scalar() {
         StorageFact::Scalar

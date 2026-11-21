@@ -20,7 +20,18 @@ pub(crate) use binary::HalfAdditive;
 #[cfg(test)]
 pub(super) use ingress::construct_with_budget;
 pub(crate) use mask::HalfMask;
-pub(crate) use output::{identity, map_promoting_unary, map_to_real, negate, HalfComponents};
+#[cfg(test)]
+pub(super) use output::filled_with_budget;
+pub(crate) use output::{
+    filled, identity, map_promoting_unary, map_to_real, negate, HalfComponents,
+};
+
+pub(crate) fn prototype(value: &Value) -> Option<&HalfArray> {
+    match value {
+        Value::Object(object) => object.half_array(),
+        _ => None,
+    }
+}
 
 pub(crate) fn issue(
     context: Option<&RuntimeContext>,

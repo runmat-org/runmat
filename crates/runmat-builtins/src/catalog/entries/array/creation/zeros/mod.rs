@@ -158,7 +158,7 @@ const ZEROS_SIG_CLASS_INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
         default: Some("\"double\""),
-        description: "Class name override.",
+        description: "Class name override, including host half precision.",
     },
 ];
 const ZEROS_SIG_LIKE_INPUTS: [BuiltinParamDescriptor; 3] = [
@@ -258,7 +258,7 @@ pub const ZEROS_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     errors: &ZEROS_ERRORS,
 };
 const ZEROS_BINDINGS: [BuiltinBindingDeclaration; 1] = crate::REQUIRED_DEFAULT_BINDING;
-const ZEROS_EFFECTS: [EffectKind; 1] = [EffectKind::MayThrow];
+const ZEROS_EFFECTS: [EffectKind; 2] = [EffectKind::MaySuspend, EffectKind::MayThrow];
 pub const ZEROS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     audience: crate::BuiltinCatalogAudience::Public,
     provenance: crate::BuiltinCatalogProvenance::new(file!(), module_path!()),
@@ -272,7 +272,7 @@ pub const ZEROS_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             ArrayCreationInferenceRule::Zeros,
         )),
         compatibility: BuiltinCompatibility::Matlab,
-        async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+        async_behavior: BuiltinAsyncBehavior::MaySuspend,
         purity: BuiltinPurity::Pure,
         semantic_kind: BuiltinSemanticKind::General,
         workspace_effect: None,

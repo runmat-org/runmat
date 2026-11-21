@@ -17,7 +17,13 @@ pub(super) fn like_prototype(args: &BuiltinArguments) -> crate::BuiltinResult<Op
     {
         return Ok(None);
     }
-    Ok(crate::object::indexing::class_name_from_base(&args[index + 1]).map(|_| index))
+    let prototype = &args[index + 1];
+    // Intrinsic half carries owned binary16 data, not a user class method
+    // table. Other objects must still use their original class product.
+    if crate::execution::half::prototype(prototype).is_some() {
+        return Ok(None);
+    }
+    Ok(crate::object::indexing::class_name_from_base(prototype).map(|_| index))
 }
 
 pub(super) async fn invoke(

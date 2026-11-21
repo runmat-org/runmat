@@ -1,5 +1,6 @@
 use super::super::{
-    argument_error, default_double_scalar, finish_fixed, literal_text, numeric_kind,
+    argument_error, default_double_scalar, finish_fixed, intrinsic_half_fact, is_intrinsic_half,
+    literal_text, numeric_kind,
 };
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
@@ -32,6 +33,7 @@ pub(super) fn infer_zeros(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             .filter(|class| {
                 NumericClass::from_class_name(class).is_some()
                     || class.eq_ignore_ascii_case("logical")
+                    || class.eq_ignore_ascii_case("half")
             })
     } else {
         trailing_class.clone()
@@ -47,17 +49,22 @@ pub(super) fn infer_zeros(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
         .and_then(|index| request.arguments.get(index + 1))
         .cloned()
         .unwrap_or_else(default_double_scalar);
+    let half_like = like_index.is_some() && is_intrinsic_half(&output);
+    let half_typename = element_class
+        .as_deref()
+        .is_some_and(|class| class.eq_ignore_ascii_case("half"));
     // A class creation method may return a different class, shape or storage
     // than its prototype. Only that selected method's inference can establish
     // those facts; copying the prototype would assert an unsupported result.
-    if like_index
-        .and_then(|index| request.arguments.get(index + 1))
-        .is_some_and(|prototype| {
-            matches!(
-                prototype.kind,
-                ValueKindFact::Object(_) | ValueKindFact::Unknown
-            )
-        })
+    if !half_like
+        && like_index
+            .and_then(|index| request.arguments.get(index + 1))
+            .is_some_and(|prototype| {
+                matches!(
+                    prototype.kind,
+                    ValueKindFact::Object(_) | ValueKindFact::Unknown
+                )
+            })
     {
         return finish_fixed(
             entry,
@@ -88,6 +95,7 @@ pub(super) fn infer_zeros(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             let class = literal_text(literal)?;
             (NumericClass::from_class_name(&class).is_some()
                 || class.eq_ignore_ascii_case("logical")
+                || class.eq_ignore_ascii_case("half")
                 || class.eq_ignore_ascii_case("gpuarray"))
             .then_some((index, class))
         })
@@ -110,6 +118,26 @@ pub(super) fn infer_zeros(request: &CallRequest, entry: &BuiltinCatalogEntry) ->
             "like cannot be combined with class or gpuArray controls",
             known_class_controls[0].0,
         ));
+    }
+
+    if half_like || half_typename {
+        if gpu_output {
+            diagnostics.push(argument_error(
+                "RM-CATALOG-ZEROS-CLASS-CONFLICT",
+                "half zeros requires host storage",
+                literals.len().saturating_sub(1),
+            ));
+        }
+        let output = if diagnostics.is_empty() {
+            intrinsic_half_fact(if dimension_end == 0 {
+                ShapeFact::Scalar
+            } else {
+                zeros_shape(request, dimension_end)
+            })
+        } else {
+            ValueFact::unknown(DynamicReason::UnsupportedRepresentation)
+        };
+        return finish_fixed(entry, request, output, diagnostics);
     }
 
     if let Some(class) = element_class.as_deref() {

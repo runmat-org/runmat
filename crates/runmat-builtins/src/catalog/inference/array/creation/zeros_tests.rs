@@ -122,6 +122,40 @@ fn object_creation_result_is_not_inferred_from_its_prototype() {
 }
 
 #[test]
+fn typed_creators_infer_intrinsic_host_half_without_copying_prototype_shape() {
+    for builtin in ["zeros", "ones"] {
+        let entry = crate::builtin_catalog_entry_by_name(builtin).unwrap();
+        let explicit = request(&["half"]);
+        let named = crate::catalog::inference::infer_catalog_call(entry, &explicit);
+        assert!(named.diagnostics.is_empty(), "{builtin}");
+        assert_eq!(
+            named.outputs[0],
+            intrinsic_half_fact(ShapeFact::from(vec![Some(2), Some(2)]))
+        );
+
+        let like = CallRequest {
+            arguments: vec![
+                ValueFact::scalar(ValueKindFact::String),
+                intrinsic_half_fact(ShapeFact::from(vec![Some(3), Some(4), Some(5)])),
+            ],
+            literals: LiteralContext::new(vec![
+                LiteralValue::Character("like".into()),
+                LiteralValue::Unknown,
+            ]),
+            outputs: OutputSelection::new(RequestedOutputCount::One),
+        };
+        let result = crate::catalog::inference::infer_catalog_call(entry, &like);
+        assert!(result.diagnostics.is_empty(), "{builtin}");
+        assert_eq!(result.outputs[0], intrinsic_half_fact(ShapeFact::Scalar));
+
+        let unsupported =
+            crate::catalog::inference::infer_catalog_call(entry, &request(&["half", "gpuArray"]));
+        assert!(!unsupported.diagnostics.is_empty(), "{builtin}");
+        assert_eq!(unsupported.outputs[0].kind, ValueKindFact::Unknown);
+    }
+}
+
+#[test]
 fn definite_reordered_or_repeated_gpu_controls_are_diagnosed() {
     let entry = crate::builtin_catalog_entry_by_name("zeros").unwrap();
     for controls in [

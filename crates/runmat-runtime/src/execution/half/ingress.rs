@@ -2,7 +2,7 @@
 
 use super::{
     allocation, issue_with_receipt,
-    output::{initialize, invalid_shape, write_components},
+    output::{write_components, write_shape},
     output_plan,
 };
 use crate::{
@@ -15,9 +15,7 @@ use crate::{
     runtime_error::semantic_error,
     BuiltinResult,
 };
-use runmat_value::{
-    ExactHostNumericAllocationError, HalfArray, HalfArraySource, SharedShape, Value,
-};
+use runmat_value::{ExactHostNumericAllocationError, HalfArray, HalfArraySource, Value};
 
 impl RuntimeContext {
     /// Construct one selected intrinsic half value from a dense host input.
@@ -82,41 +80,14 @@ pub(in crate::execution) async fn construct_with_budget(
     };
     check()?;
 
-    let shape = if let Some(receipt) = &receipt {
-        let mut builder = receipt
-            .with_output_allocation(runtime, |permit| {
-                SharedShape::begin_exact(input.shape().len(), permit)
-            })
-            .map_err(error)?;
-        initialize(
-            Some(runtime),
-            Some(&mut budget),
-            &check,
-            input.shape().len(),
-            |index| {
-                builder
-                    .try_push(input.shape()[index])
-                    .map_err(|_| invalid_shape())
-            },
-        )
-        .await?;
-        builder.try_finish().map_err(|_| invalid_shape())?
-    } else {
-        let mut dimensions = runmat_value::exact_capacity_vec(input.shape().len())
-            .map_err(|cause| error(cause.into()))?;
-        initialize(
-            Some(runtime),
-            Some(&mut budget),
-            &check,
-            input.shape().len(),
-            |index| {
-                dimensions.push(input.shape()[index]);
-                Ok(())
-            },
-        )
-        .await?;
-        SharedShape::new_unmanaged(dimensions)
-    };
+    let shape = write_shape(
+        Some(runtime),
+        receipt.as_ref(),
+        Some(&mut budget),
+        &check,
+        input.shape(),
+    )
+    .await?;
     let array = if input.is_real() {
         HalfArray::from_shared_real(
             shape,

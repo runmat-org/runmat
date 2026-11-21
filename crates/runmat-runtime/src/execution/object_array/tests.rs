@@ -301,7 +301,10 @@ fn intrinsic_half_indexed_writes_share_dense_growth_and_vector_deletion() {
 fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_turn() {
     use crate::{
         dispatcher::call_builtin_async_with_outputs_in_context,
-        execution::{half::construct_with_budget, CpuCooperationBudget, CpuCooperationPolicy},
+        execution::{
+            half::{construct_with_budget, filled_with_budget},
+            CpuCooperationBudget, CpuCooperationPolicy,
+        },
     };
     use futures::executor::block_on;
     use runmat_value::{
@@ -357,6 +360,94 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
         assert_eq!(result.value(), &Value::Bool(true), "{name}");
     }
     assert!(ledger.snapshot().live_reserved_bytes > 0);
+    for (builtin, bits) in [("zeros", 0), ("ones", 0x3c00)] {
+        let prototype_bytes = ledger.snapshot().live_reserved_bytes;
+        let class = runmat_value::CharArray::new_row("half");
+        let size = runmat_value::Tensor::new(vec![2.0, 3.0, 4.0], vec![1, 3]).unwrap();
+        for (args, shape, complex) in [
+            (vec![Value::CharArray(class)], &[1, 1][..], false),
+            (
+                vec![Value::Num(2.0), Value::string("half")],
+                &[2, 2][..],
+                false,
+            ),
+            (
+                vec![Value::Tensor(size), Value::string("half")],
+                &[2, 3, 4][..],
+                false,
+            ),
+            (
+                vec![Value::string("like"), value.value().clone()],
+                &[1, 1][..],
+                true,
+            ),
+            (
+                vec![
+                    Value::Int(IntValue::I64(-2)),
+                    Value::Num(3.0),
+                    Value::string("like"),
+                    value.value().clone(),
+                ],
+                &[0, 3][..],
+                true,
+            ),
+            (
+                vec![
+                    Value::Num(2.0),
+                    Value::Num(1.0),
+                    Value::Num(4.0),
+                    Value::string("like"),
+                    value.value().clone(),
+                ],
+                &[2, 1, 4][..],
+                true,
+            ),
+        ] {
+            let fill = block_on(call_builtin_async_with_outputs_in_context(
+                &runtime, builtin, &args, 1,
+            ))
+            .unwrap();
+            let Value::Object(object) = fill.value() else {
+                panic!("{builtin} did not produce a half object")
+            };
+            let array = object.half_array().unwrap();
+            assert_eq!(array.shape(), shape);
+            assert_eq!(array.is_real(), !complex);
+            if complex {
+                assert!(array
+                    .as_complex_slice()
+                    .unwrap()
+                    .iter()
+                    .all(|entry| entry.0.to_bits() == bits && entry.1.to_bits() == 0));
+            } else {
+                assert!(array
+                    .as_real_slice()
+                    .unwrap()
+                    .iter()
+                    .all(|entry| entry.to_bits() == bits));
+            }
+            assert!(ledger.snapshot().live_reserved_bytes > prototype_bytes);
+            drop(fill);
+            assert_eq!(ledger.snapshot().live_reserved_bytes, prototype_bytes);
+        }
+        let forged = [Value::string("like"), unissued[0].clone()];
+        assert!(block_on(call_builtin_async_with_outputs_in_context(
+            &runtime, builtin, &forged, 1
+        ))
+        .is_err());
+        let unsupported_gpu = [
+            Value::Num(2.0),
+            Value::string("half"),
+            Value::string("gpuArray"),
+        ];
+        assert!(block_on(call_builtin_async_with_outputs_in_context(
+            &runtime,
+            builtin,
+            &unsupported_gpu,
+            1
+        ))
+        .is_err());
+    }
     drop(value);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
@@ -436,6 +527,32 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
         .identifier()
         .is_some_and(|id| id.ends_with(":Cancelled")));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    // The own-shape fill uses the same selected cooperative builder, and
+    // managed reservations refund if it is canceled before publication.
+    let (fill_runtime, fill_ledger, fill_cancellation) = self::runtime(1 << 20);
+    let budget = CpuCooperationBudget::with_test_turn(
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(4).unwrap()),
+        fill_cancellation.token(),
+        || Box::pin(futures::future::pending()),
+    );
+    let mut pending = std::pin::pin!(filled_with_budget(
+        Some(&fill_runtime),
+        &[1, 2, 3],
+        true,
+        Binary16::ONE,
+        Some(budget),
+    ));
+    assert!(pending.as_mut().poll(&mut cx).is_pending());
+    assert!(fill_ledger.snapshot().live_reserved_bytes > 0);
+    fill_cancellation.cancel(CancellationReason::User);
+    let Poll::Ready(Err(error)) = pending.as_mut().poll(&mut cx) else {
+        panic!("cancellation must retire the pending filled array");
+    };
+    assert!(error
+        .identifier()
+        .is_some_and(|id| id.ends_with(":Cancelled")));
+    assert_eq!(fill_ledger.snapshot().live_reserved_bytes, 0);
 }
 
 #[test]

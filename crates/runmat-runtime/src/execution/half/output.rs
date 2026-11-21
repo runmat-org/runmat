@@ -5,7 +5,7 @@ use crate::{
     context::{
         host_allocation::{
             prepare_host_array_optional, CapturedHostAllocation, HostAllocationError,
-            HostAllocationReceipt, PreparedHostArray,
+            HostAllocationPolicy, HostAllocationReceipt, PreparedHostArray,
         },
         RuntimeContext,
     },
@@ -26,6 +26,137 @@ pub(crate) fn identity(
     let output = RootedValue::in_optional_context(value, runtime)?;
     validate(runtime, captured.as_ref())?;
     Ok(output)
+}
+
+/// Create a new dense half array without a wider intermediate or a provider.
+/// Prototype complexity is passed separately from the exact real fill bits.
+pub(crate) async fn filled(
+    runtime: Option<&RuntimeContext>,
+    dimensions: &[usize],
+    complex: bool,
+    fill: Binary16,
+) -> BuiltinResult<Value> {
+    filled_with_budget(
+        runtime,
+        dimensions,
+        complex,
+        fill,
+        runtime.map(RuntimeContext::cpu_cooperation),
+    )
+    .await
+}
+
+pub(in crate::execution) async fn filled_with_budget(
+    runtime: Option<&RuntimeContext>,
+    dimensions: &[usize],
+    complex: bool,
+    fill: Binary16,
+    mut budget: Option<CpuCooperationBudget>,
+) -> BuiltinResult<Value> {
+    let captured = capture(runtime)?;
+    let error = |cause| allocation(runtime, cause);
+    if runtime.is_none()
+        && HostAllocationReceipt::policy(None).map_err(error)? != HostAllocationPolicy::Unbounded
+    {
+        return Err(error(HostAllocationError::MissingManagedOwner));
+    }
+    if budget
+        .as_ref()
+        .zip(captured.as_ref())
+        .is_some_and(|(budget, captured)| {
+            !budget
+                .cancellation_token()
+                .same_generation(&captured.cancellation_token())
+        })
+    {
+        return Err(error(HostAllocationError::StaleAuthority));
+    }
+    let len = HalfArray::shape_element_count(dimensions).map_err(|cause| error(cause.into()))?;
+    let bytes =
+        HalfArray::requested_bytes(dimensions, complex).map_err(|cause| error(cause.into()))?;
+    let plan = output_plan(runtime, 0, bytes, 1 + usize::from(len != 0))?;
+    let receipt = match runtime.zip(captured.as_ref()) {
+        Some((runtime, captured)) => captured.admit(runtime, plan).map_err(error)?,
+        None => None,
+    };
+    let check = || {
+        validate(runtime, captured.as_ref())?;
+        if let Some((runtime, receipt)) = runtime.zip(receipt.as_ref()) {
+            receipt.checkpoint(runtime).map_err(error)?;
+        }
+        Ok(())
+    };
+    let shape = write_shape(
+        runtime,
+        receipt.as_ref(),
+        budget.as_mut(),
+        &check,
+        dimensions,
+    )
+    .await?;
+    let array = if complex {
+        let data = write_components(
+            runtime,
+            receipt.as_ref(),
+            budget.as_mut(),
+            &check,
+            len,
+            |_| Some(ComplexElement(fill, Binary16::ZERO)),
+        )
+        .await?;
+        HalfArray::from_shared_complex(shape, data)
+    } else {
+        let data = write_components(
+            runtime,
+            receipt.as_ref(),
+            budget.as_mut(),
+            &check,
+            len,
+            |_| Some(fill),
+        )
+        .await?;
+        HalfArray::from_shared_real(shape, data)
+    }
+    .map_err(|cause| error(cause.into()))?;
+    check()?;
+    let value = issue_with_receipt(runtime, receipt.as_ref(), array)?;
+    check()?;
+    Ok(value)
+}
+
+pub(super) async fn write_shape(
+    runtime: Option<&RuntimeContext>,
+    receipt: Option<&HostAllocationReceipt>,
+    budget: Option<&mut CpuCooperationBudget>,
+    check: &impl Fn() -> BuiltinResult<()>,
+    dimensions: &[usize],
+) -> BuiltinResult<SharedShape> {
+    let error = |cause| allocation(runtime, cause);
+    check()?;
+    if let Some(receipt) = receipt {
+        let mut builder = receipt
+            .with_output_allocation(
+                runtime.expect("managed half shape allocation has a runtime"),
+                |permit| SharedShape::begin_exact(dimensions.len(), permit),
+            )
+            .map_err(error)?;
+        initialize(runtime, budget, check, dimensions.len(), |index| {
+            builder
+                .try_push(dimensions[index])
+                .map_err(|_| invalid_shape())
+        })
+        .await?;
+        builder.try_finish().map_err(|_| invalid_shape())
+    } else {
+        let mut owned = runmat_value::exact_capacity_vec(dimensions.len())
+            .map_err(|cause| error(cause.into()))?;
+        initialize(runtime, budget, check, dimensions.len(), |index| {
+            owned.push(dimensions[index]);
+            Ok(())
+        })
+        .await?;
+        Ok(SharedShape::new_unmanaged(owned))
+    }
 }
 
 pub(crate) async fn negate(

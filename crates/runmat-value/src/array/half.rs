@@ -219,6 +219,11 @@ pub struct HalfArray {
 impl HalfArray {
     pub const CLASS: StaticClassIdentity = standard::HALF;
 
+    /// Validate and count the elements before preparing binary16 backing.
+    pub fn shape_element_count(shape: &[usize]) -> Result<usize, AllocationError> {
+        checked_len(shape)
+    }
+
     /// Publish exact components produced by an existing shaped array owner.
     /// Nonempty storage must share its backing so aliases cannot duplicate it.
     pub fn from_shared_real(
