@@ -1159,5 +1159,135 @@ mod tests {
             panic!("typed duration");
         };
         assert_eq!(days.as_f64_slice().unwrap(), &[0.25, 0.375, 0.5]);
+        check_zoned_timetable_round_trip(directory, &path, read);
+    }
+
+    fn check_zoned_timetable_round_trip(
+        directory: &std::path::Path,
+        input: &std::path::Path,
+        read: impl Fn(&std::path::Path, &[Value]) -> ObjectInstance,
+    ) {
+        use crate::builtins::datetime::datetime_format_from_value;
+        use crate::builtins::table::{table_variable_names_from_object, timetable_row_times};
+        use runmat_types::standard::{
+            DATETIME_INSTANT_NANOS_PROPERTY, DATETIME_INSTANT_SECONDS_PROPERTY,
+        };
+
+        let zone = "America/New_York";
+        let instants = [
+            PosixInstant::new(1_730_615_400, 123_456_789),
+            PosixInstant::new(1_730_611_800, 123_456_789),
+            PosixInstant::new(1_730_615_400, 123_456_789),
+        ];
+        let mut authored =
+            futures::executor::block_on(datetime_object_from_zoned_instants(None, zone, &instants))
+                .unwrap();
+        let Value::Object(object) = &mut authored else {
+            panic!("expected zoned datetime");
+        };
+        for field in [
+            DATETIME_INSTANT_SECONDS_PROPERTY,
+            DATETIME_INSTANT_NANOS_PROPERTY,
+        ] {
+            let Some(Value::Tensor(tensor)) = object.property(field) else {
+                panic!("expected canonical instant plane");
+            };
+            let tensor = tensor.clone().reshape(vec![1, 3]).unwrap();
+            assert!(object
+                .replace_property_unbounded(field.to_owned(), Value::Tensor(tensor))
+                .is_some());
+        }
+        let format = "dd-MMM-yyyy HH:mm:ss.SSS";
+        assert!(object
+            .replace_property_unbounded("Format".into(), Value::string(format))
+            .is_some());
+        let check_axis = |value: &Value, shape: &[usize], expected: &[Option<PosixInstant>]| {
+            let Value::Object(axis) = value else {
+                panic!("expected zoned row axis");
+            };
+            let axis = ZonedArray::from_object(axis).unwrap().unwrap();
+            assert_eq!(axis.shape(), shape);
+            assert_eq!(axis.zone(), zone);
+            assert_eq!(
+                (0..axis.len())
+                    .map(|i| axis.at(i).unwrap())
+                    .collect::<Vec<_>>(),
+                expected,
+            );
+        };
+        let text = Value::string;
+        let timetable = read(
+            input,
+            &[
+                text("RowTimes"),
+                authored.clone(),
+                text("SelectedVariableNames"),
+                text("sample"),
+            ],
+        );
+        let axis = timetable_row_times(&timetable).unwrap().unwrap();
+        check_axis(&axis, &[3, 1], &instants);
+        check_axis(&authored, &[1, 3], &instants);
+        assert_eq!(datetime_format_from_value(&axis).unwrap(), format);
+        let wrong_height = [
+            text("RowTimes"),
+            authored,
+            text("RowGroups"),
+            Value::Num(2.),
+        ];
+        let options = futures::executor::block_on(ParquetReadOptions::parse(
+            crate::call::FunctionArgumentView::from_slice(&wrong_height),
+        ))
+        .unwrap();
+        assert!(matches!(
+            futures::executor::block_on(read_parquet_table(None, input, &options)),
+            Err(error) if error.message().contains("imported row count (1)")
+        ));
+
+        let output = directory.join("zoned-timetable.parquet");
+        let args: BuiltinArguments = RootedValues::new(vec![Value::Object(timetable)])
+            .unwrap()
+            .into();
+        futures::executor::block_on(super::super::parquetwrite_builtin(
+            None,
+            Value::string(output.to_string_lossy().into_owned()),
+            args,
+        ))
+        .unwrap();
+        let footer =
+            ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&output).unwrap())
+                .unwrap();
+        let field = footer.schema().field(0);
+        assert_eq!(field.name(), "Time");
+        assert_eq!(
+            field.data_type(),
+            &DataType::Timestamp(TimeUnit::Microsecond, Some(Arc::from(zone)))
+        );
+        assert_eq!(
+            footer.parquet_schema().column(0).logical_type_ref(),
+            Some(&LogicalType::timestamp(true, ParquetTimeUnit::MICROS))
+        );
+        drop(footer);
+        let expected = instants.map(|instant| {
+            instant.and_then(|instant| {
+                let (seconds, nanos) = instant.parts();
+                PosixInstant::new(seconds, (nanos / 1_000) * 1_000)
+            })
+        });
+        for controls in [
+            [text("OutputType"), text("timetable")],
+            [text("RowTimes"), text("Time")],
+        ] {
+            let result = read(&output, &controls);
+            assert_eq!(
+                table_variable_names_from_object(&result).unwrap(),
+                ["sample"]
+            );
+            check_axis(
+                &timetable_row_times(&result).unwrap().unwrap(),
+                &[3, 1],
+                &expected,
+            );
+        }
     }
 }

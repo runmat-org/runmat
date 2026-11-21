@@ -2,6 +2,7 @@
 use super::controls::{ParquetReadOptions, ParquetRowTimes};
 use super::*;
 use arrow_schema::{DataType, Schema, TimeUnit};
+use runmat_value::zoned_datetime::ZonedArray;
 
 // Optional identification in our writer's Arrow schema. The physical column
 // is an ordinary TIMESTAMP or TIME column for readers that ignore the hint.
@@ -162,21 +163,22 @@ fn explicit_axis(
     if validate_explicit_row_times(times, height).is_ok() {
         return Ok(times.clone());
     }
+    if let Value::Object(object) = times {
+        if let Some(instants) = ZonedArray::from_object(object).map_err(invalid_argument)? {
+            if instants.len() != height || !row_vector_shape(instants.shape(), height) {
+                return Err(invalid_axis_geometry(height));
+            }
+            return reshape_zoned_axis(runtime, object, height);
+        }
+    }
     let datetime = crate::builtins::datetime::is_datetime_object(times);
     let tensor = if datetime {
         crate::builtins::datetime::serials_from_datetime_value(times)?
     } else {
         crate::builtins::duration::duration_tensor_from_duration_value(times)?
     };
-    let shape = tensor.shape();
-    if tensor.len() != height
-        || shape.first() != Some(&1)
-        || shape.get(1) != Some(&height)
-        || shape.iter().skip(2).any(|&extent| extent != 1)
-    {
-        return Err(invalid_argument(format!(
-            "parquetread: RowTimes must be a datetime or duration vector with {height} elements"
-        )));
+    if tensor.len() != height || !row_vector_shape(tensor.shape(), height) {
+        return Err(invalid_axis_geometry(height));
     }
     let tensor = tensor.reshape(vec![height, 1]).map_err(invalid_variable)?;
     if datetime {
@@ -192,4 +194,66 @@ fn explicit_axis(
             crate::builtins::duration::duration_format_from_value(times)?,
         )
     }
+}
+
+fn row_vector_shape(shape: &[usize], height: usize) -> bool {
+    shape.first() == Some(&1)
+        && shape.get(1) == Some(&height)
+        && shape.iter().skip(2).all(|&extent| extent == 1)
+}
+
+fn invalid_axis_geometry(height: usize) -> crate::RuntimeError {
+    invalid_argument(format!(
+        "parquetread: the length of the datetime or duration RowTimes vector must match the imported row count ({height})"
+    ))
+}
+
+fn reshape_zoned_axis(
+    runtime: Option<&crate::context::RuntimeContext>,
+    source: &ObjectInstance,
+    height: usize,
+) -> BuiltinResult<Value> {
+    use runmat_types::standard::{
+        DATETIME_INSTANT_NANOS_PROPERTY, DATETIME_INSTANT_SECONDS_PROPERTY,
+    };
+
+    if source.selected_class().is_some() || source.has_native_payload() {
+        return Err(invalid_argument(
+            "parquetread: zoned RowTimes require built-in datetime storage",
+        ));
+    }
+    let plane = |name| match source.property(name) {
+        Some(Value::Tensor(tensor)) => tensor
+            .clone()
+            .reshape(vec![height, 1])
+            .map(Value::Tensor)
+            .map_err(invalid_variable),
+        _ => Err(invalid_variable(
+            "parquetread: invalid zoned RowTimes instant storage",
+        )),
+    };
+    // The two integer payloads are shared. Replace only their shape views as
+    // one object edit, retaining both the zone and the source display format.
+    let seconds = plane(DATETIME_INSTANT_SECONDS_PROPERTY)?;
+    let nanos = plane(DATETIME_INSTANT_NANOS_PROPERTY)?;
+    let mut destination = source.clone();
+    crate::execution::object::replacement::replace_properties(
+        runtime,
+        &mut destination,
+        [
+            (DATETIME_INSTANT_SECONDS_PROPERTY, &seconds),
+            (DATETIME_INSTANT_NANOS_PROPERTY, &nanos),
+        ]
+        .into_iter(),
+        |message, cause| {
+            crate::context::host_allocation::host_allocation_runtime_error(
+                runtime,
+                "RunMat:table:HostAllocation",
+                message,
+                cause,
+            )
+        },
+        invalid_variable,
+    )?;
+    Ok(Value::Object(destination))
 }

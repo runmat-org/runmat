@@ -15,7 +15,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "Categorical columns use an Arrow UTF-8 dictionary with the ordinal flag. Undefined values become nulls. RunMat records the full level order, including unused levels, and preserves the Protected flag in Arrow field metadata. Readers that ignore Arrow metadata can still read the labels as text.",
             "A cell column of string scalars or string column vectors becomes a Parquet LIST with an Arrow LargeList of LargeString values. Each table row contributes one list. An empty vector stays an empty list; missing strings remain null items. Mixed cell element classes are rejected.",
             "An unnamed-row table variable with matching height becomes a Parquet STRUCT. Its fields keep their original order and may contain flat string, character, cellstr, double, integer, or logical columns. Compression and encoding choices for the nested table apply to its physical fields.",
-            "Timetable row times are written as the first column, named for the row dimension. The column uses the default Snappy compression and automatic encoding. Data-variable controls still apply to the timetable's data variables. Read the result as a timetable with OutputType='timetable' or name the time column with RowTimes.",
+            "The writer exports timetable row times as the first column, using the row dimension name. This column uses Snappy compression and automatic encoding. Data-variable options apply to the remaining columns. Read the file with OutputType='timetable' or pass its time column name as RowTimes to restore the axis. A zoned datetime axis keeps its time zone at microsecond precision.",
             "Version accepts '2.0' or '1.0'. Version 1.0 writes uint32 columns as int64.",
         ] },
         BuiltinDocumentationSection { heading: "Compression and row groups", paragraphs: &[
@@ -23,7 +23,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             "RowGroupHeights accepts a positive group height or a vector of group heights that add up to the number of rows. The last group may be shorter when you specify a scalar. This writer cannot create an explicitly empty group in a file with data.",
         ] },
         BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
-            "Use a native Runtime and a workspace with unbounded host memory. Use single-column variables, character rows, or the supported nested table and string-list columns. Timetable row axes support unzoned datetime and durations within the Parquet TIME range. The writer does not yet support zoned timetable row axes, table row names, calendarDuration, nested timetables, deeper nested tables, other list element classes, or remote URLs.",
+            "Use a native Runtime and a workspace with unbounded host memory. Use single-column variables, character rows, or the supported nested table and string-list columns. Timetable row axes support datetime and duration; duration axes must fit the Parquet TIME range. The writer does not yet support table row names, calendarDuration, nested timetables, deeper nested tables, other list element classes, or remote URLs.",
         ] },
     ],
     examples: &[BuiltinExample {
