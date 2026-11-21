@@ -1,16 +1,19 @@
 //! The 0.7.4 syntax conversion keeps every design's meaning: each design file in the corpus
-//! parses to the same model after `scripts/design/convert-074.mjs` rewrote it.
+//! resolves to the same model after `scripts/design/convert-074.mjs` rewrote it.
 //!
 //! `syntax_074/equivalence.tsv` holds one line per file: its path under its corpus root and a
-//! digest of its model, recorded with the 0.7.2 parser before the conversion. The model is
-//! the front end's own: the CAD document JSON and its `use` lines for `.part`, `.assembly` and
-//! `.drawing`; the circuit design and the board for `.circuit` and `.circuit.layout`. Source
-//! offsets, the checkout's location and the removed version header are left out, since the
-//! conversion moves text, and
-//! words the language renamed read as their new spelling (`at_least_one` is `one_or_more`).
+//! digest of its resolved model, recorded with the 0.7.2 parser before the conversion. Each
+//! corpus root is one workspace: a CAD file is parsed in the folder scope of every design file
+//! under it, so the designs it names are bound to their files, and its model text ends with the
+//! designs, folders and libraries it names, each resolved to its file. A circuit or board ends
+//! with the files its `use` lines (or imports) resolve to. Local names, source offsets, the
+//! checkout's location and the removed version header are left out, since the conversion moves
+//! text and imports name designs by path, and words the language renamed read as their new
+//! spelling (`at_least_one` is `one_or_more`).
 //!
 //! The corpus is this repository, plus the examples repository when `RUNMAT_EXAMPLES_DIR`
-//! names its checkout. `RUNMAT_074_RECORD=1` rewrites the manifest instead of checking it.
+//! names its checkout. `RUNMAT_074_RECORD=1` rewrites the manifest instead of checking it, and
+//! `RUNMAT_074_DUMP=<dir>` writes each model text under `<dir>`.
 
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -60,7 +63,11 @@ fn scrub(debug: String) -> String {
             previous = line.to_string();
             if after_rank {
                 if let Some(rest) = trimmed.strip_prefix("offset: ") {
-                    if rest.trim_end_matches(',').chars().all(|c| c.is_ascii_digit()) {
+                    if rest
+                        .trim_end_matches(',')
+                        .chars()
+                        .all(|c| c.is_ascii_digit())
+                    {
                         return format!("{}offset: _,", &line[..line.len() - trimmed.len()]);
                     }
                 }
@@ -89,76 +96,249 @@ fn without_header(mut value: serde_json::Value) -> serde_json::Value {
     value
 }
 
-/// The model text of one design source, by its extension.
-fn model_text(path: &str, source: &str) -> String {
-    use runmat_cad::syntax;
-    let errors = |diagnostics: usize| format!("errors {diagnostics}\n");
-    if path.ends_with(".circuit.layout") {
-        let parsed = runmat_circuit::syntax::board::parse_board(path, source);
-        return errors(parsed.diagnostics.len()) + &scrub(format!("{:#?}", parsed.board));
-    }
-    if path.ends_with(".circuit") {
-        let parsed = runmat_circuit::syntax::parse_circuit(path, source);
-        return errors(parsed.diagnostics.len()) + &scrub(format!("{:#?}", parsed.design));
-    }
-    let cad = |document: serde_json::Value, uses: String, diagnostics: usize| {
-        errors(diagnostics)
-            + &serde_json::to_string_pretty(&without_header(document))
-                .unwrap()
-                .replace("\"at_least_one\"", "\"one_or_more\"")
-            + "\n"
-            + &scrub(uses)
-    };
-    if path.ends_with(".part") {
-        let parsed = syntax::parse_part(path, source);
-        return cad(
-            serde_json::to_value(&parsed.document).unwrap(),
-            format!("{:#?}", parsed.uses),
-            parsed.diagnostics.len(),
-        );
-    }
-    if path.ends_with(".assembly") {
-        let parsed = syntax::parse_assembly(path, source);
-        return cad(
-            serde_json::to_value(&parsed.document).unwrap(),
-            format!("{:#?}", parsed.uses),
-            parsed.diagnostics.len(),
-        );
-    }
-    let parsed = syntax::parse_drawing(path, source);
-    cad(
-        serde_json::to_value(&parsed.document).unwrap(),
-        format!("{:#?}", parsed.uses),
-        parsed.diagnostics.len(),
-    )
+/// One corpus root's files by workspace path (relative to the root): the design files, `.m`
+/// files and `runmat.toml` files, and the CAD folder scope over them.
+struct Workspace {
+    files: BTreeMap<String, String>,
+    scope: runmat_cad::modules::ModuleScope,
 }
 
-/// Each design file: its manifest key, its path and its corpus root as text (models hold
-/// absolute paths, and the root is written `<root>` so the checkout's location never counts).
-fn corpus() -> Vec<(String, PathBuf, String)> {
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut roots = vec![("runmat".to_string(), repo)];
-    if let Ok(examples) = std::env::var("RUNMAT_EXAMPLES_DIR") {
-        roots.push(("examples".to_string(), PathBuf::from(examples)));
-    }
-    let mut files = Vec::new();
-    for (label, root) in roots {
-        let mut found = Vec::new();
-        design_files(&root, &mut found);
-        for path in found {
-            let relative = path
-                .strip_prefix(&root)
+fn workspace(root: &Path) -> Workspace {
+    fn walk(root: &Path, at: &Path, out: &mut BTreeMap<String, String>) {
+        let Ok(entries) = std::fs::read_dir(at) else {
+            return;
+        };
+        for path in entries.flatten().map(|entry| entry.path()) {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            if path.is_dir() {
+                if !["target", "node_modules", ".git"].contains(&name) {
+                    walk(root, &path, out);
+                }
+                continue;
+            }
+            let wanted = name == "runmat.toml"
+                || name.ends_with(".m")
+                || EXTENSIONS.iter().any(|ext| name.ends_with(ext));
+            if !wanted {
+                continue;
+            }
+            let text = if name.ends_with(".m") {
+                String::new()
+            } else {
+                std::fs::read_to_string(&path).unwrap_or_default()
+            };
+            let key = path
+                .strip_prefix(root)
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/");
-            files.push((
-                format!("{label}/{relative}"),
-                path,
-                root.to_string_lossy().to_string(),
-            ));
+            out.insert(key, text);
         }
     }
-    files
+    let mut files = BTreeMap::new();
+    walk(root, root, &mut files);
+    let scope = runmat_cad::modules::ModuleScope::from_files(
+        files.iter().map(|(p, t)| (p.as_str(), t.as_str())),
+    );
+    Workspace { files, scope }
+}
+
+/// The designs, folders and libraries a CAD file names, each resolved to its file: its
+/// file-level imports and every design its model names. Local names are left out (the bound
+/// model holds the files they resolve to), and so are `.m` functions.
+fn cad_names(
+    grammar: &runmat_language::document::DocumentGrammar,
+    path: &str,
+    source: &str,
+    uses: &[runmat_cad::scope::UseDecl],
+    ws: &Workspace,
+) -> String {
+    use runmat_cad::modules::{self, folder_of};
+    let mut out = std::collections::BTreeSet::new();
+    let pin = |revision: &Option<String>| {
+        revision
+            .as_ref()
+            .map(|r| format!(" @ {r}"))
+            .unwrap_or_default()
+    };
+    let target = |kind: &str, name: &str, from: Option<&str>| {
+        // An import names a design without its kind; the declaration gives it.
+        let kind = match kind {
+            "" => ["part", "assembly", "drawing", "circuit", "material"]
+                .into_iter()
+                .find(|kind| ws.scope.locate(path, kind, name, from).is_ok())
+                .unwrap_or_default()
+                .to_string(),
+            kind => kind.to_string(),
+        };
+        match ws.scope.locate(path, &kind, name, from) {
+            Ok(file) => format!("{kind} {name} in {file}"),
+            Err(_) => format!("unresolved {name}"),
+        }
+    };
+    for u in uses {
+        match &u.symbol {
+            Some((kind, name)) => {
+                out.insert(target(kind, name, Some(&u.from)) + &pin(&u.revision));
+            }
+            None => {
+                let folder = ws
+                    .scope
+                    .module_folder(folder_of(path), &u.from)
+                    .unwrap_or_else(|_| format!("unresolved {}", u.from));
+                out.insert(format!("folder {folder}{}", pin(&u.revision)));
+            }
+        }
+    }
+    // The model before binding: an empty scope leaves every symbol as written.
+    let unbound = runmat_cad::syntax::grammar_parse_in::<serde_json::Value>(
+        grammar,
+        path,
+        source,
+        &modules::ModuleScope::default(),
+    );
+    for r in modules::references(&unbound.syntax.json) {
+        out.insert(target(&r.kind, &r.name, r.from.as_deref()));
+    }
+    out.into_iter().collect::<Vec<_>>().join("\n")
+}
+
+/// The files a circuit or board names through its `use` lines, resolved.
+fn circuit_names(
+    path: &str,
+    uses: &[(Option<(String, String)>, String)],
+    ws: &Workspace,
+) -> String {
+    use runmat_cad::modules::{folder_of, normalize};
+    let mut out = std::collections::BTreeSet::new();
+    for (symbol, from) in uses {
+        let file_path = from.ends_with(".circuit");
+        let joined = || normalize(&format!("{}/{from}", folder_of(path)));
+        match symbol {
+            Some((kind, name)) if file_path => {
+                out.insert(format!("{kind} {name} in {}", joined()));
+            }
+            Some((kind, name)) => {
+                let found =
+                    runmat_circuit::runtime::modules::locate(path, kind, name, from, &ws.files)
+                        .unwrap_or_else(|e| format!("unresolved ({e})"));
+                out.insert(format!("{kind} {name} in {found}"));
+            }
+            None if file_path => {
+                out.insert(format!("library {}", joined()));
+            }
+            None => {
+                out.insert(format!("folder {from}"));
+            }
+        }
+    }
+    out.into_iter().collect::<Vec<_>>().join("\n")
+}
+
+/// A design reference that did not resolve keeps its symbol; its `from` is left out, since the
+/// conversion writes it as a file where it can.
+fn unresolved_without_from(value: &mut serde_json::Value, key: &str) {
+    match value {
+        serde_json::Value::Object(object) => {
+            let symbolic = !object.contains_key("file")
+                && (matches!(key, "definition" | "family" | "model")
+                    || object.get("frame").and_then(|f| f.as_str()) == Some("interface"));
+            if symbolic {
+                object.remove("from");
+            }
+            for (k, v) in object.iter_mut() {
+                unresolved_without_from(v, k);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                unresolved_without_from(item, key);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The model text of one design source (`path` is its workspace path), by its extension.
+fn model_text(path: &str, source: &str, ws: &Workspace) -> String {
+    use runmat_cad::syntax::{self, grammar_parse_in};
+    let errors = |diagnostics: usize| format!("errors {diagnostics}\n");
+    if path.ends_with(".circuit.layout") {
+        let parsed = runmat_circuit::syntax::board::parse_board(path, source);
+        let uses: Vec<_> = parsed
+            .uses
+            .iter()
+            .map(|u| (u.symbol.clone(), u.from.clone()))
+            .collect();
+        return errors(parsed.diagnostics.len())
+            + &scrub(format!("{:#?}", parsed.board))
+            + "\n"
+            + &circuit_names(path, &uses, ws);
+    }
+    if path.ends_with(".circuit") {
+        let parsed = runmat_circuit::syntax::parse_circuit(path, source);
+        let mut design = parsed.design;
+        let uses: Vec<_> = design
+            .as_mut()
+            .map(|d| std::mem::take(&mut d.uses))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|u| (u.symbol, u.from))
+            .collect();
+        return errors(parsed.diagnostics.len())
+            + &scrub(format!("{design:#?}"))
+            + "\n"
+            + &circuit_names(path, &uses, ws);
+    }
+    let grammar = if path.ends_with(".part") {
+        &syntax::PART
+    } else if path.ends_with(".assembly") {
+        &syntax::ASSEMBLY
+    } else {
+        &syntax::DRAWING
+    };
+    let parsed = grammar_parse_in::<serde_json::Value>(grammar, path, source, &ws.scope);
+    // The lowered model through the typed model, as a run reads it. A symbol that does not
+    // resolve stays as written, so the rest of the model still counts.
+    // A file with a syntax error is not bound by the parse; bind it here so the designs it
+    // names compare by file all the same (binding is idempotent).
+    let mut json = parsed.syntax.json.clone();
+    runmat_cad::modules::bind(&mut json, path, &ws.scope);
+    let mut raw = without_header(json.decode().unwrap_or_default());
+    unresolved_without_from(&mut raw, "");
+    let typed = if path.ends_with(".part") {
+        serde_json::from_value::<runmat_cad::model::PartDocument>(raw.clone())
+            .and_then(serde_json::to_value)
+    } else if path.ends_with(".assembly") {
+        serde_json::from_value::<runmat_cad::assembly::model::AssemblyDocument>(raw.clone())
+            .and_then(serde_json::to_value)
+    } else {
+        serde_json::from_value::<runmat_cad::drawing::DrawingDocument>(raw.clone())
+            .and_then(serde_json::to_value)
+    };
+    let model = match typed {
+        Ok(model) => model,
+        Err(error) => serde_json::json!({ "untyped": raw, "error": error.to_string() }),
+    };
+    errors(parsed.diagnostics.len())
+        + &serde_json::to_string_pretty(&without_header(model))
+            .unwrap()
+            .replace("\"at_least_one\"", "\"one_or_more\"")
+        + "\n"
+        + &cad_names(grammar, path, source, &parsed.uses, ws)
+}
+
+/// Each corpus root: its label and folder.
+fn roots() -> Vec<(String, PathBuf)> {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut roots = vec![("runmat".to_string(), repo.canonicalize().unwrap())];
+    if let Ok(examples) = std::env::var("RUNMAT_EXAMPLES_DIR") {
+        roots.push(("examples".to_string(), PathBuf::from(examples)));
+    }
+    roots
 }
 
 fn digest(text: &str) -> String {
@@ -170,15 +350,27 @@ fn every_converted_design_parses_to_the_model_it_had_before() {
     let manifest_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(MANIFEST);
     let mut digests = BTreeMap::new();
     let dump = std::env::var("RUNMAT_074_DUMP").ok();
-    for (key, path, root) in corpus() {
-        let source = std::fs::read_to_string(&path).unwrap();
-        let text = model_text(&path.to_string_lossy(), &source).replace(&root, "<root>");
-        if let Some(dir) = &dump {
-            let out = Path::new(dir).join(&key);
-            std::fs::create_dir_all(out.parent().unwrap()).unwrap();
-            std::fs::write(out, &text).unwrap();
+    for (label, root) in roots() {
+        let ws = workspace(&root);
+        let mut found = Vec::new();
+        design_files(&root, &mut found);
+        let root_text = root.to_string_lossy().to_string();
+        for path in found {
+            let relative = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let key = format!("{label}/{relative}");
+            let source = std::fs::read_to_string(&path).unwrap();
+            let text = model_text(&relative, &source, &ws).replace(&root_text, "<root>");
+            if let Some(dir) = &dump {
+                let out = Path::new(dir).join(&key);
+                std::fs::create_dir_all(out.parent().unwrap()).unwrap();
+                std::fs::write(out, &text).unwrap();
+            }
+            digests.insert(key, digest(&text));
         }
-        digests.insert(key, digest(&text));
     }
     if std::env::var("RUNMAT_074_RECORD").as_deref() == Ok("1") {
         let text: String = digests

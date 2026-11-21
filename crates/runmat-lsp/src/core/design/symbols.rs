@@ -380,6 +380,37 @@ fn collect(
                     ));
                 }
             }
+            NodeKind::Import => {
+                let import =
+                    runmat_language::ast::Import::cast(child.clone()).expect("an import node");
+                let path = import.path();
+                let kind = path
+                    .as_deref()
+                    .and_then(runmat_language::document::kind_of_path)
+                    .unwrap_or("import")
+                    .to_string();
+                let named: Vec<runmat_language::ast::Name> = match import.namespace() {
+                    Some(namespace) => vec![namespace],
+                    None => import
+                        .specs()
+                        .into_iter()
+                        .map(|spec| spec.alias.unwrap_or(spec.name))
+                        .collect(),
+                };
+                for name in named {
+                    push(
+                        table,
+                        Symbol {
+                            kind: kind.clone(),
+                            name: name.text(),
+                            name_span: name_span(source, name.syntax()),
+                            span: child.trimmed_span(),
+                            parent,
+                            path: path.clone(),
+                        },
+                    );
+                }
+            }
             NodeKind::UseDeclaration => {
                 let u =
                     runmat_language::ast::UseDeclaration::cast(child.clone()).expect("a use node");

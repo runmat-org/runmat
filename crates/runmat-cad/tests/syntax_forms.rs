@@ -326,11 +326,11 @@ fn occurrences_are_use_statements_with_overrides() {
     assert!(d.occurrences[0].source.definition.part.is_none());
     let printed = runmat_cad::syntax::print_assembly(&d, &[]).unwrap();
     assert!(
-        printed.contains("    use part bracket from \"./parts\" as left {\n"),
+        printed.contains("    use part bracket from \"./parts/bracket.part\" as left {\n"),
         "{printed}"
     );
     assert!(
-        printed.contains("    use part plate from \"./parts\" @ \"R3\" as right\n"),
+        printed.contains("    use part plate from \"./parts/bracket.part\" @ \"R3\" as right\n"),
         "{printed}"
     );
     let back = parse_rig(&printed);
@@ -339,12 +339,14 @@ fn occurrences_are_use_statements_with_overrides() {
 }
 
 /// A fastener rule's family names its design as an occurrence does (`{ kind = part, name,
-/// from }`), resolves to the declaring file, and prints back by name.
+/// from }`), resolves to the declaring file, and prints back with that file.
 #[test]
 fn a_fastener_family_names_its_design() {
     let source = std::fs::read_to_string(corpus().join("documents/synth2.assembly")).unwrap();
     assert!(
-        source.contains("family = { kind = part, name = hi_lok, from = \"../library/fasteners\" }"),
+        source.contains(
+            "family = { kind = part, name = hi_lok, from = \"../library/fasteners/hi-lok.part\" }"
+        ),
         "{source}"
     );
     let model: serde_json::Value = serde_json::from_str(
@@ -360,8 +362,9 @@ fn a_fastener_family_names_its_design() {
     );
     let printed = syntax::print_assembly(&document, &parsed.uses).unwrap();
     assert!(
-        printed
-            .contains("family = { kind = part, name = hi_lok, from = \"../library/fasteners\" }"),
+        printed.contains(
+            "family = { kind = part, name = hi_lok, from = \"../library/fasteners/hi-lok.part\" }"
+        ),
         "{printed}"
     );
 }
@@ -656,7 +659,7 @@ fn occurrence_overrides_read_and_print_as_override_blocks() {
     for line in [
         "        override \"rib@ribs[3]/clip\" {\n",
         "            input.thickness = 2 mm\n",
-        "        override spar {\n            replace = part(spar, from = \"./parts\", revision = \"B\")\n        }\n",
+        "        override spar {\n            replace = part(spar, from = \"./parts/spar_b.part\", revision = \"B\")\n        }\n",
         "        override \"rib@ribs[7]\" {\n            suppressed = true\n        }\n",
     ] {
         assert!(printed.contains(line), "{line}\n---\n{printed}");

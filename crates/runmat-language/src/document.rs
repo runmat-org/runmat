@@ -392,10 +392,20 @@ pub fn parse_document(
                 Ok(item) => uses.push(item),
                 Err(error) => parse.diagnostics.push(error),
             },
+            Item::Import(import) if import.is_list_form() && !import.is_export() => {
+                uses.extend(import_items(&import))
+            }
+            Item::Import(import) if import.is_export() => parse.diagnostics.push(diagnostic(
+                import.span(),
+                format!(
+                    "a {} has no re-exports; `export {{ … }} from` belongs in a module",
+                    grammar.dialect.spec().label.to_lowercase()
+                ),
+            )),
             Item::Import(import) => parse.diagnostics.push(diagnostic(
                 import.span(),
                 format!(
-                    "a {} reads other files with `use`, not `import`",
+                    "a {} imports with `import {{ <name> }} from \"<path>\"`; the kind comes from the file",
                     grammar.dialect.spec().label.to_lowercase()
                 ),
             )),
@@ -450,6 +460,107 @@ pub fn parse_document(
         block: parse.block,
         entries: parse.entries,
     }
+}
+
+/// The kind of design a file path names, by its extension (`./arm.part` → `part`); `None` for a
+/// folder or any other file.
+pub fn kind_of_path(path: &str) -> Option<&'static str> {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".circuit.layout") {
+        return None;
+    }
+    ["part", "assembly", "drawing", "circuit"]
+        .into_iter()
+        .find(|kind| lower.ends_with(&format!(".{kind}")))
+}
+
+/// The `use` items an `import` line stands for: one per imported name (its kind left for the
+/// resolver when the path is a folder), or the folder or file under a namespace for `* as x`.
+pub fn import_items(import: &ast::Import) -> Vec<UseItem> {
+    let Some(from) = import.path() else {
+        return Vec::new();
+    };
+    let revision = import.pin();
+    let span = import.span();
+    if let Some(namespace) = import.namespace() {
+        return vec![UseItem {
+            symbol: None,
+            from,
+            alias: Some(namespace.text()),
+            revision,
+            span,
+        }];
+    }
+    let kind = kind_of_path(&from).unwrap_or_default().to_string();
+    import
+        .specs()
+        .into_iter()
+        .map(|spec| UseItem {
+            symbol: Some((kind.clone(), spec.name.text())),
+            from: from.clone(),
+            alias: spec.alias.map(|alias| alias.text()),
+            revision: revision.clone(),
+            span,
+        })
+        .collect()
+}
+
+/// Import lines for `items`: the names one path gives, on one line each path and pin, in the
+/// order the paths first appear.
+pub fn print_imports(items: &[UseItem]) -> Vec<String> {
+    // (path, pin) → the names it gives.
+    type Line = ((String, Option<String>), Vec<String>);
+    let mut lines: Vec<Line> = Vec::new();
+    let mut out_of_order: Vec<(usize, String)> = Vec::new();
+    for item in items {
+        let pin = item
+            .revision
+            .as_ref()
+            .map(|revision| format!(" @ {}", quote(revision)))
+            .unwrap_or_default();
+        match &item.symbol {
+            None => out_of_order.push((
+                lines.len(),
+                format!(
+                    "import * as {} from {}{pin}",
+                    item.alias.clone().unwrap_or_else(|| "lib".into()),
+                    quote(&item.from)
+                ),
+            )),
+            Some((_, name)) => {
+                let spec = match &item.alias {
+                    Some(alias) if alias != name => format!("{name} as {alias}"),
+                    _ => name.clone(),
+                };
+                let key = (item.from.clone(), item.revision.clone());
+                match lines.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, specs)) => {
+                        if !specs.contains(&spec) {
+                            specs.push(spec)
+                        }
+                    }
+                    None => lines.push((key, vec![spec])),
+                }
+            }
+        }
+    }
+    let mut out: Vec<String> = lines
+        .into_iter()
+        .map(|((from, revision), specs)| {
+            let pin = revision
+                .map(|revision| format!(" @ {}", quote(&revision)))
+                .unwrap_or_default();
+            format!(
+                "import {{ {} }} from {}{pin}",
+                specs.join(", "),
+                quote(&from)
+            )
+        })
+        .collect();
+    for (at, line) in out_of_order.into_iter().rev() {
+        out.insert(at.min(out.len()), line);
+    }
+    out
 }
 
 fn use_item(declaration: &ast::UseDeclaration) -> Result<UseItem, FeaSyntaxDiagnostic> {

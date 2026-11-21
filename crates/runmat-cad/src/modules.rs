@@ -34,7 +34,10 @@ use runmat_language::{parse_source, Dialect};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod file_form;
+mod written;
 pub use file_form::relative;
+use written::from_text;
+pub use written::{file_text, with_written_froms, written_froms};
 
 /// The workspace paths every design file type names files by.
 pub use runmat_language::semantic::workspace_path::{
@@ -101,6 +104,16 @@ pub fn scan(path: &str, text: &str) -> FileHeader {
                         }
                         _ => {}
                     }
+                }
+            }
+            Item::Import(import) if import.is_list_form() && !import.is_export() => {
+                for u in runmat_language::document::import_items(&import) {
+                    out.uses.push(UseDecl {
+                        symbol: u.symbol,
+                        from: u.from,
+                        alias: u.alias,
+                        revision: u.revision,
+                    });
                 }
             }
             Item::Use(u) => {
@@ -257,6 +270,10 @@ impl ModuleScope {
         name: &str,
         from: Option<&str>,
     ) -> Result<String, String> {
+        if kind.is_empty() {
+            let kind = self.kind_of(doc, name, from)?;
+            return self.locate(doc, &kind, name, from);
+        }
         let folder = folder_of(doc).to_string();
         if let Some(f) = from.filter(|f| is_file_path(f)) {
             return self.locate_in_file(&folder, kind, name, f);
@@ -616,6 +633,8 @@ pub fn module_text(doc: &str, file: &str) -> Option<String> {
 /// - a `definition` (`{kind, file, part?}`) → `{kind, name, from?}`;
 /// - an interface frame (`{frame = interface, file, …}`) → `{frame = interface, part, from?, …}`;
 /// - a drawing `model` (`{file, …}`) → `{<kind> = name, from?, …}`.
+///
+/// `from` names the file ([`file_text`]); a design in the same folder has none.
 pub fn unbound(key: &str, value: &Json, doc: &str) -> Option<Json> {
     let Json::Object(obj) = value else {
         return None;
@@ -644,8 +663,8 @@ pub fn unbound(key: &str, value: &Json, doc: &str) -> Option<Json> {
     };
     take(&mut obj, "file");
     put_first(&mut obj, after, name_key, Json::String(name));
-    if let Some(f) = module_text(doc, &file) {
-        put_first(&mut obj, Some(name_key), "from", Json::String(f));
+    if let Some(from) = from_text(doc, &file) {
+        put_first(&mut obj, Some(name_key), "from", Json::String(from));
     }
     Some(Json::Object(obj))
 }

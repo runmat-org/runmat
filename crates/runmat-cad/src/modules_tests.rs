@@ -73,6 +73,7 @@ fn printing_writes_the_module_form_and_reads_back() {
         .document
         .unwrap();
     let text = print_assembly(&doc, &[]).unwrap();
+    // A design in another folder prints with its file; a package stays a package.
     assert!(text.contains("use part seat_frame as seat"), "{text}");
     assert!(
         text.contains("use part rivet from hardware as rivet"),
@@ -83,10 +84,9 @@ fn printing_writes_the_module_form_and_reads_back() {
         "{text}"
     );
     assert!(
-        text.contains("use part skeleton from \"..\" as skeleton"),
+        text.contains("use part skeleton from \"../skeleton.part\" as skeleton"),
         "{text}"
     );
-    assert!(!text.contains(".part\""), "no file paths: {text}");
     let again = parse_assembly_in("/p/cabin/cabin.assembly", &text, &scope);
     assert!(
         again.diagnostics.is_empty(),
@@ -165,11 +165,11 @@ fn interface_frames_and_drawing_models_name_designs() {
     assert!(json.contains("\"file\":\"/p/skeleton.part\""), "{json}");
     let printed = print_assembly(&doc, &[]).unwrap();
     assert!(
-        printed.contains("frame = interface, part = skeleton"),
+        printed.contains("frame = interface, part = skeleton, name = cabin"),
         "{printed}"
     );
     assert!(
-        printed.contains("use assembly cabin from \"./cabin\" as cabin"),
+        printed.contains("use assembly cabin from \"./cabin/cabin.assembly\" as cabin"),
         "{printed}"
     );
 
@@ -250,7 +250,8 @@ fn a_nearer_package_shadows_an_outer_one() {
 }
 
 /// An override's replacement names its design the same way an occurrence does: by name in this
-/// folder, or `from` a folder or package. It binds to the file and prints back by name.
+/// folder, or `from` a folder or package. It binds to the file and prints back by name, with
+/// the file when it is in another folder.
 #[test]
 fn a_replacement_names_its_design_by_symbol() {
     let text = "assembly cabin {\n    use assembly row as row {\n        override seat {\n            replace = part(galley)\n        }\n        override bolt {\n            replace = part(rivet, from = hardware, revision = \"B\")\n        }\n    }\n}\n";
@@ -353,5 +354,58 @@ fn a_design_named_by_a_file_key_is_an_error_that_says_to_name_the_design() {
             &"name the design: write `model = { part = bracket }`, not the file \"bracket.part\""
         ),
         "{messages:?}"
+    );
+}
+
+#[test]
+fn imports_name_designs_without_their_kind() {
+    let text = r#"import { seat_frame, galley as kitchen } from "./cabin"
+import { skeleton } from "./skeleton.part"
+import * as hw from "./+hardware"
+
+assembly top {
+    use part seat_frame from "./cabin/seat_frame.part" as seat
+}
+"#;
+    let scope = scope_with(&[("/p/top.assembly", text)]);
+    let parsed = parse_assembly_in("/p/top.assembly", text, &scope);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    // (symbol, path, alias) per imported name.
+    type Imported<'a> = (Option<(String, String)>, &'a str, Option<&'a str>);
+    let uses: Vec<Imported> = parsed
+        .uses
+        .iter()
+        .map(|u| (u.symbol.clone(), u.from.as_str(), u.alias.as_deref()))
+        .collect();
+    let named = |kind: &str, name: &str| Some((kind.to_string(), name.to_string()));
+    assert_eq!(
+        uses,
+        [
+            (named("", "seat_frame"), "./cabin", None),
+            (named("", "galley"), "./cabin", Some("kitchen")),
+            (named("part", "skeleton"), "./skeleton.part", None),
+            (None, "./+hardware", Some("hw")),
+        ]
+    );
+    // The kind comes from the declaration, through a folder or a file.
+    assert_eq!(
+        scope.kind_of("/p/top.assembly", "galley", Some("./cabin")),
+        Ok("part".to_string())
+    );
+    assert_eq!(
+        scope.locate("/p/top.assembly", "", "galley", Some("./cabin")),
+        Ok("/p/cabin/galley.part".to_string())
+    );
+    assert_eq!(
+        scope.locate("/p/top.assembly", "", "skeleton", Some("./skeleton.part")),
+        Ok("/p/skeleton.part".to_string())
+    );
+    assert!(scope
+        .kind_of("/p/top.assembly", "missing", Some("./cabin"))
+        .is_err());
+    // The folder scan reads imports too: `hw` is a folder alias of `/p`.
+    assert_eq!(
+        scope.module_folder("/p", "hw"),
+        Ok("/p/+hardware".to_string())
     );
 }

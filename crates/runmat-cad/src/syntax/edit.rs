@@ -181,7 +181,11 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
     if !old.is_valid() {
         return Err(EditFailure::Invalid(old.diagnostics));
     }
-    let printed = print_with(grammar, new, uses).map_err(EditFailure::Print)?;
+    // Designs print as the source names them, so statements the edit leaves alone keep their
+    // text.
+    let froms = crate::modules::written_froms(grammar, path, source, scope);
+    let printed = crate::modules::with_written_froms(froms, || print_with(grammar, new, uses))
+        .map_err(EditFailure::Print)?;
     let fresh = grammar_parse_in::<T>(grammar, path, &printed, scope);
     if fresh.document.as_ref() != Some(new) {
         return Err(EditFailure::Print(PrintError(

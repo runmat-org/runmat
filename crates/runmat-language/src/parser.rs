@@ -239,7 +239,12 @@ headers start design files such as `.part` and `.assembly`)"
         let mut parens = 0usize;
         let mut brackets = 0usize;
         let mut records = 0usize;
-        let mut saw_relation = false;
+        // `import { a, b } from "…"` and `export { a } from "…"`: the braces hold names.
+        let mut saw_relation = self.at(start, FeaTokenKind::Keyword(FeaKeyword::Import))
+            || (self.lexeme(start) == "export"
+                && self
+                    .next_significant(start + 1)
+                    .is_some_and(|index| self.at(index, FeaTokenKind::LeftBrace)));
         loop {
             match self.kind(cursor) {
                 Some(FeaTokenKind::EndOfFile) => return BlockMemberEnd::Close(cursor),

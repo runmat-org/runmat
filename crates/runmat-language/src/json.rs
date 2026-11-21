@@ -667,6 +667,16 @@ pub fn print_record(entries: &[(String, Json)], hook: &dyn ValueSyntax, depth: u
                 {
                     tag.clone()
                 }
+                // A first entry holding a variant with no fields (`columns = [{ column =
+                // item() }]`) prints as a call, so it doesn't read as the record's own tag.
+                Json::Object(fields)
+                    if index == 0
+                        && fields.len() == 1
+                        && hook.tag_field(None, key) == Some(fields[0].0.as_str())
+                        && fields[0].1.as_str().is_some_and(is_identifier) =>
+                {
+                    format!("{}()", fields[0].1.as_str().unwrap_or_default())
+                }
                 _ => print_field(key, value, hook, None, depth + 1),
             };
             format!("{} = {text}", print_key(key))

@@ -78,6 +78,16 @@ impl FeaParser {
                             self.tree
                                 .node(NodeKind::Declaration, range.start, range.end);
                         }
+                    } else if self.at(start, FeaTokenKind::Keyword(FeaKeyword::Import))
+                        || (word == GenericForm::Publish.word()
+                            && significant
+                                .get(1)
+                                .is_some_and(|index| self.at(*index, FeaTokenKind::LeftBrace)))
+                    {
+                        self.parse_design_import(&significant);
+                        if let Some(range) = range {
+                            self.tree.node(NodeKind::Import, range.start, range.end);
+                        }
                     } else if self.at(start, FeaTokenKind::Keyword(FeaKeyword::Import)) {
                         if self.parse_import(start, end).is_some() {
                             if let Some(range) = range {
@@ -91,7 +101,7 @@ impl FeaParser {
                             kind: FeaSyntaxDiagnosticKind::ExpectedDeclaration,
                             span: self.token(start).span,
                             message: format!(
-                                "expected a version header, `use`, `import` or a declaration ({})",
+                                "expected `import` or a declaration ({})",
                                 quoted_list(dialect.spec().declarations)
                             ),
                         });
@@ -652,6 +662,117 @@ impl FeaParser {
         match body_end {
             Some(next) => self.tree.node(NodeKind::UseDeclaration, start, next),
             None => self.tree.node_over(NodeKind::UseDeclaration, &significant),
+        }
+    }
+
+    /// `import { a, b as c } from "<path>" [@ "<pin>"]`, `import * as x from "<path>" [@ "<pin>"]`
+    /// and the re-export `export { a } from "<path>"`.
+    fn parse_design_import(&mut self, significant: &[usize]) {
+        let word = self.lexeme(significant[0]).to_string();
+        let usage = format!(
+            "`{word}` takes `{{ <name> [as <name>], … }} from \"<path>\"`{}",
+            if word == "import" {
+                " or `* as <name> from \"<path>\"`"
+            } else {
+                ""
+            }
+        );
+        let fail = |parser: &mut FeaParser, index: usize| {
+            parser.diagnostics.push(FeaSyntaxDiagnostic {
+                kind: FeaSyntaxDiagnosticKind::ExpectedToken,
+                span: parser.token(index).span,
+                message: usage.clone(),
+            });
+        };
+        let mut cursor;
+        match significant.get(1).map(|index| self.kind(*index)) {
+            Some(Some(FeaTokenKind::Star)) if word == "import" => {
+                if significant
+                    .get(2)
+                    .is_none_or(|index| self.lexeme(*index) != "as")
+                {
+                    return fail(self, significant[1]);
+                }
+                self.required_name(significant, 3, "expected a name after `as`");
+                cursor = 4;
+            }
+            Some(Some(FeaTokenKind::LeftBrace)) => {
+                cursor = 2;
+                let mut names = 0;
+                loop {
+                    let Some(index) = significant.get(cursor).copied() else {
+                        return fail(self, significant[0]);
+                    };
+                    if self.at(index, FeaTokenKind::RightBrace) {
+                        cursor += 1;
+                        break;
+                    }
+                    if !is_name_token_at(self, index) {
+                        return fail(self, index);
+                    }
+                    self.tree.node(NodeKind::Name, index, index + 1);
+                    names += 1;
+                    cursor += 1;
+                    if significant
+                        .get(cursor)
+                        .is_some_and(|index| self.lexeme(*index) == "as")
+                    {
+                        self.required_name(significant, cursor + 1, "expected a name after `as`");
+                        cursor += 2;
+                    }
+                    if significant
+                        .get(cursor)
+                        .is_some_and(|index| self.at(*index, FeaTokenKind::Comma))
+                    {
+                        cursor += 1;
+                    }
+                }
+                if names == 0 {
+                    return fail(self, significant[1]);
+                }
+            }
+            _ => return fail(self, *significant.get(1).unwrap_or(&significant[0])),
+        }
+        match significant.get(cursor) {
+            Some(index) if self.at(*index, FeaTokenKind::Keyword(FeaKeyword::From)) => {}
+            Some(index) => return fail(self, *index),
+            None => return fail(self, significant[0]),
+        }
+        match significant.get(cursor + 1) {
+            Some(index) if self.at(*index, FeaTokenKind::String) => {
+                self.tree.node(NodeKind::StringLiteral, *index, *index + 1);
+            }
+            _ => {
+                self.diagnostics.push(FeaSyntaxDiagnostic {
+                    kind: FeaSyntaxDiagnosticKind::ExpectedString,
+                    span: self.token(significant[cursor]).span,
+                    message: "expected a quoted path after `from`".into(),
+                });
+                return;
+            }
+        }
+        cursor += 2;
+        if significant
+            .get(cursor)
+            .is_some_and(|index| self.at(*index, FeaTokenKind::At))
+        {
+            match significant.get(cursor + 1) {
+                Some(pin) if self.at(*pin, FeaTokenKind::String) => {
+                    self.tree.node(NodeKind::Version, *pin, *pin + 1);
+                    cursor += 2;
+                }
+                _ => {
+                    self.diagnostics.push(FeaSyntaxDiagnostic {
+                        kind: FeaSyntaxDiagnosticKind::ExpectedString,
+                        span: self.token(significant[cursor]).span,
+                        message: "expected a quoted revision after `@`".into(),
+                    });
+                    return;
+                }
+            }
+        }
+        if let Some(extra) = significant.get(cursor) {
+            self.invalid_after_expression(*extra);
         }
     }
 

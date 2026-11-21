@@ -472,7 +472,7 @@ fn a_radius_dimension_carries_its_arc_radius() {
 #[test]
 fn a_parts_list_prints_files_relative_to_the_project() {
     let pair = "assembly pair {\n    use part bracket from \"../parts\" as a\n    use part bracket from \"../parts\" as b {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
-    let drawing = "drawing pair {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 5], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = { assembly = pair, from = \"../assemblies\" }, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\", spec = { structure = parts_only, columns = [{ column = item }, { column = definition }, { column = quantity }] })\n}\n";
+    let drawing = "drawing pair {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 5], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = { assembly = pair, from = \"../assemblies\" }, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\", spec = { structure = parts_only, columns = [{ column = item() }, { column = definition() }, { column = quantity() }] })\n}\n";
     let files: Files = [
         ("/w/proj/runmat.toml".to_owned(), String::new()),
         ("/w/proj/parts/bracket.part".to_owned(), BRACKET.to_owned()),
@@ -501,7 +501,7 @@ fn a_parts_list_prints_files_relative_to_the_project() {
 fn a_part_with_two_outputs_is_two_parts_list_items() {
     let unit = "part unit {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature screen = extrude(profile = sketch.s, distance = 2 mm)\n    sketch t on origin.xy {\n        c = circle(center = [40 mm, 0 mm], radius = 10 mm)\n    }\n    feature case = extrude(profile = sketch.t, distance = 5 mm)\n    output screen = { body = feature.screen.body, part_number = \"U-1\", material = \"glass\" }\n    output case = { body = feature.case.body, part_number = \"U-2\", material = \"aluminum_6061\" }\n}\n";
     let rig = "assembly rig {\n    use part unit as unit\n}\n";
-    let drawing = "drawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = { assembly = rig }, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\", spec = { structure = parts_only, columns = [{ column = item }, { column = part_number }, { column = description }, { column = material }, { column = quantity }] })\n}\n";
+    let drawing = "drawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = { assembly = rig }, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\", spec = { structure = parts_only, columns = [{ column = item() }, { column = part_number() }, { column = description() }, { column = material() }, { column = quantity() }] })\n}\n";
     let files: Files = [
         ("/p/unit.part".to_owned(), unit.to_owned()),
         ("/p/rig.assembly".to_owned(), rig.to_owned()),

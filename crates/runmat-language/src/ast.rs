@@ -199,7 +199,76 @@ impl UseDeclaration {
     }
 }
 
+/// One name an `import { … }` or `export { … }` list holds: `name` or `name as alias`.
+#[derive(Debug, Clone)]
+pub struct ImportSpec {
+    pub name: Name,
+    pub alias: Option<Name>,
+}
+
 impl Import {
+    /// Whether this is a design file's import (`import { a } from …`, `import * as x from …`)
+    /// or re-export (`export { a } from …`), not a `.fea` `import <kind> <name> from …`.
+    pub fn is_list_form(&self) -> bool {
+        let tokens = direct_tokens(&self.0);
+        tokens.first().is_some_and(|token| token.text() == "export")
+            || tokens.get(1).is_some_and(|token| {
+                matches!(token.kind(), FeaTokenKind::LeftBrace | FeaTokenKind::Star)
+            })
+    }
+
+    /// Whether the line re-exports (`export { a } from …`).
+    pub fn is_export(&self) -> bool {
+        direct_tokens(&self.0)
+            .first()
+            .is_some_and(|token| token.text() == "export")
+    }
+
+    /// `import * as <name>`: the namespace name.
+    pub fn namespace(&self) -> Option<Name> {
+        let tokens = direct_tokens(&self.0);
+        if !tokens
+            .get(1)
+            .is_some_and(|token| token.kind() == FeaTokenKind::Star)
+        {
+            return None;
+        }
+        self.0.children().find_map(Name::cast)
+    }
+
+    /// The names a `{ … }` list holds, each with its local alias.
+    pub fn specs(&self) -> Vec<ImportSpec> {
+        if self.namespace().is_some() || !self.is_list_form() {
+            return Vec::new();
+        }
+        let aliases: Vec<usize> = direct_tokens(&self.0)
+            .iter()
+            .filter(|token| token.text() == "as")
+            .map(|token| token.span().start)
+            .collect();
+        let mut out: Vec<ImportSpec> = Vec::new();
+        for name in self.0.children().filter_map(Name::cast) {
+            let start = name.span().start;
+            let follows_as = out.last().is_some_and(|last| {
+                last.alias.is_none()
+                    && aliases
+                        .iter()
+                        .any(|at| *at > last.name.span().start && *at < start)
+            });
+            match out.last_mut() {
+                Some(last) if follows_as => last.alias = Some(name),
+                _ => out.push(ImportSpec { name, alias: None }),
+            }
+        }
+        out
+    }
+
+    /// The revision pin: `@ "R3"`.
+    pub fn pin(&self) -> Option<String> {
+        let node = self.0.child(NodeKind::Version)?;
+        Some(decode_string(node.first_child_token()?.text()))
+    }
+
     pub fn kind(&self) -> Option<String> {
         direct_tokens(&self.0)
             .get(1)

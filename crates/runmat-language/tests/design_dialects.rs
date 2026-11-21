@@ -292,3 +292,58 @@ fn references_take_quoted_segments_and_scopes_take_the_assign_relation() {
         matches!(assign.target(), Some(Expr::Reference(r)) if r.segments() == ["feature", "pipe", "body"])
     );
 }
+
+#[test]
+fn design_files_import_names_and_namespaces() {
+    let source = "import { seat_frame, galley as kitchen, } from \"./cabin\" @ \"R3\"\nimport * as hw from \"./+hardware\"\nimport {\n    skeleton\n} from \"./skeleton.part\"\n\nassembly top {\n}\n";
+    let syntax = parse_source(Dialect::Assembly, source);
+    assert!(syntax.diagnostics.is_empty(), "{:?}", syntax.diagnostics);
+    assert_eq!(syntax.syntax().text(), source);
+    let imports: Vec<ast::Import> = syntax
+        .file()
+        .items()
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Import(import) => Some(import),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(imports.len(), 3);
+    let specs: Vec<(String, Option<String>)> = imports[0]
+        .specs()
+        .into_iter()
+        .map(|spec| (spec.name.text(), spec.alias.map(|alias| alias.text())))
+        .collect();
+    assert_eq!(
+        specs,
+        [
+            ("seat_frame".to_string(), None),
+            ("galley".to_string(), Some("kitchen".to_string()))
+        ]
+    );
+    assert_eq!(imports[0].path().as_deref(), Some("./cabin"));
+    assert_eq!(imports[0].pin().as_deref(), Some("R3"));
+    assert_eq!(
+        imports[1].namespace().map(|n| n.text()).as_deref(),
+        Some("hw")
+    );
+    assert!(imports[1].specs().is_empty());
+    assert_eq!(imports[2].specs()[0].name.text(), "skeleton");
+
+    for (bad, message) in [
+        ("import { } from \"./a\"\npart p {\n}\n", "takes `{ <name>"),
+        ("import { a } \"./a\"\npart p {\n}\n", "takes `{ <name>"),
+        ("import { a } from cabin\npart p {\n}\n", "quoted path"),
+        ("import * from \"./a\"\npart p {\n}\n", "takes `{ <name>"),
+    ] {
+        let syntax = parse_source(Dialect::Part, bad);
+        assert!(
+            syntax
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains(message)),
+            "{bad}: {:?}",
+            syntax.diagnostics
+        );
+    }
+}

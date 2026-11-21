@@ -34,6 +34,8 @@ export const RULES = [
   ['connect', 'A circuit connection is a relation: `connect = [a, b]` becomes `connect [a, b]`.'],
   ['endpoint', 'An endpoint written as a string is a reference with quoted segments: `"R1.1"` becomes `R1."1"`, `"net.+5V"` becomes `net."+5V"`.'],
   ['assign', 'A body\'s own material is a relation: `material = { body = feature.x.body, material = material.pex }` becomes `assign material.pex to feature.x.body`.'],
+  ['columns', 'A BOM column with no settings is a call: `{ column = { column = item } }` becomes `{ column = item() }`.'],
+  ['paths', 'A design named from another folder names its file: `use part arm from "./parts" as a` becomes `use part arm from "./parts/arm.part" as a`, and `model = { part = arm, from = "../arm" }` becomes `model = { part = arm, from = "../arm/arm.part" }`. A design in the same folder and a package (`from hardware`) stay as written.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -552,6 +554,9 @@ class Converter {
 /** Converts one design source. Returns `{ text, rules }`. */
 export function convertDesignSource(text, dialect) {
   if (!DIALECTS.includes(dialect)) throw new Error(`unknown dialect ${dialect}`);
+  // A BOM column entry holds a variant tagged by its own key: `{ column = item() }`, so it
+  // doesn't read as a record tagged by its first entry.
+  text = text.replace(/\{ column = \{ column = ([a-z_]+) \} \}/g, (_, column) => `{ column = ${column}() }`);
   const converter = new Converter(text, dialect);
   // Sketch scopes never hold option words: mark them by pre-scan.
   let out = converter.run();
@@ -795,6 +800,110 @@ export function assignments(text) {
   return out;
 }
 
+// ---------------------------------------------------------------------------------------
+// Designs named by file
+
+const DESIGN_EXTENSIONS = ['part', 'assembly', 'drawing'];
+
+/** Folder access on disk, for `designPaths`: `list(folder)` gives `[name, text]` pairs. */
+export const fileFolders = {
+  list(folder) {
+    try {
+      return fs.readdirSync(folder)
+        .filter((name) => DESIGN_EXTENSIONS.some((ext) => name.endsWith(`.${ext}`)))
+        .map((name) => [name, fs.readFileSync(path.join(folder, name), 'utf8')]);
+    } catch {
+      return [];
+    }
+  },
+  isDir(folder) {
+    try {
+      return fs.statSync(folder).isDirectory();
+    } catch {
+      return false;
+    }
+  },
+  exists(file) {
+    return fs.existsSync(file);
+  },
+};
+
+/** Whether `text` (a design file) declares `kind name`: its own declaration, or a part file's output. */
+function declares(text, kind, name) {
+  const word = `(?:${kind}|${kind === 'part' ? 'output' : kind})`;
+  return new RegExp(`^\\s*${word}\\s+${name}\\b`, 'm').test(text);
+}
+
+/**
+ * The file a design reference names, relative to the folder `here`: `kind name` in the folder
+ * `from` names (`here` when absent). Returns `null` when `from` is a package, a file already,
+ * a project-root path or names nothing that declares the design.
+ */
+export function designFile(folders, here, kind, name, from) {
+  if (from !== undefined) {
+    if (!(from.startsWith('.') || from.startsWith('/') || from.includes('/'))) return null;
+    if (from.startsWith('/')) return null;
+    if (DESIGN_EXTENSIONS.some((ext) => from.endsWith(`.${ext}`))) return null;
+  }
+  // A design in the file's own folder needs no path.
+  if (from === undefined) return null;
+  const folder = path.join(here, from);
+  if (!folders.isDir(folder)) return null;
+  const files = folders.list(folder).filter(([file]) => file.endsWith(`.${kind}`));
+  // Two files declaring the name in one folder are an error the reader reports: leave it.
+  const found = files.filter(([, text]) => declares(text, kind, name));
+  if (found.length !== 1) return null;
+  let rel = path.relative(here, path.join(folder, found[0][0])).split(path.sep).join('/');
+  if (!rel.startsWith('.')) rel = `./${rel}`;
+  return rel;
+}
+
+/**
+ * Names each design another file holds by that file (rule `paths`): occurrences
+ * (`use part plate [from "<folder>"] as p`), drawing models (`model = { part = arm }`),
+ * interface frames (`{ frame = interface, part = skeleton, … }`) and fastener families.
+ * Needs the file's location; a reference that does not resolve is left as written.
+ */
+export function designPaths(text, file, folders) {
+  const dialect = dialectOf(file);
+  if (!['part', 'assembly', 'drawing'].includes(dialect)) return text;
+  const here = path.dirname(file);
+  const quoted = (rel) => JSON.stringify(rel);
+  // `use <kind> <name> [from "<folder>"] [@ "<pin>"] as <alias>`
+  let out = text.replace(
+    /^(\s*use (part|assembly) ([A-Za-z_][A-Za-z0-9_]*))(?: from "([^"]*)")?(?=\s*(?:@|as\b))/gm,
+    (whole, head, kind, name, from) => {
+      const rel = designFile(folders, here, kind, name, from);
+      return rel ? `${head} from ${quoted(rel)}` : whole;
+    },
+  );
+  // `model = { part = arm[, from = "<folder>"] … }`
+  out = out.replace(
+    /(model = \{ (part|assembly) = ([A-Za-z_][A-Za-z0-9_]*))(?:, from = "([^"]*)")?(?=[ ,}])/g,
+    (whole, head, kind, name, from) => {
+      const rel = designFile(folders, here, kind, name, from);
+      return rel ? `${head}, from = ${quoted(rel)}` : whole;
+    },
+  );
+  // `{ frame = interface, part = skeleton[, from = "<folder>"], name = … }`
+  out = out.replace(
+    /(frame = interface, part = ([A-Za-z_][A-Za-z0-9_]*))(?:, from = "([^"]*)")?(?=[ ,}])/g,
+    (whole, head, name, from) => {
+      const rel = designFile(folders, here, 'part', name, from);
+      return rel ? `${head}, from = ${quoted(rel)}` : whole;
+    },
+  );
+  // `family = { kind = part, name = hi_lok[, from = "<folder>"] }`
+  out = out.replace(
+    /(family = \{ kind = (part|assembly), name = ([A-Za-z_][A-Za-z0-9_]*))(?:, from = "([^"]*)")?(?=[ ,}])/g,
+    (whole, head, kind, name, from) => {
+      const rel = designFile(folders, here, kind, name, from);
+      return rel ? `${head}, from = ${quoted(rel)}` : whole;
+    },
+  );
+  return out;
+}
+
 export function dialectOf(file) {
   const name = path.basename(file);
   if (name.endsWith('.circuit.layout')) return 'circuit.layout';
@@ -938,7 +1047,7 @@ function convertTemplates(text) {
 
 export function convertFile(file, text, report) {
   const dialect = dialectOf(file);
-  if (dialect) return convertDesignSource(text, dialect).text;
+  if (dialect) return designPaths(convertDesignSource(text, dialect).text, file, fileFolders);
   if (/\.(md|mdx)$/.test(file)) return convertMarkdown(text);
   if (/\.rs$/.test(file)) return convertRust(text, report);
   if (/\.(ts|tsx|mjs|js)$/.test(file)) return convertTypeScript(text);

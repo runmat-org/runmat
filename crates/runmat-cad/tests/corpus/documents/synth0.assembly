@@ -1,35 +1,35 @@
 assembly aircraft {
-    use assembly section from "./fuselage" as section1 {
+    use assembly section from "./fuselage/section.assembly" as section1 {
         placement = offset()
         required = true
     }
-    use assembly section from "./fuselage" as section2 {
+    use assembly section from "./fuselage/section.assembly" as section2 {
         placement = offset(translation = [3000 mm, 0 mm, 0 mm])
         required = true
     }
-    use part wing from "./wing" as wing_left {
+    use part wing from "./wing/wing.part" as wing_left {
         placement = attach(
             own = { anchor = published, name = root },
             to = {
                 frame = interface
                 part = fuselage_wing
-                from = "./interfaces"
+                from = "./interfaces/fuselage-wing.part"
                 name = wing_ref
                 context = pinned(revision = A)
             },
         )
     }
-    use part engine_a from "./propulsion" as engine_left {
+    use part engine_a from "./propulsion/engine-a.part" as engine_left {
         when = is(axis = engine, value = a)
         placement = offset(translation = [1050 mm, 6000 mm, -1500 mm])
         required = true
     }
-    use part engine_b from "./propulsion" as engine_left {
+    use part engine_b from "./propulsion/engine-b.part" as engine_left {
         when = is(axis = engine, value = b)
         placement = offset(translation = [1050 mm, 6000 mm, -1500 mm])
         required = true
     }
-    use part cargo_door from "./fuselage" as cargo_door {
+    use part cargo_door from "./fuselage/cargo-door.part" as cargo_door {
         when = is(axis = freighter, value = true)
         placement = offset(translation = [600 mm, 0 mm, 0 mm])
     }

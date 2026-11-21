@@ -1,5 +1,5 @@
 assembly frame {
-    use part frame_std from "../library" as web {
+    use part frame_std from "../library/frame-std.part" as web {
         configuration = {
             select = switch
             cases = [
@@ -11,7 +11,7 @@ assembly frame {
             otherwise = { select = named, name = std }
         }
     }
-    use part clip from "../library" as clip {
+    use part clip from "../library/clip.part" as clip {
         placement = offset(translation = [20 mm, -1500 mm, 1900 mm])
     }
 

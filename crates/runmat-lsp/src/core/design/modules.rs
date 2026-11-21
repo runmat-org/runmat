@@ -1,13 +1,15 @@
 //! Designs a file names by symbol, resolved through the folder scope (report 12 §3.8):
-//! go-to-definition on `use part seat_frame as seat` opens the declaration in whichever file of
-//! the folder holds it, and hover says where the name resolved from.
+//! go-to-definition on `use part seat_frame as seat` or on `seat_frame` in
+//! `import { seat_frame } from "./seat_frame.part"` opens the declaration in whichever file
+//! holds it, and hover says where the name resolved from.
 
 use runmat_language::semantic::workspace_path;
 use std::collections::BTreeMap;
 
-use runmat_language::ast::{UseDeclaration, UseSource};
+use runmat_language::ast::{Import, UseDeclaration, UseSource};
 use runmat_language::tree::NodeKind;
 use runmat_language::SourceSyntax;
+use runmat_types::Span;
 
 use super::super::position::offset_to_position;
 use super::symbols::SymbolTable;
@@ -66,6 +68,45 @@ fn named(u: &UseDeclaration) -> Option<(String, String, Option<String>)> {
     }
 }
 
+/// One name an `import { … }` line brings in: its kind when the path says it (`""` for a
+/// folder), its declared name and where that is written, its local name's span and the path.
+struct Imported {
+    kind: String,
+    name: String,
+    name_at: (usize, usize),
+    local_at: Span,
+    from: String,
+}
+
+/// Every name the file's `import { … }` lines bring in.
+fn imported(syntax: &SourceSyntax) -> Vec<Imported> {
+    let mut out = Vec::new();
+    for node in syntax.syntax().descendants() {
+        if node.kind() != NodeKind::Import {
+            continue;
+        }
+        let Some(import) = Import::cast(node.clone()) else {
+            continue;
+        };
+        let Some(from) = import.path() else { continue };
+        let kind = runmat_language::document::kind_of_path(&from)
+            .unwrap_or_default()
+            .to_string();
+        for spec in import.specs() {
+            let span = spec.name.span();
+            let local_at = spec.alias.as_ref().map_or(span, |alias| alias.span());
+            out.push(Imported {
+                kind: kind.clone(),
+                name: spec.name.text(),
+                name_at: (span.start, span.end),
+                local_at,
+                from: from.clone(),
+            });
+        }
+    }
+    out
+}
+
 /// The byte range of `kind name` declared in `text`.
 fn declaration_at(text: &str, kind: &str, name: &str) -> Option<(usize, usize)> {
     for pattern in [format!("{kind} {name} "), format!("output {name} ")] {
@@ -87,6 +128,39 @@ pub fn resolve_uses(
 ) -> BTreeMap<usize, Resolved> {
     let mut out = BTreeMap::new();
     let mut scope = None;
+    for i in imported(syntax) {
+        let Some(index) = table.symbols.iter().position(|s| s.name_span == i.local_at) else {
+            continue;
+        };
+        let scope = scope.get_or_insert_with(|| super::compile::module_scope(path, text, files));
+        let from = Some(i.from.as_str());
+        let kind = match i.kind.as_str() {
+            "" => match scope.kind_of(path, &i.name, from) {
+                Ok(kind) => kind,
+                Err(_) => continue,
+            },
+            kind => kind.to_string(),
+        };
+        if let Ok(file) = scope.locate(path, &kind, &i.name, from) {
+            let at = files.get(&file).and_then(|t| {
+                let (start, end) = declaration_at(t, &kind, &i.name)?;
+                Some(lsp_types::Range::new(
+                    offset_to_position(t, start),
+                    offset_to_position(t, end),
+                ))
+            });
+            out.insert(
+                index,
+                Resolved {
+                    kind,
+                    name: i.name,
+                    file,
+                    from: Some(i.from),
+                    at,
+                },
+            );
+        }
+    }
     for node in syntax.syntax().descendants() {
         if node.kind() != NodeKind::UseDeclaration {
             continue;
@@ -161,6 +235,15 @@ pub fn design_references(
             continue;
         };
         let syntax = runmat_language::parse_source(dialect, text);
+        for i in imported(&syntax) {
+            let kind_matches = i.kind.is_empty() || i.kind == kind;
+            if kind_matches
+                && i.name == name
+                && scope.locate(path, kind, &i.name, Some(&i.from)).as_deref() == Ok(file)
+            {
+                out.entry(path.clone()).or_default().push(i.name_at);
+            }
+        }
         for node in syntax.syntax().descendants() {
             if node.kind() != NodeKind::UseDeclaration {
                 continue;
@@ -194,6 +277,19 @@ pub fn design_at(
     files: &DesignFiles,
     offset: usize,
 ) -> Option<(String, String, String)> {
+    for i in imported(syntax) {
+        if offset < i.name_at.0 || offset > i.name_at.1 {
+            continue;
+        }
+        let scope = super::compile::module_scope(path, text, files);
+        let from = Some(i.from.as_str());
+        let kind = match i.kind.as_str() {
+            "" => scope.kind_of(path, &i.name, from).ok()?,
+            kind => kind.to_string(),
+        };
+        let file = scope.locate(path, &kind, &i.name, from).ok()?;
+        return Some((kind, i.name, file));
+    }
     for node in syntax.syntax().descendants() {
         if node.kind() != NodeKind::UseDeclaration {
             continue;

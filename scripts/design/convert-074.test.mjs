@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { convertDesignSource, convertMarkdown, convertRust, convertTypeScript } from './convert-074.mjs';
+import { convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -136,4 +136,45 @@ test('a body material is an assign relation', () => {
     converted('    material = { body = feature.pipe.body, material = material.pex }'),
     'part p {\n    assign material.pex to feature.pipe.body\n}\n',
   );
+});
+
+test('designs named from another file name that file', () => {
+  const disk = {
+    'w/plate.part': 'part plate {\n}\n',
+    'w/parts/multi.part': 'part multi {\n    output arm = { body = feature.a.body }\n}\n',
+    'w/sub/sub.assembly': 'assembly sub {\n}\n',
+  };
+  const folders = {
+    list: (folder) => Object.entries(disk)
+      .filter(([file]) => file.slice(0, file.lastIndexOf('/')) === folder)
+      .map(([file, text]) => [file.slice(file.lastIndexOf('/') + 1), text]),
+    isDir: (folder) => Object.keys(disk).some((file) => file.startsWith(`${folder}/`)),
+  };
+  const text = designPaths([
+    'assembly top {',
+    '    use part plate as p {',
+    '        fixed = true',
+    '    }',
+    '    use part arm from "./parts" as a',
+    '    use assembly sub from "./sub" @ "R2" as s',
+    '    use part rivet from hardware as r',
+    '    use part gone as g',
+    '    fasteners f = { fastener = { family = { kind = part, name = plate } } }',
+    '    mate m = { a = { frame = interface, part = plate, name = top } }',
+    '}',
+  ].join('\n'), 'w/top.assembly', folders);
+  assert.match(text, /use part plate as p \{/);
+  assert.match(text, /use part arm from "\.\/parts\/multi\.part" as a/);
+  assert.match(text, /use assembly sub from "\.\/sub\/sub\.assembly" @ "R2" as s/);
+  assert.match(text, /use part rivet from hardware as r/);
+  assert.match(text, /use part gone as g/);
+  assert.match(text, /family = \{ kind = part, name = plate \}/);
+  assert.match(text, /frame = interface, part = plate, name = top/);
+  const drawing = designPaths('drawing d {\n    view f = standard(model = { part = plate, from = ".." })\n}\n', 'w/sub/d.drawing', folders);
+  assert.match(drawing, /model = \{ part = plate, from = "\.\.\/plate\.part" \}/);
+});
+
+test('a BOM column with no settings is a call', () => {
+  const text = convertDesignSource('drawing d {\n    table parts = bom(view = front, spec = { columns = [{ column = { column = item } }] })\n}\n', 'drawing').text;
+  assert.match(text, /columns = \[\{ column = item\(\) \}\]/);
 });

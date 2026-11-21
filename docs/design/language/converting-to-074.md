@@ -33,6 +33,9 @@ With `--check`, it writes nothing, lists the files that would change, and exits 
 | `"net.+5V"`, `"U1.A.IN+"` as endpoints | `net."+5V"`, `U1."A.IN+"`: a name or pin that is not an identifier is a quoted segment of the reference. |
 | `placement = { placement = offset, offset = { translation = [44 mm, 52 mm, 24 mm] } }` | `placement = offset(translation = [44 mm, 52 mm, 24 mm])` |
 | `rotation = { rotation = euler, yaw = 56.3 deg }` | `rotation = euler(yaw = 56.3 deg)` |
+| `columns = [{ column = { column = item } }]` in a BOM table | `columns = [{ column = item() }]`: a column with no settings is a call, so the entry doesn't read as a record tagged by its first field. |
+| `use part arm from "./parts" as a` | `use part arm from "./parts/arm.part" as a`: a design in another folder is named with its file. The converter finds the file in the folder. A design in the same folder and a package (`from hardware`) stay as written. |
+| `model = { part = arm, from = "../arm" }`, `{ frame = interface, part = skeleton, from = "../wing", name = top }` | `model = { part = arm, from = "../arm/arm.part" }`, `{ frame = interface, part = skeleton, from = "../wing/skeleton.part", name = top }` |
 | `;` between two statements on one line | A line break |
 
 A variant inside a value is written as a call to the variant: `placement`, `rotation`, `spacing`, `when`, `anchor`, `motion` and the feature options (`extent`, `mode`, `layout`, `end`) take this form. A record whose fields name another record's kind stays a record.

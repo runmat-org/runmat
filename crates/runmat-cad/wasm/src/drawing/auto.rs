@@ -138,8 +138,8 @@ pub fn auto(
     let top = [front[0], front[1] + z / 2.0 + gap + y / 2.0];
     let right = [front[0] + x / 2.0 + gap + y / 2.0, front[1]];
     let section = [right[0] + x / 2.0 - y / 2.0, top[1]];
-    // The view names the part by symbol, in the drawing's folder or through `from`.
-    let file = match runmat_cad::modules::module_text(path, &at) {
+    // The view names the part by symbol, with its file when it is in another folder.
+    let file = match runmat_cad::modules::file_text(path, &at) {
         None => format!("model = {{ part = {} }}", workspace_path::stem_name(&at)),
         Some(from) => format!(
             "model = {{ part = {}, from = \"{from}\" }}",
