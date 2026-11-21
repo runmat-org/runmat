@@ -38,8 +38,11 @@ pub(in crate::builtins::table) async fn read_parquet_table(
     read_parquet_table_impl(runtime, path, options).await
 }
 
-pub(in crate::builtins::table) async fn parquet_file_info(path: &Path) -> BuiltinResult<Value> {
-    parquet_file_info_impl(path).await
+pub(in crate::builtins::table) async fn parquet_file_info(
+    runtime: Option<&crate::context::RuntimeContext>,
+    path: &Path,
+) -> BuiltinResult<Value> {
+    parquet_file_info_impl(runtime, path).await
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -55,11 +58,78 @@ async fn read_parquet_table_impl(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn parquet_file_info_impl(_path: &Path) -> BuiltinResult<Value> {
+async fn parquet_file_info_impl(
+    _runtime: Option<&crate::context::RuntimeContext>,
+    _path: &Path,
+) -> BuiltinResult<Value> {
     Err(table_error(
         &TABLE_ERROR_UNSUPPORTED_FILE,
         "parquetinfo: Parquet metadata inspection is available in native host runtimes",
     ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct ParquetWorkspace<'a> {
+    selected: Option<(
+        &'a crate::context::RuntimeContext,
+        crate::context::host_allocation::CapturedHostAllocation,
+    )>,
+    caller: &'static str,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<'a> ParquetWorkspace<'a> {
+    fn capture(
+        runtime: Option<&'a crate::context::RuntimeContext>,
+        caller: &'static str,
+    ) -> BuiltinResult<Self> {
+        use crate::context::host_allocation::{
+            require_unbounded_workspace, CapturedHostAllocation, HostAllocationError,
+        };
+
+        // Every Arrow input creates ordinary storage, including an empty
+        // footer or a plain numeric table. Refuse before any file ingress.
+        require_unbounded_workspace(
+            runtime,
+            caller,
+            "decoding requires an unrestricted Arrow workspace",
+        )?;
+        let selected = if let Some(runtime) = runtime {
+            let allocation = CapturedHostAllocation::capture(runtime)
+                .map_err(|source| Self::error(runtime, caller, source))?;
+            if allocation.is_managed() {
+                return Err(Self::error(runtime, caller, HostAllocationError::StaleAuthority));
+            }
+            Some((runtime, allocation))
+        } else {
+            None
+        };
+        let workspace = Self { selected, caller };
+        workspace.check()?;
+        Ok(workspace)
+    }
+
+    fn check(&self) -> BuiltinResult<()> {
+        if let Some((runtime, allocation)) = &self.selected {
+            allocation
+                .check(runtime)
+                .map_err(|source| Self::error(runtime, self.caller, source))?;
+        }
+        Ok(())
+    }
+
+    fn error(
+        runtime: &crate::context::RuntimeContext,
+        caller: &'static str,
+        source: crate::context::host_allocation::HostAllocationError,
+    ) -> crate::RuntimeError {
+        crate::context::host_allocation::host_allocation_runtime_error(
+            Some(runtime),
+            &format!("RunMat:{caller}:HostAllocation"),
+            format!("{caller}: the selected Arrow workspace changed"),
+            source,
+        )
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -70,44 +140,10 @@ async fn read_parquet_table_impl(
 ) -> BuiltinResult<Value> {
     use ::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-    let authority_error = |source| {
-        crate::context::host_allocation::host_allocation_runtime_error(
-            runtime,
-            "RunMat:parquetread:HostAllocation",
-            "parquetread: the selected Arrow workspace changed",
-            source,
-        )
-    };
-    let capture_workspace = |purpose| -> BuiltinResult<_> {
-        crate::context::host_allocation::require_unbounded_workspace(
-            runtime,
-            "parquetread",
-            purpose,
-        )?;
-        let selected = runtime
-            .map(crate::context::host_allocation::CapturedHostAllocation::capture)
-            .transpose()
-            .map_err(authority_error)?;
-        if selected.as_ref().is_some_and(|owner| owner.is_managed()) {
-            return Err(authority_error(
-                crate::context::host_allocation::HostAllocationError::StaleAuthority,
-            ));
-        }
-        Ok(selected)
-    };
-    let timetable_requested = options.timetable_requested();
-    let filtered = options.row_filter.is_some();
-    let early_workspace = if timetable_requested || filtered {
-        capture_workspace(
-            "timetable or filtered decoding requires an unrestricted Arrow workspace",
-        )?
-    } else {
-        None
-    };
-    let bytes = bytes::Bytes::from(read_file_bytes(path).await?);
-    if let Some((runtime, selected)) = runtime.zip(early_workspace.as_ref()) {
-        selected.check(runtime).map_err(authority_error)?;
-    }
+    let workspace = ParquetWorkspace::capture(runtime, "parquetread")?;
+    let check_authority = || workspace.check();
+    let bytes = bytes::Bytes::from(read_file_bytes_checked(path, &check_authority).await?);
+    check_authority()?;
     let builder = ParquetRecordBatchReaderBuilder::try_new(bytes).map_err(|err| {
         table_error_with_source(
             &TABLE_ERROR_UNSUPPORTED_FILE,
@@ -121,29 +157,8 @@ async fn read_parquet_table_impl(
     let projection =
         projection::TableProjection::new(builder.schema(), builder.parquet_schema(), options)?;
     let row_groups = selected_row_groups(builder.metadata().num_row_groups(), options)?;
-    let categorical = projection.categorical();
-    if categorical {
-        crate::context::host_allocation::require_unbounded_workspace(
-            runtime,
-            "parquetread",
-            "categorical Parquet decoding requires an unrestricted Arrow workspace",
-        )?;
-    }
     let mut columns = projection.columns()?;
     let zoned = projection.supports_zoned(&columns);
-    let selected = if timetable_requested || filtered {
-        early_workspace
-    } else if zoned || categorical {
-        capture_workspace("typed Parquet decoding requires an unrestricted Arrow workspace")?
-    } else {
-        None
-    };
-    let check_authority = || -> BuiltinResult<()> {
-        if let Some((runtime, selected)) = runtime.zip(selected.as_ref()) {
-            selected.check(runtime).map_err(authority_error)?;
-        }
-        Ok(())
-    };
     let mut batch_reader = builder
         .with_projection(projection.mask())
         .with_row_groups(row_groups)
@@ -185,17 +200,24 @@ async fn read_parquet_table_impl(
         projection.append(&batch, &mut columns)?;
     }
 
-    projection
+    let output = projection
         .finish(runtime, options, columns, height, zoned, &check_authority)
-        .await
+        .await?;
+    check_authority()?;
+    Ok(output)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn parquet_file_info_impl(path: &Path) -> BuiltinResult<Value> {
+async fn parquet_file_info_impl(
+    runtime: Option<&crate::context::RuntimeContext>,
+    path: &Path,
+) -> BuiltinResult<Value> {
     use ::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
     use ::parquet::basic::{Compression, Encoding};
 
-    let bytes = read_file_bytes(path).await?;
+    let workspace = ParquetWorkspace::capture(runtime, "parquetinfo")?;
+    let bytes = read_file_bytes_checked(path, &|| workspace.check()).await?;
+    workspace.check()?;
     let file_size = bytes.len() as f64;
     let builder =
         ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::from(bytes)).map_err(|err| {
@@ -255,7 +277,9 @@ async fn parquet_file_info_impl(path: &Path) -> BuiltinResult<Value> {
         "Encoding",
         parquet_column_property(metadata, encoding_label)?,
     );
-    return Ok(Value::Struct(info.finish()));
+    let output = Value::Struct(info.finish());
+    workspace.check()?;
+    return Ok(output);
 
     fn parquet_row_group_info(
         metadata: &::parquet::file::metadata::ParquetMetaData,

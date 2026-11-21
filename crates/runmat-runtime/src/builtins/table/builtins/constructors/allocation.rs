@@ -475,6 +475,41 @@ mod tests {
             ));
         }
         assert_eq!(ledger.snapshot().free_bytes(), free);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use crate::builtins::table::builtins::{parquetinfo_builtin, parquetread_builtin};
+            use crate::call::BuiltinArguments;
+            use futures::executor::block_on;
+            use runmat_value::Value;
+
+            let directory = tempfile::tempdir().unwrap();
+            let absent = Value::from(
+                directory
+                    .path()
+                    .join("missing.parquet")
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            let error = block_on(parquetread_builtin(
+                Some(runtime.clone()),
+                absent.clone(),
+                BuiltinArguments::from_borrowed(&[], None).unwrap(),
+            ))
+            .unwrap_err();
+            let info_error =
+                block_on(parquetinfo_builtin(Some(runtime.clone()), absent)).unwrap_err();
+            for refused in [error, info_error] {
+                assert_eq!(
+                    refused.identifier(),
+                    Some("RunMat:Placement:InsufficientResourceEvidence")
+                );
+                assert!(refused
+                    .message()
+                    .contains("decoding requires an unrestricted Arrow workspace"));
+                assert_eq!(refused.gpu_gather_retry, crate::GpuGatherRetry::Never);
+            }
+            assert_eq!(ledger.snapshot().free_bytes(), free);
+        }
         assert!(crate::builtins::table::object::table_brace_get(
             Some(&runtime),
             &empty_width,

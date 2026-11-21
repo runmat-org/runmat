@@ -80,17 +80,21 @@ pub(crate) async fn parquetread_builtin(
 
 #[runtime_builtin(
     name = "parquetinfo",
+    context = true,
     binding_variant = "default",
     builtin_path = "crate::builtins::table::builtins"
 )]
-pub(crate) async fn parquetinfo_builtin(path: Value) -> BuiltinResult<Value> {
+pub(crate) async fn parquetinfo_builtin(
+    runtime: Option<crate::context::RuntimeContext>,
+    path: Value,
+) -> BuiltinResult<Value> {
     crate::output_count::validate_fixed_outputs(
         &runmat_builtins::PARQUETINFO_DESCRIPTOR,
         &TABLE_ERROR_INVALID_ARGUMENT,
         "parquetinfo",
     )?;
     let resolved = resolve_path(&path)?;
-    parquet_file_info(&resolved).await
+    parquet_file_info(runtime.as_ref(), &resolved).await
 }
 
 #[runtime_builtin(

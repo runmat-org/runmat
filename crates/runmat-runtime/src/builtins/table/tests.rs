@@ -829,9 +829,10 @@ fn parquetinfo_reports_schema_and_row_groups() {
     let path = unique_path("parquetinfo_basic").with_extension("parquet");
     write_sample_parquet(&path);
 
-    let info = match block_on(parquetinfo_builtin(Value::from(
-        path.to_string_lossy().to_string(),
-    )))
+    let info = match block_on(parquetinfo_builtin(
+        None,
+        Value::from(path.to_string_lossy().to_string()),
+    ))
     .expect("parquetinfo")
     {
         Value::Struct(info) => info,
@@ -892,7 +893,8 @@ fn canonical_parquet_example_bytes_have_authentic_schema_and_selected_values() {
             )
             .unwrap(),
         );
-        let Value::Struct(info) = block_on(parquetinfo_builtin(path_value.clone())).unwrap() else {
+        let Value::Struct(info) = block_on(parquetinfo_builtin(None, path_value.clone())).unwrap()
+        else {
             panic!("metadata struct");
         };
         for (name, count) in [

@@ -137,12 +137,6 @@ impl TableProjection {
         self.mask.clone()
     }
 
-    pub(super) fn categorical(&self) -> bool {
-        self.fields
-            .iter()
-            .any(|(field, _)| parquet_category::supports(field.data_type()))
-    }
-
     pub(super) fn supports_zoned(&self, columns: &[ParquetColumnBuilder]) -> bool {
         columns
             .iter()
