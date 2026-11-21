@@ -97,6 +97,7 @@ pub const HALF_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             heading: "Conversion and storage",
             paragraphs: &[
                 "Conversion rounds directly to IEEE 754 binary16, with ties to even. It preserves signed zero and subnormals and rounds overflow to signed infinity. Pass a half value back to `half` to retain its stored components. Use `single` or `double` to widen it, or use `logical` or a fixed-width integer conversion to change its class.",
+                "Create half arrays directly with `zeros`, `ones`, or `eye`. Pass `'half'` as the class or use `'like'` with a half prototype to preserve its complexity.",
                 "Use `eps(\"half\")`, `realmin(\"half\")`, `realmax(\"half\")`, and `flintmax(\"half\")` for scalar limits. These functions also accept a half prototype with `like`. Use `eps(H)` for the spacing at each value in a half array.",
                 "The constructor does not gather device values or materialize sparse arrays. MAT files and workspace transport do not yet persist this class. Math support is limited to operations with an explicit half implementation.",
             ],

@@ -448,6 +448,67 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
         ))
         .is_err());
     }
+    let prototype_bytes = ledger.snapshot().live_reserved_bytes;
+    for (args, shape, complex, bits) in [
+        (
+            vec![Value::from("half")],
+            [1, 1],
+            false,
+            &[0x3c00][..],
+        ),
+        (
+            vec![
+                Value::Tensor(runmat_value::Tensor::new(vec![3.0, 2.0], vec![1, 2]).unwrap()),
+                Value::from("half"),
+            ],
+            [3, 2],
+            false,
+            &[0x3c00, 0, 0, 0, 0x3c00, 0][..],
+        ),
+        (
+            vec![
+                Value::Num(2.0),
+                Value::Num(3.0),
+                Value::from("like"),
+                value.value().clone(),
+            ],
+            [2, 3],
+            true,
+            &[0x3c00, 0, 0, 0x3c00, 0, 0][..],
+        ),
+        (
+            vec![
+                Value::Num(0.0),
+                Value::Num(2.0),
+                Value::from("like"),
+                value.value().clone(),
+            ],
+            [0, 2],
+            true,
+            &[][..],
+        ),
+    ] {
+        let result = block_on(call_builtin_async_with_outputs_in_context(&runtime, "eye", &args, 1))
+            .unwrap();
+        let identity = crate::execution::half::prototype(result.value()).unwrap();
+        assert_eq!(identity.shape(), shape);
+        assert_eq!(identity.is_real(), !complex);
+        if let Some(values) = identity.as_real_slice() {
+            assert_eq!(values.len(), bits.len());
+            assert!(values.iter().zip(bits).all(|(value, &bits)| value.to_bits() == bits));
+        } else {
+            let values = identity.as_complex_slice().unwrap();
+            assert_eq!(values.len(), bits.len());
+            assert!(values.iter().zip(bits).all(|(value, &bits)| {
+                value.0.to_bits() == bits && value.1.to_bits() == 0
+            }));
+        }
+        assert!(ledger.snapshot().live_reserved_bytes > prototype_bytes);
+        drop(result);
+        assert_eq!(ledger.snapshot().live_reserved_bytes, prototype_bytes);
+    }
+    let forged = [Value::from("like"), unissued[0].clone()];
+    assert!(block_on(call_builtin_async_with_outputs_in_context(&runtime, "eye", &forged, 1)).is_err());
     drop(value);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 

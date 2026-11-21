@@ -1,4 +1,7 @@
-use crate::catalog::inference::{default_double_scalar, finish_fixed, literal_text, numeric_kind};
+use crate::catalog::inference::{
+    default_double_scalar, finish_fixed, intrinsic_half_fact, is_intrinsic_half, literal_text,
+    numeric_kind,
+};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
     CallInference, CallRequest, NumericClass, NumericDomain, ShapeFact, StorageFact, ValueKindFact,
@@ -19,6 +22,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         None
     };
     let dimension_end = like.unwrap_or_else(|| literals.len() - usize::from(last_class.is_some()));
+    let shape = super::super::shape_facts::dimensions(request, 0, dimension_end, ShapeFact::Scalar);
+    if (like.is_some() && is_intrinsic_half(&output))
+        || last_class.as_deref().is_some_and(|class| class.eq_ignore_ascii_case("half"))
+    {
+        return finish_fixed(entry, request, intrinsic_half_fact(shape), Vec::new());
+    }
     if let Some(class) = last_class {
         output.kind = if class.eq_ignore_ascii_case("logical") {
             ValueKindFact::Logical
@@ -28,8 +37,7 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
             ValueKindFact::Unknown
         };
     }
-    output.shape =
-        super::super::shape_facts::dimensions(request, 0, dimension_end, ShapeFact::Scalar);
+    output.shape = shape;
     output.storage = if matches!(output.storage, StorageFact::Sparse) {
         StorageFact::Sparse
     } else {

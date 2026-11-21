@@ -51,6 +51,33 @@ pub(in crate::execution) async fn filled_with_budget(
     dimensions: &[usize],
     complex: bool,
     fill: Binary16,
+    budget: Option<CpuCooperationBudget>,
+) -> BuiltinResult<Value> {
+    initialized_with_budget(runtime, dimensions, complex, |_| fill, budget).await
+}
+
+/// Write each real component directly into the admitted binary16 array.
+pub(crate) async fn initialized(
+    runtime: Option<&RuntimeContext>,
+    dimensions: &[usize],
+    complex: bool,
+    component: impl Fn(usize) -> Binary16,
+) -> BuiltinResult<Value> {
+    initialized_with_budget(
+        runtime,
+        dimensions,
+        complex,
+        component,
+        runtime.map(RuntimeContext::cpu_cooperation),
+    )
+    .await
+}
+
+async fn initialized_with_budget(
+    runtime: Option<&RuntimeContext>,
+    dimensions: &[usize],
+    complex: bool,
+    component: impl Fn(usize) -> Binary16,
     mut budget: Option<CpuCooperationBudget>,
 ) -> BuiltinResult<Value> {
     let captured = capture(runtime)?;
@@ -101,7 +128,7 @@ pub(in crate::execution) async fn filled_with_budget(
             budget.as_mut(),
             &check,
             len,
-            |_| Some(ComplexElement(fill, Binary16::ZERO)),
+            |index| Some(ComplexElement(component(index), Binary16::ZERO)),
         )
         .await?;
         HalfArray::from_shared_complex(shape, data)
@@ -112,7 +139,7 @@ pub(in crate::execution) async fn filled_with_budget(
             budget.as_mut(),
             &check,
             len,
-            |_| Some(fill),
+            |index| Some(component(index)),
         )
         .await?;
         HalfArray::from_shared_real(shape, data)

@@ -146,7 +146,7 @@ const EYE_SIG_CLASS_INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
         default: Some("\"double\""),
-        description: "Class name override (double|single|logical|int8|int16|int32|int64|uint8|uint16|uint32|uint64).",
+        description: "Class name override (double|single|half|logical|int8|int16|int32|int64|uint8|uint16|uint32|uint64).",
     },
 ];
 

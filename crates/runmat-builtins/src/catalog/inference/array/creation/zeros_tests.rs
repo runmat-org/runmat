@@ -123,7 +123,7 @@ fn object_creation_result_is_not_inferred_from_its_prototype() {
 
 #[test]
 fn typed_creators_infer_intrinsic_host_half_without_copying_prototype_shape() {
-    for builtin in ["zeros", "ones"] {
+    for builtin in ["zeros", "ones", "eye"] {
         let entry = crate::builtin_catalog_entry_by_name(builtin).unwrap();
         let explicit = request(&["half"]);
         let named = crate::catalog::inference::infer_catalog_call(entry, &explicit);
@@ -148,10 +148,13 @@ fn typed_creators_infer_intrinsic_host_half_without_copying_prototype_shape() {
         assert!(result.diagnostics.is_empty(), "{builtin}");
         assert_eq!(result.outputs[0], intrinsic_half_fact(ShapeFact::Scalar));
 
-        let unsupported =
-            crate::catalog::inference::infer_catalog_call(entry, &request(&["half", "gpuArray"]));
-        assert!(!unsupported.diagnostics.is_empty(), "{builtin}");
-        assert_eq!(unsupported.outputs[0].kind, ValueKindFact::Unknown);
+        if builtin != "eye" {
+            let unsupported = crate::catalog::inference::infer_catalog_call(
+                entry, &request(&["half", "gpuArray"]),
+            );
+            assert!(!unsupported.diagnostics.is_empty(), "{builtin}");
+            assert_eq!(unsupported.outputs[0].kind, ValueKindFact::Unknown);
+        }
     }
 }
 

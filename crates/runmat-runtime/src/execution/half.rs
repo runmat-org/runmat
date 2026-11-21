@@ -23,7 +23,7 @@ pub(crate) use mask::HalfMask;
 #[cfg(test)]
 pub(super) use output::filled_with_budget;
 pub(crate) use output::{
-    filled, identity, map_promoting_unary, map_to_real, negate, HalfComponents,
+    filled, identity, initialized, map_promoting_unary, map_to_real, negate, HalfComponents,
 };
 
 pub(crate) fn prototype(value: &Value) -> Option<&HalfArray> {
