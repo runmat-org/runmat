@@ -63,6 +63,7 @@ pub struct ExactObjectBuilder {
     properties: ExactOrderedMapBuilder<Value>,
     dynamic_properties: ExactOrderedMapBuilder<DynamicPropertyDef>,
     selected_class: Option<std::rc::Rc<SelectedObjectClassFacts>>,
+    bootstrapped_value_class: Option<crate::BootstrappedValueClass>,
     native_payload: Option<NativeObjectPayload>,
     payload_claim: ExactHostAllocationClaim,
 }
@@ -195,6 +196,7 @@ impl ExactObjectBuilder {
             properties,
             dynamic_properties,
             selected_class: None,
+            bootstrapped_value_class: None,
             native_payload: None,
             payload_claim,
         })
@@ -277,6 +279,7 @@ impl ExactObjectBuilder {
             properties: source_properties,
             dynamic_properties: source_dynamic_properties,
             selected_class,
+            bootstrapped_value_class,
             native_payload,
             payload_claim: source_payload_claim,
         } = payload;
@@ -291,6 +294,7 @@ impl ExactObjectBuilder {
             properties,
             dynamic_properties,
             selected_class,
+            bootstrapped_value_class,
             native_payload,
             payload_claim,
         };
@@ -432,6 +436,7 @@ impl ExactObjectBuilder {
             properties,
             dynamic_properties,
             selected_class: generation.selected_class.clone(),
+            bootstrapped_value_class: generation.bootstrapped_value_class,
             native_payload: generation.native_payload.clone(),
             payload_claim,
         })
@@ -506,14 +511,17 @@ impl ExactObjectBuilder {
         &mut self,
         selected: std::rc::Rc<SelectedObjectClassFacts>,
     ) -> bool {
-        if self.selected_class.is_some() || selected.class() != self.class_name.as_identity() {
+        if self.selected_class.is_some()
+            || self.bootstrapped_value_class.is_some()
+            || selected.class() != self.class_name.as_identity()
+        {
             return false;
         }
         self.selected_class = Some(selected);
         true
     }
     fn try_set_native(&mut self, payload: NativeObjectPayload) -> bool {
-        if self.native_payload.is_some() {
+        if self.native_payload.is_some() || self.bootstrapped_value_class.is_some() {
             return false;
         }
         self.native_payload = Some(payload);
@@ -526,8 +534,15 @@ impl ExactObjectBuilder {
         &mut self,
         class: crate::BootstrappedValueClass,
     ) -> bool {
-        self.class_name.as_identity().is(class.identity())
-            && self.try_set_native(NativeObjectPayload::BootstrappedValue(class))
+        if !self.class_name.as_identity().is(class.identity())
+            || self.bootstrapped_value_class.is_some()
+            || self.selected_class.is_some()
+            || self.native_payload.is_some()
+        {
+            return false;
+        }
+        self.bootstrapped_value_class = Some(class);
+        true
     }
     pub fn try_set_dataset_authority(&mut self, value: crate::ForeignRef) -> bool {
         self.try_set_native(NativeObjectPayload::DatasetAuthority(value))
@@ -608,11 +623,17 @@ impl ExactObjectBuilder {
         Ok(())
     }
     pub fn finish(self) -> Result<ObjectInstance, ExactHostNumericAllocationError> {
+        if self.bootstrapped_value_class.is_some()
+            && (self.native_payload.is_some() || self.selected_class.is_some())
+        {
+            return Err(ExactHostNumericAllocationError::UnsupportedClass);
+        }
         let payload = ObjectPayload {
             class_name: self.class_name,
             properties: self.properties.finish(),
             dynamic_properties: self.dynamic_properties.finish(),
             selected_class: self.selected_class,
+            bootstrapped_value_class: self.bootstrapped_value_class,
             native_payload: self.native_payload,
             payload_claim: Some(self.payload_claim),
         };

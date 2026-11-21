@@ -6,6 +6,23 @@ use crate::{ExactHostAllocationPermit, ExactHostNumericAllocationError, ExactOrd
 use runmat_types::ClassIdentity;
 use std::rc::Rc;
 
+/// Runtime-owned declarations for ordinary stored values. The tag lives in
+/// the value generation and carries no resource or separately owned state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BootstrappedValueClass {
+    MatlabRelease,
+    Datetime,
+}
+
+impl BootstrappedValueClass {
+    pub fn identity(self) -> runmat_types::StaticClassIdentity {
+        match self {
+            Self::MatlabRelease => runmat_types::standard::MATLAB_RELEASE,
+            Self::Datetime => runmat_types::standard::DATETIME,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ObjectInstance {
     payload: SharedObjectPayload,
@@ -36,6 +53,7 @@ impl ObjectInstance {
             properties,
             dynamic_properties,
             selected_class: None,
+            bootstrapped_value_class: None,
             native_payload: None,
             payload_claim: None,
         }))
@@ -59,6 +77,20 @@ impl ObjectInstance {
 
     pub fn class_name_owner(&self) -> &crate::SharedClassIdentity {
         &self.generation().class_name
+    }
+
+    pub fn with_bootstrapped_value_class(mut self, class: BootstrappedValueClass) -> Self {
+        assert!(self.is_class(class.identity()));
+        let generation = self
+            .generation_mut_unique()
+            .expect("fixed class requires a unique unpublished generation");
+        assert!(generation.selected_class.is_none() && generation.native_payload.is_none());
+        assert!(generation.bootstrapped_value_class.replace(class).is_none());
+        self
+    }
+
+    pub fn bootstrapped_value_class(&self) -> Option<BootstrappedValueClass> {
+        self.generation().bootstrapped_value_class
     }
 
     pub fn properties(&self) -> &ExactOrderedMap<Value> {

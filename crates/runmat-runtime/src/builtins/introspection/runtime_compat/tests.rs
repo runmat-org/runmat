@@ -43,7 +43,10 @@ fn release_object_charges_its_finite_result_and_preserves_cancel_origin() {
     let ledger = ManagedHostEffectLedger::new(1024 * 1024);
     let runtime = managed(&ledger);
     let output = construct(runtime.clone()).unwrap();
-    assert!(matches!(output.value(), Value::Object(_)));
+    let Value::Object(snapshot) = output.value() else {
+        panic!("finite release value object");
+    };
+    assert!(!snapshot.has_native_payload());
     let retained = ledger.snapshot().live_reserved_bytes;
     assert!(retained > 0);
     let read = |base, field: &str| {
@@ -234,8 +237,8 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
             .to_string_lossy()
             .into_owned(),
     );
-    let member = || {
-        standard_substruct_fixture_from_parts(crate::OBJECT_INDEX_MEMBER, Value::from("saved"))
+    let member = |name| {
+        standard_substruct_fixture_from_parts(crate::OBJECT_INDEX_MEMBER, Value::from(name))
             .unwrap()
     };
     let context = || RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
@@ -245,10 +248,10 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
             let live = matlab_release_builtin(Some(writer.clone()), builtin_arguments(vec![]))
                 .await
                 .unwrap();
-            let Value::Object(live) = live.value() else {
+            let Value::Object(live_object) = live.value() else {
                 panic!("release value");
             };
-            assert_release_date(live.property("Date").unwrap(), (2026, 3, 21));
+            assert_release_date(live_object.property("Date").unwrap(), (2026, 3, 21));
             // This fixture uses a different value to detect substitution of the active pin.
             let original_date = release_date(Some(&writer), 2024, 9, 6).unwrap();
             let saved = publish_release(
@@ -266,12 +269,19 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
             )
             .await
             .unwrap();
-            handle
-                .with_owned_async(|value| {
-                    matfile_subsasgn(Some(writer.clone()), value, member(), saved.value().clone())
-                })
-                .await
-                .unwrap();
+            for (name, report) in [("saved", saved), ("current", live)] {
+                handle
+                    .with_owned_async(|value| {
+                        matfile_subsasgn(
+                            Some(writer.clone()),
+                            value,
+                            member(name),
+                            report.value().clone(),
+                        )
+                    })
+                    .await
+                    .unwrap();
+            }
         }));
     }
     let reader = context();
@@ -283,7 +293,7 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
             .await
             .unwrap();
         let loaded = handle
-            .with_owned_async(|value| matfile_subsref(Some(reader.clone()), value, member()))
+            .with_owned_async(|value| matfile_subsref(Some(reader.clone()), value, member("saved")))
             .await
             .unwrap();
         let Value::Object(value) = loaded.value() else {
@@ -294,6 +304,20 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
         assert_eq!(value.property("Stage"), Some(&Value::from("release")));
         assert_eq!(value.property("Update"), Some(&Value::Num(3.0)));
         assert_release_date(value.property("Date").unwrap(), (2024, 9, 6));
+        let current = handle
+            .with_owned_async(|value| {
+                matfile_subsref(Some(reader.clone()), value, member("current"))
+            })
+            .await
+            .unwrap();
+        let Value::Object(value) = current.value() else {
+            panic!("current release value");
+        };
+        assert_eq!(
+            value.bootstrapped_value_class(),
+            Some(runmat_value::BootstrappedValueClass::MatlabRelease)
+        );
+        assert_release_date(value.property("Date").unwrap(), (2026, 3, 21));
         assert!(issuance.is_current_in_context(&reader));
         let registered = crate::class_registry::get_class(&class).unwrap();
         let declared = runmat_builtins::standard_class_declaration(&class).unwrap();

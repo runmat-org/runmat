@@ -125,7 +125,6 @@ pub(super) enum NativeObjectPayload {
     MemmapReceiver(SharedNativeState<MemmapReceiverState>),
     TcpAuthority(ForeignRef),
     GraphicsReceiver(GraphicsReceiverRef),
-    BootstrappedValue(BootstrappedValueClass),
     UiStyle(UiStyleIssuer),
     WebViewerReceiver,
     NumericFactor(SharedNativeState<NumericFactorData>),
@@ -135,23 +134,6 @@ pub(super) enum NativeObjectPayload {
     OptimizationProblem(SharedNativeState<OptimizationProblemData>),
     ActiveSetWarmStart(SharedNativeState<ActiveSetWarmStartData>),
     EquationProblem(SharedNativeState<EquationProblemData>),
-}
-
-/// Runtime-owned value layouts installed in the session baseline. The tag
-/// belongs to the value generation; a matching class name alone cannot issue it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BootstrappedValueClass {
-    MatlabRelease,
-    Datetime,
-}
-
-impl BootstrappedValueClass {
-    pub fn identity(self) -> runmat_types::StaticClassIdentity {
-        match self {
-            Self::MatlabRelease => runmat_types::standard::MATLAB_RELEASE,
-            Self::Datetime => runmat_types::standard::DATETIME,
-        }
-    }
 }
 
 /// A style object carries selected-session provenance without owning the
@@ -268,7 +250,6 @@ impl NativeObjectPayload {
             Self::MatFileAuthority(value) => Self::MatFileAuthority(value.clone()),
             Self::TcpAuthority(value) => Self::TcpAuthority(value.clone()),
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
-            Self::BootstrappedValue(class) => Self::BootstrappedValue(*class),
             Self::UiStyle(value) => Self::UiStyle(value.clone()),
             Self::WebViewerReceiver => Self::WebViewerReceiver,
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
@@ -318,7 +299,6 @@ impl Trace for NativeObjectPayload {
             | Self::MatFileAuthority(_)
             | Self::TcpAuthority(_)
             | Self::GraphicsReceiver(_)
-            | Self::BootstrappedValue(_)
             | Self::UiStyle(_)
             | Self::WebViewerReceiver => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_) => {}
@@ -455,9 +435,7 @@ impl ObjectInstance {
             return ObjectPersistencePayloadKind::SelectedClass;
         }
         match payload.native_payload.as_ref() {
-            None | Some(NativeObjectPayload::BootstrappedValue(_)) => {
-                ObjectPersistencePayloadKind::PlainValue
-            }
+            None => ObjectPersistencePayloadKind::PlainValue,
             Some(NativeObjectPayload::ContainersMap(_)) => {
                 ObjectPersistencePayloadKind::ContainersMap
             }
@@ -509,24 +487,13 @@ impl ObjectInstance {
         let payload = self
             .generation_mut_unique()
             .expect("native payload attachment requires a unique object generation");
+        assert!(payload.bootstrapped_value_class.is_none());
         assert!(
             payload.payload_claim.is_none() && !payload.class_name.has_retained_claim(),
             "native payload attachment requires an explicitly unbounded object generation"
         );
         payload.native_payload = Some(native);
         self
-    }
-
-    pub fn with_bootstrapped_value_class(self, class: BootstrappedValueClass) -> Self {
-        assert!(self.is_class(class.identity()));
-        self.with_native(NativeObjectPayload::BootstrappedValue(class))
-    }
-
-    pub fn bootstrapped_value_class(&self) -> Option<BootstrappedValueClass> {
-        match self.generation().native_payload.as_ref() {
-            Some(NativeObjectPayload::BootstrappedValue(class)) => Some(*class),
-            _ => None,
-        }
     }
 
     /// Issue the intrinsic object with immutable binary16 backing and no

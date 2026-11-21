@@ -1,5 +1,5 @@
-//! Allocation-free native owners installed before Object publication. Native
-//! states requiring their own physical storage use separate admitted factories.
+//! Fixed value declarations and native owners installed before publication.
+//! Native states with their own physical storage use admitted factories.
 #[cfg(feature = "plot-core")]
 use runmat_value::GraphicsReceiverRef;
 use runmat_value::{ExactObjectBuilder, ForeignRef, ObjectInstance};
