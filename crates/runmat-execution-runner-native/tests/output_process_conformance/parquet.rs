@@ -144,7 +144,7 @@ pub(super) async fn witness() {
         .unwrap(),
     );
     let pinned = scope.pinned(input).unwrap();
-    let datastore = pinned
+    let (datastore, serial_table) = pinned
         .run(async {
             let ordered = Value::StringArray(
                 runmat_value::StringArray::new(
@@ -169,7 +169,7 @@ pub(super) async fn witness() {
             )
             .await
             .unwrap();
-            let serial = call(
+            let serial_table = call(
                 &runtime,
                 "readall",
                 &[
@@ -191,7 +191,7 @@ pub(super) async fn witness() {
             )
             .await
             .unwrap();
-            assert_eq!(parallel.value(), serial.value());
+            assert_eq!(parallel.value(), serial_table.value());
             let method =
                 runmat_runtime::object::dispatch::call_method_or_member_index_with_fallback_in_context(
                     &runtime,
@@ -206,7 +206,7 @@ pub(super) async fn witness() {
                 .unwrap()
                 .try_into_single()
                 .unwrap();
-            assert_eq!(method.value(), serial.value());
+            assert_eq!(method.value(), serial_table.value());
             let Value::Object(table) = parallel.value() else {
                 panic!("typed table")
             };
@@ -289,7 +289,7 @@ pub(super) async fn witness() {
             };
             assert_eq!(days.shape(), &[5, 1]);
             assert_eq!(days.as_f64_slice().unwrap(), &[0.625, 0.25, 0.375, 0.125, 0.375]);
-            datastore
+            (datastore, serial_table)
         })
         .await
         .unwrap();
@@ -324,14 +324,23 @@ pub(super) async fn witness() {
             backend: Some(runmat_execution::PoolBackend::LocalProcesses),
             workers: Some(2),
         })
-        .unwrap();
+        .unwrap_or_else(|error| panic!("restore two local Parquet workers after shrink: {error}"));
     assert_ne!(replacement.handle, pool.handle);
+    assert_ne!(replacement.handle, smaller.handle);
     assert_eq!(replacement.workers, 2);
-    pinned
+    assert_eq!(execution.current_pool().unwrap(), Some(replacement.clone()));
+    for retired in [&pool.handle, &smaller.handle] {
+        assert!(matches!(
+            execution.check_selected_parquet_pool(retired),
+            Err(ExecutionServiceError::UnknownHandle)
+        ));
+    }
+    let replacement_table = pinned
         .run(call(&runtime, "readall", &parallel_args))
         .await
         .unwrap()
-        .unwrap();
+        .unwrap_or_else(|error| panic!("read Parquet on the replacement pool generation: {error}"));
+    assert_eq!(replacement_table.value(), serial_table.value());
     // MemoryFs exposes only the current revision. Retire b's exact captured
     // version after both reads succeed. The live replacement is valid
     // Parquet with the same schema, so a live fallback would succeed wrongly.

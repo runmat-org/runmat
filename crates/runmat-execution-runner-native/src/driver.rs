@@ -236,11 +236,14 @@ impl LocalDriver {
     }
 
     pub(crate) fn resize_pool(self: &Arc<Self>, desired_workers: u32) -> NativeExecutionResult<()> {
-        let actions = self
-            .driver
-            .lock()
-            .expect("local driver poisoned")
-            .resize_registered_pool(self.pool_id, desired_workers)?;
+        let actions = {
+            let mut driver = self.driver.lock().expect("local driver poisoned");
+            if self.remote_graph_inventory.is_none() {
+                crate::native_pool::resize_local(&mut driver, self.pool_id, desired_workers)?
+            } else {
+                driver.resize_registered_pool(self.pool_id, desired_workers)?
+            }
+        };
         self.checkpoint()?;
         Self::dispatch(Arc::clone(self), actions);
         Ok(())
