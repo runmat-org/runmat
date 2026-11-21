@@ -10,7 +10,9 @@ use runmat_types::{
     MethodName,
 };
 
-use super::{BoundRuntimeMethod, ClassRegistryRevision, RuntimeClass, RuntimeProperty};
+use super::{
+    lineage, BoundRuntimeMethod, ClassRegistryRevision, RegisteredRuntimeClass, RuntimeProperty,
+};
 
 /// Resolve one receiver's already-issued class product, never the mutable
 /// same-named registry entry. The source-facts port proves the constructor's
@@ -402,7 +404,7 @@ pub(crate) fn display_metadata_unavailable(detail: &'static str) -> crate::Runti
 
 #[derive(Debug)]
 pub struct SelectedClassProjection {
-    pub(super) classes: HashMap<ClassIdentity, RuntimeClass>,
+    pub(super) classes: HashMap<ClassIdentity, RegisteredRuntimeClass>,
     pub(super) method_bindings: HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod>,
     pub(super) sealed: HashSet<ClassIdentity>,
     pub(super) abstract_classes: HashSet<ClassIdentity>,
@@ -509,7 +511,7 @@ impl SelectedClassProjection {
                     display: selected.display,
                     is_sealed: self.sealed.contains(name),
                     constructor,
-                    direct_superclasses: selected.parent.iter().cloned().collect(),
+                    direct_superclasses: selected.parent.names.clone(),
                     properties: selected
                         .properties
                         .iter()
@@ -549,30 +551,40 @@ impl SelectedClassProjection {
             .insert(class.clone(), Arc::clone(&declarations));
         Ok(declarations)
     }
+    fn checked_lineage<'a>(
+        &'a self,
+        class: &'a ClassIdentity,
+    ) -> Result<lineage::Lineage<'a>, crate::RuntimeError> {
+        let branch = lineage::walk(class, |name| self.classes.get(name));
+        if branch.cyclic || branch.missing || branch.repeated_parent {
+            return Err(crate::build_runtime_error(
+                "selected class ancestry is invalid or incomplete",
+            )
+            .with_identifier("RunMat:ClassProductInvalid")
+            .build());
+        }
+        Ok(branch)
+    }
+
     pub fn receiver_class_matches(
         &self,
         class: &ClassIdentity,
         ancestry: &[ClassIdentity],
         is_handle_class: bool,
     ) -> bool {
-        let mut cursor = Some(class);
-        let mut position = 0usize;
-        let mut handle = false;
-        while let Some(name) = cursor {
-            if name.is(runmat_types::standard::HANDLE) {
-                handle = true;
-                break;
-            }
-            if ancestry.get(position) != Some(name) {
-                return false;
-            }
-            position += 1;
-            cursor = match self.classes.get(name) {
-                Some(selected) => selected.parent.as_ref(),
-                None => return false,
-            };
-        }
-        position == ancestry.len() && handle == is_handle_class
+        let Ok(branch) = self.checked_lineage(class) else {
+            return false;
+        };
+        branch
+            .ordered
+            .iter()
+            .any(|name| name.is(runmat_types::standard::HANDLE))
+            == is_handle_class
+            && branch
+                .ordered
+                .into_iter()
+                .filter(|name| !name.is(runmat_types::standard::HANDLE))
+                .eq(ancestry)
     }
 
     pub fn receiver_event(
@@ -580,18 +592,7 @@ impl SelectedClassProjection {
         class: &ClassIdentity,
         name: &MemberName,
     ) -> Option<(EventDeclaration, ClassIdentity)> {
-        let mut cursor = Some(class);
-        while let Some(owner) = cursor {
-            if owner.is(runmat_types::standard::HANDLE) {
-                return None;
-            }
-            let selected = self.classes.get(owner)?;
-            if let Some(event) = selected.events.get(name) {
-                return Some((event.clone(), owner.clone()));
-            }
-            cursor = selected.parent.as_ref();
-        }
-        None
+        self.receiver_member(class, |class| class.events.get(name).cloned())
     }
 
     pub fn receiver_property(
@@ -599,53 +600,36 @@ impl SelectedClassProjection {
         class: &ClassIdentity,
         name: &MemberName,
     ) -> Option<(RuntimeProperty, ClassIdentity)> {
-        let mut cursor = Some(class);
-        while let Some(owner) = cursor {
-            if owner.is(runmat_types::standard::HANDLE) {
-                return None;
-            }
-            let selected = self.classes.get(owner)?;
-            if let Some(property) = selected.properties.get(name) {
-                return Some((property.clone(), owner.clone()));
-            }
-            cursor = selected.parent.as_ref();
-        }
-        None
+        self.receiver_member(class, |class| class.properties.get(name).cloned())
+    }
+
+    fn receiver_member<T>(
+        &self,
+        class: &ClassIdentity,
+        mut member: impl FnMut(&RegisteredRuntimeClass) -> Option<T>,
+    ) -> Option<(T, ClassIdentity)> {
+        self.checked_lineage(class)
+            .ok()?
+            .ordered
+            .into_iter()
+            .find_map(|owner| {
+                if owner.is(runmat_types::standard::HANDLE) {
+                    return None;
+                }
+                Some((member(self.classes.get(owner)?)?, owner.clone()))
+            })
     }
 
     pub fn receiver_declares_method(&self, class: &ClassIdentity, name: &MethodName) -> bool {
-        let mut cursor = Some(class);
-        while let Some(owner) = cursor {
-            if owner.is(runmat_types::standard::HANDLE) {
-                return false;
-            }
-            let Some(selected) = self.classes.get(owner) else {
-                return false;
-            };
-            if selected
-                .methods
-                .get(name)
-                .is_some_and(|method| method.role == ClassMethodRole::Ordinary)
-            {
-                return true;
-            }
-            cursor = selected.parent.as_ref();
-        }
-        false
+        lineage::method(class, name, |name| self.classes.get(name), true)
+            .is_ok_and(|method| method.is_some())
     }
 
     pub fn class_is_or_subclass(&self, class: &ClassIdentity, ancestor: &ClassIdentity) -> bool {
-        let mut cursor = Some(class);
-        while let Some(name) = cursor {
-            if name == ancestor {
-                return true;
-            }
-            cursor = match self.classes.get(name) {
-                Some(selected) => selected.parent.as_ref(),
-                None => return false,
-            };
-        }
-        false
+        class == ancestor
+            || self
+                .checked_lineage(class)
+                .is_ok_and(|branch| branch.ordered.contains(&ancestor))
     }
 
     pub fn receiver_member_accessible(
@@ -673,10 +657,7 @@ impl SelectedClassProjection {
         }
     }
 
-    /// Hot-path validation of one receiver method. The projection itself is
-    /// cached by its selected product; this walk reads only the exact typed
-    /// ancestry and one method entry per class, with no cloned declaration
-    /// map or default values on each invocation.
+    /// Match the exact declaring class selected by this product.
     pub fn receiver_method_matches(
         &self,
         class: &ClassIdentity,
@@ -687,49 +668,25 @@ impl SelectedClassProjection {
         is_abstract: bool,
         standard_substruct: bool,
     ) -> bool {
-        let mut cursor = Some(class);
-        let mut position = 0usize;
-        let mut handle = false;
-        let mut effective = None;
-        while let Some(name) = cursor {
-            if name.is(runmat_types::standard::HANDLE) {
-                handle = true;
-                break;
-            }
-            if ancestry.get(position) != Some(name) {
-                return false;
-            }
-            position += 1;
-            let Some(selected) = self.classes.get(name) else {
-                return false;
-            };
-            if effective.is_none() {
-                effective = selected
-                    .methods
-                    .get(&owner.method)
-                    .filter(|method| method.role == ClassMethodRole::Ordinary)
-                    .map(|method| (name, method.is_static, method.is_abstract, method.access));
-            }
-            cursor = selected.parent.as_ref();
-        }
-        let expected_convention =
-            self.receiver_method_convention(owner)
-                .is_some_and(|convention| {
-                    matches!(
-                        convention,
-                        super::RuntimeMethodCallingConvention::StandardSubstruct
-                    )
-                });
-        position == ancestry.len()
-            && handle == is_handle_class
-            && effective.is_some_and(
-                |(declaring_class, is_static, abstract_method, method_access)| {
-                    owner.role == ClassMethodRole::Ordinary
-                        && declaring_class == &owner.declaring_class
-                        && is_static == owner.is_static
-                        && abstract_method == is_abstract
-                        && method_access == access
-                        && expected_convention == standard_substruct
+        self.receiver_class_matches(class, ancestry, is_handle_class)
+            && lineage::method(class, &owner.method, |name| self.classes.get(name), true).is_ok_and(
+                |effective| {
+                    effective.is_some_and(|(declaring_class, method)| {
+                        owner.role == ClassMethodRole::Ordinary
+                            && declaring_class == &owner.declaring_class
+                            && method.is_static == owner.is_static
+                            && method.is_abstract == is_abstract
+                            && method.access == access
+                            && self
+                                .receiver_method_convention(owner)
+                                .is_some_and(|convention| {
+                                    matches!(
+                                        convention,
+                                        super::RuntimeMethodCallingConvention::StandardSubstruct
+                                    )
+                                })
+                                == standard_substruct
+                    })
                 },
             )
     }
@@ -738,27 +695,11 @@ impl SelectedClassProjection {
         &self,
         class: &ClassIdentity,
     ) -> Result<bool, crate::RuntimeError> {
-        let mut visited = HashSet::new();
-        let mut cursor = Some(class.clone());
-        while let Some(name) = cursor {
-            if name.is(runmat_types::standard::HANDLE) {
-                return Ok(true);
-            }
-            if !visited.insert(name.clone()) {
-                return Err(
-                    crate::build_runtime_error("selected class ancestry is cyclic")
-                        .with_identifier("RunMat:ClassProductInvalid")
-                        .build(),
-                );
-            }
-            let selected = self.classes.get(&name).ok_or_else(|| {
-                crate::build_runtime_error("selected class ancestry is incomplete")
-                    .with_identifier("RunMat:ClassProductInvalid")
-                    .build()
-            })?;
-            cursor = selected.parent.clone();
-        }
-        Ok(false)
+        Ok(self
+            .checked_lineage(class)?
+            .ordered
+            .iter()
+            .any(|name| name.is(runmat_types::standard::HANDLE)))
     }
 
     pub fn receiver_method_convention(
@@ -771,9 +712,7 @@ impl SelectedClassProjection {
             .map(|bound| bound.convention)
     }
 
-    /// Effective method declarations for one selected receiver, child before
-    /// parent. Only this product's admitted ancestry contributes; a later
-    /// same-named ambient class cannot add or replace a method here.
+    /// Select effective ordinary methods through the admitted graph only.
     pub fn receiver_method_declarations(
         &self,
         class: &ClassIdentity,
@@ -784,53 +723,61 @@ impl SelectedClassProjection {
         ),
         crate::RuntimeError,
     > {
-        let mut ancestry = Vec::new();
+        let branch = self.checked_lineage(class)?;
         let mut methods = HashMap::new();
-        let mut visited = HashSet::new();
-        let mut cursor = Some(class.clone());
-        while let Some(name) = cursor {
-            if name.is(runmat_types::standard::HANDLE) {
-                break;
-            }
-            if !visited.insert(name.clone()) {
-                return Err(
-                    crate::build_runtime_error("selected class ancestry is cyclic")
-                        .with_identifier("RunMat:ClassProductInvalid")
-                        .build(),
-                );
-            }
-            let selected = self.classes.get(&name).ok_or_else(|| {
-                crate::build_runtime_error("selected class ancestry is incomplete")
-                    .with_identifier("RunMat:ClassProductInvalid")
-                    .build()
-            })?;
-            ancestry.push(name.clone());
-            for method in selected
+        for owner in branch
+            .ordered
+            .iter()
+            .copied()
+            .filter(|name| !name.is(runmat_types::standard::HANDLE))
+        {
+            for method in self.classes[owner]
                 .methods
                 .values()
                 .filter(|method| method.role == ClassMethodRole::Ordinary)
             {
-                methods.entry(method.name.clone()).or_insert_with(|| {
+                if methods.contains_key(&method.name) {
+                    continue;
+                }
+                let (declaring_class, method) = if branch.branching {
+                    lineage::method(class, &method.name, |name| self.classes.get(name), true)
+                        .ok()
+                        .flatten()
+                        .ok_or_else(|| {
+                            crate::build_runtime_error("selected class method owner is ambiguous")
+                                .with_identifier("RunMat:ClassProductInvalid")
+                                .build()
+                        })?
+                } else {
+                    (owner, method)
+                };
+                methods.insert(
+                    method.name.clone(),
                     SelectedReceiverMethodDeclaration {
                         display: method.display,
                         owner: ClassMethodOwner {
-                            declaring_class: name.clone(),
+                            declaring_class: declaring_class.clone(),
                             method: method.name.clone(),
                             is_static: method.is_static,
                             role: ClassMethodRole::Ordinary,
                         },
                         is_abstract: method.is_abstract,
                         access: method.access,
-                    }
-                });
+                    },
+                );
             }
-            cursor = selected.parent.clone();
         }
+        let ancestry = branch
+            .ordered
+            .into_iter()
+            .filter(|name| !name.is(runmat_types::standard::HANDLE))
+            .cloned()
+            .collect();
         Ok((ancestry, methods))
     }
 
     pub(super) fn new(
-        classes: HashMap<ClassIdentity, RuntimeClass>,
+        classes: HashMap<ClassIdentity, RegisteredRuntimeClass>,
         method_bindings: HashMap<(ClassIdentity, MethodName), BoundRuntimeMethod>,
         sealed: HashSet<ClassIdentity>,
         abstract_classes: HashSet<ClassIdentity>,

@@ -991,9 +991,11 @@ async fn create_class_object_by_identity(
     class_identity: runmat_types::ClassIdentity,
 ) -> crate::BuiltinResult<Value> {
     if crate::context::is_installed_build_task_snapshot_class(&class_identity) {
-        return Err(build_runtime_error("selected build task snapshots are issued by the task host")
-            .with_identifier("RunMat:BuildTool:SnapshotConstruction")
-            .build());
+        return Err(build_runtime_error(
+            "selected build task snapshots are issued by the task host",
+        )
+        .with_identifier("RunMat:BuildTool:SnapshotConstruction")
+        .build());
     }
     if crate::class_registry::is_class_abstract(&class_identity) {
         return Err(build_runtime_error(format!(
@@ -1003,42 +1005,14 @@ async fn create_class_object_by_identity(
         .with_identifier("RunMat:AbstractMethodMissing")
         .build());
     }
-    if let Some(def) = crate::class_registry::get_class(&class_identity) {
-        // Collect class hierarchy from root to leaf for default initialization
-        let mut chain: Vec<crate::class_registry::RuntimeClass> = Vec::new();
-        let mut is_handle_class = false;
-        let mut visited = std::collections::HashSet::new();
-        // Walk up to root
-        let mut cursor = Some(def.name.clone());
-        while let Some(name) = cursor {
-            if name.is(runmat_types::standard::HANDLE) {
-                is_handle_class = true;
-                break;
-            }
-            if !visited.insert(name.clone()) {
-                break;
-            }
-            if let Some(cd) = crate::class_registry::get_class(&name) {
-                if cd
-                    .parent
-                    .as_ref()
-                    .is_some_and(|parent| parent.is(runmat_types::standard::HANDLE))
-                {
-                    is_handle_class = true;
-                }
-                chain.push(cd.clone());
-                cursor = cd.parent.clone();
-            } else {
-                break;
-            }
-        }
-        // Reverse to root-first
-        chain.reverse();
+    if let Some((chain, is_handle_class)) =
+        crate::class_registry::construction_classes(&class_identity)?
+    {
         let runtime = crate::context::legacy::active();
         let selected = runtime
             .as_ref()
             .and_then(|context| context.selected_object_class().cloned())
-            .filter(|selected| selected.class() == &def.name);
+            .filter(|selected| selected.class() == &class_identity);
         if let Some(selected) = &selected {
             if selected.is_handle_class() != is_handle_class {
                 return Err(build_runtime_error(
@@ -1066,7 +1040,7 @@ async fn create_class_object_by_identity(
         let obj = if let Some(runtime) = &runtime {
             crate::execution::object::construct_registered_object_in_context(
                 runtime,
-                def.name.display_name(),
+                class_identity.display_name(),
                 defaults(),
                 selected,
             )?
@@ -1075,7 +1049,7 @@ async fn create_class_object_by_identity(
                 _ => unreachable!("registered object construction returns an object"),
             })
         } else {
-            let mut builder = runmat_value::UnboundedObjectBuilder::new(def.name.clone());
+            let mut builder = runmat_value::UnboundedObjectBuilder::new(class_identity.clone());
             for (name, value) in defaults() {
                 builder.insert(name.to_owned(), value.clone());
             }
@@ -1084,7 +1058,7 @@ async fn create_class_object_by_identity(
         if is_handle_class {
             let gc = runmat_gc::gc_allocate(Value::Object(obj)).map_err(|e| format!("gc: {e}"))?;
             Ok(Value::HandleObject(runmat_value::HandleRef {
-                class_name: def.name.clone().into(),
+                class_name: class_identity.into(),
                 target: gc,
                 valid: true,
             }))

@@ -123,8 +123,9 @@ fn metadata_scan_uses_a_separate_admitted_registry_component() {
     assert_eq!(
         runmat_runtime::class_registry::get_class(&class)
             .expect("admitted registry class")
-            .parent,
-        Some(runmat_types::standard::HANDLE.owned())
+            .parent
+            .names,
+        vec![runmat_types::standard::HANDLE.owned()]
     );
 }
 
@@ -164,8 +165,9 @@ fn native_metadata_merges_partial_top_and_bound_classes_once_in_dependency_order
     assert_eq!(
         runmat_runtime::class_registry::get_class(&child)
             .expect("child registered")
-            .parent,
-        Some(parent.clone())
+            .parent
+            .names,
+        vec![parent.clone()]
     );
     assert!(runmat_runtime::class_registry::get_class(&parent).is_some());
 }
