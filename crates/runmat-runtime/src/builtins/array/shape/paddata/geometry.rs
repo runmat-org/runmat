@@ -1,4 +1,4 @@
-use super::controls::{Options, Pattern, Side, Sizes};
+use super::controls::{Options, Pattern, Sizes};
 use super::*;
 use crate::context::host_allocation::{HostAllocationPlan, HostTypedWorkspace};
 #[derive(Clone, Copy)]
@@ -294,11 +294,7 @@ pub(super) async fn prepare<'a>(
             .checked_mul(source.extent(axis))
             .ok_or_else(|| allocation(runtime, HostAllocationError::Overflow))?;
         let extra = shape[axis] - source.extent(axis);
-        offsets[axis] = match options.side {
-            Side::Trailing => 0,
-            Side::Leading => extra,
-            Side::Both => extra / 2,
-        };
+        offsets[axis] = options.side.leading_count(extra);
     }
     check(runtime, receipt.as_ref())?;
     Ok(Some(Plan {
