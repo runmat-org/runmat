@@ -325,6 +325,6 @@ fn results(
     super::object_array_or_scalar_in_context(runtime, super::TEST_RESULT_CLASS, values)
 }
 
-fn error(message: &'static str) -> RuntimeError {
+fn error(message: impl Into<String>) -> RuntimeError {
     crate::runtime_error::semantic_error("RunMat:Testing:SelectedSuitePluginData", message)
 }
