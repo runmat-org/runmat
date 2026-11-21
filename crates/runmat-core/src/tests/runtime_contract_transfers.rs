@@ -94,3 +94,63 @@ fn member_inputs_remain_available_to_following_numeric_expressions() {
         outcome.diagnostics
     );
 }
+
+#[test]
+fn formatted_display_text_captures_the_authored_disp_method_without_console_or_format_leaks() {
+    use runmat_runtime::console::ConsoleStream;
+
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    let declaration = execute_text_request(
+        &mut session,
+        r#"classdef RuntimeDisplaySample
+properties
+    amount
+end
+methods
+    function obj = RuntimeDisplaySample(value)
+        obj.amount = value;
+    end
+    function disp(obj)
+        if obj.amount < 0
+            disp('discard this authored output');
+            error('RuntimeDisplaySample:AuthoredFailure', 'authored display failed');
+        end
+        disp('authored prefix');
+        disp(obj.amount);
+    end
+end
+end"#,
+    )
+    .expect("register selected authored display class");
+    assert!(declaration.diagnostics.is_empty(), "{:?}", declaration.diagnostics);
+
+    let stdout = |out: &abi::ExecutionOutcome| {
+        out.streams.iter().filter(|entry| entry.stream == ConsoleStream::Stdout)
+            .map(|entry| entry.text.as_str()).collect::<String>()
+    };
+    let direct = execute_text_request(
+        &mut session,
+        "format bank; sample = RuntimeDisplaySample(12.5); disp(sample);",
+    ).expect("normal disp dispatch");
+    assert!(direct.diagnostics.is_empty(), "{:?}", direct.diagnostics);
+    assert_eq!(stdout(&direct), "authored prefix\n12.50\n");
+
+    let captured = execute_text_request(
+        &mut session,
+        r#"format long;
+captured = formattedDisplayText(sample, 'NumericFormat', 'bank');
+assert(strcmp(captured, sprintf('authored prefix\n12.50\n')));
+caught = false;
+try
+    missing = formattedDisplayText(RuntimeDisplaySample(-1));
+catch failure
+    caught = strcmp(failure.identifier, 'RuntimeDisplaySample:AuthoredFailure');
+end
+assert(caught);
+disp(12.5);"#,
+    ).expect("capture selected authored disp");
+    assert!(captured.diagnostics.is_empty(), "{:?}", captured.diagnostics);
+    let ordinary = execute_text_request(&mut session, "format long; disp(12.5);")
+        .expect("ordinary format after authored capture");
+    assert_eq!(stdout(&captured), stdout(&ordinary));
+}

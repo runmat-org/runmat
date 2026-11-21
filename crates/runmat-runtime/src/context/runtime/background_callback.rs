@@ -131,6 +131,7 @@ impl RuntimeContext {
                 self.selected_call_projection().borrow().snapshot(),
             ),
             call_projection_lineage: Rc::new(()),
+            formatted_display_scope: None,
             console_capture_projection: super::super::poll_projection::PollProjection::legacy(
                 Default::default(),
             ),
@@ -204,6 +205,7 @@ impl RuntimeContext {
             output_projection,
             call_projection,
             call_projection_lineage,
+            formatted_display_scope: _,
             console_capture_projection,
             #[cfg(feature = "plot-core")]
             plot_receipts,
@@ -299,6 +301,7 @@ impl RuntimeContext {
                     output_projection: output_projection.clone(),
                     call_projection: call_projection.clone(),
                     call_projection_lineage: call_projection_lineage.clone(),
+                    formatted_display_scope: None,
                     console_capture_projection: console_capture_projection.clone(),
                     #[cfg(feature = "plot-core")]
                     plot_receipts: plot_receipts.clone(),

@@ -40,18 +40,26 @@ const DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     ],
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
-    errors: &[BuiltinErrorDescriptor {
-        code: "RM-FORMATTED-DISPLAY-TEXT-ARGUMENT",
-        identifier: Some("RunMat:formattedDisplayText:InvalidArgument"),
-        when: "The call uses an unsupported option, invalid option value, or too many outputs.",
-        message: "formattedDisplayText: invalid display arguments",
-    }],
+    errors: &[
+        BuiltinErrorDescriptor {
+            code: "RM-FORMATTED-DISPLAY-TEXT-ARGUMENT",
+            identifier: Some("RunMat:formattedDisplayText:InvalidArgument"),
+            when: "The call uses an unsupported option, invalid option value, or too many outputs.",
+            message: "formattedDisplayText: invalid display arguments",
+        },
+        BuiltinErrorDescriptor {
+            code: "RM-FORMATTED-DISPLAY-TEXT-RECURSION",
+            identifier: Some("RunMat:formattedDisplayText:RecursionLimit"),
+            when: "Authored display methods nest more than 32 capture calls.",
+            message: "formattedDisplayText: authored display capture nesting limit exceeded",
+        },
+    ],
 };
 const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("formattedDisplayText"),
     slug: Some("formatteddisplaytext"),
     summary: "Capture console display text as a string.",
-    description: "Capture the text produced by the shared display renderer. Use display options for this call without changing how later values are displayed.",
+    description: "Capture the text disp(X) would write, including a selected class's authored disp method. Display options apply to this call and leave the caller's format unchanged.",
     keywords: &["display", "text", "capture", "format"],
     related: &["disp", "display", "format"],
     sections: &[
@@ -64,10 +72,16 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             paragraphs: &["Use UseTrueFalseforLogical=true to write true and false instead of 1 and 0. Set SuppressMarkup=true to omit generated table-heading markup. Markup in an input string is preserved."],
         },
         BuiltinDocumentationSection {
-            heading: "Current limits",
+            heading: "Capture output from a class",
+            paragraphs: &[
+                "When X has an authored disp method, RunMat invokes it without requesting an output and captures what it writes to the command window. Captured text does not go to the live console or diary. If the method fails, RunMat propagates its error and discards the captured text.",
+            ],
+        },
+        BuiltinDocumentationSection {
+            heading: "Workspace limits",
             paragraphs: &[
                 "Managed execution supports scalar text with one display line, missing strings and logical scalars. The result includes a terminal newline and preserves markup in input text. Logical scalar arrays are supported when their shape describes one value.",
-                "Multiline text, string-array containers, numeric rendering, tables and other structured values still require an unbounded host workspace. Capturing user-defined display methods is not yet supported.",
+                "Capturing an authored disp method, multiline text, string arrays, numbers, tables and other structured values requires an unbounded host workspace.",
             ],
         },
     ],

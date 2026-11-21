@@ -416,6 +416,17 @@ mod tests {
 
     #[test]
     fn display_falls_back_to_overloaded_disp_method() {
+        use runmat_value::{get_display_format, FormatMode};
+        use std::{
+            future::{poll_fn, Future},
+            sync::atomic::{AtomicBool, Ordering},
+            task::{Context, Poll},
+        };
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        runtime.display_format_owner().set(FormatMode::Long);
+        let _selected = runtime.enter();
         let class_name = "DispFallbackObject".to_string();
         crate::class_registry::register_class(crate::class_registry::RuntimeClass {
             display: None,
@@ -443,9 +454,12 @@ mod tests {
                 (name == "DispFallbackObject.renderDisp").then_some(773)
             })))
             .expect("call-port scope");
+        let suspended = Arc::new(AtomicBool::new(false));
+        let observer = suspended.clone();
         let _invoker = crate::user_functions::install_semantic_function_invoker(Some(Arc::new(
-            |function, args, requested_outputs| {
+            move |function, args, requested_outputs| {
                 let args = args.to_vec();
+                let observer = observer.clone();
                 Box::pin(async move {
                     assert_eq!(function, 773);
                     assert_eq!(requested_outputs, 0);
@@ -453,6 +467,20 @@ mod tests {
                         matches!(args.first(), Some(Value::Object(object)) if object.class_name().is(DISP_FALLBACK_OBJECT))
                     );
                     record_console_line(ConsoleStream::Stdout, "custom disp")?;
+                    if get_display_format() == FormatMode::Bank {
+                        let mut pause = true;
+                        poll_fn(|cx| {
+                            if std::mem::take(&mut pause) {
+                                observer.store(true, Ordering::Release);
+                                cx.waker().wake_by_ref();
+                                Poll::Pending
+                            } else {
+                                Poll::Ready(())
+                            }
+                        }).await;
+                        assert_eq!(get_display_format(), FormatMode::Bank);
+                        record_console_line(ConsoleStream::Stdout, "after suspension")?;
+                    }
                     crate::execution::RootedValueSequence::new(
                         crate::sequence::ValueSequence::empty(),
                     )
@@ -462,11 +490,38 @@ mod tests {
         ))).expect("call-port scope");
         reset_thread_buffer();
         block_on(display_builtin(
-            Value::Object(ObjectInstance::new(class_name)),
+            Value::Object(ObjectInstance::new(class_name.clone())),
             crate::builtins::common::test_support::builtin_arguments(Vec::new()),
         ))
         .expect("display through disp");
         assert_eq!(stdout_text(), "custom disp\n");
+
+        let arguments = [
+            Value::Object(ObjectInstance::new(class_name)),
+            Value::string("NumericFormat"),
+            Value::string("bank"),
+        ];
+        let formatted = crate::dispatcher::call_builtin_async_with_outputs_in_context(
+            &runtime, "formattedDisplayText", &arguments, 1,
+        );
+        let mut formatted = std::pin::pin!(formatted);
+        let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+        for _ in 0..16 {
+            assert!(formatted.as_mut().poll(&mut cx).is_pending());
+            if suspended.load(Ordering::Acquire) {
+                break;
+            }
+        }
+        assert!(suspended.load(Ordering::Acquire), "entered the authored body");
+        assert_eq!(get_display_format(), FormatMode::Long);
+        assert!(stdout_text().is_empty());
+        record_console_line(ConsoleStream::Stdout, "sibling console line").unwrap();
+        assert_eq!(
+            block_on(formatted.as_mut()).unwrap().value(),
+            &Value::string("custom disp\nafter suspension\n")
+        );
+        assert_eq!(stdout_text(), "sibling console line\n");
+        assert_eq!(get_display_format(), FormatMode::Long);
     }
 
     #[test]
