@@ -20,12 +20,7 @@ use runmat_runtime::{
         ExecutionServiceError, RootedValue, RuntimeExecutionServices,
     },
 };
-use std::{
-    collections::BTreeSet,
-    future::{poll_fn, Future},
-    io,
-    sync::Arc,
-};
+use std::{collections::BTreeSet, future::poll_fn, io, sync::Arc};
 
 pub(super) fn pool(
     service: &NativeExecutionService,

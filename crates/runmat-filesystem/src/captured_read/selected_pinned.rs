@@ -66,7 +66,7 @@ pub struct SelectedPinnedFile<'a> {
     size: u64,
 }
 
-impl SelectedPinnedFile<'_> {
+impl<'input> SelectedPinnedFile<'input> {
     pub fn size(&self) -> u64 {
         self.size
     }
@@ -79,13 +79,13 @@ impl SelectedPinnedFile<'_> {
         Ok((&self.path, self.size))
     }
 
-    /// Lend only this byte extent to a range consumer. The grant must still
-    /// be polled under the original selected scope. Retire it by dropping the
-    /// returned revoker, including while a provider read is pending.
-    pub fn range_grant(
-        &self,
+    /// Lend only this byte extent to a range consumer. The grant borrows the
+    /// file and retains its distinct original input selection. Poll it under
+    /// that scope and drop the revoker to retire it, even during a pending read.
+    pub fn range_grant<'file>(
+        &'file self,
         extent: Range<u64>,
-    ) -> io::Result<(SelectedPinnedRangeGrant<'_, '_>, PinnedRangeRevoker)> {
+    ) -> io::Result<(SelectedPinnedRangeGrant<'file, 'input>, PinnedRangeRevoker)> {
         self.input.revalidate()?;
         if extent.start > extent.end || extent.end > self.size {
             return Err(invalid_range());
