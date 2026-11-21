@@ -630,8 +630,10 @@ pub fn admit_executable_unit(
     let mir_payload = envelope
         .component(ExecutableComponentKind::Mir)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("MIR"))?;
-    let mir = serde_json::from_slice(&mir_payload.bytes)
+    let mir: runmat_mir::MirAssembly = serde_json::from_slice(&mir_payload.bytes)
         .map_err(ExecutableUnitAdmissionError::InvalidMir)?;
+    mir.verify_legacy_function_inputs()
+        .map_err(ExecutableUnitAdmissionError::ComponentRevisions)?;
     let analysis_payload = envelope
         .component(ExecutableComponentKind::Analysis)
         .ok_or(ExecutableUnitAdmissionError::MissingComponent("analysis"))?;

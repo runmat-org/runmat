@@ -121,6 +121,10 @@ pub fn lower_executable(input: NativeLoweringInput<'_>) -> NativeCodegenResult<N
             ),
         ));
     }
+    input
+        .mir
+        .verify_legacy_function_inputs()
+        .map_err(|error| NativeCodegenError::new("native.lowering.mir_schema", error))?;
     let analysis_component = analysis::verify_analysis_component(input.analysis, input.manifest)?;
     let analysis = analysis::project_analysis(input.analysis, input.mir)?;
     super::requirements::validate_requirements(input.mir, input.manifest)?;
@@ -274,6 +278,8 @@ pub fn verify_against_mir(
     mir: &runmat_mir::MirAssembly,
     binding_names: Option<&std::collections::BTreeMap<runmat_types::BindingId, String>>,
 ) -> NativeCodegenResult<()> {
+    mir.verify_legacy_function_inputs()
+        .map_err(|error| NativeCodegenError::new("native.ir.mir_schema", error))?;
     if assembly.class_declarations != super::super_constructor::lower(mir)? {
         return Err(NativeCodegenError::new(
             "native.ir.mir_class_declarations",

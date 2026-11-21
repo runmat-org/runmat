@@ -2,11 +2,12 @@ use crate::{BindingId, FunctionId, HirError, Span};
 use runmat_parser::{
     Expr, FunctionArgumentsBlockKind, FunctionInputDeclaration, FunctionInputDeclarations, Stmt,
 };
-use runmat_types::{required_fixed_input_minimum, FunctionInputLayout, FunctionInputTarget};
+use runmat_types::{
+    required_fixed_input_minimum, FunctionInputLayout, FunctionInputTarget, OrderedFunctionInputs,
+};
 use std::collections::HashSet;
 
-/// Source-lowered input layout. The retained HIR keeps its old wire shape
-/// until every executor and artifact owner can admit this full layout.
+/// Source-lowered input layout. Published HIR still uses only Legacy.
 pub(super) enum LoweredFunctionInputs {
     Legacy {
         params: Vec<BindingId>,
@@ -16,6 +17,12 @@ pub(super) enum LoweredFunctionInputs {
         layout: FunctionInputLayout<BindingId>,
         first_ignored: Span,
     },
+}
+
+pub(super) struct LoweredInputAbi {
+    pub(super) bindings: Vec<BindingId>,
+    pub(super) varargin: Option<BindingId>,
+    pub(super) ordered: Option<OrderedFunctionInputs>,
 }
 
 impl LoweredFunctionInputs {
@@ -79,9 +86,22 @@ impl LoweredFunctionInputs {
         Ok(Self::Legacy { params, varargin })
     }
 
-    pub(super) fn into_legacy(self) -> Result<(Vec<BindingId>, Option<BindingId>), HirError> {
+    pub(super) fn into_abi(self, stage_ordered_inputs: bool) -> Result<LoweredInputAbi, HirError> {
         match self {
-            Self::Legacy { params, varargin } => Ok((params, varargin)),
+            Self::Legacy { params, varargin } => Ok(LoweredInputAbi {
+                bindings: params,
+                varargin,
+                ordered: None,
+            }),
+            Self::Ordered { layout, .. } if stage_ordered_inputs => Ok(LoweredInputAbi {
+                bindings: layout
+                    .bound_positions()
+                    .map(|(_, binding)| binding)
+                    .chain(layout.varargin())
+                    .collect(),
+                varargin: layout.varargin(),
+                ordered: OrderedFunctionInputs::from_layout(&layout),
+            }),
             Self::Ordered {
                 layout,
                 first_ignored,
@@ -259,5 +279,36 @@ mod tests {
             Some("RunMat:FunctionInputLayoutUnsupported")
         );
         assert_eq!(error.span, Some(first_ignored));
+
+        let (assembly, _) =
+            super::super::LoweringCtx::lower_program(&ast, &crate::LoweringContext::empty(), true)
+                .unwrap();
+        let function = assembly.functions.iter().find(|f| f.name.0 == "f").unwrap();
+        let layout = function
+            .abi
+            .ordered_input_layout(function.id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(layout.minimum_fixed(), 2);
+        let [x, last] = function.abi.fixed_inputs[..] else {
+            panic!("only real input bindings belong to the lexical ABI")
+        };
+        assert_eq!(
+            layout.fixed(),
+            &[
+                FunctionInputTarget::Ignore,
+                FunctionInputTarget::Bind(x),
+                FunctionInputTarget::Ignore,
+                FunctionInputTarget::Bind(last),
+            ]
+        );
+        assert_eq!(
+            function
+                .argument_validations
+                .iter()
+                .map(|v| v.binding)
+                .collect::<Vec<_>>(),
+            [x, last]
+        );
     }
 }

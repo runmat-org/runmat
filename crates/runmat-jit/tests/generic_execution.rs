@@ -2217,6 +2217,7 @@ fn fixture_with_regions(regions: Vec<RegionContract>) -> runmat_native_codegen::
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: vec![MirLocal {
                     id: MirLocalId(0),
@@ -2359,6 +2360,7 @@ fn branch_fixture() -> runmat_native_codegen::NativeAssembly {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: vec![local(0), local(1)],
                 blocks: vec![
@@ -2770,6 +2772,7 @@ fn switch_fixture() -> runmat_native_codegen::NativeAssembly {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: vec![MirLocal {
                     id: MirLocalId(0),
@@ -2869,6 +2872,7 @@ fn for_fixture() -> runmat_native_codegen::NativeAssembly {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: vec![local(0), local(1)],
                 blocks: vec![
@@ -3716,6 +3720,7 @@ fn lower_body_with_inputs_and_capabilities(
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: (0..local_count)
                     .map(|id| MirLocal {
@@ -3825,6 +3830,7 @@ fn suspending_subscript_prefix_fixture() -> runmat_native_codegen::NativeAssembl
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: (0..3)
                     .map(|id| MirLocal {
@@ -3934,6 +3940,7 @@ fn staged_subscript_suspension_fixture() -> runmat_native_codegen::NativeAssembl
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: (0..4)
                     .map(|id| MirLocal {
@@ -4042,6 +4049,7 @@ fn workspace_binding_fixture(
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: vec![MirLocal {
                     id: MirLocalId(0),
@@ -4125,6 +4133,7 @@ fn workspace_first_static_fixture() -> runmat_native_codegen::NativeAssembly {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: vec![
                     local(0, Some(binding), MirLocalKind::Binding),
@@ -4696,6 +4705,7 @@ fn caught_contextual_error_fixture() -> runmat_native_codegen::NativeAssembly {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: (0..5)
                     .map(|id| MirLocal {
@@ -4913,6 +4923,7 @@ fn caught_terminator_call_fixture() -> runmat_native_codegen::NativeAssembly {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: (0..2)
                     .map(|id| MirLocal {

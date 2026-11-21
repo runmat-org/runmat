@@ -95,6 +95,7 @@ struct LoweringCtx {
     runmat_extensions_enabled: bool,
     top_level_await_enabled: bool,
     script_vault_entry: Option<FunctionId>,
+    stage_ordered_inputs: bool,
     function_names: HashMap<String, FunctionId>,
     module_function_names: HashMap<ModuleId, HashMap<String, FunctionId>>,
     local_function_name_scopes: Vec<HashMap<String, FunctionId>>,
@@ -129,7 +130,7 @@ struct LowerFunctionSpec<'a> {
 }
 
 pub fn lower(prog: &AstProgram, context: &LoweringContext<'_>) -> Result<LoweringResult, HirError> {
-    let (assembly, hir_index) = LoweringCtx::lower_program(prog, context)?;
+    let (assembly, hir_index) = LoweringCtx::lower_program(prog, context, false)?;
 
     Ok(LoweringResult {
         assembly,
@@ -255,6 +256,7 @@ impl LoweringCtx {
     fn lower_program(
         prog: &AstProgram,
         context: &LoweringContext<'_>,
+        stage_ordered_inputs: bool,
     ) -> Result<(HirAssembly, HirIndex), HirError> {
         if !context.top_level_sources.is_empty()
             && context.top_level_sources.len() != prog.body.len()
@@ -315,6 +317,7 @@ impl LoweringCtx {
             runmat_extensions_enabled: context.runmat_extensions_enabled,
             top_level_await_enabled: context.top_level_await_enabled,
             script_vault_entry: None,
+            stage_ordered_inputs,
             function_names: HashMap::new(),
             module_function_names: HashMap::new(),
             local_function_name_scopes: Vec::new(),
@@ -1300,7 +1303,11 @@ impl LoweringCtx {
                                 span,
                             )
                         })?;
-                    let (param_ids, varargin) = function_inputs.into_legacy()?;
+                    let function_inputs::LoweredInputAbi {
+                        bindings: param_ids,
+                        varargin,
+                        ordered,
+                    } = function_inputs.into_abi(ctx.stage_ordered_inputs)?;
                     let mut output_ids = Vec::new();
                     for output in outputs {
                         output_ids.push(ctx.lookup_binding(output).unwrap_or_else(|| {
@@ -1485,6 +1492,7 @@ impl LoweringCtx {
                                 .and_then(|p| ctx.lookup_binding(p)),
                             implicit_nargin,
                             implicit_nargout,
+                            ordered_inputs: ordered,
                         },
                         argument_validations: argument_validations_hir,
                         locals,
@@ -3192,6 +3200,7 @@ impl LoweringCtx {
                                 varargout: Some(output_id),
                                 implicit_nargin: None,
                                 implicit_nargout: Some(nargout_id),
+                                ordered_inputs: None,
                             },
                             argument_validations: vec![],
                             locals,

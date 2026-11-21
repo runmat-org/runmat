@@ -166,6 +166,8 @@ pub fn remap_layout_function_ids(
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum LayoutError {
+    #[error("{0}")]
+    OrderedInputLayout(String),
     #[error("layout has no selected function {0:?}")]
     MissingFunction(FunctionId),
     #[error("layout has no MIR body for function {0:?}")]
@@ -185,6 +187,18 @@ pub fn derive_layout(
     hir: &HirAssembly,
     mir: &MirAssembly,
 ) -> Result<VmAssemblyLayout, LayoutError> {
+    mir.verify_legacy_function_inputs()
+        .map_err(LayoutError::OrderedInputLayout)?;
+    if let Some(function) = hir
+        .functions
+        .iter()
+        .find(|function| function.abi.ordered_inputs.is_some())
+    {
+        return Err(LayoutError::OrderedInputLayout(format!(
+            "HIR function {:?} requires ordered executable input support",
+            function.id
+        )));
+    }
     let mut functions = HashMap::new();
     for function in &hir.functions {
         let body = mir
@@ -484,6 +498,7 @@ mod tests {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 argument_validations: Vec::new(),
                 locals: Vec::new(),
@@ -560,6 +575,7 @@ mod tests {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 argument_validations: Vec::new(),
                 locals: vec![hidden, visible],

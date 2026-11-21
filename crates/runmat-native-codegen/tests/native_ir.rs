@@ -133,6 +133,7 @@ fn function(statements: Vec<MirStmt>) -> MirAssembly {
             varargout: None,
             implicit_nargin: None,
             implicit_nargout: None,
+            ordered_inputs: None,
         },
         locals: vec![MirLocal {
             id: MirLocalId(0),

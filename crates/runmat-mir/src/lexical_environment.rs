@@ -229,6 +229,7 @@ mod tests {
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: locals
                     .into_iter()

@@ -42,6 +42,7 @@ fn assembly_owns_core_items() {
                 varargout: None,
                 implicit_nargin: None,
                 implicit_nargout: None,
+                ordered_inputs: None,
             },
             locals: vec![binding],
             captures: vec![],
@@ -91,6 +92,7 @@ fn function_abi_can_reuse_shared_input_output_binding() {
         varargout: None,
         implicit_nargin: Some(BindingId(1)),
         implicit_nargout: Some(BindingId(2)),
+        ordered_inputs: None,
     };
 
     assert_eq!(abi.fixed_inputs[0], abi.fixed_outputs[0]);
@@ -107,6 +109,7 @@ fn fixed_output_bindings_exclude_only_variadic_declaration() {
         varargout: None,
         implicit_nargin: None,
         implicit_nargout: None,
+        ordered_inputs: None,
     };
     assert_eq!(
         abi.fixed_output_bindings().copied().collect::<Vec<_>>(),
@@ -149,6 +152,7 @@ fn captures_reference_original_binding_identity() {
             varargout: None,
             implicit_nargin: None,
             implicit_nargout: None,
+            ordered_inputs: None,
         },
         locals: vec![],
         captures: vec![capture],

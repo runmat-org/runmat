@@ -731,6 +731,7 @@ impl ExecutableUnit {
     ) -> Result<Vec<runmat_execution::ExecutableComponentPayload>, String> {
         use runmat_execution::{ExecutableComponentKind as Kind, ExecutableComponentPayload};
 
+        self.mir().verify_legacy_function_inputs()?;
         self.source_map().validate_content_revisions()?;
 
         let source_map = PortableSourceMap {

@@ -1,7 +1,7 @@
 use crate::{MirAssembly, MirBody, MirFunctionMetadata, MirLocalId, MirLocalKind};
 use runmat_types::{
-    required_fixed_input_minimum, BindingId, FunctionArgumentValidation, FunctionInputLayout,
-    FunctionInputTarget, FunctionKind,
+    required_fixed_input_minimum, BindingId, FunctionArgumentValidation, FunctionId,
+    FunctionInputLayout, FunctionInputTarget, FunctionKind,
 };
 use std::collections::HashMap;
 
@@ -36,6 +36,45 @@ impl<'a> MirFunctionInputLayout<'a> {
 }
 
 impl MirAssembly {
+    /// Current executable component revisions must refuse positional
+    /// declarations rather than interpret their compact names as positions.
+    pub fn verify_legacy_function_inputs(&self) -> Result<(), String> {
+        if let Some((function, _)) = self
+            .bodies
+            .iter()
+            .find(|(_, body)| body.abi.ordered_inputs.is_some())
+        {
+            return Err(format!(
+                "MIR function {function:?} requires ordered executable input support"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Read the only retained ordered input authority for this body. A
+    /// versioned reader must select the exact body and metadata together.
+    pub fn retained_ordered_function_inputs(
+        &self,
+        function: FunctionId,
+    ) -> Result<Option<MirFunctionInputLayout<'_>>, String> {
+        let body = self.ordered_body(function)?;
+        body.abi
+            .ordered_input_layout(function)?
+            .map(|bindings| self.project_checked_ordered_bindings(body, &bindings))
+            .transpose()
+    }
+
+    /// Check every ordered declaration before an enclosing product can use
+    /// them. Functions without that metadata keep their legacy input rules.
+    pub fn verify_retained_ordered_function_inputs(&self) -> Result<(), String> {
+        for (&function, body) in &self.bodies {
+            if body.abi.ordered_inputs.is_some() {
+                self.retained_ordered_function_inputs(function)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Project a new ordered contract onto existing lexical parameter locals.
     /// This prepares metadata for a versioned executor, not a retained
     /// MIR-18 encoding or admission to either current executor.
@@ -44,11 +83,30 @@ impl MirAssembly {
         bindings: &FunctionInputLayout<BindingId>,
     ) -> Result<MirFunctionInputLayout<'_>, String> {
         let function = bindings.function();
-        let body = self
-            .bodies
+        let body = self.ordered_body(function)?;
+        if body
+            .abi
+            .ordered_input_layout(function)?
+            .is_some_and(|retained| &retained != bindings)
+        {
+            return Err("ordered inputs differ from the MIR body's retained declaration".into());
+        }
+        self.project_checked_ordered_bindings(body, bindings)
+    }
+
+    fn ordered_body(&self, function: FunctionId) -> Result<&MirBody, String> {
+        self.bodies
             .get(&function)
             .filter(|body| body.function == function)
-            .ok_or("ordered inputs do not have a matching MIR body owner")?;
+            .ok_or_else(|| "ordered inputs do not have a matching MIR body owner".into())
+    }
+
+    fn project_checked_ordered_bindings<'a>(
+        &'a self,
+        body: &'a MirBody,
+        bindings: &FunctionInputLayout<BindingId>,
+    ) -> Result<MirFunctionInputLayout<'a>, String> {
+        let function = body.function;
         let metadata = self
             .functions
             .get(&function)

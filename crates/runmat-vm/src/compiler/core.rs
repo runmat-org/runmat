@@ -526,6 +526,11 @@ impl Compiler {
             .body
             .clone()
             .ok_or_else(|| CompileError::new("compiler missing MIR body"))?;
+        if body.abi.ordered_inputs.is_some() {
+            return Err(CompileError::new(
+                "MIR function requires ordered executable input support",
+            ));
+        }
         body.validate_expression_regions().map_err(|error| {
             CompileError::new(format!("invalid MIR expression region: {error}"))
         })?;
@@ -5176,6 +5181,7 @@ mod tests {
             varargout: None,
             implicit_nargin: None,
             implicit_nargout: None,
+            ordered_inputs: None,
         }
     }
 

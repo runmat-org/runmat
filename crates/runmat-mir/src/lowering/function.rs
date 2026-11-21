@@ -7,6 +7,26 @@ use std::collections::HashSet;
 use super::{control_flow::ControlFlowBuilder, expr::lower_simple_operand, MirLoweringContext};
 
 pub fn lower_assembly(hir: &HirAssembly) -> Result<MirAssembly, HirError> {
+    lower_assembly_with_inputs(hir, false)
+}
+
+fn lower_assembly_with_inputs(
+    hir: &HirAssembly,
+    stage_ordered_inputs: bool,
+) -> Result<MirAssembly, HirError> {
+    if !stage_ordered_inputs {
+        if let Some(function) = hir
+            .functions
+            .iter()
+            .find(|function| function.abi.ordered_inputs.is_some())
+        {
+            return Err(
+                HirError::new("ordered inputs require ordered executable input support")
+                    .with_identifier("RunMat:FunctionInputLayoutUnsupported")
+                    .with_span(function.span),
+            );
+        }
+    }
     for (owner, binding) in &hir.statement_result_bindings {
         let function = hir
             .functions
@@ -116,7 +136,49 @@ pub fn lower_assembly(hir: &HirAssembly) -> Result<MirAssembly, HirError> {
         );
     }
     super::lexical_captures::propagate(hir, &mut assembly)?;
+    if stage_ordered_inputs {
+        assembly
+            .verify_retained_ordered_function_inputs()
+            .map_err(HirError::new)?;
+    }
     Ok(assembly)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use runmat_types::{FunctionInputLayout, FunctionInputTarget, OrderedFunctionInputs};
+
+    #[test]
+    fn staged_lowering_carries_the_checked_hir_abi_only_to_its_exact_mir_body() {
+        let ast = runmat_parser::parse("function y=f(x)\ny=x;\nend").unwrap();
+        let mut hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
+            .unwrap()
+            .assembly;
+        let function = hir.functions.iter_mut().find(|f| f.name.0 == "f").unwrap();
+        let id = function.id;
+        let layout = FunctionInputLayout::checked(
+            id,
+            vec![
+                FunctionInputTarget::Ignore,
+                FunctionInputTarget::Bind(function.abi.fixed_inputs[0]),
+            ],
+            0,
+            None,
+        )
+        .unwrap();
+        function.abi.ordered_inputs = OrderedFunctionInputs::from_layout(&layout);
+        assert_eq!(
+            lower_assembly(&hir).unwrap_err().identifier.as_deref(),
+            Some("RunMat:FunctionInputLayoutUnsupported")
+        );
+        let mir = lower_assembly_with_inputs(&hir, true).unwrap();
+        let projected = mir.retained_ordered_function_inputs(id).unwrap().unwrap();
+        assert_eq!(projected.body().function, id);
+        assert_eq!(projected.targets().fixed()[0], FunctionInputTarget::Ignore);
+        assert_eq!(projected.targets().bound_positions().next().unwrap().0, 1);
+        assert!(mir.verify_legacy_function_inputs().is_err());
+    }
 }
 
 fn class_method_owner(

@@ -124,6 +124,7 @@ pub(super) fn caught_capture_fixture() -> runmat_native_codegen::NativeAssembly 
                     varargout: None,
                     implicit_nargin: None,
                     implicit_nargout: None,
+                    ordered_inputs: None,
                 },
                 locals: (0..5)
                     .map(|id| MirLocal {

@@ -1716,7 +1716,7 @@ fn implicit_abi_counts_are_initialized_in_named_and_anonymous_frames() {
 
 #[test]
 fn summary_preserves_variadic_function_abi() {
-    let mir = lower_mir("function varargout = f(x, varargin); varargout = varargin; end");
+    let mut mir = lower_mir("function varargout = f(x, varargin); varargout = varargin; end");
     let body = mir.bodies.values().next().unwrap();
 
     assert_eq!(body.abi.fixed_inputs.len(), 2);
@@ -1741,6 +1741,41 @@ fn summary_preserves_variadic_function_abi() {
     assert_eq!(body.locals[rest.0].binding, body.abi.varargin);
     assert_eq!(projected.targets().bound_positions().count(), 1);
     assert!(projected.validations().iter().all(Option::is_none));
+    let function = body.function;
+    let legacy_abi = serde_json::to_string(&body.abi).unwrap();
+    assert_eq!(
+        legacy_abi,
+        format!(
+            r#"{{"fixed_inputs":{},"varargin":{},"fixed_outputs":{},"varargout":{},"implicit_nargin":{},"implicit_nargout":{}}}"#,
+            serde_json::to_string(&body.abi.fixed_inputs).unwrap(),
+            serde_json::to_string(&body.abi.varargin).unwrap(),
+            serde_json::to_string(&body.abi.fixed_outputs).unwrap(),
+            serde_json::to_string(&body.abi.varargout).unwrap(),
+            serde_json::to_string(&body.abi.implicit_nargin).unwrap(),
+            serde_json::to_string(&body.abi.implicit_nargout).unwrap(),
+        )
+    );
+    let body = mir.bodies.get_mut(&function).unwrap();
+    body.abi.ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(&pending);
+    mir.verify_retained_ordered_function_inputs().unwrap();
+    assert_eq!(
+        mir.retained_ordered_function_inputs(function)
+            .unwrap()
+            .unwrap()
+            .targets()
+            .varargin(),
+        Some(rest)
+    );
+    mir.bodies
+        .get_mut(&function)
+        .unwrap()
+        .abi
+        .fixed_inputs
+        .swap(0, 1);
+    assert!(mir
+        .verify_retained_ordered_function_inputs()
+        .unwrap_err()
+        .contains("varargin"));
 }
 
 #[test]
@@ -1797,6 +1832,11 @@ fn ordered_input_projection_keeps_mir_bindings_and_validation_at_source_ordinals
     assert_eq!(serde_json::to_vec(&mir).unwrap(), before);
     let decoded: runmat_mir::MirAssembly = serde_json::from_slice(&before).unwrap();
     assert_eq!(serde_json::to_vec(&decoded).unwrap(), before);
+    assert!(decoded
+        .retained_ordered_function_inputs(function)
+        .unwrap()
+        .is_none());
+    decoded.verify_legacy_function_inputs().unwrap();
 
     assert_eq!(
         FunctionInputLayout::checked(function, source_targets.clone(), 1, None),
@@ -1833,7 +1873,78 @@ fn ordered_input_projection_keeps_mir_bindings_and_validation_at_source_ordinals
         .project_ordered_function_inputs(&ordered(2))
         .unwrap_err()
         .contains("validation"));
-    let mut invalid = mir;
+    let mut retained = mir.clone();
+    retained
+        .bodies
+        .get_mut(&function)
+        .unwrap()
+        .abi
+        .ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(&ordered(2));
+    let bytes = serde_json::to_vec(&retained).unwrap();
+    assert_ne!(bytes, before);
+    let retained: runmat_mir::MirAssembly = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(serde_json::to_vec(&retained).unwrap(), bytes);
+    assert!(retained
+        .verify_legacy_function_inputs()
+        .unwrap_err()
+        .contains("ordered executable"));
+    retained.verify_retained_ordered_function_inputs().unwrap();
+    assert_eq!(
+        retained
+            .retained_ordered_function_inputs(function)
+            .unwrap()
+            .unwrap()
+            .targets(),
+        actual,
+    );
+    let competing =
+        FunctionInputLayout::checked(function, vec![Ignore, Bind(x), Bind(last), Ignore], 2, None)
+            .unwrap();
+    assert!(retained
+        .project_ordered_function_inputs(&competing)
+        .unwrap_err()
+        .contains("retained declaration"));
+
+    let abi = &retained.bodies[&function].abi;
+    for invalid in [
+        serde_json::Value::Null,
+        serde_json::json!([[0, 2], 2]),
+        serde_json::json!({"ignored":[],"minimum_fixed":2}),
+        serde_json::json!({"ignored":[0,0],"minimum_fixed":2}),
+        serde_json::json!({"ignored":[2,0],"minimum_fixed":2}),
+        serde_json::json!({"ignored":[0,2],"minimum_fixed":2,"bindings":[0,1]}),
+    ] {
+        let mut encoded = serde_json::to_value(abi).unwrap();
+        encoded["ordered_inputs"] = invalid;
+        assert!(serde_json::from_value::<runmat_types::FunctionAbi>(encoded).is_err());
+    }
+    let mut wrong_minimum = retained.clone();
+    wrong_minimum
+        .bodies
+        .get_mut(&function)
+        .unwrap()
+        .abi
+        .ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(&ordered(4));
+    assert!(wrong_minimum
+        .verify_retained_ordered_function_inputs()
+        .unwrap_err()
+        .contains("minimum"));
+    let mut wrong_ordinal = retained.clone();
+    let mut encoded = serde_json::to_value(abi).unwrap();
+    encoded["ordered_inputs"]["ignored"] = serde_json::json!([3, 100_000_000]);
+    wrong_ordinal.bodies.get_mut(&function).unwrap().abi = serde_json::from_value(encoded).unwrap();
+    assert!(wrong_ordinal
+        .verify_retained_ordered_function_inputs()
+        .unwrap_err()
+        .contains("ordinal"));
+    let mut wrong_owner = retained.clone();
+    wrong_owner.bodies.get_mut(&function).unwrap().function = FunctionId(usize::MAX);
+    assert!(wrong_owner
+        .verify_retained_ordered_function_inputs()
+        .unwrap_err()
+        .contains("body owner"));
+
+    let mut invalid = retained;
     invalid
         .bodies
         .get_mut(&function)
@@ -1844,7 +1955,7 @@ fn ordered_input_projection_keeps_mir_bindings_and_validation_at_source_ordinals
         .unwrap()
         .kind = MirLocalKind::Capture;
     assert!(invalid
-        .project_ordered_function_inputs(&ordered(2))
+        .verify_retained_ordered_function_inputs()
         .unwrap_err()
         .contains("parameter local"));
 }

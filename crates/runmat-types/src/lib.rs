@@ -42,6 +42,7 @@ pub use declaration::{
     FunctionInputTarget,
     FunctionInputLayout,
     FunctionInputLayoutError,
+    OrderedFunctionInputs,
 };
 pub use dimension::{decode_shape_dimension, dimension_fits_platform, DimensionValueError};
 pub use fact::*;

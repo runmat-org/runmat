@@ -23,6 +23,7 @@ fn body_with_region(region: MirExpressionRegion) -> crate::MirBody {
             varargout: None,
             implicit_nargin: None,
             implicit_nargout: None,
+            ordered_inputs: None,
         },
         locals: (0..2)
             .map(|id| MirLocal {
