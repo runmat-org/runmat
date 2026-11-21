@@ -45,11 +45,11 @@ pub(super) const TEST_RUNNER_PLUGIN: BuiltinDocumentation = BuiltinDocumentation
     title: Some("matlab.unittest.plugins.TestRunnerPlugin"),
     slug: Some("matlab.unittest.plugins.TestRunnerPlugin"),
     summary: "Construct a base test-runner plugin object.",
-    description: "`TestRunnerPlugin()` creates a scalar plugin object accepted by `TestRunner.addPlugin`.",
+    description: "`TestRunnerPlugin()` creates a scalar object of the base plugin class. To configure a RunMat test runner, create a supported concrete plugin instead.",
     keywords: &["test", "runner", "plugin", "extension"],
     related: &["matlab.unittest.TestRunner.addPlugin", "matlab.unittest.plugins.CodeCoveragePlugin.forFolder"],
     sections: &[
-        BuiltinDocumentationSection { heading: "Current plugin behavior", paragraphs: &["The constructor accepts no inputs and returns a host object of the concrete TestRunnerPlugin class. The current object is value-backed; RunMat does not yet promise MATLAB handle identity for base or custom plugins.", "A runner retains the object when `addPlugin` is called. Custom TestRunnerPlugin callback hooks are not dispatched by the current Core test executor, so constructing or adding a subclass is not a claim of MATLAB plugin extension parity."] },
+        BuiltinDocumentationSection { heading: "Choose a plugin", paragraphs: &["Use XMLPlugin.producingJUnitFormat for a JUnit report, DiagnosticsRecordingPlugin for recorded diagnostics, or CodeCoveragePlugin.forFolder for folder coverage. Attach the configured plugin with TestRunner.addPlugin.", "RunMat rejects the base object and custom subclasses during registration. It does not yet execute custom TestRunnerPlugin hooks or provide MATLAB handle semantics for the base object."] },
     ],
     examples: BASE_EXAMPLES,
     example_exemption: None,
