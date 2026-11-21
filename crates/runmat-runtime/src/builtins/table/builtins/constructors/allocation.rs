@@ -600,9 +600,40 @@ mod tests {
             run_tail(preview_civil, 2.0);
             run_tail(preview_duration, 2.0);
             run_tail(preview_period, 1.0);
+            let struct_value = |payload| {
+                let mut fields = runmat_value::UnboundedStructValueBuilder::new();
+                fields.insert("Payload", runmat_value::Value::Num(payload));
+                fields.finish()
+            };
+            run_tail(
+                runmat_value::Value::StructArray(
+                    runmat_value::StructArray::new(
+                        vec![struct_value(1.0), struct_value(2.0), struct_value(3.0)],
+                        vec![3, 1],
+                    )
+                    .unwrap(),
+                ),
+                2.0,
+            );
+            let objects = runmat_value::Value::ObjectArray(
+                runmat_value::ObjectArray::new(
+                    "pkg.PreviewItem",
+                    (0..3)
+                        .map(|_| {
+                            runmat_value::Value::Object(runmat_value::ObjectInstance::new(
+                                "pkg.PreviewItem",
+                            ))
+                        })
+                        .collect(),
+                    vec![3, 1],
+                )
+                .unwrap(),
+            );
+            run_tail(objects.clone(), 2.0);
+            run_tail(objects, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 13);
+            assert_eq!(entries.len(), 16);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -627,17 +658,24 @@ mod tests {
             let date = "1969-12-31 19:00:01.500 -05:00";
             assert_eq!(
                 entries[9].text,
-                format!("1x1 table\n{:<width$}\n{date}\n", "Time", width = date.len())
+                format!(
+                    "1x1 table\n{:<width$}\n{date}\n",
+                    "Time",
+                    width = date.len()
+                )
             );
             assert_eq!(
                 entries[10].text,
                 "1970-01-02  NaT       \nNaT         1970-01-03\n"
             );
-            assert_eq!(
-                entries[11].text,
-                "-00:00:01.25\nInf         \n"
-            );
+            assert_eq!(entries[11].text, "-00:00:01.25\nInf         \n");
             assert_eq!(entries[12].text, "calendarDuration(props=2)\n");
+            assert_eq!(
+                entries[13].text,
+                "2x1 struct array with fields:\n    Payload\n"
+            );
+            assert_eq!(entries[14].text, "2x1 pkg.PreviewItem array\n");
+            assert_eq!(entries[15].text, "pkg.PreviewItem(props=0)\n");
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };

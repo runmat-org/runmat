@@ -59,6 +59,8 @@ pub(crate) enum FinitePreview<'a> {
     Table(crate::builtins::table::ManagedTablePreview<'a>),
     Datetime(crate::builtins::datetime::DatetimeTextView<'a>),
     Duration(crate::builtins::duration::DurationTextView<'a>),
+    StructArray(&'a runmat_value::StructArray),
+    ObjectArray(&'a runmat_value::ObjectArray),
     ObjectSummary(&'a Value),
 }
 
@@ -78,8 +80,11 @@ impl<'a> FinitePreview<'a> {
         if let Value::SparseTensor(value) = value {
             return Ok(Some(Self::Sparse(value)));
         }
-        if let Value::Cell(value) = value {
-            return Ok(CellPreview::new(value).map(Self::Cell));
+        match value {
+            Value::Cell(value) => return Ok(CellPreview::new(value).map(Self::Cell)),
+            Value::StructArray(value) => return Ok(Some(Self::StructArray(value))),
+            Value::ObjectArray(value) => return Ok(Some(Self::ObjectArray(value))),
+            _ => {}
         }
         if let Some(table) =
             crate::builtins::table::ManagedTablePreview::new(value, runtime, authority)?
@@ -95,8 +100,13 @@ impl<'a> FinitePreview<'a> {
             return Ok(Some(Self::Duration(duration)));
         }
         if let Value::Object(object) = value {
-            use runmat_types::standard::{CALENDAR_DURATION, CATEGORICAL};
-            if object.is_class(CALENDAR_DURATION) || object.is_class(CATEGORICAL) {
+            use runmat_types::standard::{DATETIME, DURATION};
+            // Specialized display must use its own renderer, even when the
+            // finite renderer cannot admit that particular layout.
+            if !crate::builtins::table::is_table_value(value)
+                && !object.is_class(DATETIME)
+                && !object.is_class(DURATION)
+            {
                 return Ok(Some(Self::ObjectSummary(value)));
             }
         }
@@ -105,7 +115,11 @@ impl<'a> FinitePreview<'a> {
 
     pub(crate) fn scratch_columns(&self) -> usize {
         match self {
-            Self::Atom(_) | Self::Sparse(_) | Self::ObjectSummary(_) => 0,
+            Self::Atom(_)
+            | Self::Sparse(_)
+            | Self::StructArray(_)
+            | Self::ObjectArray(_)
+            | Self::ObjectSummary(_) => 0,
             Self::Dense(grid) => grid.scratch_columns(),
             Self::Text(text) => text.scratch_columns(),
             Self::Cell(cell) => cell.scratch_columns(),
@@ -143,7 +157,11 @@ impl<'a> FinitePreview<'a> {
                     .write_display(out, widths)
                     .map_err(|_| std::fmt::Error)
             }),
-            Self::ObjectSummary(value) => write!(out, "{value}\n"),
+            // These Display implementations stream only metadata, without
+            // formatting members or invoking user display methods.
+            Self::StructArray(value) => writeln!(out, "{value}"),
+            Self::ObjectArray(value) => writeln!(out, "{value}"),
+            Self::ObjectSummary(value) => writeln!(out, "{value}"),
         }
     }
 }
