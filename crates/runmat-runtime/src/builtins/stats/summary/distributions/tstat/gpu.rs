@@ -10,6 +10,11 @@ use runmat_accelerate_api::{
 };
 use std::{future::Future, task::Poll};
 
+struct MomentRecipes {
+    mean: ProviderRealElementwiseRecipe,
+    variance: Option<ProviderRealElementwiseRecipe>,
+}
+
 /// None means an unsupported, effect-free planning result. On completion or
 /// error after either moment starts, this call never requests a host replay.
 pub(super) async fn evaluate(
@@ -39,7 +44,7 @@ pub(super) async fn evaluate(
         }
         Ok(())
     };
-    let prepare = || {
+    let prepare = || -> BuiltinResult<Option<MomentRecipes>> {
         let _selected = runtime.map(RuntimeContext::enter);
         check()?;
         if runmat_accelerate_api::handle_is_transposed(input) {
@@ -86,9 +91,9 @@ pub(super) async fn evaluate(
         } else {
             None
         };
-        Ok(Some((mean, variance)))
+        Ok(Some(MomentRecipes { mean, variance }))
     };
-    let Some((mean, variance)) = prepare()? else {
+    let Some(MomentRecipes { mean, variance }) = prepare()? else {
         check()?;
         return crate::context::provider_operation::unavailable_provider_route(runtime, provider);
     };
