@@ -11,6 +11,7 @@ use std::{alloc::Layout, collections::BinaryHeap};
 
 /// The exact scratch owner for one graph query. Every physical backing stays
 /// charged until the graph algorithm and its result projection finish using it.
+#[derive(Clone)]
 pub(in crate::builtins::graph::domain) struct PathWorkspace<'a> {
     pub(in crate::builtins::graph::domain) name: &'static str,
     runtime: Option<&'a RuntimeContext>,
@@ -98,7 +99,10 @@ impl<'a> PathWorkspace<'a> {
             .map_err(|_| internal_error(self.name, "graph scratch exceeds the admitted capacity"))
     }
 
-    fn allocation(&self, cause: HostAllocationError) -> RuntimeError {
+    pub(in crate::builtins::graph::domain) fn allocation(
+        &self,
+        cause: HostAllocationError,
+    ) -> RuntimeError {
         allocation(self.runtime, self.name, cause)
     }
 }

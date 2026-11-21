@@ -23,7 +23,14 @@ pub(super) enum TwoOutputRequest {
 }
 
 pub(super) fn checked_two_output_request(name: &'static str) -> BuiltinResult<TwoOutputRequest> {
-    match crate::output_count::current_output_count() {
+    select_two_output_request(name, crate::output_count::current_output_count())
+}
+
+pub(super) fn select_two_output_request(
+    name: &'static str,
+    requested: Option<usize>,
+) -> BuiltinResult<TwoOutputRequest> {
+    match requested {
         Some(0) => Ok(TwoOutputRequest::Discarded),
         Some(1) => Ok(TwoOutputRequest::Single),
         Some(2) => Ok(TwoOutputRequest::Pair),

@@ -5,6 +5,7 @@ use crate::context::host_allocation::HostControlVec;
 use std::cmp::Ordering;
 
 mod workspace;
+pub(super) mod input;
 use workspace::PathHeap;
 pub(super) use workspace::PathWorkspace;
 
