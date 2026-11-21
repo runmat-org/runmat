@@ -716,7 +716,12 @@ end"#,
         let mut all = session
             .prepare_tests(&snapshot, &TestSelector::default())
             .unwrap();
-        let mut wrong_span = all.plan.suites[0].source.clone();
+        let suite = &all.plan.suites[0];
+        let group = &suite.fixture_groups[0];
+        let cases: Vec<_> = group.tests.iter().collect();
+        let mut wrong_span = session
+            .planned_class_source(&snapshot, suite, group, &cases)
+            .expect("class declaration from frozen discovery");
         let class = runmat_types::ClassIdentity::new(&wrong_span.semantic_path).unwrap();
         wrong_span.span.end_byte -= 1;
         let source = TestSourceCatalog::from_snapshot(&snapshot)
