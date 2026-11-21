@@ -64,6 +64,7 @@ async fn run_parquet_worker(
         request,
         scope,
         host,
+        pool_attachments,
     } = bootstrap.take_launch()?;
     let WorkerLaunchRequest::SelectedParquet { selected_parquet_v1 } = request else {
         return Err(NativeExecutionError::Protocol(
@@ -73,6 +74,11 @@ async fn run_parquet_worker(
     if scope.is_some() || host.is_some() {
         return Err(NativeExecutionError::Protocol(
             "Parquet selected process must not install a program host".into(),
+        ));
+    }
+    if pool_attachments.is_some() {
+        return Err(NativeExecutionError::Protocol(
+            "Parquet selected process cannot receive program pool attachments".into(),
         ));
     }
     parquet::run(*selected_parquet_v1, &bootstrap.channel).await
