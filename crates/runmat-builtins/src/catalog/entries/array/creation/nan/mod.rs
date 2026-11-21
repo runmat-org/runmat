@@ -48,7 +48,7 @@ const NAN_SIG_CLASS_INPUTS: [BuiltinParamDescriptor; 2] = [
         ty: BuiltinParamType::StringScalar,
         arity: BuiltinParamArity::Optional,
         default: Some("\"double\""),
-        description: "Class name override (double|single|gpuArray).",
+        description: "Class name override (double|single|half|gpuArray).",
     },
 ];
 
