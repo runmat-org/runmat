@@ -186,6 +186,14 @@ impl Field {
         }
         self
     }
+    /// A quantity that must be more than zero (a radius, a width).
+    pub fn positive(mut self) -> Self {
+        if let FieldKind::Quantity { min, positive, .. } = &mut self.kind {
+            *min = Some(0.0);
+            *positive = true;
+        }
+        self
+    }
     pub fn max(mut self, value: f64) -> Self {
         match &mut self.kind {
             FieldKind::Quantity { max, .. } => *max = Some(value),
@@ -253,6 +261,7 @@ pub fn qty(id: &str, label: &str, quantity: &str, default: Option<f64>) -> Field
             min: None,
             max: None,
             step: None,
+            positive: false,
         },
     )
 }

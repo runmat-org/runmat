@@ -40,7 +40,7 @@ fn num(v: &Value) -> Option<f64> {
 
 fn mm(v: f64) -> ValueExpr {
     // Tenths of a micrometre: what a click on the canvas can mean.
-    ValueExpr::mm((v * 1.0e4).round() / 1.0e4)
+    ValueExpr::mm((v * 1.0e4).round() / 1.0e4 + 0.0)
 }
 
 fn role(word: &str) -> Option<PointRole> {
@@ -184,6 +184,9 @@ fn draw(
                 relations,
             ))
         }
+        "sketch.rectangle" if kind == "three_point" || kind == "parallelogram" => {
+            variants::rectangle_three_point(values, kind == "parallelogram", &mut name)
+        }
         "sketch.rectangle" => {
             let (a, b) = (xy(values, "first"), xy(values, "second"));
             let (Some((x0, y0)), Some((x1, y1))) = (a, b) else {
@@ -253,9 +256,7 @@ fn draw(
         }
         "sketch.circle" => {
             if kind == "three_point" {
-                return Err(model(
-                    "3-point circles aren't in the sketch model yet; draw it by centre and radius",
-                ));
+                return variants::circle_three_point(values, &mut name);
             }
             let center = point(values, "center")?;
             let radius = values
@@ -276,10 +277,11 @@ fn draw(
             ))
         }
         "sketch.arc" => {
-            if kind == "tangent" || kind == "three_point" {
-                return Err(model(format!(
-                    "{kind} arcs aren't in the sketch model yet; draw a centre-point arc"
-                )));
+            if kind == "three_point" {
+                return variants::arc_three_point(values, &mut name);
+            }
+            if kind == "tangent" {
+                return variants::arc_tangent(values, sketch, &mut name);
             }
             let (center, start, end) = (
                 point(values, "center")?,
@@ -307,6 +309,13 @@ fn draw(
                     "arc slots aren't in the sketch model yet; draw a straight slot",
                 ));
             }
+            let centred;
+            let values = if kind == "center" {
+                centred = variants::slot_from_centre(values)?;
+                &centred
+            } else {
+                values
+            };
             let (Some((x0, y0)), Some((x1, y1))) = (xy(values, "start"), xy(values, "end")) else {
                 return Err(model("pick the slot's two centres on the sketch"));
             };
@@ -792,6 +801,7 @@ pub(crate) fn apply(
 ) -> Result<String, EditFailure> {
     let id = id.to_owned();
     let values = &picked_points(values, sketch, &id);
+    let values = &snaps::with_origin(values, sketch, &id)?;
     Ok(match command {
         "sketch.constraint" => {
             let c = relation(values, &id)?;
@@ -814,7 +824,8 @@ pub(crate) fn apply(
         "sketch.chamfer" => corners::chamfer(values, sketch, &id)?,
         "sketch.auto-constrain" => infer::auto_constrain(values, sketch, &id)?,
         _ => {
-            let (entities, relations) = draw(command, values, sketch)?;
+            let (entities, mut relations) = draw(command, values, sketch)?;
+            relations.extend(snaps::relations(command, values, sketch, &entities)?);
             let summary = format!(
                 "Added {} to {id}",
                 entities
@@ -902,7 +913,9 @@ pub(crate) fn with_selection(
 }
 
 /// The point fields a sketch tool takes.
-const POINT_FIELDS: [&str; 7] = ["center", "at", "base", "start", "end", "first", "second"];
+const POINT_FIELDS: [&str; 9] = [
+    "center", "at", "base", "start", "end", "first", "second", "third", "through",
+];
 
 /// The point fields a tool takes ([`POINT_FIELDS`]) given as a pick of a sketch point
 /// (`sketch.<sketch>.l1.end`, from the Outline or the view) rewritten as the point value the
@@ -918,27 +931,43 @@ fn picked_points(values: &Map<String, Value>, sketch: &Sketch, id: &str) -> Map<
             },
             _ => continue,
         };
-        let Ok(SketchTarget::Point { entity, role }) = target(&pick, id) else {
-            continue;
-        };
-        let at = solved(sketch, &entity.0, role).or_else(|| {
-            modify::position(
-                sketch,
-                &PointExpr::Of {
-                    entity: entity.clone(),
-                    role,
-                },
-                0,
-            )
-        });
-        if let Some((x, y)) = at {
-            out.insert(
-                key.to_owned(),
-                serde_json::json!({ "x": x, "y": y, "of": format!("{}.{}", entity.0, role.word()) }),
-            );
+        if let Some(v) = sketch_point_value(&pick, sketch, id) {
+            out.insert(key.to_owned(), v);
+        }
+    }
+    // A 3-point circle's points picked as sketch points.
+    if values.get("type").and_then(Value::as_str) == Some("three_point") {
+        if let Some(Value::Array(items)) = values.get("points") {
+            let items = items
+                .iter()
+                .map(|item| {
+                    item.as_str()
+                        .and_then(|pick| sketch_point_value(pick, sketch, id))
+                        .unwrap_or_else(|| item.clone())
+                })
+                .collect();
+            out.insert("points".into(), Value::Array(items));
         }
     }
     out
+}
+
+/// A pick of a sketch point as the point value the canvas sends, `{ x, y, of }`, or None.
+fn sketch_point_value(pick: &str, sketch: &Sketch, id: &str) -> Option<Value> {
+    let Ok(SketchTarget::Point { entity, role }) = target(pick, id) else {
+        return None;
+    };
+    let (x, y) = solved(sketch, &entity.0, role).or_else(|| {
+        modify::position(
+            sketch,
+            &PointExpr::Of {
+                entity: entity.clone(),
+                role,
+            },
+            0,
+        )
+    })?;
+    Some(serde_json::json!({ "x": x, "y": y, "of": format!("{}.{}", entity.0, role.word()) }))
 }
 
 /// `part.edit-sketch-plane`: the selected (or open) sketch moves to the picked plane or planar
@@ -1046,11 +1075,15 @@ mod modify;
 pub(crate) mod offset_edges;
 pub(crate) mod placed;
 mod repeat;
+mod snaps;
 mod text;
+mod variants;
 mod use_edges;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variants_tests;
 
 #[cfg(test)]
 mod ellipse_tests;

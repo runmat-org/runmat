@@ -708,7 +708,8 @@ fn construction_toggles_the_selected_curve() {
 
 /// A point field takes a point of the model as well as a sketch point: the origin from the
 /// Outline, a click on the sketch plane (`point(x mm, y mm, z mm)`) or a vertex. Each lands
-/// where it sits seen straight onto the sketch plane.
+/// where it sits seen straight onto the sketch plane; a tool that keeps the point shares the
+/// sketch's origin point.
 #[test]
 fn a_point_field_takes_the_origin_a_clicked_point_or_a_vertex() {
     let text = applied(
@@ -736,8 +737,9 @@ fn a_point_field_takes_the_origin_a_clicked_point_or_a_vertex() {
         "sketch.text",
         json!({ "sketch": "s1", "text": "AB", "height": 5, "at": ["origin:point"] }),
     );
+    // The origin is the sketch's fixed origin point, which the text shares.
     assert!(
-        text.contains("text(text = \"AB\", at = [0 mm, 0 mm]"),
+        text.contains("text(text = \"AB\", at = p1.at") && text.contains("fix(p1.at)"),
         "{text}"
     );
     // On Front (x along the model's z, y along its x), a clicked point reads in the sketch's axes.
