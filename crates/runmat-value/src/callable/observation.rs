@@ -46,6 +46,8 @@ impl FunctionObservationClassOwner {
 pub enum FunctionObservationNameOwnerKind {
     LexicalParent,
     SourcePrimary,
+    /// The containing script's admitted source, not a callable parent.
+    SourceScript,
 }
 #[derive(Debug)]
 pub struct FunctionObservationNameOwner {

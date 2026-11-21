@@ -17,6 +17,7 @@ pub struct SelectedExecutableCode {
     pub(super) source_map: ExecutableSourceMapV2,
     pub(super) content_digest: SelectedUnitContentDigest,
     pub(super) program: Digest,
+    pub(in crate::bytecode::program) script_entrypoint: Option<FunctionBindingOrigin>,
     pub(super) body_fingerprints: HashMap<FunctionBindingOrigin, String>,
     pub(super) body_semantic_digests: HashMap<FunctionBindingOrigin, SelectedBodySemanticDigest>,
     pub(super) static_imports: Vec<ExecutableStaticImport>,
@@ -33,9 +34,15 @@ impl SelectedExecutableCode {
         let has_interop = !interop.foreign_types.is_empty()
             || !interop.adapters.is_empty()
             || !interop.adapter_contracts.is_empty();
+        let script_entrypoint = (admitted.envelope().manifest.identity.entrypoint_kind
+            == runmat_execution::ExecutableEntrypointKind::Script)
+            .then(|| admitted.entrypoint_origin())
+            .transpose()
+            .map_err(|error| error.to_string())?;
         Ok(Rc::new(Self {
             full_digest: Digest::sha256(&canonical_v3),
             source_map: admitted.admitted_source_map().clone(),
+            script_entrypoint,
             content_digest: selected_unit_content_digest(admitted.envelope())
                 .map_err(|error| error.to_string())?,
             program: admitted

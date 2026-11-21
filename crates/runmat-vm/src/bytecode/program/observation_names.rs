@@ -1,6 +1,7 @@
 //! Read selected declaration labels without following a later global name.
 use super::{FunctionBytecode, FunctionRegistry};
 use runmat_hir::FunctionId;
+use runmat_runtime::context::ProfilerNameOwnerRecipe;
 use runmat_types::FunctionSourceRole;
 use runmat_value::FunctionObservationNameOwnerKind;
 
@@ -81,6 +82,47 @@ impl FunctionRegistry {
         }
         primary.map(|owner| (FunctionObservationNameOwnerKind::SourcePrimary, owner))
     }
+
+    /// Use admitted script provenance when a local function has no callable
+    /// primary owner. The script is not in the function registry, and it may
+    /// already be running by the time the profiler starts.
+    pub(crate) fn profiler_script_name_owner(
+        &self,
+        function: FunctionId,
+    ) -> Option<ProfilerNameOwnerRecipe<'_>> {
+        let body = self.observation_selected_body(function)?;
+        if body.source_role != FunctionSourceRole::Local
+            || body.lexical_parent.is_some()
+            || body.portable_lexical_parent.is_some()
+            || body.class_method_owner.is_some()
+        {
+            return None;
+        }
+        let product = body.selected_executable_product.as_ref()?;
+        let source_owner = body.selected_source_owner.as_ref()?;
+        let source = body.source_id?.runtime()?;
+        let origin = body.binding_origin?;
+        let script = product.code().script_entrypoint?;
+        let primary = product.code().source_map().entries.first()?;
+        // Script admission checks that its entry body owns the first source
+        // record. The function must belong to that same issued product and
+        // that same source, not just share a path or ordinal with it.
+        if origin.program != script.program
+            || origin.function != body.portable_function
+            || origin == script
+            || !source_owner.same_issuance(product.source_owner())
+            || source_owner.source_ordinal_for(source) != Some(primary.source_id)
+            || product.body_digest(origin).is_none()
+        {
+            return None;
+        }
+        Some(ProfilerNameOwnerRecipe {
+            display_name: &primary.display_name,
+            source_role: FunctionSourceRole::Synthetic,
+            origin: script,
+            kind: FunctionObservationNameOwnerKind::SourceScript,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -116,6 +158,9 @@ mod tests {
         ]));
         let (kind, owner) = registry.profiler_name_owner(local.function).unwrap();
         assert_eq!(kind, FunctionObservationNameOwnerKind::SourcePrimary);
+        assert!(registry
+            .profiler_script_name_owner(local.function)
+            .is_none());
         assert!(std::sync::Arc::ptr_eq(
             &owner.definition_owner,
             &primary.definition_owner

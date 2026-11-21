@@ -910,6 +910,46 @@ mod tests {
             session.runtime_context().profiler_control_budget(),
             Some(selected)
         );
+        let script = crate::abi::ExecutionRequest::for_source(
+            crate::abi::SourceInput::Text {
+                name: "profiler_script_owner.m".into(),
+                text: "profile on -history\nanswer = later();\nassert(answer == 7);\n\
+                    function y = later()\ny = 7;\nend\n"
+                    .into(),
+            },
+            session.compat_mode(),
+            crate::abi::HostExecutionPolicy::default(),
+            session.workspace_handle(),
+        );
+        session.execute_request(script).await.result.unwrap();
+        let ProfilerLanguageProjection::Info(info) = control(&runtime, &["info"], 1).await else {
+            panic!("script collector observations")
+        };
+        let row = info
+            .snapshot()
+            .functions()
+            .iter()
+            .find(|row| {
+                row.definition_metadata()
+                    .is_some_and(|metadata| metadata.local_name() == Some("later"))
+            })
+            .expect("observed authored script local");
+        let source = row.source_facts().expect("selected authored source");
+        let owner = row
+            .definition_metadata()
+            .and_then(|metadata| metadata.name_owner())
+            .expect("the exact admitted script owns the local declaration");
+        assert_eq!(
+            owner.kind(),
+            runmat_value::FunctionObservationNameOwnerKind::SourceScript
+        );
+        assert_eq!(
+            owner.source_role(),
+            runmat_types::FunctionSourceRole::Synthetic
+        );
+        assert_eq!(owner.display_name(), source.name());
+        assert_eq!(source.name(), "profiler_script_owner.m");
+        assert!(info.prerequisites().function_table_schema_unqualified);
         let ordinary = RunMatSession::with_options(false, false).unwrap();
         assert_eq!(ordinary.runtime_context().profiler_control_budget(), None);
         let native_runtime = ordinary.runtime_context();
