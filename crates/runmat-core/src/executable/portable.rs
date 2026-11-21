@@ -4,6 +4,9 @@ use super::ExecutableUnit;
 
 #[path = "portable/parallel.rs"]
 mod parallel;
+#[cfg(test)]
+#[path = "portable/ordered_tests.rs"]
+mod ordered_tests;
 
 pub(super) const SOURCE_MAP_SCHEMA_VERSION: u16 = 2;
 
@@ -22,6 +25,12 @@ struct PortableSourceEntry<'a> {
     text: &'a str,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PortableEncoding {
+    Standard,
+    SelectedOrdered,
+}
+
 impl ExecutableUnit {
     /// Publish the compiler's typed primary-source role consistently across
     /// interactive, precompiled and deferred graph products.
@@ -31,8 +40,44 @@ impl ExecutableUnit {
         primary: Option<runmat_types::ProgramSourceId>,
         interop: runmat_types::InteropManifest,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        super::SourceProductSelection::classify(self, current, primary)?
-            .envelope(self, current, primary, interop)
+        self.encode_primary_source(current, primary, interop, PortableEncoding::Standard)
+    }
+
+    /// Local staging for the exact selected compiler product. This method is
+    /// deliberately separate from all normal portable and worker publishers.
+    pub(crate) fn staged_ordered_portable_primary_source_envelope(
+        &self,
+        current: &std::collections::HashSet<runmat_hir::FunctionId>,
+        primary: Option<runmat_types::ProgramSourceId>,
+        interop: runmat_types::InteropManifest,
+    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
+        if !self.is_selected_ordered_compiler_output() {
+            return Err("ordered encoder requires fresh selected compiler output".into());
+        }
+        if !current.is_subset(&self.compiled_current_body_ids()?) {
+            return Err("ordered encoder selected a body outside its compiler product".into());
+        }
+        self.encode_primary_source(current, primary, interop, PortableEncoding::SelectedOrdered)
+    }
+
+    fn encode_primary_source(
+        &self,
+        current: &std::collections::HashSet<runmat_hir::FunctionId>,
+        primary: Option<runmat_types::ProgramSourceId>,
+        interop: runmat_types::InteropManifest,
+        encoding: PortableEncoding,
+    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
+        let selection = super::SourceProductSelection::classify(self, current, primary)?;
+        if encoding == PortableEncoding::Standard {
+            return selection.envelope(self, current, primary, interop);
+        }
+        self.portable_envelope_with_entrypoint_mode(
+            interop,
+            Some(current),
+            true,
+            encoding,
+            |unit| selection.portable_entrypoint(unit, current, primary),
+        )
     }
 
     /// Static imports are owned by this exact executable slice, not copied
@@ -44,18 +89,23 @@ impl ExecutableUnit {
         interop: runmat_types::InteropManifest,
         imports: Vec<runmat_execution::executable::ExecutableStaticImport>,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        let mut envelope = self.portable_primary_source_envelope(current, primary, interop)?;
-        if !imports.is_empty() {
-            envelope.manifest.optional_sections.push(
-                runmat_execution::executable::static_import_section(imports)
-                    .map_err(|error| error.to_string())?,
-            );
-            envelope
-                .manifest
-                .optional_sections
-                .sort_by(|left, right| left.name.cmp(&right.name));
-        }
-        Ok(envelope)
+        with_static_imports(
+            self.portable_primary_source_envelope(current, primary, interop)?,
+            imports,
+        )
+    }
+
+    pub(crate) fn staged_ordered_portable_primary_source_envelope_with_static_imports(
+        &self,
+        current: &std::collections::HashSet<runmat_hir::FunctionId>,
+        primary: Option<runmat_types::ProgramSourceId>,
+        interop: runmat_types::InteropManifest,
+        imports: Vec<runmat_execution::executable::ExecutableStaticImport>,
+    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
+        with_static_imports(
+            self.staged_ordered_portable_primary_source_envelope(current, primary, interop)?,
+            imports,
+        )
     }
 
     /// Build the complete physical-path-free executable product for package,
@@ -144,17 +194,6 @@ impl ExecutableUnit {
         })
     }
 
-    pub(crate) fn portable_envelope_for_current_definition_with_interop(
-        &self,
-        current: &std::collections::HashSet<runmat_hir::FunctionId>,
-        primary_source: runmat_types::ProgramSourceId,
-        interop: runmat_types::InteropManifest,
-    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        self.portable_envelope_with_entrypoint(interop, Some(current), |unit| {
-            super::portable_entrypoint::resolve_current_definition(unit, current, primary_source)
-        })
-    }
-
     /// Admit one compiler-proved closure body without making the surrounding
     /// eval script or its sibling definitions executable in this product.
     /// MIR/layout remain compiler provenance; the bytecode component has no
@@ -166,11 +205,22 @@ impl ExecutableUnit {
         interop: runmat_types::InteropManifest,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
         let included = std::collections::HashSet::from([function]);
-        self.portable_envelope_with_entrypoint_mode(interop, Some(&included), false, |unit| {
-            super::portable_entrypoint::resolve_current_definition(unit, &included, primary_source)
-        })
+        self.portable_envelope_with_entrypoint_mode(
+            interop,
+            Some(&included),
+            false,
+            PortableEncoding::Standard,
+            |unit| {
+                super::portable_entrypoint::resolve_current_definition(
+                    unit,
+                    &included,
+                    primary_source,
+                )
+            },
+        )
     }
 
+    #[cfg(test)]
     pub(crate) fn portable_script_envelope_with_current_definitions(
         &self,
         interop: runmat_types::InteropManifest,
@@ -198,18 +248,6 @@ impl ExecutableUnit {
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
         self.portable_envelope_with_entrypoint(interop, Some(included), |unit| {
             super::portable_entrypoint::resolve_declaration_source(unit, class, primary_source)
-        })
-    }
-
-    pub(crate) fn portable_constructor_envelope_with_interop(
-        &self,
-        class: &runmat_types::ClassIdentity,
-        primary_source: runmat_types::ProgramSourceId,
-        interop: runmat_types::InteropManifest,
-        included: &std::collections::HashSet<runmat_hir::FunctionId>,
-    ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        self.portable_envelope_with_entrypoint(interop, Some(included), |unit| {
-            super::portable_entrypoint::resolve_constructor_source(unit, class, primary_source)
         })
     }
 
@@ -263,6 +301,7 @@ impl ExecutableUnit {
             runmat_types::InteropManifest::empty(),
             Some(&included),
             true,
+            PortableEncoding::Standard,
             |unit| match selected {
                 Some((name, function)) => {
                     super::portable_entrypoint::resolve_compiled_function_with_label(
@@ -297,7 +336,13 @@ impl ExecutableUnit {
         included: Option<&std::collections::HashSet<runmat_hir::FunctionId>>,
         resolve: impl FnOnce(&Self) -> Result<super::portable_entrypoint::PortableEntrypoint, String>,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
-        self.portable_envelope_with_entrypoint_mode(interop, included, true, resolve)
+        self.portable_envelope_with_entrypoint_mode(
+            interop,
+            included,
+            true,
+            PortableEncoding::Standard,
+            resolve,
+        )
     }
 
     fn portable_envelope_with_entrypoint_mode(
@@ -305,12 +350,14 @@ impl ExecutableUnit {
         interop: runmat_types::InteropManifest,
         included: Option<&std::collections::HashSet<runmat_hir::FunctionId>>,
         include_script: bool,
+        encoding: PortableEncoding,
         resolve: impl FnOnce(&Self) -> Result<super::portable_entrypoint::PortableEntrypoint, String>,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
         let local = self.portable_local_envelope_with_entrypoint_mode(
             interop,
             included,
             include_script,
+            encoding,
             resolve,
         )?;
         runmat_execution::ExecutableUnitEnvelope::with_dependencies(
@@ -326,6 +373,7 @@ impl ExecutableUnit {
         interop: runmat_types::InteropManifest,
         included: Option<&std::collections::HashSet<runmat_hir::FunctionId>>,
         include_script: bool,
+        encoding: PortableEncoding,
         resolve: impl FnOnce(&Self) -> Result<super::portable_entrypoint::PortableEntrypoint, String>,
     ) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
         // A session compilation may retain earlier bodies for analysis and
@@ -405,8 +453,9 @@ impl ExecutableUnit {
         };
         let interop = runmat_types::InteropManifest::merge([inferred, interop])
             .map_err(|error| format!("{}: {}", error.path, error.message))?;
-        let payloads = self.component_payloads(included, include_script)?;
-        let revisions = self.component_revisions()?;
+        let wire = self.component_instruction_revision(encoding)?;
+        let payloads = self.component_payloads(included, include_script, wire)?;
+        let revisions = self.component_revisions(wire)?;
         let components = component_descriptors(&payloads, &revisions)?;
         let entrypoint = resolve(self)?;
         let (
@@ -431,7 +480,7 @@ impl ExecutableUnit {
                 Some(class),
             ),
         };
-        if automatic_selection.is_some()
+        if (automatic_selection.is_some() || encoding == PortableEncoding::SelectedOrdered)
             && entrypoint_compiled.is_some_and(|function| {
                 !script_owners.contains(&function)
                     && included.is_none_or(|selected| !selected.contains(&function))
@@ -550,10 +599,11 @@ impl ExecutableUnit {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn native_product_digest(&self) -> Result<runmat_execution::Digest, String> {
-        let revisions = self.component_revisions()?;
+        let wire = self.component_instruction_revision(PortableEncoding::Standard)?;
+        let revisions = self.component_revisions(wire)?;
         let selection = self.portable_selection();
         let components = component_descriptors(
-            &self.component_payloads(selection.map(|(current, _)| current), true)?,
+            &self.component_payloads(selection.map(|(current, _)| current), true, wire)?,
             &revisions,
         )?;
         // VM layout, registry and bytecode also own the retained interpreter
@@ -623,7 +673,9 @@ impl ExecutableUnit {
             "runmat-local-script-vault-approval-v1",
             program,
             &self.revision().source_digest,
-            self.component_revisions()?,
+            self.component_revisions(
+                self.component_instruction_revision(PortableEncoding::Standard)?,
+            )?,
             primary,
             source_revisions,
             code,
@@ -683,17 +735,39 @@ impl ExecutableUnit {
         }
     }
 
-    fn component_revisions(
+    fn component_instruction_revision(
         &self,
-    ) -> Result<runmat_execution::ExecutableComponentRevisions, String> {
-        let analysis = &self.analysis().revision;
-        let instruction_revision = self
+        encoding: PortableEncoding,
+    ) -> Result<runmat_vm::InstructionWireRevision, String> {
+        use runmat_vm::InstructionWireRevision as Wire;
+        let standard = self
             .imported_contract
             .as_ref()
             .map(|contract| contract.instruction_revision)
             .unwrap_or_else(|| self.compiled_instruction_revision());
+        if standard == Wire::OrderedInputs {
+            return Err("imported ordered inputs are not a portable publication authority".into());
+        }
+        if encoding == PortableEncoding::SelectedOrdered
+            && self
+                .mir()
+                .bodies
+                .values()
+                .any(|body| body.abi.ordered_inputs.is_some())
+        {
+            return Ok(Wire::OrderedInputs);
+        }
+        Ok(standard)
+    }
+
+    fn component_revisions(
+        &self,
+        instruction_revision: runmat_vm::InstructionWireRevision,
+    ) -> Result<runmat_execution::ExecutableComponentRevisions, String> {
+        let analysis = &self.analysis().revision;
         let (mir_schema, vm_layout_schema) = instruction_revision.executable_layout_schemas();
         if self.imported_contract.is_none()
+            && instruction_revision != runmat_vm::InstructionWireRevision::OrderedInputs
             && (mir_schema, vm_layout_schema)
                 != (
                     runmat_mir::MIR_SCHEMA_VERSION,
@@ -728,10 +802,16 @@ impl ExecutableUnit {
         &self,
         included: Option<&std::collections::HashSet<runmat_hir::FunctionId>>,
         include_script: bool,
+        instruction_revision: runmat_vm::InstructionWireRevision,
     ) -> Result<Vec<runmat_execution::ExecutableComponentPayload>, String> {
         use runmat_execution::{ExecutableComponentKind as Kind, ExecutableComponentPayload};
 
-        self.mir().verify_legacy_function_inputs()?;
+        let ordered = instruction_revision == runmat_vm::InstructionWireRevision::OrderedInputs;
+        if ordered {
+            self.mir().verify_retained_ordered_function_inputs()?;
+        } else {
+            self.mir().verify_legacy_function_inputs()?;
+        }
         self.source_map().validate_content_revisions()?;
 
         let source_map = PortableSourceMap {
@@ -750,11 +830,9 @@ impl ExecutableUnit {
                 .collect(),
         };
         let (bytecode, functions) = self.project_component_code(included, include_script)?;
-        let instruction_revision = self
-            .imported_contract
-            .as_ref()
-            .map(|contract| contract.instruction_revision)
-            .unwrap_or_else(|| self.compiled_instruction_revision());
+        if ordered {
+            self.check_ordered_component_registry(&functions)?;
+        }
         instruction_revision.validate_bytecode(&bytecode)?;
         instruction_revision.validate_registry(&functions)?;
         [
@@ -770,6 +848,65 @@ impl ExecutableUnit {
             ExecutableComponentPayload::new(kind, bytes).map_err(|error| error.to_string())
         })
         .collect()
+    }
+
+    fn check_ordered_component_registry(
+        &self,
+        functions: &runmat_vm::FunctionRegistry,
+    ) -> Result<(), String> {
+        use runmat_execution::FunctionBindingOrigin;
+        use runmat_types::FunctionInputTarget;
+
+        for (&function, body) in &functions.functions {
+            let origin = FunctionBindingOrigin::from_revision(
+                &self.revision().program_revision,
+                body.portable_function,
+            )
+            .map_err(|error| error.to_string())?;
+            if body.function != function
+                || body.binding_origin != Some(origin)
+                || !self.owns_callable(function)
+            {
+                return Err(
+                    "ordered encoder registry contains a body outside the selected product".into(),
+                );
+            }
+            let mir = self.mir().retained_ordered_function_inputs(function)?;
+            let (checked, mir) = match (&body.ordered_inputs, mir) {
+                (Some(checked), Some(mir)) => (checked.targets(), mir),
+                (None, None) => continue,
+                _ => return Err("ordered encoder registry differs from its retained MIR".into()),
+            };
+            let layout = self
+                .vm_layout()
+                .functions
+                .get(&function)
+                .ok_or("ordered encoder body lost its selected VM layout")?;
+            let selected = mir.targets();
+            let resolve = |local| {
+                layout
+                    .mir_local_slots
+                    .get(&local)
+                    .copied()
+                    .ok_or("ordered encoder input has no selected VM slot")
+            };
+            if checked.fixed().len() != selected.fixed().len()
+                || checked.minimum_fixed() != selected.minimum_fixed()
+                || checked.varargin() != selected.varargin().map(resolve).transpose()?
+            {
+                return Err("ordered encoder body differs from its selected declaration".into());
+            }
+            for (&expected, &actual) in selected.fixed().iter().zip(checked.fixed()) {
+                let expected = match expected {
+                    FunctionInputTarget::Bind(local) => FunctionInputTarget::Bind(resolve(local)?),
+                    FunctionInputTarget::Ignore => FunctionInputTarget::Ignore,
+                };
+                if actual != expected {
+                    return Err("ordered encoder body differs from its selected input slots".into());
+                }
+            }
+        }
+        Ok(())
     }
 
     fn project_component_code(
@@ -843,6 +980,23 @@ impl ExecutableUnit {
             ),
         )
     }
+}
+
+fn with_static_imports(
+    mut envelope: runmat_execution::ExecutableUnitEnvelope,
+    imports: Vec<runmat_execution::executable::ExecutableStaticImport>,
+) -> Result<runmat_execution::ExecutableUnitEnvelope, String> {
+    if !imports.is_empty() {
+        envelope.manifest.optional_sections.push(
+            runmat_execution::executable::static_import_section(imports)
+                .map_err(|error| error.to_string())?,
+        );
+        envelope
+            .manifest
+            .optional_sections
+            .sort_by(|left, right| left.name.cmp(&right.name));
+    }
+    Ok(envelope)
 }
 
 pub(super) fn canonical_json(value: &impl Serialize) -> Result<Vec<u8>, String> {

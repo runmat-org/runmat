@@ -61,6 +61,7 @@ pub struct ExecutableUnit {
     layout: Rc<runmat_vm::VmAssemblyLayout>,
     functions: Rc<runmat_vm::FunctionRegistry>,
     portable_selection: Option<Rc<PortableSelection>>,
+    selected_ordered_compiler_output: bool,
     direct_code_cache: Rc<code_cache::DirectCodeCache>,
     /// Original compiler products this unit's deferred callables depend on.
     pub(super) original_dependencies:
@@ -91,6 +92,34 @@ struct PortableSelection {
 }
 
 impl ExecutableUnit {
+    /// Enable staging only on a freshly sealed product of the explicitly
+    /// selected ordered frontend. Imported bytes cannot enroll themselves.
+    pub(crate) fn with_selected_ordered_compiler_output(mut self) -> Result<Self, String> {
+        if self.imported_contract.is_some() {
+            return Err("ordered encoder requires fresh selected compiler output".into());
+        }
+        self.mir.verify_retained_ordered_function_inputs()?;
+        let current = self.compiled_current_body_ids()?;
+        for function in current {
+            let mir = &self.mir.bodies[&function];
+            let compiled = self
+                .functions
+                .get_current(function)
+                .ok_or("selected compiler lost its original function body")?;
+            if mir.abi.ordered_inputs.is_some() != compiled.ordered_inputs.is_some() {
+                return Err(
+                    "selected compiler body differs from its ordered MIR declaration".into(),
+                );
+            }
+        }
+        self.selected_ordered_compiler_output = true;
+        Ok(self)
+    }
+
+    pub(crate) fn is_selected_ordered_compiler_output(&self) -> bool {
+        self.selected_ordered_compiler_output
+    }
+
     pub(crate) fn with_portable_selection(
         mut self,
         current: HashSet<FunctionId>,
