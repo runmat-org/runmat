@@ -41,11 +41,17 @@ pub(crate) fn with_bootstrapped_value_property<T>(
     with_bootstrapped_value_class(context, layout, |class| select(class.properties.get(field)))
 }
 
-pub(crate) fn validate_bootstrapped_value_class(
+pub(crate) fn validate_bootstrapped_value_receiver(
     context: Option<&crate::context::RuntimeContext>,
-    layout: runmat_value::BootstrappedValueClass,
-) -> Result<(), crate::RuntimeError> {
-    with_bootstrapped_value_class(context, layout, |_| ())
+    receiver: &Value,
+) -> Result<Option<runmat_value::BootstrappedValueClass>, crate::RuntimeError> {
+    let Value::Object(object) = receiver else {
+        return Ok(None);
+    };
+    let Some(layout) = object.bootstrapped_value_class() else {
+        return Ok(None);
+    };
+    with_bootstrapped_value_class(context, layout, |_| Some(layout))
 }
 
 fn with_bootstrapped_value_class<T>(

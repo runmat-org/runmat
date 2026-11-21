@@ -196,6 +196,7 @@ pub(super) fn select_instance_method(
     let Some(receiver) = args.first() else {
         return Ok(None);
     };
+    crate::class_registry::validate_bootstrapped_value_receiver(None, receiver)?;
     let class_name = match receiver {
         Value::Object(object) => object.class_name(),
         Value::HandleObject(handle) => &*handle.class_name,

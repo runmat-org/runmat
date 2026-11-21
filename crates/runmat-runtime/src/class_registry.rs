@@ -45,8 +45,8 @@ pub use selected::{
 mod standard_methods;
 pub(crate) use standard_methods::{
     ensure_datetime_registered, ensure_matlab_release_registered,
-    standard_release_object_revisions, standard_runtime_methods, validate_bootstrapped_value_class,
-    with_bootstrapped_value_property,
+    standard_release_object_revisions, standard_runtime_methods,
+    validate_bootstrapped_value_receiver, with_bootstrapped_value_property,
 };
 
 #[derive(Debug, Clone)]

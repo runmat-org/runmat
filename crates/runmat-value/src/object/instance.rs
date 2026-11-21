@@ -273,6 +273,7 @@ impl ObjectInstance {
             || payload.class_name.has_retained_claim()
             || payload.class_name != *selected.class()
             || payload.selected_class.is_some()
+            || payload.bootstrapped_value_class.is_some()
             || payload.native_payload.is_some()
         {
             return false;

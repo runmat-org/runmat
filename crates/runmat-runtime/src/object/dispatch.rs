@@ -176,6 +176,8 @@ async fn call_member_index_on_object_like(
     caller_function_name: Option<&str>,
     semantic_fallback: Option<CallableIdentityOwner>,
 ) -> Result<RootedValueSequence, RuntimeError> {
+    let fixed_layout =
+        crate::class_registry::validate_bootstrapped_value_receiver(runtime, &receiver)?;
     let method_name = runmat_types::MethodName::from(name.as_str());
     let selected_receiver = crate::object::protocol::selected_receiver_has_authority(&receiver)?;
     let access = crate::object::protocol::ObjectAccessContext::from_legacy_function_name(
@@ -276,6 +278,18 @@ async fn call_member_index_on_object_like(
         }
         let full_args = prepend_argument(runtime, args, receiver)?;
         return call_registered_method(runtime, bound, full_args, requested_outputs).await;
+    }
+
+    if fixed_layout.is_some() {
+        return call_getfield_with_indices_with_context(
+            runtime,
+            receiver,
+            name,
+            args,
+            requested_outputs,
+        )
+        .await?
+        .try_into_sequence();
     }
 
     let method_args = prepend_argument(runtime, args.fork(), receiver.clone())?;

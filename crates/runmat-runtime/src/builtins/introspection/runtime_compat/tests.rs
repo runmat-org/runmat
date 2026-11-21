@@ -89,6 +89,22 @@ fn release_object_charges_its_finite_result_and_preserves_cancel_origin() {
         error.identifier(),
         Some("RunMat:parallel:InfrastructureFailure")
     );
+    let error = block_on(
+        crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+            &runtime,
+            alias.clone(),
+            "Release".to_owned(),
+            vec![],
+            1,
+            None,
+            None,
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
     let error = block_on(crate::object::resolve::store_member_in_context(
         &runtime,
         alias.clone(),
