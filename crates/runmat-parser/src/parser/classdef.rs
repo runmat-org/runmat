@@ -44,7 +44,15 @@ impl Parser {
                     let block_start = self.tokens[self.pos].position;
                     self.pos += 1;
                     let attrs = self.parse_optional_attr_list();
-                    let body = self.parse_block(|t| matches!(t, Token::End))?;
+                    let previous_method_context = std::mem::replace(
+                        &mut self.direct_instance_method,
+                        !attrs
+                            .iter()
+                            .any(|attr| attr.name.eq_ignore_ascii_case("Static")),
+                    );
+                    let body = self.parse_block(|t| matches!(t, Token::End));
+                    self.direct_instance_method = previous_method_context;
+                    let body = body?;
                     if !self.consume(&Token::End) {
                         return Err(self.error("expected 'end' after methods"));
                     }
