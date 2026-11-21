@@ -201,13 +201,13 @@ end"#;
     MethodState = 0
   end
   methods(TestClassSetup)
-    function prepareBaseClass(testCase)
+    function prepareClass(testCase)
       assert(testCase.ClassState == 0 && testCase.MethodState == 0);
       testCase.ClassState = 7;
     end
   end
   methods(TestMethodSetup)
-    function prepareBaseMethod(testCase)
+    function prepareMethod(testCase)
       assert(testCase.ClassState == 41 && testCase.MethodState == 0);
       testCase.MethodState = 8;
     end

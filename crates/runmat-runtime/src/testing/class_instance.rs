@@ -1,6 +1,8 @@
 //! Retain a real selected TestCase instance between scheduler phases.
 
-use runmat_types::{ClassIdentity, StaticClassIdentity};
+use runmat_types::{
+    ClassIdentity, ClassMethodOwner, ClassMethodRole, MemberAccess, StaticClassIdentity,
+};
 use runmat_value::{BoundFunctionBinding, HandleRef, ObjectInstance, Value};
 
 use crate::context::{RuntimeContext, RuntimeContextLocalId};
@@ -62,6 +64,48 @@ impl SelectedTestClassInstance {
             .selected_class()
             .ok_or_else(|| case_error("the TestCase has no selected class hierarchy"))?;
         Ok(facts.ancestry().to_vec())
+    }
+
+    /// Enter a frozen fixture declaration instead of dispatching by its name.
+    /// Core validates the method's original discovery source and span before
+    /// invoking this host-only path.
+    #[doc(hidden)]
+    pub fn prepare_declared_fixture(
+        &self,
+        runtime: &RuntimeContext,
+        receiver: &RootedValue,
+        owner: &ClassMethodOwner,
+    ) -> Result<(RuntimeContext, BoundFunctionBinding), RuntimeError> {
+        if self.issuer != runtime.local_identity() {
+            return Err(case_error(
+                "the class-level TestCase belongs to a different session",
+            ));
+        }
+        let (handle, object) =
+            selected_object(runtime, receiver.value(), &self.class, &self.constructor)?;
+        if !super::context::owns_declared_fixture_receiver(runtime, handle) {
+            return Err(case_error(
+                "the fixture has no active selected TestCase receiver",
+            ));
+        }
+        let facts = object
+            .selected_class()
+            .ok_or_else(|| case_error("the fixture has no selected class hierarchy"))?;
+        let binding = facts
+            .method_by_owner(owner)
+            .filter(|method| {
+                owner.role == ClassMethodRole::Ordinary
+                    && !owner.is_static
+                    && !method.is_abstract
+                    && method.access == MemberAccess::Public
+            })
+            .and_then(|method| method.binding.clone())
+            .ok_or_else(|| case_error("the fixture has no exact public instance declaration"))?;
+        let selected = runtime
+            .clone()
+            .with_selected_object_class(facts.clone())
+            .with_selected_super_method_body(facts.clone(), owner.clone(), binding.clone());
+        Ok((selected, binding))
     }
 
     /// Snapshot class setup's committed properties in a fresh managed

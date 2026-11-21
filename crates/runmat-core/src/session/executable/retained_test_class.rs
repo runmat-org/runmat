@@ -12,7 +12,7 @@ use runmat_test::context::TestExecutionContext;
 use runmat_test::descriptor::{
     FixtureDescriptor, ParameterDescriptor, ProcedureDescriptor, ProcedureKind,
 };
-use runmat_types::{ClassIdentity, FunctionId, MethodName};
+use runmat_types::{ClassIdentity, ClassMethodOwner, ClassMethodRole, FunctionId, MethodName};
 use runmat_value::{BoundFunctionBinding, LexicalEnvironment};
 
 use super::{
@@ -113,6 +113,47 @@ impl RetainedTestClassExecution {
         &self.unit
     }
 
+    fn fixture_definition(
+        &self,
+        procedure: &ProcedureDescriptor,
+    ) -> Result<(FunctionId, &ClassMethodOwner), RunError> {
+        let (declaring_class, method) = procedure
+            .semantic_path
+            .rsplit_once("/fixture/")
+            .filter(|(_, method)| *method == procedure.display_name.as_str())
+            .ok_or_else(|| case_error("a fixture has no declaring method identity"))?;
+        let class = ClassIdentity::new(declaring_class)
+            .map_err(|_| case_error("a fixture has an invalid declaring class"))?;
+        let method = MethodName::from(method);
+        let source = &procedure.source;
+        self.unit
+            .mir()
+            .functions
+            .iter()
+            .find_map(|(id, function)| {
+                let owner = function.class_method_owner.as_ref()?;
+                if owner.declaring_class != class
+                    || owner.method != method
+                    || owner.role != ClassMethodRole::Ordinary
+                    || owner.is_static
+                    || function.span.start != source.span.start_byte as usize
+                    || function.span.end != source.span.end_byte as usize
+                {
+                    return None;
+                }
+                let selected = self
+                    .unit
+                    .source_map()
+                    .entries()
+                    .iter()
+                    .find(|entry| entry.source_id == function.source)?;
+                (selected.owner_identity == source.owner_identity
+                    && selected.relative_path == source.relative_path)
+                    .then_some((*id, owner))
+            })
+            .ok_or_else(|| case_error("a fixture method differs from its frozen definition"))
+    }
+
     pub(crate) fn order_fixture_methods(
         &self,
         fixtures: &mut [&FixtureDescriptor],
@@ -134,40 +175,16 @@ impl RetainedTestClassExecution {
                 }
             };
             let source = &procedure.source;
-            let method = MethodName::from(procedure.display_name.as_str());
-            let owner = self
-                .unit
-                .mir()
-                .functions
-                .values()
-                .find_map(|function| {
-                    let owner = function.class_method_owner.as_ref()?;
-                    if owner.method != method
-                        || function.span.start != source.span.start_byte as usize
-                        || function.span.end != source.span.end_byte as usize
-                    {
-                        return None;
-                    }
-                    let selected = self
-                        .unit
-                        .source_map()
-                        .entries()
-                        .iter()
-                        .find(|entry| entry.source_id == function.source)?;
-                    (selected.owner_identity == source.owner_identity
-                        && selected.relative_path == source.relative_path)
-                        .then_some(owner)
-                })
-                .ok_or_else(|| case_error("a fixture method differs from its frozen definition"))?;
+            let (_, owner) = self.fixture_definition(procedure)?;
             let level = ancestry
                 .iter()
                 .position(|class| &owner.declaring_class == class)
                 .ok_or_else(|| {
                     case_error("a fixture method is outside the selected TestCase hierarchy")
                 })?;
-            // The portable plan remains canonical by ID. Local setup turns
-            // enter the selected hierarchy base-first and declared cleanup
-            // traverses back out; dynamic cleanup keeps the scheduler's LIFO.
+            // The plan remains canonical by ID. Both executors enter the
+            // selected hierarchy base-first and unwind declared cleanup;
+            // dynamic cleanups keep the scheduler's LIFO order.
             let direction = if setup {
                 (0, ancestry.len() - 1 - level)
             } else {
@@ -217,58 +234,83 @@ impl RetainedTestClassExecution {
         parameters: &[ParameterDescriptor],
         control: &InvocationControl,
     ) -> InvocationResult {
-        let name = match procedure.kind {
-            ProcedureKind::Method => procedure.semantic_path.rsplit('/').next(),
-            ProcedureKind::Fixture | ProcedureKind::Teardown => {
-                Some(procedure.display_name.as_str())
-            }
-            _ => None,
-        }
-        .ok_or_else(|| case_error("the selected test procedure is not an instance method"))?;
         let runtime = &self.prepared.runtime;
-        let method = {
-            let _selected = runtime.enter();
-            resolve_declared_object_method(
-                receiver.value(),
-                &MethodName::from(name),
-                &ObjectAccessContext::default(),
-            )?
-        }
-        .ok_or_else(|| case_error("the selected test instance has no matching method"))?;
-        let ResolvedObjectMethodTarget::Selected(facts, owner, binding) = method.target else {
-            return Err(case_error(
-                "the test method does not belong to the frozen class product",
-            ));
+        let (runtime, id, binding) = if matches!(
+            procedure.kind,
+            ProcedureKind::Fixture | ProcedureKind::Teardown
+        ) {
+            let (id, owner) = self.fixture_definition(procedure)?;
+            let (runtime, binding) = self
+                .class
+                .prepare_declared_fixture(runtime, receiver, owner)?;
+            if binding.function != id.0 {
+                return Err(case_error(
+                    "the fixture body does not match the discovered declaration",
+                ));
+            }
+            (runtime, id, binding)
+        } else {
+            if procedure.kind != ProcedureKind::Method {
+                return Err(case_error(
+                    "the selected test procedure is not an instance method",
+                ));
+            }
+            let name = procedure
+                .semantic_path
+                .rsplit('/')
+                .next()
+                .ok_or_else(|| case_error("the selected test method has no name"))?;
+            let method = {
+                let _selected = runtime.enter();
+                resolve_declared_object_method(
+                    receiver.value(),
+                    &MethodName::from(name),
+                    &ObjectAccessContext::default(),
+                )?
+            }
+            .ok_or_else(|| case_error("the selected test instance has no matching method"))?;
+            let ResolvedObjectMethodTarget::Selected(facts, owner, binding) = method.target else {
+                return Err(case_error(
+                    "the test method does not belong to the frozen class product",
+                ));
+            };
+            let id = FunctionId(binding.function);
+            let function = self
+                .unit
+                .mir()
+                .functions
+                .get(&id)
+                .filter(|code| code.class_method_owner.as_ref() == Some(&owner))
+                .ok_or_else(|| {
+                    case_error("the selected test method has no original compiler definition")
+                })?;
+            self.unit
+                .source_map()
+                .entries()
+                .iter()
+                .find(|source| source.source_id == function.source)
+                .filter(|source| {
+                    source.owner_identity == procedure.source.owner_identity
+                        && source.relative_path == procedure.source.relative_path
+                })
+                .ok_or_else(|| {
+                    case_error(
+                        "the selected method source differs from the frozen discovery result",
+                    )
+                })?;
+            if function.span.start != procedure.source.span.start_byte as usize
+                || function.span.end != procedure.source.span.end_byte as usize
+            {
+                return Err(case_error(
+                    "the selected method span differs from the frozen discovery result",
+                ));
+            }
+            let runtime = runtime
+                .clone()
+                .with_selected_object_class(facts.clone())
+                .with_selected_method_body(facts, owner, binding.clone());
+            (runtime, id, binding)
         };
-        let id = FunctionId(binding.function);
-        let function = self
-            .unit
-            .mir()
-            .functions
-            .get(&id)
-            .filter(|code| code.class_method_owner.as_ref() == Some(&owner))
-            .ok_or_else(|| {
-                case_error("the selected test method has no original compiler definition")
-            })?;
-        self.unit
-            .source_map()
-            .entries()
-            .iter()
-            .find(|source| source.source_id == function.source)
-            .filter(|source| {
-                source.owner_identity == procedure.source.owner_identity
-                    && source.relative_path == procedure.source.relative_path
-            })
-            .ok_or_else(|| {
-                case_error("the selected method source differs from the frozen discovery result")
-            })?;
-        if function.span.start != procedure.source.span.start_byte as usize
-            || function.span.end != procedure.source.span.end_byte as usize
-        {
-            return Err(case_error(
-                "the selected method span differs from the frozen discovery result",
-            ));
-        }
         let code = self
             .prepared
             .bytecode
@@ -302,11 +344,7 @@ impl RetainedTestClassExecution {
                 })?;
             args.push(crate::testing::test_parameter_from_json(&value.value).map_err(case_error)?);
         }
-        let arguments = BuiltinArguments::from_borrowed(&args, Some(runtime))?;
-        let runtime = runtime
-            .clone()
-            .with_selected_object_class(facts.clone())
-            .with_selected_method_body(facts, owner, binding.clone());
+        let arguments = BuiltinArguments::from_borrowed(&args, Some(&runtime))?;
         session
             .invoke_retained_test_binding(
                 &self.unit,

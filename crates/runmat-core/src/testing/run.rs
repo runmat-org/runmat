@@ -329,6 +329,7 @@ impl RunMatSession {
                         &fixtures,
                         test,
                         class_source.is_some().then_some(&class_scope),
+                        1,
                     )
                 })
                 .collect::<Vec<_>>();
@@ -408,11 +409,12 @@ impl RunMatSession {
     }
 }
 
-fn lifecycle_case(
+pub(super) fn lifecycle_case(
     run_id: &runmat_test::identity::RunId,
     fixtures: &[&runmat_test::descriptor::FixtureDescriptor],
     test: &runmat_test::descriptor::TestDescriptor,
     class: Option<&FixtureScopeKey>,
+    attempt: u32,
 ) -> LifecycleCase {
     let scope = |fixture: &runmat_test::descriptor::FixtureDescriptor| {
         if let Some(class) = class {
@@ -434,7 +436,7 @@ fn lifecycle_case(
         context: TestExecutionContext {
             run_id: run_id.clone(),
             test_id: test.id.clone(),
-            attempt: 1,
+            attempt,
             random_seed: 0,
         },
         setups: fixtures

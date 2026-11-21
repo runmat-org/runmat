@@ -243,6 +243,22 @@ pub(super) fn selected_test_artifacts(
         .and_then(|state| state.borrow().local_artifacts.clone())
 }
 
+pub(super) fn owns_declared_fixture_receiver(
+    runtime: &crate::context::RuntimeContext,
+    receiver: &runmat_value::HandleRef,
+) -> bool {
+    use runmat_test::lifecycle::ExecutionPhase;
+    runtime.state().test_contexts.borrow().last().is_some_and(|state| {
+        let state = state.borrow();
+        matches!(state.active.phase, ExecutionPhase::ClassSetup | ExecutionPhase::ClassTeardown
+            | ExecutionPhase::TestSetup | ExecutionPhase::TestTeardown)
+            && state.selected_case_receiver.as_ref().is_some_and(|value| {
+                matches!(value.value(), runmat_value::Value::HandleObject(selected)
+                    if selected.class_name == receiver.class_name && selected.target == receiver.target)
+            })
+    })
+}
+
 pub fn record_runtime_teardown(
     runtime: Option<&crate::context::RuntimeContext>,
     callback: runmat_value::Value,
