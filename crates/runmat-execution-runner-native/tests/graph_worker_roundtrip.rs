@@ -525,6 +525,13 @@ end
         variables.get("plugin").expect("original live client"),
         snapshot, plan, &assignment, evidence,
         move |runtime, receivers| async move {
+            let wrong_route = runmat_execution_artifact::CapturedGraphCode::new(receivers.clone())
+                .into_validated()
+                .expect_err("plugin receivers must not be admitted as saved callables");
+            assert!(
+                wrong_route.to_string().contains("actual callable nodes"),
+                "{wrong_route}"
+            );
             let (receipt, buffer) = service.execute_staged_test_plugin_assignment(
                 pool, snapshot, plan, selected_assignment, evidence, receivers, &runtime,
             ).await?;

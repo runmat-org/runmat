@@ -28,6 +28,7 @@ pub use bytecode::program::{
 pub use graph_schema::{
     selected_callable_capture_required_schema, selected_graph_code_required_schema,
     selected_graph_execution_required_schema,
+    selected_worker_plugin_receiver_capture_required_schema,
 };
 
 pub use bytecode::{

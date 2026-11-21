@@ -23,6 +23,7 @@ use runmat_value::{BoundFunctionBinding, ValueSequence};
 use super::selection::{invalid, SelectedGraphUnits};
 use super::{select_local_body, SelectedGraphPrimary};
 use crate::session::source_evaluation::SessionSourceEvaluator;
+use capture::CapturePurpose;
 
 /// An invocation-local selector owns only immutable code/source facts and a
 /// weak path to the canonical generation. A delayed Future can therefore see
@@ -49,7 +50,7 @@ struct FrozenSelectedCode {
 }
 
 impl FrozenSelectedCode {
-    fn into_callable_capture(self) -> runmat_runtime::execution::DeferredSelectedCodeCapture {
+    fn into_capture(self) -> runmat_runtime::execution::DeferredSelectedCodeCapture {
         runmat_runtime::execution::DeferredSelectedCodeCapture {
             graph: self.graph,
             required_schema: self.required_schema,
@@ -133,7 +134,8 @@ impl SelectedGraphSnapshot {
             .ok_or_else(|| invalid("script snapshot has no exact selected revision"))?
             .environment()
             .compatibility_mode;
-        let code = snapshot.capture_prepared_data(prepared, Some(&roots), limits)?;
+        let code =
+            snapshot.capture_prepared_data(prepared, CapturePurpose::Invocation(&roots), limits)?;
         code.graph
             .named_workspace_fields(limits)
             .map_err(|error| invalid(error.to_string()))?;
@@ -206,7 +208,7 @@ impl DeferredGraphSnapshot for SelectedGraphSnapshot {
             limits,
             workspace,
         )?;
-        self.capture_prepared(prepared, None, limits)
+        self.capture_prepared(prepared, CapturePurpose::SavedCallables, limits)
     }
 
     fn capture_test_plugin_receivers(
@@ -239,11 +241,12 @@ impl DeferredGraphSnapshot for SelectedGraphSnapshot {
             limits,
             workspace,
         )?;
-        let code = self.capture_prepared(prepared, None, limits)?;
+        let code =
+            self.capture_prepared_data(prepared, CapturePurpose::WorkerPluginReceivers, limits)?;
         if runtime.is_cancelled() {
             return Err(invalid("test plugin receiver capture was cancelled"));
         }
-        Ok(code.into_portable())
+        Ok(code.into_capture().into_portable())
     }
 
     fn select_repeatable_callable(
@@ -283,7 +286,7 @@ impl DeferredGraphSnapshot for SelectedGraphSnapshot {
                 limits,
                 workspace,
             )?;
-        self.capture_prepared(prepared, Some(&roots), limits)
+        self.capture_prepared(prepared, CapturePurpose::Invocation(&roots), limits)
             .map(|capture| capture.into_invocation(roots))
     }
 }
