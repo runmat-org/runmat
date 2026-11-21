@@ -533,7 +533,8 @@ fn native_function_frame_owns_exact_arity_even_when_fixed_input_is_omitted() {
 fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
     use runmat_types::FunctionInputTarget::{Bind, Ignore};
     use runmat_types::{
-        FunctionAbi, FunctionArgumentValidation, FunctionInputLayout, FunctionKind,
+        FunctionAbi, FunctionArgDefaultValue, FunctionArgValidator, FunctionArgumentValidation,
+        FunctionInputLayout, FunctionKind,
     };
 
     runmat_gc::gc_test_context(|| {
@@ -564,7 +565,7 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
             input: NativeLocalId(0),
             size: None,
             class_name: Some("double".into()),
-            validators: vec![],
+            validators: vec![FunctionArgValidator::GreaterThanOrEqual(-0.0)],
             default_value: None,
         }];
         let metadata = runmat_mir::MirFunctionMetadata {
@@ -579,7 +580,7 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
                 binding: BindingId(0),
                 size: None,
                 class_name: Some("double".into()),
-                validators: vec![],
+                validators: vec![FunctionArgValidator::GreaterThanOrEqual(-0.0)],
                 default_value: None,
             }],
             captures: vec![],
@@ -668,6 +669,34 @@ fn native_ordered_inputs_keep_caller_ordinals_without_extra_locals() {
         let mut wrong_validation = function.clone();
         wrong_validation.argument_validations[0].class_name = Some("logical".into());
         assert!(admit(&mir, &wrong_validation).is_err());
+        wrong_validation.argument_validations = function.argument_validations.clone();
+        wrong_validation.argument_validations[0].validators[0] =
+            FunctionArgValidator::GreaterThanOrEqual(0.0);
+        assert!(admit(&mir, &wrong_validation).is_err());
+
+        let mut optional = mir.clone();
+        let mut optional_function = function.clone();
+        let body = optional.bodies.get_mut(&function.id).unwrap();
+        body.abi.ordered_inputs = runmat_types::OrderedFunctionInputs::from_layout(
+            &FunctionInputLayout::checked(
+                function.id,
+                declared.fixed().to_vec(),
+                0,
+                declared.varargin(),
+            )
+            .unwrap(),
+        );
+        let metadata = optional.functions.get_mut(&function.id).unwrap();
+        let nan = 0x7ff8_0000_0000_0001;
+        let default = FunctionArgDefaultValue::Number(f64::from_bits(nan));
+        metadata.argument_validations[0].default_value = Some(default.clone());
+        optional_function.argument_validations[0].default_value = Some(default);
+        optional_function.mir_body_digest =
+            runmat_execution::Digest::sha256(&serde_json::to_vec(&(metadata, body)).unwrap());
+        assert!(admit(&optional, &optional_function).is_ok());
+        optional_function.argument_validations[0].default_value =
+            Some(FunctionArgDefaultValue::Number(f64::from_bits(nan + 1)));
+        assert!(admit(&optional, &optional_function).is_err());
 
         let supplied = vec![
             Value::string("ignored first"),

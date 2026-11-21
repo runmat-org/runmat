@@ -123,16 +123,20 @@ impl NativeOrderedFunctionInputs {
             let FunctionInputTarget::Bind(id) = ordered.targets.fixed()[ordinal] else {
                 return Err(error("ignored position cannot own validation"));
             };
-            if !native_validations.next().is_some_and(|actual| {
-                actual.input == id
-                    && actual.size == validation.size
-                    && actual.class_name == validation.class_name
-                    && actual.validators == validation.validators
-                    && actual.default_value == validation.default_value
-            }) {
-                return Err(error(
-                    "Native argument validation differs from the checked MIR input",
-                ));
+            let mismatch =
+                || error("Native argument validation differs from the checked MIR input");
+            let actual = native_validations.next().ok_or_else(mismatch)?;
+            if !actual
+                .matches_canonical_declaration(
+                    id,
+                    validation.size.as_ref(),
+                    validation.class_name.as_deref(),
+                    &validation.validators,
+                    validation.default_value.as_ref(),
+                )
+                .map_err(|failure| failure.at_function(native.id))?
+            {
+                return Err(mismatch());
             }
         }
         if native_validations.next().is_some() {

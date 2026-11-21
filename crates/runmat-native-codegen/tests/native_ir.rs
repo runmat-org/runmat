@@ -1481,8 +1481,8 @@ fn argument_validations_round_trip_and_are_bound_to_canonical_mir() {
             cols: FunctionArgDim::Any,
         }),
         class_name: Some("double".into()),
-        validators: vec![FunctionArgValidator::Positive],
-        default_value: Some(FunctionArgDefaultValue::Number(1.0)),
+        validators: vec![FunctionArgValidator::GreaterThanOrEqual(-0.0)],
+        default_value: Some(FunctionArgDefaultValue::Number(-0.0)),
     }];
     let names = std::collections::BTreeMap::from([(binding, "input".to_string())]);
     let analysis = runmat_mir::analysis::analyze_assembly(&mir);
@@ -1491,17 +1491,22 @@ fn argument_validations_round_trip_and_are_bound_to_canonical_mir() {
 
     let validation = &assembly.functions[0].argument_validations[0];
     assert_eq!(validation.input, runmat_native_codegen::NativeLocalId(0));
-    assert_eq!(validation.validators, vec![FunctionArgValidator::Positive]);
-    assert_eq!(
-        validation.default_value,
-        Some(FunctionArgDefaultValue::Number(1.0))
+    let [FunctionArgValidator::GreaterThanOrEqual(limit)] = validation.validators.as_slice() else {
+        panic!("the validator must retain the exact bound");
+    };
+    assert_eq!(limit.to_bits(), (-0.0_f64).to_bits());
+    assert!(
+        matches!(validation.default_value.as_ref(), Some(FunctionArgDefaultValue::Number(value))
+        if value.to_bits() == (-0.0_f64).to_bits())
     );
-    assembly.verify().unwrap();
-    verify_against_mir(&assembly, &mir, Some(&names)).unwrap();
+    let bytes = assembly.canonical_bytes().unwrap();
+    let round_tripped =
+        runmat_native_codegen::NativeAssembly::from_canonical_bytes(&bytes).unwrap();
+    verify_against_mir(&round_tripped, &mir, Some(&names)).unwrap();
 
     let mut noncanonical = assembly.clone();
     noncanonical.functions[0].argument_validations[0].default_value =
-        Some(FunctionArgDefaultValue::Number(2.0));
+        Some(FunctionArgDefaultValue::Number(0.0));
     assert_eq!(
         verify_against_mir(&noncanonical, &mir, Some(&names))
             .unwrap_err()

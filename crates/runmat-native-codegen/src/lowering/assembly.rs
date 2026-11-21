@@ -395,12 +395,29 @@ pub fn verify_against_mir(
             &native.abi,
             function_id,
         )?;
-        if native.argument_validations != expected_validations {
-            return Err(NativeCodegenError::new(
+        let validation_mismatch = || {
+            NativeCodegenError::new(
                 "native.ir.mir_argument_validations",
                 "Native IR argument-validation metadata differs from canonical MIR",
             )
-            .at_function(function_id));
+            .at_function(function_id)
+        };
+        if native.argument_validations.len() != expected_validations.len() {
+            return Err(validation_mismatch());
+        }
+        for (actual, expected) in native.argument_validations.iter().zip(expected_validations) {
+            if !actual
+                .matches_canonical_declaration(
+                    expected.input,
+                    expected.size.as_ref(),
+                    expected.class_name.as_deref(),
+                    &expected.validators,
+                    expected.default_value.as_ref(),
+                )
+                .map_err(|failure| failure.at_function(function_id))?
+            {
+                return Err(validation_mismatch());
+            }
         }
         let expected = super::inventory::expected_sites(native.portable_id, body)?;
         if native.expected_sites != expected {

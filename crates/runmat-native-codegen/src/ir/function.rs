@@ -36,6 +36,39 @@ pub struct NativeFunctionArgumentValidation {
     pub default_value: Option<FunctionArgDefaultValue>,
 }
 
+impl NativeFunctionArgumentValidation {
+    pub(crate) fn matches_canonical_declaration(
+        &self,
+        input: NativeLocalId,
+        size: Option<&FunctionArgSizeSpec>,
+        class_name: Option<&str>,
+        validators: &[FunctionArgValidator],
+        default_value: Option<&FunctionArgDefaultValue>,
+    ) -> crate::NativeCodegenResult<bool> {
+        if self.input != input
+            || self.size.as_ref() != size
+            || self.class_name.as_deref() != class_name
+        {
+            return Ok(false);
+        }
+
+        // Use the same typed encoding as the MIR body digest. The shared
+        // literals preserve signed zero and tag nonfinite IEEE-754 bits, so
+        // derived floating-point PartialEq is not declaration identity.
+        let encode = |validators: &[FunctionArgValidator],
+                      default_value: Option<&FunctionArgDefaultValue>| {
+            serde_json::to_vec(&(validators, default_value)).map_err(|error| {
+                crate::NativeCodegenError::new(
+                    "native.ir.argument_validation_encoding",
+                    error.to_string(),
+                )
+            })
+        };
+        Ok(encode(&self.validators, self.default_value.as_ref())?
+            == encode(validators, default_value)?)
+    }
+}
+
 /// Executor-neutral metadata for one canonical MIR local.
 ///
 /// Native artifacts retain semantic binding identity and names instead of VM
