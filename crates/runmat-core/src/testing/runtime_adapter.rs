@@ -513,6 +513,8 @@ fn construct_child_session(
             runtime_error("RunMat:Testing:SessionInitialization", error.to_string())
         })?;
     session.set_compat_mode(compat);
+    session.inherit_caller_test_path(&caller)
+        .map_err(|error| runtime_error("RunMat:Testing:SessionInitialization", error.to_string()))?;
     Ok(session)
 }
 

@@ -10779,6 +10779,9 @@ end
 
 function testBeta(testCase)
   testCase.log(matlab.automation.Verbosity.Detailed, 'runner-visible-log');
+  assert(contains(path(), 'prebuilt-parent-path'));
+  rmpath('prebuilt-parent-path');
+  assert(~contains(path(), 'prebuilt-parent-path'));
   testCase.verifyTrue(true);
 end
 
@@ -10800,11 +10803,12 @@ end
 "#,
     )
     .expect("write function test file");
+    std::fs::create_dir(tmp.path().join("prebuilt-parent-path")).expect("caller path directory");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let outcome = execute_text_request(
         &mut session,
-        "suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', matlab.automation.Verbosity.Detailed); results = runner.run(suite);",
+        "addpath('prebuilt-parent-path'); suite = testsuite('selectionTests.m', 'Name', 'testBeta'); runner = matlab.unittest.TestRunner.withTextOutput('LoggingLevel', matlab.automation.Verbosity.Detailed); results = runner.run(suite); assert(contains(path(), 'prebuilt-parent-path'));",
     )
     .expect("exec succeeds");
     assert!(
