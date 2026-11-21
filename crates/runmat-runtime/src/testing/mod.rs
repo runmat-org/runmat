@@ -1,4 +1,5 @@
 mod artifacts;
+mod class_instance;
 mod class_registry;
 mod constraint_equality;
 mod context;
@@ -19,6 +20,8 @@ pub use artifacts::{
     CapturedTestArtifact, CapturedTestArtifactDirectory, LocalTestArtifactReceipt,
     LocalTestArtifacts, ReservedTestArtifactDirectory,
 };
+#[doc(hidden)]
+pub use class_instance::SelectedTestClassInstance;
 pub use class_registry::ensure_testing_classes;
 pub(crate) use constraint_equality::constraint_values_equal;
 pub(crate) use context::current_diagnostic_source;
