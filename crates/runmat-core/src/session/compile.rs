@@ -1448,7 +1448,7 @@ impl RunMatSession {
             // A selected class execution and its unchanged declaration-only
             // artifact can coexist without a shared callable origin.
             revision.program_revision = runmat_execution::DomainContribution::new(
-                "frozen-test-default-constructor-v3",
+                "frozen-test-default-constructor-v4",
                 runmat_execution::Digest::sha256(revision.source_digest.as_bytes()),
             )
             .and_then(|contribution| {
@@ -1761,6 +1761,7 @@ impl RunMatSession {
             source_table,
             source_catalog,
             project_symbol_aliases,
+            frozen_initializers,
         ) = {
             let _span = info_span!("runtime.parse").entered();
             let mut ast = parse_with_options(input, ParserOptions::new(self.compat_mode))?;
@@ -1877,6 +1878,19 @@ impl RunMatSession {
                         .build(),
                 )
             })?;
+            let frozen_initializers = match test_authority {
+                Some(authority) => {
+                    authority.compiler_initializers(ast.body.len(), &source_table.statement_sources)
+                }
+                None => Ok(Vec::new()),
+            }
+            .map_err(|error| {
+                RunError::Runtime(
+                    build_runtime_error(error)
+                        .with_identifier("RunMat:Testing:SelectedTestCase")
+                        .build(),
+                )
+            })?;
             let private_companion_function_names =
                 std::mem::take(&mut companion.private_function_names);
             let private_companion_function_owners =
@@ -1901,6 +1915,7 @@ impl RunMatSession {
                 source_table,
                 source_catalog,
                 project_symbol_aliases,
+                frozen_initializers,
             )
         };
         let (lowering, mut mir, mut bytecode) = {
@@ -1918,7 +1933,7 @@ impl RunMatSession {
                 .cloned()
                 .unwrap_or_default();
             let primary_source = source_table.primary_source();
-            let frontend = runmat_static_analysis::frontend::analyze_program_with_catalog(
+            let frontend = runmat_static_analysis::frontend::analyze_program_with_catalog_and_frozen_initializers(
                 &ast,
                 &LoweringContext::new(&workspace_bindings)
                     .with_bound_functions(&function_names)
@@ -1935,6 +1950,7 @@ impl RunMatSession {
                     .with_runmat_extensions_enabled(self.compat_mode.allows_runmat_extensions())
                     .with_top_level_await_enabled(self.top_level_await_enabled),
                 source_catalog.as_ref(),
+                &frozen_initializers,
             );
             if let Some(error) = frontend.lowering_failure {
                 return Err(error.into());

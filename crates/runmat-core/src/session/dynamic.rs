@@ -32,7 +32,7 @@ use completion::finish_dynamic_invocation;
 mod constructor;
 pub(super) use constructor::{
     class_constructor_declaration, lower_default_constructor, selected_frozen_test_declaration,
-    superclass_initialization, ClassConstructorDeclaration,
+    superclass_call, ClassConstructorDeclaration,
 };
 
 #[path = "dynamic/current_class_product.rs"]

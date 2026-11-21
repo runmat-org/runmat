@@ -22,6 +22,7 @@ struct ClassStage {
     parent: ClassIdentity,
     location: Location,
     authored: ClassConstructorDeclaration,
+    implicit_guard: bool,
 }
 
 pub(super) struct Plan {
@@ -105,7 +106,7 @@ impl Plan {
             classes.push(parent);
         }
         let last_constructor = authored_index.unwrap_or(0);
-        for (ordinal, stage) in classes.iter().enumerate().take(last_constructor + 1) {
+        for (ordinal, stage) in classes.iter_mut().enumerate().take(last_constructor + 1) {
             let invokes_parent = ordinal < last_constructor;
             if stage.authored == ClassConstructorDeclaration::Body {
                 let Location::Companion(index) = stage.location else {
@@ -116,7 +117,7 @@ impl Plan {
                     .source
                     .as_ref()
                     .expect("checked frozen companion");
-                authored_constructor::prepare(
+                stage.implicit_guard = authored_constructor::prepare(
                     &stage.class,
                     &stage.parent,
                     &mut discovered.statement,
@@ -140,6 +141,32 @@ impl Plan {
             classes,
             last_constructor,
         }))
+    }
+
+    pub(super) fn compiler_initializers(
+        &self,
+        primary_statements: usize,
+        statement_sources: &[ProgramSourceId],
+    ) -> Result<Vec<runmat_vm::FrozenTestSuperclassInitialization>, String> {
+        self.classes
+            .iter()
+            .filter(|stage| stage.implicit_guard)
+            .map(|stage| {
+                let statement = match stage.location {
+                    Location::Primary(index) => Some(index),
+                    Location::Companion(index) => primary_statements.checked_add(index),
+                };
+                let source = statement
+                    .and_then(|index| statement_sources.get(index))
+                    .copied()
+                    .ok_or("frozen superclass initializer lost its compiler source ordinal")?;
+                Ok(runmat_vm::FrozenTestSuperclassInitialization {
+                    source,
+                    class: stage.class.clone(),
+                    parent: stage.parent.clone(),
+                })
+            })
+            .collect()
     }
 
     /// Cross-check compiler ownership after the AST projection. In particular
@@ -219,5 +246,6 @@ fn stage(class: ClassIdentity, location: Location, statement: &Stmt) -> Result<C
         class,
         parent,
         location,
+        implicit_guard: false,
     })
 }

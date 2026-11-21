@@ -1,15 +1,14 @@
-//! Preserve explicit sites and project provably ordered omitted superclass
-//! calls for the selected frozen constructor.
+//! Check explicit initialization and select omitted calls for the VM frame.
 //! The R2026a "Class Constructor Methods" rules require one unconditional,
 //! direct call before instance use. Omitted calls supply no arguments. The
-//! current projection supports first use at a provable statement boundary;
-//! path-dependent access or dynamic workspace access needs a runtime guard.
+//! compiled frame guards evaluated reads, mutation roots and completion.
+//! Catch/retry and unobservable workspace/capture routes are separately gated.
 
 use runmat_lexer::Token;
-use runmat_parser::{ClassMember, Expr, LValue, Stmt};
+use runmat_parser::{ClassMember, Expr, Stmt};
 use runmat_types::{ClassIdentity, Span};
 
-use super::super::super::dynamic::superclass_initialization;
+use super::super::super::dynamic::superclass_call;
 
 pub(super) fn prepare(
     class: &ClassIdentity,
@@ -17,7 +16,7 @@ pub(super) fn prepare(
     declaration: &mut Stmt,
     source: &str,
     parent_has_initializer: bool,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let Stmt::ClassDef { members, .. } = declaration else {
         return Err("frozen initializer lost its class declaration".into());
     };
@@ -80,36 +79,37 @@ pub(super) fn prepare(
                     .into(),
             );
         }
-        return Ok(());
+        return Ok(false);
     }
     if !parent_has_initializer {
-        return Ok(());
+        return Ok(false);
     }
-    // Preserve effects of receiver-free pre-initialization. A nested/conditional
-    // first access needs a path-sensitive owner; moving it before the outer
-    // statement could cause a constructor to run too early or on another path.
-    let mut position = body.len();
-    for (index, statement) in body.iter().enumerate() {
+    for statement in body.iter() {
         let uses = lexical_uses(source, statement.span(), output)?;
-        if matches!(statement, Stmt::Return(_)) {
-            position = index;
-            break;
+        if uses.workspace || (uses.capture && uses.receiver) {
+            return Err(
+                "frozen superclass initialization requires a visible instance access".into(),
+            );
         }
-        if uses.ret || uses.workspace || (uses.receiver && !starts_with_instance(statement, output))
-        {
-            return Err("frozen implicit superclass initialization cannot yet prove first access on this constructor path".into());
-        }
-        if uses.receiver {
-            position = index;
-            break;
+        // A guard inside a catchable expression could observe a failing
+        // initializer twice. Until the reference outcome is known, refuse
+        // only catch scopes that can contain an instance use or return.
+        if uses.try_scope && (uses.receiver || uses.ret) {
+            return Err("frozen superclass initialization inside try is not yet admitted".into());
         }
     }
-    let call_span = body.get(position).map_or(*span, Stmt::span);
+    // Preserve the parent call in the canonical semantic dependency/effect
+    // graph. The selected VM compiler consumes this exact template and emits
+    // its instructions at guarded access/completion sites instead.
     body.insert(
-        position,
-        superclass_initialization(class, parent, output, Vec::new(), call_span),
+        0,
+        Stmt::ExprStmt(
+            superclass_call(class, parent, Vec::new(), *span),
+            true,
+            *span,
+        ),
     );
-    Ok(())
+    Ok(true)
 }
 
 /// The parser represents superclass-constructor syntax as one assignment
@@ -178,6 +178,8 @@ struct Uses {
     receiver: bool,
     ret: bool,
     workspace: bool,
+    try_scope: bool,
+    capture: bool,
 }
 
 fn lexical_uses(source: &str, span: Span, output: &str) -> Result<Uses, String> {
@@ -187,6 +189,8 @@ fn lexical_uses(source: &str, span: Span, output: &str) -> Result<Uses, String> 
     let mut uses = Uses::default();
     for token in runmat_lexer::tokenize_detailed(text) {
         uses.ret |= token.token == Token::Return;
+        uses.try_scope |= token.token == Token::Try;
+        uses.capture |= matches!(token.token, Token::Function | Token::At);
         if token.token.can_be_identifier() {
             uses.receiver |= token.lexeme == output;
             uses.workspace |= matches!(
@@ -196,44 +200,6 @@ fn lexical_uses(source: &str, span: Span, output: &str) -> Result<Uses, String> 
         }
     }
     Ok(uses)
-}
-
-fn starts_with_instance(statement: &Stmt, output: &str) -> bool {
-    match statement {
-        Stmt::ExprStmt(value, ..) | Stmt::Assign(_, value, ..) => begins_instance(value, output),
-        Stmt::If { cond, .. } => begins_instance(cond, output),
-        Stmt::AssignLValue(LValue::Member(base, _), value, ..) => {
-            begins_instance(value, output)
-                || (matches!(base.as_ref(), Expr::Ident(name, _) if name == output)
-                    && matches!(
-                        value,
-                        Expr::Number(..) | Expr::IntegerLiteral(..) | Expr::String(..)
-                    ))
-        }
-        _ => false,
-    }
-}
-
-fn begins_instance(expr: &Expr, output: &str) -> bool {
-    match expr {
-        Expr::Ident(name, _) => name == output,
-        Expr::Unary(_, first, _)
-        | Expr::Binary(first, ..)
-        | Expr::Range(first, ..)
-        | Expr::Member(first, ..)
-        | Expr::MemberDynamic(first, ..)
-        | Expr::Index(first, ..)
-        | Expr::IndexCell(first, ..)
-        | Expr::MethodCall(first, ..)
-        | Expr::DottedInvoke(first, ..) => begins_instance(first, output),
-        Expr::FuncCall(name, args, _) => {
-            name == output
-                || args
-                    .first()
-                    .is_some_and(|first| begins_instance(first, output))
-        }
-        _ => false,
-    }
 }
 
 #[cfg(test)]

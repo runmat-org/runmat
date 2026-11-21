@@ -233,7 +233,7 @@ pub(in crate::session) fn lower_default_constructor(
     true
 }
 
-pub(in crate::session) fn superclass_initialization(
+fn superclass_initialization(
     class: &runmat_types::ClassIdentity,
     parent: &runmat_types::ClassIdentity,
     output: &str,
@@ -242,15 +242,24 @@ pub(in crate::session) fn superclass_initialization(
 ) -> runmat_parser::Stmt {
     runmat_parser::Stmt::Assign(
         output.to_owned(),
-        runmat_parser::Expr::SuperConstructorCall {
-            current_class: class.display_name().to_owned(),
-            super_class: parent.display_name().to_owned(),
-            args,
-            span,
-        },
+        superclass_call(class, parent, args, span),
         true,
         span,
     )
+}
+
+pub(in crate::session) fn superclass_call(
+    class: &runmat_types::ClassIdentity,
+    parent: &runmat_types::ClassIdentity,
+    args: Vec<runmat_parser::Expr>,
+    span: runmat_types::Span,
+) -> runmat_parser::Expr {
+    runmat_parser::Expr::SuperConstructorCall {
+        current_class: class.display_name().to_owned(),
+        super_class: parent.display_name().to_owned(),
+        args,
+        span,
+    }
 }
 
 /// A registered class may ask the source loader for its unresolved constructor,

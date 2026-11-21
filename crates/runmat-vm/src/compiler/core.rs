@@ -89,6 +89,15 @@ pub struct Compiler {
     current_catch_scope: Option<runmat_mir::CatchScopeId>,
     pending_place_mutation: Option<MirPlaceMutation>,
     index_end_context: Option<IndexEndContext>,
+    frozen_initializer: Option<FrozenInitializerFrame>,
+}
+
+struct FrozenInitializerFrame {
+    receiver: usize,
+    initialized: usize,
+    class: runmat_types::ClassIdentity,
+    parent: runmat_types::ClassIdentity,
+    consumed_template: bool,
 }
 
 /// The innermost selector owns `end`, regardless of how its receiver is prepared.
@@ -439,6 +448,7 @@ impl Compiler {
             current_catch_scope: None,
             pending_place_mutation: None,
             index_end_context: None,
+            frozen_initializer: None,
         })
     }
 
@@ -486,6 +496,7 @@ impl Compiler {
             current_catch_scope: None,
             pending_place_mutation: None,
             index_end_context: None,
+            frozen_initializer: None,
         })
     }
 
@@ -522,8 +533,75 @@ impl Compiler {
         for (path, wildcard) in self.imports.clone() {
             self.emit(Instr::RegisterImport { path, wildcard });
         }
+        if let Some(initialized) = self
+            .frozen_initializer
+            .as_ref()
+            .map(|frame| frame.initialized)
+        {
+            self.emit_raw(Instr::LoadBool(false));
+            self.emit_raw(Instr::StoreVar(initialized));
+        }
         self.compile_mir_body(&body)?;
+        if self
+            .frozen_initializer
+            .as_ref()
+            .is_some_and(|frame| !frame.consumed_template)
+        {
+            return Err(self
+                .compile_error("selected frozen superclass initializer has no semantic template"));
+        }
         Ok(())
+    }
+
+    /// Select the original instance output, not a name or a user local. The
+    /// frozen compiler has already checked source and direct class ownership.
+    pub(crate) fn select_frozen_initializer(
+        &mut self,
+        class: &runmat_types::ClassIdentity,
+        parent: &runmat_types::ClassIdentity,
+    ) -> Result<(), CompileError> {
+        let binding = self
+            .body
+            .as_ref()
+            .and_then(|body| body.abi.fixed_output_bindings().next())
+            .copied()
+            .ok_or_else(|| {
+                self.compile_error("frozen constructor has no instance output binding")
+            })?;
+        let receiver = self.binding_slot(binding)?;
+        self.frozen_initializer = Some(FrozenInitializerFrame {
+            receiver,
+            initialized: self.alloc_temp(),
+            class: class.clone(),
+            parent: parent.clone(),
+            consumed_template: false,
+        });
+        Ok(())
+    }
+
+    fn ensure_frozen_initializer(&mut self) {
+        let Some(frame) = self.frozen_initializer.as_ref() else {
+            return;
+        };
+        let initialized = frame.initialized;
+        let call = Instr::CallSuperConstructorMulti {
+            current_class: frame.class.clone(),
+            super_class: frame.parent.clone(),
+            arg_count: 0,
+            out_count: 1,
+        };
+        self.emit_raw(Instr::LoadVar(initialized));
+        let initialize = self.emit_raw(Instr::JumpIfFalse(usize::MAX));
+        let done = self.emit_raw(Instr::Jump(usize::MAX));
+        self.patch(initialize, Instr::JumpIfFalse(self.instructions.len()));
+        self.emit_raw(call);
+        // Retained super construction updates the existing selected TestCase
+        // handle. The ordinary result is that same receiver, already rooted
+        // in its frame slot. Only a successful call commits initialization.
+        self.emit_raw(Instr::Pop);
+        self.emit_raw(Instr::LoadBool(true));
+        self.emit_raw(Instr::StoreVar(initialized));
+        self.patch(done, Instr::Jump(self.instructions.len()));
     }
 
     fn compile_mir_body(&mut self, body: &MirBody) -> Result<(), CompileError> {
@@ -680,6 +758,10 @@ impl Compiler {
                 MirTerminatorKind::Return(values) => {
                     for scope in exception_scopes.active_at(block.id) {
                         self.emit(Instr::LeaveTry(scope));
+                    }
+                    {
+                        let _span = SpanGuard::new(self, block.terminator.span);
+                        self.ensure_frozen_initializer();
                     }
                     if values.is_empty() && block_index + 1 < blocks.len() {
                         self.emit(Instr::Return);
@@ -1069,6 +1151,27 @@ impl Compiler {
         next: Option<&MirStmtKind>,
     ) -> Result<(), CompileError> {
         let _span_guard = SpanGuard::new(self, stmt.span);
+        if let (Some(frame), MirStmtKind::Expr(MirRvalue::Call(call))) =
+            (&mut self.frozen_initializer, &stmt.kind)
+        {
+            if let MirCallee::SuperConstructor {
+                current_class,
+                super_class,
+            } = &call.callee
+            {
+                if current_class != &frame.class
+                    || super_class != &frame.parent
+                    || !call.args.is_empty()
+                    || frame.consumed_template
+                {
+                    return Err(self.compile_error(
+                        "invalid selected frozen superclass initialization template",
+                    ));
+                }
+                frame.consumed_template = true;
+                return Ok(());
+            }
+        }
         match &stmt.kind {
             MirStmtKind::PrepareFixedAssignment(preparation) => {
                 self.pending_place_mutation = None;
@@ -4885,6 +4988,46 @@ impl Compiler {
     }
 
     pub fn emit(&mut self, instr: Instr) -> usize {
+        let receiver_access = match &instr {
+            Instr::LoadVar(slot)
+            | Instr::LoadLocal(slot)
+            | Instr::LoadVarForIndexAssignment(slot)
+            | Instr::LoadVarForCellAssignment(slot)
+            | Instr::LoadVarForStructAssignment(slot)
+            | Instr::BeginFixedAssignment {
+                root_slot: slot, ..
+            }
+            | Instr::BeginSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareMemberSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareMemberDynamicSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareIndexedMemberSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareIndexedMemberDynamicSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareCellContentsSequenceOutputTarget {
+                root_slot: slot, ..
+            } => Some(*slot),
+            _ => None,
+        };
+        if self
+            .frozen_initializer
+            .as_ref()
+            .is_some_and(|frame| receiver_access == Some(frame.receiver))
+        {
+            self.ensure_frozen_initializer();
+        }
+        self.emit_raw(instr)
+    }
+
+    fn emit_raw(&mut self, instr: Instr) -> usize {
         match &instr {
             Instr::LoadVar(id)
             | Instr::LoadVarForIndexAssignment(id)
@@ -5080,6 +5223,7 @@ mod tests {
             current_catch_scope: None,
             pending_place_mutation: None,
             index_end_context: None,
+            frozen_initializer: None,
         }
     }
 

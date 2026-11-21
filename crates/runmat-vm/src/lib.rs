@@ -31,6 +31,10 @@ pub use graph_schema::{
     selected_worker_plugin_receiver_capture_required_schema,
 };
 
+pub use bytecode::compile::{
+    compile_frozen_test_semantic_function_registry_with_analysis,
+    FrozenTestSuperclassInitialization,
+};
 pub use bytecode::{
     compile, compile_semantic_function_registry, compile_semantic_function_registry_with_analysis,
     compile_with_analysis, validate_compiled_parallel_contracts,

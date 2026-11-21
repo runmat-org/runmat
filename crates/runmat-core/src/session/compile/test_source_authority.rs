@@ -267,6 +267,17 @@ impl<'a> CapturedTestSourceAuthority<'a> {
         Ok(true)
     }
 
+    pub(super) fn compiler_initializers(
+        &self,
+        primary_statements: usize,
+        statement_sources: &[ProgramSourceId],
+    ) -> Result<Vec<runmat_vm::FrozenTestSuperclassInitialization>, String> {
+        self.generated_class_default.borrow().as_ref().map_or_else(
+            || Ok(Vec::new()),
+            |plan| plan.compiler_initializers(primary_statements, statement_sources),
+        )
+    }
+
     pub(super) fn executable_selection(
         &self,
     ) -> Option<crate::executable::ExecutableSourceSelection> {

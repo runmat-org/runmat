@@ -593,8 +593,8 @@ mod tests {
     function obj = PortableRoot()
       global frozenCtorOrder
       assert(nargin == 0);
-      assert(frozenCtorOrder == 12);
-      frozenCtorOrder = 123;
+      assert(frozenCtorOrder == 123);
+      frozenCtorOrder = 1234;
       assert(obj.State == 0);
       obj.State = 2;
     end
@@ -602,14 +602,35 @@ mod tests {
 end"#,
             ),
             (
+                "PortableReturn.m",
+                r#"classdef PortableReturn < PortableRoot
+  methods
+    function obj = PortableReturn()
+      global frozenCtorOrder
+      assert(nargin == 0);
+      assert(frozenCtorOrder == 12);
+      frozenCtorOrder = 123;
+      return
+    end
+  end
+end"#,
+            ),
+            (
                 "PortableBase.m",
-                r#"classdef PortableBase < PortableRoot
+                r#"classdef PortableBase < PortableReturn
   methods
     function obj = PortableBase(seed)
       global frozenCtorOrder
       assert(nargin == 1);
       frozenCtorOrder = frozenCtorOrder * 10 + 2;
-      assert(obj.State == 2);
+      if seed == 7
+        assert(frozenCtorOrder == 12);
+        if frozenCtorOrder == 12 && obj.State == 2
+          assert(frozenCtorOrder == 1234);
+        else
+          error('Fixture:MissingSuperclassInitialization','conditional first use missed initialization');
+        end
+      end
       obj.State = seed;
     end
   end
@@ -640,7 +661,7 @@ end"#,
       frozenCtorOrder = 1;
       seed = 7;
       obj@PortableMiddle(seed);
-      assert(frozenCtorOrder == 123);
+      assert(frozenCtorOrder == 1234);
       assert(obj.State == 7);
     end
   end
