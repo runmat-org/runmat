@@ -38,6 +38,7 @@ pub use declaration::{
     FunctionArgValidator, FunctionArgumentValidation, FunctionKind, FunctionModifiers,
     InheritanceDeclaration, MemberAccess, MethodAttributes, MethodDeclaration, PropertyAttributes,
     PropertyDeclaration, PropertyDisplayFacts, SemanticAttribute, StringLiteral, WorkspaceEffect,
+    FunctionInputTarget,
 };
 pub use dimension::{decode_shape_dimension, dimension_fits_platform, DimensionValueError};
 pub use fact::*;

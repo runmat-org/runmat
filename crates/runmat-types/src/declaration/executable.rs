@@ -26,6 +26,14 @@ pub struct FunctionModifiers {
     pub is_async: bool,
 }
 
+/// The destination of one fixed argument in declaration order. A discarded
+/// input still occupies a caller position but has no callee binding.
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
+pub enum FunctionInputTarget<T> {
+    Bind(T),
+    Ignore,
+}
+
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize, Default)]
 pub struct FunctionAbi {
     pub fixed_inputs: Vec<BindingId>,

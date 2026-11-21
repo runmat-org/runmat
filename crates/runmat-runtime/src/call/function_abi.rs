@@ -6,11 +6,11 @@ use crate::runtime_error::semantic_error;
 use crate::RuntimeError;
 use runmat_types::{
     FunctionArgDefaultValue, FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationLiteral,
-    FunctionArgValidator,
+    FunctionArgValidator, FunctionInputTarget,
 };
 use runmat_value::{CellArray, IntValue, Tensor, Value};
 mod retained;
-pub use retained::prepare_function_inputs_rooted;
+pub use retained::{prepare_function_inputs_for_targets_rooted, prepare_function_inputs_rooted};
 
 /// Borrowed semantic contract for one fixed function input.
 ///
@@ -27,8 +27,8 @@ pub struct FunctionInputSpec<'a> {
 
 #[derive(Clone, Debug)]
 pub struct PreparedFunctionInputs {
-    /// One value per fixed input. `None` preserves MATLAB's unassigned state
-    /// for an omitted argument that has no default.
+    /// In declaration order. The executor's separate target layout
+    /// distinguishes an ignored input from an omitted, unassigned binding.
     pub fixed: runmat_value::ExactArrayStorage<Option<Value>>,
     pub varargin: Option<CellArray>,
     pub nargin: usize,
@@ -396,6 +396,60 @@ mod tests {
         );
         assert_eq!(prepared.nargin, 1);
         assert_eq!(prepared.varargin.unwrap().data().len(), 0);
+
+        use FunctionInputTarget::{Bind, Ignore};
+        let targets = [Ignore, Bind(7_u32), Ignore];
+        let prepare = |values, spec: &[FunctionInputSpec<'_>], minimum| {
+            let supplied = crate::execution::RootedValues::new(values).unwrap();
+            futures::executor::block_on(prepare_function_inputs_for_targets_rooted(
+                "sample",
+                supplied.into(),
+                &targets,
+                minimum,
+                true,
+                spec,
+                None,
+            ))
+        };
+        let prepared = prepare(
+            vec![
+                Value::Num(-100.0),
+                Value::Num(8.0),
+                Value::Num(-101.0),
+                Value::Num(12.0),
+            ],
+            &specs,
+            2,
+        )
+        .expect("ignored values retain their caller positions but do not initialize slots");
+        assert_eq!(prepared.fixed, vec![None, Some(Value::Num(8.0)), None]);
+        assert_eq!(prepared.nargin, 4);
+        assert_eq!(prepared.varargin.unwrap().data(), &[Value::Num(12.0)]);
+
+        let prepared = prepare(vec![Value::Num(-100.0)], &specs, 0).unwrap();
+        assert_eq!(prepared.fixed, vec![None, Some(Value::Num(3.0)), None]);
+        assert_eq!(prepared.nargin, 1);
+        assert_eq!(prepared.varargin.unwrap().data().len(), 0);
+        assert_eq!(
+            prepare(vec![Value::Num(-100.0)], &specs, 2)
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:NotEnoughInputs"),
+        );
+        let invalid = [FunctionInputSpec {
+            input_index: 0,
+            ..specs[0]
+        }];
+        assert_eq!(
+            prepare(vec![Value::Num(4.0), Value::Num(8.0)], &invalid, 2)
+                .unwrap_err()
+                .identifier(),
+            Some("RunMat:InvalidInputSlot"),
+        );
+        assert_eq!(
+            prepare(vec![], &[], 3).unwrap_err().identifier(),
+            Some("RunMat:InvalidInputSlot"),
+        );
     }
 
     #[test]
