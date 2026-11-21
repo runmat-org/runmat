@@ -284,6 +284,7 @@ async fn verify_in_place_pinned_range(
     use std::{error::Error, io::ErrorKind, path::Path, sync::Arc};
 
     let _lock = runmat_filesystem::provider_override_lock();
+    let _heap = runmat_gc::gc_test_guard();
     let base = Arc::new(MemoryFsProvider::new());
     let _installed = runmat_filesystem::replace_provider(base.clone());
     let (scope, _) = CapturedReadScope::capture(&[Path::new(".")], None).unwrap();
@@ -332,6 +333,11 @@ async fn verify_in_place_pinned_range(
             )
             .await
             .unwrap();
+            let Value::HandleObject(handle) = datastore.value() else {
+                panic!("selected Parquet datastore handle");
+            };
+            let target = handle.target;
+            assert!(ledger.snapshot().live_claimed_bytes > 0);
             let arguments = [datastore.value().clone()];
             let function = crate::call_builtin_async_in_context(selected, "readall", &arguments)
                 .await
@@ -355,6 +361,12 @@ async fn verify_in_place_pinned_range(
                 );
             }
             drop((arguments, datastore));
+            // The handle's descriptor owns charged storage in the GC heap.
+            // Dropping the Rust roots makes it collectible; it does not retire
+            // that storage before collection.
+            runmat_gc::gc_collect_major().unwrap();
+            assert!(runmat_gc::gc_clone_value(&target).is_err());
+            assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
             // Retire the original revision while retaining the manifest. A
             // provider read would now give NotFound, but the small permit must
