@@ -33,7 +33,8 @@ impl<'a> PinnedParquetBatches<'a> {
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
         file: SelectedPinnedFile<'a>,
-        options: ParquetReadOptions,
+        controls: &DatastoreProjectionOptions,
+        binding: &mut Option<ParquetDatastoreBinding>,
         batch_rows: Option<usize>,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Self> {
@@ -42,8 +43,18 @@ impl<'a> PinnedParquetBatches<'a> {
         let metadata = footer(&file, check).await?;
         let decoder =
             ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
-        let projection =
-            projection::TableProjection::new(decoder.schema(), decoder.parquet_schema(), &options)?;
+        let (projection, options) = if let Some(binding) = binding.as_ref() {
+            binding.projection(decoder.schema(), decoder.parquet_schema())?
+        } else {
+            let first = ParquetDatastoreBinding::prepare(
+                decoder.schema(),
+                decoder.parquet_schema(),
+                controls,
+            )?;
+            let result = first.projection(decoder.schema(), decoder.parquet_schema())?;
+            *binding = Some(first);
+            result
+        };
         let row_groups = selected_row_groups(decoder.metadata().num_row_groups(), &options)?;
         let mut decoder = decoder
             .with_projection(projection.mask())

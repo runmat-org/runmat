@@ -384,6 +384,8 @@ pub(crate) async fn parquet_datastore_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
+    use runmat_builtins::ParquetDatastoreControl;
+
     ensure_table_class_registered();
     if args
         .iter()
@@ -406,11 +408,15 @@ pub(crate) async fn parquet_datastore_builtin(
     }
     let mut read_size = Value::from("rowgroup");
     let mut block_size = Value::Num(128_000_000.0);
+    let mut projection = super::super::import::DatastoreProjectionOptions::default();
     let mut idx = 1usize;
     while idx < args.len() {
         let name = scalar_text(&args[idx], "parquetDatastore option")?;
         let value = args[idx + 1].clone();
-        if name.eq_ignore_ascii_case("ReadSize") {
+        let control = ParquetDatastoreControl::parse(&name).ok_or_else(|| {
+            invalid_argument(format!("parquetDatastore: unsupported option '{name}'"))
+        })?;
+        if control == ParquetDatastoreControl::ReadSize {
             read_size = match &value {
                 Value::String(runmat_value::StringElement::Text(text))
                     if text.eq_ignore_ascii_case("file")
@@ -430,21 +436,20 @@ pub(crate) async fn parquet_datastore_builtin(
                     Value::Num(array_datastore_positive_double_integer(&value, "ReadSize")? as f64)
                 }
             };
-        } else if name.eq_ignore_ascii_case("BlockSize") {
+        } else if control == ParquetDatastoreControl::BlockSize {
             block_size =
                 Value::Num(array_datastore_positive_double_integer(&value, "BlockSize")? as f64);
         } else {
-            return Err(invalid_argument(format!(
-                "parquetDatastore: unsupported option '{name}'"
-            )));
+            projection.set(control, &value)?;
         }
         idx += 2;
     }
-    let fields = [
+    let mut fields = vec![
         ("Files", files),
         ("ReadSize", read_size),
         ("BlockSize", block_size),
     ];
+    fields.extend(projection.properties()?);
     construct_descriptor_object(runtime.as_ref(), PARQUET_DATASTORE_CLASS, &fields)
 }
 

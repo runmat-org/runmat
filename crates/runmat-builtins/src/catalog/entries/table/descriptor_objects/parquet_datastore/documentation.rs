@@ -4,8 +4,8 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("parquetDatastore"),
     slug: Some("parquetDatastore"),
-    summary: "Create a parquet datastore descriptor object.",
-    description: "`parquetDatastore(files, ...)` creates a validated descriptor object for parquet table workflows.",
+    summary: "Describe Parquet files for deferred tabular reads.",
+    description: "`parquetDatastore(files, ...)` captures file locations and tabular read options for a selected native `tall` workflow.",
     keywords: &[
         "parquetDatastore",
         "datastore",
@@ -19,22 +19,17 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Behavior",
             paragraphs: &[
-                "The constructor preserves file specifications and accepts supported `ReadSize` and `BlockSize` controls as positive doubles; `ReadSize` also accepts `\"file\"` and `\"rowgroup\"`.",
-                "Typed-integer constructor arguments are rejected before gathering because the documented numeric constructor controls use double rather than native integer classes.",
-                "Unknown options and invalid option pairs raise explicit errors instead of being ignored.",
-                "Parquet decoding and iterator-style operations such as `read`, `hasdata`, and `reset` require the generic datastore dispatch layer and are not provided by this constructor builtin.",
-                "Defaults are ReadSize='rowgroup' and BlockSize=128000000. Names are case-insensitive, repeated options use the last value, and accepted ReadSize text retains its input case.",
-                "File specifications are retained, not opened, expanded, or validated for existence. This constructor therefore needs no filesystem capability or Parquet decoder. It does not implement predicate pushdown.",
-                "Missing files arguments, invalid pairs, unsupported names, and invalid controls use RunMat:table:InvalidArgument. Some invalid numeric controls currently report an arrayDatastore-prefixed message.",
-                "The shared pre-gather integer guard covers direct native integer storage, including sparse/complex representations, and recursive cell, struct, object, array, and closure-capture payloads. Rejection occurs before reading resident inputs.",
+                "The constructor records file specifications and explicit options without opening files. `ReadSize` accepts `'rowgroup'` (the default), `'file'`, or a positive double integer. `BlockSize` retains a positive double partition size and defaults to 128000000 bytes; it does not change native range request limits.",
+                "Use `VariableNames` to name all physical columns in file order. `VariableNamingRule` defaults to `'modify'`; choose `'preserve'` to keep literal names. `SelectedVariableNames` selects a nonempty set of those resulting names in the requested order. The first pinned file supplies physical names and types. Later files must match its schema.",
+                "Use `OutputType='table'` for tables, or `OutputType='timetable'` for timetables. `RowTimes` selects a datetime or duration column by its resulting name or its one-based source-column index. A timetable without `RowTimes` uses the first datetime or duration column. The default `OutputType='auto'` produces a timetable only when you specify `RowTimes`. The selected time column becomes the row axis and is removed from the data variables.",
+                "Option names are case-insensitive. Repeated options keep the last validated value. Unknown options and invalid values raise an error. Native integer constructor arguments are rejected before resident reads.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Data handling and outputs",
             paragraphs: &[
-                "Datastore descriptors are host metadata.",
-                "The result is a scalar host descriptor. Accepted resident payloads are gathered without changing their numeric class, shape, complexity, or exact integer values. Numeric controls follow the restrictions listed above.",
-                "Each call returns one descriptor. Calls with no retained output still validate their inputs; requesting more than one output is an error.",
+                "Pass the descriptor to `tall` in a native, unrestricted session with selected immutable files and a range-capable filesystem provider. `gather` applies the requested column projection and reads one Parquet row group at a time without a whole-file fallback. `gather(tail(T,k))` retains only the trailing observations.",
+                "This route does not yet provide generic `read`, `hasdata`, `reset`, folder or FileSet expansion, or `RowFilter` execution.",
             ],
         },
     ],
@@ -95,5 +90,5 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ],
     },
     introduced: None,
-    status: Some(BuiltinDocumentationStatus::Stable),
+    status: Some(BuiltinDocumentationStatus::Partial),
 };

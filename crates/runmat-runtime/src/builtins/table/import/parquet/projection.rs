@@ -17,6 +17,7 @@ use arrow_array::{
 use arrow_schema::{DataType, TimeUnit};
 use arrow_schema::{FieldRef, SchemaRef};
 
+#[derive(Clone)]
 pub(super) struct TableProjection {
     source_names: Vec<String>,
     names: Vec<String>,
@@ -53,6 +54,20 @@ impl TableProjection {
                 .expect("projected timetable field")]
             .clone()
         });
+        Self::bound(schema, parquet_schema, indices, names, axis)
+    }
+
+    pub(super) fn bound(
+        schema: &SchemaRef,
+        parquet_schema: &SchemaDescriptor,
+        indices: Vec<usize>,
+        names: Vec<String>,
+        axis: Option<String>,
+    ) -> BuiltinResult<Self> {
+        let source_names = indices
+            .iter()
+            .map(|&index| schema.field(index).name().clone())
+            .collect();
         let fields = indices
             .iter()
             .map(|&index| {

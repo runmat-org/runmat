@@ -44,7 +44,7 @@ pub(in crate::builtins::table) fn parquet_write_axis(
     }))
 }
 
-fn is_time_field(data: &DataType) -> bool {
+pub(super) fn is_time_field(data: &DataType) -> bool {
     matches!(
         data,
         DataType::Date32

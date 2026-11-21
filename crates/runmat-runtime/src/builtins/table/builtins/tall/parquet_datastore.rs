@@ -6,7 +6,7 @@ use super::{
 };
 use crate::builtins::table::{
     builtins::constructors::array_datastore_positive_double_integer,
-    import::{ParquetReadOptions, PinnedParquetBatches},
+    import::{DatastoreProjectionOptions, PinnedParquetBatches},
     prelude::PARQUET_DATASTORE_CLASS,
 };
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
@@ -25,6 +25,7 @@ pub(super) fn capture(
     let _scope = runtime.enter();
     let input = SelectedPinnedInputView::capture().map_err(|source| filesystem("tall", source))?;
     let _batch_size = descriptor_batch_rows(runtime, &descriptor, "tall")?;
+    let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
     let generation = input
         .input_generation()
         .map_err(|source| filesystem("tall", source))?;
@@ -45,6 +46,7 @@ pub(super) fn capture(
         descriptor,
         generation,
         paths,
+        controls.output_class(),
     ))
 }
 
@@ -63,9 +65,11 @@ pub(super) async fn evaluate(
         return Err(invalid("gather"));
     };
     let batch_size = descriptor_batch_rows(runtime, descriptor, "gather")?;
+    let controls = DatastoreProjectionOptions::from_descriptor(descriptor)?;
     let authority = BatchAuthority::selected(runtime, allocation, generation)?;
     let check = || authority.check();
     let mut suffix = Suffix::new(suffix_rows);
+    let mut binding = None;
     for path in paths {
         let file = authority
             .guard(async {
@@ -81,7 +85,8 @@ pub(super) async fn evaluate(
                 runtime,
                 allocation,
                 file,
-                ParquetReadOptions::default(),
+                &controls,
+                &mut binding,
                 batch_size,
                 &check,
             ))
@@ -112,7 +117,7 @@ fn descriptor_batch_rows(
         || descriptor.selected_class().is_some()
         || descriptor.has_native_payload()
         || descriptor.dynamic_property_count() != 0
-        || descriptor.property_count() != 3
+        || descriptor.property("Files").is_none()
         || !issuance.is_current_in_context(runtime)
     {
         return Err(invalid(caller));

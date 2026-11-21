@@ -70,6 +70,7 @@ enum ColumnRows {
     Temporal {
         class: runmat_types::ClassIdentity,
         format: runmat_value::StringElement,
+        zone: Option<String>,
         components: Vec<NativeRows>,
     },
 }
@@ -79,9 +80,16 @@ impl ColumnRows {
         let (Value::Object(object), Some(fields)) = (value, temporal_row_fields(value)) else {
             return NativeRows::read(value).map(|(schema, rows)| (Self::Native(schema), rows));
         };
+        let zoned = runmat_value::zoned_datetime::ZonedArray::from_object(object)
+            .map_err(invalid_variable)?;
+        let (fields, zone) = if let Some(array) = zoned {
+            (super::rows::ZONED_ROW_FIELDS, Some(array.zone().to_owned()))
+        } else {
+            (fields, None)
+        };
         if object.selected_class().is_some()
             || object.has_native_payload()
-            || object.property_count() != fields.len() + 1
+            || object.property_count() != fields.len() + 1 + usize::from(zone.is_some())
         {
             return Err(invalid_variable(
                 "row append has no compatible owner for this temporal backing",
@@ -99,7 +107,7 @@ impl ColumnRows {
                 let component = object
                     .property(field)
                     .ok_or_else(|| invalid_variable("temporal row component is missing"))?;
-                if !matches!(component, Value::Num(_))
+                if zone.is_none() && !matches!(component, Value::Num(_))
                     && !matches!(component, Value::Tensor(value) if value.numeric_dtype() == NumericDType::F64)
                 {
                     return Err(invalid_variable("temporal row component requires canonical real double storage"));
@@ -118,6 +126,7 @@ impl ColumnRows {
             Self::Temporal {
                 class: object.class_name().clone(),
                 format: format.clone(),
+                zone,
                 components: values.into_iter().map(|(shape, _)| shape).collect(),
             },
             rows,
@@ -128,13 +137,23 @@ impl ColumnRows {
         use crate::builtins::array::shape::vertcat::concatenate_host_values;
         match self {
             Self::Native(_) => concatenate_host_values(values),
-            Self::Temporal { class, format, .. } => {
+            Self::Temporal {
+                class,
+                format,
+                zone,
+                ..
+            } => {
                 let first = values
                     .first()
                     .ok_or_else(|| invalid_variable("missing temporal row batch"))?;
-                let fields = temporal_row_fields(first)
-                    .ok_or_else(|| invalid_variable("missing temporal row layout"))?;
-                let mut components = Vec::with_capacity(fields.len() + 1);
+                let fields = if zone.is_some() {
+                    super::rows::ZONED_ROW_FIELDS
+                } else {
+                    temporal_row_fields(first)
+                        .ok_or_else(|| invalid_variable("missing temporal row layout"))?
+                };
+                let mut components =
+                    Vec::with_capacity(fields.len() + 1 + usize::from(zone.is_some()));
                 for &field in fields {
                     let inputs = values
                         .iter()
@@ -149,6 +168,18 @@ impl ColumnRows {
                     components.push((field, concatenate_host_values(inputs)?));
                 }
                 components.push(("Format", Value::String(format.clone())));
+                if let Some(zone) = zone {
+                    runmat_value::zoned_datetime::ZonedArray::from_fields(
+                        &components[0].1,
+                        &components[1].1,
+                        zone,
+                    )
+                    .map_err(invalid_variable)?;
+                    components.push((
+                        runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY,
+                        Value::string(zone.clone()),
+                    ));
+                }
                 let output = crate::execution::object::construct_object_from_borrowed_fields(
                     Some(runtime),
                     class.display_name(),

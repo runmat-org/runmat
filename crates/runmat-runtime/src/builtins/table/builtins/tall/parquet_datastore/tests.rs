@@ -1,5 +1,8 @@
 use super::*;
-use arrow_array::{ArrayRef, RecordBatch, StringArray as ArrowStringArray, UInt64Array};
+use arrow_array::{
+    ArrayRef, RecordBatch, StringArray as ArrowStringArray, Time64MicrosecondArray,
+    TimestampNanosecondArray, UInt64Array,
+};
 use futures::executor::block_on;
 use parquet::arrow::ArrowWriter;
 use runmat_filesystem::{
@@ -8,6 +11,10 @@ use runmat_filesystem::{
 };
 use runmat_value::{IntValue, NumericScalar, StringArray};
 use std::{path::Path, rc::Rc, sync::Arc};
+
+const FIRST: u64 = (1u64 << 53) + 1;
+const EPOCH: i64 = 1_700_000_000;
+const ZONE: &str = "America/New_York";
 
 fn encoded(groups: &[RecordBatch]) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -21,16 +28,139 @@ fn encoded(groups: &[RecordBatch]) -> Vec<u8> {
 }
 
 fn group(ids: &[u64], notes: Vec<String>) -> RecordBatch {
+    let offsets = ids.iter().map(|id| (*id - FIRST) as i64);
+    let instants = offsets
+        .clone()
+        .map(|i| EPOCH * 1_000_000_000 + i)
+        .collect::<Vec<_>>();
+    let durations = offsets.map(|i| i * 1_000_000).collect::<Vec<_>>();
     RecordBatch::try_from_iter([
         ("id", Arc::new(UInt64Array::from(ids.to_vec())) as ArrayRef),
         ("note", Arc::new(ArrowStringArray::from(notes)) as ArrayRef),
+        (
+            "event time",
+            Arc::new(TimestampNanosecondArray::from(instants).with_timezone(ZONE)) as ArrayRef,
+        ),
+        (
+            "clock",
+            Arc::new(Time64MicrosecondArray::from(durations)) as ArrayRef,
+        ),
     ])
     .unwrap()
 }
 
+fn names(names: &[&str]) -> Value {
+    Value::StringArray(
+        StringArray::new(
+            names.iter().map(|name| (*name).to_owned()).collect(),
+            vec![1, names.len()],
+        )
+        .unwrap(),
+    )
+}
+
+async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
+    use crate::builtins::table::{table_variable_names_from_object, timetable_row_times};
+    let call = crate::call_builtin_async_in_context;
+    for (options, expected, time_axis) in [
+        (
+            vec![Value::from("SelectedVariableNames"), names(&["note", "id"])],
+            ["note", "id"],
+            None,
+        ),
+        (
+            vec![
+                Value::from("VariableNamingRule"),
+                Value::from("preserve"),
+                Value::from("SelectedVariableNames"),
+                names(&["event time", "note", "id"]),
+                Value::from("RowTimes"),
+                Value::from("event time"),
+            ],
+            ["note", "id"],
+            Some(true),
+        ),
+        (
+            vec![
+                Value::from("OutputType"),
+                Value::from("timetable"),
+                Value::from("SelectedVariableNames"),
+                names(&["note", "id"]),
+            ],
+            ["note", "id"],
+            Some(true),
+        ),
+        (
+            vec![
+                Value::from("VariableNames"),
+                names(&["Id", "Note", "Event", "Elapsed"]),
+                Value::from("SelectedVariableNames"),
+                names(&["Note", "Id"]),
+                Value::from("RowTimes"),
+                Value::Num(4.0),
+            ],
+            ["Note", "Id"],
+            Some(false),
+        ),
+    ] {
+        let args = std::iter::once(paths.clone())
+            .chain(options)
+            .collect::<Vec<_>>();
+        let ds = call(runtime, "parquetDatastore", &args).await.unwrap();
+        let tall = call(runtime, "tall", &[ds.value().clone()]).await.unwrap();
+        let suffix = call(runtime, "tail", &[tall.value().clone(), Value::Num(4.0)])
+            .await
+            .unwrap();
+        let gathered = call(runtime, "gather", &[suffix.value().clone()])
+            .await
+            .unwrap();
+        let Value::Object(table) = gathered.value() else {
+            panic!("projected Parquet suffix");
+        };
+        assert_eq!(table_variable_names_from_object(table).unwrap(), expected);
+        match time_axis {
+            None => {
+                assert!(table.is_class(crate::builtins::table::TABLE_CLASS));
+                assert!(timetable_row_times(table).unwrap().is_none());
+            }
+            Some(true) => {
+                let Some(Value::Object(axis)) = timetable_row_times(table).unwrap() else {
+                    panic!("retained datetime axis");
+                };
+                let zoned = runmat_value::zoned_datetime::ZonedArray::from_object(&axis)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(zoned.zone(), ZONE);
+                assert_eq!(zoned.shape(), [4, 1]);
+                for index in 0..4 {
+                    assert_eq!(
+                        zoned.at(index).unwrap().unwrap().parts(),
+                        (EPOCH, index as u32 + 3)
+                    );
+                }
+            }
+            Some(false) => {
+                let Some(Value::Object(axis)) = timetable_row_times(table).unwrap() else {
+                    panic!("retained duration axis");
+                };
+                assert!(axis.is_class(runmat_types::standard::DURATION));
+                let Some(Value::Tensor(days)) =
+                    axis.property(runmat_builtins::DURATION_DAYS_PROPERTY)
+                else {
+                    panic!("duration backing");
+                };
+                assert_eq!(days.shape(), [4, 1]);
+                assert_eq!(
+                    days.materialize_f64(),
+                    [3., 4., 5., 6.].map(|seconds| seconds / 86_400.0)
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types() {
-    const FIRST: u64 = (1u64 << 53) + 1;
     let _lock = runmat_filesystem::provider_override_lock();
     let base = Arc::new(MemoryFsProvider::with_current_dir("/data"));
     let _base = runmat_filesystem::replace_provider(base.clone());
@@ -53,11 +183,15 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             vec!["six".to_owned(), "seven".to_owned()],
         ),
     ]);
+    let mismatched = encoded(&[group(&[FIRST + 7], vec!["eight".to_owned()])
+        .project(&[0])
+        .unwrap()]);
     block_on(async {
         let mut entries = Vec::new();
         for (path, bytes) in [
             ("/data/first.parquet", first),
             ("/data/second.parquet", second),
+            ("/data/mismatched.parquet", mismatched),
         ] {
             let version = base
                 .publish_output(Path::new(path), &bytes, None)
@@ -132,6 +266,16 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                         );
                     }
                 }
+                verify_projection(&runtime, &paths).await;
+                let different = names(&["first.parquet", "mismatched.parquet"]);
+                let ds = call(&runtime, "parquetDatastore", &[different])
+                    .await
+                    .unwrap();
+                let tall = call(&runtime, "tall", &[ds.value().clone()]).await.unwrap();
+                let error = call(&runtime, "gather", &[tall.value().clone()])
+                    .await
+                    .unwrap_err();
+                assert!(error.message().contains("first pinned input"));
                 // A selected input disappearing before replay must fail even if
                 // the only requested result row resides in the other file.
                 let ds = call(&runtime, "parquetDatastore", &[paths]).await.unwrap();

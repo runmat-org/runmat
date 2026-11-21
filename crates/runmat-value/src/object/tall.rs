@@ -143,6 +143,7 @@ impl DeferredTallPlan {
         descriptor: Value,
         input_generation: Weak<()>,
         paths: Vec<PathBuf>,
+        source_class: StaticClassIdentity,
     ) -> Self {
         Self {
             session,
@@ -151,7 +152,7 @@ impl DeferredTallPlan {
                 input_generation,
                 paths: paths.into(),
             },
-            source_class: Some(standard::TABLE),
+            source_class: Some(source_class),
             operation: Operation::Identity,
         }
     }

@@ -1,5 +1,46 @@
 use crate::*;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ParquetDatastoreControl {
+    ReadSize,
+    BlockSize,
+    VariableNames,
+    SelectedVariableNames,
+    VariableNamingRule,
+    OutputType,
+    RowTimes,
+}
+
+impl ParquetDatastoreControl {
+    pub const ALL: [Self; 7] = [
+        Self::ReadSize,
+        Self::BlockSize,
+        Self::VariableNames,
+        Self::SelectedVariableNames,
+        Self::VariableNamingRule,
+        Self::OutputType,
+        Self::RowTimes,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ReadSize => "ReadSize",
+            Self::BlockSize => "BlockSize",
+            Self::VariableNames => "VariableNames",
+            Self::SelectedVariableNames => "SelectedVariableNames",
+            Self::VariableNamingRule => "VariableNamingRule",
+            Self::OutputType => "OutputType",
+            Self::RowTimes => "RowTimes",
+        }
+    }
+
+    pub fn parse(label: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|field| field.label().eq_ignore_ascii_case(label))
+    }
+}
+
 const PARQUET_DATASTORE_INTEGER_CONTROL_INPUT: [BuiltinIntegerInputCapability; 1] =
     [BuiltinIntegerInputCapability {
         name: "ReadSize, BlockSize, location, or other constructor argument",
@@ -26,7 +67,7 @@ pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
             label: "ds = parquetDatastore(files, Name, Value...)",
             inputs: &[
                 BuiltinParamDescriptor { name: "files", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "File specification retained without reading, expanding, or validating its location." },
-                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize is 'rowgroup' (default), 'file', or a positive double integer; BlockSize is a positive double integer (default 128000000)." },
+                BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, and RowTimes." },
             ],
             outputs: &[BuiltinParamDescriptor { name: "descriptor", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar host value descriptor; not a live iterator or UI handle." }],
         },

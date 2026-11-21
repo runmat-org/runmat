@@ -2,6 +2,12 @@ use super::*;
 use runmat_value::{IntValue, IntegerStorage, NumericScalar};
 
 mod controls;
+mod datastore;
+pub(in crate::builtins::table) use datastore::DatastoreProjectionOptions;
+#[cfg(not(target_arch = "wasm32"))]
+mod datastore_binding;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::builtins::table) use datastore_binding::ParquetDatastoreBinding;
 #[cfg(not(target_arch = "wasm32"))]
 mod naming;
 #[cfg(not(target_arch = "wasm32"))]

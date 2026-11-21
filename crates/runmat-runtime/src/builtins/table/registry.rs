@@ -48,7 +48,10 @@ pub fn ensure_table_class_registered() {
                 "UniformRead",
             ],
         );
-        register_plain_object_class(PARQUET_DATASTORE_CLASS, &["Files", "ReadSize", "BlockSize"]);
+        let mut parquet_properties = vec!["Files"];
+        parquet_properties
+            .extend(runmat_builtins::ParquetDatastoreControl::ALL.map(|field| field.label()));
+        register_plain_object_class(PARQUET_DATASTORE_CLASS, &parquet_properties);
         register_plain_object_class(UITABLE_CLASS, &["Data", "ColumnName", "RowName"]);
     });
 }
