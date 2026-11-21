@@ -99,7 +99,7 @@ pub const CODE_ISSUES_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "`NOPTS` and `NOPRT` add missing semicolons. `STRQUOT` replaces a call such as `string('label')` with a double-quoted string literal when the call resolves to the builtin.",
             ] },
             BuiltinDocumentationSection { heading: "Supported inputs", paragraphs: &[
-                "The analyzer reads `.m` files. Live Scripts and MATLAB apps are not supported yet. Use `export(report, 'issues.sarif')` to write a report. Applying fixes through the report object is not available yet.",
+                "Analyze ordinary and plain-text Live Script `.m` files. The source checker ignores Live Editor markup stored as comments. Binary Live Scripts (`.mlx`) and MATLAB apps (`.mlapp`) are not supported. Use `export(report, 'issues.sarif')` to write a report. The SARIF file lists all analyzed files, even ones with no issues.",
             ] },
         ],
         examples: &[BuiltinExample {

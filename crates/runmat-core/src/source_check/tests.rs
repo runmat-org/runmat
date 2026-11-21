@@ -220,6 +220,9 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
         assert(strcmp(liveReport.Issues.CheckID(1), 'NOPTS'));
         export(issues, 'report.json');
         issues.export('report', SourceRoot='/analyzer');
+        cleanSource = codeIssues('support/selected_fixture_helper.m', CodeAnalyzerConfiguration='factory');
+        assert(isempty(cleanSource.Issues) && isempty(cleanSource.SuppressedIssues));
+        export(cleanSource, 'clean report.sarif', SourceRoot='/analyzer');
         export(issues, 'external', FileFormat='sonarqube');
     "#,
     )
@@ -247,6 +250,20 @@ fn checkcode_language_forms_use_selected_files_and_emit_statement_output() {
     assert_eq!(
         run["originalUriBaseIds"]["%SRCROOT%"]["uri"],
         "file:///analyzer/"
+    );
+    let artifacts = run["artifacts"].as_array().unwrap();
+    assert_eq!(artifacts.len(), 2);
+    assert!(artifacts.iter().any(|entry| {
+        entry["location"]["uri"] == "broken.m" && entry["location"]["uriBaseId"] == "%SRCROOT%"
+    }));
+    let clean = read("/analyzer/clean report.sarif");
+    let clean_run = &clean["runs"][0];
+    assert!(clean_run["results"].as_array().unwrap().is_empty());
+    assert_eq!(
+        clean_run["artifacts"],
+        serde_json::json!([{"location": {
+            "uri": "support/selected_fixture_helper.m", "uriBaseId": "%SRCROOT%"
+        }}])
     );
     assert!(run["results"].as_array().unwrap().iter().any(|entry| {
         let location = &entry["locations"][0]["physicalLocation"];
