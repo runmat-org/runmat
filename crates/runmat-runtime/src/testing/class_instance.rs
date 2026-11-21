@@ -41,6 +41,29 @@ impl SelectedTestClassInstance {
         &self.receiver
     }
 
+    /// Authenticate the hierarchy used to order fixtures for this instance.
+    #[doc(hidden)]
+    pub fn fixture_ancestry(
+        &self,
+        runtime: &RuntimeContext,
+    ) -> Result<Vec<ClassIdentity>, RuntimeError> {
+        if self.issuer != runtime.local_identity() {
+            return Err(case_error(
+                "the class-level TestCase belongs to a different session",
+            ));
+        }
+        let (_, object) = selected_object(
+            runtime,
+            self.receiver.value(),
+            &self.class,
+            &self.constructor,
+        )?;
+        let facts = object
+            .selected_class()
+            .ok_or_else(|| case_error("the TestCase has no selected class hierarchy"))?;
+        Ok(facts.ancestry().to_vec())
+    }
+
     /// Snapshot class setup's committed properties in a fresh managed
     /// receiver. Normal property writes subsequently copy on write; handle
     /// properties retain their ordinary reference semantics. Do not execute

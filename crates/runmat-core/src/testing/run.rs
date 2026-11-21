@@ -314,20 +314,24 @@ impl RunMatSession {
                     tests.push(scheduled.next().expect("selected adjacent class").2);
                 }
             }
+            let mut admission = executor
+                .prepare_class_case(class_source, &class_scope)
+                .await;
+            let mut fixtures = group.fixtures.iter().collect::<Vec<_>>();
+            if class_source.is_some() && admission.is_ok() {
+                admission = executor.order_class_fixtures(&mut fixtures);
+            }
             let cases = tests
                 .iter()
                 .map(|test| {
                     lifecycle_case(
                         &plan.run_id,
-                        &group.fixtures,
+                        &fixtures,
                         test,
                         class_source.is_some().then_some(&class_scope),
                     )
                 })
                 .collect::<Vec<_>>();
-            let admission = executor
-                .prepare_class_case(class_source, &class_scope)
-                .await;
             let mut started = None;
             let mut observe = |context: &TestExecutionContext, entering: bool| {
                 if entering {
@@ -406,7 +410,7 @@ impl RunMatSession {
 
 fn lifecycle_case(
     run_id: &runmat_test::identity::RunId,
-    fixtures: &[runmat_test::descriptor::FixtureDescriptor],
+    fixtures: &[&runmat_test::descriptor::FixtureDescriptor],
     test: &runmat_test::descriptor::TestDescriptor,
     class: Option<&FixtureScopeKey>,
 ) -> LifecycleCase {

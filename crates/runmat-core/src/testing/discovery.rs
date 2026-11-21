@@ -200,6 +200,18 @@ end"#;
     ClassState = 0
     MethodState = 0
   end
+  methods(TestClassSetup)
+    function prepareBaseClass(testCase)
+      assert(testCase.ClassState == 0 && testCase.MethodState == 0);
+      testCase.ClassState = 7;
+    end
+  end
+  methods(TestMethodSetup)
+    function prepareBaseMethod(testCase)
+      assert(testCase.ClassState == 41 && testCase.MethodState == 0);
+      testCase.MethodState = 8;
+    end
+  end
   methods(Test, TestTags={'fixture-owned'})
     function testFirst(testCase)
       assert(testCase.ClassState == 41 && testCase.MethodState == 17);
@@ -214,7 +226,7 @@ end"#;
         let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.PathFixture('fixture-support')}) SharedPathTest < RetainedCaseBase
   methods(TestClassSetup)
     function prepareClass(testCase)
-      assert(testCase.ClassState == 0 && testCase.MethodState == 0);
+      assert(testCase.ClassState == 7 && testCase.MethodState == 0);
       testCase.ClassState = 41;
       testCase.addTeardown(@() assert(testCase.ClassState == 41 && testCase.MethodState == 0));
       disp('retained-class-setup');
@@ -222,7 +234,7 @@ end"#;
   end
   methods(TestMethodSetup)
     function prepareMethod(testCase)
-      assert(testCase.ClassState == 41 && testCase.MethodState == 0);
+      assert(testCase.ClassState == 41 && testCase.MethodState == 8);
       testCase.MethodState = 17;
     end
   end

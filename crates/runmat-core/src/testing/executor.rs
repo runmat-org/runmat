@@ -10,7 +10,8 @@ use runmat_runtime::testing::{
 };
 use runmat_test::context::TestCommand;
 use runmat_test::descriptor::{
-    FixtureScope, ParameterDescriptor, ProcedureDescriptor, ProcedureKind, SourceDescriptor,
+    FixtureDescriptor, FixtureScope, ParameterDescriptor, ProcedureDescriptor, ProcedureKind,
+    SourceDescriptor,
 };
 use runmat_test::executor::{
     ExecutionFailure, ExecutionFault, ExecutionFuture, ExecutionRequest, ExecutionResponse,
@@ -147,6 +148,17 @@ impl<'a> CoreTestExecutor<'a> {
         self.class_callbacks = None;
         self.class_scope = None;
         self.selected_class = None;
+    }
+
+    pub(super) fn order_class_fixtures(
+        &self,
+        fixtures: &mut [&FixtureDescriptor],
+    ) -> Result<(), ExecutionFailure> {
+        self.selected_class
+            .as_ref()
+            .ok_or_else(|| uncaught("class fixture ordering requires the admitted TestCase"))?
+            .order_fixture_methods(fixtures)
+            .map_err(run_error_failure)
     }
 
     async fn construct_class_case(

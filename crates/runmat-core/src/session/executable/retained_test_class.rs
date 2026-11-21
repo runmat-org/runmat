@@ -9,7 +9,9 @@ use runmat_runtime::object::protocol::{
 };
 use runmat_runtime::testing::SelectedTestClassInstance;
 use runmat_test::context::TestExecutionContext;
-use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
+use runmat_test::descriptor::{
+    FixtureDescriptor, ParameterDescriptor, ProcedureDescriptor, ProcedureKind,
+};
 use runmat_types::{ClassIdentity, FunctionId, MethodName};
 use runmat_value::{BoundFunctionBinding, LexicalEnvironment};
 
@@ -109,6 +111,75 @@ impl RunMatSession {
 impl RetainedTestClassExecution {
     pub(crate) fn unit(&self) -> &ExecutableUnit {
         &self.unit
+    }
+
+    pub(crate) fn order_fixture_methods(
+        &self,
+        fixtures: &mut [&FixtureDescriptor],
+    ) -> Result<(), RunError> {
+        let ancestry = self.class.fixture_ancestry(&self.prepared.runtime)?;
+        let mut ranked = Vec::with_capacity(fixtures.len());
+        for &fixture in fixtures.iter() {
+            let (setup, procedure) = match (&fixture.setup, &fixture.teardown) {
+                (Some(setup), None) => (true, setup),
+                (None, Some(teardown)) => (false, teardown),
+                (None, None) => {
+                    ranked.push(((2, 0, 0), fixture));
+                    continue;
+                }
+                _ => {
+                    return Err(case_error(
+                        "a declared TestCase fixture owns exactly one method",
+                    ))
+                }
+            };
+            let source = &procedure.source;
+            let method = MethodName::from(procedure.display_name.as_str());
+            let owner = self
+                .unit
+                .mir()
+                .functions
+                .values()
+                .find_map(|function| {
+                    let owner = function.class_method_owner.as_ref()?;
+                    if owner.method != method
+                        || function.span.start != source.span.start_byte as usize
+                        || function.span.end != source.span.end_byte as usize
+                    {
+                        return None;
+                    }
+                    let selected = self
+                        .unit
+                        .source_map()
+                        .entries()
+                        .iter()
+                        .find(|entry| entry.source_id == function.source)?;
+                    (selected.owner_identity == source.owner_identity
+                        && selected.relative_path == source.relative_path)
+                        .then_some(owner)
+                })
+                .ok_or_else(|| case_error("a fixture method differs from its frozen definition"))?;
+            let level = ancestry
+                .iter()
+                .position(|class| &owner.declaring_class == class)
+                .ok_or_else(|| {
+                    case_error("a fixture method is outside the selected TestCase hierarchy")
+                })?;
+            // The portable plan remains canonical by ID. Local setup turns
+            // enter the selected hierarchy base-first and declared cleanup
+            // traverses back out; dynamic cleanup keeps the scheduler's LIFO.
+            let direction = if setup {
+                (0, ancestry.len() - 1 - level)
+            } else {
+                (1, level)
+            };
+            ranked.push(((direction.0, direction.1, source.span.start_byte), fixture));
+        }
+        ranked.sort_by_key(|(key, _)| *key);
+        for (slot, (_, fixture)) in fixtures.iter_mut().zip(ranked) {
+            *slot = fixture;
+        }
+        Ok(())
     }
 
     pub(crate) fn receiver(
