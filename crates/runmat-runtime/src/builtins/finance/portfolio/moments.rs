@@ -120,20 +120,28 @@ pub(super) async fn covariance_kind(
     let (data, [rows, columns]) = value.parts();
     // The validated scalar and vector inputs expand to a nonnegative
     // diagonal, so they need no solver workspace to certify.
-    if rows == 1 || columns == 1 {
+    if rows == 1 || columns == 1 || diagonal_covariance(data, rows, work).await? {
         return Ok(CovarianceKind::Diagonal);
     }
+    frontier::verify_covariance(rows, data, method, work).await?;
+    Ok(CovarianceKind::Correlated)
+}
+
+pub(super) async fn diagonal_covariance(
+    data: &[f64],
+    rows: usize,
+    work: &mut Work<'_>,
+) -> BuiltinResult<bool> {
     for (column, values) in data.chunks_exact(rows).enumerate() {
         // Symmetry is already checked; test only the strict upper triangle.
         for chunk in values[..column].chunks(Work::CHUNK) {
             if chunk.iter().any(|&value| value != 0.) {
-                frontier::verify_covariance(rows, data, method, work).await?;
-                return Ok(CovarianceKind::Correlated);
+                return Ok(false);
             }
             work.completed(chunk.len()).await?;
         }
     }
-    Ok(CovarianceKind::Diagonal)
+    Ok(true)
 }
 
 /// Return proxy shared with the numerical frontier. A solver certificate

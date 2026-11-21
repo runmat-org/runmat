@@ -1372,6 +1372,61 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         [2, 3],
         &[0.8, 0.2, 0.821875, 0.178125, 0.84375, 0.15625],
     );
+    let target_risk = 0.803125_f64.sqrt();
+    let risk_args = [
+        net_max.value().clone(),
+        tensor([1, 3], &[target_risk, 0.5, 2.]),
+        Value::string("Method"),
+        Value::string("iterative"),
+    ];
+    let [weights, purchases, sales] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&risk_args),
+        3,
+    ))
+    .unwrap();
+    let [risks, net_returns] = measure(
+        &runtime,
+        &net_max,
+        weights.as_ref().unwrap().value(),
+        evaluation::Measure::Moments,
+        2,
+    )
+    .unwrap();
+    let Value::Tensor(observed_risks) = risks.as_ref().unwrap().value() else {
+        panic!("portfolio risk readback");
+    };
+    let observed = observed_risks.as_f64_slice().unwrap()[0];
+    assert!(observed <= target_risk);
+    assert!(target_risk - observed <= 1e-8);
+    check(
+        risks,
+        [3, 1],
+        &[target_risk, 0.8_f64.sqrt(), 0.8095703125_f64.sqrt()],
+    );
+    check(
+        net_returns,
+        [3, 1],
+        &[0.138671875, 0.13671875, 0.14013671875],
+    );
+    check(weights, [2, 3], &[0.825, 0.175, 0.8, 0.2, 0.84375, 0.15625]);
+    check(
+        purchases,
+        [2, 3],
+        &[0.075, 0.05, 0.05, 0.075, 0.09375, 0.03125],
+    );
+    check(sales, [2, 3], &[0.; 6]);
+    let missing_direct = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&risk_args[..2]),
+        1,
+    ))
+    .err()
+    .expect("default direct method needs the distinct quadratic constraint");
+    assert_eq!(
+        missing_direct.identifier(),
+        Some("RunMat:Portfolio:UnsupportedRiskMethod")
+    );
     // Zero covariance leaves the entire feasible segment at minimum risk.
     // Exact net targets lie on opposite sides of the initial-holdings knot.
     let flat_risk = set_moments(
@@ -1413,6 +1468,22 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     check(sells, [2, 2], &[0., 0.275, 0.0625, 0.]);
     check(risk, [2, 1], &[0., 0.]);
     check(net, [2, 1], &[0.19140625, 0.236328125]);
+    let flat_targets = [
+        flat_risk.value().clone(),
+        tensor([2, 1], &[0., 0.1]),
+        Value::string("Method"),
+        Value::string("iterative"),
+    ];
+    let [flat_weights, no_buys, no_sells] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&flat_targets),
+        1,
+    ))
+    .unwrap();
+    // The strictly higher-return point on the same zero-risk face
+    // dominates the arbitrary minimum-risk solution for both targets.
+    check(flat_weights, [2, 2], &[0., 1., 0., 1.]);
+    assert!(no_buys.is_none() && no_sells.is_none());
     let round_trip_credit = set_costs(
         &runtime,
         &[net_max.value().clone(), tensor([2, 1], &[-0.25, 0.1875])],

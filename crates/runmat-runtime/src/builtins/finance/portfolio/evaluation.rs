@@ -131,7 +131,7 @@ pub(super) async fn evaluate(
     Ok(outputs)
 }
 
-async fn measure_risk(
+pub(super) async fn measure_risk(
     weights: &[f64],
     covariance: &[f64],
     kind: CovarianceKind,

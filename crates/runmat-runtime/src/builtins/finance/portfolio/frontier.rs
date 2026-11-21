@@ -11,9 +11,12 @@ use clarabel::algebra::CscMatrix;
 use runmat_value::ExactHostNumericAllocationError;
 #[path = "frontier/net.rs"]
 mod net;
+#[path = "frontier/risk.rs"]
+mod risk;
 
 const LIMITS: &str = "estimateFrontierLimits";
 const BY_RETURN: &str = "estimateFrontierByReturn";
+const BY_RISK: &str = "estimateFrontierByRisk";
 const ESTIMATE: &str = "estimateFrontier";
 // MATLAB names this defaultNumPorts. Hidden property override semantics
 // have not been established for the staged Portfolio class.
@@ -154,6 +157,42 @@ pub(super) async fn estimate_frontier(
     let mut model = Model::admit(source, columns > 1, &mut work).await?;
     let (weights, _) = model.sample(Targets::Grid(columns), &mut work).await?;
     publish(weights, columns, &model, products, &mut work).await
+}
+
+/// Stage the explicitly requested iterative form. The documented default
+/// direct method is a distinct optimization with a quadratic risk cap.
+pub(super) async fn estimate_by_risk(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    products: usize,
+) -> BuiltinResult<Products> {
+    if !(1..=3).contains(&products) {
+        return Err(invalid(
+            "estimateFrontierByRisk expects one to three results",
+        ));
+    }
+    let mut work = capture(runtime, BY_RISK)?;
+    let _roots = RootedValueLease::for_values_iterator_in_context(args.iter(), runtime)?;
+    work.check()?;
+    let Some((source, rest)) = args.split_first() else {
+        return Err(invalid(
+            "estimateFrontierByRisk requires a Portfolio and TargetRisk",
+        ));
+    };
+    let Some((targets, options)) = rest.split_first() else {
+        return Err(invalid("estimateFrontierByRisk requires TargetRisk"));
+    };
+    risk::require_iterative(options, &work)?;
+    let targets = optional_real(Some(targets), Property::AssetMean)?
+        .ok_or_else(|| invalid("TargetRisk must be a nonempty real double vector"))?;
+    targets
+        .asset_extent(Property::AssetMean)
+        .map_err(|_| invalid("TargetRisk must be a real double vector"))?;
+    targets.validate(Property::AssetMean, &mut work).await?;
+    let (targets, _) = targets.parts();
+    let mut model = Model::admit(source, true, &mut work).await?;
+    let weights = risk::sample(&mut model, targets, &mut work).await?;
+    publish(weights, targets.len(), &model, products, &mut work).await
 }
 
 #[derive(Clone, Copy)]
@@ -400,6 +439,15 @@ impl<'a> Model<'a> {
         } else {
             None
         };
+        self.measured_return(weights, fixed_budget, work).await
+    }
+
+    async fn measured_return(
+        &self,
+        weights: &[f64],
+        fixed_budget: Option<f64>,
+        work: &mut Work<'_>,
+    ) -> BuiltinResult<f64> {
         let gross =
             moments::gross_return(weights, self.mean, self.risk_free, fixed_budget, work).await?;
         let value = match &self.trade_costs {

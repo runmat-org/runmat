@@ -15,6 +15,15 @@ pub(in crate::builtins) enum Termination {
     Unverified(&'static str),
 }
 
+/// The same selected numeric defaults as the supplied QP solves, for a
+/// caller that must check its own risk/return readback.
+pub(in crate::builtins) async fn readback_tolerances(
+    cooperation: &mut ScalarCooperation,
+) -> BuiltinResult<(f64, f64)> {
+    let controls = super::options::Controls::parse_borrowed(None, cooperation).await?;
+    Ok((controls.feasibility, controls.optimality))
+}
+
 pub(in crate::builtins) async fn certify_covariance(
     upper: &clarabel::algebra::CscMatrix<f64>,
     cooperation: &mut ScalarCooperation,
