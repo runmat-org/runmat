@@ -79,6 +79,10 @@ impl<S, P: Copy + Default + Ord> SelectedDatastoreCursor<S, P> {
         Self::with_source(Some(session), Some(source))
     }
 
+    pub fn has_session_owner(&self) -> bool {
+        self.session.is_some()
+    }
+
     fn with_source(session: Option<Weak<()>>, source: Option<Arc<S>>) -> Self {
         Self {
             session,

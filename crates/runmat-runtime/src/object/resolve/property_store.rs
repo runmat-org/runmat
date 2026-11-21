@@ -316,16 +316,29 @@ pub(super) async fn store_handle(
                 SelectedHandleMutation::capture(context, &handle).map_err(publication_error)?;
             let mut replacement = selected.original().clone();
             replace_stored_property(context, &mut replacement, &field, rhs)?;
-            selected.publish_object(replacement, |live| {
-                if !matches!(admit(live, &field, caller)?, Store::Stored) {
-                    return Err(mex(
-                        "RunMat:PropertyChanged",
-                        "Property changed before assignment",
-                    ));
-                }
-                Ok(())
-            })
-            .map_err(publication_error)?;
+            #[cfg(not(target_arch = "wasm32"))]
+            let rewind = crate::builtins::table::builtins::tall::read_size_store_rewinds(
+                selected.original(),
+                &replacement,
+                &field,
+            )?;
+            selected
+                .publish_object(replacement, |live| {
+                    if !matches!(admit(live, &field, caller)?, Store::Stored) {
+                        return Err(mex(
+                            "RunMat:PropertyChanged",
+                            "Property changed before assignment",
+                        ));
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if rewind {
+                        crate::builtins::table::builtins::tall::rewind_read_size_store(
+                            context, live,
+                        )?;
+                    }
+                    Ok(())
+                })
+                .map_err(publication_error)?;
         }
     }
     RootedValue::in_optional_context(Value::HandleObject(handle), context)

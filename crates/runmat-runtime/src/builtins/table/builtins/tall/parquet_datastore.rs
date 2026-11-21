@@ -284,6 +284,53 @@ fn read_size(descriptor: &ObjectInstance, caller: &'static str) -> BuiltinResult
     }
 }
 
+/// Validate the exact replacement before its receiver is locked for publication.
+pub(crate) fn read_size_store_rewinds(
+    previous: &ObjectInstance,
+    replacement: &ObjectInstance,
+    field: &str,
+) -> BuiltinResult<bool> {
+    if field != "ReadSize"
+        || !previous.is_class(PARQUET_DATASTORE_CLASS)
+        || previous.parquet_datastore_cursor().is_none()
+    {
+        return Ok(false);
+    }
+    let previous = read_size(previous, "parquetDatastore")?;
+    let replacement = read_size(replacement, "parquetDatastore")?;
+    Ok(matches!(previous, ReadSize::Rows(_)) != matches!(replacement, ReadSize::Rows(_)))
+}
+
+/// Commit immediately before the owning handle's infallible descriptor swap.
+/// No filesystem access is involved; the same immutable source remains bound.
+pub(crate) fn rewind_read_size_store(
+    runtime: Option<&RuntimeContext>,
+    object: &ObjectInstance,
+) -> BuiltinResult<()> {
+    const CALLER: &str = "parquetDatastore";
+    use runmat_value::ParquetDatastoreCursorError;
+    let cursor = object
+        .parquet_datastore_cursor()
+        .ok_or_else(|| invalid(CALLER))?;
+    if !cursor.has_session_owner() {
+        // Such a descriptor is constructible as metadata but cannot have
+        // executed or stored a position.
+        return Ok(());
+    }
+    let session = runtime
+        .map(RuntimeContext::session_lease)
+        .ok_or_else(|| cursor::owner_error(CALLER, ParquetDatastoreCursorError::ForeignSession))?;
+    let transaction = cursor
+        .begin(&session)
+        .map_err(|cause| cursor::owner_error(CALLER, cause))?;
+    if let Some(source) = transaction.source().cloned() {
+        transaction
+            .reset(source)
+            .map_err(|cause| cursor::owner_error(CALLER, cause))?;
+    }
+    Ok(())
+}
+
 fn invalid(caller: &'static str) -> crate::RuntimeError {
     error(
         caller,

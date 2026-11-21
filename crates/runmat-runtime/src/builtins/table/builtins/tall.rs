@@ -18,6 +18,8 @@ mod file_set;
 pub(in crate::builtins::table) mod input;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) mod parquet_datastore;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use parquet_datastore::{read_size_store_rewinds, rewind_read_size_store};
 pub(crate) mod read_all;
 mod suffix;
 

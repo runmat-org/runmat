@@ -631,7 +631,11 @@ fn typed_ids(result: &RootedValue) -> Vec<NumericScalar> {
 }
 
 async fn verify_numeric_cursor(runtime: &RuntimeContext, paths: &Value) {
-    use crate::object::dispatch::call_method_or_member_index_with_fallback_in_context as method;
+    use crate::object::{
+        dispatch::call_method_or_member_index_with_fallback_in_context as method,
+        indexing::{ObjectSubscript, ObjectSubscriptPath},
+        protocol::assign_subscript_path_in_context,
+    };
     let ds = crate::call_builtin_async_in_context(
         runtime,
         "parquetDatastore",
@@ -650,6 +654,15 @@ async fn verify_numeric_cursor(runtime: &RuntimeContext, paths: &Value) {
             None,
         )
     };
+    let assign_size = |value| {
+        assign_subscript_path_in_context(
+            runtime,
+            ds.value().clone(),
+            ObjectSubscriptPath::single(ObjectSubscript::member("ReadSize")),
+            vec![value],
+            None,
+        )
+    };
     for ids in [0..3, 3..6, 6..7] {
         let more = call("hasdata", 1).await.unwrap().try_into_single().unwrap();
         assert_eq!(more.value(), &Value::Bool(true));
@@ -662,11 +675,43 @@ async fn verify_numeric_cursor(runtime: &RuntimeContext, paths: &Value) {
     }
     let more = call("hasdata", 1).await.unwrap().try_into_single().unwrap();
     assert_eq!(more.value(), &Value::Bool(false));
-    call("reset", 0).await.unwrap();
+    let snapshot = cursor::snapshot(ds.value(), "test").unwrap();
+    let pending = snapshot
+        .parquet_datastore_cursor()
+        .unwrap()
+        .begin(&runtime.session_lease())
+        .unwrap();
+    let refused = assign_size(Value::from("rowgroup")).await.unwrap_err();
+    assert_eq!(refused.identifier(), Some("RunMat:parquetDatastore:Busy"));
+    drop(pending);
+    assert_eq!(
+        call("hasdata", 1)
+            .await
+            .unwrap()
+            .try_into_single()
+            .unwrap()
+            .value(),
+        &Value::Bool(false)
+    );
+
+    assign_size(Value::from("rowgroup")).await.unwrap();
+    let first = call("read", 1).await.unwrap().try_into_single().unwrap();
+    assert_eq!(
+        typed_ids(&first),
+        [FIRST, FIRST + 1].map(NumericScalar::U64)
+    );
+    assign_size(Value::Num(3.0)).await.unwrap();
     let first = call("read", 1).await.unwrap().try_into_single().unwrap();
     assert_eq!(
         typed_ids(&first),
         [FIRST, FIRST + 1, FIRST + 2].map(NumericScalar::U64)
+    );
+    assert!(assign_size(Value::Num(0.0)).await.is_err());
+    assign_size(Value::Num(2.0)).await.unwrap();
+    let next = call("read", 1).await.unwrap().try_into_single().unwrap();
+    assert_eq!(
+        typed_ids(&next),
+        [FIRST + 3, FIRST + 4].map(NumericScalar::U64)
     );
 }
 
