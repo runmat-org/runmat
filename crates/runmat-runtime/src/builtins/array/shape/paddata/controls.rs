@@ -16,6 +16,15 @@ pub(super) enum Side {
     Leading,
     Both,
 }
+impl Side {
+    pub(super) fn leading_count(self, added: usize) -> usize {
+        match self {
+            Self::Trailing => 0,
+            Self::Leading => added,
+            Self::Both => added / 2,
+        }
+    }
+}
 #[derive(Clone, Copy)]
 pub(super) struct Options<'a> {
     pub dimension: Option<&'a Value>,

@@ -103,11 +103,6 @@ pub(super) async fn evaluate(
     };
     authority()?;
     let row_times = if object.is_class(runmat_types::standard::TIMETABLE) {
-        if options.side != controls::Side::Trailing {
-            return Err(invalid(
-                "leading and both-side timetable time extension remain unverified",
-            ));
-        }
         let times = props
             .fields
             .get("RowTimes")
@@ -118,6 +113,7 @@ pub(super) async fn evaluate(
                 times,
                 rows,
                 target_rows,
+                options.side.leading_count(target_rows - rows),
             )
             .await?,
         )

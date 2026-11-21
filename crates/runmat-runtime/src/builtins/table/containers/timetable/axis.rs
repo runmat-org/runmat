@@ -62,13 +62,19 @@ pub(super) async fn exact_affine_duration_axis(
             "duration row times must be finite, ascending and regular",
         ));
     }
+    let mut previous = None;
     for index in 0..rows {
-        if at(index) != start + step * index as f64 {
+        let time = at(index);
+        if !time.is_finite()
+            || time != start + step * index as f64
+            || previous.is_some_and(|time_before| time <= time_before)
+        {
             return Err(unsupported(
                 builtin,
-                "duration row-time regularity outside exact affine storage remains unqualified",
+                "duration row times must form a finite, strictly increasing exact affine sequence",
             ));
         }
+        previous = Some(time);
         if let Some(budget) = budget.as_deref_mut() {
             budget
                 .checkpoint(1)
