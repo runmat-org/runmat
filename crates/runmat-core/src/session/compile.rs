@@ -16,7 +16,7 @@ pub(super) mod program_sources;
 #[path = "compile/test_source_authority.rs"]
 mod test_source_authority;
 use program_sources::identity::{executable_primary_access_path, executable_source_identity};
-use test_source_authority::CapturedTestSourceAuthority;
+use test_source_authority::{CapturedTestSourceAuthority, TestSourceSelection};
 
 enum ExecutableComposition<'a> {
     Default,
@@ -1105,11 +1105,27 @@ impl RunMatSession {
         snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
         span_only: bool,
     ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        let selection = if span_only {
+            TestSourceSelection::Section(descriptor.span)
+        } else {
+            TestSourceSelection::Whole
+        };
+        self.compile_test_source_selection(source, descriptor, snapshot, selection)
+            .await
+    }
+
+    async fn compile_test_source_selection(
+        &mut self,
+        source: crate::ExecutableSource,
+        descriptor: &runmat_test::descriptor::SourceDescriptor,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        selection: TestSourceSelection<'_>,
+    ) -> std::result::Result<crate::ExecutableUnit, RunError> {
         let authority = CapturedTestSourceAuthority::new(
             snapshot,
             descriptor,
             &source,
-            span_only,
+            selection,
             self.project_handoff.as_ref(),
         )
         .map_err(|error| {
@@ -1125,6 +1141,33 @@ impl RunMatSession {
             ExecutableComposition::Test(&authority),
         )
         .await
+    }
+
+    /// Evaluate an authenticated fixture declaration without publishing an
+    /// interactive binding or sending process-local handles through a codec.
+    pub(crate) async fn evaluate_test_fixture_declaration(
+        &mut self,
+        source: crate::ExecutableSource,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        request: &runmat_test::discovery::MaterializationRequest,
+        control: &crate::InvocationControl,
+    ) -> std::result::Result<runmat_runtime::execution::RootedValue, RunError> {
+        let unit = self
+            .compile_test_source_selection(
+                source,
+                &request.source,
+                snapshot,
+                TestSourceSelection::SharedFixture(request),
+            )
+            .await?;
+        let invocation = crate::ProcedureInvocation {
+            requested_outputs: 1,
+            ..crate::ProcedureInvocation::entrypoint()
+        };
+        self.invoke_executable(&unit, invocation, control)
+            .await?
+            .try_into_single()
+            .map_err(RunError::Runtime)
     }
 
     /// Compile against an explicit immutable source inventory. Missing captures
@@ -1311,7 +1354,10 @@ impl RunMatSession {
                         &source.text,
                         Some(&source),
                         test_authority,
-                        if retained_primary {
+                        if retained_primary
+                            || test_authority
+                                .is_some_and(CapturedTestSourceAuthority::selects_shared_fixture)
+                        {
                             WorkspaceBindings::Isolated
                         } else {
                             WorkspaceBindings::Session
@@ -1641,7 +1687,7 @@ impl RunMatSession {
             let mut ast = parse_with_options(input, ParserOptions::new(self.compat_mode))?;
             if let Some(authority) = test_authority {
                 authority
-                    .select_program(&mut ast, input.len())
+                    .select_program(&mut ast, input, self.compat_mode)
                     .map_err(|error| {
                         RunError::Runtime(
                             build_runtime_error(error)

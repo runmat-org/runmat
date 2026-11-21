@@ -129,4 +129,60 @@ mod tests {
         assert_eq!(prepared.plan.tests().count(), 1);
         assert_eq!(prepared.snapshot, snapshot);
     }
+
+    #[test]
+    fn selected_shared_fixture_initializer_returns_an_actual_retained_handle() {
+        let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.TemporaryFolderFixture()}) SharedFixtureTest < matlab.unittest.TestCase
+  methods(Test)
+    function testUnused(testCase)
+      error('the class test body is not its fixture initializer');
+    end
+  end
+end"#;
+        let snapshot = FrozenTestRunSnapshot::freeze(
+            digest("graph"),
+            "sha256:base-sources",
+            crate::program_environment(crate::CompatMode::Matlab),
+            digest("config"),
+            vec![SavedRunSource {
+                owner_identity: "path:workspace".into(),
+                relative_path: "SharedFixtureTest.m".into(),
+                content: content.into(),
+            }],
+            Vec::new(),
+        )
+        .unwrap();
+        let mut session = RunMatSession::with_options(false, false).unwrap();
+        session.configure_test_snapshot(&snapshot).unwrap();
+        let discovered = session.discover_tests(&snapshot).unwrap();
+        let [request] = discovered.pending_materialization.as_slice() else {
+            panic!("expected one class-declared fixture initializer");
+        };
+        let catalog = super::super::source_catalog::TestSourceCatalog::from_snapshot(&snapshot);
+        let source = catalog.executable_source(&request.source).unwrap();
+        let control = crate::InvocationControl::default();
+        let mut changed = request.clone();
+        changed.expression = "{}".into();
+        let mismatch = futures::executor::block_on(session.evaluate_test_fixture_declaration(
+            source.clone(),
+            &snapshot,
+            &changed,
+            &control,
+        ));
+        assert!(mismatch.is_err());
+        let fixture = futures::executor::block_on(
+            session.evaluate_test_fixture_declaration(source, &snapshot, request, &control),
+        )
+        .expect("run only the selected class fixture initializer");
+        let runmat_value::Value::Cell(fixtures) = fixture.value() else {
+            panic!("expected a retained cell of fixture handles");
+        };
+        let [runmat_value::Value::HandleObject(fixture)] = fixtures.data() else {
+            panic!("the original constructor must return one live fixture handle");
+        };
+        assert_eq!(
+            fixture.class_name.display_name(),
+            "matlab.unittest.fixtures.TemporaryFolderFixture"
+        );
+    }
 }
