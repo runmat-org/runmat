@@ -1,14 +1,14 @@
-//! Project-path arguments for the selected native task-hook capture service.
+//! Project-path arguments for selected native Graph attachments.
 
 use runmat_runtime::{
-    context::RuntimeContext, execution::MAX_EXPLICIT_TASK_HOOK_PATH_BYTES, RuntimeError,
+    context::RuntimeContext,
+    execution::{MAX_GRAPH_ATTACHMENT_PATHS, MAX_GRAPH_ATTACHMENT_PATH_BYTES},
+    RuntimeError,
 };
 use runmat_value::Value;
 use std::path::PathBuf;
 
-const MAX_HOOKS: usize = 2;
-
-pub(super) fn pinned_hook_paths(
+pub(super) fn pinned_paths(
     value: &Value,
     runtime: &RuntimeContext,
 ) -> Result<Vec<PathBuf>, RuntimeError> {
@@ -57,7 +57,7 @@ fn paths(
 }
 
 fn bounded_vector(shape: &[usize], len: usize) -> Result<(), RuntimeError> {
-    if len <= MAX_HOOKS
+    if len <= MAX_GRAPH_ATTACHMENT_PATHS
         && shape.iter().skip(2).all(|&extent| extent == 1)
         && (len == 0 || shape.iter().take(2).filter(|&&extent| extent > 1).count() <= 1)
     {
@@ -78,7 +78,7 @@ fn scalar_path(value: &Value) -> Result<PathBuf, RuntimeError> {
             if chars.rows == 1
                 && chars.validate_layout().is_ok()
                 && chars.shape.iter().skip(2).all(|&extent| extent == 1)
-                && chars.data().len() <= MAX_EXPLICIT_TASK_HOOK_PATH_BYTES =>
+                && chars.data().len() <= MAX_GRAPH_ATTACHMENT_PATH_BYTES =>
         {
             let text = std::char::decode_utf16(chars.data().iter().map(|unit| unit.raw()))
                 .collect::<Result<String, _>>()
@@ -96,7 +96,7 @@ fn text_path(text: Option<&str>) -> Result<PathBuf, RuntimeError> {
 
 fn checked_text(text: Option<&str>) -> Result<&str, RuntimeError> {
     text.filter(|path| {
-        !path.is_empty() && path.len() <= MAX_EXPLICIT_TASK_HOOK_PATH_BYTES && !path.contains('\0')
+        !path.is_empty() && path.len() <= MAX_GRAPH_ATTACHMENT_PATH_BYTES && !path.contains('\0')
     })
     .ok_or_else(invalid)
 }
@@ -104,7 +104,7 @@ fn checked_text(text: Option<&str>) -> Result<&str, RuntimeError> {
 fn invalid() -> RuntimeError {
     crate::interpreter::errors::mex(
         "RunMat:batch:InvalidAttachedFiles",
-        "batch AttachedFiles accepts up to two nonmissing text paths for explicit task hooks",
+        "batch AttachedFiles accepts scalar text or a vector of up to 64 nonmissing project paths",
     )
 }
 
@@ -150,8 +150,8 @@ mod tests {
             Some("RunMat:batch:InvalidAttachedFiles")
         );
 
-        let too_many =
-            Value::Cell(CellArray::new(vec![startup, finish.clone(), finish], 1, 3).unwrap());
+        let count = MAX_GRAPH_ATTACHMENT_PATHS + 1;
+        let too_many = Value::Cell(CellArray::new(vec![startup; count], 1, count).unwrap());
         let malformed =
             Value::CharArray(CharArray::from_code_units(vec![0xd800.into()], 1, 1).unwrap());
         for value in [

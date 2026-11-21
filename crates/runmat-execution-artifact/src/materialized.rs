@@ -101,6 +101,22 @@ impl PrivateArtifactRoot {
             .filter(|issued| issued.as_path() == path)
     }
 
+    /// Materialize an authenticated directory entry, including empty folders,
+    /// inside the same fresh private root as the verified file objects.
+    pub fn create_verified_directory(&mut self, relative: &str) -> Result<PathBuf, String> {
+        crate::object::validate_logical_name(relative)
+            .map_err(|error| error.to_string())?;
+        let target = self.root.path().join(relative);
+        let parent = target.parent().ok_or("private directory has no parent")?;
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("create private artifact directory ancestors: {error}"))?;
+        make_private(parent)?;
+        std::fs::create_dir(&target)
+            .map_err(|error| format!("create verified private directory: {error}"))?;
+        make_private(&target)?;
+        Ok(target)
+    }
+
     fn write_once(&mut self, relative: &str, bytes: &[u8]) -> Result<PrivateArtifactPath, String> {
         if self.written.contains_key(relative) {
             return Err(format!("private artifact path {relative:?} is duplicated"));

@@ -304,6 +304,14 @@ async fn await_in_context(
 }
 
 async fn witness() {
+    if std::env::args().any(|argument| argument == "--attached-files-only") {
+        let namespace = fixture::SupervisorFixture::new("retained-pinned-attachments");
+        std::env::set_var("RUNMAT_EXECUTION_STATE_DIR", namespace.root());
+        let config = NativeExecutionConfig::for_current_executable().unwrap();
+        let client = LocalSupervisorClient::for_current_executable().unwrap();
+        verify_language_attachments(&client, &config).await;
+        return;
+    }
     if std::env::args().any(|argument| argument == "--durable-poll-only") {
         let namespace = fixture::SupervisorFixture::new("original-pending-authority");
         std::env::set_var("RUNMAT_EXECUTION_STATE_DIR", namespace.root());
@@ -529,10 +537,13 @@ async fn verify_explicit_hook_attachment(
     let mut unsafe_name = file.clone();
     unsafe_name.name = "../taskStartup.m".into();
     assert!(ExplicitGraphTaskHooks::new(vec![unsafe_name]).is_err());
+    let legacy_hooks = serde_json::to_vec(&[file.clone()]).unwrap();
+    let hooks: ExplicitGraphTaskHooks = serde_json::from_slice(&legacy_hooks).unwrap();
+    assert_eq!(serde_json::to_vec(&hooks).unwrap(), legacy_hooks);
     let submission = GraphBatchSubmission {
         request: request.clone(),
         task: Some(task),
-        attached_task_hooks: Some(ExplicitGraphTaskHooks::new(vec![file]).unwrap()),
+        attached_task_hooks: Some(hooks),
         idempotency_key: Some(key.into()),
         retention_millis: MIN_RETENTION_MILLIS,
     };
@@ -613,10 +624,27 @@ async fn verify_explicit_hook_attachment(
         [format!("startup={task_id}"), "failing body".into()]
     );
 
-    // Exercise the public options, the pinned input service, and the real
-    // native worker in one invocation. The body must see the staged startup
-    // file, and only a successfully reached finish hook can return this error.
-    let call = submit_language_hooks(config).await;
+    verify_language_attachments(client, config).await;
+}
+
+async fn verify_language_attachments(
+    client: &LocalSupervisorClient,
+    config: &NativeExecutionConfig,
+) {
+    let call = submit_language_attachments(config, false).await;
+    let terminal = await_hook_job(client, &call).await;
+    assert!(
+        matches!(
+            terminal.response,
+            Some(runmat_execution_artifact::ProgramExecutionResponse::GraphSuccess { .. })
+        ),
+        "ordinary attachments must reach the worker without hook execution: {:?}",
+        terminal.record.message
+    );
+
+    // Repeat with hooks. The same body must read its data before the existing
+    // selected finish hook can reach its deliberately distinct failure.
+    let call = submit_language_attachments(config, true).await;
     let terminal = await_hook_job(client, &call).await;
     let Some(runmat_execution_artifact::ProgramExecutionResponse::RuntimeFailure { failure }) =
         terminal.response
@@ -627,14 +655,17 @@ async fn verify_explicit_hook_attachment(
         failure.identifier.as_deref(),
         Some("Fixture:AttachedFinish")
     );
-    println!("public batch captured pinned task hooks and preserved the finish error");
+    println!("public batch staged exact pinned binary data, nested/empty folders and preserved the original task-hook failure");
 }
 
-async fn submit_language_hooks(config: &NativeExecutionConfig) -> runmat_execution::JobHandle {
+async fn submit_language_attachments(
+    config: &NativeExecutionConfig,
+    with_hooks: bool,
+) -> runmat_execution::JobHandle {
     let (provider, inputs) = task_hook_inputs([
         "function taskStartup(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); end % languageRoute",
         "function taskFinish(task), current = getCurrentTask(); assert(strcmp(task.ID,current.ID)); error('Fixture:AttachedFinish','finish reached'); end",
-    ])
+    ], true)
     .await;
     let _restore = runmat_filesystem::replace_provider(provider);
     let (captured, _) =
@@ -650,12 +681,38 @@ async fn submit_language_hooks(config: &NativeExecutionConfig) -> runmat_executi
                 "language-hook-submit",
                 "hook_submitter.m",
                 r#"
-function job = hook_submitter()
-    job = batch(@hook_payload,1,{},'AttachedFiles',{'/taskStartup.m','/taskFinish.m'});
+function job = hook_submitter(withHooks)
+    paths = {'/loose.bin','/tree'};
+    if withHooks
+        paths = {'/loose.bin','/tree','/taskStartup.m','/taskFinish.m'};
+    end
+    job = batch(@hook_payload,1,{withHooks},'AttachedFiles',paths);
 end
-function result = hook_payload()
-    path = getAttachedFilesFolder('taskStartup.m');
-    assert(contains(fileread(path),'languageRoute'));
+function result = hook_payload(withHooks)
+    root = getAttachedFilesFolder();
+    loose = getAttachedFilesFolder('loose.bin');
+    assert(strcmp(loose,fullfile(root,'loose.bin')));
+    fid = fopen(loose,'rb');
+    assert(fid > 0);
+    bytes = fread(fid,4,'uint8');
+    fclose(fid);
+    assert(isequal(bytes,[0;255;128;10]));
+    tree = getAttachedFilesFolder('tree');
+    assert(strcmp(tree,fullfile(root,'tree')));
+    assert(isfolder(fullfile(tree,'empty')));
+    fid = fopen(fullfile(tree,'inner','nested.bin'),'rb');
+    assert(fid > 0);
+    bytes = fread(fid,3,'uint8');
+    fclose(fid);
+    assert(isequal(bytes,[42;17;0]));
+    unmatched = getAttachedFilesFolder('nested.bin');
+    assert(iscell(unmatched) && isempty(unmatched));
+    if withHooks
+        path = getAttachedFilesFolder('taskStartup.m');
+        assert(contains(fileread(path),'languageRoute'));
+    else
+        assert(isempty(getAttachedFilesFolder('taskStartup.m')));
+    end
     result = 37;
 end
 "#,
@@ -670,7 +727,7 @@ end
             &unit,
             runmat_core::ProcedureInvocation {
                 target: runmat_core::ProcedureTarget::Function("hook_submitter".into()),
-                arguments: vec![].into(),
+                arguments: vec![Value::Bool(with_hooks)].into(),
                 requested_outputs: 1,
             },
             &runmat_core::InvocationControl::default(),
@@ -686,6 +743,7 @@ end
 
 async fn task_hook_inputs(
     sources: [&str; 2],
+    include_data: bool,
 ) -> (
     std::sync::Arc<dyn runmat_filesystem::FsProvider>,
     runmat_filesystem::pinned::InputManifest,
@@ -695,16 +753,30 @@ async fn task_hook_inputs(
     use std::{path::Path, sync::Arc};
     let provider: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::new());
     let mut entries = Vec::new();
-    for (name, source) in ["/taskStartup.m", "/taskFinish.m"].into_iter().zip(sources) {
+    let mut files: Vec<(&str, &[u8])> = ["/taskStartup.m", "/taskFinish.m"]
+        .into_iter()
+        .zip(sources.map(str::as_bytes))
+        .collect();
+    if include_data {
+        files.extend([
+            ("/loose.bin", [0, 255, 128, 10].as_slice()),
+            ("/tree/inner/nested.bin", [42, 17, 0].as_slice()),
+        ]);
+        entries.push(PinnedEntry {
+            path: "/tree/empty".into(),
+            content: PinnedContent::Directory {},
+        });
+    }
+    for (name, bytes) in files {
         let version_id = provider
-            .publish_output(Path::new(name), source.as_bytes(), None)
+            .publish_output(Path::new(name), bytes, None)
             .await
             .unwrap();
         entries.push(PinnedEntry {
             path: name.into(),
             content: PinnedContent::File {
                 version_id,
-                size: source.len() as u64,
+                size: bytes.len() as u64,
             },
         });
     }
@@ -728,7 +800,7 @@ async fn submit_explicit_hooks(
     {
         use runmat_filesystem::CapturedReadScope;
         use std::path::Path;
-        let (provider, inputs) = task_hook_inputs(sources).await;
+        let (provider, inputs) = task_hook_inputs(sources, false).await;
         let paths = inputs
             .entries
             .iter()
@@ -747,7 +819,7 @@ async fn submit_explicit_hooks(
         };
         selected
             .run(runtime.scope(async {
-                runmat_runtime::execution::submit_job_with_task_hook_inputs_in_context(
+                runmat_runtime::execution::submit_job_with_attachment_inputs_in_context(
                     original.call.clone(),
                     options,
                     paths,

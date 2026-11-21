@@ -1,8 +1,11 @@
 mod blocking_cpu;
 mod attached_task_hooks;
 pub use attached_task_hooks::{
-    submit_job_with_task_hook_inputs_in_context, CapturedExplicitTaskHooks,
-    MAX_EXPLICIT_TASK_HOOK_BYTES, MAX_EXPLICIT_TASK_HOOK_PATH_BYTES,
+    graph_attachment_hook_role, submit_job_with_attachment_inputs_in_context,
+    validate_graph_attachment_name,
+    CapturedExplicitGraphAttachments, CapturedGraphAttachment, MAX_EXPLICIT_TASK_HOOK_BYTES,
+    MAX_GRAPH_ATTACHMENT_BYTES, MAX_GRAPH_ATTACHMENT_ENTRIES, MAX_GRAPH_ATTACHMENT_PATH_BYTES,
+    MAX_GRAPH_ATTACHMENT_PATHS,
 };
 mod callback_batch;
 mod capture;

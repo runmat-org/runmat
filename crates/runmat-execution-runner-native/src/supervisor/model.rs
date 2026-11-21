@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use runmat_execution::value::ValuePayload;
-use runmat_execution::{Digest, JobHandle};
+use runmat_execution::{Digest, DigestStream, JobHandle};
 use runmat_execution_artifact::{
     GraphExecutionRequest, ProgramArtifact, ProgramBuildRecipe, ProgramExecutionRequest,
     ProgramExecutionResponse, PROGRAM_EXECUTION_REQUEST_SCHEMA_VERSION,
@@ -289,7 +289,7 @@ impl GraphBatchSubmission {
         if let Some(attachments) = &self.attached_task_hooks {
             if self.task.is_none() || self.is_script_workspace() {
                 return Err(NativeExecutionError::Configuration(
-                    "explicit Graph hook files require a retained scheduled callable".into(),
+                    "explicit Graph attachments require a retained scheduled callable".into(),
                 ));
             }
             attachments
@@ -360,12 +360,11 @@ impl GraphBatchSubmission {
             idempotency_key: None,
             retention_millis: self.retention_millis,
         };
-        let mut identity = b"runmat-local-graph-batch-request-v1\0".to_vec();
-        identity.extend(
-            serde_json::to_vec(&stable)
-                .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?,
-        );
-        Ok(Digest::sha256(identity))
+        let mut identity = DigestStream::new();
+        identity.update(b"runmat-local-graph-batch-request-v1\0");
+        serde_json::to_writer(&mut identity, &stable)
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+        Ok(identity.finish())
     }
 
     pub fn idempotency_digest(&self) -> Option<Digest> {
