@@ -10,8 +10,14 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
     sections: &[
         PLACEMENT,
         BuiltinDocumentationSection {
+            heading: "Accept a table or timetable in a function",
+            paragraphs: &[
+                "Declare `value tabular` in an `arguments` block to accept either type without converting it. Use `isa(value, 'tabular')` to check the class in ordinary code. There is no `tabular` constructor; create values with `table` or `timetable`.",
+            ],
+        },
+        BuiltinDocumentationSection {
             heading: "Tall arrays",
-            paragraphs: &["If `T` was created with `tall(A)`, call `istabular(gather(T))`. Passing a datastore tests the datastore's own class."],
+            paragraphs: &["RunMat checks the class of the value you pass. To check the materialized contents of a tall value `T`, use `istabular(gather(T))` when the result fits in memory. Passing a datastore tests the datastore's own class."],
         },
     ],
     examples: &[BuiltinExample {
@@ -23,7 +29,7 @@ pub(super) const ISTABULAR_DOCUMENTATION: BuiltinDocumentation = BuiltinDocument
         harness: BuiltinExampleHarness::Portable,
         fixture: BuiltinExampleFixture::None,
         requirements: BuiltinExampleRequirements::NONE,
-        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(istabular(T), true)); assert(isequal(istabular(TT), true)); assert(isequal(istabular([1;2]), false));" },
+        verification: BuiltinExampleVerification::Assertions { source: "assert(isequal(istabular(T), true)); assert(isequal(istabular(TT), true)); assert(isequal(istabular([1;2]), false)); assert(isa(T, 'tabular') && isa(TT, 'tabular'));" },
     }],
     links: &[BuiltinDocumentationLink { label: "MathWorks istabular reference", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/istabular.html") }],
     evidence: BuiltinDocumentationEvidence {
