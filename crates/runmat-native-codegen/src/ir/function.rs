@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 mod continuation_geometry;
 pub use continuation_geometry::NativeExpressionContinuationGeometry;
+#[path = "function/ordered_inputs.rs"]
+mod ordered_inputs;
+pub use ordered_inputs::NativeOrderedFunctionInputs;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

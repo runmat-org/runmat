@@ -10,6 +10,7 @@ use std::collections::HashMap;
 #[derive(Debug)]
 pub struct MirFunctionInputLayout<'a> {
     body: &'a MirBody,
+    metadata: &'a MirFunctionMetadata,
     targets: FunctionInputLayout<MirLocalId>,
     validations: Vec<Option<&'a FunctionArgumentValidation>>,
 }
@@ -17,6 +18,10 @@ pub struct MirFunctionInputLayout<'a> {
 impl<'a> MirFunctionInputLayout<'a> {
     pub fn body(&self) -> &'a MirBody {
         self.body
+    }
+
+    pub fn metadata(&self) -> &'a MirFunctionMetadata {
+        self.metadata
     }
 
     pub fn targets(&self) -> &FunctionInputLayout<MirLocalId> {
@@ -83,6 +88,7 @@ impl MirAssembly {
         let validations = project_validations(metadata, bindings)?;
         Ok(MirFunctionInputLayout {
             body,
+            metadata,
             targets,
             validations,
         })

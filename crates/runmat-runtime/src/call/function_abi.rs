@@ -36,6 +36,14 @@ pub struct PreparedFunctionInputs {
     _sources: crate::call::BuiltinArguments,
 }
 
+impl PreparedFunctionInputs {
+    /// Retain the original supplied argument owner for a direct invocation
+    /// ABI. Ignored positions do not use the fixed local storage.
+    pub fn retain_supplied_arguments(&self) -> crate::call::BuiltinArguments {
+        self._sources.fork()
+    }
+}
+
 pub fn prepare_function_inputs(
     function_name: &str,
     supplied: &[Value],

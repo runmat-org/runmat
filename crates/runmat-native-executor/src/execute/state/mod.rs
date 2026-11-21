@@ -47,6 +47,7 @@ pub(super) struct HostStateInput {
 pub(super) struct NativeFunctionInputs {
     source: NativeInputSource,
     prepared: Option<runmat_runtime::call::function_abi::PreparedFunctionInputs>,
+    ordered: Option<Arc<runmat_native_codegen::NativeOrderedFunctionInputs>>,
 }
 
 enum NativeInputSource {
@@ -59,6 +60,7 @@ impl NativeFunctionInputs {
         Self {
             source: NativeInputSource::Legacy(arguments),
             prepared: None,
+            ordered: None,
         }
     }
 
@@ -68,7 +70,42 @@ impl NativeFunctionInputs {
         Self {
             source: NativeInputSource::Prepared,
             prepared: Some(prepared),
+            ordered: None,
         }
+    }
+
+    // Current native artifacts only authenticate lexical declarations.
+    // Until the selected compiler product authenticates the ordered shape,
+    // only the owning entry fixture may construct this transient handoff.
+    #[cfg(test)]
+    async fn prepare_ordered_fixture(
+        function: &NativeFunction,
+        layout: runmat_native_codegen::NativeOrderedFunctionInputs,
+        supplied: runmat_runtime::call::BuiltinArguments,
+        runtime: &RuntimeContext,
+    ) -> NativeExecutorResult<Self> {
+        if !layout.matches_function(function) {
+            return Err(NativeExecutorError::Host(
+                "ordered inputs belong to a different native function".into(),
+            ));
+        }
+        let specs = construction::function_input_specs_for_layout(function, Some(&layout))?;
+        let targets = layout.targets();
+        let prepared =
+            runmat_runtime::call::function_abi::prepare_function_inputs_for_targets_rooted(
+                &function.name,
+                supplied,
+                targets.fixed(),
+                targets.minimum_fixed(),
+                targets.varargin().is_some(),
+                &specs,
+                Some(runtime),
+            )
+            .await?;
+        Ok(Self {
+            ordered: Some(Arc::new(layout)),
+            ..Self::prepared(prepared)
+        })
     }
 
     pub(super) fn legacy_arguments(&self) -> Option<&[runmat_value::Value]> {

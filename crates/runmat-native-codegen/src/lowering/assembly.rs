@@ -81,10 +81,7 @@ fn entrypoint_body_digest(
             "selected native entrypoint is absent from canonical MIR",
         )
     })?;
-    let bytes = serde_json::to_vec(&(metadata, body)).map_err(|error| {
-        NativeCodegenError::new("native.lowering.entrypoint_binding", error.to_string())
-    })?;
-    Ok(runmat_execution::Digest::sha256(&bytes))
+    crate::ir::mir_body_digest(metadata, body)
 }
 
 pub fn lower_executable(input: NativeLoweringInput<'_>) -> NativeCodegenResult<NativeAssembly> {

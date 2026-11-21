@@ -1,0 +1,127 @@
+//! Checked, non-serialized input placement for an exact Native function.
+use super::{NativeFunction, NativeLocalId, NativeLocalKind};
+use crate::{NativeCodegenError, NativeCodegenResult};
+use runmat_execution::Digest;
+use runmat_mir::{MirFunctionInputLayout, MirLocalId};
+use runmat_types::{FunctionInputLayout, FunctionInputTarget, ProgramFunctionId, ProgramSourceId};
+
+/// Transient projection of a checked MIR layout. This does not admit an
+/// artifact: the current Native IR/body digest does not contain ignored
+/// positions. An execution owner must acquire the MIR layout from its
+/// admitted selected compiler product before inspecting this projection.
+pub struct NativeOrderedFunctionInputs {
+    targets: FunctionInputLayout<NativeLocalId>,
+    body: Digest,
+    portable: ProgramFunctionId,
+    source: ProgramSourceId,
+}
+
+impl NativeOrderedFunctionInputs {
+    pub fn project(
+        mir: &MirFunctionInputLayout<'_>,
+        native: &NativeFunction,
+    ) -> NativeCodegenResult<Self> {
+        let error = |message| {
+            NativeCodegenError::new("native.ir.ordered_inputs", message).at_function(native.id)
+        };
+        let body = mir.body();
+        let metadata = mir.metadata();
+        let digest = crate::ir::mir_body_digest(metadata, body)?;
+        if body.function != native.id
+            || digest != native.mir_body_digest
+            || native.source != metadata.source
+            || native.locals.len() != body.locals.len()
+        {
+            return Err(error(
+                "ordered MIR inputs belong to a different Native body",
+            ));
+        }
+        let local = |MirLocalId(index)| -> NativeCodegenResult<NativeLocalId> {
+            let source = &body.locals[index];
+            let native = &native.locals[index];
+            let id = u32::try_from(index)
+                .map(NativeLocalId)
+                .map_err(|_| error("MIR parameter slot exceeds Native local identity"))?;
+            if native.id != id
+                || native.binding != source.binding
+                || native.kind != NativeLocalKind::Parameter
+            {
+                return Err(error(
+                    "Native parameter local differs from the checked MIR local",
+                ));
+            }
+            Ok(id)
+        };
+        let fixed = mir
+            .targets()
+            .fixed()
+            .iter()
+            .map(|target| match *target {
+                FunctionInputTarget::Bind(id) => local(id).map(FunctionInputTarget::Bind),
+                FunctionInputTarget::Ignore => Ok(FunctionInputTarget::Ignore),
+            })
+            .collect::<NativeCodegenResult<Vec<_>>>()?;
+        let targets = FunctionInputLayout::checked(
+            native.id,
+            fixed,
+            mir.targets().minimum_fixed(),
+            mir.targets().varargin().map(local).transpose()?,
+        )
+        .map_err(|failure| {
+            NativeCodegenError::new("native.ir.ordered_inputs", failure.to_string())
+                .at_function(native.id)
+        })?;
+        let ordered = Self {
+            targets,
+            body: digest,
+            portable: native.portable_id,
+            source: native.source,
+        };
+        if !ordered.matches_function(native) {
+            return Err(error(
+                "ordered layout differs from Native lexical input declarations",
+            ));
+        }
+        let mut native_validations = native.argument_validations.iter();
+        for (ordinal, validation) in mir.validations().iter().enumerate() {
+            let Some(validation) = validation else {
+                continue;
+            };
+            let FunctionInputTarget::Bind(id) = ordered.targets.fixed()[ordinal] else {
+                return Err(error("ignored position cannot own validation"));
+            };
+            if !native_validations.next().is_some_and(|actual| {
+                actual.input == id
+                    && actual.size == validation.size
+                    && actual.class_name == validation.class_name
+                    && actual.validators == validation.validators
+                    && actual.default_value == validation.default_value
+            }) {
+                return Err(error(
+                    "Native argument validation differs from the checked MIR input",
+                ));
+            }
+        }
+        if native_validations.next().is_some() {
+            return Err(error("unexpected Native input validation"));
+        }
+        Ok(ordered)
+    }
+
+    pub fn targets(&self) -> &FunctionInputLayout<NativeLocalId> {
+        &self.targets
+    }
+
+    pub fn matches_function(&self, function: &NativeFunction) -> bool {
+        self.targets.function() == function.id
+            && self.body == function.mir_body_digest
+            && self.portable == function.portable_id
+            && self.source == function.source
+            && self.targets.varargin() == function.abi.varargin
+            && self.targets.bound_positions().map(|(_, id)| id).eq(function
+                .abi
+                .fixed_inputs
+                .iter()
+                .copied())
+    }
+}
