@@ -20,6 +20,27 @@ pub(crate) mod read_all;
 mod suffix;
 
 #[runtime_builtin(
+    name = "parquetDatastore.read",
+    context = true,
+    requested_outputs = true,
+    binding_variant = "default",
+    builtin_path = "crate::builtins::table::builtins::tall"
+)]
+pub(crate) async fn parquet_read_builtin(
+    runtime: Option<RuntimeContext>,
+    requested: Option<usize>,
+    receiver: Value,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return parquet_datastore::cursor::methods::read(runtime, requested, receiver).await;
+    #[cfg(target_arch = "wasm32")]
+    {
+        drop((runtime, requested, receiver));
+        Err(parquet_native_required("read"))
+    }
+}
+
+#[runtime_builtin(
     name = "parquetDatastore.hasdata",
     context = true,
     requested_outputs = true,

@@ -29,6 +29,21 @@ pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
 }
 
 impl<'a> PinnedParquetBatches<'a> {
+    pub(in crate::builtins::table) async fn prepare_binding(
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        file: &SelectedPinnedFile<'_>,
+        controls: &DatastoreProjectionOptions,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<ParquetDatastoreBinding> {
+        require_ordinary(runtime, allocation)?;
+        let metadata = footer(file, check).await?;
+        let decoder =
+            ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
+        check()?;
+        ParquetDatastoreBinding::prepare(decoder.schema(), decoder.parquet_schema(), controls)
+    }
+
     pub(in crate::builtins::table) async fn variable_names(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,

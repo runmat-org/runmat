@@ -371,6 +371,92 @@ async fn verify_filter(runtime: &RuntimeContext, paths: &Value) {
             );
         }
     }
+    // Filtering does not merge physical boundaries. The first two row groups
+    // or the first entire file have no matching rows but still advance.
+    use crate::object::dispatch::call_method_or_member_index_with_fallback_in_context as method;
+    for (mode, heights) in [("rowgroup", &[0, 0, 1, 1][..]), ("file", &[0, 2][..])] {
+        let ds = call(
+            runtime,
+            "parquetDatastore",
+            &[
+                paths.clone(),
+                Value::from("ReadSize"),
+                Value::from(mode),
+                Value::from("SelectedVariableNames"),
+                names(&["note", "id"]),
+                Value::from("RowFilter"),
+                predicate.value().clone(),
+            ],
+        )
+        .await
+        .unwrap();
+        let refused = method(
+            runtime,
+            ds.value().clone(),
+            "read".into(),
+            Vec::new(),
+            2,
+            None,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            refused.identifier(),
+            Some("RunMat:parquetDatastore:ReadInfoUnavailable")
+        );
+        for &height in heights {
+            let pending = method(
+                runtime,
+                ds.value().clone(),
+                "hasdata".into(),
+                Vec::new(),
+                1,
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .try_into_single()
+            .unwrap();
+            assert_eq!(pending.value(), &Value::Bool(true));
+            let data = method(
+                runtime,
+                ds.value().clone(),
+                "read".into(),
+                Vec::new(),
+                1,
+                None,
+                None,
+            )
+            .await
+            .unwrap()
+            .try_into_single()
+            .unwrap();
+            let Value::Object(data) = data.value() else {
+                panic!("filtered read table")
+            };
+            assert_eq!(crate::builtins::table::table_height(data).unwrap(), height);
+            assert_eq!(
+                crate::builtins::table::table_variable_names_from_object(data).unwrap(),
+                ["note", "id"]
+            );
+        }
+        let pending = method(
+            runtime,
+            ds.value().clone(),
+            "hasdata".into(),
+            Vec::new(),
+            1,
+            None,
+            None,
+        )
+        .await
+        .unwrap()
+        .try_into_single()
+        .unwrap();
+        assert_eq!(pending.value(), &Value::Bool(false));
+    }
 }
 
 async fn verify_cursor(runtime: &RuntimeContext, paths: &Value) -> RootedValue {
@@ -447,6 +533,9 @@ async fn verify_cursor(runtime: &RuntimeContext, paths: &Value) -> RootedValue {
         NumericScalar::from(IntValue::U64(FIRST))
     );
     let foreign = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    crate::call_builtin_async_in_context(&foreign, "parquetDatastore", std::slice::from_ref(paths))
+        .await
+        .unwrap();
     let refused = method(
         &foreign,
         alias.value().clone(),

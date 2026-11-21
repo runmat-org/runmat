@@ -216,19 +216,43 @@ fn descriptor_batch_rows(
         .property("BlockSize")
         .ok_or_else(|| invalid(caller))?;
     array_datastore_positive_double_integer(block_size, "BlockSize")?;
-    let read_size = descriptor
-        .property("ReadSize")
-        .ok_or_else(|| invalid(caller))?;
-    if matches!(read_size, Value::String(mode) if mode.as_str().is_some_and(|text|
-        text.eq_ignore_ascii_case("rowgroup") || text.eq_ignore_ascii_case("file")))
-    {
-        return Ok(None);
-    }
     // Tall gathers all observations, so the physical column projection may
     // split a datastore read even further. An authored large ReadSize never
     // requires an equally large Arrow record batch.
-    let read_size = array_datastore_positive_double_integer(read_size, "ReadSize")?;
-    Ok((read_size < 1024).then_some(read_size))
+    Ok(match read_size(descriptor, caller)? {
+        ReadSize::Rows(rows) if rows < 1024 => Some(rows),
+        _ => None,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadSize {
+    RowGroup,
+    File,
+    Rows(usize),
+}
+
+fn read_size(descriptor: &ObjectInstance, caller: &'static str) -> BuiltinResult<ReadSize> {
+    let value = descriptor
+        .property("ReadSize")
+        .ok_or_else(|| invalid(caller))?;
+    match value {
+        Value::String(_) | Value::CharArray(_) | Value::StringArray(_) => {
+            let name = crate::builtins::table::parsing::scalar_text(value, "ReadSize")?;
+            if name.eq_ignore_ascii_case("rowgroup") {
+                Ok(ReadSize::RowGroup)
+            } else if name.eq_ignore_ascii_case("file") {
+                Ok(ReadSize::File)
+            } else {
+                Err(error(
+                    caller,
+                    "RunMat:parquetDatastore:InvalidReadSize",
+                    "ReadSize must be rowgroup, file, or a positive double integer",
+                ))
+            }
+        }
+        _ => array_datastore_positive_double_integer(value, "ReadSize").map(ReadSize::Rows),
+    }
 }
 
 fn invalid(caller: &'static str) -> crate::RuntimeError {

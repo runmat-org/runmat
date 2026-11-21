@@ -128,6 +128,7 @@ pub(super) async fn first_group(
     authority: &BatchAuthority<'_>,
     paths: &[PathBuf],
     position: ParquetDatastorePosition,
+    caller: &'static str,
 ) -> BuiltinResult<Option<(PathBuf, ParquetDatastorePosition)>> {
     let mut locations = locations::Cursor::new(paths, locations::Options::parquet());
     let mut file_index = 0usize;
@@ -142,7 +143,7 @@ pub(super) async fn first_group(
                         .input
                         .file(&path)
                         .await
-                        .map_err(|source| filesystem("hasdata", source))
+                        .map_err(|source| filesystem(caller, source))
                 })
                 .await?;
             let (group, row) = if file_index == position.file {
@@ -169,7 +170,7 @@ pub(super) async fn first_group(
         }
         file_index = file_index
             .checked_add(1)
-            .ok_or_else(|| owner_error("hasdata", ParquetDatastoreCursorError::InvalidAdvance))?;
+            .ok_or_else(|| owner_error(caller, ParquetDatastoreCursorError::InvalidAdvance))?;
     }
     Ok(None)
 }

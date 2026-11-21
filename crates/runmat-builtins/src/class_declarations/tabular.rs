@@ -38,7 +38,7 @@ pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDecla
                     attributes: PropertyAttributes::default(),
                 })
                 .collect(),
-            methods: ["hasdata", "reset"]
+            methods: ["hasdata", "read", "reset"]
                 .into_iter()
                 .map(|method| {
                     public_instance_method(

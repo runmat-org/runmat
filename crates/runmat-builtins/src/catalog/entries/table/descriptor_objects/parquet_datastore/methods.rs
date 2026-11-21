@@ -13,7 +13,15 @@ const AVAILABLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
     ty: BuiltinParamType::LogicalArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "True if the original selection contains unread rows.",
+    description: "True if the original selection has another physical read unit.",
+};
+const DATA: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "data",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description:
+        "Table or timetable from the next row group or file, including an empty filtered result.",
 };
 const TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
     code: "RM.PARQUET_DATASTORE.TOO_MANY_OUTPUTS",
@@ -27,6 +35,32 @@ const DOC: BuiltinDocumentation = BuiltinDocumentation {
     examples: &[],
     example_exemption: Some("The native cursor fixture supplies exact immutable Parquet inputs."),
     ..super::documentation::DOCUMENTATION
+};
+
+pub const PARQUET_DATASTORE_READ_ENTRY: BuiltinCatalogEntry = {
+    let mut entry = method(
+        "parquetDatastore.read",
+        &BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor {
+                label: "data = read(ds)",
+                inputs: &[RECEIVER],
+                outputs: &[DATA],
+            }],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::MethodOnly,
+            errors: &[TOO_MANY_OUTPUTS],
+        },
+        infer_read,
+        &[
+            EffectKind::FilesystemRead,
+            EffectKind::EnvironmentRead,
+            EffectKind::EnvironmentWrite,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+    );
+    entry.contract.maturity = BuiltinContractMaturity::Incomplete;
+    entry
 };
 
 pub const PARQUET_DATASTORE_HASDATA_ENTRY: BuiltinCatalogEntry = method(
@@ -85,7 +119,7 @@ const fn method(
         integer_audit: Some(&BuiltinIntegerAuditDescriptor {
             kind: BuiltinIntegerAuditKind::NotApplicable,
             canonical_builtin: None,
-            notes: "These methods accept a datastore receiver and inspect or reset its selected cursor.",
+            notes: "These methods accept a datastore receiver. Reads preserve the physical numeric classes of selected columns.",
         }),
     });
     entry.contract.purity = BuiltinPurity::Impure;
@@ -105,4 +139,13 @@ fn infer_hasdata(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInfe
 
 fn infer_reset(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), Vec::new())
+}
+
+fn infer_read(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    crate::catalog::inference::finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        Vec::new(),
+    )
 }
