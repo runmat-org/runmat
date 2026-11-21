@@ -105,7 +105,7 @@ impl SessionSourceEvaluator {
         let Some(root) = binding.authority.local_definition() else {
             return Ok(None);
         };
-        if !binding.authority.admits_local(&runtime.session_lease()) {
+        if !runtime.admits_local_bound_function(binding) {
             return Ok(None);
         }
         let owner = &self.direct_receiver_definitions;

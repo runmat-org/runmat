@@ -1114,6 +1114,15 @@ impl RuntimeContext {
         Arc::downgrade(&self.state.session_lease)
     }
 
+    /// Carries the session check across the executor boundary without
+    /// exposing the session's lease. The executor still validates the body.
+    pub fn admits_local_bound_function(
+        &self,
+        binding: &runmat_value::BoundFunctionBinding,
+    ) -> bool {
+        binding.authority.admits_local(&self.session_lease())
+    }
+
     #[cfg(feature = "plot-core")]
     pub(crate) fn prune_revoked_graphics_values(&self) {
         let managed_backing = {
