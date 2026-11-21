@@ -10956,10 +10956,15 @@ end
         failures = selectFailed(records);
         assert(strcmp(logged.Event, 'DiagnosticLogged'));
         assert(strcmp(failures.Event, 'VerificationFailed'));
-        assert(isempty(records.selectIncomplete()));
+        loggedFunction = selectLogged(records);
+        failedMethod = records.selectFailed();
+        assert(strcmp(loggedFunction.Event, logged.Event));
+        assert(strcmp(failedMethod.Event, failures.Event));
+        assert(isempty(records.selectIncomplete()) && isempty(selectIncomplete(records)));
         passing = records.selectPassed();
         assert(isempty(passing) && isa(passing, ...
             'matlab.unittest.plugins.diagnosticrecord.QualificationDiagnosticRecord'));
+        assert(isempty(selectPassed(records)) && isempty(selectFailed(passing)));
         assert(isa(testrunner('minimal'), 'matlab.unittest.TestRunner'));
 
         direct = runtests('selectionTests.m', Name='testAlpha', OutputDetail=0, ...
