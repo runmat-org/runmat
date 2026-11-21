@@ -396,6 +396,8 @@ pub mod standard {
     );
     pub const UNIT_TEST_DIAGNOSTIC_RESULT: StaticClassIdentity =
         StaticClassIdentity::new("matlab.automation.diagnostics.DiagnosticResult");
+    pub const UNIT_TEST_FILE_ARTIFACT: StaticClassIdentity =
+        StaticClassIdentity::new("matlab.automation.diagnostics.FileArtifact");
     pub const UNIT_TEST_SCOPE: StaticClassIdentity =
         StaticClassIdentity::new("matlab.unittest.Scope");
     pub const UNIT_TEST_SCOPE_MEMBERS: [&str; 3] = ["TestMethod", "TestClass", "SharedTestFixture"];

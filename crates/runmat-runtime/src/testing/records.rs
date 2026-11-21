@@ -12,8 +12,8 @@ use runmat_test::event::{TestEvent, TestEventPayload};
 use runmat_test::lifecycle::{ExecutionPhase, QualificationKind};
 use runmat_test::result::Diagnostic;
 use runmat_types::standard::{
-    UNIT_TEST_DIAGNOSTIC_RESULT, UNIT_TEST_EXCEPTION_RECORD, UNIT_TEST_LOGGED_RECORD,
-    UNIT_TEST_QUALIFICATION_RECORD, UNIT_TEST_SCOPE, UNIT_TEST_VERBOSITY,
+    UNIT_TEST_DIAGNOSTIC_RESULT, UNIT_TEST_EXCEPTION_RECORD, UNIT_TEST_FILE_ARTIFACT,
+    UNIT_TEST_LOGGED_RECORD, UNIT_TEST_QUALIFICATION_RECORD, UNIT_TEST_SCOPE, UNIT_TEST_VERBOSITY,
 };
 use runmat_value::{BuiltinObjectArrayFamily, Value};
 
@@ -104,6 +104,7 @@ pub fn recorded_test_details_in_context(
     events: &[TestEvent],
     exceptions: &BTreeMap<u64, RuntimeErrorOwner>,
     settings: DiagnosticRecordingSettings,
+    artifacts: Option<&super::LocalTestArtifacts>,
 ) -> BuiltinResult<RootedValue> {
     crate::context::with_original_scope(Some(runtime), || {
         super::ensure_testing_classes();
@@ -125,6 +126,7 @@ pub fn recorded_test_details_in_context(
                     diagnostic,
                     exceptions.get(&sequence),
                     settings.detail,
+                    artifacts,
                 )
                 .map(|value| value.with_owned(|value| value))
             })?;
@@ -164,6 +166,7 @@ fn record_value(
     diagnostic: &Diagnostic,
     captured_exception: Option<&RuntimeErrorOwner>,
     detail: TestVerbosity,
+    artifacts: Option<&super::LocalTestArtifacts>,
 ) -> BuiltinResult<RootedValue> {
     let (class, event) = kind.describe();
     let scope = match diagnostic.phase {
@@ -197,14 +200,21 @@ fn record_value(
         ("Report", report.clone()),
         ("Stack", stack.value().clone()),
     ];
+    let receipts = artifacts.and_then(|owner| owner.receipts(diagnostic.local_artifact_receipt()?));
     match kind {
         RecordedEvent::Qualification { .. } => {
             let (framework, user) = diagnostic.qualification_messages();
-            let diagnosed = diagnostic_result(runtime, char_value(runtime, framework)?)?;
+            let diagnosed = diagnostic_result(runtime, char_value(runtime, framework)?, &[])?;
             let empty = empty_diagnostic_results(runtime)?;
             let additional = additional_diagnostic_results(runtime, diagnostic)?;
             let user_result = user
-                .map(|user| diagnostic_result(runtime, char_value(runtime, user)?))
+                .map(|user| {
+                    diagnostic_result(
+                        runtime,
+                        char_value(runtime, user)?,
+                        receipts.as_deref().unwrap_or_default(),
+                    )
+                })
                 .transpose()?;
             let results = [
                 (
@@ -226,7 +236,7 @@ fn record_value(
             } else {
                 report
             };
-            let detail = diagnostic_result(runtime, text)?;
+            let detail = diagnostic_result(runtime, text, receipts.as_deref().unwrap_or_default())?;
             let timestamp = crate::builtins::datetime::datetime_from_observed_epoch_millis(
                 runtime,
                 diagnostic.log_epoch_millis(),
@@ -293,13 +303,10 @@ fn full_report(
         parts.extend(["\n", additional]);
     }
     if detail == TestVerbosity::Verbose {
-        for property in &diagnostic.details {
+        for property in diagnostic.additional_visible_details() {
             if !matches!(
                 property.label.as_str(),
-                "FrameworkDiagnostic"
-                    | "ObservedEpochMillis"
-                    | "Verbosity"
-                    | runmat_test::result::ADDITIONAL_FAILURE_DIAGNOSTIC
+                "FrameworkDiagnostic" | "ObservedEpochMillis" | "Verbosity"
             ) {
                 parts.extend(["\n", property.label.as_str(), ": ", property.value.as_str()]);
             }
@@ -316,7 +323,7 @@ fn additional_diagnostic_results(
     let count = diagnostic.failure_diagnostics().count();
     let results = RootedValues::try_initialize_in_context(count, runtime, |_| {
         let text = messages.next().expect("count from the same diagnostic");
-        diagnostic_result(runtime, char_value(runtime, text)?)
+        diagnostic_result(runtime, char_value(runtime, text)?, &[])
             .map(|value| value.with_owned(|value| value))
     })?;
     super::object_array_or_scalar_in_context(runtime, UNIT_TEST_DIAGNOSTIC_RESULT, results)
@@ -325,11 +332,64 @@ fn additional_diagnostic_results(
 fn diagnostic_result(
     runtime: &RuntimeContext,
     diagnostic_text: Value,
+    receipts: &[super::LocalTestArtifactReceipt],
 ) -> BuiltinResult<RootedValue> {
+    let receipts = RootedValues::try_initialize_in_context(receipts.len(), runtime, |index| {
+        file_artifact_value(runtime, &receipts[index]).map(|value| value.with_owned(|value| value))
+    })?;
+    let artifacts =
+        super::object_array_or_scalar_in_context(runtime, UNIT_TEST_FILE_ARTIFACT, receipts)?;
     super::object_from_fields_in_context(
         runtime,
         UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
-        std::iter::once(("DiagnosticText", &diagnostic_text)),
+        [
+            ("DiagnosticText", &diagnostic_text),
+            ("Artifacts", artifacts.value()),
+        ]
+        .into_iter(),
+    )
+}
+
+fn file_artifact_value(
+    runtime: &RuntimeContext,
+    receipt: &super::LocalTestArtifactReceipt,
+) -> BuiltinResult<RootedValue> {
+    // The absolute logical path was selected before publication and comes
+    // from the run's retained local receipt, never from a test event string.
+    let path = &receipt.path;
+    let text = |source: Option<&std::ffi::OsStr>| {
+        let source = source.and_then(std::ffi::OsStr::to_str).ok_or_else(|| {
+            projection("published test artifact path cannot be represented as text".into())
+        })?;
+        crate::call::argument_text::copy_str(source, Some(runtime))
+            .map(|text| Value::String(text.into()))
+    };
+    let fields = [
+        ("Name", text(path.file_name())?),
+        (
+            "Location",
+            text(path.parent().map(std::path::Path::as_os_str))?,
+        ),
+        ("FullPath", text(Some(path.as_os_str()))?),
+    ];
+    let object = super::object_from_fields_in_context(
+        runtime,
+        UNIT_TEST_FILE_ARTIFACT.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+    )?;
+    let root = runmat_gc::gc_allocate_rooted(object.value().clone()).map_err(|source| {
+        crate::build_runtime_error("could not allocate a test artifact receiver")
+            .with_identifier("RunMat:Testing:ArtifactReceiverAllocation")
+            .with_source(source)
+            .build()
+    })?;
+    RootedValue::in_context(
+        Value::HandleObject(runmat_value::HandleRef {
+            class_name: UNIT_TEST_FILE_ARTIFACT.into(),
+            target: root.handle(),
+            valid: true,
+        }),
+        runtime,
     )
 }
 

@@ -33,10 +33,11 @@ pub fn ensure_testing_classes() {
                 "Flaky",
             ],
         );
-        register_class_with_methods(
+        register_class_with_writable_properties(
             runmat_types::standard::UNIT_TEST_RUNNER.display_name(),
             Some("handle"),
             &["Plugins"],
+            &["ArtifactsRootFolder"],
             &["addPlugin", "run"],
         );
         register_plain_class(
@@ -114,7 +115,12 @@ fn register_test_records() {
         root,
         None,
         &["Event", "EventScope", "EventLocation", "Report", "Stack"],
-        &["selectFailed", "selectIncomplete", "selectLogged", "selectPassed"],
+        &[
+            "selectFailed",
+            "selectIncomplete",
+            "selectLogged",
+            "selectPassed",
+        ],
     );
     register_plain_class(
         UNIT_TEST_QUALIFICATION_RECORD.display_name(),
@@ -138,7 +144,12 @@ fn register_test_records() {
     register_plain_class(
         UNIT_TEST_DIAGNOSTIC_RESULT.display_name(),
         None,
-        &["DiagnosticText"],
+        &["DiagnosticText", "Artifacts"],
+    );
+    register_plain_class(
+        runmat_types::standard::UNIT_TEST_FILE_ARTIFACT.display_name(),
+        Some("handle"),
+        &["Name", "Location", "FullPath"],
     );
 }
 
@@ -211,12 +222,29 @@ fn register_class_with_methods(
     property_names: &[&str],
     method_names: &[&str],
 ) {
+    register_class_with_writable_properties(name, parent, property_names, &[], method_names);
+}
+
+fn register_class_with_writable_properties(
+    name: &str,
+    parent: Option<&str>,
+    property_names: &[&str],
+    writable_names: &[&str],
+    method_names: &[&str],
+) {
+    let mut declared_properties = properties(property_names);
+    declared_properties.extend(properties(writable_names).into_iter().map(
+        |(name, mut property)| {
+            property.set_access = MemberAccess::Public;
+            (name, property)
+        },
+    ));
     crate::class_registry::register_class(RuntimeClass {
         display: None,
         events: Default::default(),
         name: name.into(),
         parent: parent.map(runmat_types::ClassIdentity::from),
-        properties: properties(property_names),
+        properties: declared_properties,
         methods: method_names
             .iter()
             .map(|method_name| {

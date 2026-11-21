@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use runmat_runtime::runtime_error::RuntimeErrorOwner;
 use runmat_runtime::testing::{
     finish_failure_diagnostic_capture, install_test_context_in, ActiveTestContext,
-    FailureCallbackRegistry, RuntimeTeardownInvocation,
+    FailureCallbackRegistry, LocalTestArtifacts, RuntimeTeardownInvocation,
 };
 use runmat_test::context::TestCommand;
 use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
@@ -47,6 +47,7 @@ pub struct CoreTestExecutor<'a> {
     pending_exception: Option<RuntimeErrorOwner>,
     failure_callbacks: Option<FailureCallbackRegistry>,
     failure_callback_units: BTreeMap<u64, ExecutableUnit>,
+    local_artifacts: Option<LocalTestArtifacts>,
     record_passing: bool,
 }
 
@@ -69,6 +70,7 @@ impl<'a> CoreTestExecutor<'a> {
             pending_exception: None,
             failure_callbacks: None,
             failure_callback_units: BTreeMap::new(),
+            local_artifacts: None,
             record_passing: false,
         }
     }
@@ -79,6 +81,10 @@ impl<'a> CoreTestExecutor<'a> {
 
     pub(super) fn enable_passing_diagnostics(&mut self) {
         self.record_passing = true;
+    }
+
+    pub(super) fn bind_local_artifacts(&mut self, artifacts: LocalTestArtifacts) {
+        self.local_artifacts = Some(artifacts);
     }
 
     pub(super) fn take_exceptions(&mut self) -> BTreeMap<u64, RuntimeErrorOwner> {
@@ -228,6 +234,9 @@ impl<'a> CoreTestExecutor<'a> {
             .clone();
         let previous_callbacks = callbacks.registration_count();
         handle.bind_failure_callbacks(callbacks.clone());
+        if let Some(artifacts) = &self.local_artifacts {
+            handle.bind_local_artifacts(artifacts.clone());
+        }
         if let Some(receiver) = failure_receiver {
             handle.bind_failure_diagnostic_receiver(receiver);
         }

@@ -2,6 +2,8 @@
 //! Local paths never become portable test-worker artifact references.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -29,7 +31,6 @@ struct ArtifactAuthority {
 pub struct CapturedTestArtifactDirectory {
     authority: Rc<ArtifactAuthority>,
     root: PathBuf,
-    directory_id: uuid::Uuid,
 }
 
 pub struct ReservedTestArtifactDirectory {
@@ -40,12 +41,22 @@ pub struct ReservedTestArtifactDirectory {
 /// One selected local test run owns at most one artifact directory.
 #[doc(hidden)]
 #[derive(Clone)]
-pub struct LocalTestArtifacts(Rc<RefCell<LocalTestArtifactDirectoryState>>);
+pub struct LocalTestArtifacts {
+    directory: Rc<RefCell<LocalTestArtifactDirectoryState>>,
+    receipts: Rc<RefCell<BTreeMap<uuid::Uuid, Rc<[LocalTestArtifactReceipt]>>>>,
+}
 
 enum LocalTestArtifactDirectoryState {
     Pending(CapturedTestArtifactDirectory),
     Reserving,
     Ready(Rc<ReservedTestArtifactDirectory>),
+    Unavailable,
+}
+
+impl fmt::Debug for LocalTestArtifacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LocalTestArtifacts")
+    }
 }
 
 /// Distinguish actual completed writes from a failed later format.
@@ -157,7 +168,6 @@ impl CapturedTestArtifactDirectory {
         Ok(Self {
             authority: selected.authority,
             root: selected.path,
-            directory_id: uuid::Uuid::new_v4(),
         })
     }
 
@@ -165,7 +175,7 @@ impl CapturedTestArtifactDirectory {
     /// The selected root must already exist and be writable.
     pub async fn reserve(self) -> BuiltinResult<ReservedTestArtifactDirectory> {
         self.authority.check()?;
-        let path = self.root.join(self.directory_id.to_string());
+        let path = self.root.join(uuid::Uuid::new_v4().to_string());
         self.authority
             .provider
             .create_dir(&path)
@@ -206,14 +216,39 @@ impl ReservedTestArtifactDirectory {
 impl LocalTestArtifacts {
     pub fn capture(runtime: &RuntimeContext, root: &Path) -> BuiltinResult<Self> {
         let selected = CapturedTestArtifactDirectory::capture(runtime, root)?;
-        Ok(Self(Rc::new(RefCell::new(
-            LocalTestArtifactDirectoryState::Pending(selected),
-        ))))
+        Ok(Self::new(LocalTestArtifactDirectoryState::Pending(
+            selected,
+        )))
+    }
+
+    fn new(directory: LocalTestArtifactDirectoryState) -> Self {
+        Self {
+            directory: Rc::new(RefCell::new(directory)),
+            receipts: Rc::new(RefCell::new(BTreeMap::new())),
+        }
+    }
+
+    /// Capture the caller's provider at run entry. A test suite not producing
+    /// artifacts can run without a writable destination or temporary grant.
+    pub fn capture_for_runner(runtime: &RuntimeContext, root: Option<&str>) -> Self {
+        let _scope = runtime.enter();
+        let root = match root {
+            Some(root) => Some(PathBuf::from(root)),
+            None => crate::builtins::common::env::temp_dir().ok(),
+        };
+        root.and_then(|root| {
+            runtime
+                .service_ports()
+                .require_selected_local_effect(runmat_types::EffectKind::FilesystemWrite)
+                .ok()?;
+            Self::capture(runtime, &root).ok()
+        })
+        .unwrap_or_else(|| Self::new(LocalTestArtifactDirectoryState::Unavailable))
     }
 
     async fn reserve(&self) -> BuiltinResult<Rc<ReservedTestArtifactDirectory>> {
         let pending = {
-            let mut state = self.0.borrow_mut();
+            let mut state = self.directory.borrow_mut();
             if let LocalTestArtifactDirectoryState::Ready(directory) = &*state {
                 return Ok(Rc::clone(directory));
             }
@@ -229,7 +264,8 @@ impl LocalTestArtifacts {
         // No second attempt to acquire a different directory after a failed
         // or canceled reservation. Do not hold a RefCell borrow over I/O.
         let directory = Rc::new(pending.reserve().await?);
-        *self.0.borrow_mut() = LocalTestArtifactDirectoryState::Ready(Rc::clone(&directory));
+        *self.directory.borrow_mut() =
+            LocalTestArtifactDirectoryState::Ready(Rc::clone(&directory));
         Ok(directory)
     }
 
@@ -274,13 +310,46 @@ impl LocalTestArtifacts {
     }
 
     fn check_before_publication(&self) -> BuiltinResult<()> {
-        match &*self.0.borrow() {
+        match &*self.directory.borrow() {
             LocalTestArtifactDirectoryState::Pending(directory) => directory.authority.check(),
             LocalTestArtifactDirectoryState::Ready(directory) => directory.authority.check(),
             LocalTestArtifactDirectoryState::Reserving => Err(artifact_error(
                 "artifact directory reservation did not complete",
             )),
+            LocalTestArtifactDirectoryState::Unavailable => Err(artifact_error(
+                "test run has no selected writable artifact destination",
+            )),
         }
+    }
+
+    pub(crate) fn retain_publication(
+        &self,
+        publication: FigureArtifactPublication,
+    ) -> (String, Option<String>) {
+        let count = publication.completed.len();
+        let receipt = (count != 0).then(|| {
+            let id = uuid::Uuid::new_v4();
+            self.receipts
+                .borrow_mut()
+                .insert(id, publication.completed.into());
+            id.to_string()
+        });
+        let text = match (count, publication.failure.is_some()) {
+            (0, _) => "Figure diagnostic did not save an artifact.".into(),
+            (1, false) => "Figure diagnostic saved one artifact.".into(),
+            (1, true) => {
+                "Figure diagnostic saved one artifact; another format did not complete.".into()
+            }
+            (_, _) => format!("Figure diagnostic saved {count} artifacts."),
+        };
+        (text, receipt)
+    }
+
+    pub(crate) fn receipts(&self, id: &str) -> Option<Rc<[LocalTestArtifactReceipt]>> {
+        self.receipts
+            .borrow()
+            .get(&uuid::Uuid::parse_str(id).ok()?)
+            .cloned()
     }
 }
 
@@ -312,7 +381,10 @@ mod tests {
             CapturedTestArtifact::capture(&runtime, Path::new("/not-written.xml")).unwrap();
         let directory = CapturedTestArtifactDirectory::capture(&runtime, Path::new("/")).unwrap();
         #[cfg(feature = "plot-core")]
-        let figure_artifacts = LocalTestArtifacts::capture(&runtime, Path::new("/")).unwrap();
+        let figure_artifacts = {
+            futures::executor::block_on(original.create_dir(Path::new("/artifacts"))).unwrap();
+            LocalTestArtifacts::capture_for_runner(&runtime, Some("/artifacts"))
+        };
         drop(selected);
         let replacement = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir("/"));
         let _replacement = runmat_filesystem::replace_provider(replacement.clone());
@@ -359,6 +431,80 @@ mod tests {
             assert!(saved.starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
             assert_eq!(real.sha256, runmat_execution::Digest::sha256(&saved));
             assert!(replacement.read_project_path(&real.path).is_err());
+            assert!(real.path.starts_with("/artifacts"));
+            let expected_path = real.path.clone();
+            let (message, receipt) = figure_artifacts.retain_publication(publication);
+            let mut diagnostic = runmat_test::result::Diagnostic {
+                identifier: "RunMat:Test:Log".into(),
+                message,
+                severity: runmat_test::result::DiagnosticSeverity::Information,
+                phase: runmat_test::lifecycle::ExecutionPhase::TestBody,
+                source: None,
+                details: vec![runmat_test::result::DiagnosticDetail {
+                    label: "Verbosity".into(),
+                    value: "1".into(),
+                }],
+            };
+            diagnostic.set_local_artifact_receipt(receipt.unwrap());
+            assert!(!format!("{diagnostic:?}").contains(expected_path.to_str().unwrap()));
+            let event = runmat_test::event::TestEvent {
+                sequence: 1,
+                run_id: runmat_test::identity::RunId::derive("fixture", "run"),
+                payload: runmat_test::event::TestEventPayload::Diagnostic {
+                    test_id: runmat_test::identity::TestId::derive(
+                        &runmat_test::identity::TestIdentityInput {
+                            owner_identity: "fixture",
+                            relative_source_identity: "TestArtifact.m",
+                            semantic_scheme: "function",
+                            semantic_item_path: "testArtifact",
+                            parameter_identity: "",
+                            fixture_identity: "",
+                        },
+                    ),
+                    attempt: 1,
+                    diagnostic,
+                },
+            };
+            let recorded = super::super::recorded_test_details_in_context(
+                &runtime,
+                "testArtifact",
+                &[event],
+                &BTreeMap::new(),
+                Default::default(),
+                Some(&figure_artifacts),
+            )
+            .unwrap();
+            let runmat_value::Value::Struct(recorded) = recorded.value() else {
+                panic!("invalid recorded details");
+            };
+            let Some(runmat_value::Value::Object(record)) = recorded.fields.get("DiagnosticRecord")
+            else {
+                panic!("invalid logged record");
+            };
+            let Some(runmat_value::Value::Object(diagnostic)) =
+                record.property("LoggedDiagnosticResult")
+            else {
+                panic!("invalid diagnostic result");
+            };
+            let Some(runmat_value::Value::HandleObject(artifact)) =
+                diagnostic.property("Artifacts")
+            else {
+                panic!("expected one exact FileArtifact");
+            };
+            assert_eq!(
+                artifact.class_name,
+                runmat_types::standard::UNIT_TEST_FILE_ARTIFACT
+            );
+            runmat_gc::gc_with_value(&artifact.target, |value| {
+                let runmat_value::Value::Object(object) = value else {
+                    panic!("invalid FileArtifact");
+                };
+                let Some(runmat_value::Value::String(path)) = object.property("FullPath") else {
+                    panic!("invalid artifact path");
+                };
+                assert_eq!(path.as_str(), expected_path.to_str());
+            })
+            .unwrap();
 
             close_figure(Some(handle)).unwrap();
             select_figure(handle);

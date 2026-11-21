@@ -111,13 +111,19 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
             kind: ClassKind::Handle,
             is_sealed: true,
             is_abstract: false,
-            properties: vec![ExternalPropertyDeclaration {
-                name: "Plugins".into(),
-                attributes: PropertyAttributes {
-                    set_access: MemberAccess::Private,
-                    ..Default::default()
+            properties: vec![
+                ExternalPropertyDeclaration {
+                    name: "Plugins".into(),
+                    attributes: PropertyAttributes {
+                        set_access: MemberAccess::Private,
+                        ..Default::default()
+                    },
                 },
-            }],
+                ExternalPropertyDeclaration {
+                    name: "ArtifactsRootFolder".into(),
+                    attributes: PropertyAttributes::default(),
+                },
+            ],
             methods: ["withDefaultPlugins", "withNoPlugins", "withTextOutput"]
                 .into_iter()
                 .map(|name| ExternalMethodDeclaration {

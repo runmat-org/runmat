@@ -184,6 +184,12 @@ async fn run_arguments(
     let runner = options
         .runner
         .unwrap_or_else(|| TestRunnerOutput::with_default_plugins(runner_text));
+    let local_artifacts = caller.as_ref().map(|caller| {
+        runmat_runtime::testing::LocalTestArtifacts::capture_for_runner(
+            caller,
+            runner.artifacts_root.as_ref().map(|root| root.as_str()),
+        )
+    });
     let reporter = runner.text.zip(caller.clone());
     let parent = caller.as_ref().map(|runtime| runtime.cancellation());
     let mut session = construct_child_session(
@@ -216,6 +222,7 @@ async fn run_arguments(
     let test_session = &mut session;
     let test_snapshot = &snapshot;
     let test_selector = &selector;
+    let selected_artifacts = local_artifacts.clone();
     let mut completed_run = None;
     let completed_report = &mut completed_run;
     let mut reporting_error = None;
@@ -249,6 +256,7 @@ async fn run_arguments(
                     case_reporter,
                     retain_exceptions,
                     record_passing,
+                    selected_artifacts,
                 )
                 .await
                 .map_err(domain_error)?,
@@ -264,7 +272,13 @@ async fn run_arguments(
         .coverage
         .or_else(|| requested_coverage.then(MatlabCoverageSelection::default));
     junit::write_reports(report_targets, &run, &runtime).await?;
-    let value = result_value(&runtime, &run, coverage.as_ref(), runner.recording)?;
+    let value = result_value(
+        &runtime,
+        &run,
+        coverage.as_ref(),
+        runner.recording,
+        local_artifacts.as_ref(),
+    )?;
     if let Some((settings, destination)) = reporter {
         super::runner_text::report_summary(&destination, &run, settings)?;
     }
@@ -479,6 +493,7 @@ fn result_value(
     run: &super::CoreTestRun,
     coverage_selection: Option<&MatlabCoverageSelection>,
     recording: Option<DiagnosticRecordingSettings>,
+    artifacts: Option<&runmat_runtime::testing::LocalTestArtifacts>,
 ) -> runmat_runtime::BuiltinResult<Value> {
     let coverage = if let Some(selection) = coverage_selection {
         let aggregate = runmat_test::coverage::merge_coverage(run.coverage.clone())
@@ -529,6 +544,7 @@ fn result_value(
                         events,
                         &run.exceptions,
                         settings,
+                        artifacts,
                     )?
                     .with_owned(|value| value)
                 }

@@ -44,7 +44,7 @@ impl RunMatSession {
         snapshot: &FrozenTestRunSnapshot,
         selector: &TestSelector,
     ) -> Result<CoreTestRun, TestDomainError> {
-        self.run_test_snapshot_with_case_reporter(snapshot, selector, None, false, false)
+        self.run_test_snapshot_with_case_reporter(snapshot, selector, None, false, false, None)
             .await
     }
 
@@ -55,6 +55,7 @@ impl RunMatSession {
         mut report_case: Option<&mut dyn FnMut(&TestResult)>,
         retain_exceptions: bool,
         record_passing: bool,
+        local_artifacts: Option<runmat_runtime::testing::LocalTestArtifacts>,
     ) -> Result<CoreTestRun, TestDomainError> {
         let plan = self
             .discover_tests(snapshot)?
@@ -77,6 +78,9 @@ impl RunMatSession {
             .ok()
             .flatten();
         let mut executor = CoreTestExecutor::new(self, catalog, parameters, control);
+        if let Some(artifacts) = local_artifacts {
+            executor.bind_local_artifacts(artifacts);
+        }
         if record_passing {
             executor.enable_passing_diagnostics();
         }
@@ -225,6 +229,7 @@ mod tests {
             Some(&mut |result| reported.push((result.test_id.clone(), result.state))),
             false,
             false,
+            None,
         ))
         .unwrap();
 

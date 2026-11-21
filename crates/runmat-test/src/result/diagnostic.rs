@@ -32,8 +32,31 @@ const FRAMEWORK_DIAGNOSTIC_DETAIL: &str = "FrameworkDiagnostic";
 const LOG_EPOCH_MILLIS_DETAIL: &str = "ObservedEpochMillis";
 pub const ADDITIONAL_FAILURE_DIAGNOSTIC: &str = "AdditionalFailureDiagnostic";
 const EVALUATED_FAILURE_CALLBACK_PREFIX: &str = "__runmat_evaluated_failure_callback.";
+const LOCAL_ARTIFACT_RECEIPT: &str = "__runmat_local_diagnostic_artifact_receipt";
 
 impl Diagnostic {
+    /// Retain an opaque correlation key for local result projection. Its
+    /// originating provider and local paths remain outside the event protocol.
+    pub fn set_local_artifact_receipt(&mut self, receipt: String) {
+        self.details.push(DiagnosticDetail {
+            label: LOCAL_ARTIFACT_RECEIPT.into(),
+            value: receipt,
+        });
+    }
+
+    pub fn local_artifact_receipt(&self) -> Option<&str> {
+        self.details
+            .iter()
+            .find(|detail| detail.label == LOCAL_ARTIFACT_RECEIPT)
+            .map(|detail| detail.value.as_str())
+    }
+
+    pub fn additional_visible_details(&self) -> impl Iterator<Item = &DiagnosticDetail> {
+        self.details.iter().filter(|detail| {
+            detail.label != LOCAL_ARTIFACT_RECEIPT && detail.label != ADDITIONAL_FAILURE_DIAGNOSTIC
+        })
+    }
+
     pub fn append_failure_callback_text(&mut self, id: u64, text: String) {
         self.details.push(DiagnosticDetail {
             label: format!("{EVALUATED_FAILURE_CALLBACK_PREFIX}{id}"),

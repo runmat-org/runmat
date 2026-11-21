@@ -14,6 +14,7 @@ const TEST_RUNNER_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::standard::UNIT_TEST_RUNNER;
 const TEXT_OUTPUT_PROPERTY: &str = "__runmat_runner_text_output";
 const RECORD_LOGGING_PROPERTY: &str = "__runmat_runner_record_logging";
+const ARTIFACTS_ROOT_PROPERTY: &str = "ArtifactsRootFolder";
 const JUNIT_FILENAME_PROPERTY: &str = "__runmat_junit_filename";
 const JUNIT_DETAIL_PROPERTY: &str = "__runmat_junit_detail";
 const XML_PLUGIN_CLASS: runmat_types::StaticClassIdentity =
@@ -45,7 +46,7 @@ async fn testrunner(
             name if name.eq_ignore_ascii_case("minimal") => TestRunnerOutput::default(),
             name if name.eq_ignore_ascii_case("textoutput") => TestRunnerOutput {
                 text: Some(settings),
-                recording: None,
+                ..TestRunnerOutput::default()
             },
             _ => return Err(runner_error("testrunner: expected minimal or textoutput")),
         }
@@ -96,7 +97,7 @@ async fn with_text_output(
         runtime.as_ref(),
         TestRunnerOutput {
             text: Some(text_output),
-            recording: None,
+            ..TestRunnerOutput::default()
         },
     )
     .await
@@ -392,6 +393,23 @@ async fn new_runner(
     let runner = crate::execution::RootedValue::in_optional_context(runner, runtime)?;
     let plugins = crate::execution::structure::cell::from_values(runtime, &[1, 0], &[])?;
     set_runner_property(runtime, runner.value(), "Plugins", &plugins)?;
+    // Preserve test execution in a host with no temporary-directory grant.
+    // The host can still select an explicit writable root before running.
+    let temporary_directory = {
+        let _scope = runtime.map(crate::context::RuntimeContext::enter);
+        crate::builtins::common::env::temp_dir().ok()
+    };
+    if let Some(path) = temporary_directory
+        .as_deref()
+        .and_then(std::path::Path::to_str)
+    {
+        let text = crate::call::argument_text::copy_str(path, runtime)?;
+        let root = crate::execution::RootedValue::in_optional_context(
+            Value::String(text.into()),
+            runtime,
+        )?;
+        set_runner_property(runtime, runner.value(), ARTIFACTS_ROOT_PROPERTY, &root)?;
+    }
     if let Some(recording) = output.recording {
         let level = crate::execution::RootedValue::in_optional_context(
             Value::Num(f64::from(recording.logging as u8)),
@@ -560,7 +578,7 @@ async fn run(
     {
         return Err(runner_error("TestRunner.run requires a TestRunner handle"));
     }
-    let (plugins, mut output) = runmat_gc::gc_with_value(&handle.target, |target| {
+    let (plugins, mut output, artifact_root) = runmat_gc::gc_with_value(&handle.target, |target| {
         let Value::Object(object) = target else {
             return Err(runner_error("TestRunner handle target is invalid"));
         };
@@ -602,10 +620,23 @@ async fn run(
                     logging,
                     ..DiagnosticRecordingSettings::default()
                 }),
+                artifacts_root: None,
             },
+            object.property(ARTIFACTS_ROOT_PROPERTY).cloned(),
         ))
     })
     .map_err(|error| runner_error(format!("failed to read test runner: {error}")))??;
+    if let Some(root) = artifact_root {
+        let root = scalar_text(runtime, &root)?;
+        if root.as_str().contains('\0') {
+            return Err(runner_error(
+                "ArtifactsRootFolder cannot contain a null character",
+            ));
+        }
+        if !root.as_str().is_empty() {
+            output.artifacts_root = Some(root);
+        }
+    }
     let mut explicit_recording = None;
     for plugin in plugins.iter() {
         if let Some(recording) = recording_plugin_settings(plugin)? {

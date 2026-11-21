@@ -191,7 +191,16 @@ async fn finish_qualification(
     if passed && !crate::testing::wants_passing_diagnostics() {
         return empty_value();
     }
-    let user_message = diagnostic_message(diagnostic_args.view(), builtin)?;
+    let selected = if let Some(argument) = diagnostic_args.first() {
+        let runtime = crate::context::legacy::active();
+        crate::testing::evaluate_selected_figure_diagnostic(runtime.as_ref(), argument).await?
+    } else {
+        None
+    };
+    let (user_message, artifact_receipt) = match selected {
+        Some(selected) => (Some(selected.message), selected.artifact_receipt),
+        None => (diagnostic_message(diagnostic_args.view(), builtin)?, None),
+    };
     let phase = crate::testing::active_test_context()
         .map(|context| context.phase)
         .unwrap_or(ExecutionPhase::TestBody);
@@ -213,6 +222,9 @@ async fn finish_qualification(
         details,
     };
     diagnostic.set_qualification_messages(default_message, user_message);
+    if let Some(receipt) = artifact_receipt {
+        diagnostic.set_local_artifact_receipt(receipt);
+    }
     if passed {
         // Hitting the protocol's diagnostic cap cannot turn a passing
         // qualification into a failed test.

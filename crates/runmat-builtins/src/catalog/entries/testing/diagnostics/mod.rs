@@ -278,20 +278,26 @@ pub const STRING_DIAGNOSTIC_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefi
     effects: &[EffectKind::MayThrow],
     purity: BuiltinPurity::Pure,
 });
-pub const TEST_CASE_LOG_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
-    provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
-    name: "matlab.unittest.TestCase.log",
-    category: "testing/diagnostics",
-    docs: documentation::LOG,
-    descriptor: &TEST_CASE_LOG_DESCRIPTOR,
-    infer: inference::log,
-    effects: &[
-        EffectKind::EnvironmentWrite,
-        EffectKind::Clock,
-        EffectKind::MayThrow,
-    ],
-    purity: BuiltinPurity::Impure,
-});
+pub const TEST_CASE_LOG_CATALOG_ENTRY: BuiltinCatalogEntry = {
+    let mut log = entry(EntryDefinition {
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        name: "matlab.unittest.TestCase.log",
+        category: "testing/diagnostics",
+        docs: documentation::LOG,
+        descriptor: &TEST_CASE_LOG_DESCRIPTOR,
+        infer: inference::log,
+        effects: &[
+            EffectKind::EnvironmentWrite,
+            EffectKind::Clock,
+            EffectKind::FilesystemWrite,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
+        purity: BuiltinPurity::Impure,
+    });
+    log.contract.async_behavior = BuiltinAsyncBehavior::MaySuspend;
+    log
+};
 pub const TEST_CASE_ON_FAILURE_CATALOG_ENTRY: BuiltinCatalogEntry = {
     let mut on_failure = entry(EntryDefinition {
         provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),

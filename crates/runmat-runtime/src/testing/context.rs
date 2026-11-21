@@ -29,6 +29,7 @@ pub(crate) struct ContextState {
     runtime_teardowns: Vec<RuntimeTeardownInvocation>,
     selected_failure_receiver: Option<runmat_value::ObjectInstance>,
     failure_callbacks: Option<super::FailureCallbackRegistry>,
+    local_artifacts: Option<super::LocalTestArtifacts>,
     record_passing: bool,
     passing_commands: usize,
     diagnostic_instruction: Option<(SourceId, Span)>,
@@ -55,6 +56,10 @@ impl TestContextHandle {
         if callbacks.belongs_to(&state.active.execution) {
             state.failure_callbacks = Some(callbacks);
         }
+    }
+
+    pub fn bind_local_artifacts(&self, artifacts: super::LocalTestArtifacts) {
+        self.state.borrow_mut().local_artifacts = Some(artifacts);
     }
 
     pub fn enable_passing_diagnostics(&self) {
@@ -147,6 +152,7 @@ fn install_test_context_for_state(
         runtime_teardowns: Vec::new(),
         selected_failure_receiver: None,
         failure_callbacks: None,
+        local_artifacts: None,
         record_passing: false,
         passing_commands: 0,
         diagnostic_instruction: None,
@@ -164,6 +170,26 @@ fn current_test_context_state() -> Option<Rc<RefCell<ContextState>>> {
         return context.state().test_contexts.borrow().last().cloned();
     }
     TEST_CONTEXT_STACK.with(|stack| stack.borrow().last().cloned())
+}
+
+pub(crate) async fn evaluate_selected_figure_diagnostic(
+    runtime: Option<&crate::context::RuntimeContext>,
+    value: &runmat_value::Value,
+) -> crate::BuiltinResult<Option<super::figure_diagnostic::LocalDiagnostic>> {
+    let Some(runtime) = runtime else {
+        return Ok(None);
+    };
+    let Some(request) = super::figure_diagnostic::FigureDiagnostic::from_value(runtime, value)?
+    else {
+        return Ok(None);
+    };
+    let artifacts = runtime
+        .state()
+        .test_contexts
+        .borrow()
+        .last()
+        .and_then(|state| state.borrow().local_artifacts.clone());
+    Ok(Some(request.evaluate(runtime, artifacts.as_ref()).await))
 }
 
 pub fn record_runtime_teardown(

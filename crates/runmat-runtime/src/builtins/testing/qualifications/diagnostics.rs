@@ -80,7 +80,7 @@ fn string_diagnostic(
     context = true,
     builtin_path = "crate::builtins::testing::qualifications::diagnostics"
 )]
-fn log(
+async fn log(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<Value> {
@@ -94,7 +94,12 @@ fn log(
         }
     };
     validate_test_case(receiver)?;
-    let message = diagnostic_message(diagnostic)?;
+    let selected =
+        crate::testing::evaluate_selected_figure_diagnostic(runtime.as_ref(), diagnostic).await?;
+    let (message, artifact_receipt) = match selected {
+        Some(selected) => (selected.message, selected.artifact_receipt),
+        None => (diagnostic_message(diagnostic)?, None),
+    };
     let phase = crate::testing::active_test_context()
         .map(|context| context.phase)
         .unwrap_or(ExecutionPhase::TestBody);
@@ -109,6 +114,9 @@ fn log(
             value: level.to_string(),
         }],
     };
+    if let Some(receipt) = artifact_receipt {
+        diagnostic.set_local_artifact_receipt(receipt);
+    }
     let epoch_millis = runtime.as_ref().and_then(|runtime| {
         runtime
             .service_ports()
@@ -408,12 +416,12 @@ mod tests {
     }
 
     fn log(args: Vec<Value>) -> BuiltinResult<Value> {
-        super::log(
+        futures::executor::block_on(super::log(
             None,
             crate::execution::RootedValues::new(args)
                 .map_err(|error| error.into_runtime_error())?
                 .into(),
-        )
+        ))
     }
     use crate::testing::ActiveTestContext;
     use runmat_test::context::TestExecutionContext;

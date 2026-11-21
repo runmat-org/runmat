@@ -136,10 +136,11 @@ pub struct RunnerTextOutput {
     pub logging: TestVerbosity,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct TestRunnerOutput {
     pub text: Option<RunnerTextOutput>,
     pub recording: Option<DiagnosticRecordingSettings>,
+    pub artifacts_root: Option<runmat_value::Utf8Text>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -169,6 +170,7 @@ impl TestRunnerOutput {
                 logging: settings.logging,
                 ..DiagnosticRecordingSettings::default()
             }),
+            artifacts_root: None,
         }
     }
 }

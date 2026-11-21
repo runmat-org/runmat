@@ -273,8 +273,12 @@ pub const WITH_TEXT_OUTPUT_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefin
     descriptor: &WITH_TEXT_OUTPUT_DESCRIPTOR,
     infer: inference::with_text_output,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const WITH_NO_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
@@ -283,8 +287,12 @@ pub const WITH_NO_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefini
     descriptor: &WITH_NO_PLUGINS_DESCRIPTOR,
     infer: inference::with_no_plugins,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const WITH_DEFAULT_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
@@ -293,8 +301,12 @@ pub const WITH_DEFAULT_PLUGINS_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryD
     descriptor: &WITH_DEFAULT_PLUGINS_DESCRIPTOR,
     infer: inference::with_text_output,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const TESTRUNNER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
@@ -303,8 +315,12 @@ pub const TESTRUNNER_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition 
     descriptor: &TESTRUNNER_DESCRIPTOR,
     infer: inference::testrunner,
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
-    purity: BuiltinPurity::Pure,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
+    purity: BuiltinPurity::DeterministicReadOnly,
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
     capabilities: &[],
 });
 pub const ADD_PLUGIN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
