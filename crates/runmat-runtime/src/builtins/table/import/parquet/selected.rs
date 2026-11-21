@@ -4,14 +4,12 @@
 //! can select this path. A record-batch row count is not a memory permit.
 use super::*;
 use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
-use crate::execution::RootedValue;
+use crate::execution::{
+    native_parquet::{ParquetArrowReader, ParquetArrowStep, ParquetFooter},
+    RootedValue,
+};
 use ::parquet::{
-    arrow::{
-        arrow_reader::ParquetRecordBatchReader,
-        push_decoder::{ParquetPushDecoder, ParquetPushDecoderBuilder},
-    },
-    file::metadata::{FooterTail, PageIndexPolicy, ParquetMetaData, ParquetMetaDataPushDecoder},
-    DecodeResult,
+    arrow::push_decoder::ParquetPushDecoderBuilder, file::metadata::ParquetMetaData,
 };
 use arrow_array::RecordBatch;
 use bytes::Bytes;
@@ -32,9 +30,7 @@ pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
     file: SelectedPinnedFile<'a>,
     options: ParquetReadOptions,
     projection: projection::TableProjection,
-    decoder: ParquetPushDecoder,
-    group: Option<ParquetRecordBatchReader>,
-    emitted: bool,
+    decoder: ParquetArrowReader,
     finished: bool,
     physical_window: Option<PhysicalWindow>,
 }
@@ -161,9 +157,7 @@ impl<'a> PinnedParquetBatches<'a> {
             file,
             options,
             projection,
-            decoder: decoder.build().map_err(decode)?,
-            group: None,
-            emitted: false,
+            decoder: ParquetArrowReader::new(decoder.build().map_err(decode)?),
             finished: false,
             physical_window,
         })
@@ -203,32 +197,23 @@ impl<'a> PinnedParquetBatches<'a> {
                 .await
                 .map_err(|cause| cause.into_runtime_error_in_context(Some(runtime)))?;
             check()?;
-            if let Some(group) = &mut self.group {
-                if let Some(batch) = group.next() {
-                    let batch = batch.map_err(decode)?;
-                    let value = self
+            match self.decoder.advance().map_err(decode)? {
+                ParquetArrowStep::Batch { batch, .. } => {
+                    return self
                         .convert(runtime, allocation, Some(&batch), rows, check)
-                        .await?;
-                    self.emitted = true;
-                    return Ok(Some(value));
+                        .await
+                        .map(Some);
                 }
-                self.group = None;
-            }
-            match self.decoder.try_next_reader().map_err(decode)? {
-                DecodeResult::Data(group) => {
-                    // The extracted reader owns exactly this row group.
-                    self.decoder.clear_all_ranges();
-                    self.group = Some(group);
-                }
-                DecodeResult::NeedsData(ranges) => {
+                ParquetArrowStep::RowGroup => {}
+                ParquetArrowStep::Ranges(ranges) => {
                     for range in ranges {
                         let bytes = read_range(&self.file, &range, check).await?;
                         self.decoder.push_range(range, bytes).map_err(decode)?;
                     }
                 }
-                DecodeResult::Finished => {
+                ParquetArrowStep::Finished { batch_count } => {
                     self.finished = true;
-                    if self.emitted {
+                    if batch_count != 0 {
                         return Ok(None);
                     }
                     // A zero-row file still contributes its table schema.
@@ -277,52 +262,14 @@ async fn footer(
     file: &SelectedPinnedFile<'_>,
     check: &impl Fn() -> BuiltinResult<()>,
 ) -> BuiltinResult<ParquetMetaData> {
-    let size = file.size();
-    let trailer_range = size
-        .checked_sub(FOOTER_TRAILER_BYTES)
-        .filter(|start| *start >= PARQUET_HEADER_BYTES)
-        .ok_or_else(|| decode("missing Parquet footer trailer"))?..size;
-    let trailer = read_range(file, &trailer_range, check).await?;
-    let tail = FooterTail::try_from(trailer.as_ref()).map_err(decode)?;
-    let metadata_range = metadata_extent(trailer_range.start, tail.metadata_length() as u64)
-        .ok_or_else(|| decode("Parquet footer metadata lies outside the immutable file"))?;
+    let plan = ParquetFooter::new(file.size()).map_err(decode)?;
+    let trailer = read_range(file, &plan.trailer_range(), check).await?;
+    let metadata_range = plan.metadata_range(&trailer).map_err(decode)?;
     let metadata = read_range(file, &metadata_range, check).await?;
     check()?;
-    let mut decoder = ParquetMetaDataPushDecoder::try_new(file.size())
-        .map_err(decode)?
-        .with_page_index_policy(PageIndexPolicy::Skip);
-    decoder.push_range(trailer_range, trailer).map_err(decode)?;
-    decoder
-        .push_range(metadata_range, metadata)
-        .map_err(decode)?;
-    let result = decoder.try_decode().map_err(decode)?;
+    let result = plan.decode(trailer, metadata).map_err(decode)?;
     check()?;
-    match result {
-        DecodeResult::Data(metadata) => Ok(metadata),
-        DecodeResult::NeedsData(_) | DecodeResult::Finished => Err(decode(
-            "Parquet decoder did not consume its admitted metadata extent",
-        )),
-    }
-}
-
-const PARQUET_HEADER_BYTES: u64 = 4;
-const FOOTER_TRAILER_BYTES: u64 = 8;
-
-/// Establish the on-file metadata envelope before Arrow can decode or
-/// allocate it. This bounds offsets, not the parser/storage allocations.
-fn metadata_extent(trailer_start: u64, metadata_bytes: u64) -> Option<Range<u64>> {
-    let start = trailer_start.checked_sub(metadata_bytes)?;
-    (metadata_bytes != 0 && start >= PARQUET_HEADER_BYTES).then_some(start..trailer_start)
-}
-
-#[cfg(test)]
-#[test]
-fn parquet_footer_extent_stays_between_header_and_trailer() {
-    assert_eq!(metadata_extent(56, 20), Some(36..56));
-    assert_eq!(metadata_extent(56, 52), Some(4..56));
-    assert_eq!(metadata_extent(56, 53), None);
-    assert_eq!(metadata_extent(56, 57), None);
-    assert_eq!(metadata_extent(56, 0), None);
+    Ok(result)
 }
 
 async fn read_range(

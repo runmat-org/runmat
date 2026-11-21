@@ -1084,6 +1084,19 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     panic!("selected Parquet folder");
                 };
                 assert_eq!(crate::builtins::table::table_height(result).unwrap(), 7);
+                let variables = crate::builtins::table::table_variables_ref(result)
+                    .unwrap()
+                    .unwrap();
+                let Some(Value::Tensor(ids)) = variables.fields.get("id") else {
+                    panic!("selected Parquet folder preserves physical integer storage");
+                };
+                for (row, expected) in (FIRST..=FIRST + 6).enumerate() {
+                    assert_eq!(
+                        ids.numeric_value_at(row),
+                        Some(NumericScalar::from(IntValue::U64(expected))),
+                        "readall retains selected file and physical row-group order"
+                    );
+                }
                 let recursive = call(
                     &runtime,
                     "parquetDatastore",
