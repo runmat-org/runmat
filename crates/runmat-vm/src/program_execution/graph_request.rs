@@ -227,7 +227,8 @@ fn prepare_selected_bound(
             )?
         };
     }
-    if let Some((facts, method_owner, dispatch)) = selected_method {
+    if let Some((facts, declaration, dispatch)) = selected_method {
+        let method_owner = &declaration.owner;
         let constructor = selected
             .owner_for_binding(facts.constructor())
             .map_err(graph_error)?;
@@ -245,22 +246,26 @@ fn prepare_selected_bound(
         if !Rc::ptr_eq(&facts, issued_facts)
             || method_owner.role != runmat_types::ClassMethodRole::Ordinary
             || method_owner.is_static
-            || body.class_method_owner.as_ref() != Some(&method_owner)
+            || body.class_method_owner.as_ref() != Some(method_owner)
             || match dispatch {
                 runmat_runtime::context::SelectedMethodDispatch::Virtual => {
                     facts.method(&method_owner.method)
                 }
                 runmat_runtime::context::SelectedMethodDispatch::Superclass => {
-                    facts.method_by_owner(&method_owner)
+                    facts.method_by_owner(method_owner)
                 }
             }
-            .is_none_or(|method| method.binding.as_ref() != Some(binding) || method.is_abstract)
+            .is_none_or(|method| {
+                !Arc::ptr_eq(&method.declaration, &declaration)
+                    || method.binding.as_ref() != Some(binding)
+                    || method.is_abstract
+            })
             || !match dispatch {
                 runmat_runtime::context::SelectedMethodDispatch::Virtual => {
-                    product.validates_receiver_method(&facts, &method_owner)
+                    product.validates_receiver_method(&facts, method_owner)
                 }
                 runmat_runtime::context::SelectedMethodDispatch::Superclass => {
-                    product.validates_receiver_owned_method(&facts, &method_owner)
+                    product.validates_receiver_owned_method(&facts, method_owner)
                 }
             }
             || body.selected_source_owner.as_ref().is_none_or(|source| {
@@ -275,8 +280,7 @@ fn prepare_selected_bound(
         runtime = product
             .invocation_runtime(runtime)?
             .with_selected_object_class(facts);
-        runtime =
-            runtime.with_admitted_selected_method_frame(method_owner, binding.clone(), dispatch)?;
+        runtime = runtime.with_admitted_selected_method_frame(declaration, binding, dispatch)?;
     }
     Ok((runtime, view))
 }

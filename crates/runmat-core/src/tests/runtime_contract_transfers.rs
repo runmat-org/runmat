@@ -99,10 +99,7 @@ fn member_inputs_remain_available_to_following_numeric_expressions() {
 fn formatted_display_text_captures_the_authored_disp_method_without_console_or_format_leaks() {
     use runmat_runtime::console::ConsoleStream;
 
-    let mut session = RunMatSession::with_options(false, false).expect("session");
-    let declaration = execute_text_request(
-        &mut session,
-        r#"classdef RuntimeDisplaySample
+    const CLASS: &str = r#"classdef RuntimeDisplaySample
 properties
     amount
 end
@@ -119,19 +116,28 @@ methods
         disp(obj.amount);
     end
 end
-end"#,
-    )
-    .expect("register selected authored display class");
-    assert!(declaration.diagnostics.is_empty(), "{:?}", declaration.diagnostics);
+end"#;
+    let mut session = RunMatSession::with_options(false, false).expect("session");
+    let declaration = execute_text_request(&mut session, CLASS)
+        .expect("register selected authored display class");
+    assert!(
+        declaration.diagnostics.is_empty(),
+        "{:?}",
+        declaration.diagnostics
+    );
 
     let stdout = |out: &abi::ExecutionOutcome| {
-        out.streams.iter().filter(|entry| entry.stream == ConsoleStream::Stdout)
-            .map(|entry| entry.text.as_str()).collect::<String>()
+        out.streams
+            .iter()
+            .filter(|entry| entry.stream == ConsoleStream::Stdout)
+            .map(|entry| entry.text.as_str())
+            .collect::<String>()
     };
     let direct = execute_text_request(
         &mut session,
         "format('bank'); sample = RuntimeDisplaySample(12.5); disp(sample);",
-    ).expect("normal disp dispatch");
+    )
+    .expect("normal disp dispatch");
     assert!(direct.diagnostics.is_empty(), "{:?}", direct.diagnostics);
     assert_eq!(stdout(&direct), "authored prefix\n12.50\n");
 
@@ -148,9 +154,92 @@ catch failure
 end
 assert(caught);
 disp(12.5);"#,
-    ).expect("capture selected authored disp");
-    assert!(captured.diagnostics.is_empty(), "{:?}", captured.diagnostics);
+    )
+    .expect("capture selected authored disp");
+    assert!(
+        captured.diagnostics.is_empty(),
+        "{:?}",
+        captured.diagnostics
+    );
     let ordinary = execute_text_request(&mut session, "format long; disp(12.5);")
         .expect("ordinary format after authored capture");
     assert_eq!(stdout(&captured), stdout(&ordinary));
+    drop((ordinary, captured, direct, declaration, session));
+
+    // The interactive class above can use ordinary named dispatch. A
+    // separately compiled companion supplies the exact leased receiver and
+    // bound method required by a finite executable invocation.
+    run_deep_semantic_test(|| {
+        with_filesystem_and_gc(|| {
+            use runmat_runtime::context::{
+                host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
+                RuntimeParallelService,
+            };
+
+            struct Allocation(ManagedHostEffectLedger);
+            impl RuntimeParallelService for Allocation {
+                fn supports(&self, _: ParallelCapability) -> bool {
+                    false
+                }
+
+                fn placement_resources(&self) -> RuntimeParallelResources {
+                    let snapshot = self.0.snapshot();
+                    RuntimeParallelResources {
+                        memory_available_bytes: Some(snapshot.free_bytes()),
+                        epoch: snapshot.epoch,
+                        ..Default::default()
+                    }
+                }
+
+                fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                    Some(self.0.clone())
+                }
+            }
+
+            let directory = tempfile::TempDir::new().expect("selected companion directory");
+            std::fs::write(directory.path().join("RuntimeDisplaySample.m"), CLASS)
+                .expect("install exact authored display companion");
+            let driver = "function [sample, text] = selectDisplay(sample)\n if nargin == 0\n sample = RuntimeDisplaySample(12.5);\n text = \"\";\n else\n text = formattedDisplayText(sample, 'NumericFormat', 'bank');\n end\nend\n";
+            let source = directory.path().join("selectDisplay.m");
+            std::fs::write(&source, driver).expect("write selected display driver");
+            let _cwd = push_cwd(directory.path());
+            let mut session = RunMatSession::with_options(false, false).expect("finite session");
+            let unit = block_on(session.compile_executable_unit(
+                ExecutableSource::frozen(
+                    "selected-display@1",
+                    "selectDisplay.m",
+                    source.to_string_lossy(),
+                    driver,
+                ),
+                None,
+            ))
+            .expect("compile exact selected display product");
+            let control = InvocationControl::default();
+            let mut construct = crate::ProcedureInvocation::function("selectDisplay", Vec::new());
+            construct.requested_outputs = 2;
+            let constructed = block_on(session.invoke_executable(&unit, construct, &control))
+                .expect("issue the exact authored object before finite execution");
+            let [sample @ Value::Object(object), Value::String(_)] = constructed.as_slice() else {
+                panic!("expected selected scalar display object")
+            };
+            assert!(object.selected_class().is_some());
+
+            let ledger = ManagedHostEffectLedger::new(64 * 1024 * 1024);
+            session.install_parallel_service(std::rc::Rc::new(Allocation(ledger.clone())));
+            let mut capture =
+                crate::ProcedureInvocation::function("selectDisplay", vec![sample.clone()]);
+            capture.requested_outputs = 2;
+            let captured = block_on(session.invoke_executable(&unit, capture, &control))
+                .expect("capture one exact authored disp under the original finite grant");
+            let [_, Value::String(text)] = captured.as_slice() else {
+                panic!("expected captured scalar text")
+            };
+            assert_eq!(text.as_str(), Some("authored prefix\n12.50\n"));
+            assert!(text.has_retained_claim());
+            let snapshot = ledger.snapshot();
+            assert!(snapshot.peak_claimed_bytes > 0);
+            assert!(snapshot.peak_claimed_bytes <= snapshot.peak_reserved_bytes);
+            assert!(snapshot.peak_reserved_bytes <= snapshot.capacity_bytes);
+        })
+    });
 }

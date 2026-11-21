@@ -1,6 +1,6 @@
 //! Captured entries retain their collection allocation through consumption.
 
-use super::ConsoleEntry;
+use super::{ConsoleEntry, ConsoleStream};
 use crate::context::overlay_storage::{AdmittedOverlayIntoIter, AdmittedOverlayVec};
 use std::ops::Deref;
 
@@ -15,6 +15,18 @@ impl CapturedConsoleEntries {
 
     pub(crate) fn into_storage(self) -> AdmittedOverlayVec<ConsoleEntry> {
         self.storage
+    }
+
+    /// Materialize stdout and stderr in their recorded order; control
+    /// entries are never text. This borrows completed entries, not the
+    /// callback that produced them.
+    pub(crate) fn write_text(&self, out: &mut dyn std::fmt::Write) -> std::fmt::Result {
+        for entry in self.iter() {
+            if matches!(entry.stream, ConsoleStream::Stdout | ConsoleStream::Stderr) {
+                out.write_str(entry.text.as_str())?;
+            }
+        }
+        Ok(())
     }
 }
 

@@ -282,6 +282,67 @@ fn formatted_display_text_admits_exact_scalar_text_and_retires_last_alias() {
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
         assert_eq!(get_display_format(), FormatMode::Long);
     }
+
+    // Exercise the capture owner itself under managed policy. Formatting the
+    // completed entries must not run either producer again or disturb the
+    // parent presentation and capture stack.
+    let authority = CapturedHostAllocation::capture(&runtime).unwrap();
+    let (outer, captured) = runtime
+        .with_formatted_display_capture(
+            DisplayPresentation {
+                numeric: FormatMode::Bank,
+                ..Default::default()
+            },
+            &authority,
+        )
+        .unwrap();
+    let calls = std::cell::Cell::new(0);
+    let (inner_text, outer_calls) =
+        futures::executor::block_on(outer.construct_result_unboxed(|selected| {
+            let calls = &calls;
+            async move {
+                calls.set(calls.get() + 1);
+                assert_eq!(get_display_format(), FormatMode::Bank);
+                crate::console::record_console_output(ConsoleStream::Stdout, "outer é\n")?;
+                disp_builtin(
+                    Value::Num(12.5),
+                    test_support::builtin_arguments(Vec::new()),
+                )
+                .await?;
+                let inner_authority = CapturedHostAllocation::capture(&selected).unwrap();
+                let (inner, captured) = selected.with_formatted_display_capture(
+                    DisplayPresentation {
+                        numeric: FormatMode::ShortE,
+                        ..Default::default()
+                    },
+                    &inner_authority,
+                )?;
+                inner
+                    .construct_result_unboxed(|_| async {
+                        calls.set(calls.get() + 1);
+                        assert_eq!(get_display_format(), FormatMode::ShortE);
+                        crate::console::record_console_output(ConsoleStream::Stderr, "inner 🙂\n")?;
+                        Ok(())
+                    })
+                    .await?;
+                let text =
+                    formatted_text::finish_captured_display(&selected, &inner_authority, captured)?;
+                assert_eq!(get_display_format(), FormatMode::Bank);
+                crate::console::record_console_output(ConsoleStream::Stdout, "outer resume\n")?;
+                Ok((text, calls.get()))
+            }
+        }))
+        .unwrap();
+    let outer_text =
+        formatted_text::finish_captured_display(&runtime, &authority, captured).unwrap();
+    assert_eq!(outer_calls, 2);
+    assert_eq!(calls.get(), 2);
+    assert_eq!(inner_text, Value::string("inner 🙂\n"));
+    assert_eq!(outer_text, Value::string("outer é\n12.50\nouter resume\n"));
+    assert_eq!(get_display_format(), FormatMode::Long);
+    drop((inner_text, outer_text));
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert!(crate::console::take_thread_buffer().is_empty());
 }
 

@@ -145,6 +145,19 @@ pub fn class_access_context() -> Option<ClassAccessIdentity> {
     current_class_access_context()
 }
 
+pub(crate) fn with_selected_class_access<T>(
+    runtime: &RuntimeContext,
+    read: impl FnOnce(Option<&ClassIdentity>) -> T,
+) -> T {
+    let projection = runtime.selected_call_projection();
+    let projection = projection.borrow();
+    if let Some(access) = projection.class_access_ref() {
+        return read(access);
+    }
+    drop(projection);
+    read(runtime.state().call.borrow().class_access.as_ref())
+}
+
 /// Return `true` when the passed value is a GPU-resident tensor handle.
 pub fn is_gpu_value(value: &Value) -> bool {
     matches!(value, Value::GpuTensor(_))

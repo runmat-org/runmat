@@ -323,14 +323,14 @@ pub(in crate::session) fn install_bound_invoker(
                     evaluator.dynamic_admission_port_for_selected_body(selected_body)?;
                 let source_evaluation = evaluator
                     .source_evaluation_for_selected_body(dynamic_admission.clone());
-                let owner = selected_body.class_method_owner.clone();
+                let owner = selected_body.class_method_owner.as_ref();
                 let selected_product = selected_body.selected_class_product.clone();
                 let (runtime, selected_method) =
                     selected.prepare_selected_receiver_method(runtime, &binding)?;
                 let (runtime, super_body_owner) =
                     runtime.take_retained_super_body_for(&binding)?;
                 let super_body = if let Some(expected) = super_body_owner {
-                    if owner.as_ref() != Some(&expected)
+                    if owner != Some(&expected)
                         || expected.role != runmat_types::ClassMethodRole::Constructor
                         || expected.is_static
                     {
@@ -371,12 +371,12 @@ pub(in crate::session) fn install_bound_invoker(
                     .clone()
                     .with_source_evaluation(source_evaluation);
                 let runtime = runtime.with_service_ports(ports);
-                let runtime = if owner.as_ref().is_some_and(|owner| {
+                let runtime = if owner.is_some_and(|owner| {
                     owner.role == runmat_types::ClassMethodRole::Constructor
                 }) {
                     runtime
                 } else {
-                    runtime.with_constructor_receiver_for_method(owner.as_ref())?
+                    runtime.with_constructor_receiver_for_method(owner)?
                 };
                 let receipt = selected_body
                     .selected_executable_product
@@ -476,7 +476,7 @@ pub(in crate::session) fn install_bound_invoker(
                 } else if let Some(owner) = owner.filter(|owner| {
                     owner.role == runmat_types::ClassMethodRole::Constructor
                 }) {
-                    BoundInvocationKind::Constructor(owner)
+                    BoundInvocationKind::Constructor(owner.clone())
                 } else {
                     BoundInvocationKind::Ordinary
                 };

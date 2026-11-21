@@ -14,6 +14,7 @@ use crate::context::host_allocation::{
     HostAllocationError,
 };
 use crate::context::RuntimeContext;
+use crate::object::protocol::{RetainedInstanceSelection, RetainedObjectMethod};
 use crate::{BuiltinResult, RuntimeError};
 use std::future::{poll_fn, Future};
 
@@ -63,8 +64,30 @@ pub(super) async fn formatted_display_text_builtin(
         return Ok(Value::String(text.into()));
     }
     if let Some((runtime, authority)) = selected.filter(|(_, authority)| authority.is_managed()) {
-        let _entry = runtime.enter();
-        if admits_default_preview(&value, runtime)? {
+        let selection = if matches!(&value, Value::Object(_) | Value::HandleObject(_)) {
+            crate::class_registry::validate_bootstrapped_value_receiver(Some(runtime), &value)?;
+            crate::object::protocol::select_retained_instance_method(runtime, &value, "disp")?
+        } else {
+            RetainedInstanceSelection::Unselected
+        };
+        let preview = match selection {
+            RetainedInstanceSelection::Selected(method) => {
+                return capture_authored_disp(runtime, authority, &value, style, Some(method))
+                    .await?
+                    .ok_or_else(|| {
+                        crate::runtime_error::semantic_error(
+                            "SelectedObjectMethodMissing",
+                            "selected authored display produced no dispatch",
+                        )
+                    });
+            }
+            RetainedInstanceSelection::Absent => true,
+            RetainedInstanceSelection::Unselected => {
+                let _entry = runtime.enter();
+                admits_default_preview(&value)?
+            }
+        };
+        if preview {
             let text = super::with_finite_preview(
                 runtime,
                 authority,
@@ -89,7 +112,8 @@ pub(super) async fn formatted_display_text_builtin(
     if let Some((runtime, authority)) =
         selected.filter(|_| matches!(&value, Value::Object(_) | Value::HandleObject(_)))
     {
-        if let Some(result) = capture_authored_disp(runtime, authority, &value, style).await? {
+        if let Some(result) = capture_authored_disp(runtime, authority, &value, style, None).await?
+        {
             return Ok(result);
         }
     }
@@ -115,18 +139,12 @@ pub(super) async fn formatted_display_text_builtin(
     Ok(Value::string(captured))
 }
 
-fn admits_default_preview(value: &Value, runtime: &RuntimeContext) -> BuiltinResult<bool> {
+fn admits_default_preview(value: &Value) -> BuiltinResult<bool> {
     match value {
-        Value::Object(object) => {
-            crate::class_registry::validate_bootstrapped_value_receiver(Some(runtime), value)?;
-            Ok(
-                !crate::object::protocol::selected_receiver_has_authority(value)?
-                    && !crate::class_registry::has_named_instance_method(
-                        object.class_name(),
-                        "disp",
-                    ),
-            )
-        }
+        Value::Object(object) => Ok(
+            !crate::object::protocol::selected_receiver_has_authority(value)?
+                && !crate::class_registry::has_named_instance_method(object.class_name(), "disp"),
+        ),
         Value::HandleObject(_) => Ok(false),
         _ => Ok(true),
     }
@@ -137,39 +155,68 @@ async fn capture_authored_disp(
     authority: &CapturedHostAllocation,
     value: &Value,
     style: DisplayPresentation,
+    method: Option<RetainedObjectMethod<'_>>,
 ) -> BuiltinResult<Option<Value>> {
     let allocation_error = |error| allocation_error(runtime, error);
-    let (selected, capture) = runtime.with_formatted_display_capture(style)?;
-    let dispatch = selected.scope(async {
-        let args = BuiltinArguments::from_borrowed(std::slice::from_ref(value), Some(&selected))?;
-        crate::dispatcher::try_call_retained_instance_method_sequence(
-            "disp",
-            &args,
-            Some(0),
-            Some(&selected),
+    let (selected, capture) = runtime.with_formatted_display_capture(style, authority)?;
+    let dispatched = {
+        let dispatch = selected.construct_result_unboxed(|selected| async move {
+            match method {
+                Some(method) => {
+                    crate::object::protocol::invoke_retained_instance_method(&selected, method, 0)
+                        .await
+                        .map(Some)
+                }
+                None => {
+                    let args = BuiltinArguments::from_borrowed(
+                        std::slice::from_ref(value),
+                        Some(&selected),
+                    )?;
+                    crate::dispatcher::try_call_retained_instance_method_sequence(
+                        "disp",
+                        &args,
+                        Some(0),
+                        Some(&selected),
+                    )
+                    .await
+                }
+            }
+        });
+        let mut dispatch = std::pin::pin!(dispatch);
+        let cancellation = authority.cancellation_token();
+        crate::execution::await_cancellable_with_token(
+            &cancellation,
+            poll_fn(|cx| {
+                authority.check(runtime).map_err(allocation_error)?;
+                let result = dispatch.as_mut().poll(cx);
+                authority.check(runtime).map_err(allocation_error)?;
+                result
+            }),
         )
         .await
-    });
-    let mut dispatch = std::pin::pin!(dispatch);
-    let cancellation = authority.cancellation_token();
-    let dispatched = crate::execution::await_cancellable_with_token(
-        &cancellation,
-        poll_fn(|cx| {
-            authority.check(runtime).map_err(allocation_error)?;
-            let result = dispatch.as_mut().poll(cx);
-            authority.check(runtime).map_err(allocation_error)?;
-            result
-        }),
-    )
-    .await
-    .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))??;
+        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))??
+        .is_some()
+    };
     authority.check(runtime).map_err(allocation_error)?;
-    if dispatched.is_none() {
+    if !dispatched {
         return Ok(None);
     }
-    let text = capture.finish_text()?;
+    let text = finish_captured_display(runtime, authority, capture)?;
     authority.check(runtime).map_err(allocation_error)?;
-    Ok(Some(Value::string(text)))
+    Ok(Some(text))
+}
+
+pub(super) fn finish_captured_display(
+    runtime: &RuntimeContext,
+    authority: &CapturedHostAllocation,
+    capture: crate::console::CaptureLease,
+) -> BuiltinResult<Value> {
+    if authority.is_managed() {
+        let entries = capture.finish();
+        let text = materialize::write(runtime, authority, |out| entries.write_text(out))?;
+        return Ok(Value::String(text.into()));
+    }
+    Ok(Value::string(capture.finish_text()?))
 }
 
 fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> RuntimeError {

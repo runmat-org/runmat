@@ -81,7 +81,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
             heading: "Workspace limits",
             paragraphs: &[
                 "Managed execution uses the same display layout for host numbers, text, logical arrays, supported cell and struct values, and tables with supported columns. The result keeps the rendered line endings and any markup in the input text. The workspace must have room for the result and any layout scratch.",
-                "Authored disp methods, device-resident values and values without a bounded renderer require an unbounded host workspace.",
+                "A scalar object with an executable disp method retained by its exact class can capture that method's output under the caller's workspace limit. The method's operations remain subject to the same limit. Legacy name-based dispatch, device-resident values, and values without a bounded renderer require an unbounded host workspace.",
             ],
         },
     ],
