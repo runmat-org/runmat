@@ -425,6 +425,71 @@ impl SelectedPinnedInputView {
         })
     }
 
+    /// Weak identity of this exact pinned-input generation. A deferred host
+    /// plan can check it later without keeping the selected provider alive.
+    pub fn input_generation(&self) -> io::Result<std::sync::Weak<()>> {
+        self.revalidate()?;
+        Ok(self
+            .scope
+            .pinned_inputs
+            .as_ref()
+            .ok_or_else(pinned_scope_required)?
+            .input_generation())
+    }
+
+    pub fn resolve_path(&self, path: &Path) -> io::Result<PathBuf> {
+        self.revalidate()?;
+        let provider = self
+            .scope
+            .pinned_inputs
+            .as_ref()
+            .ok_or_else(pinned_scope_required)?;
+        if provider.path_namespace().is_absolute(path) {
+            Ok(path.to_owned())
+        } else {
+            Ok(self.directory.join(path))
+        }
+    }
+
+    /// Prove that this path is an explicit immutable input, without reading
+    /// its bytes or accepting a same-name dependency or output.
+    pub async fn require_explicit_file(&self, path: &Path) -> io::Result<()> {
+        let absolute = self.resolve_path(path)?;
+        let provider = self
+            .scope
+            .pinned_inputs
+            .as_ref()
+            .ok_or_else(pinned_scope_required)?;
+        let mut lookup = std::pin::pin!(provider.require_explicit_file(&absolute));
+        poll_fn(|cx| {
+            self.revalidate()?;
+            let result = lookup.as_mut().poll(cx);
+            self.revalidate()?;
+            result
+        })
+        .await
+    }
+
+    /// Poll work under the original pinned filesystem with write permission
+    /// removed. No ambient provider or output authority can replace it.
+    pub async fn run_readonly<F: Future>(&self, future: F) -> io::Result<F::Output> {
+        self.revalidate()?;
+        let capture = CapturedReadScope {
+            original: self.scope.invocation_provider.clone(),
+            selected: self.scope.clone(),
+            original_selection: false,
+        }
+        .attenuated()?;
+        let mut execution = std::pin::pin!(capture.run(future));
+        poll_fn(|cx| {
+            self.revalidate()?;
+            let result = execution.as_mut().poll(cx);
+            self.revalidate()?;
+            result
+        })
+        .await
+    }
+
     /// Read one explicit manifest entry. Neither new outputs nor mounted
     /// dependencies can satisfy this read.
     pub async fn read(&self, path: &Path, limit: u64) -> io::Result<Vec<u8>> {

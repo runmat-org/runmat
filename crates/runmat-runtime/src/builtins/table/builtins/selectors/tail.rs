@@ -39,9 +39,30 @@ pub(super) async fn evaluate(
         if object.is_class(runmat_types::standard::TALL) {
             let result = super::super::tall::tail_tall(runtime, object, limit)?;
             if outputs == Some(0) {
-                let preview = super::super::tall::gather_tall(runtime, &result)?
+                let runtime = runtime.expect("tail plan requires selected runtime");
+                let allocation = |source| {
+                    host_allocation_runtime_error(
+                        Some(runtime),
+                        "RunMat:tail:HostAllocation",
+                        "tail: the tall preview lost its selected authority",
+                        source,
+                    )
+                };
+                let owner = CapturedHostAllocation::capture(runtime).map_err(allocation)?;
+                let preview = super::super::tall::gather_tall(Some(runtime), &result)
+                    .await?
                     .ok_or_else(|| invalid("the deferred row selection has no tall plan"))?;
-                return display(runtime, preview).await;
+                let _scope = runtime.enter();
+                owner.check(runtime).map_err(allocation)?;
+                let lines = crate::builtins::io::disp::format_for_disp(preview.value());
+                if !lines.is_empty() {
+                    crate::console::record_console_line_guarded(
+                        crate::console::ConsoleStream::Stdout,
+                        lines.join("\n"),
+                        &|| owner.check(runtime),
+                    )?;
+                }
+                return Ok(Value::output_list(Vec::new()));
             }
             return Ok(result);
         }

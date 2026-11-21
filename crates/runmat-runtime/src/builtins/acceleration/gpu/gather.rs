@@ -66,42 +66,37 @@ fn gather_error_with_message(
 async fn gather_builtin(
     runtime: Option<crate::context::RuntimeContext>,
     args: crate::call::BuiltinArguments,
-) -> crate::BuiltinResult<Value> {
-    let eval = evaluate_arguments(args.view(), runtime.as_ref()).await?;
-    let len = eval.len();
-    if let Some(out_count) = crate::output_count::current_output_count() {
-        if out_count == 0 {
-            return Ok(Value::output_list(Vec::new()));
+) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    let GatherResult {
+        mut outputs,
+        _roots,
+    } = evaluate_arguments(args.view(), runtime.as_ref()).await?;
+    let len = outputs.len();
+    let result = match crate::output_count::current_output_count_in(runtime.as_ref()) {
+        Some(0) => Value::output_list(Vec::new()),
+        Some(count) if len == 1 && count > 1 => {
+            return Err(gather_error(&GATHER_ERROR_TOO_MANY_OUTPUTS));
         }
-        if len == 1 {
-            if out_count > 1 {
-                return Err(gather_error(&GATHER_ERROR_TOO_MANY_OUTPUTS).into());
-            }
-            return Ok(Value::output_list(vec![eval.into_first()]));
+        Some(count) if len != count => {
+            return Err(gather_error(&GATHER_ERROR_OUTPUT_COUNT_MISMATCH));
         }
-        if out_count != len {
-            return Err(gather_error(&GATHER_ERROR_OUTPUT_COUNT_MISMATCH).into());
-        }
-        return Ok(Value::output_list(eval.into_outputs()));
-    }
-    if len == 1 {
-        Ok(eval.into_first())
-    } else {
-        Ok(Value::output_list(eval.into_outputs()))
-    }
+        Some(_) => Value::output_list(outputs),
+        None if len == 1 => outputs.pop().expect("checked single output"),
+        None => Value::output_list(outputs),
+    };
+    // File callback results can contain GC values that are owned by no
+    // input. Keep their roots through completion of the result sequence.
+    crate::execution::RootedValue::in_optional_context(result, runtime.as_ref())
 }
 
 /// Combined gather result used by single- and multi-output call sites.
 #[derive(Debug, Clone)]
 pub struct GatherResult {
     outputs: Vec<Value>,
+    _roots: Vec<crate::execution::RootedValueLease>,
 }
 
 impl GatherResult {
-    fn new(outputs: Vec<Value>) -> Self {
-        Self { outputs }
-    }
-
     /// Number of gathered outputs.
     pub fn len(&self) -> usize {
         self.outputs.len()
@@ -148,19 +143,25 @@ async fn evaluate_arguments(
         return Err(gather_error(&GATHER_ERROR_NOT_ENOUGH_INPUTS).into());
     }
     let mut outputs = Vec::with_capacity(args.len());
+    let mut roots = Vec::new();
     for value in args {
-        outputs.push(gather_argument(value, runtime).await?);
+        if let Some(materialized) =
+            crate::builtins::table::builtins::gather_tall(runtime, value).await?
+        {
+            let (output, lease) = materialized.into_value_and_lease();
+            outputs.push(output);
+            roots.push(lease);
+        } else {
+            outputs.push(gather_argument(value).await?);
+        }
     }
-    Ok(GatherResult::new(outputs))
+    Ok(GatherResult {
+        outputs,
+        _roots: roots,
+    })
 }
 
-async fn gather_argument(
-    value: &Value,
-    runtime: Option<&crate::context::RuntimeContext>,
-) -> crate::BuiltinResult<Value> {
-    if let Some(materialized) = crate::builtins::table::builtins::gather_tall(runtime, value)? {
-        return Ok(materialized);
-    }
+async fn gather_argument(value: &Value) -> crate::BuiltinResult<Value> {
     if !matches!(value, Value::GpuTensor(_)) && crate::dispatcher::value_contains_gpu(value) {
         crate::compatibility::ensure_builtin_extension_enabled(
             &GATHER_CONTAINER_EXTENSION,
@@ -177,7 +178,9 @@ pub(crate) mod tests {
     use futures::executor::block_on;
 
     async fn gather_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
-        super::gather_builtin(crate::context::legacy::active(), args).await
+        super::gather_builtin(crate::context::legacy::active(), args)
+            .await
+            .map(|value| value.into_value_and_lease().0)
     }
     use runmat_accelerate_api::HostTensorView;
     use runmat_value::{CellArray, Tensor};

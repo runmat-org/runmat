@@ -12,11 +12,12 @@ use std::{
     collections::BTreeMap,
     io::{self, Cursor, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 
 pub struct PinnedFsProvider {
     base: Arc<dyn FsProvider>,
+    input_generation: Arc<()>,
     snapshot: String,
     inventory: Inventory,
     outputs: super::output::OutputRegistry,
@@ -72,10 +73,26 @@ impl PinnedFsProvider {
     fn with_inventory(base: Arc<dyn FsProvider>, snapshot: String, inventory: Inventory) -> Self {
         Self {
             base,
+            input_generation: Arc::new(()),
             snapshot,
             inventory,
             outputs: Arc::new(Mutex::new(BTreeMap::new())),
             mounts: Default::default(),
+        }
+    }
+
+    pub(crate) fn input_generation(&self) -> Weak<()> {
+        Arc::downgrade(&self.input_generation)
+    }
+
+    pub(crate) async fn require_explicit_file(&self, path: &Path) -> io::Result<()> {
+        match self.input(&normalize(path)?).await? {
+            Some(PinnedEntry {
+                content: PinnedContent::File { .. },
+                ..
+            }) => Ok(()),
+            Some(_) => Err(denied("input is a directory")),
+            None => Err(missing()),
         }
     }
     /// Read only a file explicitly in the input snapshot. Unlike ordinary

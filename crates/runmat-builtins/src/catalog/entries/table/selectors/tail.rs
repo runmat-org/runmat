@@ -85,7 +85,8 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
                 "With finite host memory, table and timetable subsets retain their original properties through admitted column and row-axis owners. Named rows are selected by ordinal, and datetime or duration row times are selected without extrapolation. Empty-width tables retain their row count. Dense numeric, logical, text and cell columns use the admitted indexing path; sparse columns stay sparse.",
                 "For categorical arrays, the selected rows retain the category dictionary and its ordering. With finite host memory, RunMat selects the codes through the same indexed path for standalone categorical arrays and categorical table variables.",
                 "Display still requires an unrestricted workspace. The finite tabular route requires canonical property storage and datetime or duration timetable axes. Nested table variables and variables without an indexing or temporal row owner remain unsupported.",
-                "For a tall array backed by an in-memory source or a row-wise `arrayDatastore`, `B = tail(A, k)` creates a deferred suffix. Call `gather(B)` to read those rows, or call `tail(A, k)` without an output to display them. File-backed tall sources are unavailable in this path.",
+                "For a tall array backed by an in-memory source or a row-wise `arrayDatastore`, `B = tail(A, k)` creates a deferred suffix. Call `gather(B)` to read those rows, or call `tail(A, k)` without an output to display them.",
+                "An explicitly pinned file-mode `fileDatastore` with its default nonuniform output yields one cell per file. Assigned `tail` defers reading. At gather or display, the selected reader processes every file in source order; RunMat retains only the requested trailing cells. Each reader call may load its complete file. This route requires an unrestricted session and the original pinned input selection. Uniform, partial-file, and Parquet datastore sources are unavailable.",
                 "From the client, use `B = tail(D, k)` to select the last global rows of a distributed numeric or logical array whose native owner retains every partition. The result stays distributed. This form requires an unrestricted workspace and supports replicated arrays and one-dimensional block and cyclic distributions. Two-dimensional block-cyclic and custom distributions do not support this form.",
                 "Call `tail(D, k)` without an output to display just the selected rows if the owner permits materialization and they fit the console preview budget. The call leaves `ans` unchanged and creates no distributed value.",
             ],
@@ -131,7 +132,7 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     contract: BuiltinContractDeclaration {
         maturity: BuiltinContractMaturity::Incomplete,
         purity: BuiltinPurity::Impure,
-        effects: &[EffectKind::UserInterface, EffectKind::MaySuspend, EffectKind::MayThrow],
+        effects: &[EffectKind::UserInterface, EffectKind::FilesystemRead, EffectKind::HostCallback, EffectKind::MaySuspend, EffectKind::MayThrow],
         ..super::HEAD_ENTRY.contract
     },
     placement: BuiltinPlacementContract {

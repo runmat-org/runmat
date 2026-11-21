@@ -1,6 +1,6 @@
 //! Session-owned host tall sources and their explicit evaluation boundary.
 
-use runmat_builtins::ARRAY_DATASTORE_CLASS;
+use runmat_builtins::{ARRAY_DATASTORE_CLASS, FILE_DATASTORE_CLASS};
 use runmat_macros::runtime_builtin;
 use runmat_types::{standard, StaticClassIdentity};
 use runmat_value::{DeferredTallEvaluation, DeferredTallPlan, ObjectInstance, Value};
@@ -10,6 +10,8 @@ use crate::context::{
     RuntimeContext,
 };
 use crate::{build_runtime_error, BuiltinResult, RuntimeError};
+
+mod file_datastore;
 
 #[runtime_builtin(
     name = "tall",
@@ -24,6 +26,12 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
         "tall",
     )?;
     let (runtime, captured) = require_unbounded_session(runtime.as_ref(), "tall")?;
+    if let Value::Object(descriptor) = &source {
+        if descriptor.is_class(FILE_DATASTORE_CLASS) {
+            let plan = file_datastore::capture(runtime, &captured, descriptor.clone())?;
+            return publish_plan(runtime, &captured, plan);
+        }
+    }
     let datastore =
         matches!(&source, Value::Object(object) if object.is_class(ARRAY_DATASTORE_CLASS));
     let data = if datastore {
@@ -61,11 +69,19 @@ pub(crate) fn tall_builtin(runtime: Option<RuntimeContext>, source: Value) -> Bu
     } else {
         DeferredTallPlan::in_memory(runtime.session_lease(), source, class)
     };
+    publish_plan(runtime, &captured, plan)
+}
+
+fn publish_plan(
+    runtime: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    plan: DeferredTallPlan,
+) -> BuiltinResult<Value> {
     let object = ObjectInstance::new(standard::TALL.display_name()).with_deferred_tall(plan);
     let rooted = crate::execution::RootedValue::in_captured_context(
         Value::Object(object),
         runtime,
-        &captured,
+        captured,
     )?;
     Ok(rooted.into_value_and_lease().0)
 }
@@ -154,10 +170,10 @@ fn source_class(source: &Value) -> Option<StaticClassIdentity> {
     .find(|class| class.display_name() == actual)
 }
 
-pub(crate) fn gather_tall(
+pub(crate) async fn gather_tall(
     runtime: Option<&RuntimeContext>,
     value: &Value,
-) -> Result<Option<Value>, RuntimeError> {
+) -> Result<Option<crate::execution::RootedValue>, RuntimeError> {
     let Value::Object(object) = value else {
         return Ok(None);
     };
@@ -165,6 +181,11 @@ pub(crate) fn gather_tall(
         return Ok(None);
     }
     let (runtime, captured) = require_unbounded_session(runtime, "gather")?;
+    let source =
+        crate::execution::RootedValue::in_captured_context(value.clone(), runtime, &captured)?;
+    let Value::Object(object) = source.value() else {
+        unreachable!("rooted object")
+    };
     let plan = object.deferred_tall().ok_or_else(|| {
         error(
             "gather",
@@ -185,10 +206,38 @@ pub(crate) fn gather_tall(
         .check(runtime)
         .map_err(|source| allocation_error(runtime, "gather", source))?;
     let materialized = match prepared {
-        DeferredTallEvaluation::Borrowed(value) => value.clone(),
-        DeferredTallEvaluation::Logical(value) => Value::Bool(value),
+        DeferredTallEvaluation::Borrowed(value) => {
+            crate::execution::RootedValue::in_captured_context(value.clone(), runtime, &captured)?
+        }
+        DeferredTallEvaluation::Logical(value) => {
+            crate::execution::RootedValue::in_captured_context(
+                Value::Bool(value),
+                runtime,
+                &captured,
+            )?
+        }
         DeferredTallEvaluation::RowSuffix { source, count } => {
-            super::selectors::select_tail_rows(Some(runtime), source.clone(), count)?
+            let suffix = super::selectors::select_tail_rows(Some(runtime), source.clone(), count)?;
+            crate::execution::RootedValue::in_captured_context(suffix, runtime, &captured)?
+        }
+        DeferredTallEvaluation::FileDatastore {
+            descriptor,
+            input_generation,
+            paths,
+            builtin_reader,
+            suffix_rows,
+        } => {
+            runtime
+                .scope(file_datastore::evaluate(
+                    runtime,
+                    &captured,
+                    descriptor,
+                    input_generation,
+                    paths,
+                    builtin_reader,
+                    suffix_rows,
+                ))
+                .await?
         }
     };
     captured
@@ -274,6 +323,14 @@ fn error(caller: &'static str, identifier: &'static str, message: &'static str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gather_tall(
+        runtime: Option<&RuntimeContext>,
+        value: &Value,
+    ) -> BuiltinResult<Option<Value>> {
+        futures::executor::block_on(super::gather_tall(runtime, value))
+            .map(|value| value.map(|value| value.into_value_and_lease().0))
+    }
     use crate::context::{
         host_effect::ManagedHostEffectLedger, ParallelCapability, RuntimeParallelResources,
         RuntimeParallelService, RuntimeServicePorts,

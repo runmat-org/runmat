@@ -55,7 +55,8 @@ pub const TALL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             paragraphs: &[
                 "Pass a dense host numeric or logical array, a table, or a timetable. The tall value shares the source data until you gather it.",
                 "To use a datastore for one of those sources, create `ds = arrayDatastore(A,'OutputType','same')` and call `T = tall(ds)`. Use iteration dimension 1. Gather returns the complete source in row order without changing its class.",
-                "Gather the value before saving it, querying its size, or applying a table predicate. Other datastore inputs and finite-managed execution are unsupported.",
+                "In an unrestricted session with an existing pinned input selection, a file-mode `fileDatastore` over explicit files can use its selected reader. With default nonuniform output, each file contributes one cell. `tall(ds)` does not read the files or invoke the reader; `gather(tail(T,k))` reads every file and keeps only the trailing `k` cells.",
+                "Gather the value before saving it, querying its size, or applying a table predicate. Uniform and partial-file readers, other datastore sources, and finite-managed tall execution remain unsupported.",
             ],
         }],
         examples: &[BuiltinExample {

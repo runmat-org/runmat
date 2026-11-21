@@ -1,8 +1,9 @@
 //! Typed, session-fenced deferred operations over retained host sources.
 
-use std::sync::Weak;
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
 
-use runmat_types::{standard, StaticClassIdentity};
+use runmat_types::{standard, BuiltinId, StaticClassIdentity};
 
 use crate::Value;
 
@@ -17,12 +18,19 @@ enum Operation {
 enum Source {
     InMemory(Value),
     WholeRowArrayDatastore(Value),
+    FileDatastore {
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Arc<[PathBuf]>,
+        builtin_reader: Option<BuiltinId>,
+    },
 }
 
 impl Source {
     fn retained_value(&self) -> &Value {
         match self {
             Self::InMemory(value) | Self::WholeRowArrayDatastore(value) => value,
+            Self::FileDatastore { descriptor, .. } => descriptor,
         }
     }
 
@@ -33,7 +41,7 @@ impl Source {
             // yields the original source, regardless of ReadSize. This
             // immutable descriptor has no cursor or callbacks to replay.
             Self::WholeRowArrayDatastore(Value::Object(datastore)) => datastore.property("Data"),
-            Self::WholeRowArrayDatastore(_) => None,
+            Self::WholeRowArrayDatastore(_) | Self::FileDatastore { .. } => None,
         }
     }
 }
@@ -51,7 +59,17 @@ pub struct DeferredTallPlan {
 pub enum DeferredTallEvaluation<'a> {
     Borrowed(&'a Value),
     Logical(bool),
-    RowSuffix { source: &'a Value, count: usize },
+    RowSuffix {
+        source: &'a Value,
+        count: usize,
+    },
+    FileDatastore {
+        descriptor: &'a Value,
+        input_generation: &'a Weak<()>,
+        paths: &'a [PathBuf],
+        builtin_reader: Option<&'a BuiltinId>,
+        suffix_rows: Option<usize>,
+    },
 }
 
 impl DeferredTallPlan {
@@ -76,6 +94,29 @@ impl DeferredTallPlan {
             session,
             source: Source::WholeRowArrayDatastore(source),
             source_class,
+            operation: Operation::Identity,
+        }
+    }
+
+    /// Retain a file-mode, nonuniform datastore descriptor. The producer
+    /// authenticates the class, reader, and source generation before issuing
+    /// a plan; execution still has to prove the exact live input authority.
+    pub fn file_datastore_cells(
+        session: Weak<()>,
+        descriptor: Value,
+        input_generation: Weak<()>,
+        paths: Vec<PathBuf>,
+        builtin_reader: Option<BuiltinId>,
+    ) -> Self {
+        Self {
+            session,
+            source: Source::FileDatastore {
+                descriptor,
+                input_generation,
+                paths: paths.into(),
+                builtin_reader,
+            },
+            source_class: standard::CELL,
             operation: Operation::Identity,
         }
     }
@@ -119,6 +160,26 @@ impl DeferredTallPlan {
     pub fn evaluation_in(&self, session: &Weak<()>) -> Option<DeferredTallEvaluation<'_>> {
         if !self.belongs_to(session) {
             return None;
+        }
+        if let Source::FileDatastore {
+            descriptor,
+            input_generation,
+            paths,
+            builtin_reader,
+        } = &self.source
+        {
+            let suffix_rows = match self.operation {
+                Operation::Identity => None,
+                Operation::RowSuffix(count) => Some(count),
+                Operation::IsTabular => return Some(DeferredTallEvaluation::Logical(false)),
+            };
+            return Some(DeferredTallEvaluation::FileDatastore {
+                descriptor,
+                input_generation,
+                paths,
+                builtin_reader: builtin_reader.as_ref(),
+                suffix_rows,
+            });
         }
         Some(match self.operation {
             Operation::Identity => DeferredTallEvaluation::Borrowed(self.source.gathered_value()?),
