@@ -214,6 +214,7 @@ pub(super) fn spawn(
     service: &NativeExecutionService,
     future: &FutureHandle,
     owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
+    pool: Option<&runmat_execution::PoolHandle>,
 ) -> Result<TaskHandle, ExecutionServiceError> {
     service.validate_scope(future.scope_id)?;
     let (reservation_id, call) = reserve(&service.state, future)?;
@@ -259,6 +260,7 @@ pub(super) fn spawn(
     };
 
     guard.task_id = Some(task_id);
+    let attachments = service.pool_attachments_for(pool)?;
     guard.submitting = true;
     let submitted = match prepared {
         PreparedSubmission::Direct(prepared) => {
@@ -271,7 +273,7 @@ pub(super) fn spawn(
             } = *prepared;
             service
                 .driver
-                .submit_with_control(
+                .submit_pool_direct(
                     LocalProgramSubmission {
                         task_id,
                         callable,
@@ -285,6 +287,7 @@ pub(super) fn spawn(
                         console: call.console,
                     },
                     owner,
+                    attachments,
                 )
                 .map(|completion| (completion, None))
         }
@@ -292,7 +295,7 @@ pub(super) fn spawn(
             let PreparedGraphSubmission { request, receipt } = *prepared;
             service
                 .driver
-                .submit_graph_with_control(
+                .submit_pool_graph(
                     LocalGraphSubmission {
                         task_id,
                         request,
@@ -300,6 +303,7 @@ pub(super) fn spawn(
                         task: None,
                     },
                     owner,
+                    attachments,
                 )
                 .map(|completion| (completion, Some(receipt)))
         }

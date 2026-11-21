@@ -44,6 +44,9 @@ pub const MAX_GRAPH_ATTACHMENT_PATH_BYTES: usize = 4096;
 pub const MAX_GRAPH_ATTACHMENT_PATHS: usize = 64;
 pub const MAX_GRAPH_ATTACHMENT_ENTRIES: usize = 256;
 
+mod paths;
+pub use paths::{pinned_attachment_paths, AttachmentCaller};
+
 /// Capture immutable attachments before submitting the same retained job as the callable.
 pub fn submit_job_with_attachment_inputs_in_context(
     call: DeferredCall,
@@ -75,7 +78,7 @@ impl CapturedExplicitGraphAttachments {
     }
 
     /// Capture pinned data without issuing executable task-hook authority.
-    pub async fn capture_script_data(
+    pub async fn capture_data(
         runtime: &RuntimeContext,
         original: CancellationToken,
         paths: Vec<PathBuf>,

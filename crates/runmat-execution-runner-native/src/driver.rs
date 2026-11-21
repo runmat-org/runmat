@@ -235,33 +235,110 @@ impl LocalDriver {
     }
 
     pub(crate) fn resize_pool(self: &Arc<Self>, desired_workers: u32) -> NativeExecutionResult<()> {
-        let actions = self
-            .driver
-            .lock()
-            .expect("local driver poisoned")
-            .resize_registered_pool(self.pool_id, desired_workers)?;
-        self.checkpoint()?;
+        let actions = {
+            let mut driver = self.driver.lock().expect("local driver poisoned");
+            let prior = driver.snapshot();
+            let result = driver.resize_registered_pool(self.pool_id, desired_workers)
+                .map_err(NativeExecutionError::from)
+                .and_then(|actions| self.persist_snapshot(&driver.snapshot()).map(|_| actions));
+            match result {
+                Ok(actions) => actions,
+                Err(error) => {
+                    // Placement is unchanged if publishing the topology
+                    // failed. A visible uncertain commit is still accepted
+                    // by the existing checkpoint owner, as for task admission.
+                    driver.restore_snapshot(prior)?;
+                    return Err(error);
+                }
+            }
+        };
         Self::dispatch(Arc::clone(self), actions);
         Ok(())
     }
 
+    pub(crate) fn prepare_pool_attachments(
+        &self,
+        pool: runmat_execution::PoolHandle,
+        files: crate::supervisor::ExplicitGraphTaskHooks,
+    ) -> NativeExecutionResult<crate::pool_attachments::PoolAttachmentSnapshot> {
+        if self.remote_graph_inventory.is_some()
+            || pool.scope_id != self.scope_id
+            || pool.id != self.pool_id
+            || self.config.executable != std::env::current_exe()
+                .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?
+        {
+            return Err(NativeExecutionError::Protocol(
+                "pool attachments require the paired local native process owner".into(),
+            ));
+        }
+        let snapshot = crate::pool_attachments::PoolAttachmentSnapshot::publish(&self.artifacts, pool, files)?;
+        if snapshot.memory_bytes()? > self.config.worker_memory_bytes
+            || snapshot.materialized_bytes() > self.config.worker_scratch_bytes
+        {
+            return Err(NativeExecutionError::Protocol(
+                "pool data does not fit the registered native worker reservations".into(),
+            ));
+        }
+        Ok(snapshot)
+    }
+
+    pub(crate) fn reissue_pool_attachments(
+        &self,
+        previous: &crate::pool_attachments::PoolAttachmentSnapshot,
+        generation: u64,
+    ) -> NativeExecutionResult<crate::pool_attachments::PoolAttachmentSnapshot> {
+        previous.reissue_checked(&self.artifacts, generation)
+    }
+
+    fn validate_attached_task_capacity(&self, task: &TaskRequest) -> NativeExecutionResult<()> {
+        let resources = &task.resources;
+        let pool_memory = self.config.local_memory_capacity_bytes
+            .unwrap_or(self.config.worker_memory_bytes);
+        let pool_cpu = self.config.local_cpu_capacity_millicores
+            .unwrap_or(self.config.worker_cpu_millicores);
+        if resources.memory_bytes > self.config.worker_memory_bytes.min(pool_memory)
+            || resources.scratch_bytes > self.config.worker_scratch_bytes
+            || resources.cpu_millicores > self.config.worker_cpu_millicores.min(pool_cpu)
+        {
+            return Err(NativeExecutionError::Protocol(
+                "attached task exceeds every registered local worker reservation".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(all(test, unix))]
     pub(crate) fn submit_with_control(
         self: &Arc<Self>,
         submission: LocalProgramSubmission,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
+        self.submit_pool_direct(submission, owner, None)
+    }
+
+    pub(crate) fn submit_pool_direct(
+        self: &Arc<Self>,
+        submission: LocalProgramSubmission,
+        owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
+        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+    ) -> NativeExecutionResult<Arc<TaskCompletion>> {
         self.ensure_no_graph_quarantine()?;
-        let (task, recipe, artifact) = self.local_program_submission(submission)?;
+        let (mut task, recipe, artifact) = self.local_program_submission(submission)?;
+        if let Some(data) = attachments.as_deref() {
+            data.admit_local_task(&mut task)?;
+            self.validate_attached_task_capacity(&task.request)?;
+        }
         let registration = self.prepare_task(task, recipe, artifact)?;
-        self.publish_controlled_registration(registration, owner)
+        self.publish_controlled_registration(registration, owner, attachments)
     }
 
     fn publish_controlled_registration(
         self: &Arc<Self>,
         registration: (TaskSubmission, Arc<TaskCompletion>),
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
+        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
-        let registration = Self::with_control_owner(registration, owner)?;
+        let registration = Self::with_control_owner(registration, owner, attachments)?;
         self.publish_submissions(vec![registration])?
             .pop()
             .ok_or_else(|| {
@@ -272,12 +349,14 @@ impl LocalDriver {
     fn with_control_owner(
         mut registration: (TaskSubmission, Arc<TaskCompletion>),
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
+        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
-        Arc::get_mut(&mut registration.1)
+        let completion = Arc::get_mut(&mut registration.1)
             .ok_or_else(|| {
                 NativeExecutionError::Protocol("unpublished completion was already shared".into())
-            })?
-            .install_raw_control_owner(owner)?;
+            })?;
+        completion.install_raw_control_owner(owner)?;
+        completion.pool_attachments = attachments;
         Ok(registration)
     }
 
@@ -417,18 +496,23 @@ impl LocalDriver {
         self: &Arc<Self>,
         tasks: Vec<LocalWorkerSubmission>,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
+        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
     ) -> NativeExecutionResult<Vec<Arc<TaskCompletion>>> {
         self.ensure_no_graph_quarantine()?;
         let mut prepared = Vec::with_capacity(tasks.len());
         for task in tasks {
             let registration = match task {
                 LocalWorkerSubmission::Direct(task) => {
-                    let (task, recipe, artifact) = self.local_program_submission(*task)?;
+                    let (mut task, recipe, artifact) = self.local_program_submission(*task)?;
+                    if let Some(data) = attachments.as_deref() {
+                        data.admit_local_task(&mut task)?;
+                        self.validate_attached_task_capacity(&task.request)?;
+                    }
                     self.prepare_task(task, recipe, artifact)?
                 }
-                LocalWorkerSubmission::Graph(graph) => self.prepare_graph(*graph)?,
+                LocalWorkerSubmission::Graph(graph) => self.prepare_graph(*graph, attachments.as_deref())?,
             };
-            prepared.push(Self::with_control_owner(registration, owner.clone())?);
+            prepared.push(Self::with_control_owner(registration, owner.clone(), attachments.clone())?);
         }
         self.publish_submissions(prepared)
     }
@@ -453,7 +537,7 @@ impl LocalDriver {
                         retry: submission.request.retry,
                         request: *request,
                         task: Some(submission),
-                    })?,
+                    }, None)?,
             });
         }
         self.publish_submissions(prepared)
@@ -464,14 +548,24 @@ impl LocalDriver {
         graph: LocalGraphSubmission,
         owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
     ) -> NativeExecutionResult<Arc<TaskCompletion>> {
+        self.submit_pool_graph(graph, owner, None)
+    }
+
+    pub(crate) fn submit_pool_graph(
+        self: &Arc<Self>,
+        graph: LocalGraphSubmission,
+        owner: Option<runmat_runtime::context::host_allocation::HostControlAllocationOwner>,
+        attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
+    ) -> NativeExecutionResult<Arc<TaskCompletion>> {
         self.ensure_no_graph_quarantine()?;
-        let registration = self.prepare_graph(graph)?;
-        self.publish_controlled_registration(registration, owner)
+        let registration = self.prepare_graph(graph, attachments.as_deref())?;
+        self.publish_controlled_registration(registration, owner, attachments)
     }
 
     fn prepare_graph(
         &self,
         graph: LocalGraphSubmission,
+        attachments: Option<&crate::pool_attachments::PoolAttachmentSnapshot>,
     ) -> NativeExecutionResult<(TaskSubmission, Arc<TaskCompletion>)> {
         self.ensure_no_graph_quarantine()?;
         let admitted = graph
@@ -485,6 +579,9 @@ impl LocalDriver {
             ));
         }
         if let Some(original) = &graph.task {
+            if attachments.is_some() {
+                return Err(NativeExecutionError::Protocol("pool attachments cannot change an externally admitted Graph reservation".into()));
+            }
             crate::graph_submission::validate_original(selected, original)?;
             if original.request.id != graph.task_id
                 || original.request.scope_id != self.scope_id
@@ -519,7 +616,9 @@ impl LocalDriver {
         })?;
         let memory_bytes = selected
             .input_allocation_floor_bytes(serialized_length)
-            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?;
+            .map_err(|error| NativeExecutionError::Protocol(error.to_string()))?
+            .checked_add(attachments.map(|data| data.memory_bytes()).transpose()?.unwrap_or(0))
+            .ok_or_else(|| NativeExecutionError::Protocol("pool Graph memory floor overflows".into()))?;
         let memory_bytes = if graph.task.is_none() {
             memory_bytes
                 .checked_add(
@@ -535,7 +634,9 @@ impl LocalDriver {
             memory_bytes
         };
         let materialized_scratch_bytes =
-            crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())?;
+            crate::attempt_scratch::materialized_bytes(admitted.selected_bundles())?
+                .checked_add(attachments.map_or(0, |data| data.materialized_bytes()))
+                .ok_or_else(|| NativeExecutionError::Protocol("pool Graph scratch floor overflows".into()))?;
         let recipe = &selected.recipe;
         let artifact_id = stored.id;
         let response_authority = admitted
@@ -612,6 +713,9 @@ impl LocalDriver {
             }
         };
         let request = &submission.request;
+        if attachments.is_some() {
+            self.validate_attached_task_capacity(request)?;
+        }
         if console_budget.is_some()
             && (memory_bytes > request.resources.memory_bytes
                 || max_artifact_bytes > request.resources.max_artifact_bytes)

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use crate::pool_attachments::PoolAttachmentSnapshot;
 
 pub use runmat_execution_artifact::{
     ProgramExecutionResponse as WorkerResponse, ReservedProgramExecutionRequest,
@@ -15,6 +16,8 @@ pub(crate) enum WorkerLaunchRequest {
         request: Box<ReservedProgramExecutionRequest>,
         console_budget: Option<runmat_execution::console::ConsoleBudget>,
         fea_parent_admission: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pool_attachments: Option<Box<PoolAttachmentSnapshot>>,
     },
     ReservedFea(Box<ReservedFeaLaunch>),
     Direct(Box<WorkerRequest>),
@@ -36,6 +39,8 @@ pub(crate) struct ReservedFeaLaunch {
     pub(crate) request: ReservedProgramExecutionRequest,
     pub(crate) console_budget: Option<runmat_execution::console::ConsoleBudget>,
     pub(crate) fea_grant: crate::fea_delegation::WorkerFeaGrant,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pool_attachments: Option<Box<PoolAttachmentSnapshot>>,
 }
 
 impl ReservedFeaLaunch {
@@ -50,6 +55,7 @@ impl ReservedFeaLaunch {
             request: *request,
             console_budget,
             fea_grant,
+            pool_attachments: None,
         }
     }
 
@@ -59,14 +65,16 @@ impl ReservedFeaLaunch {
         ReservedProgramExecutionRequest,
         Option<runmat_execution::console::ConsoleBudget>,
         crate::fea_delegation::WorkerFeaGrant,
+        Option<Box<PoolAttachmentSnapshot>>,
     ) {
         let Self {
             request,
             console_budget,
             fea_grant,
+            pool_attachments,
         } = *self;
         // Likewise free the envelope before a caller restores its request Box.
-        (request, console_budget, fea_grant)
+        (request, console_budget, fea_grant, pool_attachments)
     }
 }
 
@@ -76,6 +84,28 @@ pub(crate) const FEA_LAUNCH_LAYOUT_GROWTH: usize = std::mem::size_of::<ReservedF
     - std::mem::size_of::<ReservedProgramExecutionRequest>();
 
 impl WorkerLaunchRequest {
+    pub(crate) fn attach_pool(&mut self, attachments: Box<PoolAttachmentSnapshot>) -> Result<(), String> {
+        let slot = match self {
+            Self::ReservedFeaProxy { pool_attachments, .. } => pool_attachments,
+            Self::ReservedFea(launch) => &mut launch.pool_attachments,
+            Self::StagedGraph(graph) => &mut graph.staged_graph_v10.pool_attachments,
+            _ => return Err("pool attachment requires the original private assigned launch".into()),
+        };
+        if slot.is_some() {
+            return Err("pool attachment launch already carries a subgrant".into());
+        }
+        *slot = Some(attachments);
+        Ok(())
+    }
+
+    pub(crate) fn pool_attachments(&self) -> Option<&PoolAttachmentSnapshot> {
+        match self {
+            Self::ReservedFeaProxy { pool_attachments, .. } => pool_attachments.as_deref(),
+            Self::ReservedFea(launch) => launch.pool_attachments.as_deref(),
+            Self::StagedGraph(graph) => graph.staged_graph_v10.pool_attachments.as_deref(),
+            _ => None,
+        }
+    }
     pub(crate) fn fea_proxy(&self) -> bool {
         match self {
             Self::ReservedFeaProxy {
@@ -146,6 +176,8 @@ pub(crate) struct StagedGraphWorkerReference {
     pub console_budget: Option<runmat_execution::console::ConsoleBudget>,
     #[serde(deserialize_with = "required_option")]
     pub fea_grant: Option<crate::fea_delegation::WorkerFeaGrant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_attachments: Option<Box<PoolAttachmentSnapshot>>,
 }
 
 pub const NATIVE_WORKER_MESSAGE_SCHEMA_V2: u16 = 2;

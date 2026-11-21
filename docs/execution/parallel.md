@@ -340,8 +340,8 @@ These assertions still require native qualification.
 The full MATLAB forms remain incomplete. Default isolated caller capture and
 isolated caller completion,
 expressions, job wildcard/regular-expression selection, other batch
-options, saved profiles, global and task-hook compatibility, streamed and pool
-attachments, and remote Script execution remain pending. Default worker V15 advertisement
+options, saved profiles, global and task-hook compatibility, streamed attachments,
+and remote Script execution remain pending. Default worker V15 advertisement
 is unchanged. The host controller's separate explicit wait-and-load method
 does not replace the terminal-only language `load` contract.
 
@@ -375,6 +375,31 @@ assertions require native qualification.
 future = parfeval(pool, @calculate, 1, input);
 result = fetchOutputs(future);
 ```
+
+### Attach pinned files to a native process pool
+
+Open a new local process pool with
+`pool = parpool('Processes',2,'AttachedFiles',{'data.bin','tables'})` while
+running with pinned project inputs. Inside a pool task, call
+`getAttachedFilesFolder('data.bin')` for the staged file. When attaching a
+directory, look up the directory name and join the relative path of its child.
+The compiler still selects executable code through the program's normal source
+and dependency rules.
+
+The process pool registers scheduler slots and launches a fresh worker for each
+attempt. Pool creation and explicit resizing verify the immutable attachment
+manifest for the selected pool generation before returning the handle. Each
+assigned process verifies the same manifest through its private launch grant,
+stages a fresh copy in attempt scratch, and exposes the receipt only in that
+assignment. Closing the pool retires its selection. Running attempts keep their
+own scratch until their process trees retire. This route does not grant a pool
+task a durable job identity.
+
+The inline transport has the same 64-path, 256-entry and 4 MiB limits as native
+batch attachments. It supports ordinary data without adding directories to
+the worker search path. Pinned file paging and immutable range reads provide
+the input for a future bounded artifact-backed transfer. Remote and Browser
+pools and live `addAttachedFiles` or `updateAttachedFiles` remain unsupported.
 
 Omit the pool to use the current or automatic pool:
 

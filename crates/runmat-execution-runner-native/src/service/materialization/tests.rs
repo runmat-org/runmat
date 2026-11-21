@@ -133,6 +133,7 @@ fn fixture() -> (Mutex<State>, FutureHandle) {
         cancelling_graphs: Vec::new(),
         pool_generation: 1,
         pool_open: true,
+        pool_attachments: None,
     };
     (
         Mutex::new(state),

@@ -23,7 +23,7 @@ const PARPOOL_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     arity: BuiltinParamArity::Variadic,
     default: None,
     description:
-        "Optional pool kind and positive worker count or inclusive two-element worker range.",
+        "Optional pool kind, positive count or inclusive range, and pinned local AttachedFiles.",
 }];
 const GCP_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "option",
@@ -32,8 +32,12 @@ const GCP_INPUTS: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     default: None,
     description: "Use 'nocreate' to inspect the current pool without creating one.",
 }];
-const PARPOOL_SIGNATURES: [BuiltinSignatureDescriptor; 1] = [BuiltinSignatureDescriptor {
+const PARPOOL_SIGNATURES: [BuiltinSignatureDescriptor; 2] = [BuiltinSignatureDescriptor {
     label: "pool = parpool(___)",
+    inputs: &PARPOOL_INPUTS,
+    outputs: &POOL_OUTPUT,
+}, BuiltinSignatureDescriptor {
+    label: "pool = parpool(___, 'AttachedFiles', paths)",
     inputs: &PARPOOL_INPUTS,
     outputs: &POOL_OUTPUT,
 }];

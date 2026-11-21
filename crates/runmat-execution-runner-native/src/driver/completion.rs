@@ -64,6 +64,7 @@ pub(crate) struct TaskCompletion {
     pub(super) launch_state: AtomicU8,
     completion_order: AtomicU64,
     pub(super) graph_authority: Option<GraphAttemptAuthority>,
+    pub(super) pool_attachments: Option<Arc<crate::pool_attachments::PoolAttachmentSnapshot>>,
 }
 
 impl TaskCompletion {
@@ -85,6 +86,7 @@ impl TaskCompletion {
             launch_state: AtomicU8::new(0),
             completion_order: AtomicU64::new(NO_COMPLETION_ORDER),
             graph_authority: None,
+            pool_attachments: None,
         }
     }
 

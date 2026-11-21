@@ -298,6 +298,10 @@ async fn await_in_context(
 }
 
 async fn witness() {
+    if std::env::args().any(|argument| argument == "--pool-attached-files-only") {
+        verify_pool_attachments().await;
+        return;
+    }
     if std::env::args().any(|argument| argument == "--attached-files-only") {
         let namespace = fixture::SupervisorFixture::new("retained-pinned-attachments");
         std::env::set_var("RUNMAT_EXECUTION_STATE_DIR", namespace.root());
@@ -329,6 +333,7 @@ async fn witness() {
     let service = NativeExecutionService::new(config.clone()).unwrap();
     handles::verify_caller(&service).await;
     portable_units::verify(&config).await;
+    verify_pool_attachments().await;
     nested_console::verify(&config).await;
     environment::verify_producer_exit(&config).await;
     for requested in [0, 1, 2] {
@@ -497,6 +502,103 @@ async fn witness() {
     live_prefix::verify(&service, &config, namespace.root()).await;
     drop(service);
     println!("original zero/one/multiple outputs passed isolated execution, durable await and cold task evidence");
+}
+
+async fn verify_pool_attachments() {
+    use runmat_core::abi::{ExecutionRequest, HostExecutionPolicy, SourceInput};
+
+    let (provider, inputs) = task_hook_inputs(["", ""], true).await;
+    let _provider = runmat_filesystem::replace_provider(provider);
+    let mut config = NativeExecutionConfig::for_current_executable().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    config.store_root = scratch.path().join("owned-pool");
+    config.max_workers = 2;
+    config.worker_cpu_millicores = 1000;
+    config.local_cpu_capacity_millicores = Some(2000);
+    config.worker_memory_bytes = 128 * 1024 * 1024;
+    config.local_memory_capacity_bytes = Some(256 * 1024 * 1024);
+    config.worker_scratch_bytes = 128 * 1024 * 1024;
+    let mut session = RunMatSession::with_options(false, false).unwrap();
+    session.install_execution_services(Rc::new(NativeExecutionService::new(config).unwrap()));
+    let request = ExecutionRequest::for_source(
+        SourceInput::Text {
+            name: "pinned-pool-attachments.m".into(),
+            text: r#"
+first = parpool('Processes',1,'AttachedFiles',{'/loose.bin','/tree'});
+f = parfeval(first,@read_pool_attachment,1);
+assert(isequal(fetchOutputs(f),[0;255;128;10]));
+
+% The additional rank is a real process selected only after pool resize.
+larger = parpool(2);
+assert(larger.NumWorkers == 2);
+rejected = false;
+try
+    stale = parfeval(first,@read_pool_attachment,1);
+catch
+    rejected = true;
+end
+assert(rejected && ~exist('stale','var'));
+spmd
+    tree = getAttachedFilesFolder('tree');
+    assert(isfolder(fullfile(tree,'empty')));
+    fid = fopen(fullfile(tree,'inner','nested.bin'),'rb');
+    assert(fid > 0);
+    nested = fread(fid,3,'uint8');
+    fclose(fid);
+    assert(isequal(nested,[42;17;0]));
+    assert(isempty(getCurrentJob()));
+    matches = getAttachedFilesFolder('nested.bin');
+    assert(iscell(matches) && isempty(matches));
+end
+assert(isequal(nested{1},nested{2}));
+
+delete(larger);
+plain = parpool(1);
+clean = parfeval(plain,@no_retired_pool_files,1);
+assert(fetchOutputs(clean));
+delete(plain);
+
+function bytes = read_pool_attachment()
+    root = getAttachedFilesFolder();
+    loose = getAttachedFilesFolder('loose.bin');
+    assert(strcmp(loose,fullfile(root,'loose.bin')));
+    assert(isempty(getCurrentJob()));
+    fid = fopen(loose,'rb');
+    assert(fid > 0);
+    bytes = fread(fid,4,'uint8');
+    fclose(fid);
+end
+
+function missing = no_retired_pool_files()
+    missing = false;
+    try
+        getAttachedFilesFolder('loose.bin');
+    catch ME
+        missing = strcmp(ME.identifier,'RunMat:getAttachedFilesFolder:AttachmentRootUnavailable');
+    end
+end
+"#
+            .into(),
+        },
+        session.compat_mode(),
+        HostExecutionPolicy::default(),
+        session.workspace_handle(),
+    );
+    let response = session
+        .execute_request_with_inputs(request, Some(inputs))
+        .await
+        .result
+        .unwrap();
+    assert!(
+        response
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != runmat_core::abi::DiagnosticSeverity::Error),
+        "{:?}",
+        response.diagnostics
+    );
+    session.close_gracefully().await.unwrap();
+    println!("native pool staged exact data through Graph and SPMD, verified resized slots and isolated the next pool");
 }
 
 async fn verify_explicit_hook_attachment(

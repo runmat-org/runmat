@@ -50,6 +50,7 @@ pub(crate) struct AdmittedWorkerLaunch {
     pub request: WorkerLaunchRequest,
     pub scope: Option<FeaRunScope>,
     pub host: Option<FeaRunAdmissionContext>,
+    pub pool_attachments: Option<Box<crate::pool_attachments::PoolAttachmentSnapshot>>,
 }
 
 impl PrivateWorkerBootstrap {
@@ -182,21 +183,23 @@ fn admit_launch(
     } else {
         None
     };
-    let (request, grant) = match request {
+    let (request, grant, pool_attachments) = match request {
         WorkerLaunchRequest::ReservedFeaProxy {
             request,
             console_budget,
             fea_parent_admission: true,
-        } => (reserved(request, console_budget), None),
+            pool_attachments,
+        } => (reserved(request, console_budget), None, pool_attachments),
         WorkerLaunchRequest::ReservedFea(launch) => {
-            let (request, budget, grant) = launch.into_parts();
-            (reserved(Box::new(request), budget), Some(grant))
+            let (request, budget, grant, pool_attachments) = launch.into_parts();
+            (reserved(Box::new(request), budget), Some(grant), pool_attachments)
         }
         WorkerLaunchRequest::StagedGraph(mut graph) => {
             let grant = graph.staged_graph_v10.fea_grant.take();
-            (WorkerLaunchRequest::StagedGraph(graph), grant)
+            let pool_attachments = graph.staged_graph_v10.pool_attachments.take();
+            (WorkerLaunchRequest::StagedGraph(graph), grant, pool_attachments)
         }
-        other => (other, None),
+        other => (other, None, None),
     };
     let scope = grant
         .as_ref()
@@ -247,6 +250,7 @@ fn admit_launch(
         request,
         scope,
         host,
+        pool_attachments,
     })
 }
 
@@ -295,6 +299,17 @@ fn validate_launch(request: &WorkerLaunchRequest, role: WorkerRole) -> NativeExe
                 "worker console capture differs from its delegated subtree grant",
             ));
         }
+    }
+    if let Some(attachments) = request.pool_attachments() {
+        if matches!(role, WorkerRole::Meshing)
+            || direct.is_some_and(|reserved| reserved.request().job_id.is_some())
+        {
+            return Err(protocol("pool data requires a private nondurable program attempt"));
+        }
+        attachments.verify_assignment(
+            request.assignment().ok_or_else(|| protocol("pool data lacks a placement"))?,
+            request.resources().ok_or_else(|| protocol("pool data lacks a reservation"))?,
+        )?;
     }
     if matches!(role, WorkerRole::Meshing) {
         let reserved =

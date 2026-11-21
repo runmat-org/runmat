@@ -534,6 +534,7 @@ async fn execute_local_direct(
                             resources: Some(&resources),
                             console_owner,
                             console_sink: None,
+                            attachments: None,
                         },
                     ),
                 )

@@ -41,6 +41,7 @@ struct ForeignHostRoute<'a> {
     session: runmat_core::RunMatSession,
     collective: Option<Rc<dyn runmat_runtime::context::RuntimeCollectiveService>>,
     cancellation: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 }
 
 type HostResponseFuture<'a> =
@@ -76,6 +77,7 @@ pub(super) fn execute_host_unit_request_with_graphics<'a>(
         graphics,
         None,
         None,
+        None,
     ) {
         Ok(execution) => execution,
         Err(error) => Box::pin(std::future::ready(ProgramExecutionResponse::Failure {
@@ -91,6 +93,7 @@ pub(super) fn execute_host_unit_request_with_console<'a>(
     bundle: Option<Arc<ExecutionBundle>>,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
+    attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 ) -> HostResponseFuture<'a> {
     match prepare_host_unit_route(
         request,
@@ -100,6 +103,7 @@ pub(super) fn execute_host_unit_request_with_console<'a>(
         &runmat_core::SessionGraphicsHost::Unavailable,
         console_host,
         cancellation,
+        attachments,
     ) {
         Ok(execution) => execution,
         Err(error) => Box::pin(std::future::ready(ProgramExecutionResponse::Failure {
@@ -117,6 +121,7 @@ fn prepare_host_unit_route<'a>(
     graphics: &runmat_core::SessionGraphicsHost,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     cancellation: Option<Arc<std::sync::atomic::AtomicBool>>,
+    attachments: Option<Rc<runmat_runtime::context::CapturedWorkerAttachments>>,
 ) -> Result<HostResponseFuture<'a>, HostPreparationError> {
     let failure = |message| HostPreparationError { message };
     let runtime_config = match &request {
@@ -257,9 +262,11 @@ fn prepare_host_unit_route<'a>(
             .with_host(Rc::new(runmat_runtime::context::NonCapturingPortableHost));
         let runtime = runtime.with_service_ports(ports);
         return Ok(match request {
-            HostUnitRequest::Direct(request) => Box::pin(
-                runmat_vm::execute_program_request_with_context(*request, runtime),
-            ),
+            HostUnitRequest::Direct(request) => Box::pin(async move {
+                let _attachments =
+                    attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
+                runmat_vm::execute_program_request_with_context(*request, runtime).await
+            }),
             HostUnitRequest::Graph(request) => Box::pin(
                 runmat_vm::execute_graph_request_with_context(*request, runtime),
             ),
@@ -336,6 +343,7 @@ fn prepare_host_unit_route<'a>(
         session,
         collective,
         cancellation,
+        attachments,
     })))
 }
 
@@ -347,6 +355,7 @@ async fn execute_foreign_host_route(route: ForeignHostRoute<'_>) -> ProgramExecu
         mut session,
         collective,
         cancellation,
+        attachments,
     } = route;
     if let Some(selected) = selected_direct.as_ref() {
         if let Err(response) = boxed_selected_install(&mut session, selected, &interop).await {
@@ -372,6 +381,7 @@ async fn execute_foreign_host_route(route: ForeignHostRoute<'_>) -> ProgramExecu
         runtime
     };
     let driver = session.local_task_driver();
+    let _attachments = attachments.map(|receipt| runtime.enter_worker_attachments(Some(receipt)));
     let graph_request = matches!(&request, HostUnitRequest::Graph(_));
     let graph_failure_sources = runmat_vm::GraphFailureSourceRecorder::new();
     let selected_bundle = selected_direct

@@ -274,6 +274,18 @@ impl ExplicitGraphTaskHooks {
         Ok(())
     }
 
+    /// Conservative scratch quote for the portable path/case and ancestor
+    /// validation indices. Count every possible prefix, even when shared.
+    pub(crate) fn validation_bytes(&self) -> u64 {
+        self.0.iter().map(|entry| {
+            let name = entry.name();
+            name.match_indices('/').map(|(end, _)| end)
+                .chain([name.len()])
+                .map(|end| end as u64 + 128)
+                .sum::<u64>() + 256
+        }).sum()
+    }
+
     pub(crate) fn capture_identity(&self) -> Result<Digest, String> {
         self.validate()?;
         let legacy = self
@@ -310,8 +322,37 @@ impl ExplicitGraphTaskHooks {
         assignment: ProgramExecutionAssignment,
         job: JobId,
     ) -> Result<Rc<CapturedWorkerAttachments>, String> {
-        self.validate()?;
         let invocation = WorkerAttachmentInvocation::new(Some(assignment), Some(job))?;
+        self.stage_for_invocation(scratch, attachment_index, invocation, true)
+    }
+
+    pub(crate) fn stage_for_pool_attempt(
+        self,
+        scratch: &Path,
+        attachment_index: usize,
+        assignment: ProgramExecutionAssignment,
+        pool: &runmat_execution::PoolHandle,
+    ) -> Result<Rc<CapturedWorkerAttachments>, String> {
+        self.require_data_only()?;
+        if assignment.backend != runmat_execution::PoolBackend::LocalProcesses
+            || assignment.scope_id != pool.scope_id
+            || assignment.pool_id != pool.id
+            || pool.generation == 0
+        {
+            return Err("pool attachments differ from the assigned native pool".into());
+        }
+        let invocation = WorkerAttachmentInvocation::new(Some(assignment), None)?;
+        self.stage_for_invocation(scratch, attachment_index, invocation, false)
+    }
+
+    fn stage_for_invocation(
+        self,
+        scratch: &Path,
+        attachment_index: usize,
+        invocation: WorkerAttachmentInvocation,
+        job_hooks: bool,
+    ) -> Result<Rc<CapturedWorkerAttachments>, String> {
+        self.validate()?;
         // Selected Graph units own indices 0..unit_count. The separate next
         // index uses the same parent-owned lifetime and exclusive writer.
         let mut root = PrivateArtifactRoot::in_parent_scratch(scratch, attachment_index)?;
@@ -343,11 +384,12 @@ impl ExplicitGraphTaskHooks {
                 });
             }
         }
-        CapturedWorkerAttachments::from_host_root_with_task_hooks(
-            invocation,
-            Rc::new(AttachedGraphRoot { root, entries }),
-            sources,
-        )
+        let root = Rc::new(AttachedGraphRoot { root, entries });
+        if job_hooks {
+            CapturedWorkerAttachments::from_host_root_with_task_hooks(invocation, root, sources)
+        } else {
+            CapturedWorkerAttachments::from_host_root(invocation, root)
+        }
         .map(Rc::new)
     }
 }

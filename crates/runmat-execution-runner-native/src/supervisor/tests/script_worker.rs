@@ -198,6 +198,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     let rejected = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         changed_request,
         None,
+        None,
         cancellation.token(),
         scratch.path(),
         None,
@@ -216,6 +217,7 @@ pub(super) async fn retained_script_lease_and_child_roundtrip(
     assert!(receipt.is_some());
     let executed = crate::test_workload::execute_host_graph_request_in_parent_scratch(
         stored.request,
+        None,
         None,
         cancellation.token(),
         scratch.path(),
