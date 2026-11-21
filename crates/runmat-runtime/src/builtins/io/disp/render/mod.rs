@@ -63,23 +63,27 @@ impl<'a> FinitePreview<'a> {
     pub(crate) fn from_value(
         value: &'a Value,
         presentation: runmat_value::DisplayPresentation,
-    ) -> Option<Self> {
+        runtime: &'a RuntimeContext,
+        authority: &'a CapturedHostAllocation,
+    ) -> crate::BuiltinResult<Option<Self>> {
         if let Some(atom) = display_atom(value, presentation) {
-            return Some(Self::Atom(atom));
+            return Ok(Some(Self::Atom(atom)));
         }
         if let Some(grid) = DenseDisplayGrid::from_value(value) {
-            return Some(Self::Dense(grid));
+            return Ok(Some(Self::Dense(grid)));
         }
         if let Value::SparseTensor(value) = value {
-            return Some(Self::Sparse(value));
+            return Ok(Some(Self::Sparse(value)));
         }
         if let Value::Cell(value) = value {
-            return CellPreview::new(value).map(Self::Cell);
+            return Ok(CellPreview::new(value).map(Self::Cell));
         }
-        if let Some(table) = crate::builtins::table::ManagedTablePreview::new(value) {
-            return Some(Self::Table(table));
+        if let Some(table) =
+            crate::builtins::table::ManagedTablePreview::new(value, runtime, authority)?
+        {
+            return Ok(Some(Self::Table(table)));
         }
-        TextPreview::from_value(value).map(Self::Text)
+        Ok(TextPreview::from_value(value).map(Self::Text))
     }
 
     pub(crate) fn scratch_columns(&self) -> usize {

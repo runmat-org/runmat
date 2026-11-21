@@ -446,6 +446,28 @@ mod tests {
             ],
         )
         .unwrap();
+        let dates = futures::executor::block_on(crate::call_builtin_async_in_context(
+            &runtime,
+            "datetime",
+            &[
+                runmat_value::Value::Tensor(
+                    runmat_value::Tensor::new(vec![0., 1.5], vec![2, 1]).unwrap(),
+                ),
+                runmat_value::Value::from("ConvertFrom"),
+                runmat_value::Value::from("posixtime"),
+                runmat_value::Value::from("TimeZone"),
+                runmat_value::Value::from("America/New_York"),
+                runmat_value::Value::from("Format"),
+                runmat_value::Value::from("yyyy-MM-dd HH:mm:ss.SSS ZZZZZ"),
+            ],
+        ))
+        .unwrap();
+        let preview_datetime = crate::builtins::table::table_from_columns(
+            vec!["Time".into()],
+            vec![dates.value().clone()],
+        )
+        .unwrap();
+        drop(dates);
         let entries = {
             let _scope = runtime.enter();
             let request = crate::output_count::push_output_count(Some(0)).unwrap();
@@ -548,9 +570,10 @@ mod tests {
             );
             runmat_value::set_display_spacing(runmat_value::DisplaySpacing::Compact);
             run_tail(preview_table, 1.0);
+            run_tail(preview_datetime, 1.0);
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 9);
+            assert_eq!(entries.len(), 10);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -571,6 +594,11 @@ mod tests {
                     "1x2 table\n{:<20}  Text  \n18446744073709551615  界\nx  \n",
                     "Exact"
                 )
+            );
+            let date = "1969-12-31 19:00:01.500 -05:00";
+            assert_eq!(
+                entries[9].text,
+                format!("1x1 table\n{:<width$}\n{date}\n", "Time", width = date.len())
             );
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries

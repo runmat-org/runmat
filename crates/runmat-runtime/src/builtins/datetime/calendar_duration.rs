@@ -4,7 +4,8 @@ use super::capabilities::{
 };
 use super::*;
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError,
+    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+    HostText, HostTextAllocation, HostTextError,
 };
 
 pub fn is_datetime_object(value: &Value) -> bool {
@@ -326,7 +327,29 @@ pub(crate) fn datetime_string_array_in(
 /// Read text for selected elements without projecting an entire datetime column.
 pub(crate) struct DatetimeTextView<'a> {
     values: DatetimeDisplayValues<'a>,
-    format: String,
+    format: DatetimeDisplayFormat<'a>,
+    captured: Option<(
+        &'a crate::context::RuntimeContext,
+        &'a CapturedHostAllocation,
+    )>,
+}
+
+enum DatetimeDisplayFormat<'a> {
+    Ordinary(String),
+    Borrowed(&'a str),
+    Transcoded(runmat_value::Utf8Text),
+    Prepared(HostText),
+}
+
+impl DatetimeDisplayFormat<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Ordinary(format) => format,
+            Self::Borrowed(format) => format,
+            Self::Transcoded(format) => format.as_str(),
+            Self::Prepared(format) => format.as_str(),
+        }
+    }
 }
 
 enum DatetimeDisplayValues<'a> {
@@ -343,6 +366,28 @@ impl<'a> DatetimeTextView<'a> {
         value: &'a Value,
         runtime: Option<&'a crate::context::RuntimeContext>,
     ) -> BuiltinResult<Option<Self>> {
+        Self::prepare(value, runtime, None)
+    }
+
+    pub(crate) fn new_captured(
+        value: &'a Value,
+        runtime: &'a crate::context::RuntimeContext,
+        authority: &'a CapturedHostAllocation,
+    ) -> BuiltinResult<Option<Self>> {
+        authority
+            .check(runtime)
+            .map_err(|cause| preview_format_authority_error(runtime, cause))?;
+        Self::prepare(value, Some(runtime), Some((runtime, authority)))
+    }
+
+    fn prepare(
+        value: &'a Value,
+        runtime: Option<&'a crate::context::RuntimeContext>,
+        captured: Option<(
+            &'a crate::context::RuntimeContext,
+            &'a CapturedHostAllocation,
+        )>,
+    ) -> BuiltinResult<Option<Self>> {
         use DatetimeDisplayValues::*;
         let Value::Object(object) = value else {
             return Ok(None);
@@ -350,21 +395,25 @@ impl<'a> DatetimeTextView<'a> {
         if !object.is_class(DATETIME_CLASS) {
             return Ok(None);
         }
+        let format = if let Some((runtime, authority)) = captured {
+            captured_display_picture(object, runtime, authority)?
+        } else {
+            DatetimeDisplayFormat::Ordinary(format_for_object(object)?)
+        };
         let (values, format) = if let Some(values) =
             runmat_value::zoned_datetime::ZonedArray::from_object(object).map_err(datetime_error)?
         {
             let zone = values.time_zone();
-            // The pinned rules are allocation-free; this formatter still
-            // requires unrestricted scratch for a named zone.
+            // Whole-array conversion still builds ordinary StringArray
+            // backing. A selected preview uses its admitted output sink.
             let workspace = runtime
-                .filter(|_| zone.iana().is_some())
+                .filter(|_| captured.is_none() && zone.iana().is_some())
                 .map(|runtime| {
                     named_zone_format_workspace(runtime).map(|workspace| (runtime, workspace))
                 })
                 .transpose()?;
             let calendar = crate::context::ZonedCivilCalendar::capture(zone, runtime)?;
-            let format = format_for_object(object)?;
-            validate_zoned_display_format(&format)?;
+            validate_zoned_display_format(format.as_str())?;
             (
                 Zoned {
                     values,
@@ -374,7 +423,15 @@ impl<'a> DatetimeTextView<'a> {
                 format,
             )
         } else {
-            let format = format_token_to_strftime(&format_for_object(object)?);
+            let format = if let Some((runtime, authority)) = captured {
+                DatetimeDisplayFormat::Prepared(prepare_civil_format(
+                    format.as_str(),
+                    runtime,
+                    authority,
+                )?)
+            } else {
+                DatetimeDisplayFormat::Ordinary(format_token_to_strftime(format.as_str()))
+            };
             let serial = match runmat_value::zoned_datetime::civil_serial(object)
                 .map_err(datetime_error)?
             {
@@ -388,7 +445,13 @@ impl<'a> DatetimeTextView<'a> {
             };
             (Civil(serial), format)
         };
-        Ok(Some(Self { values, format }))
+        let view = Self {
+            values,
+            format,
+            captured,
+        };
+        view.check()?;
+        Ok(Some(view))
     }
 
     fn len(&self) -> usize {
@@ -419,18 +482,31 @@ impl<'a> DatetimeTextView<'a> {
         out: &mut dyn std::fmt::Write,
         index: usize,
     ) -> BuiltinResult<bool> {
+        self.check()?;
+        let written = self.write_prepared_text(out, index)?;
+        self.check()?;
+        Ok(written)
+    }
+
+    /// Rendering itself must remain pure between the measured and final
+    /// console passes. Its caller checks the captured authority around both.
+    pub(crate) fn write_prepared_text(
+        &self,
+        out: &mut dyn std::fmt::Write,
+        index: usize,
+    ) -> BuiltinResult<bool> {
         use DatetimeDisplayValues::*;
         if index >= self.len() {
             return Ok(false);
         }
-        self.check()?;
+        let format = self.format.as_str();
         match &self.values {
-            Civil(Value::Num(serial)) => write_serial_display(out, *serial, &self.format)?,
+            Civil(Value::Num(serial)) => write_serial_display(out, *serial, format)?,
             Civil(Value::Tensor(values)) => {
                 let serial = values
                     .numeric_value_at(index)
                     .ok_or_else(|| datetime_error("datetime: invalid numeric serial storage"))?;
-                write_serial_display(out, serial.materialize_f64(), &self.format)?
+                write_serial_display(out, serial.materialize_f64(), format)?
             }
             Civil(_) => unreachable!("validated civil serial storage"),
             Zoned {
@@ -442,18 +518,26 @@ impl<'a> DatetimeTextView<'a> {
                             "datetime: zoned date is outside the supported display range",
                         )
                     })?;
-                    write_zoned_display(out, date, &self.format)?;
+                    write_zoned_display(out, date, format)?;
                 } else {
                     out.write_str("NaT")
                         .map_err(|_| datetime_error("datetime: unable to write display text"))?;
                 }
             }
         };
-        self.check()?;
         Ok(true)
     }
 
+    pub(crate) fn is_captured(&self) -> bool {
+        self.captured.is_some()
+    }
+
     fn check(&self) -> BuiltinResult<()> {
+        if let Some((runtime, authority)) = self.captured {
+            authority
+                .check(runtime)
+                .map_err(|cause| preview_format_authority_error(runtime, cause))?;
+        }
         if let DatetimeDisplayValues::Zoned {
             workspace: Some((runtime, workspace)),
             ..
@@ -465,6 +549,83 @@ impl<'a> DatetimeTextView<'a> {
         }
         Ok(())
     }
+}
+
+fn captured_display_picture<'a>(
+    object: &'a ObjectInstance,
+    runtime: &crate::context::RuntimeContext,
+    authority: &CapturedHostAllocation,
+) -> BuiltinResult<DatetimeDisplayFormat<'a>> {
+    use super::capabilities::FORMAT_FIELD;
+    Ok(match object.property(FORMAT_FIELD) {
+        Some(Value::String(text)) => {
+            DatetimeDisplayFormat::Borrowed(nonmissing_text(text, "Format")?)
+        }
+        Some(Value::StringArray(array)) if array.data().len() == 1 => {
+            DatetimeDisplayFormat::Borrowed(nonmissing_text(&array.data()[0], "Format")?)
+        }
+        Some(Value::CharArray(array)) if array.rows == 1 => DatetimeDisplayFormat::Transcoded(
+            crate::call::argument_text::copy_chars_captured(array.data(), runtime, authority)?,
+        ),
+        _ => DatetimeDisplayFormat::Borrowed(DEFAULT_DATETIME_FORMAT),
+    })
+}
+
+fn prepare_civil_format(
+    format: &str,
+    runtime: &crate::context::RuntimeContext,
+    authority: &CapturedHostAllocation,
+) -> BuiltinResult<HostText> {
+    use crate::builtins::common::validation::write_datetime_format_to_strftime;
+    struct Count(usize);
+    impl std::fmt::Write for Count {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            self.0 = self.0.checked_add(text.len()).ok_or(std::fmt::Error)?;
+            Ok(())
+        }
+    }
+    let allocation = |cause| preview_format_authority_error(runtime, cause);
+    let text_error = |cause: HostTextError| match cause {
+        HostTextError::Allocation(cause) => allocation(HostAllocationError::Numeric(cause)),
+        cause => datetime_error(format!("datetime: could not prepare Format: {cause}")),
+    };
+    let mut count = Count(0);
+    write_datetime_format_to_strftime(&mut count, format)
+        .map_err(|_| allocation(HostAllocationError::Overflow))?;
+    let physical = HostTextAllocation::requested_bytes(count.0).map_err(text_error)?;
+    let bytes = HostAllocationPlan::retained_exact_output_bytes(
+        u64::try_from(physical).map_err(|_| allocation(HostAllocationError::Overflow))?,
+        HostTextAllocation::claim_count(count.0),
+    )
+    .map_err(allocation)?;
+    let receipt = authority
+        .admit(
+            runtime,
+            HostAllocationPlan::new(0, bytes).map_err(allocation)?,
+        )
+        .map_err(allocation)?
+        .ok_or_else(|| allocation(HostAllocationError::MissingManagedOwner))?;
+    let permit = receipt.output_permit(runtime).map_err(allocation)?;
+    let mut writer = HostTextAllocation::try_new(count.0, &permit).map_err(text_error)?;
+    if write_datetime_format_to_strftime(&mut writer, format).is_err() {
+        writer.fail_formatting();
+    }
+    let result = writer.finish().map_err(text_error)?;
+    receipt.checkpoint(runtime).map_err(allocation)?;
+    authority.check(runtime).map_err(allocation)?;
+    Ok(result)
+}
+
+fn preview_format_authority_error(
+    runtime: &crate::context::RuntimeContext,
+    cause: HostAllocationError,
+) -> crate::RuntimeError {
+    host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:datetime:PreviewFormatAllocation",
+        "datetime: preview Format lost the selected workspace",
+        cause,
+    )
 }
 
 fn named_zone_format_workspace(

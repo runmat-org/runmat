@@ -1,5 +1,11 @@
 use super::*;
 use crate::builtins::datetime::DatetimeTextView;
+use crate::context::{
+    host_allocation::{
+        host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostControlVec,
+    },
+    RuntimeContext,
+};
 use runmat_value::{get_display_presentation, DisplayPresentation, DisplaySpacing, StringElement};
 use std::fmt::{self, Write};
 
@@ -47,10 +53,58 @@ struct TableLayout<'a> {
 
 /// Borrow canonical metadata and columns. The caller admits the width scratch
 /// and output bytes using the same captured workspace as row selection.
-pub(crate) struct ManagedTablePreview<'a>(TableLayout<'a>);
+pub(crate) struct ManagedTablePreview<'a> {
+    layout: TableLayout<'a>,
+    temporal: Option<HostControlVec<Option<DatetimeTextView<'a>>>>,
+}
 
 impl<'a> ManagedTablePreview<'a> {
-    pub(crate) fn new(value: &'a Value) -> Option<Self> {
+    pub(crate) fn new(
+        value: &'a Value,
+        runtime: &'a RuntimeContext,
+        authority: &'a CapturedHostAllocation,
+    ) -> BuiltinResult<Option<Self>> {
+        let Some(layout) = Self::canonical_layout(value) else {
+            return Ok(None);
+        };
+        let allocation = |cause| {
+            host_allocation_runtime_error(
+                Some(runtime),
+                "RunMat:table:PreviewWorkspace",
+                "table display lost its selected preview workspace",
+                cause,
+            )
+        };
+        let has_dates = layout.rows != 0
+            && (0..layout.width()).any(|column| {
+                layout
+                    .value(column)
+                    .is_some_and(crate::builtins::datetime::is_datetime_object)
+            });
+        let temporal = if has_dates {
+            let owner = authority
+                .control_owner()
+                .ok_or_else(|| allocation(HostAllocationError::MissingManagedOwner))?;
+            let mut dates =
+                HostControlVec::with_capacity(layout.width(), Some(&owner)).map_err(allocation)?;
+            for column in 0..layout.width() {
+                let view = match layout.value(column) {
+                    Some(value) => DatetimeTextView::new_captured(value, runtime, authority)?,
+                    None => None,
+                };
+                dates
+                    .try_push(view)
+                    .map_err(|_| allocation(HostAllocationError::Overflow))?;
+            }
+            Some(dates)
+        } else {
+            None
+        };
+        authority.check(runtime).map_err(allocation)?;
+        Ok(Some(Self { layout, temporal }))
+    }
+
+    fn canonical_layout(value: &'a Value) -> Option<TableLayout<'a>> {
         let object = table_object(value)?;
         let Value::Struct(props) = object
             .property(TABLE_PROPERTIES_FIELD)
@@ -70,15 +124,15 @@ impl<'a> ManagedTablePreview<'a> {
                 .iter()
                 .zip(variables.fields.keys())
                 .all(|(declared, key)| declared.as_str() == Some(key))
-            || (layout.rows != 0 && !variables.fields.values().all(cell_is_managed))
+            || (layout.rows != 0 && !variables.fields.values().all(can_write_value))
         {
             return None;
         }
-        Some(Self(layout))
+        Some(layout)
     }
 
     pub(crate) fn width(&self) -> usize {
-        self.0.width()
+        self.layout.width()
     }
 
     pub(crate) fn write(
@@ -87,7 +141,12 @@ impl<'a> ManagedTablePreview<'a> {
         widths: &mut [usize],
         presentation: DisplayPresentation,
     ) -> fmt::Result {
-        self.0.write(out, widths, &[], presentation)
+        self.layout.write(
+            out,
+            widths,
+            self.temporal.as_deref().unwrap_or(&[]),
+            presentation,
+        )
     }
 }
 
@@ -262,11 +321,6 @@ pub fn table_summary_text(value: &Value) -> BuiltinResult<String> {
     ))
 }
 
-fn cell_is_managed(value: &Value) -> bool {
-    !matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::DATETIME))
-        && can_write_value(value)
-}
-
 // The fallback writes through Value's ordinary sink. Check any values it
 // visits before writing, so a nested cell cannot open an unbounded formatter.
 fn can_write_value(value: &Value) -> bool {
@@ -326,6 +380,12 @@ fn write_table_cell(
         },
         Value::Bool(value) => out.write_str(presentation.logical(*value)),
         Value::Object(obj) if obj.is_class(runmat_types::standard::DATETIME) => {
+            if let Some(view) = datetime.filter(|view| view.is_captured()) {
+                return match view.write_prepared_text(out, row).map_err(|_| fmt::Error)? {
+                    true => Ok(()),
+                    false => write!(out, "{value}"),
+                };
+            }
             match datetime.and_then(|view| view.text(row).ok().flatten()) {
                 Some(text) => out.write_str(&text),
                 None => write!(out, "{value}"),

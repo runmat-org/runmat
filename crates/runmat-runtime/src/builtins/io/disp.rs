@@ -110,7 +110,7 @@ pub(crate) fn record_managed_preview(
     authority.check(runtime).map_err(admission)?;
     let _scope = runtime.enter();
     let presentation = get_display_presentation();
-    let Some(preview) = FinitePreview::from_value(value, presentation) else {
+    let Some(preview) = FinitePreview::from_value(value, presentation, runtime, authority)? else {
         return Ok(false);
     };
     let owner = authority
