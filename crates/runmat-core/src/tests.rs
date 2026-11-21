@@ -15883,7 +15883,7 @@ fn distributed_builtin_policy_maps_admitted_operations_and_materializes_gather()
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     execute_text_request(
         &mut session,
-        "source = int16([-32768, 2]); distributedSource = distributed(source); mapped = abs(distributedSource); mappedAgain = abs(distributedSource); materialized = gather(mapped);",
+        "source = int16([-32768, 2]); distributedSource = distributed(source); mapped = abs(distributedSource); mappedAgain = abs(distributedSource); materialized = gather(mapped); root = groot(); setappdata(root, 'payload', distributedSource); stored = getappdata(root, \"payload\"); fields = getappdata(root); storedField = fields.payload;",
     )
     .expect("execute catalog-admitted distributed builtin operations");
     let variables = session.get_variables().unwrap();
@@ -15896,6 +15896,12 @@ fn distributed_builtin_policy_maps_admitted_operations_and_materializes_gather()
     let Some(runmat_value::Value::Distributed(mapped_again)) = variables.get("mappedAgain") else {
         panic!("mappedAgain must retain a distributed handle");
     };
+    for name in ["stored", "storedField"] {
+        let Some(runmat_value::Value::Distributed(retrieved)) = variables.get(name) else {
+            panic!("{name} must retain a distributed handle");
+        };
+        assert_eq!(retrieved, source, "AppData gathered or replaced the handle");
+    }
     assert_eq!(mapped.scheme, source.scheme);
     assert_eq!(mapped.partition_count, source.partition_count);
     assert_eq!(mapped.pool, source.pool);

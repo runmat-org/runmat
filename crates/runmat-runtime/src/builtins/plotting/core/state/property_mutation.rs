@@ -173,7 +173,7 @@ impl PropertyMutationTarget {
         self
     }
 
-    pub(super) fn selecting(&self, selection: GraphicsPropertySelection) -> Self {
+    pub(crate) fn selecting(&self, selection: GraphicsPropertySelection) -> Self {
         Self {
             selected: Some(RefCell::new(Some(selection))),
             callback: self.callback.clone(),

@@ -11,7 +11,7 @@ pub(super) fn get_compatibility(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
-    let snapshot = super::super::state::figure_property_snapshot_alias(handle)
+    let snapshot = super::super::state::figure_property_snapshot_alias(handle, reads_sg_title(property))
         .map_err(|error| map_figure_error(builtin, error))?;
     if snapshot.figure.kind() == FigureKind::Plot
         && !snapshot.figure.app_control_frames().is_empty()
@@ -36,13 +36,17 @@ fn reads_children(property: Option<&str>) -> bool {
     )
 }
 
+fn reads_sg_title(property: Option<&str>) -> bool {
+    matches!(property.map(canonical_property_name).as_deref(), None | Some("children" | "sgtitle"))
+}
+
 pub(super) fn get_selected(
     selection: &GraphicsPropertySelection,
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Value> {
     let snapshot = selection
-        .figure_snapshot()
+        .figure_snapshot(reads_sg_title(property))
         .map_err(|error| map_figure_error(builtin, error))?;
     let app_children = if reads_children(property)
         && (snapshot.figure.kind() == FigureKind::Ui
@@ -70,12 +74,10 @@ fn render(
         position,
         axes,
         current_axes,
-        has_sg_title,
+        sg_title,
         tag,
         waitbar,
     } = snapshot;
-    let sg_title_handle =
-        super::super::state::encode_plot_object_handle(handle, 0, PlotObjectKind::SuperTitle);
     let empty = || Value::Tensor(Tensor::new(Vec::new(), vec![0, 0]).expect("empty property"));
     let number = || {
         if figure.kind() == FigureKind::Ui {
@@ -89,9 +91,7 @@ fn render(
         if let Some(app_children) = &app_children {
             return app_children.value().clone();
         }
-        if has_sg_title {
-            axes.push(sg_title_handle);
-        }
+        axes.extend(sg_title);
         handles_value(axes)
     };
     let result = match property.map(canonical_property_name).as_deref() {
@@ -116,7 +116,7 @@ fn render(
                 st.insert("WaitbarProgress", Value::Num(waitbar.progress));
                 st.insert("WaitbarMessage", Value::string(waitbar.message));
             }
-            st.insert("SGTitle", Value::Num(sg_title_handle));
+            st.insert("SGTitle", sg_title.map_or_else(empty, Value::Num));
             Ok(Value::Struct(st.finish()))
         }
         Some("number") => Ok(number()),
@@ -144,7 +144,7 @@ fn render(
             waitbar.map(|state| state.message).unwrap_or_default(),
         )),
         Some("tag") => Ok(Value::string(tag)),
-        Some("sgtitle") => Ok(Value::Num(sg_title_handle)),
+        Some("sgtitle") => Ok(sg_title.map_or_else(empty, Value::Num)),
         Some(other) => Err(plotting_error(
             builtin,
             format!("{builtin}: unsupported figure property `{other}`"),

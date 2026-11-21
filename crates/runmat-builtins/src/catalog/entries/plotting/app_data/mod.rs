@@ -109,16 +109,17 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Choose an object and name",
         paragraphs: &[
-            "Use a live figure, axes, chart handle, or `groot`. A name starts with an ASCII letter and can contain ASCII letters, digits, and underscores up to `namelengthmax`. Names are case sensitive.",
-            "Store a new value under the same object and name to replace the previous value. The root stores data separately for each Runtime session.",
+            "Pass a single live handle, such as a figure, axes, chart, legend, text object, axis ruler, or app control. Use `groot` to share data at the graphics root within your session.",
+            "Use a character vector or string scalar as the name. Start with an ASCII letter, then use ASCII letters, digits, or underscores up to `namelengthmax`. Names are case sensitive. Writing the same name on the same object replaces the value.",
+            "Read the value by name or read the fields of the struct returned by `getappdata(obj)`. These names do not become graphics properties. RunMat retains GPU and distributed values as handles without gathering their data.",
         ],
     },
     BuiltinDocumentationSection {
         heading: "Lifetime and limits",
         paragraphs: &[
-            "Closing an object retires its data. Clearing a figure keeps that figure's data and retires the data on children that it removes.",
-            "An overwrite or ordinary close performed with the originating Runtime context releases revoked values on that owner lane before returning. A contextless or different-thread retirement can revoke the graphics token but still needs a later originating-owner cleanup to release its retained value; that delivery path remains unfinished. Reading data is not required to complete an owner-lane overwrite.",
-            "The current implementation accepts scalar supported handles in sessions without a finite host-memory limit. Handle arrays and graphics objects without an exact object owner are still unsupported.",
+            "Deleting an object retires its data. For example, hiding a legend preserves its data, but deleting it with `legend('off')` does not. Clearing a figure keeps the figure's data and retires the data on removed children.",
+            "An overwrite or close in the originating session releases the displaced values before returning. Closing a session releases its data even if a graphics object remains open in another session.",
+            "Use the handle returned for the object. Retired axes and chart handles cannot address a replacement at the same position. When the session has a finite host-memory limit, RunMat charges storage and readback to it.",
         ],
     },
 ];
@@ -189,6 +190,11 @@ pub const SETAPPDATA_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
             runmat_types::EffectKind::MayThrow,
         ],
         ..crate::GROOT_CATALOG_ENTRY.contract
+    },
+    placement: BuiltinPlacementContract {
+        residency: BuiltinResidencyPolicy::PreserveInputs,
+        distributed: BuiltinDistributedPolicy::InspectHandles,
+        ..crate::GROOT_CATALOG_ENTRY.placement
     },
     suppress_auto_output: true,
     ..crate::GROOT_CATALOG_ENTRY

@@ -216,6 +216,10 @@ assert(isempty(get(fig, 'CurrentAxes')), 'App figure starts without axes');
 ax = uiaxes(fig, 'YLim', [-2 6], 'OuterPosition', [20 25 240 180]);
 assert(isvalid(ax), 'New UIAxes handle is live');
 assert(strcmp(class(ax), 'matlab.ui.control.UIAxes'), 'Exact UIAxes class');
+ans = 314;
+setappdata(fig, 'scale', 2)
+assert(ans == 314, 'setappdata has no output');
+setappdata(ax, "scale", {int16([2;3]), true});
 "#,
     )
     .await;
@@ -241,6 +245,12 @@ assert(strcmp(class(ax), 'matlab.ui.control.UIAxes'), 'Exact UIAxes class');
 parent = get(ax, 'Parent');
 set(parent, 'Name', 'Selected browser app');
 assert(strcmp(get(fig, 'Name'), 'Selected browser app'), 'Parent selects the originating figure');
+assert(getappdata(parent, "scale") == 2, 'Exact Figure receiver across Browser runs');
+settings = getappdata(ax);
+assert(isequal(settings.scale, {int16([2;3]), true}), 'Exact axes data and class');
+assert(isequal(getappdata(ax, 'scale'), settings.scale), 'AppData forms agree');
+assert(isempty(getappdata(ax, 'Scale')), 'Names are case sensitive');
+setappdata(ax, 'scale', int16([5;6]));
 assert(strcmp(get(ax, 'NextPlot'), 'replacechildren'), 'App axes replacement default');
 set(ax, 'Units', 'inches');
 assert(all(abs(get(ax, 'Position') * 96 - [20 25 240 180]) < 1e-10), 'Unit conversion preserves geometry');
@@ -384,11 +394,19 @@ assert(compute_refused, 'Canvas rendering must not select a compute provider');
         r#"
 cla(ax, 'reset');
 assert(isvalid(ax), 'Reset preserves the axes handle');
+assert(isequal(getappdata(ax, 'scale'), int16([5;6])), 'Reset preserves axes AppData');
 assert(strcmp(get(ax, 'NextPlot'), 'replace'), 'Reset selects replacement');
 assert(all(abs(get(ax, 'Position') - [20 25 240 180]) < 1e-10), 'Reset keeps the axes rectangle');
 close(fig);
 assert(~isvalid(fig), 'Closing typed app Figure retires its exact receiver');
 assert(~isvalid(ax), 'Closing the exact parent retires the axes');
+retiredAppData = false;
+try
+    ignored = getappdata(ax);
+catch
+    retiredAppData = true;
+end
+assert(retiredAppData, 'Retired axes cannot expose AppData');
 "#,
     )
     .await;

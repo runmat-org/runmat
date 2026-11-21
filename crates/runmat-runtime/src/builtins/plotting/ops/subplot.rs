@@ -10,7 +10,7 @@ use runmat_plot::plots::AxesGridCell;
 use runmat_value::{NumericScalar, Value};
 
 use super::op_common::cmd_parsing::scalar_from_value;
-use super::state::{encode_axes_handle, FigureError};
+use super::state::FigureError;
 use crate::{build_runtime_error, RuntimeError};
 
 const BUILTIN_NAME: &str = "subplot";
@@ -91,9 +91,8 @@ fn subplot_with_runtime(
         .map_err(|_| subplot_error(&SUBPLOT_ERROR_INVALID_ARGUMENT))?;
     let region = parse_subplot_region(m, n, &position)?;
     let property = super::state::PropertyMutationTarget::alias().with_runtime(runtime);
-    let axes = super::state::select_subplot_region_for_property(&property, region)
-        .map_err(map_subplot_figure_error)?;
-    Ok(encode_axes_handle(axes.handle, axes.active_index))
+    super::state::select_subplot_region_for_property(&property, region)
+        .map_err(map_subplot_figure_error)
 }
 
 fn parse_subplot_region(
@@ -242,11 +241,31 @@ mod tests {
         let _guard = lock_plot_registry();
         ensure_plot_test_env();
         state::reset_plot_state();
+        let runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ));
+        let _scope = runtime.enter();
         let upper = select(2., 2., Value::Num(1.));
         let upper_receiver = state::axes_graphics_receiver(upper.handle, upper.active_index)
             .unwrap()
             .unwrap();
         let upper_child = active_line();
+        let upper_title = state::set_figure_title_for_axes(
+            upper.handle,
+            upper.active_index,
+            "old title",
+            Default::default(),
+        )
+        .unwrap();
+        let title_receiver = state::live_decoration_receiver(upper_title).unwrap();
+        state::app_data::store(
+            Some(&runtime),
+            Some(&title_receiver),
+            "state".into(),
+            Value::Num(7.0),
+        )
+        .unwrap();
+        assert_eq!(runtime.state().graphics_values.borrow().len(), 1);
         let lower = select(2., 2., Value::Num(3.));
         let lower_receiver = state::axes_graphics_receiver(lower.handle, lower.active_index)
             .unwrap()
@@ -259,6 +278,23 @@ mod tests {
         let right_child = active_line();
         let merged = select(1., 2., Value::Num(1.));
         assert_eq!(merged.active_index, upper.active_index);
+        // Observing the raw map cannot itself prune a revoked root.
+        assert!(runtime.state().graphics_values.borrow().is_empty());
+        assert!(!state::graphics_receiver_valid(&title_receiver));
+        assert!(state::app_data::load_all(Some(&runtime), Some(&title_receiver)).is_err());
+        let replacement_title = state::set_figure_title_for_axes(
+            merged.handle,
+            merged.active_index,
+            "new title",
+            Default::default(),
+        )
+        .unwrap();
+        assert_ne!(upper_title, replacement_title);
+        let replacement = state::live_decoration_receiver(replacement_title).unwrap();
+        assert_eq!(
+            state::app_data::load_named(Some(&runtime), Some(&replacement), "state").unwrap(),
+            None
+        );
         assert!(!state::graphics_receiver_valid(&upper_receiver));
         assert!(!state::graphics_receiver_valid(&lower_receiver));
         assert!(state::plot_child_handle_snapshot(upper_child).is_err());

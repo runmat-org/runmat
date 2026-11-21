@@ -19,21 +19,36 @@ pub(crate) fn select(
     value: &Value,
     builtin: &'static str,
 ) -> BuiltinResult<Option<GraphicsPropertySelection>> {
-    let Value::HandleObject(handle) = value else {
-        return Ok(None);
+    let receiver = match value {
+        Value::HandleObject(handle) => {
+            let Some(receiver) = graphics_handle_lease(handle) else {
+                return Ok(None);
+            };
+            if !crate::is_handle_valid(handle) {
+                return Err(retired(builtin));
+            }
+            receiver
+        }
+        _ => {
+            let Ok(alias) = handle_scalar(value, builtin) else {
+                return Ok(None);
+            };
+            if !super::super::state::is_decoration_alias(alias) {
+                return Ok(None);
+            }
+            super::super::state::live_decoration_receiver(alias).ok_or_else(|| retired(builtin))?
+        }
     };
-    let Some(receiver) = graphics_handle_lease(handle) else {
-        return Ok(None);
-    };
-    if !crate::is_handle_valid(handle) {
-        return Err(crate::build_runtime_error("graphics object is retired")
-            .with_builtin(builtin)
-            .with_identifier("RunMat:graphics:ReceiverRetired")
-            .build());
-    }
     GraphicsPropertySelection::capture(receiver)
         .map(Some)
         .map_err(|error| map_figure_error(builtin, error))
+}
+
+fn retired(builtin: &'static str) -> crate::RuntimeError {
+    crate::build_runtime_error("graphics object is retired")
+        .with_builtin(builtin)
+        .with_identifier("RunMat:graphics:ReceiverRetired")
+        .build()
 }
 
 pub(crate) async fn get_receiver_properties(

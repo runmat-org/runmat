@@ -1,6 +1,7 @@
 //! Existing property algorithms at the selected registry transaction boundary.
 
 use super::super::*;
+use super::transactions::{with_decoration_mut, DecorationTransition};
 
 pub(crate) fn set_axes_next_plot_for_property(
     property: &PropertyMutationTarget,
@@ -96,20 +97,47 @@ pub(crate) fn set_legend_for_axes_for_property(
 
     handle: FigureHandle,
     axes_index: usize,
-    enabled: bool,
+    edit: LegendEdit,
     labels: Option<&[String]>,
     style: Option<LegendStyle>,
 ) -> Result<f64, FigureError> {
+    let transition = match edit {
+        LegendEdit::Upsert | LegendEdit::Show => DecorationTransition::CreateOrUpdate,
+        LegendEdit::Update | LegendEdit::Hide => DecorationTransition::UpdateIfLive,
+        LegendEdit::Remove => DecorationTransition::Remove,
+    };
     let (object_handle, figure_clone) =
-        with_axes_target_mut_for_property(property, handle, axes_index, |state| {
-            state.figure.set_axes_legend_enabled(axes_index, enabled);
-            if let Some(labels) = labels {
-                state.figure.set_labels_for_axes(axes_index, labels);
+        with_decoration_mut(property, handle, axes_index, PlotObjectKind::Legend, transition, |state| {
+            let exists = state
+                .figure
+                .axes_metadata(axes_index)
+                .is_some_and(|meta| meta.legend_enabled);
+            match edit {
+                LegendEdit::Remove => {
+                    state.figure.set_axes_legend_enabled(axes_index, false);
+                    state.figure.set_axes_legend_style(axes_index, LegendStyle::default());
+                }
+                LegendEdit::Show | LegendEdit::Hide => {
+                    // Visibility changes preserve the logical legend and its style.
+                    if exists || matches!(edit, LegendEdit::Show) {
+                        state.figure.set_axes_legend_enabled(axes_index, true);
+                        state
+                            .figure
+                            .set_axes_legend_visible(axes_index, matches!(edit, LegendEdit::Show));
+                    }
+                }
+                LegendEdit::Upsert | LegendEdit::Update => {
+                    if exists || matches!(edit, LegendEdit::Upsert) {
+                        state.figure.set_axes_legend_enabled(axes_index, true);
+                        if let Some(labels) = labels {
+                            state.figure.set_labels_for_axes(axes_index, labels);
+                        }
+                        if let Some(style) = style {
+                            state.figure.set_axes_legend_style(axes_index, style);
+                        }
+                    }
+                }
             }
-            if let Some(style) = style {
-                state.figure.set_axes_legend_style(axes_index, style);
-            }
-            encode_plot_object_handle(handle, axes_index, PlotObjectKind::Legend)
         })?;
     property.notify(handle, &figure_clone, FigureEventKind::Updated)?;
     Ok(object_handle)

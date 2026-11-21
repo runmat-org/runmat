@@ -214,6 +214,14 @@ fn ancestor_chain(raw_handle: f64, handle: PlotHandle) -> Vec<AncestorCandidate>
             chain_from_axes(AncestorKind::Legend, raw_handle, figure, axes_index)
         }
         PlotHandle::PlotChild(_, state) => {
+            if let crate::builtins::plotting::state::PlotChildHandleState::Decoration(dec) = state.as_ref() {
+                let role = match dec.kind {
+                    PlotObjectKind::Legend => PlotHandle::Legend(dec.figure, dec.axes),
+                    PlotObjectKind::XAxis | PlotObjectKind::YAxis => PlotHandle::Ruler(dec.figure, dec.axes, dec.kind),
+                    _ => PlotHandle::Text(dec.figure, dec.axes, dec.kind),
+                };
+                return ancestor_chain(raw_handle, role);
+            }
             let (figure, axes_index) = state.figure_axes();
             chain_from_axes(
                 AncestorKind::Chart(state.class_identity()),

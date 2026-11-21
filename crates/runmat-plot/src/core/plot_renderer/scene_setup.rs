@@ -493,7 +493,7 @@ impl PlotRenderer {
         self.figure_z_label = figure.z_label.clone();
         self.figure_show_grid = figure.grid_enabled;
         self.figure_show_minor_grid = figure.minor_grid_enabled;
-        self.figure_show_legend = figure.legend_enabled;
+        self.figure_show_legend = figure.legend_is_visible();
         self.figure_show_box = figure.box_enabled;
         self.figure_x_limits = figure.x_limits;
         self.figure_y_limits = figure.y_limits;

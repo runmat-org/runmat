@@ -226,11 +226,16 @@ fn gate_typed_integer_axes_alias(args: crate::call::FunctionArgumentView<'_>) ->
     else {
         return Ok(());
     };
-    let expected = super::state::encode_axes_handle(handle, axes_index) as u64;
     let actual = exact_integer_scalar(first).and_then(|value| value.try_to_u64());
-    if actual != Some(expected) {
+    let selected = actual.and_then(super::state::axes_receiver_for_alias);
+    if !selected.is_some_and(|receiver| {
+        matches!(
+            receiver.kind(), runmat_value::GraphicsReceiverKind::Axes { figure, index }
+                if figure == handle.as_u32() && index == axes_index
+        )
+    }) {
         return Err(fsurf_invalid(
-            "typed-integer axes alias must equal the canonical encoded axes handle",
+            "typed-integer axes alias must be an issued axes handle",
         ));
     }
     {

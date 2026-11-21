@@ -6,12 +6,14 @@ use runmat_plot::plots::AxesGridCell;
 pub(crate) fn select_subplot_region_for_property(
     property: &PropertyMutationTarget,
     region: AxesGridCell,
-) -> Result<FigureAxesState, FigureError> {
+) -> Result<f64, FigureError> {
     let rows = region.rows as usize;
     let cols = region.columns as usize;
     if !region.is_valid() {
         return Err(FigureError::InvalidSubplotGrid { rows, cols });
     }
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = property.registry(PropertyLocation::CurrentFigure)?;
     let handle = reg.current;
     let existed = reg.figures.contains_key(&handle);
@@ -65,6 +67,7 @@ pub(crate) fn select_subplot_region_for_property(
         }
     };
     if !targets.is_empty() {
+        retirement.arm();
         clear_axes::retire_registered_axes(&mut reg, handle, &targets);
     }
     let state = get_state_mut(&mut reg, handle);
@@ -80,6 +83,7 @@ pub(crate) fn select_subplot_region_for_property(
     state.figure.set_active_axes_index(index);
     state.revision = state.revision.wrapping_add(1);
     let figure = state.figure.clone();
+    let alias = graphics_receiver::publish_axes_alias_in_registry(&mut reg, handle, index)?;
     drop(reg);
     property.notify(
         handle,
@@ -90,12 +94,7 @@ pub(crate) fn select_subplot_region_for_property(
             FigureEventKind::Created
         },
     )?;
-    Ok(FigureAxesState {
-        handle,
-        rows,
-        cols,
-        active_index: index,
-    })
+    Ok(alias)
 }
 
 /// The first subplot on a figure still laid out as a uniform grid takes that
@@ -261,8 +260,11 @@ pub(crate) fn configure_subplot_state_for_property(
     if index >= total_axes {
         return Err(FigureError::InvalidSubplotIndex { rows, cols, index });
     }
+    let runtime = crate::context::legacy::active();
+    let mut retirement = callbacks::retire_revoked_values_on_exit(runtime.as_ref());
     let mut reg = property.registry(PropertyLocation::CurrentFigure)?;
     let handle = reg.current;
+    retirement.arm();
     clear_axes::configure_grid(&mut reg, handle, rows, cols);
     let state = get_state_mut(&mut reg, handle);
     state.active_axes = index;

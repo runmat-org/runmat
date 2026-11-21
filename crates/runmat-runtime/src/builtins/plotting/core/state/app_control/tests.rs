@@ -350,13 +350,13 @@ fn implicit_placement_selects_a_new_figure_only_after_host_completion() {
         assert_eq!(host.fresh_admissions.get(), 2);
         let handle = current_figure_handle();
         assert_eq!(
-            figure_property_snapshot_alias(handle).unwrap().position,
+            figure_property_snapshot_alias(handle, false).unwrap().position,
             [16.0, 34.0, 608.0, 425.0],
         );
         assert_eq!(
             GraphicsPropertySelection::capture(completed.clone())
                 .unwrap()
-                .figure_snapshot()
+                .figure_snapshot(false)
                 .unwrap()
                 .position,
             [16.0, 34.0, 608.0, 425.0],
@@ -2503,11 +2503,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
             .unwrap(),
             Value::Tensor(
                 Tensor::new(
-                    vec![encode_plot_object_handle(
-                        original.figure_handle(),
-                        index,
-                        PlotObjectKind::Title,
-                    )],
+                    vec![decoration_handle(original.figure_handle(), index, PlotObjectKind::Title).unwrap().unwrap()],
                     vec![1, 1]
                 )
                 .unwrap()
@@ -2516,7 +2512,7 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         let alias = encode_axes_handle(original.figure_handle(), index);
         assert!(
             matches!(children(&Value::Num(alias)).unwrap(), Value::Tensor(array)
-            if array.shape() == &[1, 6])
+            if array.shape() == &[1, 5])
         );
         assert_eq!(
             children(&numeric_figure).unwrap(),

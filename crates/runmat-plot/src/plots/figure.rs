@@ -1514,6 +1514,21 @@ impl Figure {
         self.dirty = true;
     }
 
+    pub fn legend_is_visible(&self) -> bool {
+        self.legend_enabled
+            && self
+                .axes_metadata(self.active_axes_index)
+                .is_none_or(|meta| meta.legend_style.visible)
+    }
+
+    pub fn set_axes_legend_visible(&mut self, axes_index: usize, visible: bool) {
+        self.ensure_axes_metadata_capacity(axes_index + 1);
+        if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
+            meta.legend_style.visible = visible;
+        }
+        self.dirty = true;
+    }
+
     pub fn set_axes_legend_style(&mut self, axes_index: usize, style: LegendStyle) {
         self.ensure_axes_metadata_capacity(axes_index + 1);
         if let Some(meta) = self.axes_metadata.get_mut(axes_index) {
@@ -3091,7 +3106,7 @@ impl Figure {
             visible_plots: visible_count,
             plot_type_counts: plot_counts,
             total_memory_usage: total_memory,
-            has_legend: self.legend_enabled && !self.legend_entries().is_empty(),
+            has_legend: self.legend_is_visible() && !self.legend_entries().is_empty(),
         }
     }
 

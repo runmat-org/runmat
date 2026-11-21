@@ -255,28 +255,8 @@ impl FigurePropertyEdit {
                         style: None,
                     }
                 } else {
-                    let scalar = handle_scalar(value, builtin)?;
-                    let (source, _, kind) = decode_plot_object_handle(scalar)
-                        .map_err(|source| map_figure_error(builtin, source))?;
-                    if kind != PlotObjectKind::SuperTitle {
-                        return Err(plotting_error(
-                            builtin,
-                            format!(
-                                "{builtin}: expected a matching text handle for `{}`",
-                                key_name(PlotObjectKind::SuperTitle)
-                            ),
-                        ));
-                    }
-                    let figure = PropertyMutationTarget::alias()
-                        .figure_snapshot(source)
-                        .map_err(|source| {
-                            plotting_error_with_source(
-                                builtin,
-                                format!("{builtin}: invalid figure handle"),
-                                source,
-                            )
-                        })?;
-                    if Some(source) == target {
+                    let source = selected_decoration_source(value, PlotObjectKind::SuperTitle, builtin)?;
+                    if Some(source.selection.figure_handle()) == target {
                         // Copying this Figure's own title is an identity at this
                         // point in the ordered plan, including earlier edits.
                         Self::SuperTitle {
@@ -285,8 +265,8 @@ impl FigurePropertyEdit {
                         }
                     } else {
                         Self::SuperTitle {
-                            text: figure.sg_title.clone(),
-                            style: Some(figure.sg_title_style.clone()),
+                            text: source.figure.sg_title.clone(),
+                            style: Some(source.figure.sg_title_style.clone()),
                         }
                     }
                 }

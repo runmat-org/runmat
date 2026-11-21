@@ -22,6 +22,13 @@ impl RunMatSession {
         &self.runtime_context
     }
 
+    /// Release AppData grants when a host disposes this idle session but
+    /// continues holding its shell. An in-flight session retires on drop.
+    #[doc(hidden)]
+    pub fn retire_graphics_app_data(&self) {
+        self.runtime_context.retire_graphics_app_data();
+    }
+
     pub(crate) fn configure_runtime_context(&self) {
         self.runtime_context
             .set_language_mode(runtime_language_mode(self.compat_mode));

@@ -390,16 +390,13 @@ fn update_series_payload(
                         }
                     }
                 }
+                let id = receiver_alias::reserve_chart_aliases(1)
+                    .ok_or_else(|| failure("plot child identity exhausted"))?.start;
                 let receiver =
                     graphics_receiver::issue_graphics_receiver(GraphicsReceiverKind::PlotChild {
-                        id: reg.next_plot_child_handle,
+                        id,
                     })
                     .map_err(graphics_failure)?;
-                let next = reg
-                    .next_plot_child_handle
-                    .checked_add(1)
-                    .ok_or_else(|| failure("plot child identity exhausted"))?;
-                let id = reg.next_plot_child_handle;
                 let state = get_state_mut(&mut reg, handle);
                 let index = state.figure.add_plot_element_on_axes(payload, axes);
                 state
@@ -410,7 +407,7 @@ fn update_series_payload(
                     axes_index: axes,
                     plot_index: index,
                 };
-                reg.plot_children.insert(
+                reg.plot_children.insert_issued(
                     id,
                     match kind {
                         OptimizationSeries::Surrogate(
@@ -419,13 +416,8 @@ fn update_series_payload(
                         chart if chart.is_bar() => PlotChildHandleState::Bar(child),
                         _ => PlotChildHandleState::Line(child),
                     },
+                    receiver,
                 );
-                reg.plot_children
-                    .entries
-                    .get_mut(&id)
-                    .expect("just inserted")
-                    .receiver = Some(receiver);
-                reg.next_plot_child_handle = next;
             }
         } else if phase == OutputState::Init {
             // Reuse the canonical scene-index compaction owner, retiring only

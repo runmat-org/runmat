@@ -9,8 +9,9 @@ use super::properties::{
     PlotHandle,
 };
 use super::state::{
-    create_axes_for_figure_for_property, encode_axes_handle, select_axes_for_figure_for_property,
-    FigureHandle, PropertyMutationTarget,
+    create_axes_for_figure_for_property, publish_axes_handle_for_property,
+    select_axes_for_figure_for_property, FigureHandle, GraphicsPropertySelection,
+    PropertyMutationTarget,
 };
 
 const BUILTIN_NAME: &str = "axes";
@@ -60,7 +61,18 @@ fn axes_state(
 ) -> crate::BuiltinResult<f64> {
     let selected = args
         .first()
-        .map(|value| select_graphics_property(value, BUILTIN_NAME))
+        .map(|value| {
+            if let Some(selection) = select_graphics_property(value, BUILTIN_NAME)? {
+                return Ok(Some(selection));
+            }
+            super::properties::handle_scalar(value, BUILTIN_NAME)
+                .ok()
+                .filter(|alias| alias.is_finite() && *alias > 0.0 && alias.fract() == 0.0)
+                .and_then(|alias| super::state::axes_receiver_for_alias(alias as u64))
+                .map(GraphicsPropertySelection::capture)
+                .transpose()
+                .map_err(|err| map_figure_error(BUILTIN_NAME, err))
+        })
         .transpose()?
         .flatten();
     let (target, property_args) = match selected
@@ -101,17 +113,18 @@ fn axes_state(
                     BUILTIN_NAME,
                 )?;
             }
-            Ok(encode_axes_handle(handle, axes_index))
+            publish_axes_handle_for_property(&property, handle, axes_index)
+                .map_err(|err| map_figure_error(BUILTIN_NAME, err))
         }
         Some(AxesTarget::ParentFigure(handle)) => {
-            create_and_configure_axes(&property, Some(handle), property_args)
+            create_and_configure_axes(runtime, &property, Some(handle), property_args)
         }
         None => {
             let (parent, selected, filtered) = extract_parent_property(property_args, runtime)?;
             let property = selected
                 .map_or(property, PropertyMutationTarget::selected)
                 .with_runtime(runtime);
-            create_and_configure_axes(&property, parent, filtered)
+            create_and_configure_axes(runtime, &property, parent, filtered)
         }
     }
 }
@@ -150,6 +163,7 @@ fn split_axes_target(
 }
 
 fn create_and_configure_axes(
+    runtime: Option<&crate::context::RuntimeContext>,
     property: &PropertyMutationTarget,
     parent: Option<FigureHandle>,
     property_args: crate::call::BuiltinArguments,
@@ -160,17 +174,21 @@ fn create_and_configure_axes(
             "axes: property/value arguments must come in pairs",
         ));
     }
-    let (handle, axes_index) = create_axes_for_figure_for_property(property, parent)
+    let (handle, axes_index, alias) = create_axes_for_figure_for_property(property, parent)
         .map_err(|err| map_figure_error(BUILTIN_NAME, err))?;
     if !property_args.is_empty() {
+        let receiver = super::state::axes_receiver_for_alias(alias as u64)
+            .ok_or(super::state::FigureError::InvalidAxesHandle)
+            .and_then(GraphicsPropertySelection::capture)
+            .map_err(|err| map_figure_error(BUILTIN_NAME, err))?;
         set_properties_with_authority(
-            property,
+            &PropertyMutationTarget::selected(receiver).with_runtime(runtime),
             PlotHandle::Axes(handle, axes_index),
             property_args.view(),
             BUILTIN_NAME,
         )?;
     }
-    Ok(encode_axes_handle(handle, axes_index))
+    Ok(alias)
 }
 
 fn extract_parent_property(

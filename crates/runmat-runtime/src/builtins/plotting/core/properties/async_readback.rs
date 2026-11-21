@@ -199,6 +199,10 @@ pub(super) async fn set_selected_child_properties(
     let snapshot = selection
         .child_snapshot()
         .map_err(|err| map_figure_error(builtin, err))?;
+    if let PlotChildHandleState::Decoration(decoration) = snapshot.child.as_ref() {
+        return set_properties_for_target(authority, decoration_target(decoration), args, builtin)?
+            .complete_compatibility(builtin);
+    }
     let plot = snapshot
         .child
         .plot_index()

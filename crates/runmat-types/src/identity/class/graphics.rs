@@ -85,6 +85,10 @@ pub const GRAPHICS_CONSTANT_LINE: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.decoration.ConstantLine");
 pub const GRAPHICS_TEXT: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.primitive.Text");
+pub const GRAPHICS_LEGEND: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.illustration.Legend");
+pub const GRAPHICS_NUMERIC_RULER: StaticClassIdentity =
+    StaticClassIdentity::new("matlab.graphics.axis.decorator.NumericRuler");
 pub const GRAPHICS_WORD_CLOUD: StaticClassIdentity =
     StaticClassIdentity::new("matlab.graphics.chart.WordCloudChart");
 pub const GRAPHICS_STACKED_LINE: StaticClassIdentity =

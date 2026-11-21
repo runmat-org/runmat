@@ -10,7 +10,7 @@ use runmat_value::Value;
 use super::op_common::handles::{handle_from_integer, handle_from_scalar};
 use super::plotting_error;
 use super::properties::{map_figure_error, resolve_plot_handle, PlotHandle};
-use super::state::{encode_axes_handle, FigureAxesState, FigureHandle};
+use super::state::{publish_axes_handle_for_property, FigureAxesState, FigureHandle};
 use super::style::value_as_string;
 use crate::builtins::common::tensor as tensor_utils;
 
@@ -53,7 +53,9 @@ fn gca_with_runtime(
         let target = super::op_common::axes_target::PreparedAxesTarget::current(runtime)
             .resolve(BUILTIN_NAME)?;
         let (handle, index) = target.coordinates();
-        return Ok(Value::Num(encode_axes_handle(handle, index)));
+        return publish_axes_handle_for_property(target.authority(), handle, index)
+            .map(Value::Num)
+            .map_err(|err| map_figure_error(BUILTIN_NAME, err));
     }
 
     if rest.len() == 1 {
@@ -74,7 +76,9 @@ fn gca_with_runtime(
                     index,
                 )
                 .map_err(|err| map_figure_error("gca", err))?;
-                return Ok(axes_struct_response(state));
+                let alias = publish_axes_handle_for_property(target.authority(), handle, index)
+                    .map_err(|err| map_figure_error(BUILTIN_NAME, err))?;
+                return Ok(axes_struct_response(state, alias));
             }
         }
         if matches!(rest[0], Value::Object(_) | Value::HandleObject(_)) {
@@ -90,7 +94,9 @@ fn gca_with_runtime(
                     )?;
                     let target = prepared.resolve_axes(BUILTIN_NAME)?;
                     let (handle, index) = target.coordinates();
-                    return Ok(Value::Num(encode_axes_handle(handle, index)));
+                    return publish_axes_handle_for_property(target.authority(), handle, index)
+                        .map(Value::Num)
+                        .map_err(|err| map_figure_error(BUILTIN_NAME, err));
                 }
             }
         }
@@ -110,7 +116,9 @@ fn gca_with_runtime(
             )
             .resolve_axes(BUILTIN_NAME)?;
             let (handle, index) = target.coordinates();
-            return Ok(Value::Num(encode_axes_handle(handle, index)));
+            return publish_axes_handle_for_property(target.authority(), handle, index)
+                .map(Value::Num)
+                .map_err(|err| map_figure_error(BUILTIN_NAME, err));
         }
     }
 
@@ -125,12 +133,9 @@ fn is_typed_integer_figure_alias(value: &Value) -> bool {
         || matches!(value, Value::Tensor(tensor) if tensor.integer_storage().is_some())
 }
 
-fn axes_struct_response(state: FigureAxesState) -> Value {
+fn axes_struct_response(state: FigureAxesState, alias: f64) -> Value {
     let mut st = runmat_value::UnboundedStructValueBuilder::new();
-    st.insert(
-        "handle",
-        Value::Num(encode_axes_handle(state.handle, state.active_index)),
-    );
+    st.insert("handle", Value::Num(alias));
     st.insert("figure", Value::Num(state.handle.as_u32() as f64));
     st.insert("rows", Value::Num(state.rows as f64));
     st.insert("cols", Value::Num(state.cols as f64));

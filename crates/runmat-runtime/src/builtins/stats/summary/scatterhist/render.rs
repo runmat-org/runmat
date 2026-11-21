@@ -61,7 +61,7 @@ pub(super) fn render_scatterhist(
         .legend
         .unwrap_or(options.group.is_some() && options.plot_group)
     {
-        set_legend_for_axes(figure, layout.scatter, true, None, None)
+        set_legend_for_axes(figure, layout.scatter, LegendEdit::Upsert, None, None)
             .map_err(|err| internal(format!("scatterhist: {err}")))?;
     }
 
