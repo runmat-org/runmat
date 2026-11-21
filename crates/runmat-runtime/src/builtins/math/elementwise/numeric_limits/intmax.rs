@@ -14,5 +14,5 @@ pub(super) fn intmax_builtin(arguments: crate::call::BuiltinArguments) -> Builti
         &runmat_builtins::NUMERIC_LIMIT_ERROR_INVALID_SYNTAX,
         "intmax",
     )?;
-    super::execute::run(arguments, super::operation::LimitOperation::INTMAX)
+    super::execute::run(arguments, super::operation::LimitOperation::INTMAX, None)
 }

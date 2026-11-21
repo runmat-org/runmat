@@ -64,7 +64,7 @@ pub(super) const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("realmax"),
     slug: Some("realmax"),
     summary: "Return the largest finite floating-point value.",
-    description: "`realmax` returns the largest finite value in `double` or `single`. The default is `double`; the `like` form derives its representation and applicable placement from a floating-point prototype.",
+    description: "`realmax` returns the largest finite value in `double`, `single`, or `half`. For half precision this is 65504. The default is `double`; the `like` form derives its representation and applicable placement from a floating-point prototype.",
     keywords: &["realmax", "floating point", "limits", "single", "double", "like", "gpu", "distributed"],
     related: &["realmin", "flintmax"],
     sections: SECTIONS,

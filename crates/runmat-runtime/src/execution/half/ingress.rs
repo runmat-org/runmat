@@ -1,4 +1,4 @@
-//! Staged, selected constructor for the intrinsic half array.
+//! Selected constructor for the intrinsic half array.
 
 use super::{
     allocation, issue_with_receipt,
@@ -21,7 +21,7 @@ use runmat_value::{
 
 impl RuntimeContext {
     /// Construct one selected intrinsic half value from a dense host input.
-    /// This entry is not installed as a language builtin.
+    /// The language binding and host calls share allocation and cancellation.
     pub async fn construct_half_value(
         &self,
         arguments: FunctionArgumentView<'_>,

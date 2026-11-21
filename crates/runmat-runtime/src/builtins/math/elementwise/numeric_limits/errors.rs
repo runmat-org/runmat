@@ -13,7 +13,10 @@ pub(super) fn invalid_integer_prototype(builtin: &'static str) -> RuntimeError {
 }
 
 pub(super) fn invalid_floating_prototype(builtin: &'static str) -> RuntimeError {
-    class(builtin, "like prototype must have class double or single")
+    class(
+        builtin,
+        "like prototype must have class double, single, or half",
+    )
 }
 
 pub(super) fn syntax(builtin: &'static str, message: impl Into<String>) -> RuntimeError {

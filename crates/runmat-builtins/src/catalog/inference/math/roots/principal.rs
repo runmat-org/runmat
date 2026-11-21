@@ -7,8 +7,8 @@ use crate::catalog::inference::support::facts::{
 use crate::catalog::inference::{finish_fixed, numeric_kind};
 use crate::BuiltinCatalogEntry;
 use runmat_types::{
-    CallInference, CallRequest, DynamicReason, NumericClass, NumericDomain, NumericFact,
-    ResidencyFact, StorageFact, ValueFact, ValueKindFact,
+    AliasFact, CallInference, CallRequest, DynamicReason, MutationFact, NumericClass,
+    NumericDomain, NumericFact, ResidencyFact, StorageFact, ValueFact, ValueKindFact,
 };
 
 pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
@@ -119,6 +119,31 @@ fn infer_output(
         }
         ValueKindFact::Logical | ValueKindFact::Character => {
             set_numeric_output(output, NumericClass::Double, NumericDomain::Real)
+        }
+        ValueKindFact::Object(object)
+            if object
+                .runtime_class
+                .as_ref()
+                .is_some_and(|class| class.is(runmat_types::standard::HALF)) =>
+        {
+            if matches!(
+                input.residency,
+                ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+            ) {
+                reject(output, diagnostics, "sqrt requires a dense host half value");
+                return;
+            }
+            // A negative element can promote the whole result. Keep nominal
+            // half and shape without asserting an ordinary tensor dtype or
+            // real-valued storage at analysis time.
+            let mut object = object.clone();
+            object.properties.clear();
+            object.properties_complete = false;
+            output.kind = ValueKindFact::Object(object);
+            output.storage = StorageFact::Opaque;
+            output.residency = ResidencyFact::Host;
+            output.alias = AliasFact::Unique;
+            output.mutation = MutationFact::ValueSemantics;
         }
         ValueKindFact::Symbolic => {}
         ValueKindFact::Unknown => preserve_shape_as_dynamic(output),

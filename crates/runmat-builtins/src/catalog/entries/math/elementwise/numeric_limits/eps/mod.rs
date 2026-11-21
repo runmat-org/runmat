@@ -10,7 +10,7 @@ const VALUE_INPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     ty: BuiltinParamType::NumericArray,
     arity: BuiltinParamArity::Required,
     default: None,
-    description: "Single- or double-precision real or complex input array.",
+    description: "Half-, single-, or double-precision real or complex input array.",
 }];
 const EPS_OUTPUT: [BuiltinParamDescriptor; 1] = [BuiltinParamDescriptor {
     name: "spacing",

@@ -74,6 +74,29 @@ fn numeric_limit_static_representation_matches_actual_host_carriers() {
             runmat_value::SparseTensor::new(1, 1, vec![0, 1], vec![0], vec![1.0]).unwrap(),
         ),
     );
+    for (name, call, bits) in [
+        ("eps", eps as fn(Vec<Value>) -> BuiltinResult<Value>, 0x1400),
+        ("realmin", realmin, 0x0400),
+        ("realmax", realmax, 0x7bff),
+        ("flintmax", flintmax, 0x6800),
+    ] {
+        let Value::Object(real) = call(vec![Value::from("half")]).unwrap() else {
+            panic!("{name}: expected issued half class result");
+        };
+        let real = real.half_array().unwrap();
+        assert_eq!(real.shape(), [1, 1]);
+        assert_eq!(real.as_real_slice().unwrap()[0].to_bits(), bits);
+        let prototype = Value::Object(runmat_value::ObjectInstance::new_half_unbounded(
+            runmat_value::HalfArray::from_value_unbounded(&Value::Complex(1.0, 2.0)).unwrap(),
+        ));
+        let Value::Object(complex) = check(name, call, prototype) else {
+            panic!("{name}: expected half prototype result");
+        };
+        let complex = complex.half_array().unwrap();
+        assert_eq!(complex.shape(), [1, 1]);
+        let result = complex.as_complex_slice().unwrap()[0];
+        assert_eq!((result.0.to_bits(), result.1.to_bits()), (bits, 0));
+    }
 }
 
 #[test]

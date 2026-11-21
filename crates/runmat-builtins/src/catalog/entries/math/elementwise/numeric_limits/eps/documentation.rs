@@ -4,7 +4,7 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection {
         heading: "Represented spacing",
         paragraphs: &[
-            "Bare `eps` and `eps()` return the double-precision gap above one, exactly 2^-52. `eps(\"single\")` returns the single-precision gap above one, exactly 2^-23.",
+            "Bare `eps` and `eps()` return the double-precision gap above one, exactly 2^-52. `eps(\"single\")` returns 2^-23 in single precision. `eps(\"half\")` returns 2^-10 in half precision.",
             "The bare constant is a host double scalar obtained without array allocation, provider access, ambient services, or effects. Constant lookup has its own typed binding; it does not invoke the callable forms. Native and WASM consumers use the same constant value.",
             "For a real or complex floating array `x`, `eps(x)` has the same shape and floating class as `x` and contains the positive spacing above each element's magnitude. The result is real and dense, including for complex or sparse input (implicit sparse zeros become positive subnormal spacings). Zero and subnormal magnitudes use the smallest positive subnormal spacing; Inf and NaN produce NaN. Integer and logical arrays are not accepted as value inputs.",
             "`eps(\"like\", p)` returns the spacing at one as a scalar matching the floating class, complexity, sparsity, and supported residency of `p`. It does not inspect the prototype's numeric contents.",

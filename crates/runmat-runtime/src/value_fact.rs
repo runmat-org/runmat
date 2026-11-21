@@ -158,6 +158,13 @@ pub fn value_fact(value: &Value) -> ValueFact {
                     .collect::<Vec<_>>(),
             ),
         ),
+        Value::Object(value) if value.half_array().is_some() => object(
+            value.class_name().clone(),
+            BTreeMap::new(),
+            false,
+            false,
+            shape(value.half_array().expect("issued half backing").shape()),
+        ),
         Value::Object(value) => object(
             value.class_name().clone(),
             value
