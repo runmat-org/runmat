@@ -9,12 +9,17 @@ use runmat_value::{
 use crate::builtins::common::shape::effective_rank;
 use crate::builtins::strings::common::{scalar_text_input, TextInput};
 use crate::call::BuiltinArguments;
-use crate::context::host_allocation::{require_unbounded_workspace, CapturedHostAllocation};
+use crate::context::host_allocation::{
+    host_allocation_runtime_error, require_unbounded_workspace, CapturedHostAllocation,
+    HostAllocationError,
+};
 use crate::context::RuntimeContext;
 use crate::{BuiltinResult, RuntimeError};
 use std::future::{poll_fn, Future};
 
 const NAME: &str = "formattedDisplayText";
+
+mod materialize;
 
 #[runmat_macros::runtime_builtin(
     name = "formattedDisplayText",
@@ -31,29 +36,60 @@ pub(super) async fn formatted_display_text_builtin(
     if crate::output_count::current_output_count_in(runtime).is_some_and(|n| n > 1) {
         return Err(invalid("expected at most one output"));
     }
-    let style = presentation(&rest, runtime)?;
-    crate::context::host_allocation::HostAllocationReceipt::policy(runtime).map_err(|source| {
-        crate::context::host_allocation::host_allocation_runtime_error(
-            runtime,
-            "RunMat:formattedDisplayText:OutputAllocation",
-            "display text allocation policy is unavailable",
-            source,
+    let authority = if let Some(runtime) = runtime {
+        Some(
+            CapturedHostAllocation::capture(runtime)
+                .map_err(|error| allocation_error(runtime, error))?,
         )
-    })?;
+    } else {
+        None
+    };
+    let style = presentation(&rest, runtime)?;
+    let selected = runtime.zip(authority.as_ref());
+    if let Some((runtime, authority)) = selected {
+        authority
+            .check(runtime)
+            .map_err(|error| allocation_error(runtime, error))?;
+    }
     if let Some(line) = super::render::borrowed_capture_line(&value, style) {
-        let text = crate::call::argument_text::copy_parts(&[line, "\n"], runtime)
-            .map_err(|error| crate::builtins::common::map_control_flow_with_builtin(error, NAME))?;
+        let parts = [line, "\n"];
+        let text = match selected {
+            Some((runtime, authority)) => {
+                crate::call::argument_text::copy_parts_captured(&parts, runtime, authority)
+            }
+            None => crate::call::argument_text::copy_parts(&parts, None),
+        }
+        .map_err(|error| crate::builtins::common::map_control_flow_with_builtin(error, NAME))?;
         return Ok(Value::String(text.into()));
+    }
+    if let Some((runtime, authority)) = selected.filter(|(_, authority)| authority.is_managed()) {
+        let _entry = runtime.enter();
+        if admits_default_preview(&value, runtime)? {
+            let text = super::with_finite_preview(
+                runtime,
+                authority,
+                &value,
+                style,
+                |preview, widths| {
+                    materialize::write(runtime, authority, |out| {
+                        preview.write_capture(out, widths, style)
+                    })
+                },
+            )?;
+            if let Some(text) = text {
+                return Ok(Value::String(text.into()));
+            }
+        }
     }
     require_unbounded_workspace(
         runtime,
         NAME,
         "display rendering and capture require an unbounded workspace",
     )?;
-    if let Some(runtime) =
-        runtime.filter(|_| matches!(&value, Value::Object(_) | Value::HandleObject(_)))
+    if let Some((runtime, authority)) =
+        selected.filter(|_| matches!(&value, Value::Object(_) | Value::HandleObject(_)))
     {
-        if let Some(result) = capture_authored_disp(runtime, &value, style).await? {
+        if let Some(result) = capture_authored_disp(runtime, authority, &value, style).await? {
             return Ok(result);
         }
     }
@@ -63,6 +99,11 @@ pub(super) async fn formatted_display_text_builtin(
         NAME,
         "host allocation policy changed before display capture",
     )?;
+    if let Some((runtime, authority)) = selected {
+        authority
+            .check(runtime)
+            .map_err(|error| allocation_error(runtime, error))?;
+    }
     let owner = DisplayFormatOwner::with_presentation(style);
     let _selection = select_display_format_owner(&owner);
     let lines = super::format_for_disp(&value);
@@ -74,20 +115,30 @@ pub(super) async fn formatted_display_text_builtin(
     Ok(Value::string(captured))
 }
 
+fn admits_default_preview(value: &Value, runtime: &RuntimeContext) -> BuiltinResult<bool> {
+    match value {
+        Value::Object(object) => {
+            crate::class_registry::validate_bootstrapped_value_receiver(Some(runtime), value)?;
+            Ok(
+                !crate::object::protocol::selected_receiver_has_authority(value)?
+                    && !crate::class_registry::has_named_instance_method(
+                        object.class_name(),
+                        "disp",
+                    ),
+            )
+        }
+        Value::HandleObject(_) => Ok(false),
+        _ => Ok(true),
+    }
+}
+
 async fn capture_authored_disp(
     runtime: &RuntimeContext,
+    authority: &CapturedHostAllocation,
     value: &Value,
     style: DisplayPresentation,
 ) -> BuiltinResult<Option<Value>> {
-    let allocation_error = |error| {
-        crate::context::host_allocation::host_allocation_runtime_error(
-            Some(runtime),
-            "RunMat:formattedDisplayText:OutputAllocation",
-            "authored display capture authority changed",
-            error,
-        )
-    };
-    let authority = CapturedHostAllocation::capture(runtime).map_err(allocation_error)?;
+    let allocation_error = |error| allocation_error(runtime, error);
     let (selected, capture) = runtime.with_formatted_display_capture(style)?;
     let dispatch = selected.scope(async {
         let args = BuiltinArguments::from_borrowed(std::slice::from_ref(value), Some(&selected))?;
@@ -119,6 +170,15 @@ async fn capture_authored_disp(
     let text = capture.finish_text()?;
     authority.check(runtime).map_err(allocation_error)?;
     Ok(Some(Value::string(text)))
+}
+
+fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> RuntimeError {
+    host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:formattedDisplayText:OutputAllocation",
+        "formattedDisplayText: capture workspace unavailable",
+        cause,
+    )
 }
 
 fn presentation(

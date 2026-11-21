@@ -80,8 +80,8 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         BuiltinDocumentationSection {
             heading: "Workspace limits",
             paragraphs: &[
-                "Managed execution supports scalar text with one display line, missing strings and logical scalars. The result includes a terminal newline and preserves markup in input text. Logical scalar arrays are supported when their shape describes one value.",
-                "Capturing an authored disp method, multiline text, string arrays, numbers, tables and other structured values requires an unbounded host workspace.",
+                "Managed execution uses the same display layout for host numbers, text, logical arrays, supported cell and struct values, and tables with supported columns. The result keeps the rendered line endings and any markup in the input text. The workspace must have room for the result and any layout scratch.",
+                "Authored disp methods, device-resident values and values without a bounded renderer require an unbounded host workspace.",
             ],
         },
     ],
@@ -125,11 +125,13 @@ pub const FORMATTED_DISPLAY_TEXT_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCat
     descriptor: &DESCRIPTOR,
     contract: BuiltinContractDeclaration {
         inference_rule: BuiltinInferenceRule::Identity(IdentityInferenceRule::new(infer)),
-        purity: BuiltinPurity::DeterministicReadOnly,
+        purity: BuiltinPurity::Impure,
         effects: &[
             EffectKind::EnvironmentRead,
+            EffectKind::HostCallback,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
+            EffectKind::Unknown,
         ],
         ..DISP_CATALOG_ENTRY.contract
     },
@@ -156,5 +158,19 @@ fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     }
     let mut value = ValueFact::scalar(ValueKindFact::String);
     value.residency = ResidencyFact::Host;
-    finish_fixed(entry, request, value, diagnostics)
+    let mut result = finish_fixed(entry, request, value, diagnostics);
+    if request.arguments.first().is_some_and(|value| {
+        matches!(
+            value.kind,
+            ValueKindFact::Numeric(_)
+                | ValueKindFact::Logical
+                | ValueKindFact::Character
+                | ValueKindFact::String
+                | ValueKindFact::Symbolic
+        )
+    }) {
+        result.effects.0.remove(&EffectKind::HostCallback);
+        result.effects.0.remove(&EffectKind::Unknown);
+    }
+    result
 }

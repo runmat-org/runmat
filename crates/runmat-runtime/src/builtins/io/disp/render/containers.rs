@@ -60,7 +60,10 @@ fn render_string_element(value: &runmat_value::StringElement) -> String {
     text
 }
 
-pub(crate) fn write_string_element(out: &mut dyn Write, value: &runmat_value::StringElement) -> fmt::Result {
+pub(crate) fn write_string_element(
+    out: &mut dyn Write,
+    value: &runmat_value::StringElement,
+) -> fmt::Result {
     match value.as_str() {
         Some(text) => write_double_quoted(out, text),
         None => out.write_str(MISSING_STRING_TEXT),
@@ -162,8 +165,13 @@ impl<'a> TextPreview<'a> {
         }
     }
 
-    pub(crate) fn write_console(&self, out: &mut dyn Write, widths: &mut [usize]) -> fmt::Result {
-        with_console_lines(out, |out| match self {
+    pub(super) fn write_preview(
+        &self,
+        out: &mut dyn Write,
+        widths: &mut [usize],
+        ending: PreviewEnding,
+    ) -> fmt::Result {
+        with_preview_lines(out, ending, |out| match self {
             Self::Scalar(text) => {
                 for line in display_lines(text) {
                     out.write_str(line)?;
@@ -385,15 +393,16 @@ impl<'a> StructPreview<'a> {
             .then_some(Self(value))
     }
 
-    pub(super) fn write_console(
+    pub(super) fn write_preview(
         &self,
         out: &mut dyn Write,
         presentation: runmat_value::DisplayPresentation,
+        ending: PreviewEnding,
     ) -> fmt::Result {
         if self.0.fields.is_empty() {
             return out.write_str("struct with no fields.\n");
         }
-        with_console_lines(out, |out| {
+        with_preview_lines(out, ending, |out| {
             for (name, value) in &self.0.fields {
                 let member = NestedMember::new(value).ok_or(fmt::Error)?;
                 for row in 0..member.rows() {
@@ -465,14 +474,15 @@ impl<'a> CellPreview<'a> {
         }
     }
 
-    pub(crate) fn write_console(
+    pub(super) fn write_preview(
         &self,
         out: &mut dyn Write,
         widths: &mut [usize],
         presentation: runmat_value::DisplayPresentation,
+        ending: PreviewEnding,
     ) -> fmt::Result {
         let cell = self.0;
-        with_console_lines(out, |out| {
+        with_preview_lines(out, ending, |out| {
             if cell.rows == 0 || cell.cols == 0 {
                 return Ok(());
             }
