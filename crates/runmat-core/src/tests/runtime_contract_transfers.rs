@@ -98,6 +98,7 @@ fn member_inputs_remain_available_to_following_numeric_expressions() {
 #[test]
 fn formatted_display_text_captures_the_authored_disp_method_without_console_or_format_leaks() {
     use runmat_runtime::console::ConsoleStream;
+    use runmat_value::Value;
 
     const CLASS: &str = r#"classdef RuntimeDisplaySample
 properties
