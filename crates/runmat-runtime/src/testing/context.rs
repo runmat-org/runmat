@@ -497,11 +497,12 @@ pub(crate) fn register_failure_callback(
     callback: runmat_value::Value,
     include_assumptions: bool,
 ) -> crate::BuiltinResult<()> {
+    selected_failure_context(runtime, receiver).map_err(failure_diagnostic_error)?;
     let callback = crate::execution::RootedValue::in_optional_context(callback, runtime)?;
-    register_failure_action(
+    register_failure_actions(
         runtime,
         receiver,
-        super::FailureDiagnosticAction::Callable(callback),
+        std::iter::once(super::FailureDiagnosticAction::Callable(callback)),
         include_assumptions,
     )
 }
@@ -515,35 +516,50 @@ pub(crate) fn try_register_failure_figure(
     let Some(execution) = runtime else {
         return Ok(false);
     };
-    let Some(figure) =
-        super::figure_diagnostic::FigureDiagnostic::from_value(execution, diagnostic)?
-    else {
-        return Ok(false);
+    use runmat_types::standard::UNIT_TEST_FIGURE_DIAGNOSTIC as EXPECTED;
+    let diagnostics = match diagnostic {
+        runmat_value::Value::HandleObject(handle) if handle.class_name == EXPECTED => {
+            std::slice::from_ref(diagnostic)
+        }
+        runmat_value::Value::ObjectArray(array) if array.class_name().is(EXPECTED) => array.data(),
+        _ => return Ok(false),
     };
-    register_failure_action(
-        runtime,
-        receiver,
-        super::FailureDiagnosticAction::Figure(figure),
-        include_assumptions,
-    )?;
+    let error = failure_diagnostic_error;
+    let selected = selected_failure_context(runtime, receiver).map_err(error)?;
+    let maximum = selected.borrow().limits.max_diagnostics_per_attempt as usize;
+    if diagnostics.len() > maximum {
+        return Err(error(
+            "onFailure exceeded the selected test's diagnostic item budget",
+        ));
+    }
+    let mut actions = Vec::with_capacity(diagnostics.len());
+    for member in diagnostics {
+        let figure = super::figure_diagnostic::FigureDiagnostic::from_value(execution, member)?
+            .ok_or_else(|| error("onFailure requires valid FigureDiagnostic array elements"))?;
+        actions.push(super::FailureDiagnosticAction::Figure(figure));
+    }
+    register_failure_actions(runtime, receiver, actions.into_iter(), include_assumptions)?;
     Ok(true)
 }
 
-fn register_failure_action(
+fn failure_diagnostic_error(message: &'static str) -> crate::RuntimeError {
+    crate::build_runtime_error(message)
+        .with_identifier("RunMat:Testing:InvalidFailureDiagnostic")
+        .with_builtin("matlab.unittest.TestCase.onFailure")
+        .build()
+}
+
+fn register_failure_actions(
     runtime: Option<&crate::context::RuntimeContext>,
     receiver: &runmat_value::Value,
-    action: super::FailureDiagnosticAction,
+    actions: impl ExactSizeIterator<Item = super::FailureDiagnosticAction>,
     include_assumptions: bool,
 ) -> crate::BuiltinResult<()> {
-    let error = |message| {
-        crate::build_runtime_error(message)
-            .with_identifier("RunMat:Testing:InvalidFailureDiagnostic")
-            .with_builtin("matlab.unittest.TestCase.onFailure")
-            .build()
-    };
+    let error = failure_diagnostic_error;
     let state = selected_failure_context(runtime, receiver).map_err(error)?;
     let mut state = state.borrow_mut();
-    if ordinary_command_limit_reached(&state) {
+    let used = state.commands.len().saturating_sub(state.passing_commands);
+    if actions.len() > (state.limits.max_commands_per_invocation as usize).saturating_sub(used) {
         return Err(error(
             "onFailure exceeded the selected test's diagnostic budget",
         ));
@@ -552,19 +568,21 @@ fn register_failure_action(
         .failure_callbacks
         .as_ref()
         .ok_or_else(|| error("onFailure callback requires the selected executor"))?;
-    let id = registry
+    let ids = registry
         .register(
             &state.active.execution,
             state.active.scope.clone(),
-            action,
+            actions,
             include_assumptions,
             state.limits.max_diagnostics_per_attempt as usize,
         )
         .map_err(error)?;
-    state.commands.push(TestCommand::RegisterFailureCallback {
-        id,
-        include_assumptions,
-    });
+    state
+        .commands
+        .extend(ids.map(|id| TestCommand::RegisterFailureCallback {
+            id,
+            include_assumptions,
+        }));
     Ok(())
 }
 

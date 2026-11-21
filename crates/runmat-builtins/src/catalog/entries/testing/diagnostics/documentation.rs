@@ -83,7 +83,7 @@ pub(super) const ON_FAILURE: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("matlab.unittest.TestCase.onFailure"),
     slug: Some("matlab.unittest.TestCase.onFailure"),
     summary: "Add a diagnostic to later failures in the selected test.",
-    description: "Register a character vector, string array, function handle, StringDiagnostic, or FigureDiagnostic before the test fails.",
+    description: "Register a character vector, string array, function handle, StringDiagnostic, or array of FigureDiagnostic handles before the test fails.",
     keywords: &["test", "failure", "diagnostics", "onFailure"],
     related: &["testrunner", "matlab.unittest.TestCase.log"],
     sections: &[

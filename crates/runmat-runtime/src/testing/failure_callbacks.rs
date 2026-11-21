@@ -70,24 +70,26 @@ impl FailureCallbackRegistry {
         &self,
         attempt: &TestExecutionContext,
         scope: FixtureScopeKey,
-        action: FailureDiagnosticAction,
+        actions: impl ExactSizeIterator<Item = FailureDiagnosticAction>,
         include_assumptions: bool,
         maximum: usize,
-    ) -> Result<u64, &'static str> {
+    ) -> Result<std::ops::Range<u64>, &'static str> {
         let mut registry = self.0.borrow_mut();
         if registry.attempt != *attempt || registry.evaluating {
             return Err("a failure diagnostic cannot register another failure diagnostic");
         }
-        if registry.registrations.len() >= maximum {
+        let from = registry.registrations.len();
+        if actions.len() > maximum.saturating_sub(from) {
             return Err("onFailure exceeded the selected test's diagnostic budget");
         }
-        let id = registry.registrations.len() as u64;
-        registry.registrations.push(Registration {
-            scope,
-            action,
-            include_assumptions,
-        });
-        Ok(id)
+        registry
+            .registrations
+            .extend(actions.map(|action| Registration {
+                scope: scope.clone(),
+                action,
+                include_assumptions,
+            }));
+        Ok(from as u64..registry.registrations.len() as u64)
     }
 
     pub fn select(

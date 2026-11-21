@@ -11049,7 +11049,7 @@ function testQualification(testCase)
     assert(isempty(d.Artifacts));
     testCase.log('Terse', d);
     first = d.Artifacts.Name;
-    testCase.onFailure(d);
+    testCase.onFailure([d d]);
     testCase.verifyEqual(1, 2, d);
     assert(~strcmp(first, d.Artifacts.Name));
     assert(contains(d.DiagnosticText, d.Artifacts.FullPath));
@@ -11080,11 +11080,15 @@ records = results.Details.DiagnosticRecord;
 assert(numel(records) == 2);
 logged = records(1).LoggedDiagnosticResult.Artifacts;
 user = records(2).TestDiagnosticResults.Artifacts;
-additional = records(2).AdditionalDiagnosticResults.Artifacts;
+additionalRecords = records(2).AdditionalDiagnosticResults;
+assert(numel(additionalRecords) == 2);
+additional = additionalRecords(1).Artifacts;
+secondAdditional = additionalRecords(2).Artifacts;
 assert(isa(user, 'matlab.automation.diagnostics.FileArtifact'));
 assert(contains(records(2).TestDiagnosticResults.DiagnosticText, user.FullPath));
 assert(strcmp(logged.Location, user.Location) && strcmp(user.Location, additional.Location));
 assert(~strcmp(logged.Name, user.Name) && ~strcmp(user.Name, additional.Name));
+assert(~strcmp(additional.Name, secondAdditional.Name));
 assert(startsWith(user.Name, 'Selected_') && endsWith(user.Name, '.fig'));
 suite = testsuite('{}', Name='testUncaught');
 results = runner.run(suite);
@@ -11120,7 +11124,7 @@ assert(startsWith(uncaught.Name, 'Uncaught_') && ~strcmp(uncaught.Location, user
         })
         .collect::<Vec<_>>();
     counts.sort_unstable();
-    assert_eq!(counts, [1, 5], "one directory per selected runner call");
+    assert_eq!(counts, [1, 6], "one directory per selected runner call");
 }
 
 #[test]
