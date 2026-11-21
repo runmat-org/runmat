@@ -18,10 +18,10 @@ pub use ast::{
     FunctionInputDeclarations,
 };
 pub use error::SyntaxError;
-pub use options::{CompatMode, ParserOptions};
+pub use options::{CompatMode, ParseProfile, ParserOptions};
 pub use parser::{
-    parse, parse_with_function_help, parse_with_options,
-    parse_with_options_observing_line_comments, FunctionHelpLine,
+    parse, parse_with_function_help, parse_with_function_help_profile, parse_with_options,
+    parse_with_options_observing_line_comments, parse_with_profile, FunctionHelpLine,
 };
 pub use runmat_types::{IntegerLiteral, IntegerLiteralClass};
 pub use span::Span;

@@ -46,6 +46,41 @@ impl ParserOptions {
     }
 }
 
+/// In-process syntax selection. Existing serialized parser options do not
+/// opt a caller into syntax that requires a different compiler input ABI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseProfile {
+    pub(crate) options: ParserOptions,
+    pub(crate) function_inputs: FunctionInputSyntax,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FunctionInputSyntax {
+    Legacy,
+    Ordered,
+}
+
+impl From<ParserOptions> for ParseProfile {
+    fn from(options: ParserOptions) -> Self {
+        Self {
+            options,
+            function_inputs: FunctionInputSyntax::Legacy,
+        }
+    }
+}
+
+impl ParseProfile {
+    /// Select authored ignored input declarations. Callers must provide a
+    /// compiler profile that preserves that declaration through execution,
+    /// or use this only to inspect the same already selected source.
+    pub fn selected_ordered_inputs(options: ParserOptions) -> Self {
+        Self {
+            options,
+            function_inputs: FunctionInputSyntax::Ordered,
+        }
+    }
+}
+
 impl CompatMode {
     /// Whether semantic lowering should allow RunMat-only extension syntax.
     pub fn allows_runmat_extensions(self) -> bool {

@@ -2,8 +2,9 @@ use runmat_lexer::Token;
 
 use super::Parser;
 use crate::{
-    FunctionArgumentBlock, FunctionArgumentDeclaration, FunctionArgumentsBlockKind,
-    FunctionInputDeclaration, FunctionInputDeclarations, Span, SyntaxError,
+    options::FunctionInputSyntax, FunctionArgumentBlock, FunctionArgumentDeclaration,
+    FunctionArgumentsBlockKind, FunctionInputDeclaration, FunctionInputDeclarations, Span,
+    SyntaxError,
 };
 
 impl Parser {
@@ -125,8 +126,14 @@ impl FunctionInputDeclarations {
         Ok(span)
     }
 
-    pub(super) fn require_executable_inputs(&self) -> Result<(), SyntaxError> {
+    pub(super) fn require_executable_inputs(
+        &self,
+        syntax: FunctionInputSyntax,
+    ) -> Result<(), SyntaxError> {
         if let Some(span) = self.validate_ignored_positions()? {
+            if syntax == FunctionInputSyntax::Ordered {
+                return Ok(());
+            }
             return Err(input_error(
                 span,
                 None,
@@ -190,7 +197,7 @@ mod tests {
     fn function_inputs_preserve_ignored_positions_and_source_spans() {
         let source = "(~, keep, ~, varargin)\n    ~\n    keep (1,1) double\n    ~\n    varargin\n";
         let mut parser =
-            super::super::prepare_parser(source, ParserOptions::default(), |_, _| {}, None)
+            super::super::prepare_parser(source, ParserOptions::default().into(), |_, _| {}, None)
                 .unwrap();
         let inputs = parser.parse_function_inputs().unwrap();
         let tokens = inputs
@@ -247,7 +254,11 @@ mod tests {
             signature: inputs,
             argument_blocks: Vec::from(blocks),
         };
-        let Err(disabled) = declarations.require_executable_inputs() else {
+        declarations
+            .require_executable_inputs(FunctionInputSyntax::Ordered)
+            .unwrap();
+        let Err(disabled) = declarations.require_executable_inputs(FunctionInputSyntax::Legacy)
+        else {
             panic!("a named-only Program must not acquire an ignored input");
         };
         assert_eq!(disabled.position, source.find('~').unwrap());

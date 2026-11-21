@@ -1245,10 +1245,29 @@ fn parse_zero_input_function_without_parentheses() {
 
 #[test]
 fn parse_function_definition_with_arguments_block() {
+    use runmat_parser::{
+        parse_with_function_help_profile, parse_with_profile, ParseProfile, ParserOptions,
+    };
+
+    let selected = ParseProfile::selected_ordered_inputs(ParserOptions::default());
     let task = "function archiveTask(~)\n% Archive the project.\nend";
     let blocked = parse(task).unwrap_err();
     assert_eq!(blocked.position, task.find('~').unwrap());
     assert!(blocked.message.contains("ignored function inputs"));
+    let (program, help) = parse_with_function_help_profile(task, selected).unwrap();
+    let Stmt::Function { inputs, span, .. } = &program.body[0] else {
+        panic!("expected selected task declaration")
+    };
+    assert_eq!(inputs.signature.len(), 1);
+    let discard = inputs.signature[0].span();
+    assert!(inputs.signature[0].name().is_none());
+    assert_eq!(&task[discard.start..discard.end], "~");
+    assert_eq!(help.len(), 1);
+    assert_eq!(help[0].declaration, *span);
+    assert_eq!(
+        &task[help[0].comment.start..help[0].comment.end],
+        "% Archive the project."
+    );
 
     let ignored = "function y = typed(~, x, ~)\narguments\n~\nx\n~\nend\ny = x;\nend";
     let blocked =
@@ -1257,6 +1276,26 @@ fn parse_function_definition_with_arguments_block() {
     assert_eq!(blocked.position, ignored.find('~').unwrap());
     assert_eq!(blocked.found_token.as_deref(), Some("~"));
     assert!(blocked.message.contains("ignored function inputs"));
+    let program = parse_with_profile(ignored, selected).unwrap();
+    let Stmt::Function { inputs, .. } = &program.body[0] else {
+        panic!("expected selected input block")
+    };
+    assert_eq!(
+        inputs
+            .signature
+            .iter()
+            .map(|input| input.name())
+            .collect::<Vec<_>>(),
+        [None, Some("x"), None]
+    );
+    assert_eq!(
+        inputs.argument_blocks[0]
+            .declarations
+            .iter()
+            .map(|input| input.name())
+            .collect::<Vec<_>>(),
+        [None, Some("x"), None]
+    );
 
     let misordered = "function y = typed(~, x)\narguments\nx\n~\nend\ny = x;\nend";
     let error = parse(misordered).unwrap_err();
@@ -1264,12 +1303,24 @@ fn parse_function_definition_with_arguments_block() {
     assert!(error
         .message
         .contains("match the function signature in order"));
+    assert_eq!(
+        parse_with_profile(misordered, selected)
+            .unwrap_err()
+            .position,
+        error.position
+    );
 
     for decoration in ["= 1", "double", "(1,1)", "{mustBeFinite}"] {
         let decorated = format!("function typed(~)\narguments\n~ {decoration}\nend\nend");
         let error = parse(&decorated).unwrap_err();
         assert_eq!(error.position, decorated.rfind('~').unwrap());
         assert!(error.message.contains("must be a bare '~'"));
+        assert_eq!(
+            parse_with_profile(&decorated, selected)
+                .unwrap_err()
+                .position,
+            error.position
+        );
     }
     let source = r#"
         function y = typed(x)

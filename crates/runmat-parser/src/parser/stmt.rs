@@ -467,7 +467,7 @@ impl Parser {
             signature,
             argument_blocks,
         };
-        inputs.require_executable_inputs()?;
+        inputs.require_executable_inputs(self.function_input_syntax)?;
         // A leading receiver@Superclass(...) is constructor assignment only
         // inside the class's own instance constructor and for its output.
         // Ordinary method statements use the same superclass expression as
