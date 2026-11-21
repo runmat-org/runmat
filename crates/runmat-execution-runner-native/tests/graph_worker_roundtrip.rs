@@ -177,7 +177,7 @@ async fn roundtrip(
 
     retained_constructorless_class_uses_selected_worker_products(&mut session, temporary.path())
         .await;
-    selected_pool_keeps_test_class_lifecycle(&session, &service, false).await;
+    selected_pool_keeps_test_class_lifecycle(&mut session, &service, false, None).await;
 }
 
 async fn selected_runner_produces_typed_parallel_results(
