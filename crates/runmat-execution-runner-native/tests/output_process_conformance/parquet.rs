@@ -108,12 +108,6 @@ pub(super) async fn witness() {
             .publish_output(Path::new(&path), &bytes, None)
             .await
             .unwrap();
-        base.write(
-            Path::new(&path),
-            b"live changes must never enter selected reads",
-        )
-        .await
-        .unwrap();
         selected.push(PinnedEntry {
             path,
             content: PinnedContent::File {
@@ -124,7 +118,7 @@ pub(super) async fn witness() {
     }
     let input = Arc::new(
         PinnedFsProvider::new(
-            base,
+            base.clone(),
             InputManifest {
                 snapshot_id: "parquet-native-conformance".into(),
                 entries: selected,
@@ -132,9 +126,8 @@ pub(super) async fn witness() {
         )
         .unwrap(),
     );
-    scope
-        .pinned(input)
-        .unwrap()
+    let pinned = scope.pinned(input).unwrap();
+    let datastore = pinned
         .run(async {
             let ordered = Value::StringArray(
                 runmat_value::StringArray::new(
@@ -185,6 +178,16 @@ pub(super) async fn witness() {
             let Some(Value::Struct(columns)) = table.property("__table_variables") else {
                 panic!("table columns");
             };
+            let Some(Value::Tensor(numbers)) = columns.fields.get("Var1") else {
+                panic!("numeric worker column");
+            };
+            assert_eq!(numbers.shape(), &[5, 1]);
+            for (row, expected) in [101.0, 102.0, 1.0, 2.0, 3.0].into_iter().enumerate() {
+                assert_eq!(
+                    numbers.numeric_value_at(row),
+                    Some(runmat_value::NumericScalar::F64(expected))
+                );
+            }
             let Some(Value::Object(category)) = columns.fields.get("Var2") else {
                 panic!("ordered categorical worker column");
             };
@@ -199,6 +202,41 @@ pub(super) async fn witness() {
                 assert_eq!(
                     codes.numeric_value_at(row),
                     Some(runmat_value::NumericScalar::F64(expected))
+                );
+            }
+            datastore
+        })
+        .await
+        .unwrap();
+    // MemoryFs exposes only the current revision. Retire b's exact captured
+    // version after both reads succeed. The live replacement is valid
+    // Parquet with the same schema, so a live fallback would succeed wrongly.
+    let replacement = base
+        .read(Path::new("/parquet/stage-a.parquet"))
+        .await
+        .unwrap();
+    base.write(Path::new("/parquet/b.parquet"), &replacement)
+        .await
+        .unwrap();
+    pinned
+        .run(async {
+            for parallel in [false, true] {
+                let refused = call(
+                    &runtime,
+                    "readall",
+                    &[
+                        datastore.value().clone(),
+                        Value::from("UseParallel"),
+                        Value::Bool(parallel),
+                    ],
+                )
+                .await
+                .unwrap_err();
+                assert!(
+                    refused
+                        .message()
+                        .contains("memory file version is unavailable"),
+                    "UseParallel={parallel}: {refused}",
                 );
             }
         })
