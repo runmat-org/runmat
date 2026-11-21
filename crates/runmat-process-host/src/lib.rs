@@ -12,6 +12,20 @@ pub mod ipc;
 pub mod launch_services;
 pub mod private_bytes;
 pub mod shared_memory;
+#[cfg(windows)]
+pub mod shell_dispatch;
+
+/// The platform's result for a single external URL handoff.
+#[cfg(any(target_os = "macos", windows))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LaunchOutcome {
+    /// The selected native API accepted the submission.
+    Submitted,
+    /// The OS reported that the URL's handler was missing.
+    NoHandler,
+    /// The handoff was otherwise refused or unsuccessful.
+    Rejected,
+}
 
 pub use capability::HostCapability;
 pub use child::{

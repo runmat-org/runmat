@@ -1,6 +1,7 @@
 //! Native URL handoff to a selected macOS LaunchServices association.
 //! The caller owns consent, session identity, cancellation, and any file grant.
 
+use crate::LaunchOutcome;
 use core_foundation::{
     array::{CFArray, CFArrayRef},
     base::TCFType,
@@ -14,13 +15,6 @@ use std::{ffi::c_void, ptr};
 pub enum Association {
     ForItem,
     DefaultBrowserForFile,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LaunchOutcome {
-    Submitted,
-    NoHandler,
-    Rejected,
 }
 
 // Launch Services just consults the registered HTTPS handler for this

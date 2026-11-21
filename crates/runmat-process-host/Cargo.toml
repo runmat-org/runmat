@@ -29,6 +29,7 @@ url = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 libc = "0.2"
+url = { workspace = true }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -38,6 +39,11 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Console",
     "Win32_System_Performance",
     "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry", # SHELLEXECUTEINFOW contains an HKEY.
+    "Win32_System_StationsAndDesktops",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]

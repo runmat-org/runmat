@@ -54,7 +54,10 @@ fn desktop_launcher() -> Option<Rc<dyn RuntimeExternalWebService>> {
 #[cfg(target_os = "macos")]
 mod macos {
     use runmat_execution::CancellationToken;
-    use runmat_process_host::launch_services::{self, Association, LaunchOutcome};
+    use runmat_process_host::{
+        launch_services::{self, Association},
+        LaunchOutcome,
+    };
     use runmat_runtime::{
         context::{
             ExternalWebFile, ExternalWebLaunch, ExternalWebTarget, RuntimeExternalWebService,
