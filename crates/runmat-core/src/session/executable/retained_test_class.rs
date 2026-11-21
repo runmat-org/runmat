@@ -1,5 +1,6 @@
 //! One local class-test lifecycle retains its selected source graph.
 
+use runmat_runtime::call::descriptor::CallableTarget;
 use runmat_runtime::call::BuiltinArguments;
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValue;
@@ -7,9 +8,10 @@ use runmat_runtime::object::protocol::{
     resolve_declared_object_method, ObjectAccessContext, ResolvedObjectMethodTarget,
 };
 use runmat_runtime::testing::SelectedTestClassInstance;
+use runmat_test::context::TestExecutionContext;
 use runmat_test::descriptor::{ParameterDescriptor, ProcedureDescriptor, ProcedureKind};
 use runmat_types::{ClassIdentity, FunctionId, MethodName};
-use runmat_value::BoundFunctionBinding;
+use runmat_value::{BoundFunctionBinding, LexicalEnvironment};
 
 use super::{
     ensure_invocation_allowed, runtime_error, DirectInvocation, InvocationResult,
@@ -21,7 +23,7 @@ pub(crate) struct RetainedTestClassExecution {
     unit: ExecutableUnit,
     prepared: PreparedDirectExecutable,
     class: SelectedTestClassInstance,
-    method: Option<SelectedTestClassInstance>,
+    method: Option<(TestExecutionContext, SelectedTestClassInstance)>,
 }
 
 impl RunMatSession {
@@ -54,6 +56,7 @@ impl RunMatSession {
                 arguments,
                 1,
                 control,
+                None,
             )
             .await?
             .try_into_single()?;
@@ -75,6 +78,7 @@ impl RunMatSession {
         arguments: BuiltinArguments,
         requested_outputs: usize,
         control: &InvocationControl,
+        lexical_environment: Option<LexicalEnvironment>,
     ) -> InvocationResult {
         ensure_invocation_allowed(control, runtime)?;
         let _input = self.install_lifecycle_input();
@@ -85,6 +89,7 @@ impl RunMatSession {
                     binding,
                     arguments,
                     requested_outputs,
+                    lexical_environment,
                 },
                 control,
                 runtime,
@@ -106,17 +111,29 @@ impl RetainedTestClassExecution {
         &self.unit
     }
 
-    pub(crate) fn receiver(&mut self, class_level: bool) -> Result<RootedValue, RunError> {
+    pub(crate) fn receiver(
+        &mut self,
+        class_level: bool,
+        attempt: &TestExecutionContext,
+    ) -> Result<RootedValue, RunError> {
         if class_level {
             return Ok(self.class.receiver().clone());
         }
-        if self.method.is_none() {
-            self.method = Some(self.class.copy_for_method(&self.prepared.runtime)?);
+        if self
+            .method
+            .as_ref()
+            .is_none_or(|(owner, _)| owner != attempt)
+        {
+            self.method = Some((
+                attempt.clone(),
+                self.class.copy_for_method(&self.prepared.runtime)?,
+            ));
         }
         Ok(self
             .method
             .as_ref()
             .expect("selected method instance")
+            .1
             .receiver()
             .clone())
     }
@@ -228,6 +245,50 @@ impl RetainedTestClassExecution {
                 arguments,
                 0,
                 control,
+                None,
+            )
+            .await
+    }
+
+    pub(crate) async fn invoke_callback(
+        &self,
+        session: &mut RunMatSession,
+        callback: RootedValue,
+        arguments: BuiltinArguments,
+        control: &InvocationControl,
+    ) -> InvocationResult {
+        let runtime = &self.prepared.runtime;
+        let callable = crate::callable_selection::select(
+            runtime,
+            &self.prepared.bytecode.function_registry,
+            callback,
+        )?;
+        let (binding, environment) = match callable.selected_target() {
+            CallableTarget::Bound(binding) => (binding.clone(), None),
+            CallableTarget::BoundLexical { binding, closure } => (
+                binding.clone(),
+                closure.as_closure().lexical_environment.clone(),
+            ),
+            _ => {
+                ensure_invocation_allowed(control, runtime)?;
+                return runtime
+                    .scope(callable.invoke_retained(Some(runtime), arguments, 0))
+                    .await
+                    .map_err(RunError::Runtime);
+            }
+        };
+        let arguments =
+            BuiltinArguments::new(callable.prepare_arguments(Some(runtime), arguments)?);
+        session
+            .invoke_retained_test_binding(
+                &self.unit,
+                &self.prepared,
+                runtime,
+                binding,
+                arguments,
+                0,
+                control,
+                environment,
             )
             .await
     }

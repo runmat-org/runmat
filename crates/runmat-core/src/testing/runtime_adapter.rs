@@ -569,7 +569,7 @@ fn result_value(
         .tests()
         .map(|test| (test.id.clone(), test))
         .collect::<HashMap<_, _>>();
-    let event_ranges = recording.map(|_| case_event_ranges(&run.events));
+    let case_records = recording.map(|_| case_record_events(&run.events));
     let values = runmat_runtime::execution::RootedValues::try_initialize_in_context(
         run.results.len(),
         runtime,
@@ -590,20 +590,22 @@ fn result_value(
             let details = match recording {
                 None => Value::Struct(runmat_value::StructValue::new()),
                 Some(settings) => {
-                    let events = event_ranges
+                    let events = case_records
                         .as_ref()
-                        .and_then(|ranges| ranges.get(&result.test_id))
-                        .map(|range| &run.events[range.clone()])
+                        .and_then(|records| {
+                            let attempt = result.attempts.last()?.attempt;
+                            records.get(&(&result.test_id, attempt))
+                        })
                         .ok_or_else(|| {
                             runtime_error(
                                 "RunMat:Testing:ResultProjection",
-                                "result has no matching case event range",
+                                "result has no matching case event stream",
                             )
                         })?;
-                    runmat_runtime::testing::recorded_test_details_in_context(
+                    runmat_runtime::testing::recorded_test_details_from_events(
                         runtime,
                         &descriptor.display_name,
-                        events,
+                        events.iter().copied(),
                         &run.exceptions,
                         settings,
                         artifacts,
@@ -666,22 +668,24 @@ fn result_value(
     .map(|value| value.with_owned(|value| value))
 }
 
-fn case_event_ranges(
+fn case_record_events(
     events: &[runmat_test::event::TestEvent],
-) -> HashMap<&runmat_test::identity::TestId, std::ops::Range<usize>> {
+) -> HashMap<(&runmat_test::identity::TestId, u32), Vec<&runmat_test::event::TestEvent>> {
     use runmat_test::event::TestEventPayload;
-    let mut active = None;
     let mut result = HashMap::new();
-    for (index, event) in events.iter().enumerate() {
+    for event in events {
         match &event.payload {
             TestEventPayload::TestStarted { test_id, attempt } => {
-                active = Some((test_id, *attempt, index));
+                result.entry((test_id, *attempt)).or_insert_with(Vec::new);
             }
-            TestEventPayload::TestFinished { result: attempt } => {
-                if let Some((test_id, ordinal, start)) = active.take() {
-                    if test_id == &attempt.test_id && ordinal == attempt.attempt {
-                        result.insert(test_id, start..index);
-                    }
+            TestEventPayload::Qualification {
+                test_id, attempt, ..
+            }
+            | TestEventPayload::Diagnostic {
+                test_id, attempt, ..
+            } => {
+                if let Some(case) = result.get_mut(&(test_id, *attempt)) {
+                    case.push(event);
                 }
             }
             _ => {}

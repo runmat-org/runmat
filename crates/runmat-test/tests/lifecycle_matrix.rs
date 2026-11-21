@@ -5,7 +5,7 @@ use std::{future::Future, pin::Pin};
 use common::{execute, lifecycle_case, procedure, scope, step, FakeExecutor};
 use runmat_test::context::{TestCommand, TestExecutionContext};
 use runmat_test::descriptor::FixtureScope;
-use runmat_test::event::{RedactionPolicy, SequencedEventSink};
+use runmat_test::event::{RedactionPolicy, SequencedEventSink, TestEventPayload};
 use runmat_test::executor::{ExecutionFailure, ExecutionFault, ExecutionResponse};
 use runmat_test::lifecycle::{
     CancellationProbe, FixtureScopeKey, LifecycleEngine, NeverCancelled, QualificationKind,
@@ -297,6 +297,54 @@ fn verification_records_failure_without_aborting_later_phases() {
     assert_eq!(executor.calls, ["setup", "body", "teardown"]);
     assert!(outcome.attempt.state.failed);
     assert!(!outcome.attempt.state.incomplete);
+}
+
+#[test]
+fn class_cleanup_failure_settles_every_selected_method_after_cleanup() {
+    let class = scope(FixtureScope::Class, "selected-class");
+    let first = lifecycle_case(
+        vec![step(class.clone(), "class-setup")],
+        "first",
+        vec![step(class.clone(), "class-teardown")],
+    );
+    let mut second = first.clone();
+    second.context.attempt += 1;
+    second.body = procedure("second");
+    let cases = [first, second];
+    let mut executor = FakeExecutor::default().faulting(
+        "class-teardown",
+        ExecutionFault::Uncaught("selected class cleanup failed".into()),
+    );
+    let engine = LifecycleEngine::new(RedactionPolicy::new(Vec::<String>::new(), 1024));
+    let mut events = Vec::new();
+    let mut sink = SequencedEventSink::new(cases[0].context.run_id.clone(), &mut events);
+    let outcomes = futures::executor::block_on(engine.execute_admitted_class_group(
+        &cases,
+        &mut executor,
+        &NeverCancelled,
+        &mut sink,
+        &class,
+        Ok(()),
+        |_, _| {},
+    ))
+    .unwrap();
+    assert_eq!(
+        executor.calls,
+        ["class-setup", "first", "second", "class-teardown"]
+    );
+    assert_eq!(outcomes.len(), 2);
+    assert!(outcomes.iter().all(|outcome| outcome.attempt.state.failed));
+    assert!(outcomes
+        .iter()
+        .all(|outcome| outcome.attempt.state.incomplete));
+    assert_eq!(outcomes[0].attempt.diagnostics.len(), 1);
+    assert!(outcomes[1].attempt.diagnostics.is_empty());
+    for (event, case) in events[events.len() - 2..].iter().zip(&cases) {
+        assert!(matches!(
+            &event.payload,
+            TestEventPayload::TestFinished { result } if result.attempt == case.context.attempt
+        ));
+    }
 }
 
 #[test]

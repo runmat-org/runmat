@@ -57,6 +57,8 @@ pub use objects::{
     test_result_object_in_context, test_suite_object, test_suite_object_in_context,
     TEST_CASE_CLASS, TEST_RESULT_CLASS, TEST_SUITE_CLASS,
 };
+#[doc(hidden)]
+pub use records::recorded_test_details_from_events;
 pub use records::recorded_test_details_in_context;
 pub(crate) use records::{
     admits_diagnostic_record_array, select as select_diagnostic_records, RecordSelection,

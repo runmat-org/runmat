@@ -17,6 +17,7 @@ use runmat_test::executor::{
     TestExecutor,
 };
 use runmat_test::identity::TestId;
+use runmat_test::lifecycle::FixtureScopeKey;
 use runmat_test::protocol::ProtocolLimits;
 
 use crate::session::RetainedTestClassExecution;
@@ -45,6 +46,16 @@ enum TestProcedureInvocation<'a> {
         receiver: &'a RootedValue,
         parameters: &'a [ParameterDescriptor],
     },
+    ClassCallback {
+        selected: &'a RetainedTestClassExecution,
+        callback: RootedValue,
+        arguments: runmat_runtime::call::BuiltinArguments,
+    },
+}
+
+struct RetainedDiagnosticCallbacks {
+    registry: FailureCallbackRegistry,
+    units: BTreeMap<u64, ExecutableUnit>,
 }
 
 /// Core's adapter from the portable lifecycle protocol to exact RunMat
@@ -60,12 +71,13 @@ pub struct CoreTestExecutor<'a> {
     limits: ProtocolLimits,
     exceptions: Option<BTreeMap<u64, RuntimeErrorOwner>>,
     pending_exception: Option<RuntimeErrorOwner>,
-    failure_callbacks: Option<FailureCallbackRegistry>,
-    failure_callback_units: BTreeMap<u64, ExecutableUnit>,
+    failure_callbacks: Option<RetainedDiagnosticCallbacks>,
+    class_callbacks: Option<RetainedDiagnosticCallbacks>,
+    class_scope: Option<FixtureScopeKey>,
     local_artifacts: Option<LocalTestArtifacts>,
     record_passing: bool,
     shared_fixture_receivers: Rc<[RootedValue]>,
-    selected_class: Option<Result<Box<RetainedTestClassExecution>, ExecutionFailure>>,
+    selected_class: Option<Box<RetainedTestClassExecution>>,
 }
 
 impl<'a> CoreTestExecutor<'a> {
@@ -86,7 +98,8 @@ impl<'a> CoreTestExecutor<'a> {
             exceptions: None,
             pending_exception: None,
             failure_callbacks: None,
-            failure_callback_units: BTreeMap::new(),
+            class_callbacks: None,
+            class_scope: None,
             local_artifacts: None,
             record_passing: false,
             shared_fixture_receivers: Rc::default(),
@@ -113,15 +126,27 @@ impl<'a> CoreTestExecutor<'a> {
     pub(super) async fn prepare_class_case(
         &mut self,
         class_source: Option<&SourceDescriptor>,
-    ) -> bool {
-        self.selected_class = None;
+        scope: &FixtureScopeKey,
+    ) -> Result<(), ExecutionFailure> {
+        self.retire_class_case();
         let Some(class_source) = class_source else {
-            return false;
+            return Ok(());
         };
-        let selected = self.construct_class_case(class_source).await.map(Box::new);
-        let admitted = selected.is_ok();
-        self.selected_class = Some(selected);
-        admitted
+        match self.construct_class_case(class_source).await {
+            Ok(selected) => {
+                self.selected_class = Some(Box::new(selected));
+                self.class_scope = Some(scope.clone());
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    pub(super) fn retire_class_case(&mut self) {
+        self.failure_callbacks = None;
+        self.class_callbacks = None;
+        self.class_scope = None;
+        self.selected_class = None;
     }
 
     async fn construct_class_case(
@@ -202,16 +227,9 @@ impl<'a> CoreTestExecutor<'a> {
             return self.execute_runtime_teardown(request, teardown).await;
         }
 
-        if let Some(selected) = self.selected_class.take() {
-            let mut selected = match selected {
-                Ok(selected) => selected,
-                Err(error) => {
-                    self.selected_class = Some(Err(error.clone()));
-                    return Err(error);
-                }
-            };
+        if let Some(mut selected) = self.selected_class.take() {
             let outcome = self.execute_class_phase(request, &mut selected).await;
-            self.selected_class = Some(Ok(selected));
+            self.selected_class = Some(selected);
             return outcome;
         }
 
@@ -243,7 +261,7 @@ impl<'a> CoreTestExecutor<'a> {
         selected: &mut RetainedTestClassExecution,
     ) -> Result<ExecutionResponse, ExecutionFailure> {
         let receiver = selected
-            .receiver(request.scope.scope == FixtureScope::Class)
+            .receiver(request.scope.scope == FixtureScope::Class, &request.context)
             .map_err(run_error_failure)?;
         let parameters = self
             .parameters
@@ -324,19 +342,7 @@ impl<'a> CoreTestExecutor<'a> {
         if self.record_passing {
             handle.enable_passing_diagnostics();
         }
-        if self
-            .failure_callbacks
-            .as_ref()
-            .is_none_or(|callbacks| !callbacks.belongs_to(&request.context))
-        {
-            self.failure_callback_units.clear();
-            self.failure_callbacks = Some(FailureCallbackRegistry::new(request.context.clone()));
-        }
-        let callbacks = self
-            .failure_callbacks
-            .as_ref()
-            .expect("selected test attempt")
-            .clone();
+        let callbacks = self.failure_callbacks_for(request)?.registry.clone();
         let previous_callbacks = callbacks.registration_count();
         handle.bind_failure_callbacks(callbacks.clone());
         if let Some(artifacts) = &self.local_artifacts {
@@ -346,6 +352,11 @@ impl<'a> CoreTestExecutor<'a> {
             handle.bind_selected_case_receiver(receiver);
             handle.bind_shared_fixture_receivers(Rc::clone(&self.shared_fixture_receivers));
         }
+        let active_class = match &invocation {
+            TestProcedureInvocation::Class { selected, .. }
+            | TestProcedureInvocation::ClassCallback { selected, .. } => Some(*selected),
+            TestProcedureInvocation::Ordinary(_) => None,
+        };
         reset_console_output(&runtime);
         let result = match invocation {
             TestProcedureInvocation::Ordinary(invocation) => {
@@ -368,9 +379,20 @@ impl<'a> CoreTestExecutor<'a> {
                     )
                     .await
             }
+            TestProcedureInvocation::ClassCallback {
+                selected,
+                callback,
+                arguments,
+            } => {
+                selected
+                    .invoke_callback(self.session, callback, arguments, &self.control)
+                    .await
+            }
         };
         for id in previous_callbacks..callbacks.registration_count() {
-            self.failure_callback_units.insert(id as u64, unit.clone());
+            self.failure_callbacks_for(request)?
+                .units
+                .insert(id as u64, unit.clone());
         }
         let mut commands = handle.take_commands();
         if result.as_ref().is_err_and(|error| {
@@ -378,7 +400,7 @@ impl<'a> CoreTestExecutor<'a> {
                 && matches!(classify_run_failure(error), ExecutionFault::Uncaught(_))
         }) {
             let evaluated = self
-                .evaluate_uncaught_failure_callbacks(request, &runtime, &callbacks)
+                .evaluate_uncaught_failure_callbacks(request, &runtime, &callbacks, active_class)
                 .await;
             if !evaluated.is_empty() {
                 let mut results = Vec::with_capacity(evaluated.len());
@@ -421,6 +443,7 @@ impl<'a> CoreTestExecutor<'a> {
         request: &ExecutionRequest,
         runtime: &runmat_runtime::context::RuntimeContext,
         callbacks: &FailureCallbackRegistry,
+        active_class: Option<&RetainedTestClassExecution>,
     ) -> Vec<(u64, LocalDiagnostic)> {
         let Some(selected) = callbacks.select(&request.context, &request.scope, false) else {
             return Vec::new();
@@ -447,13 +470,28 @@ impl<'a> CoreTestExecutor<'a> {
                 runmat_runtime::console::begin_capture()
             };
             let Ok(capture) = capture else { break };
-            let Some(unit) = self.failure_callback_units.get(id).cloned() else {
-                break;
+            let did_fail = if let Some(class) = active_class {
+                let Ok(arguments) =
+                    runmat_runtime::call::BuiltinArguments::from_borrowed(&[], Some(runtime))
+                else {
+                    break;
+                };
+                class
+                    .invoke_callback(self.session, callable.clone(), arguments, &self.control)
+                    .await
+                    .is_err()
+            } else {
+                let Some(unit) = self
+                    .failure_callbacks_for(request)
+                    .ok()
+                    .and_then(|callbacks| callbacks.units.get(id).cloned())
+                else {
+                    break;
+                };
+                self.invoke_failure_callback(&unit, callable.clone())
+                    .await
+                    .is_err()
             };
-            let did_fail = self
-                .invoke_failure_callback(&unit, callable.clone())
-                .await
-                .is_err();
             if runtime.is_cancelled() {
                 break;
             }
@@ -462,6 +500,48 @@ impl<'a> CoreTestExecutor<'a> {
             results.push((*id, LocalDiagnostic::from_text(text)));
         }
         results
+    }
+
+    fn failure_callbacks_for(
+        &mut self,
+        request: &ExecutionRequest,
+    ) -> Result<&mut RetainedDiagnosticCallbacks, ExecutionFailure> {
+        let fresh = || RetainedDiagnosticCallbacks {
+            registry: FailureCallbackRegistry::new(request.context.clone()),
+            units: BTreeMap::new(),
+        };
+        if self.class_scope.as_ref() == Some(&request.scope) {
+            let callbacks = self.class_callbacks.get_or_insert_with(fresh);
+            if !callbacks.registry.belongs_to(&request.context) {
+                return Err(uncaught(
+                    "class diagnostics changed their selected setup context",
+                ));
+            }
+            return Ok(callbacks);
+        }
+        if self
+            .failure_callbacks
+            .as_ref()
+            .is_none_or(|callbacks| !callbacks.registry.belongs_to(&request.context))
+        {
+            let selected = match (&self.class_scope, &self.class_callbacks) {
+                (Some(scope), Some(class)) => RetainedDiagnosticCallbacks {
+                    registry: class
+                        .registry
+                        .fork_class_callbacks(scope, request.context.clone())
+                        .ok_or_else(|| {
+                            uncaught("class diagnostics have no selected method scope")
+                        })?,
+                    units: class.units.clone(),
+                },
+                _ => fresh(),
+            };
+            self.failure_callbacks = Some(selected);
+        }
+        Ok(self
+            .failure_callbacks
+            .as_mut()
+            .expect("selected test attempt"))
     }
 
     async fn invoke_failure_callback(
@@ -552,6 +632,28 @@ impl<'a> CoreTestExecutor<'a> {
                 };
             }
         };
+        if let Some(mut selected) = self.selected_class.take() {
+            let outcome = match selected
+                .receiver(request.scope.scope == FixtureScope::Class, &request.context)
+            {
+                Ok(receiver) => {
+                    self.execute_invocation(
+                        request,
+                        teardown.unit,
+                        TestProcedureInvocation::ClassCallback {
+                            selected: &selected,
+                            callback,
+                            arguments,
+                        },
+                        Some(receiver),
+                    )
+                    .await
+                }
+                Err(error) => Err(run_error_failure(error)),
+            };
+            self.selected_class = Some(selected);
+            return outcome;
+        }
         let route = self.retained_callback_route(&teardown.unit, callback.clone())?;
         let RetainedTestCallbackRoute::Runtime { runtime, callable } = route else {
             return self

@@ -216,6 +216,8 @@ end"#;
     function prepareClass(testCase)
       assert(testCase.ClassState == 0 && testCase.MethodState == 0);
       testCase.ClassState = 41;
+      testCase.addTeardown(@() assert(testCase.ClassState == 41 && testCase.MethodState == 0));
+      disp('retained-class-setup');
     end
   end
   methods(TestMethodSetup)
@@ -289,9 +291,56 @@ end"#;
             let output = &result.attempts[0].output;
             assert_eq!(output.matches("retained-method-teardown").count(), 1);
         }
-        assert!(run.results.iter().any(|result| result.attempts[0]
-            .output
-            .contains("retained-class-teardown")));
+        for marker in ["retained-class-setup", "retained-class-teardown"] {
+            assert_eq!(
+                run.results
+                    .iter()
+                    .map(|result| result.attempts[0].output.matches(marker).count())
+                    .sum::<usize>(),
+                1,
+                "{marker} must execute once for the selected class"
+            );
+        }
+        use runmat_test::{event::TestEventPayload, lifecycle::ExecutionPhase};
+        assert_eq!(
+            run.events
+                .iter()
+                .filter(|event| matches!(
+                    event.payload,
+                    TestEventPayload::PhaseFinished {
+                        phase: ExecutionPhase::DynamicTeardown,
+                        ..
+                    }
+                ))
+                .count(),
+            1,
+            "the class's registered callback runs once"
+        );
+        let last_class_cleanup = run
+            .events
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event.payload,
+                    TestEventPayload::PhaseFinished {
+                        phase: ExecutionPhase::ClassTeardown | ExecutionPhase::DynamicTeardown,
+                        ..
+                    }
+                )
+            })
+            .map(|event| event.sequence)
+            .max()
+            .expect("class cleanup");
+        let settled = run
+            .events
+            .iter()
+            .filter(|event| matches!(event.payload, TestEventPayload::TestFinished { .. }))
+            .map(|event| event.sequence)
+            .collect::<Vec<_>>();
+        assert_eq!(settled.len(), 2);
+        assert!(settled
+            .iter()
+            .all(|sequence| *sequence > last_class_cleanup));
         assert!(
             runmat_test::plan::validate_plan(&run.plan).is_err(),
             "the live class fixture cannot be replayed by a portable worker"
@@ -316,8 +365,11 @@ assert(isequal(runner.PrebuiltFixtures, prebuilt));
 missing = runner.run(suite);
 assert(numel(missing) == 2 && missing(1).Failed && missing(2).Failed);
 addpath('fixture-support');
-passing = runner.run(suite);
-assert(numel(passing) == 2 && passing(1).Passed && passing(2).Passed);
+ordered = suite([2 1 2]);
+passing = runner.run(ordered);
+assert(numel(passing) == 3 && passing(1).Passed && passing(2).Passed && passing(3).Passed);
+assert(passing(1).Name == ordered(1).Name && passing(2).Name == ordered(2).Name && passing(3).Name == ordered(3).Name);
+assert(isempty(runner.run(suite([]))));
 assert(contains(path(), 'fixture-support'));
 rmpath('fixture-support');
 runner.PrebuiltFixtures = [];

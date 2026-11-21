@@ -106,11 +106,32 @@ pub fn recorded_test_details_in_context(
     settings: DiagnosticRecordingSettings,
     artifacts: Option<&super::LocalTestArtifacts>,
 ) -> BuiltinResult<RootedValue> {
+    recorded_test_details_from_events(
+        runtime,
+        location,
+        events.iter(),
+        exceptions,
+        settings,
+        artifacts,
+    )
+}
+
+/// Consume the exact sequenced records for one attempt. Class events may
+/// belong to the original class activation even after a sibling starts.
+#[doc(hidden)]
+pub fn recorded_test_details_from_events<'a>(
+    runtime: &RuntimeContext,
+    location: &str,
+    events: impl Iterator<Item = &'a TestEvent> + Clone,
+    exceptions: &BTreeMap<u64, RuntimeErrorOwner>,
+    settings: DiagnosticRecordingSettings,
+    artifacts: Option<&super::LocalTestArtifacts>,
+) -> BuiltinResult<RootedValue> {
     crate::context::with_original_scope(Some(runtime), || {
         super::ensure_testing_classes();
         ensure_scope_class();
         ensure_verbosity_class();
-        let mut selected = events.iter().filter_map(|event| {
+        let mut selected = events.filter_map(|event| {
             let (kind, diagnostic) = event_to_record(event, settings)?;
             Some((event.sequence, kind, diagnostic))
         });
@@ -118,7 +139,7 @@ pub fn recorded_test_details_in_context(
             RootedValues::try_initialize_in_context(selected.clone().count(), runtime, |_| {
                 let (sequence, kind, diagnostic) = selected
                     .next()
-                    .expect("record count from the same event slice");
+                    .expect("record count from the same selected events");
                 record_value(
                     runtime,
                     location,

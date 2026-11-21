@@ -158,6 +158,27 @@ impl FailureDiagnostics {
 }
 
 impl LifecycleState {
+    pub(super) fn merge_class_state(&mut self, other: &Self) {
+        self.result.failed |= other.result.failed;
+        self.result.incomplete |= other.result.incomplete;
+        self.abort_run |= other.abort_run;
+        self.strengthen(other.result.disposition);
+    }
+
+    pub(super) fn method_after_class_setup(&self) -> Self {
+        let mut method = self.clone();
+        // Registrations are class-owned; emitted results and receipt budgets
+        // belong to the individual method. Never replay class setup output.
+        method.failure_diagnostics.emitted_count = 0;
+        method.failure_diagnostics.emitted_bytes = 0;
+        method.failure_diagnostics.uncaught_callbacks.clear();
+        method
+            .failure_diagnostics
+            .uncaught_artifact_receipts
+            .clear();
+        method
+    }
+
     pub fn apply_qualification(&mut self, kind: QualificationKind) {
         use QualificationKind::*;
         match kind {

@@ -52,6 +52,7 @@ impl TestMethodContinuation<'_> {
     }
 }
 
+#[derive(Default)]
 struct CaseProgress {
     state: LifecycleState,
     diagnostics: Vec<Diagnostic>,
@@ -68,6 +69,21 @@ impl CaseProgress {
     fn admit_scope(&mut self, scope: &FixtureScopeKey) {
         if self.active_keys.insert(scope.clone()) {
             self.active_scopes.push(scope.clone());
+        }
+    }
+
+    fn into_outcome(self, case: &LifecycleCase) -> LifecycleOutcome {
+        LifecycleOutcome {
+            attempt: AttemptResult {
+                test_id: case.context.test_id.clone(),
+                attempt: case.context.attempt,
+                state: self.state.result,
+                diagnostics: self.diagnostics,
+                artifacts: self.artifacts,
+                output: self.output,
+                abort_run: self.state.abort_run,
+            },
+            executed_procedures: self.executed,
         }
     }
 }
@@ -109,35 +125,201 @@ impl LifecycleEngine {
         S: EventSink,
         C: CancellationProbe,
     {
-        self.execute_selected(case, executor, cancellation, events, None, hook)
+        self.execute_selected(case, executor, cancellation, events, hook)
             .await
     }
 
-    /// The scheduler has already constructed the actual class receiver.
-    /// Its declared class teardown is active even if it has no setup method.
-    pub async fn execute_with_admitted_class<E, S, C>(
+    /// Execute one contiguous activation of the already constructed class.
+    /// The caller keeps the exact selected receiver alive through this call.
+    /// Class events are emitted once under the first case's original context;
+    /// method events retain their own contexts and exact suite order.
+    pub async fn execute_admitted_class_group<E, S, C>(
         &self,
-        case: &LifecycleCase,
+        cases: &[LifecycleCase],
         executor: &mut E,
         cancellation: &C,
         events: &mut SequencedEventSink<'_, S>,
         class_scope: &FixtureScopeKey,
-    ) -> LifecycleOutcome
+        admission: Result<(), ExecutionFault>,
+        mut observe: impl FnMut(&TestExecutionContext, bool),
+    ) -> Result<Vec<LifecycleOutcome>, crate::TestDomainError>
     where
         E: TestExecutor,
         S: EventSink,
         C: CancellationProbe,
     {
-        debug_assert_eq!(class_scope.scope, FixtureScope::Class);
-        self.execute_selected(
-            case,
-            executor,
-            cancellation,
-            events,
-            Some(class_scope),
-            None,
-        )
-        .await
+        let Some(first) = cases.first() else {
+            return Ok(Vec::new());
+        };
+        let class_steps = |steps: &[LifecycleStep]| {
+            steps
+                .iter()
+                .filter(|step| step.scope == *class_scope)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let class_setups = class_steps(&first.setups);
+        let class_teardowns = class_steps(&first.declared_teardowns);
+        if class_scope.scope != FixtureScope::Class
+            || cases.iter().any(|case| {
+                case.context.run_id != first.context.run_id
+                    || case
+                        .setups
+                        .iter()
+                        .chain(&case.declared_teardowns)
+                        .any(|step| {
+                            step.scope != *class_scope && step.scope.scope != FixtureScope::Test
+                        })
+                    || class_steps(&case.setups) != class_setups
+                    || class_steps(&case.declared_teardowns) != class_teardowns
+            })
+        {
+            return Err(crate::TestDomainError::InvalidField {
+                field: "class fixture group",
+                reason: "class steps do not match the selected class scope".into(),
+            });
+        }
+        let mut class = CaseProgress::default();
+        observe(&first.context, true);
+        emit_started(first, events);
+        match admission {
+            Ok(()) => {
+                class.admit_scope(class_scope);
+                self.execute_setups(
+                    first,
+                    &class_setups,
+                    executor,
+                    cancellation,
+                    events,
+                    &mut class,
+                )
+                .await;
+            }
+            Err(fault) => {
+                let sequence = events.next_sequence();
+                let allow_original = self.record_fault(
+                    first,
+                    ExecutionPhase::ClassSetup,
+                    Some(class_scope),
+                    fault,
+                    &mut class.state,
+                    &mut class.diagnostics,
+                    events,
+                );
+                executor.observe_fault_event(sequence, allow_original);
+            }
+        }
+
+        let mut methods = Vec::with_capacity(cases.len());
+        for (index, case) in cases.iter().enumerate() {
+            if index != 0 {
+                observe(&case.context, true);
+                emit_started(case, events);
+            }
+            let mut method = CaseProgress {
+                state: class.state.method_after_class_setup(),
+                ..Default::default()
+            };
+            if index == 0 {
+                method.diagnostics = std::mem::take(&mut class.diagnostics);
+                method.artifacts = std::mem::take(&mut class.artifacts);
+                method.output = std::mem::take(&mut class.output);
+                method.executed = std::mem::take(&mut class.executed);
+            }
+            if !method.state.abort_test {
+                let test_scope = FixtureScopeKey {
+                    scope: FixtureScope::Test,
+                    identity: case.context.test_id.as_str().to_owned(),
+                };
+                method.admit_scope(&test_scope);
+                let method_setups = case
+                    .setups
+                    .iter()
+                    .filter(|setup| setup.scope.scope == FixtureScope::Test)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                self.execute_setups(
+                    case,
+                    &method_setups,
+                    executor,
+                    cancellation,
+                    events,
+                    &mut method,
+                )
+                .await;
+                self.execute_body(
+                    case,
+                    &test_scope,
+                    executor,
+                    cancellation,
+                    events,
+                    &mut method,
+                )
+                .await;
+                self.execute_teardowns(case, executor, events, &mut method, |scope| {
+                    scope == FixtureScope::Test
+                })
+                .await;
+            }
+            observe(&case.context, false);
+            let abort = method.state.abort_run;
+            methods.push(method);
+            // A class-level abort still reports every skipped method in its
+            // selected class. A method fatality aborts later executions.
+            if abort && !class.state.abort_run {
+                break;
+            }
+        }
+
+        observe(&first.context, true);
+        self.execute_teardowns(first, executor, events, &mut class, |scope| {
+            scope == FixtureScope::Class
+        })
+        .await;
+        observe(&first.context, false);
+        let mut first_class = Some(class.into_outcome(first));
+        let class_result = first_class.as_ref().expect("settled class");
+        let class_terminal = class_result.attempt.state;
+        let class_abort_run = class_result.attempt.abort_run;
+        let mut settled = Vec::with_capacity(methods.len());
+        for (case, mut method) in cases.iter().zip(methods) {
+            method.state.merge_class_state(&LifecycleState {
+                result: class_terminal,
+                abort_run: class_abort_run,
+                ..Default::default()
+            });
+            let mut outcome = method.into_outcome(case);
+            if let Some(class) = first_class.take() {
+                // Physical class output, artifacts and fault events each
+                // have one owner. Sibling method statuses reflect the class
+                // fault without manufacturing extra procedure executions.
+                outcome
+                    .attempt
+                    .diagnostics
+                    .extend(class.attempt.diagnostics);
+                outcome.attempt.artifacts.extend(class.attempt.artifacts);
+                let available = self
+                    .redaction
+                    .max_text_bytes
+                    .saturating_sub(outcome.attempt.output.len());
+                let mut end = class.attempt.output.len().min(available);
+                while !class.attempt.output.is_char_boundary(end) {
+                    end -= 1;
+                }
+                outcome
+                    .attempt
+                    .output
+                    .push_str(&class.attempt.output[..end]);
+                outcome
+                    .executed_procedures
+                    .extend(class.executed_procedures);
+            }
+            events.emit(TestEventPayload::TestFinished {
+                result: outcome.attempt.clone(),
+            });
+            settled.push(outcome);
+        }
+        Ok(settled)
     }
 
     async fn execute_selected<E, S, C>(
@@ -146,7 +328,6 @@ impl LifecycleEngine {
         executor: &mut E,
         cancellation: &C,
         events: &mut SequencedEventSink<'_, S>,
-        class_scope: Option<&FixtureScopeKey>,
         hook: Option<&mut dyn RunTestMethodHook>,
     ) -> LifecycleOutcome
     where
@@ -158,25 +339,8 @@ impl LifecycleEngine {
             scope: FixtureScope::Test,
             identity: case.context.test_id.as_str().to_owned(),
         };
-        let mut progress = CaseProgress {
-            state: LifecycleState::default(),
-            diagnostics: Vec::new(),
-            artifacts: Vec::new(),
-            output: String::new(),
-            dynamic_teardowns: Vec::new(),
-            next_teardown_order: 0,
-            active_scopes: Vec::new(),
-            active_keys: BTreeSet::new(),
-            executed: Vec::new(),
-        };
-        if let Some(scope) = class_scope {
-            progress.admit_scope(scope);
-        }
-
-        events.emit(TestEventPayload::TestStarted {
-            test_id: case.context.test_id.clone(),
-            attempt: case.context.attempt,
-        });
+        let mut progress = CaseProgress::default();
+        emit_started(case, events);
 
         if let Some(hook) = hook {
             let first_method_setup = case
@@ -305,22 +469,11 @@ impl LifecycleEngine {
         self.execute_teardowns(case, executor, events, &mut progress, |_| true)
             .await;
 
-        let attempt = AttemptResult {
-            test_id: case.context.test_id.clone(),
-            attempt: case.context.attempt,
-            state: progress.state.result,
-            diagnostics: progress.diagnostics,
-            artifacts: progress.artifacts,
-            output: progress.output,
-            abort_run: progress.state.abort_run,
-        };
+        let outcome = progress.into_outcome(case);
         events.emit(TestEventPayload::TestFinished {
-            result: attempt.clone(),
+            result: outcome.attempt.clone(),
         });
-        LifecycleOutcome {
-            attempt,
-            executed_procedures: progress.executed,
-        }
+        outcome
     }
 
     async fn execute_setups<E: TestExecutor, S: EventSink, C: CancellationProbe>(
@@ -763,6 +916,13 @@ impl LifecycleEngine {
         });
         allow_original
     }
+}
+
+fn emit_started<S: EventSink>(case: &LifecycleCase, events: &mut SequencedEventSink<'_, S>) {
+    events.emit(TestEventPayload::TestStarted {
+        test_id: case.context.test_id.clone(),
+        attempt: case.context.attempt,
+    });
 }
 
 fn setup_phase(scope: FixtureScope) -> ExecutionPhase {

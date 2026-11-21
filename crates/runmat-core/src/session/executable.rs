@@ -71,6 +71,7 @@ enum DirectInvocation {
         binding: runmat_value::BoundFunctionBinding,
         arguments: runmat_runtime::call::BuiltinArguments,
         requested_outputs: usize,
+        lexical_environment: Option<runmat_value::LexicalEnvironment>,
     },
 }
 
@@ -1197,6 +1198,7 @@ impl RunMatSession {
                 binding,
                 arguments,
                 requested_outputs,
+                lexical_environment,
             } => {
                 debug_assert!(script_stop.is_none() && function_stop.is_none());
                 runmat_runtime::execution::admit_executable_sequence(
@@ -1208,6 +1210,7 @@ impl RunMatSession {
                         requested_outputs,
                         &runtime_bytecode.function_registry,
                         self.source_evaluator.dynamic_admission_port(),
+                        lexical_environment,
                     ),
                 )?
             }

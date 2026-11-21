@@ -27,7 +27,7 @@ struct Registry {
     evaluating: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Registration {
     scope: FixtureScopeKey,
     action: FailureDiagnosticAction,
@@ -60,6 +60,33 @@ impl FailureCallbackRegistry {
 
     pub fn registration_count(&self) -> usize {
         self.0.borrow().registrations.len()
+    }
+
+    /// A method gets its own attempt authority and budgets. Its already
+    /// registered class callbacks keep their original ordinal and roots.
+    #[doc(hidden)]
+    pub fn fork_class_callbacks(
+        &self,
+        scope: &FixtureScopeKey,
+        attempt: TestExecutionContext,
+    ) -> Option<Self> {
+        use runmat_test::descriptor::FixtureScope;
+        let class = self.0.borrow();
+        if scope.scope != FixtureScope::Class
+            || class.attempt.run_id != attempt.run_id
+            || class.evaluating
+            || class
+                .registrations
+                .iter()
+                .any(|entry| entry.scope != *scope)
+        {
+            return None;
+        }
+        Some(Self(Rc::new(RefCell::new(Registry {
+            attempt,
+            registrations: class.registrations.clone(),
+            evaluating: false,
+        }))))
     }
 
     pub(super) fn is_evaluating(&self) -> bool {

@@ -189,6 +189,7 @@ pub async fn invoke_local_retained_bound_in_context(
     requested_outputs: usize,
     registry: &FunctionRegistry,
     dynamic_admission: DynamicEvalAdmissionPort,
+    lexical_environment: Option<runmat_value::LexicalEnvironment>,
 ) -> VmResult<runmat_runtime::execution::RootedValueSequence> {
     let function = runmat_hir::FunctionId(binding.function);
     let registry = registry
@@ -212,7 +213,7 @@ pub async fn invoke_local_retained_bound_in_context(
                 arguments,
                 requested_outputs,
                 registry,
-                None,
+                lexical_environment,
                 Some(handle),
             )
         })?

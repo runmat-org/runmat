@@ -256,7 +256,7 @@ impl RunMatSession {
         let mut events = Vec::new();
         let mut sink = SequencedEventSink::new(plan.run_id.clone(), &mut events);
         let mut results = Vec::new();
-        let mut durations = BTreeMap::new();
+        let mut durations: BTreeMap<TestId, Duration> = BTreeMap::new();
         let mut abort_run = false;
         let mut active_shared = ActiveSharedFixtures::default();
         sink.emit(TestEventPayload::RunStarted);
@@ -283,105 +283,101 @@ impl RunMatSession {
                 })
                 .collect::<Vec<_>>()
         });
-        let scheduled = ordered.into_iter().flatten().chain(
-            use_canonical_order
-                .then_some(canonical)
-                .into_iter()
-                .flatten(),
-        );
-        for (suite, group, test) in scheduled {
+        let mut scheduled = ordered
+            .into_iter()
+            .flatten()
+            .chain(
+                use_canonical_order
+                    .then_some(canonical)
+                    .into_iter()
+                    .flatten(),
+            )
+            .peekable();
+        while let Some((suite, group, test)) = scheduled.next() {
             active_shared
                 .select(&fixture_runtime, shared.group(&group.id), &prebuilt)
                 .await?;
             executor.bind_shared_fixture_receivers(active_shared.retained_receivers());
             let class_source = selected_classes.get(&suite.id);
-            let admitted_class = executor.prepare_class_case(class_source).await;
             let class_scope = FixtureScopeKey {
                 scope: FixtureScope::Class,
                 identity: group.id.as_str().to_owned(),
             };
-            let phase_scope = |scope: FixtureScope, fixture_id: &str| {
-                if class_source.is_some() && scope == FixtureScope::Class {
-                    class_scope.clone()
-                } else {
-                    FixtureScopeKey {
-                        scope,
-                        identity: if class_source.is_some() && scope == FixtureScope::Test {
-                            test.id.as_str()
-                        } else {
-                            fixture_id
-                        }
-                        .to_owned(),
-                    }
+            let mut tests = vec![test];
+            if class_source.is_some() {
+                // One activation spans exactly the adjacent occurrences of
+                // this class. Never move a test across another supplied
+                // occurrence merely to extend a fixture lifetime.
+                while scheduled.peek().is_some_and(|(next_suite, next_group, _)| {
+                    next_suite.id == suite.id && next_group.id == group.id
+                }) {
+                    tests.push(scheduled.next().expect("selected adjacent class").2);
+                }
+            }
+            let cases = tests
+                .iter()
+                .map(|test| {
+                    lifecycle_case(
+                        &plan.run_id,
+                        &group.fixtures,
+                        test,
+                        class_source.is_some().then_some(&class_scope),
+                    )
+                })
+                .collect::<Vec<_>>();
+            let admission = executor
+                .prepare_class_case(class_source, &class_scope)
+                .await;
+            let mut started = None;
+            let mut observe = |context: &TestExecutionContext, entering: bool| {
+                if entering {
+                    started = clock.as_ref().and_then(|clock| clock.observe());
+                } else if let Some(duration) = clock
+                    .as_ref()
+                    .zip(started.take())
+                    .and_then(|(clock, start)| clock.observe()?.checked_elapsed_since(&start).ok())
+                {
+                    let elapsed = durations.entry(context.test_id.clone()).or_default();
+                    *elapsed = elapsed.saturating_add(duration);
                 }
             };
-            let mut case = LifecycleCase {
-                context: TestExecutionContext {
-                    run_id: plan.run_id.clone(),
-                    test_id: test.id.clone(),
-                    attempt: 1,
-                    random_seed: 0,
-                },
-                setups: group
-                    .fixtures
-                    .iter()
-                    .filter_map(|fixture| {
-                        fixture.setup.clone().map(|procedure| LifecycleStep {
-                            scope: phase_scope(fixture.scope, fixture.id.as_str()),
-                            procedure,
-                        })
-                    })
-                    .collect(),
-                body: test.procedure.clone(),
-                declared_teardowns: group
-                    .fixtures
-                    .iter()
-                    .filter_map(|fixture| {
-                        fixture.teardown.clone().map(|procedure| LifecycleStep {
-                            scope: phase_scope(fixture.scope, fixture.id.as_str()),
-                            procedure,
-                        })
-                    })
-                    .collect(),
-            };
-            if class_source.is_some() {
-                // The method receives a copy only after all class setup
-                // has completed on the selected class-level receiver.
-                case.setups.sort_by_key(|step| step.scope.scope);
-            }
-            let started = clock.as_ref().and_then(|clock| clock.observe());
-            let outcome = if admitted_class {
+            let outcomes = if class_source.is_some() {
                 lifecycle
-                    .execute_with_admitted_class(
-                        &case,
+                    .execute_admitted_class_group(
+                        &cases,
                         &mut executor,
                         &cancellation,
                         &mut sink,
                         &class_scope,
+                        admission.map_err(|failure| failure.fault),
+                        observe,
                     )
                     .await
             } else {
-                lifecycle
-                    .execute(&case, &mut executor, &cancellation, &mut sink)
-                    .await
+                debug_assert!(admission.is_ok());
+                let case = &cases[0];
+                observe(&case.context, true);
+                let outcome = lifecycle
+                    .execute(case, &mut executor, &cancellation, &mut sink)
+                    .await;
+                observe(&case.context, false);
+                Ok(vec![outcome])
             };
-            let duration = clock
-                .as_ref()
-                .zip(started)
-                .and_then(|(clock, start)| clock.observe()?.checked_elapsed_since(&start).ok());
-            abort_run |= outcome.attempt.abort_run;
-            if let Some(mut result) = merge_attempts(test.id.clone(), vec![outcome.attempt]) {
-                if let Some(duration) = duration {
-                    durations.insert(result.test_id.clone(), duration);
+            executor.retire_class_case();
+            let outcomes = outcomes?;
+            for (test, outcome) in tests.into_iter().zip(outcomes) {
+                abort_run |= outcome.attempt.abort_run;
+                if let Some(mut result) = merge_attempts(test.id.clone(), vec![outcome.attempt]) {
+                    result.report_identity =
+                        Some(runmat_test::result::TestReportIdentity::from_plan(
+                            &suite.display_name,
+                            test,
+                        ));
+                    if let Some(report_case) = report_case.as_deref_mut() {
+                        report_case(&result);
+                    }
+                    results.push(result);
                 }
-                result.report_identity = Some(runmat_test::result::TestReportIdentity::from_plan(
-                    &suite.display_name,
-                    test,
-                ));
-                if let Some(report_case) = report_case.as_deref_mut() {
-                    report_case(&result);
-                }
-                results.push(result);
             }
             if abort_run {
                 break;
@@ -405,6 +401,57 @@ impl RunMatSession {
             durations,
             exceptions,
         })
+    }
+}
+
+fn lifecycle_case(
+    run_id: &runmat_test::identity::RunId,
+    fixtures: &[runmat_test::descriptor::FixtureDescriptor],
+    test: &runmat_test::descriptor::TestDescriptor,
+    class: Option<&FixtureScopeKey>,
+) -> LifecycleCase {
+    let scope = |fixture: &runmat_test::descriptor::FixtureDescriptor| {
+        if let Some(class) = class {
+            if fixture.scope == FixtureScope::Class {
+                return class.clone();
+            }
+        }
+        FixtureScopeKey {
+            scope: fixture.scope,
+            identity: if class.is_some() && fixture.scope == FixtureScope::Test {
+                test.id.as_str()
+            } else {
+                fixture.id.as_str()
+            }
+            .to_owned(),
+        }
+    };
+    LifecycleCase {
+        context: TestExecutionContext {
+            run_id: run_id.clone(),
+            test_id: test.id.clone(),
+            attempt: 1,
+            random_seed: 0,
+        },
+        setups: fixtures
+            .iter()
+            .filter_map(|fixture| {
+                Some(LifecycleStep {
+                    scope: scope(fixture),
+                    procedure: fixture.setup.clone()?,
+                })
+            })
+            .collect(),
+        body: test.procedure.clone(),
+        declared_teardowns: fixtures
+            .iter()
+            .filter_map(|fixture| {
+                Some(LifecycleStep {
+                    scope: scope(fixture),
+                    procedure: fixture.teardown.clone()?,
+                })
+            })
+            .collect(),
     }
 }
 
