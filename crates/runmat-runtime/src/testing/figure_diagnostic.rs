@@ -226,6 +226,34 @@ impl FigureDiagnostic {
         runtime: &RuntimeContext,
         artifacts: Option<&super::LocalTestArtifacts>,
     ) -> LocalDiagnostic {
+        // A qualification can suspend in the VM while this diagnostic
+        // snapshots and encodes a Figure. Admit the exact rooted request
+        // before constructing its exporter future and, while the selected
+        // driver is active, poll it outside the suspended test's stack.
+        let request = self.clone();
+        let artifacts = artifacts.cloned();
+        let selected = runtime.clone();
+        match crate::context::run_selected_callback_continuation_with(runtime, move || async move {
+            Ok(request
+                .evaluate_selected(&selected, artifacts.as_ref())
+                .await)
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(failure) => LocalDiagnostic {
+                message: "Figure diagnostic did not save an artifact.".into(),
+                artifact_receipt: None,
+                failure: Some(failure),
+            },
+        }
+    }
+
+    async fn evaluate_selected(
+        &self,
+        runtime: &RuntimeContext,
+        artifacts: Option<&super::LocalTestArtifacts>,
+    ) -> LocalDiagnostic {
         let Value::HandleObject(target) = self.diagnostic.value() else {
             unreachable!("retained diagnostic handle");
         };
