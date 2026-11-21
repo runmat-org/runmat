@@ -30,6 +30,17 @@ pub struct LocalDiagnostic {
     failure: Option<RuntimeError>,
 }
 
+impl LocalDiagnostic {
+    /// A callback's text diagnostic has no artifact or local publication result.
+    pub fn from_text(message: String) -> Self {
+        Self {
+            message,
+            artifact_receipt: None,
+            failure: None,
+        }
+    }
+}
+
 pub(crate) fn construct(
     runtime: &RuntimeContext,
     args: crate::call::BuiltinArguments,
