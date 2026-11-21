@@ -1,5 +1,8 @@
 use super::*;
 
+mod defaults;
+pub(super) use defaults::admitted_default_properties;
+
 pub(in crate::builtins::table) fn timetable_row_dimension_name(
     object: &ObjectInstance,
 ) -> BuiltinResult<String> {
@@ -59,11 +62,7 @@ pub(in crate::builtins::table) fn default_properties_for_class(
         Value::StringArray(
             StringArray::new(
                 vec![
-                    if class_name.is(TIMETABLE_CLASS) {
-                        "Time".to_string()
-                    } else {
-                        DEFAULT_ROW_DIM_NAME.to_string()
-                    },
+                    default_row_dimension(class_name.is(TIMETABLE_CLASS)).to_string(),
                     DEFAULT_VARIABLE_DIM_NAME.to_string(),
                 ],
                 vec![1, 2],
@@ -94,6 +93,14 @@ pub(in crate::builtins::table) fn default_properties_for_class(
     props.insert(DESCRIPTION, Value::string(String::new()));
     props.insert(USER_DATA, Value::Tensor(Tensor::zeros(vec![0, 0])));
     props.finish()
+}
+
+fn default_row_dimension(timetable: bool) -> &'static str {
+    if timetable {
+        "Time"
+    } else {
+        DEFAULT_ROW_DIM_NAME
+    }
 }
 
 pub(in crate::builtins::table) fn table_public_properties(

@@ -493,16 +493,18 @@ impl TabularRowAppend {
         } else {
             None
         };
-        let result = table_from_columns_with_class_and_height(
+        let result = super::structure::publish_retained_columns(
+            Some((runtime, allocation)),
             self.class,
             self.names,
-            columns.iter().map(|value| value.value().clone()).collect(),
+            columns.iter().map(RootedValue::value),
             None,
             Some(height),
         )?;
-        let Value::Object(mut object) = result else {
+        let Value::Object(object) = result.value() else {
             unreachable!("tabular constructor returned a non-object")
         };
+        let mut object = object.clone();
         let props = table_public_properties(&object)?;
         let mut updates: Vec<_> = self
             .metadata

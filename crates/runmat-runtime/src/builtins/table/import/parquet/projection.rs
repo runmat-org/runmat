@@ -225,7 +225,13 @@ impl TableProjection {
                 options,
             )?
         } else {
-            table_from_columns_with_properties(self.names.clone(), values, None)?
+            table_from_retained_columns_with_class(
+                runtime,
+                TABLE_CLASS,
+                self.names.clone(),
+                values.iter(),
+                None,
+            )?
         };
         check_authority()?;
         Ok(output)
