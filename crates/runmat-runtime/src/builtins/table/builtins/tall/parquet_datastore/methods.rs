@@ -143,7 +143,7 @@ pub(in crate::builtins::table::builtins::tall) async fn read(
     }
     let (runtime, allocation) = admit_method(runtime.as_ref(), requested, 1, "read")?;
     let receiver = RootedValue::in_captured_context(receiver, runtime, &allocation)?;
-    read_selected(runtime, &allocation, &receiver, || {}).await
+    read_selected(runtime, &allocation, &receiver, Ok).await
 }
 
 #[cfg(test)]
@@ -153,15 +153,19 @@ pub(in crate::builtins::table::builtins::tall) async fn read_group(
     before_commit: impl FnOnce(),
 ) -> BuiltinResult<RootedValue> {
     let (_, allocation) = admit_method(Some(runtime), Some(1), 1, "read")?;
-    read_selected(runtime, &allocation, receiver, before_commit).await
+    read_selected(runtime, &allocation, receiver, |output| {
+        before_commit();
+        Ok(output)
+    })
+    .await
 }
 
-async fn read_selected(
+async fn read_selected<T>(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
     receiver: &RootedValue,
-    before_commit: impl FnOnce(),
-) -> BuiltinResult<RootedValue> {
+    prepare_output: impl FnOnce(RootedValue) -> BuiltinResult<T>,
+) -> BuiltinResult<T> {
     const CALLER: &str = "read";
     runtime
         .service_ports()
@@ -197,7 +201,9 @@ async fn read_selected(
                 )
                 .await?
             };
-            before_commit();
+            // Prepare the requested outputs before advancing the original
+            // cursor, so preparation or cancellation can fail atomically.
+            let output = prepare_output(output)?;
             before_publication(&authority, receiver.value(), &descriptor, CALLER)?;
             drop(authority);
             transaction
@@ -219,7 +225,7 @@ async fn read_unit(
     const CALLER: &str = "read";
     let runtime = authority.runtime;
     let allocation = authority.allocation;
-    let (path, mut position) = first_unit(
+    let (prepared, mut position) = first_unit(
         authority,
         paths,
         locations::Options::parquet(descriptor, CALLER)?,
@@ -248,15 +254,6 @@ async fn read_unit(
             "reset the datastore before switching a partially read file to file mode",
         ));
     }
-    let file = authority
-        .guard(async {
-            authority
-                .input
-                .file(&path)
-                .await
-                .map_err(|source| filesystem(CALLER, source))
-        })
-        .await?;
     let check = || authority.check();
     // The first pinned schema owns every read, even when this unit
     // starts in another file or the first file contains zero rows.
@@ -286,22 +283,20 @@ async fn read_unit(
                 .await?,
         )
     };
-    let mut reader = authority
-        .guard(PinnedParquetBatches::open(
-            runtime,
-            allocation,
-            file,
-            controls,
-            &mut binding,
-            None,
-            if mode == ReadSize::RowGroup {
-                ReadSelection::Group(position.row_group)
-            } else {
-                ReadSelection::All
-            },
-            &check,
-        ))
-        .await?;
+    let mut reader = PinnedParquetBatches::open_prepared(
+        runtime,
+        allocation,
+        prepared,
+        controls,
+        &mut binding,
+        None,
+        if mode == ReadSize::RowGroup {
+            ReadSelection::Group(position.row_group)
+        } else {
+            ReadSelection::All
+        },
+        &check,
+    )?;
     let mut output = Suffix::new(None);
     while let Some(batch) = authority
         .guard(reader.next(runtime, allocation, &check))

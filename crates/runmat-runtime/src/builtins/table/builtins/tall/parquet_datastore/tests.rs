@@ -576,6 +576,14 @@ async fn verify_cursor(runtime: &RuntimeContext, paths: &Value) -> RootedValue {
     assert!(crate::runtime_error::error_has_control_cancellation_origin(
         &refused
     ));
+    let unverified_info =
+        cursor::methods::read(Some(runtime.clone()), Some(2), alias.value().clone())
+            .await
+            .unwrap_err();
+    assert_eq!(
+        unverified_info.identifier(),
+        Some("RunMat:parquetDatastore:ReadInfoUnavailable")
+    );
     for expected in [0, 2, 4, 5] {
         let batch = cursor::methods::read_group(runtime, &alias, || {})
             .await

@@ -18,7 +18,7 @@ mod projection;
 mod selected;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::builtins::table) use selected::{
-    ParquetParallelFile, PinnedParquetBatches, ReadSelection, ReadUnit,
+    ParquetParallelFile, PinnedParquetBatches, PreparedParquetInput, ReadSelection, ReadUnit,
 };
 #[cfg(not(target_arch = "wasm32"))]
 mod timetable;

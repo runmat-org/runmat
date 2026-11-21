@@ -1,5 +1,6 @@
 //! Selected session receiver and immutable source binding for datastore methods.
 use super::*;
+use crate::builtins::table::import::PreparedParquetInput;
 use runmat_value::{
     ParquetDatastoreCursorError, ParquetDatastorePosition, ParquetDatastoreSource,
     ParquetDatastoreTransaction,
@@ -124,14 +125,14 @@ pub(super) fn owner_error(
     error(caller, identifier, message)
 }
 
-pub(super) async fn first_unit(
-    authority: &BatchAuthority<'_>,
+pub(super) async fn first_unit<'input>(
+    authority: &'input BatchAuthority<'_>,
     paths: &[PathBuf],
     options: locations::Options,
     position: ParquetDatastorePosition,
     unit: ReadUnit,
     caller: &'static str,
-) -> BuiltinResult<Option<(PathBuf, ParquetDatastorePosition)>> {
+) -> BuiltinResult<Option<(PreparedParquetInput<'input>, ParquetDatastorePosition)>> {
     let mut locations = locations::Cursor::new(paths, options);
     let mut file_index = 0usize;
     while let Some(path) = authority
@@ -154,16 +155,18 @@ pub(super) async fn first_unit(
                 (0, 0)
             };
             let check = || authority.check();
-            if let Some(row_group) = authority
-                .guard(PinnedParquetBatches::first_available_unit(
-                    &file, group, row, unit, &check,
+            let prepared = authority
+                .guard(PreparedParquetInput::open(
+                    authority.runtime,
+                    authority.allocation,
+                    file,
+                    &check,
                 ))
-                .await?
-            {
-                let (selected_path, _) =
-                    file.metadata().map_err(|cause| filesystem(caller, cause))?;
+                .await?;
+            if let Some(row_group) = prepared.first_available_unit(group, row, unit, &check)? {
+                authority.check()?;
                 return Ok(Some((
-                    selected_path.to_owned(),
+                    prepared,
                     ParquetDatastorePosition {
                         file: file_index,
                         row_group,

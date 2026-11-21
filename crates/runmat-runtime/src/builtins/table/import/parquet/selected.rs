@@ -28,6 +28,60 @@ pub(in crate::builtins::table) enum ReadUnit {
     Rows,
 }
 
+/// The exact selected file and the footer read through its immutable grant.
+/// Cursor discovery transfers both to the decoder for the chosen unit.
+pub(in crate::builtins::table) struct PreparedParquetInput<'a> {
+    file: SelectedPinnedFile<'a>,
+    metadata: ParquetMetaData,
+}
+
+impl<'a> PreparedParquetInput<'a> {
+    pub(in crate::builtins::table) async fn open(
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        file: SelectedPinnedFile<'a>,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Self> {
+        require_ordinary(runtime, allocation)?;
+        let metadata = footer(&file, check).await?;
+        Ok(Self { file, metadata })
+    }
+
+    pub(in crate::builtins::table) fn first_available_unit(
+        &self,
+        first_group: usize,
+        first_row: usize,
+        unit: ReadUnit,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Option<usize>> {
+        check()?;
+        match unit {
+            // A physically empty file is still a file-mode unit. A file
+            // with no row groups supplies no group-mode unit.
+            ReadUnit::File => return Ok(Some(first_group)),
+            ReadUnit::RowGroup => {
+                return Ok((first_group < self.metadata.num_row_groups()).then_some(first_group));
+            }
+            ReadUnit::Rows => {}
+        }
+        for (group, row_group) in self
+            .metadata
+            .row_groups()
+            .iter()
+            .enumerate()
+            .skip(first_group)
+        {
+            check()?;
+            let rows = usize::try_from(row_group.num_rows()).map_err(decode)?;
+            let row = if group == first_group { first_row } else { 0 };
+            if row < rows {
+                return Ok(Some(group));
+            }
+        }
+        Ok(None)
+    }
+}
+
 pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
     file: SelectedPinnedFile<'a>,
     options: ParquetReadOptions,
@@ -73,34 +127,6 @@ impl<'a> PinnedParquetBatches<'a> {
         }
     }
 
-    pub(in crate::builtins::table) async fn first_available_unit(
-        file: &SelectedPinnedFile<'_>,
-        first_group: usize,
-        first_row: usize,
-        unit: ReadUnit,
-        check: &impl Fn() -> BuiltinResult<()>,
-    ) -> BuiltinResult<Option<usize>> {
-        let metadata = footer(file, check).await?;
-        match unit {
-            // A physically empty file is still a file-mode unit. A file
-            // with no row groups supplies no group-mode unit.
-            ReadUnit::File => return Ok(Some(first_group)),
-            ReadUnit::RowGroup => {
-                return Ok((first_group < metadata.num_row_groups()).then_some(first_group));
-            }
-            ReadUnit::Rows => {}
-        }
-        for (group, row_group) in metadata.row_groups().iter().enumerate().skip(first_group) {
-            check()?;
-            let rows = usize::try_from(row_group.num_rows()).map_err(decode)?;
-            let row = if group == first_group { first_row } else { 0 };
-            if row < rows {
-                return Ok(Some(group));
-            }
-        }
-        Ok(None)
-    }
-
     pub(in crate::builtins::table) async fn open(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
@@ -111,9 +137,25 @@ impl<'a> PinnedParquetBatches<'a> {
         selection: ReadSelection,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Self> {
+        let prepared = PreparedParquetInput::open(runtime, allocation, file, check).await?;
+        Self::open_prepared(
+            runtime, allocation, prepared, controls, binding, batch_rows, selection, check,
+        )
+    }
+
+    pub(in crate::builtins::table) fn open_prepared(
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        prepared: PreparedParquetInput<'a>,
+        controls: &DatastoreProjectionOptions,
+        binding: &mut Option<ParquetDatastoreBinding>,
+        batch_rows: Option<usize>,
+        selection: ReadSelection,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Self> {
         require_ordinary(runtime, allocation)?;
         check()?;
-        let metadata = footer(&file, check).await?;
+        let PreparedParquetInput { file, metadata } = prepared;
         let decoder =
             ParquetPushDecoderBuilder::try_new_decoder(Arc::new(metadata)).map_err(decode)?;
         let (projection, options) = if let Some(binding) = binding.as_ref() {
@@ -155,11 +197,13 @@ impl<'a> PinnedParquetBatches<'a> {
             decoder = decoder.with_batch_size(rows);
         }
         check()?;
+        let decoder = ParquetArrowReader::new(decoder.build().map_err(decode)?);
+        check()?;
         Ok(Self {
             file,
             options,
             projection,
-            decoder: ParquetArrowReader::new(decoder.build().map_err(decode)?),
+            decoder,
             finished: false,
             physical_window,
         })
