@@ -903,6 +903,17 @@ impl BoardRules {
         .and_then(|v| v.as_len())
         .unwrap_or(fallback)
     }
+    /// The via `net` takes, (drill, diameter), from its rules' `via_drill` and `via_diameter`
+    /// (its class's, else the board's), when both are set.
+    pub fn via_for(&self, board: &Board, net: Option<NetId>) -> Option<(Coord, Coord)> {
+        let probe = TrackProbe {
+            net,
+            layer: 0,
+            width: 0,
+        };
+        let get = |p| self.probe_value(board, probe, p).and_then(|v| v.as_len());
+        Some((get(props::VIA_DRILL)?, get(props::VIA_DIAMETER)?))
+    }
     /// A pair's width and gap on `layer`, from its rules (`diff_width`, `diff_gap`), if set.
     pub fn pair_on(
         &self,

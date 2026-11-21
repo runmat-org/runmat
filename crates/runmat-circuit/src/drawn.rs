@@ -113,6 +113,42 @@ fn net_of_pick(board: &Board, id: &str) -> Option<String> {
     r.net_on(board).map(|n| board.net_name(n).to_owned())
 }
 
+/// The net of the copper at `at` on any layer: a pad, a track, a via, else a pour's outline.
+pub fn copper_net_at(board: &Board, at: Point) -> Option<String> {
+    let name = |n: crate::layout::NetId| board.net_name(n).to_owned();
+    let dot = crate::geom::shape::Prim::circle(at, 0);
+    if let Some(n) = board
+        .all_pads()
+        .into_iter()
+        .find(|p| p.net.is_some() && p.prim.gap(&dot) <= 0.0)
+        .and_then(|p| p.net)
+    {
+        return Some(name(n));
+    }
+    if let Some(n) = board
+        .vias
+        .values()
+        .find(|v| v.net.is_some() && v.at.dist(at) <= v.diameter as f64 / 2.0)
+        .and_then(|v| v.net)
+    {
+        return Some(name(n));
+    }
+    if let Some(n) = board
+        .tracks
+        .values()
+        .find(|t| t.net.is_some() && t.prims().iter().any(|p| p.gap(&dot) <= 0.0))
+        .and_then(|t| t.net)
+    {
+        return Some(name(n));
+    }
+    board
+        .zones
+        .values()
+        .find(|z| z.net.is_some() && z.outline.contains(at) == Some(true))
+        .and_then(|z| z.net)
+        .map(name)
+}
+
 /// `0.3/0.6` → (drill, diameter).
 fn via_size(s: &str) -> Result<(Coord, Coord), String> {
     let (d, od) = s
@@ -215,8 +251,19 @@ pub fn drawn_edit(
         }
         "board.place-via" => {
             let at = *pts.first().ok_or("click where the via goes")?;
-            let (drill, diameter) = via_size(text(values, "size").unwrap_or("0.3/0.6"))?;
             let n = board.copper_count();
+            // No net picked: the net of the copper the via lands on (a pad, track, via or pour).
+            let net = net(board, values, selection).or_else(|| copper_net_at(board, at));
+            // No size typed: the via its net's class sets, else 0.3/0.6.
+            let (drill, diameter) = match text(values, "size") {
+                Some(size) => via_size(size)?,
+                None => {
+                    let (rules, _) = crate::board_rules::BoardRules::for_board(board);
+                    rules
+                        .via_for(board, net.as_deref().and_then(|x| board.net(x)))
+                        .unwrap_or((mm(0.3), mm(0.6)))
+                }
+            };
             let span = match text(values, "span").unwrap_or("through") {
                 "blind" => Some((copper_name(0, n), copper_name(1.min(n - 1), n))),
                 "buried" if n > 3 => Some((copper_name(1, n), copper_name(n - 2, n))),
@@ -224,7 +271,7 @@ pub fn drawn_edit(
                 _ => None,
             };
             Ok(BoardEdit::Via {
-                net: net(board, values, selection),
+                net,
                 at,
                 diameter,
                 drill,
@@ -263,17 +310,19 @@ pub fn drawn_edit(
             })
         }
         "board.keepout" => {
-            let applies = text(values, "applies").unwrap_or("all");
-            let all = applies == "all";
-            let copper = all || applies == "copper";
+            // Each kind of item it keeps out, any combination; an unset box keeps it out.
+            let keeps = |id: &str| values.get(id).and_then(Value::as_bool).unwrap_or(true);
             let rules = KeepoutRules {
-                tracks: copper || applies == "tracks",
-                vias: copper || applies == "vias",
-                pads: copper,
-                pours: copper,
-                footprints: all || applies == "components",
+                tracks: keeps("tracks"),
+                vias: keeps("vias"),
+                pads: keeps("pads"),
+                pours: keeps("pours"),
+                footprints: keeps("components"),
                 max_height: None,
             };
+            if !(rules.tracks || rules.vias || rules.pads || rules.pours || rules.footprints) {
+                return Err("tick at least one kind of item for the keepout to keep out".into());
+            }
             let name = text(values, "name")
                 .map(str::to_owned)
                 .unwrap_or_else(|| format!("keepout-{}", board.keepouts.len() + 1));

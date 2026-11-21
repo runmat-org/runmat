@@ -184,12 +184,13 @@ This file is generated from the command catalog.
   - Required: `component` (picks: component); `via` (text)
   - Optional: `nets` (picks: net); `signals` (true or false, default false)
 - `board.fill`: Draw a solid copper fill.
-  - Required: `points` (picks: point); `layer` (text)
-  - Optional: `net` (pick: net)
+  - Required: `points` (picks: point)
+  - Optional: `net` (pick: net); `layer` (text)
 - `board.flip`: Move components to the other side of the board, mirrored where they stand.
   - Required: `components` (picks: component)
 - `board.keepout`: Draw an area where copper, vias or components may not go.
-  - Required: `points` (picks: point); `applies` (one of `all`, `copper`, `tracks`, `vias`, `components`, default `all`); `layer` (text)
+  - Required: `points` (picks: point)
+  - Optional: `tracks` (true or false, default true); `vias` (true or false, default true); `pads` (true or false, default true); `pours` (true or false, default true); `components` (true or false, default true); `layer` (text)
 - `board.layer-stack`: Edit the stackup, with the impedance calculator and thermal properties.
   - Required: `layers` (whole number, default 4); `material` (text); `thickness` (number in mm, default 1.6)
   - Optional: `target_z` (number in ohm, default 50)
@@ -202,15 +203,17 @@ This file is generated from the command catalog.
 - `board.place`: Place components from the schematic, all at once or one at a time.
   - Required: `mode` (one of `from_schematic`, `single`, default `from_schematic`); `components` (picks: component) when `mode` is single; `side` (one of `top`, `bottom`, default `top`)
 - `board.place-via`: Place a via.
-  - Required: `points` (picks: point); `size` (text); `span` (one of `through`, `blind`, `buried`, `micro`, default `through`)
-  - Optional: `net` (pick: net)
+  - Required: `points` (picks: point); `span` (one of `through`, `blind`, `buried`, `micro`, default `through`)
+  - Optional: `size` (text); `net` (pick: net)
 - `board.pour`: Draw a copper pour, repour, shelve or split a plane.
-  - Required: `action` (one of `draw`, `repour`, `shelve`, `split_plane`, default `draw`); `net` (pick: net) when `action` is draw or split_plane; `points` (picks: point) when `action` is draw; `layer` (text) when `action` is draw or split_plane; `clearance` (number in mm, default 0.25) when `action` is draw; `connect` (one of `relief`, `relief-tht`, `solid`, `none`, default `relief`) when `action` is draw; `priority` (whole number, default 0) when `action` is draw
+  - Required: `action` (one of `draw`, `repour`, `shelve`, `split_plane`, default `draw`); `net` (pick: net) when `action` is draw or split_plane; `points` (picks: point) when `action` is draw; `clearance` (number in mm, default 0.25) when `action` is draw; `connect` (one of `relief`, `relief-tht`, `solid`, `none`, default `relief`) when `action` is draw; `priority` (whole number, default 0) when `action` is draw
+  - Optional: `layer` (text) when `action` is draw or split_plane
 - `board.room`: Define a room that keeps a group of components together.
   - Required: `name` (text); `components` (picks: component)
   - Optional: `points` (picks: point); `keep_inside` (true or false, default true)
 - `board.route`: Route a track interactively; walkaround now, push and shove later behind the same button.
-  - Required: `net` (pick: net or pad or track or via); `points` (picks: point); `width` (number in mm, default 0.15); `via` (text); `layer` (text); `mode` (one of `walkaround`, `ignore`, `stop`, default `walkaround`); `corner` (one of `45`, `90`, `arc45`, `any`, default `45`)
+  - Required: `net` (pick: net or pad or track or via); `points` (picks: point); `mode` (one of `walkaround`, `ignore`, `stop`, default `walkaround`); `corner` (one of `45`, `90`, `arc45`, `any`, default `45`)
+  - Optional: `width` (number in mm); `via` (text); `layer` (text)
 - `board.route-net`: Route the net's open connections with the interactive router.
   - Runs on the `selection`: `net`
 - `board.rules`: Add or edit a design rule: clearance, width, via, pair, length, impedance, plane, mask or silk.
@@ -359,8 +362,8 @@ This file is generated from the command catalog.
   - Optional: `aligned` (true or false, default false); `at` (pick: point)
   - Runs on the `selection`: `view`
 - `drawing.smart-dimension`: Dimension edges, points or circles.
-  - Required: `items` (picks: edge); `measure` (one of `auto`, `linear`, `angular`, `radius`, `diameter`, default `auto`); `tolerance` (one of `none`, `symmetric`, `bilateral`, `fit`, default `none`)
-  - Optional: `plus` (number in mm, default 0.1); `minus` (number in mm, default 0.1); `fit` (text); `at` (pick: point)
+  - Required: `items` (picks: edge); `measure` (one of `auto`, `linear`, `angular`, `radius`, `diameter`, default `auto`); `tolerance` (one of `none`, `symmetric`, `bilateral`, `limit`, `fit`, default `none`)
+  - Optional: `plus` (number in mm, default 0.1) when `tolerance` is symmetric or bilateral or limit; `minus` (number in mm, default 0.1) when `tolerance` is bilateral or limit; `fit` (text) when `tolerance` is fit; `at` (pick: point)
 - `drawing.standard`: Choose the drafting standard.
   - Required: `standard` (one of `iso`, `asme`, default `iso`)
 - `drawing.standard-3`: Place front, top and right views of a model.
