@@ -4,8 +4,14 @@
 //! table metadata are independent of the retained observation window.
 use super::*;
 use crate::builtins::common::shape::value_dimensions_borrowed;
-use crate::context::{host_allocation::CapturedHostAllocation, RuntimeContext};
+use crate::context::{
+    host_allocation::{CapturedHostAllocation, HostAllocationError, HostControlVec},
+    RuntimeContext,
+};
 use crate::execution::RootedValue;
+
+#[cfg(test)]
+mod tests;
 
 const APPEND_METADATA: &[&str] = &[
     DIMENSION_NAMES,
@@ -140,10 +146,17 @@ impl ColumnRows {
         ))
     }
 
-    fn finish(&self, runtime: &RuntimeContext, values: Vec<Value>) -> BuiltinResult<Value> {
-        use crate::builtins::array::shape::vertcat::concatenate_host_values;
-        match self {
-            Self::Native(_) => concatenate_host_values(values),
+    /// Inputs are the original, already-measured retained fragments. This
+    /// stage pays for new backing only; callers still own input admission.
+    fn finish(
+        &self,
+        runtime: &RuntimeContext,
+        allocation: &CapturedHostAllocation,
+        values: Vec<Value>,
+    ) -> BuiltinResult<Value> {
+        check_liveness(runtime, allocation)?;
+        let value = match self {
+            Self::Native(_) => concatenate_native(runtime, allocation, values)?,
             Self::Temporal {
                 class,
                 format,
@@ -159,43 +172,99 @@ impl ColumnRows {
                     temporal_row_fields(first)
                         .ok_or_else(|| invalid_variable("missing temporal row layout"))?
                 };
-                let mut components =
-                    Vec::with_capacity(fields.len() + 1 + usize::from(zone.is_some()));
+                let owner = allocation.control_owner();
+                let mut components = HostControlVec::with_capacity(
+                    fields.len() + 1 + usize::from(zone.is_some()), owner.as_ref(),
+                ).map_err(|cause| allocation_error(runtime, cause))?;
                 for &field in fields {
-                    let inputs = values
-                        .iter()
-                        .map(|value| match value {
-                            Value::Object(object) => object
-                                .property(field)
-                                .cloned()
-                                .ok_or_else(|| invalid_variable("missing temporal row payload")),
-                            _ => Err(invalid_variable("invalid temporal row batch")),
-                        })
-                        .collect::<BuiltinResult<Vec<_>>>()?;
-                    components.push((field, concatenate_host_values(inputs)?));
+                    let inputs = values.iter().map(|value| match value {
+                        Value::Object(object) => object
+                            .property(field)
+                            .cloned()
+                            .ok_or_else(|| invalid_variable("missing temporal row payload")),
+                        _ => Err(invalid_variable("invalid temporal row batch")),
+                    });
+                    let output = if let Some(owner) = &owner {
+                        let mut operands = HostControlVec::with_capacity(values.len(), Some(owner))
+                            .map_err(|cause| allocation_error(runtime, cause))?;
+                        for input in inputs {
+                            check_liveness(runtime, allocation)?;
+                            operands.try_push(input?).map_err(|_| invalid_variable("temporal row extent changed"))?;
+                        }
+                        crate::builtins::array::shape::cat::concatenate_captured_columns(runtime, allocation, &operands)?
+                    } else {
+                        crate::builtins::array::shape::vertcat::concatenate_host_values(
+                            inputs.collect::<BuiltinResult<Vec<_>>>()?,
+                        )?
+                    };
+                    push_component(runtime, allocation, &mut components, field, output)?;
                 }
-                components.push(("Format", Value::String(format.clone())));
+                let format = if allocation.is_managed() && format.capacity() != 0 && !format.has_retained_claim() {
+                    measured_text(runtime, allocation, format.as_str().ok_or_else(|| invalid_variable("missing temporal row format"))?)?
+                } else {
+                    Value::String(format.clone())
+                };
+                push_component(runtime, allocation, &mut components, "Format", format)?;
                 if let Some(zone) = zone {
                     runmat_value::zoned_datetime::ZonedArray::from_fields(
-                        &components[0].1,
-                        &components[1].1,
+                        components[0].1.value(),
+                        components[1].1.value(),
                         zone,
                     )
                     .map_err(invalid_variable)?;
-                    components.push((
+                    push_component(
+                        runtime, allocation, &mut components,
                         runmat_types::standard::DATETIME_TIME_ZONE_PROPERTY,
-                        Value::string(zone.clone()),
-                    ));
+                        measured_text(runtime, allocation, zone)?,
+                    )?;
                 }
-                let output = crate::execution::object::construct_object_from_borrowed_fields(
-                    Some(runtime),
+                let output = crate::execution::object::construct_object_with_metadata_in_captured_context(
+                    runtime,
+                    allocation,
                     class.display_name(),
-                    components.iter().map(|(name, value)| (*name, value)),
+                    components.iter().map(|(name, value)| (*name, value.value())),
+                    None,
+                    None,
                 )?;
-                Ok(output.into_value_and_lease().0)
+                output.into_value_and_lease().0
             }
-        }
+        };
+        check_liveness(runtime, allocation)?;
+        Ok(value)
     }
+}
+
+fn concatenate_native(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    values: Vec<Value>,
+) -> BuiltinResult<Value> {
+    if allocation.is_managed() {
+        crate::builtins::array::shape::cat::concatenate_captured_columns(runtime, allocation, &values)
+    } else {
+        crate::builtins::array::shape::vertcat::concatenate_host_values(values)
+    }
+}
+
+fn measured_text(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    text: &str,
+) -> BuiltinResult<Value> {
+    crate::call::argument_text::copy_parts_captured(&[text], runtime, allocation).map(Value::string)
+}
+
+fn push_component(
+    runtime: &RuntimeContext,
+    allocation: &CapturedHostAllocation,
+    fields: &mut HostControlVec<(&'static str, RootedValue)>,
+    name: &'static str,
+    value: Value,
+) -> BuiltinResult<()> {
+    let value = RootedValue::in_captured_context(value, runtime, allocation)?;
+    fields
+        .try_push((name, value))
+        .map_err(|_| invalid_variable("temporal row field extent changed"))
 }
 
 pub(in crate::builtins::table) struct ArrayRowAppend(ArrayAppendLayout);
@@ -252,7 +321,7 @@ impl ArrayRowAppend {
     ) -> BuiltinResult<Value> {
         check(runtime, allocation)?;
         let value = match &self.0 {
-            ArrayAppendLayout::Array(schema) => schema.finish(runtime, values)?,
+            ArrayAppendLayout::Array(schema) => schema.finish(runtime, allocation, values)?,
             ArrayAppendLayout::Categorical(schema) => schema.finish(runtime, values).await?,
         };
         check(runtime, allocation)?;
@@ -486,7 +555,7 @@ impl TabularRowAppend {
                 })
                 .collect::<BuiltinResult<_>>()?;
             Some(RootedValue::in_captured_context(
-                schema.finish(runtime, inputs)?,
+                schema.finish(runtime, allocation, inputs)?,
                 runtime,
                 allocation,
             )?)
@@ -527,14 +596,20 @@ fn check(runtime: &RuntimeContext, allocation: &CapturedHostAllocation) -> Built
             "row append does not have a managed column concatenation owner",
         ));
     }
-    allocation.check(runtime).map_err(|cause| {
-        crate::context::host_allocation::host_allocation_runtime_error(
-            Some(runtime),
-            "RunMat:table:HostAllocation",
-            "row append allocation authority is no longer current",
-            cause,
-        )
-    })
+    check_liveness(runtime, allocation)
+}
+
+fn check_liveness(runtime: &RuntimeContext, allocation: &CapturedHostAllocation) -> BuiltinResult<()> {
+    allocation.check(runtime).map_err(|cause| allocation_error(runtime, cause))
+}
+
+fn allocation_error(runtime: &RuntimeContext, cause: HostAllocationError) -> crate::RuntimeError {
+    crate::context::host_allocation::host_allocation_runtime_error(
+        Some(runtime),
+        "RunMat:table:HostAllocation",
+        "row append allocation authority changed or was insufficient",
+        cause,
+    )
 }
 
 fn variables(object: &ObjectInstance) -> BuiltinResult<&StructValue> {

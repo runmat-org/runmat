@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::context::host_allocation::{
-    HostAllocationError, HostAllocationPlan, HostAllocationReceipt, HostTypedWorkspace,
+    CapturedHostAllocation, HostAllocationError, HostAllocationPlan, HostAllocationReceipt,
+    HostTypedWorkspace,
 };
 use crate::context::RuntimeContext;
 use runmat_value::{ExactHostLogicalTensorAllocation, NumericScalar, Value};
@@ -12,9 +13,11 @@ const CHECKPOINT_CHUNK: usize = 4096;
 mod character;
 mod complex;
 mod layers;
+mod strings;
 pub(super) use character::character;
 pub(super) use complex::complex;
 pub(super) use layers::{is_layer_value, layers};
+pub(super) use strings::strings;
 
 pub(super) fn admission_error(
     context: &RuntimeContext,
@@ -36,9 +39,14 @@ fn source_shape(value: &Value) -> BuiltinResult<&[usize]> {
         Value::Tensor(tensor) => Ok(tensor.shape()),
         Value::ComplexTensor(tensor) => Ok(tensor.shape()),
         Value::LogicalArray(array) => Ok(&array.shape),
+        Value::StringArray(array) => Ok(array.shape()),
         Value::ObjectArray(array) => Ok(array.shape()),
         Value::Object(_) => Ok(&[1, 1]),
-        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(&[]),
+        Value::Num(_)
+        | Value::Int(_)
+        | Value::Bool(_)
+        | Value::Complex(_, _)
+        | Value::String(_) => Ok(&[1, 1]),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
         )),
@@ -50,9 +58,14 @@ fn source_len(value: &Value) -> BuiltinResult<usize> {
         Value::Tensor(tensor) => Ok(tensor.len()),
         Value::ComplexTensor(tensor) => Ok(tensor.len()),
         Value::LogicalArray(array) => Ok(array.data.len()),
+        Value::StringArray(array) => Ok(array.data().len()),
         Value::ObjectArray(array) => Ok(array.len()),
         Value::Object(_) => Ok(1),
-        Value::Num(_) | Value::Int(_) | Value::Bool(_) | Value::Complex(_, _) => Ok(1),
+        Value::Num(_)
+        | Value::Int(_)
+        | Value::Bool(_)
+        | Value::Complex(_, _)
+        | Value::String(_) => Ok(1),
         _ => Err(cat_err(
             "cat: selected numerical owner received a nonnumerical input",
         )),
@@ -132,6 +145,9 @@ fn convert_scalar(
     dtype: NumericDType,
     integer: Option<IntegerClass>,
 ) -> NumericScalar {
+    if scalar.numeric_dtype() == dtype {
+        return scalar;
+    }
     if let Some(target) = integer {
         let converted = match scalar.into_int_value() {
             Some(value) => target.cast_int(&value),
@@ -266,6 +282,17 @@ pub(super) fn numeric(
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
+    let captured =
+        CapturedHostAllocation::capture(context).map_err(|cause| admission_error(context, cause))?;
+    numeric_captured(context, &captured, dim_zero, values)
+}
+
+pub(super) fn numeric_captured(
+    context: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    dim_zero: usize,
+    values: FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
     let geometry = inspect_geometry(dim_zero, values)?;
     let integer = leftmost_integer_target(values);
     let dtype = integer.map(NumericDType::from).unwrap_or_else(|| {
@@ -287,9 +314,7 @@ pub(super) fn numeric(
     .map_err(|cause| admission_error(context, cause))?;
     let plan = HostAllocationPlan::new(scratch, retained)
         .map_err(|cause| admission_error(context, cause))?;
-    let receipt = HostAllocationReceipt::admit(Some(context), plan)
-        .map_err(|cause| admission_error(context, cause))?
-        .ok_or_else(|| admission_error(context, HostAllocationError::MissingManagedOwner))?;
+    let receipt = admit_captured(context, captured, plan)?;
     let mut shape = receipt
         .temporary_typed::<usize>(context, geometry.rank)
         .map_err(|cause| admission_error(context, cause))?;
@@ -329,6 +354,17 @@ pub(super) fn logical(
     dim_zero: usize,
     values: FunctionArgumentView<'_>,
 ) -> BuiltinResult<Value> {
+    let captured =
+        CapturedHostAllocation::capture(context).map_err(|cause| admission_error(context, cause))?;
+    logical_captured(context, &captured, dim_zero, values)
+}
+
+pub(super) fn logical_captured(
+    context: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    dim_zero: usize,
+    values: FunctionArgumentView<'_>,
+) -> BuiltinResult<Value> {
     let geometry = inspect_geometry(dim_zero, values)?;
     let raw = ExactHostLogicalTensorAllocation::requested_bytes_for_dimensions(
         geometry.len,
@@ -344,9 +380,7 @@ pub(super) fn logical(
         .map_err(|cause| admission_error(context, cause))?;
     let plan = HostAllocationPlan::new(scratch, retained)
         .map_err(|cause| admission_error(context, cause))?;
-    let receipt = HostAllocationReceipt::admit(Some(context), plan)
-        .map_err(|cause| admission_error(context, cause))?
-        .ok_or_else(|| admission_error(context, HostAllocationError::MissingManagedOwner))?;
+    let receipt = admit_captured(context, captured, plan)?;
     let mut shape = receipt
         .temporary_typed::<usize>(context, geometry.rank)
         .map_err(|cause| admission_error(context, cause))?;
@@ -388,6 +422,17 @@ pub(super) fn logical(
         .into_array()
         .map(Value::LogicalArray)
         .map_err(|cause| admission_error(context, HostAllocationError::Numeric(cause)))
+}
+
+fn admit_captured(
+    context: &RuntimeContext,
+    captured: &CapturedHostAllocation,
+    plan: HostAllocationPlan,
+) -> BuiltinResult<HostAllocationReceipt> {
+    captured
+        .admit(context, plan)
+        .map_err(|cause| admission_error(context, cause))?
+        .ok_or_else(|| admission_error(context, HostAllocationError::MissingManagedOwner))
 }
 
 #[cfg(test)]
