@@ -100,9 +100,10 @@ pub(crate) fn register_with_inventory(
 pub(crate) fn resize_local(
     driver: &mut Driver,
     pool_id: PoolId,
-    desired_workers: u32,
+    requested_workers: Option<u32>,
 ) -> NativeExecutionResult<Vec<DriverAction>> {
     let pool = driver.pool_record(pool_id)?;
+    let desired_workers = requested_workers.unwrap_or(pool.spec.max_workers);
     let reusable = pool
         .workers
         .values()
@@ -116,6 +117,15 @@ pub(crate) fn resize_local(
         .map_err(|_| invalid("native pool resize count exceeds the supported range"))?;
     if missing == 0 {
         return Ok(driver.resize_registered_pool(pool_id, desired_workers)?);
+    }
+    if requested_workers.is_none() {
+        // An automatic open can use healthy registered capacity. Filling a
+        // shortfall with previously Lost slots requires an explicit count.
+        // Refuse before entering Resizing so healthy slots keep serving work.
+        return Err(runmat_execution_runner::RunnerError::Invalid(format!(
+            "pool {pool_id} does not have enough registered workers to reach {desired_workers}"
+        ))
+        .into());
     }
 
     let lost = pool

@@ -490,7 +490,7 @@ impl RuntimeExecutionServices for NativeExecutionService {
             }
         };
         self.driver
-            .resize_pool(workers)
+            .resize_pool(request.workers)
             .map_err(|error| ExecutionServiceError::Failed(error.to_string()))?;
         let mut state = self.state.lock().expect("native service poisoned");
         if previous_workers.is_some_and(|previous| previous != workers) {

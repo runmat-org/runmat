@@ -11,24 +11,7 @@ fn cancelled(
     local_owner_retired: bool,
     checkpoint: NativeCheckpointEvidence,
 ) -> crate::NativeProgramCompletion {
-    let (mut driver, request) = assigned();
-    driver
-        .handle(DriverCommand::Tick { now_millis: 1_000 })
-        .unwrap();
-    let mut report = BackendReport::for_request(&request, AttemptReport::Cancelled);
-    report.execution = termination.map(|termination| {
-        Box::new(AttemptExecutionObservation {
-            attempt_id: request.id,
-            worker_id: request.worker_id,
-            wall_millis: 1,
-            termination,
-            local_ipc_sent_bytes: Some(0),
-            local_ipc_received_bytes: Some(0),
-        })
-    });
-    let mut retirement = report.clone();
-    retirement.report = AttemptReport::Retired;
-    driver.handle(DriverCommand::BackendReport(report)).unwrap();
+    let (mut driver, request, retirement) = cancellation_observation(termination);
     if local_owner_retired {
         // This is the trusted local process-owner port, not a remote report.
         // Operation outcome and a ProcessExited observation are not this proof.
@@ -47,6 +30,83 @@ fn cancelled(
     let completion = TaskCompletion::new();
     completion.complete(original, checkpoint);
     completion.try_native_completion().unwrap()
+}
+
+fn cancellation_observation(
+    termination: Option<AttemptExecutionTermination>,
+) -> (Driver, AttemptRequest, BackendReport) {
+    let (mut driver, request) = assigned();
+    driver
+        .handle(DriverCommand::Tick { now_millis: 1_000 })
+        .unwrap();
+    let mut report = BackendReport::for_request(&request, AttemptReport::Cancelled);
+    report.execution = termination.map(|termination| {
+        Box::new(AttemptExecutionObservation {
+            attempt_id: request.id,
+            worker_id: request.worker_id,
+            wall_millis: 1,
+            termination,
+            local_ipc_sent_bytes: Some(0),
+            local_ipc_received_bytes: Some(0),
+        })
+    });
+    let mut retirement = report.clone();
+    retirement.report = AttemptReport::Retired;
+    driver.handle(DriverCommand::BackendReport(report)).unwrap();
+    (driver, request, retirement)
+}
+
+#[test]
+fn local_resize_readmits_only_an_explicitly_requested_certified_worker_slot() {
+    use runmat_execution_runner::pool::WorkerLifecycle;
+
+    let (mut driver, request, retirement) =
+        cancellation_observation(Some(AttemptExecutionTermination::ProcessExited {
+            code: Some(137),
+            success: false,
+        }));
+    let pool_id = request.task.pool_id;
+    let worker_id = request.worker_id;
+    let pending = driver.snapshot();
+    let worker = &pending.pools[&pool_id].workers[&worker_id];
+    assert_eq!(worker.lifecycle, WorkerLifecycle::Lost);
+    assert_eq!(worker.active_attempts, 1);
+    assert!(pending.attempts[&request.id].terminal.is_none());
+    let original_spec = worker.spec.clone();
+
+    // The provider has observed the leader exit, but the attempt still owns
+    // its worker until the local process owner certifies full retirement.
+    for request in [None, Some(1)] {
+        assert!(crate::native_pool::resize_local(&mut driver, pool_id, request).is_err());
+        assert_eq!(driver.snapshot(), pending);
+    }
+
+    driver
+        .handle(DriverCommand::BackendReport(retirement))
+        .unwrap();
+    let certified = driver.snapshot();
+    let worker = &certified.pools[&pool_id].workers[&worker_id];
+    assert_eq!(worker.lifecycle, WorkerLifecycle::Lost);
+    assert_eq!(worker.active_attempts, 0);
+    let attempt = &certified.attempts[&request.id];
+    assert!(attempt.terminal.is_some());
+    assert!(attempt
+        .unverified_retirement
+        .as_ref()
+        .unwrap()
+        .retired_at_driver_millis
+        .is_some());
+
+    assert!(crate::native_pool::resize_local(&mut driver, pool_id, None).is_err());
+    assert_eq!(driver.snapshot(), certified);
+    crate::native_pool::resize_local(&mut driver, pool_id, Some(1)).unwrap();
+    let restored = driver.snapshot();
+    assert_eq!(restored.pools[&pool_id].state, PoolState::Ready);
+    let worker = &restored.pools[&pool_id].workers[&worker_id];
+    assert_eq!(worker.lifecycle, WorkerLifecycle::Ready);
+    assert_eq!(worker.spec, original_spec);
+    assert_eq!(restored.attempts[&request.id], *attempt);
+    restored.validate().unwrap();
 }
 
 #[test]

@@ -235,13 +235,19 @@ impl LocalDriver {
         .map_err(|_| NativeExecutionError::Protocol("local worker count exceeds u32".into()))
     }
 
-    pub(crate) fn resize_pool(self: &Arc<Self>, desired_workers: u32) -> NativeExecutionResult<()> {
+    pub(crate) fn resize_pool(
+        self: &Arc<Self>,
+        requested_workers: Option<u32>,
+    ) -> NativeExecutionResult<()> {
         let actions = {
             let mut driver = self.driver.lock().expect("local driver poisoned");
             if self.remote_graph_inventory.is_none() {
-                crate::native_pool::resize_local(&mut driver, self.pool_id, desired_workers)?
+                crate::native_pool::resize_local(&mut driver, self.pool_id, requested_workers)?
             } else {
-                driver.resize_registered_pool(self.pool_id, desired_workers)?
+                driver.resize_registered_pool(
+                    self.pool_id,
+                    requested_workers.unwrap_or_else(|| self.max_workers()),
+                )?
             }
         };
         self.checkpoint()?;
@@ -1297,9 +1303,9 @@ mod task_completion_tests {
         )
         .unwrap();
         assert_eq!(driver.active_workers().unwrap(), 3);
-        driver.resize_pool(1).unwrap();
+        driver.resize_pool(Some(1)).unwrap();
         assert_eq!(driver.active_workers().unwrap(), 1);
-        driver.resize_pool(3).unwrap();
+        driver.resize_pool(None).unwrap();
         assert_eq!(driver.active_workers().unwrap(), 3);
     }
 }
