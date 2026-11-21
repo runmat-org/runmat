@@ -21,12 +21,12 @@ archived R2026a page and a runnable R2026a oracle were unavailable. The storage
 tests establish IEEE binary16 conversion, not a complete MATLAB language or
 code-generation contract.
 
-The staged Runtime constructor checks the input form, roots the source,
-and reserves the shape, payload, and intrinsic object together under the
-selected host budget. It fills the matching binary16 backing in chunks
-through the invocation's existing cooperation policy. Cancellation before
-publication drops the staged output and releases its claims. The language
-constructor remains unregistered.
+The `half(X)` binding uses the selected Runtime constructor. It validates and
+roots the input, then reserves the shape, payload, and intrinsic object under
+the selected host budget. It fills the binary16 storage in chunks through the
+invocation's existing cooperation policy. Cancellation before publication
+drops the output and releases its claims. Public native and browser acceptance
+must exercise the registered binding; storage tests alone do not cover it.
 
 The Runtime index planner uses the issued object's shape for scalar, empty,
 and N-D parenthesis reads. Indexed writes and growth reuse the dense numeric

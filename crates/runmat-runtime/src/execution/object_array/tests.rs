@@ -300,11 +300,11 @@ fn intrinsic_half_indexed_writes_share_dense_growth_and_vector_deletion() {
 #[test]
 fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_turn() {
     use crate::{
-        call::FunctionArgumentView,
+        dispatcher::call_builtin_async_with_outputs_in_context,
         execution::{half::construct_with_budget, CpuCooperationBudget, CpuCooperationPolicy},
     };
     use futures::executor::block_on;
-    use runmat_value::{ComplexTensor, ObjectInstance};
+    use runmat_value::{ComplexTensor, IntValue, ObjectInstance};
     use std::{
         future::Future,
         num::NonZeroU64,
@@ -312,19 +312,28 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
     };
 
     let (runtime, ledger, cancellation) = runtime(1 << 20);
+    let call = |arguments: &[Value], requested_outputs| {
+        block_on(call_builtin_async_with_outputs_in_context(
+            &runtime,
+            "half",
+            arguments,
+            requested_outputs,
+        ))
+    };
     let input =
         Value::ComplexTensor(ComplexTensor::from_f32(vec![(1.0, -0.0); 6], vec![1, 2, 3]).unwrap());
-    let args = FunctionArgumentView::from_slice(std::slice::from_ref(&input));
-    assert!(block_on(runtime.construct_half_value(args, 2)).is_err());
+    let args = std::slice::from_ref(&input);
+    assert!(call(args, 2).is_err());
+    assert!(call(&[], 1).is_err());
     let unissued = [Value::Object(ObjectInstance::new(
         runmat_types::standard::HALF,
     ))];
-    assert!(
-        block_on(runtime.construct_half_value(FunctionArgumentView::from_slice(&unissued), 1))
-            .is_err()
+    assert_eq!(
+        call(&unissued, 1).unwrap_err().identifier(),
+        Some("RunMat:half:InvalidInput"),
     );
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
-    let value = block_on(runtime.construct_half_value(args, 1)).unwrap();
+    let value = call(args, 1).unwrap();
     let Value::Object(half) = value.value() else {
         panic!("intrinsic half");
     };
@@ -332,6 +341,44 @@ fn half_constructor_uses_original_managed_budget_across_a_pending_conversion_tur
     assert_eq!(half.shape(), [1, 2, 3]);
     assert_eq!(half.as_complex_slice().unwrap()[5].1.to_bits(), 0x8000);
     assert!(ledger.snapshot().live_reserved_bytes > 0);
+    drop(value);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+
+    for (source, expected) in [
+        (Value::Bool(true), 0x3c00),
+        (Value::Int(IntValue::U64(u64::MAX)), 0x7c00),
+        (Value::Num(-0.0), 0x8000),
+    ] {
+        let value = call(&[source], 1).unwrap();
+        let Value::Object(object) = value.value() else {
+            panic!("intrinsic binary16 scalar");
+        };
+        let half = object.half_array().unwrap();
+        assert_eq!(half.shape(), [1, 1]);
+        assert_eq!(half.as_real_slice().unwrap()[0].to_bits(), expected);
+    }
+
+    // This value rounds down if conversion first goes through single.
+    // The public constructor must round each original binary64 component.
+    let above_tie = 1.0 + 2.0_f64.powi(-11) + 2.0_f64.powi(-40);
+    let source = Value::ComplexTensor(
+        ComplexTensor::new(vec![(above_tie, -above_tie)], vec![1, 1]).unwrap(),
+    );
+    let value = call(&[source], 1).unwrap();
+    let widened = block_on(call_builtin_async_with_outputs_in_context(
+        &runtime,
+        "double",
+        std::slice::from_ref(value.value()),
+        1,
+    ))
+    .unwrap();
+    let Value::ComplexTensor(widened_tensor) = widened.value() else {
+        panic!("complex widening must keep both rounded components");
+    };
+    let pair = widened_tensor.as_f64_slice().unwrap()[0];
+    let rounded = 1.0 + 2.0_f64.powi(-10);
+    assert_eq!((pair.0, pair.1), (rounded, -rounded));
+    drop(widened);
     drop(value);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
 
