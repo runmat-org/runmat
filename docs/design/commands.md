@@ -786,8 +786,8 @@ This file is generated from the command catalog.
 ## `sketch.` commands (`.part`, `.assembly`)
 
 - `sketch.arc`: Draw an arc by center, tangent to an end or through three points.
-  - Required: `type` (one of `center`, `tangent`, `three_point`, default `center`); `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `center` (pick: sketch point or vertex or point) when `type` is center
-  - Optional: `radius` (number in mm, default 10)
+  - Required: `type` (one of `center`, `tangent`, `three_point`, default `center`); `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `center` (pick: sketch point or vertex or point) when `type` is center; `through` (pick: sketch point or vertex or point) when `type` is three_point
+  - Optional: `radius` (number in mm, default 10) when `type` is center or tangent
 - `sketch.auto-constrain`: Suggest relations and dimensions; accept them one at a time.
   - Required: `tolerance` (number in mm, default 0.01)
   - Optional: `entities` (picks: sketch entity)
@@ -797,7 +797,7 @@ This file is generated from the command catalog.
   - Required: `for` (one of `extrude`, `revolve`, `sweep_path`, `loft_profile`, default `extrude`)
   - Runs on the `selection`: `sketch`
 - `sketch.circle`: Draw a circle by center or through three points.
-  - Required: `type` (one of `center`, `three_point`, default `center`); `center` (pick: sketch point or vertex or point) when `type` is center; `radius` (number in mm, default 10) when `type` is center; `points` (picks: sketch point or vertex) when `type` is three_point
+  - Required: `type` (one of `center`, `three_point`, default `center`); `center` (pick: sketch point or vertex or point) when `type` is center; `radius` (number in mm, default 10) when `type` is center; `points` (picks: sketch point or vertex or point) when `type` is three_point
 - `sketch.constraint`: Add a geometric relation between sketch entities.
   - Required: `relation` (one of `coincident`, `horizontal`, `vertical`, `parallel`, `perpendicular`, `tangent`, `equal`, `concentric`, `midpoint`, `symmetric`, `collinear`, `coradial`, `fix`, default `coincident`); `entities` (picks: sketch entity or sketch point or edge)
   - Runs on the `selection`: `sketch_entity`, `sketch_point`
@@ -835,7 +835,7 @@ This file is generated from the command catalog.
   - Required: `type` (one of `straight`, `center`, `arc`, default `straight`); `start` (pick: sketch point or vertex or point); `end` (pick: sketch point or vertex or point); `width` (number in mm, default 6)
   - Optional: `dimension` (true or false, default true)
 - `sketch.spline`: Draw a spline through points, by control points, from an equation or as a style spline.
-  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points or style; `x` (text) when `type` is equation; `y` (text) when `type` is equation
+  - Required: `type` (one of `through_points`, `control_points`, `equation`, `style`, default `through_points`); `points` (picks: sketch point or vertex or point) when `type` is through_points or control_points or style; `degree` (whole number, default 3) when `type` is control_points or style; `x` (text) when `type` is equation; `y` (text) when `type` is equation
   - Optional: `closed` (true or false, default false)
 - `sketch.split`: Split an entity at a point.
   - Required: `entity` (pick: sketch entity); `at` (pick: sketch point or vertex or point)

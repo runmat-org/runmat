@@ -319,6 +319,9 @@ pub enum FieldKind {
         max: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         step: Option<f64>,
+        /// The value must be more than `min` (a radius or a width can't be zero).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        positive: bool,
     },
     /// A whole number (instance counts, sides).
     Count {
