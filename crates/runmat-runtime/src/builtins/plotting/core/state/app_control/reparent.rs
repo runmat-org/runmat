@@ -21,7 +21,7 @@ pub(super) async fn selected(
         .ok_or_else(|| {
             failure(
                 name,
-                "Parent reassignment requires a live Label, CheckBox or GridLayout",
+                "Parent reassignment requires a live supported control",
             )
         })?;
     let parent = select_control_parent(runtime, parent, root.kind, name)?;

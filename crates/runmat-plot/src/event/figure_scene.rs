@@ -101,6 +101,7 @@ impl FigureScene {
     pub const APP_LABEL_FONT_NAME_SCHEMA_VERSION: u32 = 20;
     pub const APP_CHECK_BOX_SCHEMA_VERSION: u32 = 21;
     pub const APP_EXTENDED_PARENT_SCHEMA_VERSION: u32 = 22;
+    pub const APP_BUTTON_PRESENTATION_SCHEMA_VERSION: u32 = 31;
 
     fn schema_for_controls(
         figure_kind: FigureKind,
@@ -109,6 +110,18 @@ impl FigureScene {
         use crate::plots::app_control::{AppControlKind, AppFontWeight};
         if controls.is_empty() {
             Self::SCHEMA_VERSION
+        } else if controls.iter().any(|control| {
+            control.kind.is_button()
+                && (!control.tooltip.is_empty()
+                    || !control.label_text_style.is_default()
+                    || control.parent_slot.is_some_and(|parent| {
+                        controls.iter().any(|candidate| {
+                            candidate.slot == parent
+                                && candidate.kind == AppControlKind::ButtonGroup
+                        })
+                    }))
+        }) {
+            Self::APP_BUTTON_PRESENTATION_SCHEMA_VERSION
         } else if controls
             .iter()
             .any(|frame| !frame.grid_child_order.is_empty())
@@ -576,6 +589,12 @@ impl FigureScene {
         if current == Self::APP_EXTENDED_PARENT_SCHEMA_VERSION && self.schema_version < current {
             return Err(format!(
                 "ordinary Figure and button group app controls require figure scene schema version {current}"
+            ));
+        }
+        if current == Self::APP_BUTTON_PRESENTATION_SCHEMA_VERSION && self.schema_version < current
+        {
+            return Err(format!(
+                "app button presentation requires figure scene schema version {current}"
             ));
         }
         if !self.ui_tables.is_empty()

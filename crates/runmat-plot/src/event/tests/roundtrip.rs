@@ -656,7 +656,7 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
         .replace_app_control_frames(vec![
             button_group.clone(),
             AppControlFrame {
-                kind: AppControlKind::StateButton { value: true },
+                kind: AppControlKind::Panel,
                 ..check_box.clone()
             },
         ])
@@ -685,6 +685,30 @@ fn app_controls_roundtrip_without_a_runtime_receiver() {
     );
     scene.schema_version = FigureScene::APP_CHECK_BOX_SCHEMA_VERSION;
     assert!(scene.into_figure().unwrap_err().contains("button group"));
+
+    let mut styled = AppControlFrame::defaults(1, AppControlKind::StateButton { value: true });
+    styled.parent_slot = Some(0);
+    styled.text = "State\nButton".into();
+    styled.tooltip = "Shows state".into();
+    styled.label_text_style.vertical_alignment = AppVerticalAlignment::Bottom;
+    ordinary
+        .replace_app_control_frames(vec![button_group.clone(), styled.clone()])
+        .unwrap();
+    let mut scene = FigureScene::capture(&ordinary);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::APP_BUTTON_PRESENTATION_SCHEMA_VERSION
+    );
+    let restored = serde_json::from_slice::<FigureScene>(&serde_json::to_vec(&scene).unwrap())
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(restored.app_control_frames(), &[button_group, styled]);
+    scene.schema_version = FigureScene::APP_EXTENDED_PARENT_SCHEMA_VERSION;
+    assert!(scene
+        .into_figure()
+        .unwrap_err()
+        .contains("button presentation"));
 }
 
 #[test]

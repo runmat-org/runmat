@@ -1102,7 +1102,7 @@ pub(crate) fn read(
                 .map_err(|_| failure(builtin, "control position cannot be materialized"))?,
         ),
         "innerposition"
-            if frame.kind == AppControlKind::Label
+            if frame.kind.has_matching_inner_position()
                 || (frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL) =>
         {
             Value::Tensor(
@@ -1170,9 +1170,11 @@ pub(crate) fn read(
                 AppTextAlignment::Right => "right",
             })
         }
-        "verticalalignment" if frame.kind == AppControlKind::Label => Value::CharArray(
-            runmat_value::CharArray::new_row(frame.label_text_style.vertical_alignment.as_str()),
-        ),
+        "verticalalignment" if frame.kind.is_button() || frame.kind == AppControlKind::Label => {
+            Value::CharArray(runmat_value::CharArray::new_row(
+                frame.label_text_style.vertical_alignment.as_str(),
+            ))
+        }
         "fontangle" if frame.kind.has_styled_text() => Value::CharArray(
             runmat_value::CharArray::new_row(if frame.label_text_style.italic {
                 "italic"

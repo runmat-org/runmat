@@ -406,7 +406,7 @@ async fn construct(
         || args.chunks_exact(2).any(|pair| {
             text(&pair[0], 32, name).is_ok_and(|key| {
                 key.eq_ignore_ascii_case("position")
-                    || ((kind == AppControlKind::Label || (kind.is_edit_field() && !classic))
+                    || ((kind.has_matching_inner_position() || (kind.is_edit_field() && !classic))
                         && key.eq_ignore_ascii_case("innerposition"))
             })
         });
@@ -940,7 +940,7 @@ fn edit<'a>(
                 frame.position = numeric_row(value, name)?
             }
             "innerposition"
-                if (frame.kind == AppControlKind::Label || is_modern_editor)
+                if (frame.kind.has_matching_inner_position() || is_modern_editor)
                     && frame.grid_cell.is_none() =>
             {
                 frame.position = numeric_row(value, name)?
@@ -984,7 +984,9 @@ fn edit<'a>(
                     }
                 };
             }
-            "verticalalignment" if frame.kind == AppControlKind::Label => {
+            "verticalalignment"
+                if frame.kind.is_button() || frame.kind == AppControlKind::Label =>
+            {
                 frame.label_text_style.vertical_alignment =
                     match text(value, 6, name)?.to_ascii_lowercase().as_str() {
                         "top" => AppVerticalAlignment::Top,
@@ -1047,11 +1049,7 @@ fn edit<'a>(
                 classic_value = Some(number(value, name)?);
             }
             "value" if frame.kind.value().is_some() => {
-                let value = if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
-                    check_box_value(value, name)?
-                } else {
-                    on_off(value, name)?
-                };
+                let value = toggle_value(value, name)?;
                 frame.kind = frame.kind.with_value(value).expect("validated toggle");
             }
             "tablocation" if frame.kind.has_tab_header() => {
@@ -1222,7 +1220,7 @@ pub(super) fn on_off(value: &Value, name: &'static str) -> BuiltinResult<bool> {
     ))
 }
 
-fn check_box_value(value: &Value, name: &'static str) -> BuiltinResult<bool> {
+fn toggle_value(value: &Value, name: &'static str) -> BuiltinResult<bool> {
     match value {
         Value::Bool(value) => Ok(*value),
         Value::LogicalArray(value) if value.data.len() == 1 => Ok(value.data[0] != 0),
@@ -1231,7 +1229,7 @@ fn check_box_value(value: &Value, name: &'static str) -> BuiltinResult<bool> {
             Ok(1.0) => Ok(true),
             _ => Err(failure(
                 name,
-                "CheckBox.Value must be logical or numeric zero or one",
+                "Value must be logical or numeric zero or one",
             )),
         },
     }

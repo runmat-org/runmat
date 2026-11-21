@@ -2577,6 +2577,103 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             read(Some(&runtime), &group_selection, Some("Type"), "test").unwrap(),
             Value::CharArray(runmat_value::CharArray::new_row("uibuttongroup"))
         );
+        let label_text = Value::StringArray(
+            runmat_value::StringArray::new(vec!["Run".into(), "selection".into()], vec![2, 1])
+                .unwrap(),
+        );
+        let rect = Value::Tensor(Tensor::new(vec![20.0, 30.0, 140.0, 60.0], vec![1, 4]).unwrap());
+        let push = futures::executor::block_on(create_button(
+            &runtime,
+            FunctionArgumentView::from_slice(&[
+                group.value().clone(),
+                Value::from("push"),
+                Value::from("Text"),
+                label_text.clone(),
+                Value::from("Tooltip"),
+                label_text.clone(),
+                Value::from("UserData"),
+                Value::Num(19.0),
+                Value::from("InnerPosition"),
+                rect.clone(),
+                Value::from("VerticalAlignment"),
+                Value::from("top"),
+                Value::from("FontWeight"),
+                Value::from("bold"),
+                Value::from("ButtonPushedFcn"),
+                Value::from("42"),
+            ]),
+        ))
+        .unwrap();
+        let push_identity = selected(push.value());
+        let read_push = |property: &str| {
+            read(
+                Some(&runtime),
+                &selected(push.value()),
+                Some(property),
+                "test",
+            )
+            .unwrap()
+        };
+        for (property, value) in [
+            ("Text", label_text.clone()),
+            ("Tooltip", label_text.clone()),
+            ("UserData", Value::Num(19.0)),
+            ("Position", rect.clone()),
+            ("InnerPosition", rect.clone()),
+            ("OuterPosition", rect),
+            (
+                "VerticalAlignment",
+                Value::CharArray(runmat_value::CharArray::new_row("top")),
+            ),
+            (
+                "FontWeight",
+                Value::CharArray(runmat_value::CharArray::new_row("bold")),
+            ),
+            ("ButtonPushedFcn", Value::from("42")),
+        ] {
+            assert_eq!(read_push(property), value);
+        }
+        assert!(selected(&read_push("Parent"))
+            .receiver()
+            .shares_lease(group_selection.receiver()));
+        let edit_push = |args: &[Value]| {
+            futures::executor::block_on(set(
+                Some(&runtime),
+                &selected(push.value()),
+                FunctionArgumentView::from_slice(args),
+                "set",
+            ))
+        };
+        edit_push(&[Value::from("Parent"), ordinary.clone()]).unwrap();
+        let reparented_push = selected(push.value());
+        assert!(reparented_push
+            .receiver()
+            .shares_lease(push_identity.receiver()));
+        assert!(selected(&read_push("Parent"))
+            .receiver()
+            .shares_lease(&ordinary_receiver));
+        let activate_push = || {
+            let selection = selected(push.value());
+            let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+                panic!("expected exact push button receiver");
+            };
+            let scene = {
+                let guard = registry();
+                selection.validate(&guard).unwrap().scene_lease.clone()
+            };
+            request_activation(selection.figure_receiver(), &scene, slot).unwrap()
+        };
+        let pushes_before = executions.get();
+        let ticket = activate_push().unwrap();
+        futures::executor::block_on(queue.process()).unwrap();
+        assert_eq!(
+            futures::executor::block_on(ticket),
+            Ok(GraphicsCallbackResult::Completed)
+        );
+        assert_eq!(executions.get(), pushes_before + 1);
+        edit_push(&[Value::from("ButtonPushedFcn"), Value::from("")]).unwrap();
+        assert!(activate_push().is_none());
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), push.value())).unwrap());
         let attach = |parent: &Value| {
             futures::executor::block_on(create_check_box(
                 &runtime,
@@ -4540,6 +4637,18 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         let before = registry().figures.len();
         let paints = host.first_app_frames.get();
         assert!(button(&[Value::from("invalid style")]).is_err());
+        assert!(button(&[
+            Value::from("state"),
+            Value::from("Value"),
+            Value::from("on"),
+        ])
+        .is_err());
+        assert!(button(&[
+            Value::from("state"),
+            Value::from("ButtonPushedFcn"),
+            Value::from("42"),
+        ])
+        .is_err());
         assert_eq!(host.first_app_frames.get(), paints);
         host.refuse.set(true);
         assert!(button(&[Value::from("state")]).is_err());
