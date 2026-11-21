@@ -20,7 +20,10 @@ pub const LIBFUNCTIONSVIEW_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::Public,
     errors: &[
-        NATIVE_FFI_ERROR_INVALID,
+        BuiltinErrorDescriptor {
+            when: "The argument count is wrong, a result is requested, or the alias is not loaded in this session.",
+            ..NATIVE_FFI_ERROR_INVALID
+        },
         NATIVE_FFI_ERROR_HOST_UNAVAILABLE,
         NATIVE_FFI_ERROR_UNAVAILABLE,
         BuiltinErrorDescriptor {
@@ -118,7 +121,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     sections: &[BuiltinDocumentationSection {
         heading: "Library name and viewer",
         paragraphs: &[
-            "Pass the registered name, without a file path or extension. If you set an alias in loadlibrary, pass that alias exactly. The viewer tab shows the alias and lists the return type, name, and arguments for the functions in the loaded interface. It does not load a library or scan for additional exports.",
+            "Pass the registered name, without a file path or extension. If you set an alias in loadlibrary, pass that alias exactly, including case. An alias not loaded in the selected session returns an error without opening a tab. The tab lists each function's return type, name, and arguments using the same types as libfunctions(alias, '-full'). The command does not load a library or scan for additional exports.",
             "Use RunMat Desktop with its native HTML Viewer, or an embedding application that installs a compatible viewer. The stock CLI, browser runtime, and workers do not provide native library viewing. Viewer transport requires an unrestricted workspace. To read signatures without opening a viewer on a native host, use libfunctions(alias, '-full').",
         ],
     }],

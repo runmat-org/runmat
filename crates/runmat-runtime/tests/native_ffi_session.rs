@@ -237,12 +237,15 @@ fn library_and_pointer_state_are_owned_by_one_runtime_session() {
             .identifier(),
         Some("RunMat:libfunctionsview:InvalidAlias"),
     );
-    assert!(view(
-        &displayed,
-        Value::CharArray(CharArray::new_row(&library_path.display().to_string())),
-        0,
-    )
-    .is_err());
+    let library_filename = library_path.display().to_string();
+    for unknown in [
+        "unknown_library",
+        "SESSION_FIXTURE",
+        library_filename.as_str(),
+    ] {
+        let error = view(&displayed, Value::CharArray(CharArray::new_row(unknown)), 0).unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:Foreign:InvalidCall"));
+    }
     assert_eq!(host.0.get(), 0);
     for name in [name, Value::CharArray(alias_column)] {
         assert!(view(&displayed, name, 0)
