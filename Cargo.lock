@@ -9286,6 +9286,7 @@ dependencies = [
  "allocator-api2",
  "anyhow",
  "arrow-array",
+ "arrow-ipc",
  "arrow-schema",
  "arrow-select",
  "async-io 2.6.0",

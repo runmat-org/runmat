@@ -11,6 +11,9 @@ use arrow_array::RecordBatch;
 use bytes::Bytes;
 use std::ops::Range;
 
+mod result;
+pub use result::{encode_parquet_arrow_batch, ParquetPartitionResults};
+
 const PARQUET_HEADER_BYTES: u64 = 4;
 const FOOTER_TRAILER_BYTES: u64 = 8;
 
