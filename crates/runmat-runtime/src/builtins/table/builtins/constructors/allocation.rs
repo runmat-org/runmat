@@ -587,9 +587,12 @@ mod tests {
                 error.identifier(),
                 Some("RunMat:compatibility:SparseIntegerExtension")
             );
-            runtime.set_language_mode(crate::context::RuntimeLanguageMode::RunMat);
-            run_tail(sparse_integer, 2.0);
-            runtime.set_language_mode(crate::context::RuntimeLanguageMode::Matlab);
+            {
+                let _extensions = crate::compatibility::push_runmat_extensions_enabled(true);
+                runtime.set_language_mode(crate::context::RuntimeLanguageMode::RunMat);
+                run_tail(sparse_integer, 2.0);
+                runtime.set_language_mode(crate::context::RuntimeLanguageMode::Matlab);
+            }
             run_tail(
                 runmat_value::Value::Cell(
                     runmat_value::CellArray::new(
