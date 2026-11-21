@@ -345,13 +345,7 @@ impl<'a> CoreTestExecutor<'a> {
             }
             let text = finish_failure_diagnostic_capture(capture, remaining, did_fail);
             remaining -= text.len();
-            results.push((
-                *id,
-                LocalDiagnostic {
-                    message: text,
-                    artifact_receipt: None,
-                },
-            ));
+            results.push((*id, LocalDiagnostic::from_text(text)));
         }
         results
     }
