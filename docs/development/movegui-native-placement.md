@@ -44,12 +44,22 @@ error can report that the move may already have taken effect.
 
 ## Platform behavior and remaining checks
 
-Windows uses the selected monitor's work area and converts the nominal
-96-per-inch offsets at the window's scale. The host records the observed
-Win32 outer rectangle. It supplies `Position` readback only when the
-window, its current monitor and the primary monitor use the same scale.
-Verify invisible frame borders and secondary monitors in the live Win32
-witness before closing this check.
+Windows uses the selected monitor's work area and its window's effective
+DPI to apply nominal 96-per-inch offsets. The owner thread samples the
+native outer rectangle and client area in the same per-monitor-aware
+desktop coordinate space. It confirms the requested origin only after
+those bounds and DPI agree across two host turns, within 750 ms. At
+unchanged DPI, both sizes must stay the same. If Windows changes the
+DPI during the move, Winit can rescale the physical client area and
+reapply different window borders; the host verifies the original
+logical client size instead. If Windows moves the window somewhere
+else, the request remains unconfirmed and the host does not move it again.
+
+The receipt supplies Figure `Position` only when the observed monitor
+and primary monitor use the same scale. The OS outer rectangle can be
+confirmed without that conversion. Live Win32 acceptance still needs
+secondary monitors with unequal DPI, work-area edge and invisible-border
+checks, and verification of the primary-relative coordinate conversion.
 
 On macOS, the window's own screen supplies the visible frame, which excludes
 the Dock and menu bar. The host converts the offsets to 72-per-inch AppKit
@@ -66,8 +76,8 @@ requested outer frame for up to 750 ms so the window manager can process
 the change. A redirected or ignored move cannot produce a success receipt.
 
 The current implementation moves visible, restored windows without
-resizing, activating or raising them. It refuses hidden, minimized,
-maximized and full-screen windows, and windows outside the active
+requesting a resize, activating them or raising them. It refuses hidden,
+minimized, maximized and full-screen windows, and windows outside the active
 macOS Space or X11 desktop. The browser, a headless session and Wayland
 cannot place a top-level window through this host. MATLAB documents a
 different behavior for maximized windows, including the `onscreen` case.
@@ -77,5 +87,6 @@ readback, and live macOS and Windows acceptance remain open.
 See the [MATLAB R2026a reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/movegui.html),
 [Win32 work area](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmonitorinfow)
 and [bounds](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowrect),
+[Win32 DPI changes](https://learn.microsoft.com/en-us/windows/win32/hidpi/wm-dpichanged),
 [AppKit visible frame](https://developer.apple.com/documentation/appkit/nsscreen/visibleframe),
 and [X11 edge reservations](https://specifications.freedesktop.org/wm/latest/ar01s05.html).
