@@ -696,19 +696,25 @@ impl RuntimeExecutionServices for NativeExecutionService {
         {
             return Err(ExecutionServiceError::UnknownHandle);
         }
-        state.pool_generation = state
+        let successor = state
             .pool_generation
             .checked_add(1)
             .ok_or(ExecutionServiceError::UnknownHandle)?;
+        let retirement = self
+            .driver
+            .prepare_pool_retirement(CancellationReason::User)
+            .map_err(|error| ExecutionServiceError::Infrastructure(error.to_string()))?;
+        state.pool_generation = successor;
         state.pool_open = false;
-        state.pool_attachments = None;
+        let old_attachments = state.pool_attachments.take();
         for future in state.futures.values_mut() {
             if let FutureState::Materializing(reservation) = future {
                 reservation.cancelled = true;
             }
         }
         drop(state);
-        self.driver.cancel_all(CancellationReason::User);
+        self.driver.publish_cancellation(retirement);
+        drop(old_attachments);
         Ok(())
     }
 

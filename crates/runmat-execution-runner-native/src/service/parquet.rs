@@ -64,6 +64,7 @@ pub(super) async fn run<'a>(
             "Parquet wave exceeds the selected process pool",
         ));
     }
+    let pool_epoch = service.driver.pool_work_epoch();
     if HostControlAllocationOwner::capture(runtime)
         .map_err(unavailable)?
         .is_some()
@@ -160,8 +161,11 @@ pub(super) async fn run<'a>(
     };
     let tasks = service
         .driver
-        .submit_selected_parquet(registrations)
-        .map_err(unavailable)?;
+        .submit_selected_parquet(registrations, pool_epoch)
+        .map_err(|error| match error {
+            crate::NativeExecutionError::Cancelled => ExecutionServiceError::Cancelled,
+            other => unavailable(other),
+        })?;
     let mut cleanup = Wave {
         driver: &service.driver,
         tasks: ids,
