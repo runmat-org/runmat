@@ -538,14 +538,14 @@ pub trait RuntimeExecutionServices {
             self.submit_job(call, options)
         })
     }
-    fn submit_job_with_captured_task_hooks(
+    fn submit_job_with_captured_attachments(
         &self,
         _call: DeferredCall,
         _options: DurableJobOptions,
-        _files: super::CapturedExplicitTaskHooks,
+        _files: super::CapturedExplicitGraphAttachments,
     ) -> Result<JobHandle, ExecutionServiceError> {
         Err(ExecutionServiceError::Failed(
-            "explicit task hook attachments are unavailable in this execution backend".into(),
+            "explicit Graph attachments are unavailable in this execution backend".into(),
         ))
     }
     fn await_job(

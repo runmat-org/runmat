@@ -244,14 +244,14 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
             heading: "Find a captured file or folder",
             paragraphs: &[
                 "The optional filename is a nonmissing scalar string or character vector. With no filename, the result is the retained attachment root as a character vector. With a filename, one match returns a character-vector path, multiple matches return a cell array of character-vector paths, and no matches return an empty cell array. An ordinary client invocation returns an empty character vector for either form.",
-                "Matching examines the explicitly captured top-level attachment names. Attaching a directory does not make its children independent matches: find the directory first, then use fullfile to refer to a child. Matching uses literal suffixes, not wildcard expansion or filesystem traversal. The host preserves captured selection order in a row cell array for multiple matches; the exact MATLAB multi-match cell geometry still requires pinned qualification.",
+                "Matching examines the explicitly captured attachment names. Find an attached directory first, then use fullfile to refer to a child. Matching uses literal suffixes; it does not expand wildcards or walk the filesystem. The native Graph host returns multiple matches in a row cell array ordered by captured logical name. The exact MATLAB multi-match cell geometry still requires pinned qualification.",
                 "Returned paths belong to this worker's captured attachment root. Reading them does not copy files, change the current directory, enumerate ambient storage or expose the client's source path. A host-issued receipt retains the materialized root and binds it to the exact task assignment and durable-job identity. Nested attempts cannot borrow another invocation's root, and leaving a nested extent restores the prior view.",
             ],
         },
         BuiltinDocumentationSection {
             heading: "Attachment capture and current limits",
             paragraphs: &[
-                "Native process batch execution captures and stages explicitly supplied taskStartup.m and taskFinish.m source files. A worker running that invocation can query those captured files. General batch and pool AttachedFiles capture and staging remain unsupported. A worker without an attachment receipt, including a context with only a job identity, raises RunMat:getAttachedFilesFolder:AttachmentRootUnavailable. The worker never substitutes its source-project root, foreign-library stage, or process scratch.",
+                "Native retained function jobs stage explicitly selected pinned project files and folders, including separately selected task hooks. Script, remote and pool attachment staging are outside this path. A worker without an attachment receipt, including a context with only a job identity, raises RunMat:getAttachedFilesFolder:AttachmentRootUnavailable.",
                 "Managed invocations reserve the returned UTF-16 path, shape, and cell storage before creating the result. A path that cannot be represented as MATLAB text raises RunMat:getAttachedFilesFolder:UnrepresentablePath. Queries accept at most 4096 UTF-8 bytes and no NUL. The host receipt permits at most 4096 explicit entries, 32 KiB per local path and 16 MiB total path/name bytes.",
             ],
         },
@@ -282,9 +282,9 @@ pub(in super::super) const GET_ATTACHED_FILES_DOCUMENTATION: BuiltinDocumentatio
         verification: &[
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::UnitTest, label: "Top-level suffix lookup, retained root, exact invocation and managed output ownership", location: "crates/runmat-runtime/src/parallel/current.rs::tests::attachment_lookup_uses_only_top_level_host_receipts_and_exact_invocation" },
             BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Client empty char and detached worker capability error", location: "crates/runmat-cli/tests/parallel_execution.rs::batch_local_supervisor_preserves_callable_outputs_and_failures" },
-            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native explicit task-hook attachment lookup", location: "crates/runmat-execution-runner-native/tests/output_process_conformance.rs::verify_explicit_hook_attachment" },
+            BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native pinned ordinary files, folders and task hooks through public batch", location: "crates/runmat-execution-runner-native/tests/output_process_conformance.rs::verify_language_attachments" },
         ],
-        notes: &["General batch and pool AttachedFiles staging and pinned R2026a multi-match geometry still require qualification."],
+        notes: &["Script, remote and pool attachment staging remain outside the native retained Graph path. Pinned R2026a multi-match geometry still requires qualification."],
     },
     ..GET_CURRENT_TASK_DOCUMENTATION
 };

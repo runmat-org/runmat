@@ -268,7 +268,7 @@ pub(super) async fn submit_batch(
     let profile = options.profile.cloned();
     let attached_paths = options
         .attachments
-        .map(|value| attachments::pinned_hook_paths(value, &context.runtime))
+        .map(|value| attachments::pinned_paths(value, &context.runtime))
         .transpose()?
         .unwrap_or_default();
     let callable = values.remove(0);
@@ -359,7 +359,7 @@ pub(super) async fn submit_batch(
                     .execution()
                     .submit_job_in_context(call, options, &context.runtime)
             } else {
-                runmat_runtime::execution::submit_job_with_task_hook_inputs_in_context(
+                runmat_runtime::execution::submit_job_with_attachment_inputs_in_context(
                     call,
                     options,
                     attached_paths,

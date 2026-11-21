@@ -1094,11 +1094,11 @@ impl RuntimeExecutionServices for NativeExecutionService {
             .map(|record| record.handle.clone())
     }
 
-    fn submit_job_with_captured_task_hooks(
+    fn submit_job_with_captured_attachments(
         &self,
         call: DeferredCall,
         options: DurableJobOptions,
-        files: runmat_runtime::execution::CapturedExplicitTaskHooks,
+        files: runmat_runtime::execution::CapturedExplicitGraphAttachments,
     ) -> Result<JobHandle, ExecutionServiceError> {
         if let runmat_types::SpawnSafetyFact::NotSpawnSafe { reason } = call.spawn_safety {
             return Err(ExecutionServiceError::SpawnUnsafe(reason));
@@ -1108,25 +1108,15 @@ impl RuntimeExecutionServices for NativeExecutionService {
             runmat_runtime::execution::DeferredProgram::SelectedGraph(_)
         ) {
             return Err(ExecutionServiceError::Failed(
-                "explicit task hook attachments require native retained Graph execution".into(),
+                "explicit attachments require native retained Graph execution".into(),
             ));
         }
         let (original, files) = files.into_sources();
         if original.is_cancelled() {
             return Err(ExecutionServiceError::Cancelled);
         }
-        let files = crate::supervisor::ExplicitGraphTaskHooks::new(
-            files
-                .map(
-                    |(kind, digest, source)| crate::supervisor::ExplicitTaskHookFile {
-                        name: kind.file_name().into(),
-                        digest,
-                        source,
-                    },
-                )
-                .collect(),
-        )
-        .map_err(ExecutionServiceError::Failed)?;
+        let files = crate::supervisor::ExplicitGraphTaskHooks::from_capture(files)
+            .map_err(ExecutionServiceError::Failed)?;
         let _ = self.prune_expired_job_receipts();
         let requested_outputs = u16::try_from(call.invocation.requested_outputs())
             .map_err(|_| ExecutionServiceError::InvalidOutputContract)?;

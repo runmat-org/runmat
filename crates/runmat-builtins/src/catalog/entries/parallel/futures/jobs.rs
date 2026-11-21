@@ -68,7 +68,7 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
     BuiltinErrorDescriptor {
         code: "RM.BATCH.UNSUPPORTED_SIGNATURE",
         identifier: Some("RunMat:batch:UnsupportedSignature"),
-        when: "An expression, unsupported or repeated option, explicit cluster combined with Profile, or nonlocal hook attachment is requested.",
+        when: "An expression, unsupported or repeated option, explicit cluster combined with Profile, or an attachment outside the local retained function route is requested.",
         message: "batch function jobs accept one Profile and one AttachedFiles option within their supported execution paths",
     },
     BuiltinErrorDescriptor {
@@ -80,8 +80,8 @@ const ERRORS: &[BuiltinErrorDescriptor] = &[
     BuiltinErrorDescriptor {
         code: "RM.BATCH.ATTACHED_FILES",
         identifier: Some("RunMat:batch:InvalidAttachedFiles"),
-        when: "AttachedFiles is not scalar text or a text vector of at most two project paths.",
-        message: "batch AttachedFiles accepts up to two nonmissing text paths for explicit task hooks",
+        when: "AttachedFiles is not scalar text or a text vector of up to 64 nonmissing project paths.",
+        message: "batch AttachedFiles accepts scalar text or a vector of up to 64 nonmissing project paths",
     },
 ];
 const BATCH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[

@@ -559,7 +559,7 @@ async fn submit_original_graph(
     let script_target = if script {
         if attachments.is_some() {
             return Err(crate::NativeExecutionError::Protocol(
-                "retained hook files cannot use the Script provider admission".into(),
+                "retained Graph attachments cannot use the Script provider admission".into(),
             ));
         }
         client.check_script_profile()?;
