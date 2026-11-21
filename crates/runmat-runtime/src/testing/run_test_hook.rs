@@ -59,6 +59,74 @@ pub fn selected_worker_plugin_receiver(
         .ok_or_else(|| hook_error("the plugin has no local selected parallel definition"))
 }
 
+/// Run the public compatibility decision on the original client instance.
+/// Worker restoration never repeats this method on copied receiver state.
+#[doc(hidden)]
+pub async fn selected_plugin_supports_parallel(
+    runtime: &RuntimeContext,
+    plugin: &RootedValue,
+) -> Result<bool, RuntimeError> {
+    if !runtime.execution().supports_test_parallel_waves()
+        || runtime.execution_assignment().is_some()
+        || runtime.is_cancelled()
+    {
+        return Err(hook_error(
+            "the plugin decision requires its live native test client",
+        ));
+    }
+    let class = selected_worker_plugin_receiver(runtime, plugin.value())?;
+    let Some(method) = class.method(&MethodName::from("supportsParallel")) else {
+        // Parallelizable itself admits parallel execution unless an authored
+        // override on the selected receiver declares otherwise.
+        return Ok(true);
+    };
+    if method.access != MemberAccess::Public
+        || method.owner.is_static
+        || method.owner.role != runmat_types::ClassMethodRole::Ordinary
+        || method.is_abstract
+    {
+        return Err(hook_error(
+            "supportsParallel is not a public instance method",
+        ));
+    }
+    let binding = method
+        .binding
+        .clone()
+        .filter(|binding| is_locally_selected(runtime, binding))
+        .ok_or_else(|| hook_error("supportsParallel has no local selected method body"))?;
+    let owner = method.owner.clone();
+    let arguments = crate::call::BuiltinArguments::from_borrowed(
+        std::slice::from_ref(plugin.value()),
+        Some(runtime),
+    )?;
+    let descriptor =
+        CallableDescriptor::bound(binding.clone(), Vec::new(), 1, CallableCallKind::Direct)
+            .with_retained_arguments(arguments)?;
+    let selected = runtime
+        .clone()
+        .with_selected_object_class(Rc::clone(&class))
+        .with_selected_method_body(class, owner, binding);
+    let outputs =
+        crate::call::descriptor::execute_retained_callable_descriptor(Some(&selected), descriptor)
+            .await?;
+    if runtime.is_cancelled()
+        || !matches!(plugin.value(), Value::HandleObject(handle) if crate::is_handle_valid(handle))
+    {
+        return Err(hook_error(
+            "the original plugin was retired during supportsParallel",
+        ));
+    }
+    match outputs.as_slice() {
+        [Value::Bool(value)] => Ok(*value),
+        [Value::LogicalArray(value)] => match value.data.as_slice() {
+            [0] => Ok(false),
+            [1] => Ok(true),
+            _ => Err(hook_error("supportsParallel must return a scalar logical")),
+        },
+        _ => Err(hook_error("supportsParallel must return a scalar logical")),
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum LifecycleSelection {
     Case(TestExecutionContext),
