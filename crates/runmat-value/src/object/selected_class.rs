@@ -19,6 +19,8 @@ pub struct SelectedReceiverMethodDeclaration {
     pub is_abstract: bool,
     pub access: MemberAccess,
     pub standard_substruct: bool,
+    /// An immutable framework method, not a name to resolve in the session.
+    pub host_builtin: Option<runmat_types::BuiltinId>,
 }
 
 /// What the selected product proves about its class's explicit language
@@ -128,6 +130,13 @@ impl SelectedReceiverDeclarations {
                 owner != &method.owner
                     || method.owner.role != ClassMethodRole::Ordinary
                     || !ancestry.contains(&method.owner.declaring_class)
+                    || (method.host_builtin.is_some()
+                        && (method.owner.is_static
+                            || method.is_abstract
+                            || !method
+                                .owner
+                                .declaring_class
+                                .is(runmat_types::standard::UNIT_TEST_CASE)))
             })
         {
             return None;
@@ -228,6 +237,8 @@ impl SelectedObjectClassFacts {
             || method_bindings.len() != declarations.owner_methods().len()
             || method_bindings.iter().any(|(owner, binding)| {
                 !declarations.owner_methods().contains_key(owner)
+                    || (binding.is_some()
+                        && declarations.owner_methods()[owner].host_builtin.is_some())
                     || binding.as_ref().is_some_and(|binding| {
                         binding.authority.local_lease(binding.function).is_none()
                             && binding.authority.portable_origin().is_none()
@@ -357,6 +368,7 @@ mod tests {
                 is_abstract: false,
                 access: MemberAccess::Public,
                 standard_substruct: false,
+                host_builtin: None,
             })
         };
         let declarations = Arc::new(

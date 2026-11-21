@@ -199,7 +199,7 @@ fn register_test_records() {
     );
 }
 
-fn register_test_case() {
+pub(crate) fn selected_test_case_class() -> RuntimeClass {
     let methods = qualification_methods()
         .chain([
             "addTeardown",
@@ -225,14 +225,18 @@ fn register_test_case() {
             )
         })
         .collect();
-    crate::class_registry::register_class(RuntimeClass {
+    RuntimeClass {
         display: None,
         events: Default::default(),
         name: TEST_CASE_CLASS.into(),
         parent: Some("handle".into()),
         properties: properties(&["Name"]),
         methods,
-    });
+    }
+}
+
+fn register_test_case() {
+    crate::class_registry::register_builtin_class(TEST_CASE_CLASS, selected_test_case_class());
     crate::class_registry::register_class(RuntimeClass {
         display: None,
         events: Default::default(),

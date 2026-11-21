@@ -384,6 +384,7 @@ pub fn has_intrinsic_implicit_constructor(name: &ClassIdentity) -> bool {
         standard::EVENT_DATA,
         standard::METADATA_PROPERTY,
         standard::METADATA_DYNAMIC_PROPERTY,
+        standard::UNIT_TEST_CASE,
     ]
     .into_iter()
     .any(|class| name.is(class))

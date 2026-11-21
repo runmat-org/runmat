@@ -42,6 +42,7 @@ pub enum ResolvedObjectMethodTarget {
         runmat_types::ClassMethodOwner,
         runmat_value::BoundFunctionBinding,
     ),
+    SelectedHost(Rc<SelectedObjectClassFacts>, runmat_types::BuiltinId),
 }
 
 /// A resolved object override, or default indexing when no override applies.
@@ -49,7 +50,10 @@ pub enum ResolvedObjectMethodTarget {
 pub type ProtocolResolution = Option<ResolvedObjectMethod>;
 
 pub fn resolved_method_is_current(method: &ResolvedObjectMethod) -> bool {
-    if matches!(method.target, ResolvedObjectMethodTarget::Selected(..)) {
+    if matches!(
+        method.target,
+        ResolvedObjectMethodTarget::Selected(..) | ResolvedObjectMethodTarget::SelectedHost(..)
+    ) {
         return true;
     }
     crate::class_registry::lookup_bound_method(&method.class, &method.method).is_some_and(|bound| {
@@ -249,22 +253,23 @@ fn selected_method_kind(
             format!("Method '{}' is {visibility}", method_name.0),
         ));
     }
-    let binding = facts.method_binding(method_name).ok_or_else(|| {
-        semantic_error(
-            "SelectedObjectMethodMissing",
-            "selected class method has no admitted body",
-        )
-    })?;
+    let target = if let Some(builtin) = method.host_builtin.as_ref() {
+        ResolvedObjectMethodTarget::SelectedHost(Rc::clone(facts), builtin.clone())
+    } else {
+        let binding = facts.method_binding(method_name).ok_or_else(|| {
+            semantic_error(
+                "SelectedObjectMethodMissing",
+                "selected class method has no admitted body",
+            )
+        })?;
+        ResolvedObjectMethodTarget::Selected(Rc::clone(facts), method.owner.clone(), binding)
+    };
     Ok(Some(ResolvedObjectMethod {
         registry_generation: None,
         class: facts.class().clone(),
         declaring_class: method.owner.declaring_class.clone(),
         method: method_name.clone(),
-        target: ResolvedObjectMethodTarget::Selected(
-            Rc::clone(facts),
-            method.owner.clone(),
-            binding,
-        ),
+        target,
         fallback: CallableFallbackPolicy::None,
         convention: if method.standard_substruct {
             ObjectProtocolCallingConvention::StandardSubstruct

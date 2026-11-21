@@ -278,6 +278,7 @@ pub(crate) fn automatic_method_output_count(
     Ok(usize::from(!matches!(
         &method.target,
         ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
+        | ResolvedObjectMethodTarget::SelectedHost(_, id)
             if method.fallback == runmat_types::CallableFallbackPolicy::None
                 && runmat_builtins::builtin_declares_zero_outputs(&id.0)
     )))
@@ -414,6 +415,44 @@ async fn invoke_resolved_object_method_in_scope(
                         .await
                 }
             }
+        }
+        ResolvedObjectMethodTarget::SelectedHost(facts, builtin) => {
+            let receiver = arguments.first().ok_or_else(|| {
+                semantic_error(
+                    "SelectedObjectReceiverInvalid",
+                    "framework method requires its receiver",
+                )
+            })?;
+            if !matches!(receiver, Value::HandleObject(handle) if crate::is_handle_valid(handle)) {
+                return Err(semantic_error(
+                    "SelectedObjectReceiverInvalid",
+                    "framework method requires a live TestCase",
+                ));
+            }
+            let selected = super::resolution::selected_receiver_facts(receiver)?;
+            if selected
+                .as_ref()
+                .is_none_or(|selected| !Rc::ptr_eq(facts, selected))
+                || facts.method(&method.method).is_none_or(|member| {
+                    &member.owner.declaring_class != &method.declaring_class
+                        || member.host_builtin.as_ref() != Some(builtin)
+                })
+            {
+                return Err(semantic_error(
+                    "SelectedObjectReceiverInvalid",
+                    "framework method differs from the selected receiver definition",
+                ));
+            }
+            crate::class_registry::checked_receiver_facts(facts)?;
+            let descriptor = CallableDescriptor::resolved(
+                runmat_types::CallableIdentity::Builtin(builtin.clone()),
+                Vec::new(),
+                requested_outputs,
+                runmat_types::CallableFallbackPolicy::None,
+                CallableCallKind::Direct,
+            )
+            .with_retained_arguments(arguments)?;
+            crate::call::descriptor::execute_retained_callable_descriptor(runtime, descriptor).await
         }
         ResolvedObjectMethodTarget::Named(callable) => {
             let descriptor = CallableDescriptor::resolved(

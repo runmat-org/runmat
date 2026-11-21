@@ -178,6 +178,7 @@ fn selected_receiver_with_ancestry(
                 is_abstract: false,
                 access: MemberAccess::Public,
                 standard_substruct: name == "subsref",
+                host_builtin: None,
             }),
         );
         bindings.insert(owner, Some(bind(index + 1)));
@@ -205,6 +206,7 @@ fn selected_receiver_with_ancestry(
                     is_abstract: false,
                     access,
                     standard_substruct: false,
+                    host_builtin: None,
                 }),
             );
             bindings.insert(owner, Some(bind(index + 6)));
@@ -241,6 +243,7 @@ fn selected_receiver_with_ancestry(
                         MemberAccess::Protected
                     },
                     standard_substruct: false,
+                    host_builtin: None,
                 },
             ),
             parent: inherited

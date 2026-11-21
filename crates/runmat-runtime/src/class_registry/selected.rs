@@ -497,6 +497,20 @@ impl SelectedClassProjection {
                     is_abstract: method.is_abstract,
                     access: method.access,
                     standard_substruct,
+                    host_builtin: (!is_constructor
+                        && name.is(runmat_types::standard::UNIT_TEST_CASE))
+                    .then(|| {
+                        self.method_bindings
+                            .get(&(name.clone(), method.name.clone()))
+                    })
+                    .flatten()
+                    .and_then(|bound| match (&bound.callable, bound.fallback) {
+                        (
+                            runmat_types::CallableIdentity::Builtin(id),
+                            runmat_types::CallableFallbackPolicy::None,
+                        ) => Some(id.clone()),
+                        _ => None,
+                    }),
                 };
                 if is_constructor {
                     constructor = match constructor {

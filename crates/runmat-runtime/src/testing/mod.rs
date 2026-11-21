@@ -23,6 +23,7 @@ pub use artifacts::{
 #[doc(hidden)]
 pub use class_instance::SelectedTestClassInstance;
 pub use class_registry::ensure_testing_classes;
+pub(crate) use class_registry::selected_test_case_class;
 pub(crate) use constraint_equality::constraint_values_equal;
 pub(crate) use context::current_diagnostic_source;
 pub(crate) use context::evaluate_selected_figure_diagnostic;

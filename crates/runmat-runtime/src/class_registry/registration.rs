@@ -67,8 +67,21 @@ pub fn prepare_selected_class_projection(
         }))
         .map_err(|error| error.into_runtime_error())?;
     let mut proposed = BTreeMap::new();
+    let mut needs_test_case = false;
     for registration in classes {
         validate_method_bindings(&registration)?;
+        let framework = runmat_types::standard::UNIT_TEST_CASE;
+        if registration.class.name.is(framework) {
+            return Err(error(
+                "RunMat:ClassProductInvalid",
+                "a selected source cannot replace the framework TestCase declaration",
+            ));
+        }
+        needs_test_case |= registration
+            .class
+            .parent
+            .as_ref()
+            .is_some_and(|parent| parent.is(framework));
         if proposed
             .insert(registration.class.name.clone(), registration)
             .is_some()
@@ -78,6 +91,19 @@ pub fn prepare_selected_class_projection(
                 "class batch repeats a declaration",
             ));
         }
+    }
+    if needs_test_case {
+        let class = crate::testing::selected_test_case_class();
+        proposed.insert(
+            class.name.clone(),
+            CheckedClassRegistration {
+                class,
+                method_bindings: Default::default(),
+                is_sealed: false,
+                is_abstract: false,
+                enumerations: Vec::new(),
+            },
+        );
     }
     // Builtin classes are the only external ancestry admitted here. A
     // selected custom parent must be in the same exact product projection.
@@ -95,10 +121,11 @@ pub fn prepare_selected_class_projection(
             .remove(&name)
             .expect("selected preflight returned only proposed classes");
         let class = registration.class;
-        method_bindings.extend(super::bind_methods_for_class_with(
+        method_bindings.extend(super::bind_methods_for_class_with_ownership(
             &class,
             generation,
             Some(&registration.method_bindings),
+            name.is(runmat_types::standard::UNIT_TEST_CASE),
         ));
         if registration.is_sealed {
             sealed.insert(name.clone());

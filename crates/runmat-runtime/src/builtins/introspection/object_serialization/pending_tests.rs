@@ -226,6 +226,7 @@ fn selected_load_product(
                     is_abstract: false,
                     access: runmat_types::MemberAccess::Public,
                     standard_substruct: false,
+                    host_builtin: None,
                 }),
             )]),
         )
