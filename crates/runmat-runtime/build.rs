@@ -10,6 +10,9 @@ const WASM_REGISTRY_RELATIVE_PATH: &str = "src/builtins/generated_wasm_registry.
 const WASM_REGISTRY_HELPER_MARKER: &str = "__runmat_wasm_register_builtin_";
 const WASM_REGISTRY_ANY_HELPER_MARKER: &str = "__runmat_wasm_register_";
 
+#[path = "build_support/unicode_case.rs"]
+mod unicode_case;
+
 fn split_list(value: &str) -> Vec<String> {
     value
         .split([';', ':', ',', ' '])
@@ -22,6 +25,9 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(runmat_generating_wasm_registry)");
     ensure_wasm_registry_state();
     write_unicode_decimal_ranges();
+    write_ratio_lexicon();
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo should provide OUT_DIR"));
+    unicode_case::write_simple_fold_table(&out.join("unicode_simple_case_fold.rs"));
 
     // Only act when BLAS/LAPACK feature is enabled
     if env::var("CARGO_FEATURE_BLAS_LAPACK").is_err() {
@@ -108,6 +114,43 @@ fn main() {
         // Fallback for typical setups
         println!("cargo:rustc-link-lib=openblas");
     }
+}
+
+fn write_ratio_lexicon() {
+    use std::fmt::Write;
+
+    let asset = "src/builtins/strings/text_analytics/sentiment/assets/vader_lexicon.txt";
+    println!("cargo:rerun-if-changed={asset}");
+    let mut sorted = std::collections::BTreeMap::new();
+    for line in fs::read_to_string(asset)
+        .expect("pinned VADER lexicon")
+        .lines()
+    {
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.split('\t');
+        let token = fields.next().expect("pinned VADER token").to_lowercase();
+        let score: f64 = fields
+            .next()
+            .expect("pinned VADER score")
+            .parse()
+            .expect("numeric pinned VADER score");
+        // Preserve the original runtime lexicon's last-row-wins projection.
+        sorted.insert(token, score);
+    }
+    let mut output = String::from("&[\n");
+    for (token, score) in sorted {
+        writeln!(
+            output,
+            "    ({token:?}, f64::from_bits({})),",
+            score.to_bits()
+        )
+        .expect("write VADER index");
+    }
+    output.push_str("]\n");
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
+    fs::write(out.join("ratio_vader_index.rs"), output).expect("write pinned VADER index");
 }
 
 fn write_unicode_decimal_ranges() {

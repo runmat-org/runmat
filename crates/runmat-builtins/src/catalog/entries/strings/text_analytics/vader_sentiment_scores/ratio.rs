@@ -123,7 +123,7 @@ const DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
         ] },
         BuiltinDocumentationSection { heading: "Use domain-specific scores", paragraphs: &[
             "The default uses the VADER sentiment lexicon. Pass `SentimentLexicon` as a table with a lowercase string `Token` column and a real numeric `SentimentScore` column. Unlisted tokens contribute zero. Request the second and third outputs to get the positive and negative sums for each document.",
-            "RunMat scores tokens directly. Use `vaderSentimentScores` when you need sentence-level modifiers. Ratio scoring currently requires an unrestricted host workspace.",
+            "RunMat scores tokens directly. Use `vaderSentimentScores` when you need sentence-level modifiers. On a memory-limited host, the custom lexicon needs temporary space for a row index, and scoring retains only the output columns you request.",
         ] },
     ],
     examples: &[BuiltinExample {

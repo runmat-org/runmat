@@ -2,7 +2,7 @@ use crate::*;
 
 const SECTIONS: &[BuiltinDocumentationSection] = &[
     BuiltinDocumentationSection { heading: "Reduce one matrix", paragraphs: &[
-        "Use `H = hess(A)` to reduce a square matrix to upper Hessenberg form. Elements below the first subdiagonal are zero.",
+        "Use `H = hess(A)` to reduce a square matrix to upper Hessenberg form. Elements below the first subdiagonal are zero. For symmetric or Hermitian input, `H` is tridiagonal.",
         "Use `[P,H] = hess(A)` when you also need the unitary transform. It satisfies `A = P*H*P'` and `P'*P = eye(size(A))`.",
     ] },
     BuiltinDocumentationSection { heading: "Reduce a matrix pair", paragraphs: &[

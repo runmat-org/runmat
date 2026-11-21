@@ -21,11 +21,6 @@ pub(crate) mod ratio;
 const VADER: &str = "vaderSentimentScores";
 const RATIO: &str = "ratioSentimentScores";
 
-#[derive(Clone, Copy)]
-enum LexiconUse {
-    Vader,
-    Ratio,
-}
 const BOOSTER_AMOUNT: f64 = 0.293;
 const CAPS_AMOUNT: f64 = 0.733;
 const NEGATION_SCALAR: f64 = -0.74;
@@ -93,8 +88,7 @@ async fn parse_args(
         })?
         .ok_or_else(|| sentiment_error("vaderSentimentScores: expected text option"))?;
         if name.as_str().eq_ignore_ascii_case("sentimentlexicon") {
-            options.lexicon =
-                sentiment_lexicon_from_table(&option_value, LexiconUse::Vader).await?;
+            options.lexicon = sentiment_lexicon_from_table(&option_value).await?;
         } else if name.as_str().eq_ignore_ascii_case("boosters") {
             options.boosters = modifier_ngrams_from_value(&option_value, "Boosters")?;
         } else if name.as_str().eq_ignore_ascii_case("dampeners") {
@@ -419,14 +413,10 @@ fn is_mixed_or_lower_word(token: &str) -> bool {
         .any(|ch| ch.is_alphabetic() && ch.is_lowercase())
 }
 
-async fn sentiment_lexicon_from_table(
-    value: &Value,
-    usage: LexiconUse,
-) -> BuiltinResult<HashMap<String, f64>> {
-    let function = match usage {
-        LexiconUse::Vader => VADER,
-        LexiconUse::Ratio => RATIO,
-    };
+fn sentiment_lexicon_columns<'a>(
+    value: &'a Value,
+    function: &str,
+) -> BuiltinResult<(&'a ObjectInstance, &'a Value, &'a Value)> {
     let error = |message: String| text_analytics_error(function, format!("{function}: {message}"));
     let object = match value {
         Value::Object(object) if object.is_class(TABLE_CLASS) => object,
@@ -443,7 +433,13 @@ async fn sentiment_lexicon_from_table(
         .fields
         .get("SentimentScore")
         .ok_or_else(|| error("SentimentLexicon missing SentimentScore column".into()))?;
-    let tokens = words_from_word_vector(token_column, function)?;
+    Ok((object, token_column, score_column))
+}
+
+async fn sentiment_lexicon_from_table(value: &Value) -> BuiltinResult<HashMap<String, f64>> {
+    let (_, token_column, score_column) = sentiment_lexicon_columns(value, VADER)?;
+    let error = |message: String| sentiment_error(format!("{VADER}: {message}"));
+    let tokens = words_from_word_vector(token_column, VADER)?;
     // Gather only the selected score column. A generic gather of the table would
     // duplicate its token/metadata forest before we even know which column is used.
     let gathered_scores = if crate::dispatcher::value_contains_gpu(score_column) {
@@ -456,34 +452,7 @@ async fn sentiment_lexicon_from_table(
         None
     };
     let scores = gathered_scores.as_ref().unwrap_or(score_column);
-    let scores = if matches!(usage, LexiconUse::Vader) {
-        numeric_vector(scores, "SentimentScore")?
-    } else {
-        let height = crate::builtins::table::table_height(object)?;
-        if !matches!(token_column, Value::String(_) | Value::StringArray(_))
-            || tokens.len() != height
-        {
-            return Err(error(
-                "SentimentLexicon Token must be a string column".into(),
-            ));
-        }
-        match scores {
-            Value::Tensor(scores) if scores.rows() == height && scores.len() == height => (0
-                ..height)
-                .map(|index| {
-                    scores
-                        .numeric_value_at(index)
-                        .map(NumericScalar::materialize_f64)
-                        .ok_or_else(|| {
-                            error("SentimentScore contains unsupported numeric storage".into())
-                        })
-                })
-                .collect::<BuiltinResult<Vec<_>>>()?,
-            scalar if height == 1 => vec![real_numeric_scalar(scalar)
-                .ok_or_else(|| error("SentimentScore must be a real numeric column".into()))?],
-            _ => return Err(error("SentimentScore must be a real numeric column".into())),
-        }
-    };
+    let scores = numeric_vector(scores, "SentimentScore")?;
     if tokens.len() != scores.len() {
         return Err(error(
             "SentimentLexicon Token and SentimentScore columns must have equal height".into(),
@@ -492,16 +461,13 @@ async fn sentiment_lexicon_from_table(
     let mut lexicon = HashMap::with_capacity(tokens.len());
     for (token, score) in tokens.into_iter().zip(scores) {
         let token = token.trim().to_owned();
-        let lowercase = match usage {
-            LexiconUse::Vader => token.to_ascii_lowercase(),
-            LexiconUse::Ratio => token.to_lowercase(),
-        };
+        let lowercase = token.to_ascii_lowercase();
         if token.is_empty() || token != lowercase {
             return Err(error(
                 "SentimentLexicon tokens must be nonempty lowercase strings".into(),
             ));
         }
-        if matches!(usage, LexiconUse::Vader) && !(-4.0..=4.0).contains(&score) {
+        if !(-4.0..=4.0).contains(&score) {
             return Err(error(
                 "SentimentScore values must be finite scalars in [-4, 4]".into(),
             ));
@@ -1023,6 +989,115 @@ mod tests {
             failure.identifier(),
             Some("RunMat:ratioSentimentScores:InvalidInput")
         );
+
+        use crate::context::host_effect::ManagedHostEffectLedger;
+        use crate::context::{
+            ParallelCapability, RuntimeContext, RuntimeParallelResources, RuntimeParallelService,
+            RuntimeServicePorts,
+        };
+        use std::rc::Rc;
+
+        struct ScoringLedger(ManagedHostEffectLedger);
+        impl RuntimeParallelService for ScoringLedger {
+            fn supports(&self, _: ParallelCapability) -> bool {
+                false
+            }
+            fn placement_resources(&self) -> RuntimeParallelResources {
+                let snapshot = self.0.snapshot();
+                RuntimeParallelResources {
+                    memory_available_bytes: Some(snapshot.free_bytes()),
+                    epoch: snapshot.epoch,
+                    ..RuntimeParallelResources::default()
+                }
+            }
+            fn managed_host_effect_ledger(&self) -> Option<ManagedHostEffectLedger> {
+                Some(self.0.clone())
+            }
+        }
+        let runtime = |ledger: &ManagedHostEffectLedger| {
+            RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()))
+                .with_service_ports(
+                    RuntimeServicePorts::default()
+                        .with_parallel(Rc::new(ScoringLedger(ledger.clone()))),
+                )
+        };
+        let finite = ManagedHostEffectLedger::new(1 << 20);
+        let context = runtime(&finite);
+        let finite_documents = documents(vec![vec!["DELICIOUS", "awful", "ΑΣ"], vec![]]);
+        let finite_lexicon = table_value(
+            vec!["Token".into(), "SentimentScore".into()],
+            vec![
+                Value::StringArray(
+                    StringArray::new(vec!["ας".into(), " awful ".into(), "ας".into()], vec![3, 1])
+                        .unwrap(),
+                ),
+                Value::Tensor(
+                    Tensor::new_integer(IntegerStorage::I16(vec![2, -4, 6]), vec![3, 1]).unwrap(),
+                ),
+            ],
+        );
+        let custom = [
+            finite_documents.clone(),
+            Value::string("SentimentLexicon"),
+            finite_lexicon,
+        ];
+        let default = [finite_documents];
+        for (input, expected) in [
+            (&default[..], [[1.0, 0.0], [2.7, 0.0], [-2.0, 0.0]]),
+            (&custom[..], [[1.0, 0.0], [6.0, 0.0], [-4.0, 0.0]]),
+        ] {
+            let mut last_nonzero_prefix = 0;
+            for count in 0..=3 {
+                let _count = {
+                    let _scope = context.enter();
+                    crate::output_count::push_output_count(Some(count)).unwrap()
+                };
+                let args = crate::call::BuiltinArguments::from_borrowed(input, Some(&context))
+                    .expect("admitted input owners");
+                let before = finite.snapshot().live_reserved_bytes;
+                let result = futures::executor::block_on(ratio::ratio_sentiment_scores_builtin(
+                    Some(context.clone()),
+                    args.fork(),
+                ))
+                .unwrap();
+                let Value::OutputList(columns) = result.value() else {
+                    panic!("explicit count must return its exact output prefix");
+                };
+                assert_eq!(columns.len(), count);
+                for (column, expected) in columns.iter().zip(expected) {
+                    let Value::Tensor(column) = column else {
+                        panic!("expected score tensor")
+                    };
+                    assert_eq!(column.shape(), &[2, 1]);
+                    assert_eq!(column.materialize_f64(), expected);
+                }
+                let retained = finite.snapshot().live_reserved_bytes - before;
+                if count == 0 {
+                    assert_eq!(retained, 0);
+                } else {
+                    assert!(retained > last_nonzero_prefix);
+                    last_nonzero_prefix = retained;
+                }
+                drop(result);
+                assert_eq!(finite.snapshot().live_reserved_bytes, before);
+            }
+        }
+        let insufficient = ManagedHostEffectLedger::new(1);
+        let context = runtime(&insufficient);
+        for input in [&default[..], &custom[..]] {
+            // Existing caller roots allow this low-budget case to reach scoring admission.
+            let args = crate::call::BuiltinArguments::from_borrowed(input, None).unwrap();
+            let failure = futures::executor::block_on(ratio::ratio_sentiment_scores_builtin(
+                Some(context.clone()),
+                args,
+            ))
+            .expect_err("the available bytes cannot own the scoring allocation");
+            assert_eq!(
+                failure.identifier(),
+                Some("RunMat:ratioSentimentScores:HostAllocation")
+            );
+            assert_eq!(insufficient.snapshot().live_reserved_bytes, 0);
+        }
     }
 
     #[test]

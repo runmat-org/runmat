@@ -151,6 +151,27 @@ fn hessenberg_pencil_stops_before_schur_and_preserves_both_transforms() {
 
 #[test]
 fn ordinary_hessenberg_reconstructs_with_unitary_transform_and_exact_structure() {
+    let check_factors = |a: &Mat<c64>, h: &Mat<c64>, p: &Mat<c64>, tridiagonal: bool| {
+        let n = a.nrows();
+        for row in 0..n {
+            for col in 0..n {
+                if row > col + 1 || (tridiagonal && col > row + 1) {
+                    assert_eq!(h[(row, col)], c64::new(0., 0.));
+                }
+                let mut reconstructed = c64::new(0., 0.);
+                let mut gram = c64::new(0., 0.);
+                for i in 0..n {
+                    gram += c64::new(p[(i, row)].re, -p[(i, row)].im) * p[(i, col)];
+                    for j in 0..n {
+                        reconstructed +=
+                            p[(row, i)] * h[(i, j)] * c64::new(p[(col, j)].re, -p[(col, j)].im);
+                    }
+                }
+                close(reconstructed, a[(row, col)], 1e-8);
+                close(gram, c64::new(if row == col { 1. } else { 0. }, 0.), 1e-8);
+            }
+        }
+    };
     for n in 0..=4 {
         for complex in [false, true] {
             let a = Mat::from_fn(n, n, |i, j| {
@@ -171,24 +192,7 @@ fn ordinary_hessenberg_reconstructs_with_unitary_transform_and_exact_structure()
             )
             .unwrap();
             let p = p.unwrap();
-            for row in 0..n {
-                for col in 0..n {
-                    if row > col + 1 {
-                        assert_eq!(h[(row, col)], c64::new(0., 0.));
-                    }
-                    let mut reconstructed = c64::new(0., 0.);
-                    let mut gram = c64::new(0., 0.);
-                    for i in 0..n {
-                        gram += c64::new(p[(i, row)].re, -p[(i, row)].im) * p[(i, col)];
-                        for j in 0..n {
-                            reconstructed +=
-                                p[(row, i)] * h[(i, j)] * c64::new(p[(col, j)].re, -p[(col, j)].im);
-                        }
-                    }
-                    close(reconstructed, a[(row, col)], 1e-8);
-                    close(gram, c64::new(if row == col { 1. } else { 0. }, 0.), 1e-8);
-                }
-            }
+            check_factors(&a, &h, &p, false);
             let (one_output, unused) =
                 super::hessenberg::reduce_matrix(a, false, c64::new(0., 0.), c64::new(1., 0.))
                     .unwrap();
@@ -202,21 +206,35 @@ fn ordinary_hessenberg_reconstructs_with_unitary_transform_and_exact_structure()
     }
     let real = Mat::from_fn(3, 3, |i, j| (i + j + 1) as f64);
     let (h, p) = super::hessenberg::reduce_matrix(real, true, 0., 1.).unwrap();
-    assert_eq!(h[(2, 0)], 0.);
+    assert_eq!((h[(2, 0)], h[(0, 2)]), (0., 0.));
     assert!(p.is_some());
     let hermitian = Mat::from_fn(4, 4, |i, j| {
-        c64::new((i + j + 1) as f64, i as f64 - j as f64)
+        c64::new(
+            (i + j + 1 + 4 * usize::from(i == j)) as f64,
+            i as f64 - j as f64,
+        )
     });
-    let (h, _) =
-        super::hessenberg::reduce_matrix(hermitian, true, c64::new(0., 0.), c64::new(1., 0.))
-            .unwrap();
+    let zero = c64::new(0., 0.);
+    let one = c64::new(1., 0.);
+    let (h, p) = super::hessenberg::reduce_matrix(hermitian.clone(), true, zero, one).unwrap();
+    check_factors(&hermitian, &h, &p.unwrap(), true);
+    let (only_h, p) = super::hessenberg::reduce_matrix(hermitian, false, zero, one).unwrap();
+    assert!(p.is_none());
     for j in 0..4 {
         for i in 0_usize..4 {
-            if i.abs_diff(j) > 1 {
-                close(h[(i, j)], c64::new(0., 0.), 1e-10);
-            }
+            assert_eq!(h[(i, j)], only_h[(i, j)]);
+            assert_eq!(h[(i, j)], h[(j, i)].conj());
         }
     }
+    // An arbitrarily small authored asymmetry is still a real upper entry.
+    let perturbation = f64::EPSILON;
+    let almost_symmetric = Mat::from_fn(3, 3, |i, j| match (i, j) {
+        (0, 2) => perturbation,
+        _ if i == j => 1.,
+        _ => 0.,
+    });
+    let (h, _) = super::hessenberg::reduce_matrix(almost_symmetric, false, 0., 1.).unwrap();
+    assert_eq!(h[(0, 2)], perturbation);
 }
 
 #[test]

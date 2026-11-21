@@ -1,31 +1,59 @@
-//! The QR(B) and generalized Hessenberg stage shared by pencil consumers.
+//! Ordinary Hessenberg reduction and the shared generalized pencil stage.
 //!
-//! Callers own the matrices, initialize the accumulated transforms, validate
-//! finite coefficients, and reserve scratch before entering this stage. The
-//! stage neither allocates nor runs the subsequent Schur iteration.
+//! Pencil callers own the matrices and transforms, validate finite
+//! coefficients, and reserve scratch. The pencil stage does not allocate
+//! or run the subsequent Schur iteration.
 
 use faer::dyn_stack::{MemBuffer, MemStack, StackReq};
+use faer::linalg::evd::{hessenberg, tridiag};
 use faer::linalg::gevd;
 use faer::linalg::gevd::gen_hessenberg::GeneralizedHessenbergParams;
 use faer::mat::{AsMatMut, MatMut};
 use faer::prelude::{Reborrow, ReborrowMut};
-use faer::traits::ComplexField;
+use faer::traits::{
+    math_utils::{conj, from_real, real},
+    ComplexField,
+};
 use faer::{Mat, Par};
 
-pub(super) fn ordinary_scratch<T: ComplexField>(n: usize) -> StackReq {
+pub(super) fn ordinary_scratch<T: ComplexField>(n: usize, transform: bool) -> StackReq {
     if n < 2 {
         return StackReq::EMPTY;
     }
     let width = n - 1;
     let block = faer::linalg::qr::no_pivoting::factor::recommended_block_size::<T>(width, width);
-    faer::linalg::temp_mat_scratch::<T>(block, width).and(
-        faer::linalg::evd::hessenberg::hessenberg_in_place_scratch::<T>(n, block, Par::Seq, Default::default())
-            .or(faer::linalg::householder::apply_block_householder_sequence_on_the_right_in_place_scratch::<T>(width, block, width)),
-    )
+    // Admission precedes copying the input into backend storage. Reserve
+    // the larger legal workspace, not both, before classifying its symmetry.
+    ordinary_stage_scratch::<T>(n, width, block, transform, false).or(ordinary_stage_scratch::<T>(
+        n, width, block, transform, true,
+    ))
 }
 
-/// Ordinary similarity reduction. The optional transform is accumulated from
-/// the stored Householder basis before its lower triangle is cleared.
+fn ordinary_stage_scratch<T: ComplexField>(
+    n: usize,
+    width: usize,
+    block: usize,
+    transform: bool,
+    self_adjoint: bool,
+) -> StackReq {
+    let reduction = if self_adjoint {
+        tridiag::tridiag_in_place_scratch::<T>(n, Par::Seq, Default::default())
+    } else {
+        hessenberg::hessenberg_in_place_scratch::<T>(n, block, Par::Seq, Default::default())
+    };
+    let apply = if transform {
+        faer::linalg::householder::apply_block_householder_sequence_on_the_right_in_place_scratch::<T>(
+            width, block, width,
+        )
+    } else {
+        StackReq::EMPTY
+    };
+    faer::linalg::temp_mat_scratch::<T>(block, width).and(reduction.or(apply))
+}
+
+/// Ordinary similarity reduction. Exactly symmetric or Hermitian inputs
+/// use the self-adjoint reduction; no tolerance can erase an authored entry
+/// from a nonsymmetric input. Both routes share the retained reflector basis.
 pub(super) fn reduce_matrix<T: ComplexField + Copy>(
     mut h: Mat<T>,
     transform: bool,
@@ -42,19 +70,36 @@ pub(super) fn reduce_matrix<T: ComplexField + Copy>(
     }
     let width = n - 1;
     let block = faer::linalg::qr::no_pivoting::factor::recommended_block_size::<T>(width, width);
-    let mut memory = MemBuffer::try_new(ordinary_scratch::<T>(n))
-        .map_err(|_| "Hessenberg workspace allocation failed")?;
+    let self_adjoint = (0..n).all(|j| (j..n).all(|i| h[(i, j)] == conj(&h[(j, i)])));
+    let mut memory = MemBuffer::try_new(ordinary_stage_scratch::<T>(
+        n,
+        width,
+        block,
+        transform,
+        self_adjoint,
+    ))
+    .map_err(|_| "Hessenberg workspace allocation failed")?;
     let stack = MemStack::new(&mut memory);
     let (mut householder, stack) =
         unsafe { faer::linalg::temp_mat_uninit::<T, _, _>(block, width, stack) };
     let mut householder = householder.as_mat_mut();
-    faer::linalg::evd::hessenberg::hessenberg_in_place(
-        h.as_mut(),
-        householder.rb_mut(),
-        Par::Seq,
-        stack,
-        Default::default(),
-    );
+    if self_adjoint {
+        tridiag::tridiag_in_place(
+            h.as_mut(),
+            householder.rb_mut(),
+            Par::Seq,
+            stack,
+            Default::default(),
+        );
+    } else {
+        hessenberg::hessenberg_in_place(
+            h.as_mut(),
+            householder.rb_mut(),
+            Par::Seq,
+            stack,
+            Default::default(),
+        );
+    }
     if let Some(p) = p.as_mut() {
         faer::linalg::householder::apply_block_householder_sequence_on_the_right_in_place_with_conj(
             h.as_ref().submatrix(1, 0, width, width),
@@ -66,6 +111,19 @@ pub(super) fn reduce_matrix<T: ComplexField + Copy>(
         );
     }
     for j in 0..n {
+        if self_adjoint {
+            // The self-adjoint kernel stores its factor in the diagonal
+            // and subdiagonal. Drop diagonal imaginary roundoff and recover
+            // the upper triangle from the stored subdiagonal.
+            h[(j, j)] = from_real::<T>(&real(&h[(j, j)]));
+            if j != 0 {
+                for i in 0..(j - 1) {
+                    h[(i, j)] = zero;
+                }
+                let below = h[(j, j - 1)];
+                h[(j - 1, j)] = conj(&below);
+            }
+        }
         for i in (j + 2)..n {
             h[(i, j)] = zero;
         }

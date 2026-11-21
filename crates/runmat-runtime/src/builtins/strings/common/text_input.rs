@@ -5,7 +5,7 @@ use crate::context::host_allocation::{
 };
 use crate::context::RuntimeContext;
 use crate::RuntimeError;
-use runmat_value::{Utf16TextCopyError, Utf8Text, Value};
+use runmat_value::{CharArray, Utf16TextCopyError, Utf8Text, Value};
 
 pub(crate) fn text_input_admission(
     name: &'static str,
@@ -49,50 +49,65 @@ pub(crate) fn scalar_text_input<'a>(
         }
         Value::CharArray(array) if array.rows == 0 => Ok(Some(TextInput::Borrowed(""))),
         Value::CharArray(array) if array.rows == 1 => {
-            let chars = array.data().get(..array.cols).ok_or_else(|| {
-                crate::build_runtime_error("text input: character shape exceeds its payload")
-                    .build()
-            })?;
-            let Some(runtime) = runtime else {
-                let text = runmat_value::decode_utf16_code_units(chars).map_err(invalid_utf16)?;
-                return Ok(Some(TextInput::Owned(Utf8Text::new(text))));
-            };
-            let (bytes, physical) = Utf8Text::requested_bytes_for_utf16_with(chars, |_| {
-                if runtime.is_cancelled() {
-                    Err(HostAllocationError::Cancelled)
-                } else {
-                    Ok(())
-                }
-            })
-            .map_err(|source| utf16_copy_error(runtime, &admission_error, source))?;
-            let retained = HostAllocationPlan::retained_exact_output_bytes(
-                u64::try_from(physical)
-                    .map_err(|_| admission_error(runtime, HostAllocationError::Overflow))?,
-                usize::from(bytes != 0),
-            )
-            .map_err(|cause| admission_error(runtime, cause))?;
-            let plan = HostAllocationPlan::new(0, retained)
-                .map_err(|cause| admission_error(runtime, cause))?;
-            let Some(receipt) = HostAllocationReceipt::admit(Some(runtime), plan)
-                .map_err(|cause| admission_error(runtime, cause))?
-            else {
-                let text = runmat_value::decode_utf16_code_units(chars).map_err(invalid_utf16)?;
-                return Ok(Some(TextInput::Owned(Utf8Text::new(text))));
-            };
-            let permit = receipt
-                .output_permit(runtime)
-                .map_err(|cause| admission_error(runtime, cause))?;
-            let encoded = Utf8Text::try_copy_utf16_exact_with(chars, &permit, |_| {
-                receipt.checkpoint(runtime)
-            })
-            .map_err(|source| utf16_copy_error(runtime, &admission_error, source))?;
-            receipt
-                .checkpoint(runtime)
-                .map_err(|cause| admission_error(runtime, cause))?;
-            Ok(Some(TextInput::Owned(encoded)))
+            character_text_row(array, 0, runtime, admission_error).map(Some)
         }
         _ => Ok(None),
     }
+}
+
+pub(crate) fn character_text_row(
+    array: &CharArray,
+    row: usize,
+    runtime: Option<&RuntimeContext>,
+    admission_error: impl Fn(&RuntimeContext, HostAllocationError) -> RuntimeError,
+) -> Result<TextInput<'static>, RuntimeError> {
+    let chars = row
+        .checked_mul(array.cols)
+        .and_then(|start| {
+            start
+                .checked_add(array.cols)
+                .and_then(|end| array.data().get(start..end))
+        })
+        .filter(|_| row < array.rows)
+        .ok_or_else(|| {
+            crate::build_runtime_error("text input: character shape exceeds its payload").build()
+        })?;
+    let Some(runtime) = runtime else {
+        let text = runmat_value::decode_utf16_code_units(chars).map_err(invalid_utf16)?;
+        return Ok(TextInput::Owned(Utf8Text::new(text)));
+    };
+    let (bytes, physical) = Utf8Text::requested_bytes_for_utf16_with(chars, |_| {
+        if runtime.is_cancelled() {
+            Err(HostAllocationError::Cancelled)
+        } else {
+            Ok(())
+        }
+    })
+    .map_err(|source| utf16_copy_error(runtime, &admission_error, source))?;
+    let retained = HostAllocationPlan::retained_exact_output_bytes(
+        u64::try_from(physical)
+            .map_err(|_| admission_error(runtime, HostAllocationError::Overflow))?,
+        usize::from(bytes != 0),
+    )
+    .map_err(|cause| admission_error(runtime, cause))?;
+    let plan =
+        HostAllocationPlan::new(0, retained).map_err(|cause| admission_error(runtime, cause))?;
+    let Some(receipt) = HostAllocationReceipt::admit(Some(runtime), plan)
+        .map_err(|cause| admission_error(runtime, cause))?
+    else {
+        let text = runmat_value::decode_utf16_code_units(chars).map_err(invalid_utf16)?;
+        return Ok(TextInput::Owned(Utf8Text::new(text)));
+    };
+    let permit = receipt
+        .output_permit(runtime)
+        .map_err(|cause| admission_error(runtime, cause))?;
+    let encoded =
+        Utf8Text::try_copy_utf16_exact_with(chars, &permit, |_| receipt.checkpoint(runtime))
+            .map_err(|source| utf16_copy_error(runtime, &admission_error, source))?;
+    receipt
+        .checkpoint(runtime)
+        .map_err(|cause| admission_error(runtime, cause))?;
+    Ok(TextInput::Owned(encoded))
 }
 
 fn invalid_utf16(source: runmat_value::Utf16DecodeError) -> RuntimeError {

@@ -33,7 +33,7 @@ async fn count_builtin(
         .map_err(|source| allocation(runtime, source))?;
     let ignore_case = ignore_case(&rest, runtime)?;
     let text = TextArray::new(NAME, &text)?;
-    let pattern = Matcher::new(NAME, &pattern, ignore_case, runtime)?;
+    let pattern = Matcher::new(NAME, &pattern, ignore_case, runtime).await?;
     let mut budget = runtime.map(RuntimeContext::cpu_cooperation);
     if text.len == 1 {
         let subject = text.at(0, runtime)?;
@@ -182,13 +182,37 @@ mod tests {
             ))
             .unwrap();
             assert!(matches!(
-                Matcher::new(NAME, &literal, false, None).unwrap(),
+                block_on(Matcher::new(NAME, &literal, false, None)).unwrap(),
                 Matcher::Literal(Some(_))
             ));
             assert_eq!(
                 count(Value::from(text), literal, vec![]).unwrap(),
                 Value::Num(expected)
             );
+        }
+        for (text, pattern) in [("KkK", "k"), ("Σσς", "σ"), ("ẞßss", "ß"), ("a🙂", "")]
+        {
+            let reference = regex::RegexBuilder::new(&regex::escape(pattern))
+                .case_insensitive(true)
+                .build()
+                .unwrap();
+            let expected = Value::Num(reference.find_iter(text).count() as f64);
+            let literal = block_on(crate::builtins::strings::core::pattern::pattern_builtin(
+                None,
+                Value::from(pattern),
+            ))
+            .unwrap();
+            for pattern in [Value::from(pattern), literal] {
+                assert_eq!(
+                    count(
+                        Value::from(text),
+                        pattern,
+                        vec![Value::from("IgnoreCase"), Value::Bool(true)],
+                    )
+                    .unwrap(),
+                    expected
+                );
+            }
         }
     }
 

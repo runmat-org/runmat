@@ -44,7 +44,7 @@ pub(super) async fn extract_builtin(
                     "cell match array assembly requires an unbounded workspace",
                 )?;
             }
-            let matcher = Matcher::new(NAME, &selector, false, runtime)?;
+            let matcher = Matcher::new(NAME, &selector, false, runtime).await?;
             if !cell_output && matches!(&matcher, Matcher::Literal(_)) {
                 literal::extract(&text, &matcher, runtime).await
             } else {

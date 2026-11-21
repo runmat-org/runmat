@@ -160,11 +160,11 @@ pub(super) fn hessenberg_plan(
     let (matrix, stack) = match mode {
         Mode::Real => (
             matrix_bytes::<f64>(n)?,
-            super::hessenberg::ordinary_scratch::<f64>(n),
+            super::hessenberg::ordinary_scratch::<f64>(n, requested >= 2),
         ),
         Mode::Complex => (
             matrix_bytes::<c64>(n)?,
-            super::hessenberg::ordinary_scratch::<c64>(n),
+            super::hessenberg::ordinary_scratch::<c64>(n, requested >= 2),
         ),
     };
     let stack = stack.layout().map_err(|_| HostAllocationError::Overflow)?;
