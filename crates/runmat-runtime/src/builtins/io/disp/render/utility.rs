@@ -53,52 +53,6 @@ impl Write for ConsoleLines<'_> {
     }
 }
 
-pub(super) fn format_table<F>(
-    rows: usize,
-    cols: usize,
-    indent: usize,
-    min_width: usize,
-    mut value_at: F,
-) -> Vec<String>
-where
-    F: FnMut(usize, usize) -> String,
-{
-    let mut grid = vec![vec![String::new(); cols]; rows];
-    let mut widths = vec![0usize; cols];
-
-    for (c, column_width) in widths.iter_mut().enumerate().take(cols) {
-        for (r, row) in grid.iter_mut().enumerate().take(rows) {
-            let cell = value_at(r, c);
-            let width = cell.chars().count();
-            if width > *column_width {
-                *column_width = width;
-            }
-            row[c] = cell;
-        }
-        if *column_width < min_width {
-            *column_width = min_width;
-        }
-    }
-
-    let mut lines = Vec::with_capacity(rows);
-    for row in grid.iter().take(rows) {
-        let mut line = String::new();
-        if indent > 0 {
-            line.extend(std::iter::repeat_n(' ', indent));
-        }
-        for (c, cell) in row.iter().enumerate().take(cols) {
-            if c > 0 {
-                line.push_str("  ");
-            }
-            let width = widths.get(c).copied().unwrap_or(min_width);
-            line.push_str(&format!("{cell:<width$}"));
-        }
-        let trimmed = line.trim_end().to_string();
-        lines.push(trimmed);
-    }
-    lines
-}
-
 pub(super) fn format_int(value: &IntValue) -> String {
     let mut text = String::new();
     write_int(&mut text, value, get_display_format()).expect("writing to a String");

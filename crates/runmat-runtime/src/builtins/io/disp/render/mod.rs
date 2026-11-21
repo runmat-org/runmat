@@ -55,6 +55,7 @@ pub(crate) enum FinitePreview<'a> {
     Dense(DenseDisplayGrid<'a>),
     Sparse(&'a runmat_value::SparseTensor),
     Text(TextPreview<'a>),
+    Cell(CellPreview<'a>),
 }
 
 impl<'a> FinitePreview<'a> {
@@ -71,6 +72,9 @@ impl<'a> FinitePreview<'a> {
         if let Value::SparseTensor(value) = value {
             return Some(Self::Sparse(value));
         }
+        if let Value::Cell(value) = value {
+            return CellPreview::new(value).map(Self::Cell);
+        }
         TextPreview::from_value(value).map(Self::Text)
     }
 
@@ -79,6 +83,7 @@ impl<'a> FinitePreview<'a> {
             Self::Atom(_) | Self::Sparse(_) => 0,
             Self::Dense(grid) => grid.scratch_columns(),
             Self::Text(text) => text.scratch_columns(),
+            Self::Cell(cell) => cell.scratch_columns(),
         }
     }
 
@@ -96,6 +101,7 @@ impl<'a> FinitePreview<'a> {
             Self::Dense(grid) => grid.write_console(out, widths, presentation),
             Self::Sparse(value) => value.write_display(out, presentation.numeric),
             Self::Text(text) => text.write_console(out, widths),
+            Self::Cell(cell) => cell.write_console(out, widths, presentation),
         }
     }
 }
@@ -304,6 +310,8 @@ use numeric_grid::DenseDisplayGrid;
 
 mod containers;
 use containers::*;
+mod left_grid;
+use left_grid::LeftGrid;
 
 #[cfg(test)]
 mod objects;

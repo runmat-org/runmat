@@ -3,11 +3,11 @@ use std::fmt::{self, Write};
 
 fn char_row_to_string(array: &CharArray, row: usize) -> String {
     let mut text = String::new();
-    write_char_row(&mut text, array, row).expect("writing a valid char array to a String");
+    write_char_row(&mut text, array, row, false).expect("writing a valid char array to a String");
     text
 }
 
-fn write_char_row(out: &mut dyn Write, array: &CharArray, row: usize) -> fmt::Result {
+fn write_char_row(out: &mut dyn Write, array: &CharArray, row: usize, quoted: bool) -> fmt::Result {
     let start = row.checked_mul(array.cols).ok_or(fmt::Error)?;
     let end = start.checked_add(array.cols).ok_or(fmt::Error)?;
     let units = array.data().get(start..end).ok_or(fmt::Error)?;
@@ -23,7 +23,9 @@ fn write_char_row(out: &mut dyn Write, array: &CharArray, row: usize) -> fmt::Re
                 continue;
             }
         }
-        if let Some(character) = char::from_u32(raw as u32) {
+        if quoted && raw == u16::from(b'\'') {
+            out.write_str("''")?;
+        } else if let Some(character) = char::from_u32(raw as u32) {
             out.write_char(character)?;
         } else {
             write!(out, "\\u{raw:04X}")?;
@@ -89,44 +91,20 @@ impl<'a> StringRows<'a> {
         self.rows == 0 || self.columns == 0
     }
 
-    fn width(value: &runmat_value::StringElement) -> Result<usize, fmt::Error> {
-        match value.as_str() {
-            Some(text) => text.chars().try_fold(2usize, |width, character| {
-                width
-                    .checked_add(1 + usize::from(character == '"'))
-                    .ok_or(fmt::Error)
-            }),
-            None => Ok(MISSING_STRING_TEXT.len()),
+    fn grid(&self) -> LeftGrid {
+        LeftGrid {
+            rows: self.rows,
+            columns: self.columns,
+            indent: 0,
         }
     }
 
-    fn prepare(&self, widths: &mut [usize]) -> fmt::Result {
-        if widths.len() != self.columns
-            || self.rows.checked_mul(self.columns) != Some(self.values.len())
-        {
-            return Err(fmt::Error);
-        }
-        for (column, width) in widths.iter_mut().enumerate() {
-            *width = 1;
-            let start = column * self.rows;
-            for value in &self.values[start..start + self.rows] {
-                *width = (*width).max(Self::width(value)?);
-            }
-        }
-        Ok(())
-    }
-
-    fn write_row(&self, out: &mut dyn Write, row: usize, widths: &[usize]) -> fmt::Result {
-        for (column, width) in widths.iter().copied().enumerate() {
-            let value = &self.values[column * self.rows + row];
-            write_string_element(out, value)?;
-            if column + 1 < widths.len() {
-                let spaces = width.checked_sub(Self::width(value)?).ok_or(fmt::Error)?;
-                write_spaces(out, spaces)?;
-                out.write_str("  ")?;
-            }
-        }
-        Ok(())
+    fn write_cell(&self, out: &mut dyn Write, row: usize, column: usize) -> fmt::Result {
+        let index = column
+            .checked_mul(self.rows)
+            .and_then(|start| start.checked_add(row))
+            .ok_or(fmt::Error)?;
+        write_string_element(out, self.values.get(index).ok_or(fmt::Error)?)
     }
 }
 
@@ -150,17 +128,8 @@ pub(super) fn format_string_array(array: &StringArray, mode: RenderMode) -> Vec<
     if shape.len() > 2 {
         return vec![format!("{} string array", dims_to_string(&shape))];
     }
-    let mut widths = vec![0; rows.columns];
-    rows.prepare(&mut widths)
-        .expect("valid string array storage");
-    (0..rows.rows)
-        .map(|row| {
-            let mut text = String::new();
-            rows.write_row(&mut text, row, &widths)
-                .expect("writing to a String");
-            text
-        })
-        .collect()
+    rows.grid()
+        .lines(&|out, row, column| rows.write_cell(out, row, column))
 }
 
 pub(crate) enum TextPreview<'a> {
@@ -205,7 +174,7 @@ impl<'a> TextPreview<'a> {
             Self::Char(array) => {
                 if array.cols != 0 {
                     for row in 0..array.rows {
-                        write_char_row(out, array, row)?;
+                        write_char_row(out, array, row, false)?;
                         out.write_char('\n')?;
                     }
                 }
@@ -220,9 +189,11 @@ impl<'a> TextPreview<'a> {
                     write_dimensions(out, &array.shape)?;
                     return out.write_str(" string array\n");
                 }
-                rows.prepare(widths)?;
+                let grid = rows.grid();
+                let write = |out: &mut dyn Write, row, column| rows.write_cell(out, row, column);
+                grid.prepare(widths, &write)?;
                 for row in 0..rows.rows {
-                    rows.write_row(out, row, widths)?;
+                    grid.write_row(out, row, widths, &write)?;
                     out.write_char('\n')?;
                 }
                 Ok(())
@@ -284,111 +255,202 @@ pub(super) fn format_cell(cell: &CellArray) -> Vec<String> {
             dims_to_string(&canonical_dims(&cell.shape))
         )];
     }
-    format_table(rows, cols, CELL_ROW_INDENT, 1, |r, c| {
-        let idx = r * cols + c;
-        let handle = cell.data()[idx].clone();
-        let value = handle;
-        summarize_for_cell(&value)
+    cell_grid(cell).lines(&|out, row, column| {
+        write_cell_summary(out, cell_at(cell, row, column)?, get_display_presentation())
     })
 }
 
-pub(super) fn summarize_for_cell(value: &Value) -> String {
+fn cell_grid(cell: &CellArray) -> LeftGrid {
+    LeftGrid {
+        rows: cell.rows,
+        columns: cell.cols,
+        indent: CELL_ROW_INDENT,
+    }
+}
+
+fn cell_at(cell: &CellArray, row: usize, column: usize) -> Result<&Value, fmt::Error> {
+    let index = row
+        .checked_mul(cell.cols)
+        .and_then(|start| start.checked_add(column))
+        .ok_or(fmt::Error)?;
+    cell.data().get(index).ok_or(fmt::Error)
+}
+
+pub(crate) struct CellPreview<'a>(&'a CellArray);
+
+impl<'a> CellPreview<'a> {
+    pub(crate) fn new(cell: &'a CellArray) -> Option<Self> {
+        // Arbitrary-precision symbolic formatting can allocate in the
+        // dependency. Structural summaries of larger symbolic arrays do not.
+        if cell.shape.len() <= 2
+            && cell.data().iter().any(|value| match value {
+                Value::Symbolic(_) | Value::OutputList(_) => true,
+                Value::SymbolicArray(array) => array.data().len() == 1,
+                _ => false,
+            })
+        {
+            return None;
+        }
+        Some(Self(cell))
+    }
+
+    pub(crate) fn scratch_columns(&self) -> usize {
+        if self.0.shape.len() <= 2 && self.0.rows != 0 {
+            self.0.cols
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn write_console(
+        &self,
+        out: &mut dyn Write,
+        widths: &mut [usize],
+        presentation: runmat_value::DisplayPresentation,
+    ) -> fmt::Result {
+        let cell = self.0;
+        with_console_lines(out, |out| {
+            if cell.rows == 0 || cell.cols == 0 {
+                return Ok(());
+            }
+            if cell.shape.len() > 2 {
+                write_dimensions(out, &cell.shape)?;
+                return out.write_str(" cell\n");
+            }
+            let grid = cell_grid(cell);
+            let render = |out: &mut dyn Write, row, column| {
+                write_cell_summary(out, cell_at(cell, row, column)?, presentation)
+            };
+            grid.prepare(widths, &render)?;
+            for row in 0..cell.rows {
+                grid.write_row(out, row, widths, &render)?;
+                out.write_char('\n')?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn write_shaped_summary(out: &mut dyn Write, shape: &[usize], label: &str) -> fmt::Result {
+    out.write_char('[')?;
+    write_dimensions(out, shape)?;
+    write!(out, " {label}]")
+}
+
+fn write_cell_summary(
+    out: &mut dyn Write,
+    value: &Value,
+    presentation: runmat_value::DisplayPresentation,
+) -> fmt::Result {
+    let mode = presentation.numeric;
     match value {
-        Value::Num(n) => format!("[{}]", format_scalar_number(*n)),
-        Value::Int(i) => format!("[{}]", format_int(i)),
-        Value::Bool(flag) => format!("[{}]", get_display_presentation().logical(*flag)),
-        Value::Complex(re, im) => format!("[{}]", Value::Complex(*re, *im)),
+        Value::Num(n) => {
+            out.write_char('[')?;
+            runmat_value::write_number(out, *n, mode)?;
+            out.write_char(']')
+        }
+        Value::Int(i) => {
+            out.write_char('[')?;
+            write_int(out, i, mode)?;
+            out.write_char(']')
+        }
+        Value::Bool(flag) => write!(out, "[{}]", presentation.logical(*flag)),
+        Value::Complex(re, im) => {
+            out.write_char('[')?;
+            runmat_value::write_complex_number(out, *re, *im, mode)?;
+            out.write_char(']')
+        }
         Value::Tensor(tensor) => {
             let len = tensor::tensor_element_len(tensor);
             if len == 0 {
-                "[]".to_string()
+                out.write_str("[]")
             } else if len == 1 {
-                format!("[{}]", format_tensor_value(tensor, 0))
+                out.write_char('[')?;
+                let number = tensor.numeric_value_at(0).ok_or(fmt::Error)?;
+                if let Some(integer) = number.into_int_value() {
+                    write_int(out, &integer, mode)?;
+                } else {
+                    runmat_value::write_number(out, number.materialize_f64(), mode)?;
+                }
+                out.write_char(']')
             } else {
                 let class_name = tensor
                     .integer_storage()
                     .map(IntegerStorage::class_name)
                     .unwrap_or("double");
-                format!(
-                    "[{} {class_name}]",
-                    dims_to_string(&canonical_dims(tensor.shape())),
-                )
+                write_shaped_summary(out, tensor.shape(), class_name)
             }
         }
-        Value::SparseTensor(sparse) => format!(
-            "[{} sparse {}]",
-            dims_to_string(&[sparse.rows, sparse.cols]),
+        Value::SparseTensor(sparse) => write!(
+            out,
+            "[{}x{} sparse {}]",
+            sparse.rows,
+            sparse.cols,
             sparse.class_name()
         ),
         Value::ComplexTensor(tensor) => {
             let len = tensor::complex_tensor_element_len(tensor);
             if len == 0 {
-                "[]".to_string()
+                out.write_str("[]")
             } else if len == 1 {
-                format!("[{}]", tensor.format_element(0))
+                out.write_char('[')?;
+                tensor.write_element(out, 0, mode)?;
+                out.write_char(']')
             } else {
                 let class_name = tensor
                     .integer_storage()
                     .as_ref()
                     .map(|storage| storage.class_name())
                     .unwrap_or("double");
-                format!(
-                    "[{} complex {}]",
-                    dims_to_string(&canonical_dims(tensor.shape())),
-                    class_name
-                )
+                out.write_char('[')?;
+                write_dimensions(out, tensor.shape())?;
+                write!(out, " complex {class_name}]")
             }
         }
         Value::LogicalArray(logical) => {
             if logical.data.is_empty() {
-                "[]".to_string()
+                out.write_str("[]")
             } else if logical.data.len() == 1 {
-                format!(
-                    "[{}]",
-                    get_display_presentation().logical(logical.data[0] != 0)
-                )
+                write!(out, "[{}]", presentation.logical(logical.data[0] != 0))
             } else {
-                format!(
-                    "[{} logical]",
-                    dims_to_string(&canonical_dims(&logical.shape))
-                )
+                write_shaped_summary(out, &logical.shape, "logical")
             }
         }
-        Value::String(text) => render_string_element(text),
+        Value::String(text) => write_string_element(out, text),
         Value::CharArray(array) => {
             if array.rows == 0 || array.cols == 0 {
-                "''".to_string()
+                out.write_str("''")
             } else if array.rows == 1 {
-                format!("'{}'", char_row_to_string(array, 0).replace('\'', "''"))
+                out.write_char('\'')?;
+                write_char_row(out, array, 0, true)?;
+                out.write_char('\'')
             } else {
-                format!("[{} char]", dims_to_string(&[array.rows, array.cols]))
+                write_shaped_summary(out, &[array.rows, array.cols], "char")
             }
         }
         Value::StringArray(array) => {
             if array.data().is_empty() {
-                format!("{} string", dims_to_string(&canonical_dims(&array.shape)))
+                write_dimensions(out, &array.shape)?;
+                out.write_str(" string")
             } else if array.data().len() == 1 {
-                render_string_element(&array.data()[0])
+                write_string_element(out, &array.data()[0])
             } else {
-                format!("[{} string]", dims_to_string(&canonical_dims(&array.shape)))
+                write_shaped_summary(out, &array.shape, "string")
             }
         }
-        Value::Symbolic(expr) => expr.to_string(),
+        Value::Symbolic(expr) => write!(out, "{expr}"),
         Value::SymbolicArray(array) => {
             if array.data().is_empty() {
-                "[]".to_string()
+                out.write_str("[]")
             } else if array.data().len() == 1 {
-                array.data()[0].to_string()
+                write!(out, "{}", array.data()[0])
             } else {
-                format!("[{} sym]", dims_to_string(&canonical_dims(&array.shape)))
+                write_shaped_summary(out, &array.shape, "sym")
             }
         }
-        Value::Struct(_) => "[1x1 struct]".to_string(),
-        Value::StructArray(array) => format!(
-            "[{} struct]",
-            dims_to_string(&canonical_dims(array.shape()))
-        ),
-        Value::Cell(inner) => format!("[{} cell]", dims_to_string(&canonical_dims(&inner.shape))),
+        Value::Struct(_) => out.write_str("[1x1 struct]"),
+        Value::StructArray(array) => write_shaped_summary(out, array.shape(), "struct"),
+        Value::Cell(inner) => write_shaped_summary(out, &inner.shape, "cell"),
         Value::ScopedFunctionHandle(_)
         | Value::FunctionHandle(_)
         | Value::ExternalFunctionHandle(_)
@@ -408,7 +470,7 @@ pub(super) fn summarize_for_cell(value: &Value) -> String {
         | Value::Distributed(_)
         | Value::Composite(_)
         | Value::Foreign(_)
-        | Value::OutputList(_) => value.to_string(),
-        Value::GpuTensor(_) => "gpuArray".to_string(),
+        | Value::OutputList(_) => write!(out, "{value}"),
+        Value::GpuTensor(_) => out.write_str("gpuArray"),
     }
 }

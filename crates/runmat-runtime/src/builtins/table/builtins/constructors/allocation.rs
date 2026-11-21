@@ -508,9 +508,27 @@ mod tests {
                 ),
                 2.0,
             );
+            run_tail(
+                runmat_value::Value::Cell(
+                    runmat_value::CellArray::new(
+                        vec![
+                            runmat_value::Value::Bool(true),
+                            runmat_value::Value::string("excluded"),
+                            runmat_value::Value::Int(runmat_value::IntValue::U64(7)),
+                            runmat_value::Value::CharArray(runmat_value::CharArray::new_row(
+                                "O'Brien",
+                            )),
+                        ],
+                        2,
+                        2,
+                    )
+                    .unwrap(),
+                ),
+                1.0,
+            );
             drop(request);
             let entries = crate::console::take_thread_buffer();
-            assert_eq!(entries.len(), 7);
+            assert_eq!(entries.len(), 8);
             assert_eq!(entries[0].text, "18446744073709551615\n");
             assert_eq!(
                 entries[1].text,
@@ -524,6 +542,7 @@ mod tests {
                 entries[6].text,
                 "2x1 uint64 sparse matrix with 1 nonzero entries\n  (2,1)  18446744073709551615\n"
             );
+            assert_eq!(entries[7].text, "    [7]  'O''Brien'\n");
             assert!(entries.iter().all(|entry| entry.text.has_managed_backing()));
             entries
         };
