@@ -1,11 +1,15 @@
 mod common;
 
+use std::{future::Future, pin::Pin};
+
 use common::{execute, lifecycle_case, procedure, scope, step, FakeExecutor};
-use runmat_test::context::TestCommand;
+use runmat_test::context::{TestCommand, TestExecutionContext};
 use runmat_test::descriptor::FixtureScope;
+use runmat_test::event::{RedactionPolicy, SequencedEventSink};
 use runmat_test::executor::{ExecutionFailure, ExecutionFault, ExecutionResponse};
 use runmat_test::lifecycle::{
-    CancellationProbe, FixtureScopeKey, LifecycleEngine, QualificationKind,
+    CancellationProbe, FixtureScopeKey, LifecycleEngine, NeverCancelled, QualificationKind,
+    RunTestMethodHook, TestMethodContinuation,
 };
 use runmat_test::result::{Diagnostic, DiagnosticSeverity, ResultState, TerminalDisposition};
 
@@ -37,7 +41,7 @@ fn successful_case_runs_dynamic_lifo_before_declared_teardowns() {
             step(class_scope, "class-teardown"),
         ],
     );
-    let mut executor = FakeExecutor::default().responding("body", Ok(response));
+    let mut executor = FakeExecutor::default().responding("body", Ok(response.clone()));
     let (outcome, events) = execute(&case, &mut executor);
 
     assert_eq!(
@@ -57,6 +61,73 @@ fn successful_case_runs_dynamic_lifo_before_declared_teardowns() {
     assert!(events
         .windows(2)
         .all(|pair| pair[1].sequence == pair[0].sequence + 1));
+
+    // Drive the same fixture through the timer-free scheduler port. An
+    // override error after delegation must retain the actual test attempt and
+    // execute its method/outer cleanup once. A skipped delegation must not
+    // run any class instance or its teardown.
+    struct Around<'a> {
+        expected: &'a TestExecutionContext,
+        delegates: bool,
+    }
+    impl RunTestMethodHook for Around<'_> {
+        fn run<'a>(
+            &'a mut self,
+            context: &'a TestExecutionContext,
+            method: TestMethodContinuation<'a>,
+        ) -> Pin<Box<dyn Future<Output = Result<(), ExecutionFault>> + 'a>> {
+            assert_eq!(context, self.expected);
+            Box::pin(async move {
+                if self.delegates {
+                    let result = method.execute().await;
+                    assert_eq!(&result.test_id, &context.test_id);
+                    assert_eq!(result.attempt, context.attempt);
+                    assert_eq!(result.state, ResultState::PASSED);
+                    assert_eq!(result.output, "visible [REDACTED]");
+                    Err(ExecutionFault::Uncaught(
+                        "override failed after super".into(),
+                    ))
+                } else {
+                    Ok(())
+                }
+            })
+        }
+    }
+    for delegates in [false, true] {
+        let mut hook = Around {
+            expected: &case.context,
+            delegates,
+        };
+        let mut hooked_executor = FakeExecutor::default().responding("body", Ok(response.clone()));
+        let existing_engine = LifecycleEngine::new(RedactionPolicy::new(["secret".into()], 1024));
+        let mut events = Vec::new();
+        let mut events = SequencedEventSink::new(case.context.run_id.clone(), &mut events);
+        let hooked = futures::executor::block_on(existing_engine.execute_with_run_test_method(
+            &case,
+            &mut hooked_executor,
+            &NeverCancelled,
+            &mut events,
+            Some(&mut hook),
+        ));
+        assert_eq!(&hooked.attempt.test_id, &case.context.test_id);
+        assert_eq!(hooked.attempt.attempt, case.context.attempt);
+        assert!(hooked.attempt.state.failed);
+        assert!(hooked.attempt.state.incomplete);
+        let failure = if delegates {
+            assert_eq!(hooked_executor.calls, executor.calls);
+            assert_eq!(hooked.attempt.output, outcome.attempt.output);
+            "override failed after super"
+        } else {
+            assert_eq!(hooked_executor.calls, ["class-setup", "class-teardown"]);
+            assert!(hooked.attempt.output.is_empty());
+            "TestRunnerPlugin.runTest returned before its superclass completed"
+        };
+        assert!(hooked
+            .attempt
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.message == failure));
+    }
 }
 
 #[test]

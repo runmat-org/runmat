@@ -88,6 +88,7 @@ impl RuntimeContext {
         binding: runmat_value::BoundFunctionBinding,
     ) -> Self {
         self.selected_method_frame = None;
+        self.protected_run_test_hook = None;
         self.selected_method_body = Some((facts, owner, binding, SelectedMethodDispatch::Virtual));
         self
     }
@@ -99,6 +100,7 @@ impl RuntimeContext {
         binding: runmat_value::BoundFunctionBinding,
     ) -> Self {
         self.selected_method_frame = None;
+        self.protected_run_test_hook = None;
         self.selected_method_body =
             Some((facts, owner, binding, SelectedMethodDispatch::Superclass));
         self
@@ -204,6 +206,18 @@ impl RuntimeContext {
         self.current_selected_method_frame().is_some_and(|frame| {
             frame.declaring_class() == caller && Rc::ptr_eq(&frame.facts, facts)
         })
+    }
+
+    pub(crate) fn with_protected_run_test_hook(
+        mut self,
+        hook: Rc<crate::testing::ProtectedRunTestHook>,
+    ) -> Self {
+        self.protected_run_test_hook = Some(hook);
+        self
+    }
+
+    pub(crate) fn protected_run_test_hook(&self) -> Option<&crate::testing::ProtectedRunTestHook> {
+        self.protected_run_test_hook.as_deref()
     }
 
     pub fn selected_method_frame_access(

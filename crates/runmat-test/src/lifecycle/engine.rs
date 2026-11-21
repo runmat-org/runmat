@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::{future::Future, pin::Pin};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,50 @@ pub struct LifecycleEngine {
     redaction: RedactionPolicy,
 }
 
+/// Local runner hook around one Test method lifecycle. This port never leaves
+/// the scheduler or the selected invocation. The supplied method operation is
+/// linear and borrows the very same case state, executor, and event sink.
+pub trait RunTestMethodHook {
+    fn run<'a>(
+        &'a mut self,
+        context: &'a TestExecutionContext,
+        method: TestMethodContinuation<'a>,
+    ) -> Pin<Box<dyn Future<Output = Result<(), ExecutionFault>> + 'a>>;
+}
+
+pub struct TestMethodContinuation<'a> {
+    work: Pin<Box<dyn Future<Output = AttemptResult> + 'a>>,
+}
+
+impl TestMethodContinuation<'_> {
+    /// Resumes the selected Test method's setup, body and teardown once, then
+    /// exposes their settled attempt to the owning hook. Outer teardown and
+    /// any later callback fault can still change the final published result.
+    pub async fn execute(self) -> AttemptResult {
+        self.work.await
+    }
+}
+
+struct CaseProgress {
+    state: LifecycleState,
+    diagnostics: Vec<Diagnostic>,
+    artifacts: Vec<Artifact>,
+    output: String,
+    dynamic_teardowns: Vec<RegisteredTeardown>,
+    next_teardown_order: u64,
+    active_scopes: Vec<FixtureScopeKey>,
+    active_keys: BTreeSet<FixtureScopeKey>,
+    executed: Vec<String>,
+}
+
+impl CaseProgress {
+    fn admit_scope(&mut self, scope: &FixtureScopeKey) {
+        if self.active_keys.insert(scope.clone()) {
+            self.active_scopes.push(scope.clone());
+        }
+    }
+}
+
 impl LifecycleEngine {
     pub fn new(redaction: RedactionPolicy) -> Self {
         Self { redaction }
@@ -44,116 +89,297 @@ impl LifecycleEngine {
         S: EventSink,
         C: CancellationProbe,
     {
-        let mut state = LifecycleState::default();
-        let mut diagnostics = Vec::new();
-        let mut artifacts = Vec::new();
-        let mut output = String::new();
-        let mut dynamic_teardowns = Vec::new();
-        let mut next_teardown_order = 0;
-        let mut active_scopes = vec![FixtureScopeKey {
+        self.execute_with_run_test_method(case, executor, cancellation, events, None)
+            .await
+    }
+
+    /// The standard lifecycle with an optional, invocation-local protected
+    /// around-hook. Shared and class setup finish first, and surviving outer
+    /// scopes always retire after the hook settles.
+    pub async fn execute_with_run_test_method<E, S, C>(
+        &self,
+        case: &LifecycleCase,
+        executor: &mut E,
+        cancellation: &C,
+        events: &mut SequencedEventSink<'_, S>,
+        hook: Option<&mut dyn RunTestMethodHook>,
+    ) -> LifecycleOutcome
+    where
+        E: TestExecutor,
+        S: EventSink,
+        C: CancellationProbe,
+    {
+        let test_scope = FixtureScopeKey {
             scope: FixtureScope::Test,
             identity: case.context.test_id.as_str().to_owned(),
-        }];
-        let mut active_keys = BTreeSet::from([active_scopes[0].clone()]);
-        let mut executed = Vec::new();
+        };
+        let mut progress = CaseProgress {
+            state: LifecycleState::default(),
+            diagnostics: Vec::new(),
+            artifacts: Vec::new(),
+            output: String::new(),
+            dynamic_teardowns: Vec::new(),
+            next_teardown_order: 0,
+            active_scopes: Vec::new(),
+            active_keys: BTreeSet::new(),
+            executed: Vec::new(),
+        };
 
         events.emit(TestEventPayload::TestStarted {
             test_id: case.context.test_id.clone(),
             attempt: case.context.attempt,
         });
 
-        for step in &case.setups {
+        if let Some(hook) = hook {
+            let first_method_setup = case
+                .setups
+                .iter()
+                .position(|step| step.scope.scope == FixtureScope::Test)
+                .unwrap_or(case.setups.len());
+            let (outer, method_setups) = case.setups.split_at(first_method_setup);
+            if method_setups
+                .iter()
+                .any(|step| step.scope.scope != FixtureScope::Test)
+            {
+                self.record_fault(
+                    case,
+                    ExecutionPhase::TestSetup,
+                    None,
+                    ExecutionFault::Uncaught(
+                        "Test method setup must follow outer fixture setup".into(),
+                    ),
+                    &mut progress.state,
+                    &mut progress.diagnostics,
+                    events,
+                );
+            } else {
+                self.execute_setups(case, outer, executor, cancellation, events, &mut progress)
+                    .await;
+                if !progress.state.abort_test && cancellation.is_cancelled() {
+                    self.record_fault(
+                        case,
+                        ExecutionPhase::TestBody,
+                        None,
+                        ExecutionFault::Cancelled("cancelled before test method hook".into()),
+                        &mut progress.state,
+                        &mut progress.diagnostics,
+                        events,
+                    );
+                }
+                if !progress.state.abort_test {
+                    let mut completed = false;
+                    let method = TestMethodContinuation {
+                        work: Box::pin(async {
+                            progress.admit_scope(&test_scope);
+                            self.execute_setups(
+                                case,
+                                method_setups,
+                                executor,
+                                cancellation,
+                                events,
+                                &mut progress,
+                            )
+                            .await;
+                            self.execute_body(
+                                case,
+                                &test_scope,
+                                executor,
+                                cancellation,
+                                events,
+                                &mut progress,
+                            )
+                            .await;
+                            self.execute_teardowns(
+                                case,
+                                executor,
+                                events,
+                                &mut progress,
+                                |scope| scope == FixtureScope::Test,
+                            )
+                            .await;
+                            completed = true;
+                            AttemptResult {
+                                test_id: case.context.test_id.clone(),
+                                attempt: case.context.attempt,
+                                state: progress.state.result,
+                                diagnostics: progress.diagnostics.clone(),
+                                artifacts: progress.artifacts.clone(),
+                                output: progress.output.clone(),
+                                abort_run: progress.state.abort_run,
+                            }
+                        }),
+                    };
+                    let failure = match hook.run(&case.context, method).await {
+                        Ok(()) if completed => None,
+                        Ok(()) => Some(ExecutionFault::Uncaught(
+                            "TestRunnerPlugin.runTest returned before its superclass completed"
+                                .into(),
+                        )),
+                        Err(fault) => Some(fault),
+                    };
+                    if let Some(fault) = failure {
+                        self.record_fault(
+                            case,
+                            ExecutionPhase::TestBody,
+                            None,
+                            fault,
+                            &mut progress.state,
+                            &mut progress.diagnostics,
+                            events,
+                        );
+                    }
+                }
+            }
+        } else {
+            progress.admit_scope(&test_scope);
+            self.execute_setups(
+                case,
+                &case.setups,
+                executor,
+                cancellation,
+                events,
+                &mut progress,
+            )
+            .await;
+            self.execute_body(
+                case,
+                &test_scope,
+                executor,
+                cancellation,
+                events,
+                &mut progress,
+            )
+            .await;
+        }
+        // The method scope removed only the Test scopes it actually retired.
+        // If the hook never resumed, still release any registered cleanup and
+        // the previously admitted outer scopes using the existing ordering.
+        self.execute_teardowns(case, executor, events, &mut progress, |_| true)
+            .await;
+
+        let attempt = AttemptResult {
+            test_id: case.context.test_id.clone(),
+            attempt: case.context.attempt,
+            state: progress.state.result,
+            diagnostics: progress.diagnostics,
+            artifacts: progress.artifacts,
+            output: progress.output,
+            abort_run: progress.state.abort_run,
+        };
+        events.emit(TestEventPayload::TestFinished {
+            result: attempt.clone(),
+        });
+        LifecycleOutcome {
+            attempt,
+            executed_procedures: progress.executed,
+        }
+    }
+
+    async fn execute_setups<E: TestExecutor, S: EventSink, C: CancellationProbe>(
+        &self,
+        case: &LifecycleCase,
+        setups: &[LifecycleStep],
+        executor: &mut E,
+        cancellation: &C,
+        events: &mut SequencedEventSink<'_, S>,
+        progress: &mut CaseProgress,
+    ) {
+        for step in setups {
             if cancellation.is_cancelled() {
                 self.record_fault(
                     case,
                     setup_phase(step.scope.scope),
                     None,
                     ExecutionFault::Cancelled("cancelled before setup invocation".into()),
-                    &mut state,
-                    &mut diagnostics,
+                    &mut progress.state,
+                    &mut progress.diagnostics,
                     events,
                 );
                 break;
             }
-            if active_keys.insert(step.scope.clone()) {
-                active_scopes.push(step.scope.clone());
-            }
-            self.invoke(
+            progress.admit_scope(&step.scope);
+            self.invoke_step(
                 case,
                 setup_phase(step.scope.scope),
                 &step.scope,
                 &step.procedure,
                 executor,
                 events,
-                &mut state,
-                &mut diagnostics,
-                &mut artifacts,
-                &mut output,
-                &mut dynamic_teardowns,
-                &mut next_teardown_order,
-                &mut executed,
+                progress,
             )
             .await;
-            if state.abort_test {
+            if progress.state.abort_test {
                 break;
             }
         }
+    }
 
-        if !state.abort_test {
+    async fn execute_body<E: TestExecutor, S: EventSink, C: CancellationProbe>(
+        &self,
+        case: &LifecycleCase,
+        scope: &FixtureScopeKey,
+        executor: &mut E,
+        cancellation: &C,
+        events: &mut SequencedEventSink<'_, S>,
+        progress: &mut CaseProgress,
+    ) {
+        if !progress.state.abort_test {
             if cancellation.is_cancelled() {
                 self.record_fault(
                     case,
                     ExecutionPhase::TestBody,
                     None,
                     ExecutionFault::Cancelled("cancelled before test body".into()),
-                    &mut state,
-                    &mut diagnostics,
+                    &mut progress.state,
+                    &mut progress.diagnostics,
                     events,
                 );
             } else {
-                self.invoke(
+                self.invoke_step(
                     case,
                     ExecutionPhase::TestBody,
-                    &active_scopes[0],
+                    scope,
                     &case.body,
                     executor,
                     events,
-                    &mut state,
-                    &mut diagnostics,
-                    &mut artifacts,
-                    &mut output,
-                    &mut dynamic_teardowns,
-                    &mut next_teardown_order,
-                    &mut executed,
+                    progress,
                 )
                 .await;
             }
         }
+    }
 
-        active_scopes.sort_by_key(|scope| scope.scope);
-        for scope in active_scopes.iter().rev() {
-            while let Some(index) = dynamic_teardowns
+    async fn execute_teardowns<E: TestExecutor, S: EventSink>(
+        &self,
+        case: &LifecycleCase,
+        executor: &mut E,
+        events: &mut SequencedEventSink<'_, S>,
+        progress: &mut CaseProgress,
+        mut select: impl FnMut(FixtureScope) -> bool,
+    ) {
+        let scopes = std::mem::take(&mut progress.active_scopes);
+        let (mut retiring, remaining): (Vec<_>, Vec<_>) =
+            scopes.into_iter().partition(|scope| select(scope.scope));
+        progress.active_scopes = remaining;
+        retiring.sort_by_key(|scope| scope.scope);
+        for scope in retiring.iter().rev() {
+            while let Some(index) = progress
+                .dynamic_teardowns
                 .iter()
                 .enumerate()
                 .filter(|(_, teardown)| teardown.scope == *scope)
                 .max_by_key(|(_, teardown)| teardown.registration_order)
                 .map(|(index, _)| index)
             {
-                let teardown = dynamic_teardowns.remove(index);
-                self.invoke(
+                let teardown = progress.dynamic_teardowns.remove(index);
+                self.invoke_step(
                     case,
                     ExecutionPhase::DynamicTeardown,
                     &teardown.scope,
                     &teardown.procedure,
                     executor,
                     events,
-                    &mut state,
-                    &mut diagnostics,
-                    &mut artifacts,
-                    &mut output,
-                    &mut dynamic_teardowns,
-                    &mut next_teardown_order,
-                    &mut executed,
+                    progress,
                 )
                 .await;
             }
@@ -162,41 +388,47 @@ impl LifecycleEngine {
                 .iter()
                 .filter(|teardown| teardown.scope == *scope)
             {
-                self.invoke(
+                self.invoke_step(
                     case,
                     teardown_phase(scope.scope),
                     &teardown.scope,
                     &teardown.procedure,
                     executor,
                     events,
-                    &mut state,
-                    &mut diagnostics,
-                    &mut artifacts,
-                    &mut output,
-                    &mut dynamic_teardowns,
-                    &mut next_teardown_order,
-                    &mut executed,
+                    progress,
                 )
                 .await;
             }
         }
+    }
 
-        let attempt = AttemptResult {
-            test_id: case.context.test_id.clone(),
-            attempt: case.context.attempt,
-            state: state.result,
-            diagnostics,
-            artifacts,
-            output,
-            abort_run: state.abort_run,
-        };
-        events.emit(TestEventPayload::TestFinished {
-            result: attempt.clone(),
-        });
-        LifecycleOutcome {
-            attempt,
-            executed_procedures: executed,
-        }
+    #[allow(clippy::too_many_arguments)]
+    async fn invoke_step<E: TestExecutor, S: EventSink>(
+        &self,
+        case: &LifecycleCase,
+        phase: ExecutionPhase,
+        scope: &FixtureScopeKey,
+        procedure: &ProcedureDescriptor,
+        executor: &mut E,
+        events: &mut SequencedEventSink<'_, S>,
+        progress: &mut CaseProgress,
+    ) {
+        self.invoke(
+            case,
+            phase,
+            scope,
+            procedure,
+            executor,
+            events,
+            &mut progress.state,
+            &mut progress.diagnostics,
+            &mut progress.artifacts,
+            &mut progress.output,
+            &mut progress.dynamic_teardowns,
+            &mut progress.next_teardown_order,
+            &mut progress.executed,
+        )
+        .await;
     }
 
     #[allow(clippy::too_many_arguments)]

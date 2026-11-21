@@ -6,6 +6,7 @@ mod failure_callbacks;
 mod figure_diagnostic;
 mod objects;
 mod records;
+mod run_test_hook;
 mod services;
 mod runner_text;
 
@@ -56,6 +57,9 @@ pub use records::recorded_test_details_in_context;
 pub(crate) use records::{
     admits_diagnostic_record_array, select as select_diagnostic_records, RecordSelection,
 };
+#[doc(hidden)]
+pub use run_test_hook::{prepare_selected_run_test_hook, SelectedRunTestHook};
+pub(crate) use run_test_hook::{resume_selected_run_test_hook, ProtectedRunTestHook};
 pub(crate) use runner_text::{ensure_scope_class, ensure_verbosity_class};
 pub use runner_text::{
     DiagnosticRecordingSettings, RunnerTextOutput, TestRunnerOutput, TestVerbosity,

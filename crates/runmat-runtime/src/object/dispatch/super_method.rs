@@ -24,6 +24,18 @@ pub(crate) async fn call_selected_super_method(
             "superclass call differs from its active receiver method",
         ));
     }
+    if let Some(result) = crate::testing::resume_selected_run_test_hook(
+        runtime,
+        superclass,
+        name,
+        &args,
+        &facts,
+        requested_outputs,
+    )
+    .await
+    {
+        return result;
+    }
     let method = facts
         .super_method(caller, superclass, name)
         .ok_or_else(|| {
