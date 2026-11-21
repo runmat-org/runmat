@@ -10,17 +10,17 @@ const EVIDENCE: BuiltinDocumentationEvidence = BuiltinDocumentationEvidence {
         label: "Fixture lifecycle and teardown context tests",
         location: "crates/runmat-runtime/src/builtins/testing/fixtures/teardown.rs tests; crates/runmat-runtime/src/testing/context.rs tests",
     }],
-    notes: &["No editable legacy JSON sidecar exists for these four identities. Fixture options and class-declared shared fixture execution still need coverage."],
+    notes: &["No editable legacy JSON sidecar exists for these four identities. Class-declared shared fixture execution still needs coverage."],
 };
 
 const PATH_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
     id: "construct-path-fixture", title: "Create a path fixture without applying it",
-    program: "fixture = matlab.unittest.fixtures.PathFixture('src');",
+    program: "fixture = matlab.unittest.fixtures.PathFixture(pwd(), Position='end');",
     display_output: None, compatibility: BuiltinExampleCompatibility::Matlab,
     harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
     requirements: BuiltinExampleRequirements::NONE,
     verification: BuiltinExampleVerification::Assertions {
-        source: "assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));\nassert(strcmp(fixture.Path, 'src'));",
+        source: "assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));\nassert(numel(fixture.Folders) == 1 && strcmp(fixture.Position, 'end'));",
     },
 }];
 const TEMP_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
@@ -58,16 +58,16 @@ const TEARDOWN_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
 pub(super) const PATH_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.fixtures.PathFixture"), slug: Some("matlab.unittest.fixtures.PathFixture"),
-    summary: "Create a fixture for a search-path folder.",
-    description: "`PathFixture(folder)` creates a handle fixture with its `Path` property. Construction does not change the session path; applying the fixture does.",
+    summary: "Create a fixture for search-path folders.",
+    description: "`PathFixture(folders)` records the full paths of existing folders in `Folders`. Constructing the fixture leaves the search path unchanged.",
     keywords: &["test", "fixture", "path", "search path"],
     related: &["addpath", "rmpath", "matlab.unittest.TestCase.applyFixture"],
-    sections: &[BuiltinDocumentationSection { heading: "Current support", paragraphs: &[
-        "RunMat accepts one host string scalar or character row. MATLAB also supports multiple folders and `IncludingSubfolders`/`Position` options; these are not implemented here.",
+    sections: &[BuiltinDocumentationSection { heading: "Choose folders and placement", paragraphs: &[
+        "Supply a character vector, string array, or cell array of character vectors. Resolve relative folders from the current folder. Use `IncludingSubfolders=true` to add descendants; private, resources, class, and package directories are skipped. Set `Position='end'` to append the folder block. The default is `'begin'`.",
         "Apply the fixture to a test case in an active test. The fixture adds the folder to that test session's search path. Teardown restores the previous path and ordering, including a copy of the same folder that was already on the path. A newer durable user-path setting takes precedence.",
     ] }],
     examples: PATH_EXAMPLES, example_exemption: None, faqs: &[],
-    links: &[BuiltinDocumentationLink { label: "MATLAB PathFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.fixtures.pathfixture-class.html") }],
+    links: &[BuiltinDocumentationLink { label: "MATLAB R2026a PathFixture", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.unittest.fixtures.pathfixture-class.html") }],
     media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 

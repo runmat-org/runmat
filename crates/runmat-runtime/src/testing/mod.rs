@@ -13,6 +13,8 @@ pub use artifacts::{
     CapturedTestArtifact, CapturedTestArtifactDirectory, LocalTestArtifactReceipt,
     LocalTestArtifacts, ReservedTestArtifactDirectory,
 };
+#[doc(hidden)]
+pub use crate::builtins::testing::fixtures::{ActivePathFixture, RetainedPathFixture};
 pub use class_registry::ensure_testing_classes;
 pub(crate) use constraint_equality::constraint_values_equal;
 pub(crate) use context::current_diagnostic_source;

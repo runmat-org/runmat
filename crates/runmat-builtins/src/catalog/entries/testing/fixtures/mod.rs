@@ -10,13 +10,22 @@ mod inference;
 #[cfg(test)]
 mod tests;
 
-const PATH_INPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
-    name: "folder",
-    ty: BuiltinParamType::StringScalar,
-    arity: BuiltinParamArity::Required,
-    default: None,
-    description: "One host path. Multiple folders and name-value options are not yet supported.",
-}];
+const PATH_INPUT: &[BuiltinParamDescriptor] = &[
+    BuiltinParamDescriptor {
+        name: "folders",
+        ty: BuiltinParamType::Any,
+        arity: BuiltinParamArity::Required,
+        default: None,
+        description: "Existing folders as a character vector, string array or cell array of character vectors.",
+    },
+    BuiltinParamDescriptor {
+        name: "Name,Value",
+        ty: BuiltinParamType::PropertyValue,
+        arity: BuiltinParamArity::Variadic,
+        default: None,
+        description: "Optional IncludingSubfolders and Position controls.",
+    },
+];
 const NO_INPUTS: &[BuiltinParamDescriptor] = &[];
 const RECEIVER_AND_FIXTURE: &[BuiltinParamDescriptor] = &[
     BuiltinParamDescriptor {
@@ -73,7 +82,7 @@ const EMPTY_OUTPUT: &[BuiltinParamDescriptor] = &[BuiltinParamDescriptor {
 }];
 
 const PATH_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
-    label: "fixture = matlab.unittest.fixtures.PathFixture(folder)",
+    label: "fixture = matlab.unittest.fixtures.PathFixture(folders, Name, Value)",
     inputs: PATH_INPUT,
     outputs: OBJECT_OUTPUT,
 }];
@@ -203,11 +212,16 @@ pub const PATH_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinitio
     docs: documentation::PATH_FIXTURE,
     descriptor: &PATH_FIXTURE_DESCRIPTOR,
     infer: inference::path_fixture,
-    effects: &[EffectKind::MaySuspend, EffectKind::MayThrow],
-    capabilities: &[],
+    effects: &[
+        EffectKind::EnvironmentRead,
+        EffectKind::FilesystemRead,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
+    capabilities: &[CapabilityRequirement::Filesystem],
     async_behavior: BuiltinAsyncBehavior::MaySuspend,
     environment_effect: None,
-    purity: BuiltinPurity::Pure,
+    purity: BuiltinPurity::DeterministicReadOnly,
 });
 pub const TEMPORARY_FOLDER_FIXTURE_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
     name: "matlab.unittest.fixtures.TemporaryFolderFixture",

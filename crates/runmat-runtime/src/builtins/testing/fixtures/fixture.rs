@@ -2,11 +2,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use runmat_value::{HandleRef, Value};
 
+use super::path_fixture::PathConfiguration;
 use crate::{build_runtime_error, BuiltinResult};
 
 const FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.Fixture");
-const PATH_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
+pub(super) const PATH_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.PathFixture");
 const TEMPORARY_FOLDER_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.TemporaryFolderFixture");
@@ -21,10 +22,10 @@ static TEMPORARY_FOLDER_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 )]
 async fn path_fixture(
     runtime: Option<crate::context::RuntimeContext>,
-    path: Value,
+    args: crate::call::BuiltinArguments,
 ) -> BuiltinResult<crate::execution::RootedValue> {
     crate::testing::ensure_testing_classes();
-    let path = scalar_text("PathFixture", path)?;
+    let (configuration, legacy_path) = PathConfiguration::parse(runtime.as_ref(), &args).await?;
     let create = crate::new_handle_object_builtin(PATH_FIXTURE_CLASS.into());
     let fixture = match &runtime {
         Some(runtime) => runtime.scope(create).await?,
@@ -37,12 +38,24 @@ async fn path_fixture(
         "Name",
         Value::String("PathFixture".into()),
     )?;
-    set_handle_property(
-        runtime.as_ref(),
-        fixture.value(),
-        "Path",
-        Value::string(path),
-    )?;
+    let position = if configuration.at_end { "end" } else { "begin" };
+    let folder_count = configuration.folders.len();
+    let folders = runmat_value::StringArray::new(configuration.folders, vec![1, folder_count])
+        .map_err(|error| testing_error("PathFixture", error))?;
+    for (name, value) in [
+        ("Path", Value::string(legacy_path)),
+        ("Folders", Value::StringArray(folders)),
+        (
+            "IncludeSubfolders",
+            Value::Bool(configuration.include_subfolders),
+        ),
+        (
+            "Position",
+            Value::CharArray(runmat_value::CharArray::new_row(position)),
+        ),
+    ] {
+        set_handle_property(runtime.as_ref(), fixture.value(), name, value)?;
+    }
     Ok(fixture)
 }
 
@@ -109,13 +122,16 @@ async fn apply_fixture(
                     "PathFixture requires a selected test session",
                 )
             })?;
-            let path = handle_text_property(&handle, "Path")?;
-            let scope = crate::builtins::io::repl_fs::addpath::install_test_fixture_path(
-                runtime,
-                vec![path],
-                false,
-            )
-            .await?;
+            let path = runmat_gc::gc_with_value(&handle.target, |value| match value {
+                Value::Object(object) if object.class_name() == handle.class_name.as_identity() => {
+                    PathConfiguration::from_object(object)
+                }
+                _ => Err(testing_error("applyFixture", "invalid PathFixture handle")),
+            })
+            .map_err(|source| {
+                testing_error("applyFixture", format!("fixture access failed: {source}"))
+            })??;
+            let scope = path.setup(runtime).await?;
             crate::testing::record_runtime_path_restore(runtime, scope)?;
         }
         FixtureKind::TemporaryFolder => {
@@ -233,25 +249,6 @@ fn validate_test_case(receiver: &Value) -> BuiltinResult<()> {
     }
 }
 
-fn handle_text_property(handle: &HandleRef, name: &str) -> BuiltinResult<String> {
-    runmat_gc::gc_with_value(&handle.target, |target| match target {
-        Value::Object(object) => object.properties().get(name).and_then(|value| match value {
-            Value::String(runmat_value::StringElement::Text(value)) => {
-                Some(value.as_str().to_owned())
-            }
-            _ => None,
-        }),
-        _ => None,
-    })
-    .map_err(|error| testing_error("applyFixture", format!("fixture access failed: {error}")))?
-    .ok_or_else(|| {
-        testing_error(
-            "applyFixture",
-            format!("applyFixture: fixture property '{name}' must be scalar text"),
-        )
-    })
-}
-
 fn set_handle_property(
     runtime: Option<&crate::context::RuntimeContext>,
     handle: &Value,
@@ -296,23 +293,6 @@ fn set_handle_property(
     .and_then(std::convert::identity)
 }
 
-fn scalar_text(builtin: &'static str, value: Value) -> BuiltinResult<String> {
-    match value {
-        Value::String(runmat_value::StringElement::Text(value)) => {
-            Ok(value.into_string_unbounded())
-        }
-        Value::CharArray(chars) if chars.rows <= 1 => {
-            crate::builtins::common::text::decode_utf16_with_error(chars.data(), || {
-                testing_error(builtin, format!("{builtin}: text is not valid UTF-16"))
-            })
-        }
-        _ => Err(testing_error(
-            builtin,
-            format!("{builtin}: expected scalar text"),
-        )),
-    }
-}
-
 fn testing_error(builtin: &'static str, message: impl Into<String>) -> crate::RuntimeError {
     build_runtime_error(message)
         .with_identifier("RunMat:Testing:InvalidFixture")
@@ -323,6 +303,31 @@ fn testing_error(builtin: &'static str, message: impl Into<String>) -> crate::Ru
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
+    fn with_path_fixture_fs() -> runmat_filesystem::ProviderGuard {
+        let project = Arc::new(runmat_filesystem::MemoryFsProvider::with_current_dir(
+            "/fixture",
+        ));
+        project
+            .write_project_path("/fixture/src/marker", b"")
+            .unwrap();
+        project
+            .write_project_path("/fixture/src/nested/marker", b"")
+            .unwrap();
+        project
+            .write_project_path("/fixture/src/private/marker", b"")
+            .unwrap();
+        runmat_filesystem::replace_provider(project)
+    }
+
+    async fn path_fixture(args: Vec<Value>) -> BuiltinResult<crate::execution::RootedValue> {
+        super::path_fixture(
+            None,
+            crate::call::BuiltinArguments::from_borrowed(&args, None)?,
+        )
+        .await
+    }
 
     async fn temporary_folder_fixture(
         runtime: Option<crate::context::RuntimeContext>,
@@ -340,15 +345,68 @@ mod tests {
 
     #[test]
     fn constructors_create_concrete_handle_fixtures_without_applying_them() {
-        let path = block_on(path_fixture(None, Value::String("not-yet-created".into()))).unwrap();
+        let _serial = runmat_filesystem::provider_override_lock();
+        let _provider = with_path_fixture_fs();
+        let path_before = crate::builtins::common::path_state::current_path_string();
+        let path = block_on(path_fixture(vec![
+            Value::string("src"),
+            Value::string("IncludingSubfolders"),
+            Value::Bool(true),
+            Value::string("Position"),
+            Value::string("end"),
+        ]))
+        .unwrap();
         let Value::HandleObject(path_handle) = path.value() else {
             panic!("PathFixture must be a handle")
         };
         assert_eq!(path_handle.class_name, PATH_FIXTURE_CLASS.owned());
+        let configuration = runmat_gc::gc_with_value(&path_handle.target, |value| match value {
+            Value::Object(object) => PathConfiguration::from_object(object).unwrap(),
+            _ => panic!("the PathFixture handle owns an object"),
+        })
+        .unwrap();
+        assert_eq!(configuration.folders, ["/fixture/src"]);
+        assert!(configuration.at_end && configuration.include_subfolders);
         assert_eq!(
-            handle_text_property(path_handle, "Path").unwrap(),
-            "not-yet-created"
+            path_before,
+            crate::builtins::common::path_state::current_path_string()
         );
+        assert!(block_on(path_fixture(vec![Value::string("not-yet-created")])).is_err());
+        let other = block_on(path_fixture(vec![
+            Value::string("./src"),
+            Value::string("Position"),
+            Value::string("end"),
+            Value::string("IncludingSubfolders"),
+            Value::Num(1.0),
+        ]))
+        .unwrap();
+        let live_path = Arc::new(crate::builtins::common::path_state::SearchPath::new(
+            String::new(),
+        ));
+        let selected_runtime = crate::context::RuntimeContext::new(std::rc::Rc::new(
+            crate::execution::RuntimeExecutionService::new(),
+        ))
+        .with_search_path(live_path.clone());
+        let original =
+            super::super::RetainedPathFixture::capture(&selected_runtime, path.value()).unwrap();
+        let prebuilt =
+            [
+                super::super::RetainedPathFixture::capture(&selected_runtime, other.value())
+                    .unwrap(),
+            ];
+        let active = block_on(original.activate(&selected_runtime, &[])).unwrap();
+        assert_eq!(active.receiver(), path.value());
+        assert!(live_path.current_string().contains("nested"));
+        assert!(!live_path.current_string().contains("private"));
+        active.finish().unwrap();
+        assert!(live_path.current_string().is_empty());
+        let active = block_on(original.activate(&selected_runtime, &prebuilt)).unwrap();
+        assert_eq!(active.receiver(), other.value());
+        assert!(
+            live_path.current_string().is_empty(),
+            "a prebuilt fixture never performs setup"
+        );
+        active.finish().unwrap();
 
         let temporary = block_on(temporary_folder_fixture(None, vec![])).unwrap();
         let Value::HandleObject(temp_handle) = temporary.value() else {
@@ -358,7 +416,13 @@ mod tests {
             temp_handle.class_name,
             TEMPORARY_FOLDER_FIXTURE_CLASS.owned()
         );
-        assert_eq!(handle_text_property(temp_handle, "Folder").unwrap(), "");
+        runmat_gc::gc_with_value(&temp_handle.target, |value| {
+            let Value::Object(object) = value else {
+                panic!("fixture object")
+            };
+            assert_eq!(object.property("Folder"), Some(&Value::string("")));
+        })
+        .unwrap();
         assert_eq!(
             block_on(temporary_folder_fixture(None, vec![Value::Num(1.0)]))
                 .unwrap_err()
@@ -369,8 +433,10 @@ mod tests {
 
     #[test]
     fn application_outside_test_rejects_before_path_or_filesystem_work() {
+        let _serial = runmat_filesystem::provider_override_lock();
+        let _provider = with_path_fixture_fs();
         let receiver = crate::testing::test_case_object("", false);
-        let path = block_on(path_fixture(None, Value::String("not-yet-created".into()))).unwrap();
+        let path = block_on(path_fixture(vec![Value::string("src")])).unwrap();
         let error =
             block_on(apply_fixture(None, receiver.clone(), path.value().clone())).unwrap_err();
         assert_eq!(error.identifier(), Some("RunMat:Testing:InvalidFixture"));

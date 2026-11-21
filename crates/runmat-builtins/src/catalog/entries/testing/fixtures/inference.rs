@@ -13,10 +13,13 @@ const PATH_CLASS: StaticClassIdentity =
 const TEMP_CLASS: StaticClassIdentity =
     StaticClassIdentity::new("matlab.unittest.fixtures.TemporaryFolderFixture");
 
-fn fixture(class: StaticClassIdentity, extra: (&str, ValueFact)) -> ValueFact {
+fn fixture<'a>(
+    class: StaticClassIdentity,
+    extra: impl IntoIterator<Item = (&'a str, ValueFact)>,
+) -> ValueFact {
     let mut properties =
         BTreeMap::from([("Name".into(), ValueFact::scalar(ValueKindFact::String))]);
-    properties.insert(extra.0.into(), extra.1);
+    properties.extend(extra.into_iter().map(|(name, fact)| (name.into(), fact)));
     let mut fact = ValueFact::proven(
         ValueKindFact::Object(ObjectFact {
             class: None,
@@ -64,30 +67,73 @@ fn possible_callback(value: &ValueFact) -> bool {
 
 pub(super) fn path_fixture(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
-    if request.arguments.len() != 1 {
+    if !matches!(request.arguments.len(), 1 | 3 | 5) {
         diagnostics.push(argument_error(
             "RM-TESTING-PATH-FIXTURE-ARITY",
-            "PathFixture requires one folder",
+            "PathFixture requires folders and optional name/value pairs",
             0,
         ));
     }
     if request
         .arguments
         .first()
-        .is_some_and(|value| !host_text(value))
+        .is_some_and(|value| match &value.kind {
+            ValueKindFact::String | ValueKindFact::Cell(_) => matches!(
+                value.residency,
+                ResidencyFact::Device { .. } | ResidencyFact::Remote { .. }
+            ),
+            _ => !host_text(value),
+        })
     {
         diagnostics.push(argument_error(
             "RM-TESTING-PATH-FIXTURE-FOLDER",
-            "folder must be host scalar text",
+            "folders must be host text or a cell array of character vectors",
             0,
         ));
+    }
+    let mut options = std::collections::BTreeSet::new();
+    for index in (1..request.arguments.len().saturating_sub(1)).step_by(2) {
+        let Some(option) = request.literals.literal_string_at(index) else {
+            continue;
+        };
+        let option = option.to_ascii_lowercase();
+        if !matches!(option.as_str(), "includingsubfolders" | "position") || !options.insert(option)
+        {
+            diagnostics.push(argument_error(
+                "RM-TESTING-PATH-FIXTURE-OPTION",
+                "unknown or repeated PathFixture option",
+                index,
+            ));
+        }
     }
     finish_fixed(
         entry,
         request,
         fixture(
             PATH_CLASS,
-            ("Path", ValueFact::scalar(ValueKindFact::String)),
+            [
+                ("Path", ValueFact::scalar(ValueKindFact::String)),
+                (
+                    "Folders",
+                    ValueFact::proven(
+                        ValueKindFact::String,
+                        ShapeFact::Ranked { rank: 2 },
+                        StorageFact::Dense,
+                    ),
+                ),
+                (
+                    "IncludeSubfolders",
+                    ValueFact::scalar(ValueKindFact::Logical),
+                ),
+                (
+                    "Position",
+                    ValueFact::proven(
+                        ValueKindFact::Character,
+                        ShapeFact::Ranked { rank: 2 },
+                        StorageFact::Dense,
+                    ),
+                ),
+            ],
         ),
         diagnostics,
     )
@@ -111,7 +157,7 @@ pub(super) fn temporary_folder_fixture(
         request,
         fixture(
             TEMP_CLASS,
-            ("Folder", ValueFact::scalar(ValueKindFact::String)),
+            [("Folder", ValueFact::scalar(ValueKindFact::String))],
         ),
         diagnostics,
     )

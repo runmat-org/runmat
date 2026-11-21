@@ -47,7 +47,7 @@ pub fn ensure_testing_classes() {
         register_plain_class(
             "matlab.unittest.fixtures.PathFixture",
             Some("matlab.unittest.fixtures.Fixture"),
-            &["Path"],
+            &["Path", "Folders", "IncludeSubfolders", "Position"],
         );
         register_plain_class(
             "matlab.unittest.diagnostics.Diagnostic",
