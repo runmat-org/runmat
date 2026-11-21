@@ -585,12 +585,19 @@ async fn verify_preview(runtime: &RuntimeContext) {
         .await
         .unwrap();
     let read = || cursor::methods::read_group(runtime, &ds, || {});
-    let first = read().await.unwrap();
+    let first = crate::call_builtin_async_in_context(runtime, "read", &[ds.value().clone()])
+        .await
+        .unwrap();
     assert_eq!(
         typed_ids(&first),
         [FIRST, FIRST + 1].map(NumericScalar::U64)
     );
     let preview = preview_table(runtime, &ds).await;
+    let function_preview =
+        crate::call_builtin_async_in_context(runtime, "preview", &[ds.value().clone()])
+            .await
+            .unwrap();
+    assert_eq!(typed_ids(&function_preview), typed_ids(&preview));
     assert_eq!(
         typed_ids(&preview),
         (FIRST..FIRST + 8)
