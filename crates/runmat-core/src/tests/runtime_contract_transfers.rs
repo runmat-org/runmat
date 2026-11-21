@@ -130,7 +130,7 @@ end"#,
     };
     let direct = execute_text_request(
         &mut session,
-        "format bank; sample = RuntimeDisplaySample(12.5); disp(sample);",
+        "format('bank'); sample = RuntimeDisplaySample(12.5); disp(sample);",
     ).expect("normal disp dispatch");
     assert!(direct.diagnostics.is_empty(), "{:?}", direct.diagnostics);
     assert_eq!(stdout(&direct), "authored prefix\n12.50\n");
