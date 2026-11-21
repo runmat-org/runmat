@@ -140,34 +140,6 @@ pub fn check_row_preview_geometry(rows: u64, trailing: &[u64]) -> Result<(), Run
     Ok(())
 }
 
-/// Poll one stage of a distributed console preview under its selected
-/// invocation. No resumed provider/assembler poll may reacquire a grant.
-pub async fn await_row_preview_stage<T>(
-    runtime: &crate::context::RuntimeContext,
-    original: runmat_execution::CancellationToken,
-    check: impl Fn() -> Result<(), RuntimeError>,
-    stage: impl std::future::Future<Output = Result<T, RuntimeError>>,
-) -> Result<T, RuntimeError> {
-    use std::{future::Future, task::Poll};
-
-    let budget = crate::execution::CpuCooperationBudget::new(runtime.execution().clone(), original);
-    let mut stage = std::pin::pin!(runtime.scope(stage));
-    budget
-        .await_cancellable(std::future::poll_fn(|cx| {
-            let _scope = runtime.enter();
-            if let Err(error) = check() {
-                return Poll::Ready(Err(error));
-            }
-            let output = stage.as_mut().poll(cx);
-            match check() {
-                Ok(()) => output,
-                Err(error) => Poll::Ready(Err(error)),
-            }
-        }))
-        .await
-        .map_err(|error| error.into_runtime_error_in_context(Some(runtime)))?
-}
-
 /// The preview service returns an ordinary, transient numeric or logical
 /// value, with the exact projected geometry and the source's class.
 pub(crate) fn validate_row_preview(
