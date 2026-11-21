@@ -123,7 +123,7 @@ impl CapturedExplicitGraphAttachments {
         let mut pending = Vec::with_capacity(paths.len());
         for (path, name) in paths.iter().zip(argument_names) {
             let entry = checked(&original, &check, input.entry(path)).await?;
-            pending.push((entry, name, true));
+            pending.push((entry, name.to_owned(), true));
         }
         let mut files = Vec::with_capacity(paths.len());
         let mut names = BTreeSet::new();
@@ -142,9 +142,10 @@ impl CapturedExplicitGraphAttachments {
                     "attach task hook source explicitly, outside an attached folder",
                 ));
             }
-            let name = role
-                .map_or(name.as_str(), WorkerTaskHook::file_name)
-                .to_owned();
+            let name = match role {
+                Some(role) => role.file_name().to_owned(),
+                None => name,
+            };
             if !names.insert(name.to_ascii_lowercase()) {
                 return Err(refused("attachment destinations overlap"));
             }
