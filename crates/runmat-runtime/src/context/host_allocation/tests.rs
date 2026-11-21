@@ -188,6 +188,47 @@ fn finite_app_data_keeps_atomic_value_and_refunds_on_close() {
     block_on(context.scope(async { state::close_figure(Some(figure)).unwrap() }));
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+
+    // A terminal session may leave a Figure alive for another session.
+    // Both its root fields and its own fields on that Figure must refund;
+    // the peer's independently admitted fields must remain untouched.
+    state::select_figure(figure);
+    let graphics_root = Value::Num(0.0);
+    let terminal_name = Value::string("terminal");
+    let write_owned = |owner: &RuntimeContext, target: &Value, name: &Value, scalar| {
+        block_on(call_builtin_sequence_async_with_outputs_in_context(
+            owner, "setappdata", &[target.clone(), name.clone(), Value::Num(scalar)], 0,
+        )).unwrap()
+    };
+    write_owned(&context, &graphics_root, &terminal_name, 7.0);
+    write_owned(&context, &object, &field, 8.0);
+    let survivor_bytes = ledger.snapshot().live_reserved_bytes;
+    let terminal_ledger = ManagedHostEffectLedger::new(LIMIT);
+    let terminal = runtime(
+        RuntimeServicePorts::default().with_parallel(Rc::new(ManagedParallel(terminal_ledger.clone()))),
+    );
+    write_owned(&terminal, &graphics_root, &terminal_name, 92.0);
+    write_owned(&terminal, &object, &terminal_name, 93.0);
+    assert!(terminal_ledger.snapshot().live_reserved_bytes > 0);
+    drop(terminal);
+    assert_eq!(terminal_ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(terminal_ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, survivor_bytes);
+    {
+        let result = block_on(call_builtin_async_with_outputs_in_context(
+            &context, "getappdata", &[graphics_root, terminal_name.clone()], 1,
+        )).unwrap();
+        assert_eq!(result.value(), &Value::Num(7.0));
+        assert_eq!(read().unwrap().value(), &Value::Num(8.0));
+    }
+    write_owned(&context, &object, &terminal_name, 9.0);
+    context.retire_graphics_app_data();
+    assert!(state::figure_handle_exists(figure));
+    assert!(write(true).is_err(), "retirement cannot be undone by a later callback");
+    assert!(read().is_err(), "a disposed session cannot publish a replacement read");
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    block_on(context.scope(async { state::close_figure(Some(figure)).unwrap() }));
 }
 
 struct UnmanagedFinite;

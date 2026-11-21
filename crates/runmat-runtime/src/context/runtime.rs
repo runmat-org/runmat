@@ -1061,6 +1061,11 @@ impl RuntimeContext {
             drop(retired);
             return;
         }
+        self.prune_graphics_values_without_admission();
+    }
+
+    #[cfg(feature = "plot-core")]
+    fn prune_graphics_values_without_admission(&self) {
         // Detach one root at a time without a temporary allocation. A foreign
         // finalizer may reenter this owner or plotting, so no value is dropped
         // while the root-map borrow is held. New slots issued by a reentrant
@@ -1086,6 +1091,20 @@ impl RuntimeContext {
                 Some(root) => drop(root),
                 None => break,
             }
+        }
+    }
+
+    /// Retire only this session's application data after its active work
+    /// has stopped, leaving any surviving graphics and other sessions alone.
+    #[cfg(feature = "plot-core")]
+    #[doc(hidden)]
+    pub fn retire_graphics_app_data(&self) {
+        use super::GraphicsAppDataState;
+        if self.state.graphics_app_data.replace(GraphicsAppDataState::Retired)
+            == GraphicsAppDataState::Populated
+        {
+            crate::builtins::plotting::state::app_data::retire_session(self.local_identity());
+            self.prune_graphics_values_without_admission();
         }
     }
 

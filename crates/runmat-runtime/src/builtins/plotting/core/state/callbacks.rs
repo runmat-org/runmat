@@ -442,7 +442,11 @@ impl GraphicsValueToken {
     }
 
     fn belongs_to(&self, runtime: &crate::context::RuntimeContext) -> bool {
-        self.0.owner == GraphicsValueOwner::Session(runtime.local_identity()) && self.is_live()
+        self.is_owned_by(runtime.local_identity()) && self.is_live()
+    }
+
+    pub(super) fn is_owned_by(&self, owner: RuntimeContextLocalId) -> bool {
+        self.0.owner == GraphicsValueOwner::Session(owner)
     }
 
     pub(super) fn resolve_in_context(

@@ -113,13 +113,16 @@ fn getappdata_builtin(
         }
         None => Value::Struct(storage::load_all(runtime.as_ref(), receiver.as_ref())?),
     };
-    RootedValue::in_optional_context(value, runtime.as_ref())
+    let rooted = RootedValue::in_optional_context(value, runtime.as_ref())?;
+    storage::check_session(runtime.as_ref(), BUILTIN)?;
+    Ok(rooted)
 }
 
 fn capture(
     runtime: Option<&RuntimeContext>,
     builtin: &'static str,
 ) -> BuiltinResult<Option<CapturedHostAllocation>> {
+    storage::check_session(runtime, builtin)?;
     if let Some(runtime) = runtime {
         return CapturedHostAllocation::capture(runtime)
             .map(Some)
@@ -150,7 +153,9 @@ fn empty_managed_result(
         .map_err(error)?
         .into_tensor()
         .map_err(|cause| error(cause.into()))?;
-    RootedValue::in_captured_context(Value::Tensor(result), runtime, captured)
+    let rooted = RootedValue::in_captured_context(Value::Tensor(result), runtime, captured)?;
+    storage::check_session(Some(runtime), "getappdata")?;
+    Ok(rooted)
 }
 
 fn select_receiver(

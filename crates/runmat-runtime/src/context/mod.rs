@@ -325,6 +325,8 @@ pub use source_evaluation::{
     SessionSourcePurpose, SourceEvaluationPolicy, SourceEvaluationProvenance,
 };
 pub(crate) use state::{RuntimeContextState, SourceState};
+#[cfg(feature = "plot-core")]
+pub(crate) use state::GraphicsAppDataState;
 pub(crate) use super_constructor::RetainedSuperConstructorTarget;
 pub use super_constructor::{
     RetainedClassDeclaration, RetainedConstructorDeclaration, RetainedSuperConstructorBinding,
