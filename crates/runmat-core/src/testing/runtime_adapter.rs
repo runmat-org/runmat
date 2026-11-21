@@ -256,6 +256,7 @@ async fn run_arguments(
     let record_passing = runner
         .recording
         .is_some_and(|recording| recording.include_passing);
+    let selected_prebuilt = runner.prebuilt_fixtures;
     // The nested lifecycle/child-execution future is large. Construct its
     // one exact-admitted continuation inside the admission boundary, after
     // the caller's poll frame has passed only these small references. A
@@ -272,6 +273,7 @@ async fn run_arguments(
                     retain_exceptions,
                     record_passing,
                     selected_artifacts,
+                    selected_prebuilt,
                 )
                 .await
                 .map_err(domain_error)?,

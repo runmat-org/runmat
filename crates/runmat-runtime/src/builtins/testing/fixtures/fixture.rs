@@ -5,7 +5,7 @@ use runmat_value::{HandleRef, Value};
 use super::path_fixture::PathConfiguration;
 use crate::{build_runtime_error, BuiltinResult};
 
-const FIXTURE_CLASS: runmat_types::StaticClassIdentity =
+pub(super) const FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.Fixture");
 pub(super) const PATH_FIXTURE_CLASS: runmat_types::StaticClassIdentity =
     runmat_types::StaticClassIdentity::new("matlab.unittest.fixtures.PathFixture");
@@ -215,6 +215,79 @@ fn temporary_folder_path() -> String {
         })
         .unwrap_or_else(|| "interactive-0".into());
     format!(".runmat/test-tmp/{identity}-{sequence}")
+}
+
+#[runmat_macros::runtime_builtin(
+    name = "matlab.unittest.TestCase.getSharedTestFixtures",
+    binding_variant = "default",
+    context = true,
+    builtin_path = "crate::builtins::testing::fixtures::fixture"
+)]
+fn get_shared_test_fixtures(
+    runtime: Option<crate::context::RuntimeContext>,
+    args: crate::call::BuiltinArguments,
+) -> BuiltinResult<crate::execution::RootedValue> {
+    use crate::execution::object_array::{Class, ObjectArrayConstruction};
+
+    let invalid = |message: &'static str| testing_error("getSharedTestFixtures", message);
+    let runtime = runtime
+        .as_ref()
+        .ok_or_else(|| invalid("no selected test invocation"))?;
+    let Some(receiver) = args.first() else {
+        return Err(invalid("a TestCase receiver is required"));
+    };
+    let fixtures =
+        crate::testing::selected_shared_fixture_receivers(runtime, receiver).map_err(invalid)?;
+    let class_filter = match (args.len(), args.get(1)) {
+        (1, _) => None,
+        (2, Some(value @ (Value::String(_) | Value::StringArray(_) | Value::CharArray(_)))) => {
+            Some(
+                crate::call::argument_text::convert(value, Some(runtime))
+                    .map_err(|_| invalid("fixture class must be a scalar class name"))?,
+            )
+        }
+        (2, _) => return Err(invalid("fixture class must be a scalar class name")),
+        _ => {
+            return Err(invalid(
+                "expected only the TestCase and an optional fixture class name",
+            ))
+        }
+    };
+    let matching = fixtures.iter().filter(|fixture| match fixture.value() {
+        Value::HandleObject(handle) => class_filter
+            .as_ref()
+            .is_none_or(|filter| filter.as_str() == handle.class_name.as_identity().display_name()),
+        _ => false,
+    });
+    let count = matching.clone().count();
+    if count == 1 {
+        return Ok(matching
+            .clone()
+            .next()
+            .expect("one selected fixture")
+            .clone());
+    }
+    let class = if count > 1
+        || class_filter
+            .as_ref()
+            .is_some_and(|filter| filter.as_str() == PATH_FIXTURE_CLASS.display_name())
+    {
+        PATH_FIXTURE_CLASS
+    } else {
+        FIXTURE_CLASS
+    };
+    let mut output = ObjectArrayConstruction::new(
+        Some(runtime),
+        Class::Name(class.display_name()),
+        count,
+        &[1, count],
+        std::iter::empty(),
+        true,
+    )?;
+    for fixture in matching {
+        output.push(fixture.value().clone())?;
+    }
+    output.finish()
 }
 
 fn fixture_handle(value: &Value) -> BuiltinResult<HandleRef> {

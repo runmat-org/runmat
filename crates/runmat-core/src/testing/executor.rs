@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
+use runmat_runtime::execution::RootedValue;
 use runmat_runtime::runtime_error::RuntimeErrorOwner;
 use runmat_runtime::testing::{
     finish_failure_diagnostic_capture, install_test_context_in, ActiveTestContext,
@@ -50,6 +52,7 @@ pub struct CoreTestExecutor<'a> {
     failure_callback_units: BTreeMap<u64, ExecutableUnit>,
     local_artifacts: Option<LocalTestArtifacts>,
     record_passing: bool,
+    shared_fixture_receivers: Rc<[RootedValue]>,
 }
 
 impl<'a> CoreTestExecutor<'a> {
@@ -73,6 +76,7 @@ impl<'a> CoreTestExecutor<'a> {
             failure_callback_units: BTreeMap::new(),
             local_artifacts: None,
             record_passing: false,
+            shared_fixture_receivers: Rc::default(),
         }
     }
 
@@ -86,6 +90,10 @@ impl<'a> CoreTestExecutor<'a> {
 
     pub(super) fn bind_local_artifacts(&mut self, artifacts: LocalTestArtifacts) {
         self.local_artifacts = Some(artifacts);
+    }
+
+    pub(super) fn bind_shared_fixture_receivers(&mut self, fixtures: Rc<[RootedValue]>) {
+        self.shared_fixture_receivers = fixtures;
     }
 
     pub(super) fn take_exceptions(&mut self) -> BTreeMap<u64, RuntimeErrorOwner> {
@@ -240,6 +248,7 @@ impl<'a> CoreTestExecutor<'a> {
         }
         if let Some(receiver) = failure_receiver {
             handle.bind_failure_diagnostic_receiver(receiver);
+            handle.bind_shared_fixture_receivers(Rc::clone(&self.shared_fixture_receivers));
         }
         reset_console_output(&runtime);
         let result = self

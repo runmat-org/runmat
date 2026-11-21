@@ -195,17 +195,26 @@ end"#;
         files
             .write_project_path("/suite/fixture-support/marker", b"")
             .unwrap();
-        let _selected = runmat_filesystem::replace_provider(files);
         let content = r#"classdef (SharedTestFixtures={matlab.unittest.fixtures.PathFixture('fixture-support')}) SharedPathTest < matlab.unittest.TestCase
   methods(Test)
     function testFirst(testCase)
+      fixture = testCase.getSharedTestFixtures();
+      assert(isa(fixture, 'matlab.unittest.fixtures.PathFixture'));
+      assert(contains(fixture.Folders(1), 'fixture-support'));
       assert(contains(path(), 'fixture-support'));
     end
     function testSecond(testCase)
+      fixture = testCase.getSharedTestFixtures("matlab.unittest.fixtures.PathFixture");
+      assert(contains(fixture.Folders(1), 'fixture-support'));
+      assert(isempty(testCase.getSharedTestFixtures("matlab.unittest.fixtures.TemporaryFolderFixture")));
       assert(contains(path(), 'fixture-support'));
     end
   end
 end"#;
+        files
+            .write_project_path("/suite/SharedPathTest.m", content.as_bytes())
+            .unwrap();
+        let _selected = runmat_filesystem::replace_provider(files);
         let snapshot = FrozenTestRunSnapshot::freeze(
             digest("graph"),
             "sha256:base-sources",
@@ -236,5 +245,29 @@ end"#;
         );
         let path = session.runtime_context().search_path().unwrap();
         assert!(!path.current_string().contains("fixture-support"));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let outcome = crate::execute_text_request_for_testing(
+                &mut session,
+                r#"
+suite = testsuite('SharedPathTest.m');
+runner = testrunner('minimal');
+prebuilt = matlab.unittest.fixtures.PathFixture('fixture-support');
+runner.PrebuiltFixtures = prebuilt;
+assert(isequal(runner.PrebuiltFixtures, prebuilt));
+missing = runner.run(suite);
+assert(numel(missing) == 2 && missing(1).Failed && missing(2).Failed);
+addpath('fixture-support');
+passing = runner.run(suite);
+assert(numel(passing) == 2 && passing(1).Passed && passing(2).Passed);
+assert(contains(path(), 'fixture-support'));
+rmpath('fixture-support');
+runner.PrebuiltFixtures = [];
+assert(isempty(runner.PrebuiltFixtures));
+"#,
+            )
+            .expect("execute the stock TestRunner with a manually prepared fixture");
+            assert!(outcome.error.is_none(), "{:?}", outcome.error);
+        }
     }
 }

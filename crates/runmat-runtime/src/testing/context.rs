@@ -66,7 +66,8 @@ pub(crate) struct ContextState {
     limits: ProtocolLimits,
     commands: Vec<TestCommand>,
     runtime_teardowns: Vec<RuntimeTeardownInvocation>,
-    selected_failure_receiver: Option<runmat_value::ObjectInstance>,
+    selected_case_receiver: Option<runmat_value::ObjectInstance>,
+    shared_fixture_receivers: Rc<[crate::execution::RootedValue]>,
     failure_callbacks: Option<super::FailureCallbackRegistry>,
     local_artifacts: Option<super::LocalTestArtifacts>,
     record_passing: bool,
@@ -87,7 +88,11 @@ impl TestContextHandle {
     /// Bind the actual case object supplied to a selected compiled procedure.
     /// Later language calls cannot select equivalent or foreign case objects.
     pub fn bind_failure_diagnostic_receiver(&self, receiver: runmat_value::ObjectInstance) {
-        self.state.borrow_mut().selected_failure_receiver = Some(receiver);
+        self.state.borrow_mut().selected_case_receiver = Some(receiver);
+    }
+
+    pub fn bind_shared_fixture_receivers(&self, fixtures: Rc<[crate::execution::RootedValue]>) {
+        self.state.borrow_mut().shared_fixture_receivers = fixtures;
     }
 
     pub fn bind_failure_callbacks(&self, callbacks: super::FailureCallbackRegistry) {
@@ -189,7 +194,8 @@ fn install_test_context_for_state(
         limits,
         commands: Vec::new(),
         runtime_teardowns: Vec::new(),
-        selected_failure_receiver: None,
+        selected_case_receiver: None,
+        shared_fixture_receivers: Rc::default(),
         failure_callbacks: None,
         local_artifacts: None,
         record_passing: false,
@@ -670,24 +676,52 @@ fn selected_failure_context(
     runtime: Option<&crate::context::RuntimeContext>,
     receiver: &runmat_value::Value,
 ) -> Result<Rc<RefCell<ContextState>>, &'static str> {
-    let runtime = runtime.ok_or("onFailure requires a selected test invocation")?;
+    selected_case_context(
+        runtime,
+        receiver,
+        "onFailure requires a selected test invocation",
+        "onFailure requires the selected TestCase",
+    )
+}
+
+pub(crate) fn selected_shared_fixture_receivers(
+    runtime: &crate::context::RuntimeContext,
+    receiver: &runmat_value::Value,
+) -> Result<Rc<[crate::execution::RootedValue]>, &'static str> {
+    let state = selected_case_context(
+        Some(runtime),
+        receiver,
+        "getSharedTestFixtures requires a selected test invocation",
+        "getSharedTestFixtures requires the selected TestCase",
+    )?;
+    let fixtures = state.borrow().shared_fixture_receivers.clone();
+    Ok(fixtures)
+}
+
+fn selected_case_context(
+    runtime: Option<&crate::context::RuntimeContext>,
+    receiver: &runmat_value::Value,
+    missing_context: &'static str,
+    wrong_receiver: &'static str,
+) -> Result<Rc<RefCell<ContextState>>, &'static str> {
+    let runtime = runtime.ok_or(missing_context)?;
     let state = runtime
         .state()
         .test_contexts
         .borrow()
         .last()
         .cloned()
-        .ok_or("onFailure requires a selected test invocation")?;
+        .ok_or(missing_context)?;
     let runmat_value::Value::Object(receiver) = receiver else {
-        return Err("onFailure requires the selected TestCase");
+        return Err(wrong_receiver);
     };
     if !state
         .borrow()
-        .selected_failure_receiver
+        .selected_case_receiver
         .as_ref()
         .is_some_and(|selected| selected.shares_generation_with(receiver))
     {
-        return Err("onFailure requires the selected TestCase");
+        return Err(wrong_receiver);
     }
     Ok(state)
 }

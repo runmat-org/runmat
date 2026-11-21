@@ -163,6 +163,49 @@ pub(super) fn temporary_folder_fixture(
     )
 }
 
+pub(super) fn get_shared_test_fixtures(
+    request: &CallRequest,
+    entry: &BuiltinCatalogEntry,
+) -> CallInference {
+    let mut diagnostics = Vec::new();
+    if !matches!(request.arguments.len(), 1 | 2) {
+        diagnostics.push(argument_error(
+            "RM-TESTING-SHARED-FIXTURES-ARITY",
+            "getSharedTestFixtures requires a TestCase and an optional class name",
+            0,
+        ));
+    }
+    if request
+        .arguments
+        .first()
+        .is_some_and(|value| !possible_object(value))
+    {
+        diagnostics.push(argument_error(
+            "RM-TESTING-SHARED-FIXTURES-RECEIVER",
+            "the receiver must be a selected TestCase",
+            0,
+        ));
+    }
+    if request
+        .arguments
+        .get(1)
+        .is_some_and(|value| !host_text(value))
+    {
+        diagnostics.push(argument_error(
+            "RM-TESTING-SHARED-FIXTURES-CLASS",
+            "the fixture class name must be scalar text",
+            1,
+        ));
+    }
+    // Fixture count and exact concrete class follow the active runner selection.
+    finish_fixed(
+        entry,
+        request,
+        ValueFact::unknown(runmat_types::DynamicReason::RuntimeValue),
+        diagnostics,
+    )
+}
+
 pub(super) fn apply_fixture(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     let mut diagnostics = Vec::new();
     if request.arguments.len() != 2 {

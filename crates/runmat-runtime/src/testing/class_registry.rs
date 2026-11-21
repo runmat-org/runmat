@@ -201,7 +201,13 @@ fn register_test_records() {
 
 fn register_test_case() {
     let methods = qualification_methods()
-        .chain(["addTeardown", "applyFixture", "log", "onFailure"])
+        .chain([
+            "addTeardown",
+            "applyFixture",
+            "getSharedTestFixtures",
+            "log",
+            "onFailure",
+        ])
         .map(|name| {
             (
                 name.into(),
@@ -210,7 +216,7 @@ fn register_test_case() {
                     name: name.into(),
                     is_static: false,
                     is_abstract: false,
-                    is_sealed: false,
+                    is_sealed: name == "getSharedTestFixtures",
                     access: MemberAccess::Public,
                     function_name: format!("{TEST_CASE_CLASS}.{name}"),
                     implicit_class_argument: None,

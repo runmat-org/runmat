@@ -87,6 +87,25 @@ pub(super) const TEMPORARY_FOLDER_FIXTURE: BuiltinDocumentation = BuiltinDocumen
     media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
+pub(super) const SHARED_FIXTURES: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.TestCase.getSharedTestFixtures"),
+    slug: Some("matlab.unittest.TestCase.getSharedTestFixtures"),
+    summary: "Read the shared fixture handles selected for a test.",
+    description: "Inside a class-based test, call `testCase.getSharedTestFixtures()` to read its active shared fixtures. Pass a fully qualified class name to select fixtures of that class.",
+    keywords: &["test", "shared fixtures", "prebuilt fixtures"],
+    related: &["matlab.unittest.fixtures.PathFixture", "testrunner"],
+    sections: &[BuiltinDocumentationSection { heading: "Selected fixtures", paragraphs: &[
+        "The result retains the active handles, including a compatible prebuilt instance when the runner uses one. No match returns an empty fixture array. A fixture added by `applyFixture` does not appear in this result.",
+        "RunMat currently supports shared and prebuilt PathFixture instances in the local selected runner.",
+    ] }],
+    examples: &[],
+    example_exemption: Some("The Core shared PathFixture integration fixture exercises both accessor forms."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB getSharedTestFixtures", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testcase.getsharedtestfixtures.html") }],
+    media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
 pub(super) const APPLY_FIXTURE: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog,
     title: Some("matlab.unittest.TestCase.applyFixture"), slug: Some("matlab.unittest.TestCase.applyFixture"),

@@ -158,6 +158,7 @@ impl RunMatSession {
             false,
             false,
             None,
+            None,
         )
         .await
     }
@@ -170,6 +171,7 @@ impl RunMatSession {
         retain_exceptions: bool,
         record_passing: bool,
         local_artifacts: Option<runmat_runtime::testing::LocalTestArtifacts>,
+        prebuilt_fixtures: Option<runmat_runtime::execution::RootedValue>,
     ) -> Result<CoreTestRun, TestDomainError> {
         let (mut discovery, order) = selection.select(self.discover_tests(snapshot)?)?;
         self.configure_test_snapshot(snapshot)?;
@@ -177,6 +179,17 @@ impl RunMatSession {
         let catalog = TestSourceCatalog::from_snapshot(snapshot);
         let control =
             InvocationControl::default().with_cancellation(self.interrupt_handle().token());
+        let prebuilt = match &prebuilt_fixtures {
+            Some(value) => runmat_runtime::testing::RetainedPathFixture::capture_prebuilt(
+                self.runtime_context(),
+                value.value(),
+            )
+            .map_err(|error| TestDomainError::InvalidField {
+                field: "PrebuiltFixtures",
+                reason: error.to_string(),
+            })?,
+            None => Vec::new(),
+        };
         let shared = SharedFixtures::materialize(self, &catalog, &mut discovery, &control).await?;
         let plan =
             discovery.into_plan_with_local_shared_fixtures("runmat-core", &shared.retained)?;
@@ -245,8 +258,9 @@ impl RunMatSession {
         );
         for (suite, group, test) in scheduled {
             active_shared
-                .select(&fixture_runtime, shared.group(&group.id))
+                .select(&fixture_runtime, shared.group(&group.id), &prebuilt)
                 .await?;
+            executor.bind_shared_fixture_receivers(active_shared.retained_receivers());
             let case = LifecycleCase {
                 context: TestExecutionContext {
                     run_id: plan.run_id.clone(),
@@ -374,6 +388,7 @@ mod tests {
             Some(&mut |result| reported.push((result.test_id.clone(), result.state))),
             false,
             false,
+            None,
             None,
         ))
         .unwrap();

@@ -9,24 +9,29 @@ mod records;
 mod services;
 mod runner_text;
 
+pub(crate) use crate::builtins::testing::fixtures::{
+    empty_test_fixture_array, prebuilt_fixture_members,
+};
+#[doc(hidden)]
+pub use crate::builtins::testing::fixtures::{ActivePathFixture, RetainedPathFixture};
 pub use artifacts::{
     CapturedTestArtifact, CapturedTestArtifactDirectory, LocalTestArtifactReceipt,
     LocalTestArtifacts, ReservedTestArtifactDirectory,
 };
-#[doc(hidden)]
-pub use crate::builtins::testing::fixtures::{ActivePathFixture, RetainedPathFixture};
 pub use class_registry::ensure_testing_classes;
 pub(crate) use constraint_equality::constraint_values_equal;
 pub(crate) use context::current_diagnostic_source;
 pub(crate) use context::evaluate_selected_figure_diagnostic;
 pub(crate) use context::record_runtime_path_restore;
+pub(crate) use context::selected_shared_fixture_receivers;
 pub(crate) use context::try_register_failure_figure;
 pub(crate) use context::ContextState;
 pub use context::TestDiagnosticInstructionScope;
 pub use context::{
     active_test_context, ensure_runtime_teardown_available, ensure_runtime_teardown_available_in,
     install_test_context, install_test_context_in, record_runtime_teardown, record_test_command,
-    ActiveTestContext, RuntimeTeardownAction, RuntimeTeardownInvocation, TestContextGuard, TestContextHandle,
+    ActiveTestContext, RuntimeTeardownAction, RuntimeTeardownInvocation, TestContextGuard,
+    TestContextHandle,
 };
 pub(crate) use context::{
     evaluate_active_failure_callbacks, record_passing_diagnostic, register_failure_callback,

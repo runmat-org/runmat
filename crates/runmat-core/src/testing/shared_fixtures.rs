@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use runmat_runtime::context::RuntimeContext;
+use runmat_runtime::execution::RootedValue;
 use runmat_runtime::testing::{ActivePathFixture, RetainedPathFixture};
 use runmat_test::descriptor::{FixtureDescriptor, FixtureScope, SharedFixtureDeclaration};
 use runmat_test::discovery::{MaterializationKind, MaterializationRequest, TestDiscovery};
@@ -173,6 +175,7 @@ impl SharedFixtures {
 pub(super) struct ActiveSharedFixtures<'a> {
     compared: &'a [RetainedPathFixture],
     active: Vec<ActivePathFixture<'a>>,
+    receivers: Rc<[RootedValue]>,
 }
 
 impl<'a> ActiveSharedFixtures<'a> {
@@ -180,6 +183,7 @@ impl<'a> ActiveSharedFixtures<'a> {
         &mut self,
         runtime: &RuntimeContext,
         fixtures: &'a [RetainedPathFixture],
+        prebuilt: &'a [RetainedPathFixture],
     ) -> Result<(), TestDomainError> {
         // A consecutive selected class with the same setup contract shares
         // the actual retained instance and its live scope.
@@ -196,17 +200,27 @@ impl<'a> ActiveSharedFixtures<'a> {
         for fixture in fixtures {
             self.active.push(
                 fixture
-                    .activate(runtime, &[])
+                    .activate(runtime, prebuilt)
                     .await
                     .map_err(|error| invalid(error.to_string()))?,
             );
         }
         self.compared = fixtures;
+        self.receivers = self
+            .active
+            .iter()
+            .map(ActivePathFixture::retained_receiver)
+            .collect();
         Ok(())
+    }
+
+    pub(super) fn retained_receivers(&self) -> Rc<[RootedValue]> {
+        Rc::clone(&self.receivers)
     }
 
     pub(super) fn finish(&mut self) -> Result<(), TestDomainError> {
         self.compared = &[];
+        self.receivers = Rc::default();
         let mut failed = None;
         while let Some(fixture) = self.active.pop() {
             if let Err(error) = fixture.finish() {

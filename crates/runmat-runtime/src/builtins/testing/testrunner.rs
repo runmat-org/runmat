@@ -15,6 +15,7 @@ const TEST_RUNNER_CLASS: runmat_types::StaticClassIdentity =
 const TEXT_OUTPUT_PROPERTY: &str = "__runmat_runner_text_output";
 const RECORD_LOGGING_PROPERTY: &str = "__runmat_runner_record_logging";
 const ARTIFACTS_ROOT_PROPERTY: &str = "ArtifactsRootFolder";
+const PREBUILT_FIXTURES_PROPERTY: &str = "PrebuiltFixtures";
 const JUNIT_FILENAME_PROPERTY: &str = "__runmat_junit_filename";
 const JUNIT_DETAIL_PROPERTY: &str = "__runmat_junit_detail";
 const XML_PLUGIN_CLASS: runmat_types::StaticClassIdentity =
@@ -393,6 +394,13 @@ async fn new_runner(
     let runner = crate::execution::RootedValue::in_optional_context(runner, runtime)?;
     let plugins = crate::execution::structure::cell::from_values(runtime, &[1, 0], &[])?;
     set_runner_property(runtime, runner.value(), "Plugins", &plugins)?;
+    let fixtures = crate::testing::empty_test_fixture_array(runtime)?;
+    set_runner_property(
+        runtime,
+        runner.value(),
+        PREBUILT_FIXTURES_PROPERTY,
+        &fixtures,
+    )?;
     // Preserve test execution in a host with no temporary-directory grant.
     // The host can still select an explicit writable root before running.
     let temporary_directory = {
@@ -578,7 +586,7 @@ async fn run(
     {
         return Err(runner_error("TestRunner.run requires a TestRunner handle"));
     }
-    let (plugins, mut output, artifact_root) = runmat_gc::gc_with_value(&handle.target, |target| {
+    let selected_runner = runmat_gc::gc_with_value(&handle.target, |target| {
         let Value::Object(object) = target else {
             return Err(runner_error("TestRunner handle target is invalid"));
         };
@@ -621,11 +629,22 @@ async fn run(
                     ..DiagnosticRecordingSettings::default()
                 }),
                 artifacts_root: None,
+                prebuilt_fixtures: None,
             },
             object.property(ARTIFACTS_ROOT_PROPERTY).cloned(),
+            object.property(PREBUILT_FIXTURES_PROPERTY).cloned(),
         ))
     })
     .map_err(|error| runner_error(format!("failed to read test runner: {error}")))??;
+    let (plugins, mut output, artifact_root, prebuilt_fixtures) = selected_runner;
+    if let Some(value) = prebuilt_fixtures {
+        let _scope = runtime.as_ref().map(crate::context::RuntimeContext::enter);
+        crate::testing::prebuilt_fixture_members(&value)?;
+        output.prebuilt_fixtures = Some(crate::execution::RootedValue::in_optional_context(
+            value,
+            runtime.as_ref(),
+        )?);
+    }
     if let Some(root) = artifact_root {
         let root = scalar_text(runtime.as_ref(), &root)?;
         if root.as_str().contains('\0') {

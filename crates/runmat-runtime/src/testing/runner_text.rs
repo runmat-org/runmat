@@ -141,6 +141,7 @@ pub struct TestRunnerOutput {
     pub text: Option<RunnerTextOutput>,
     pub recording: Option<DiagnosticRecordingSettings>,
     pub artifacts_root: Option<runmat_value::Utf8Text>,
+    pub prebuilt_fixtures: Option<crate::execution::RootedValue>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -171,6 +172,7 @@ impl TestRunnerOutput {
                 ..DiagnosticRecordingSettings::default()
             }),
             artifacts_root: None,
+            prebuilt_fixtures: None,
         }
     }
 }

@@ -9073,6 +9073,9 @@ __runmat_wasm_register_builtin_temporary_folder_fixture();
     // @runmat-wasm-registration-v2	builtin	matlab.unittest.TestCase.applyFixture	some	default	crate::builtins::testing::fixtures::fixture
     crate :: builtins :: testing :: fixtures :: fixture ::
 __runmat_wasm_register_builtin_apply_fixture();
+    // @runmat-wasm-registration-v2	builtin	matlab.unittest.TestCase.getSharedTestFixtures	some	default	crate::builtins::testing::fixtures::fixture
+    crate :: builtins :: testing :: fixtures :: fixture ::
+__runmat_wasm_register_builtin_get_shared_test_fixtures();
     // @runmat-wasm-registration-v2	builtin	matlab.unittest.TestCase.addTeardown	some	default	crate::builtins::testing::fixtures::teardown
     crate :: builtins :: testing :: fixtures :: teardown ::
 __runmat_wasm_register_builtin_add_teardown();

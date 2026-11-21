@@ -147,6 +147,10 @@ pub fn standard_class_declaration(identity: &ClassIdentity) -> Option<ExternalCl
                     name: "ArtifactsRootFolder".into(),
                     attributes: PropertyAttributes::default(),
                 },
+                ExternalPropertyDeclaration {
+                    name: "PrebuiltFixtures".into(),
+                    attributes: PropertyAttributes::default(),
+                },
             ],
             methods: [
                 ("withDefaultPlugins", true),

@@ -27,20 +27,31 @@ const PATH_INPUT: &[BuiltinParamDescriptor] = &[
     },
 ];
 const NO_INPUTS: &[BuiltinParamDescriptor] = &[];
+const TEST_CASE_RECEIVER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "testCase",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "TestCase or subclass in an active test lifecycle.",
+};
 const RECEIVER_AND_FIXTURE: &[BuiltinParamDescriptor] = &[
-    BuiltinParamDescriptor {
-        name: "testCase",
-        ty: BuiltinParamType::Any,
-        arity: BuiltinParamArity::Required,
-        default: None,
-        description: "TestCase or subclass in an active test lifecycle.",
-    },
+    TEST_CASE_RECEIVER,
     BuiltinParamDescriptor {
         name: "fixture",
         ty: BuiltinParamType::Any,
         arity: BuiltinParamArity::Required,
         default: None,
         description: "Handle fixture object.",
+    },
+];
+const SHARED_INPUTS: &[BuiltinParamDescriptor] = &[
+    TEST_CASE_RECEIVER,
+    BuiltinParamDescriptor {
+        name: "fixtureClassName",
+        ty: BuiltinParamType::StringScalar,
+        arity: BuiltinParamArity::Optional,
+        default: None,
+        description: "Fully qualified concrete fixture class to select.",
     },
 ];
 const TEARDOWN_INPUTS: &[BuiltinParamDescriptor] = &[
@@ -96,6 +107,11 @@ const APPLY_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescri
     inputs: RECEIVER_AND_FIXTURE,
     outputs: OBJECT_OUTPUT,
 }];
+const SHARED_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
+    label: "fixtures = getSharedTestFixtures(testCase, fixtureClassName)",
+    inputs: SHARED_INPUTS,
+    outputs: OBJECT_OUTPUT,
+}];
 const TEARDOWN_SIGNATURES: &[BuiltinSignatureDescriptor] = &[BuiltinSignatureDescriptor {
     label: "addTeardown(testCase, teardownFcn, input, ...)",
     inputs: TEARDOWN_INPUTS,
@@ -128,6 +144,12 @@ pub const TEMPORARY_FOLDER_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescri
 };
 pub const APPLY_FIXTURE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
     signatures: APPLY_SIGNATURES,
+    output_mode: BuiltinOutputMode::Fixed,
+    completion_policy: BuiltinCompletionPolicy::MethodOnly,
+    errors: FIXTURE_ERRORS,
+};
+pub const SHARED_FIXTURES_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
+    signatures: SHARED_SIGNATURES,
     output_mode: BuiltinOutputMode::Fixed,
     completion_policy: BuiltinCompletionPolicy::MethodOnly,
     errors: FIXTURE_ERRORS,
@@ -268,9 +290,22 @@ pub const ADD_TEARDOWN_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinitio
     purity: BuiltinPurity::Impure,
 });
 
+pub const SHARED_FIXTURES_CATALOG_ENTRY: BuiltinCatalogEntry = entry(EntryDefinition {
+    name: "matlab.unittest.TestCase.getSharedTestFixtures",
+    docs: documentation::SHARED_FIXTURES,
+    descriptor: &SHARED_FIXTURES_DESCRIPTOR,
+    infer: inference::get_shared_test_fixtures,
+    effects: &[EffectKind::EnvironmentRead, EffectKind::MayThrow],
+    capabilities: &[],
+    async_behavior: BuiltinAsyncBehavior::NeverSuspends,
+    environment_effect: None,
+    purity: BuiltinPurity::DeterministicReadOnly,
+});
+
 pub(super) const ENTRIES: &[&BuiltinCatalogEntry] = &[
     &PATH_FIXTURE_CATALOG_ENTRY,
     &TEMPORARY_FOLDER_FIXTURE_CATALOG_ENTRY,
     &APPLY_FIXTURE_CATALOG_ENTRY,
     &ADD_TEARDOWN_CATALOG_ENTRY,
+    &SHARED_FIXTURES_CATALOG_ENTRY,
 ];

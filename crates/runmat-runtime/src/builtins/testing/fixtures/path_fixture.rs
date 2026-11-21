@@ -3,7 +3,7 @@ use crate::execution::RootedValue;
 use crate::{BuiltinResult, RuntimeError};
 use runmat_value::{ObjectInstance, Value};
 
-use super::fixture::PATH_FIXTURE_CLASS;
+use super::fixture::{FIXTURE_CLASS, PATH_FIXTURE_CLASS};
 use crate::builtins::common::path_state::TestPathFixtureScope;
 use crate::builtins::common::validation::value_text_scalar_string;
 use crate::builtins::io::repl_fs::{addpath, genpath};
@@ -27,7 +27,71 @@ pub struct RetainedPathFixture {
     configuration: PathConfiguration,
 }
 
+pub(crate) fn empty_test_fixture_array(
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<RootedValue> {
+    use crate::execution::object_array::{Class, ObjectArrayConstruction};
+    ObjectArrayConstruction::new(
+        runtime,
+        Class::Name(FIXTURE_CLASS.display_name()),
+        0,
+        &[1, 0],
+        std::iter::empty(),
+        true,
+    )?
+    .finish()
+}
+
+pub(crate) fn prebuilt_fixture_members(value: &Value) -> BuiltinResult<&[Value]> {
+    let members = match value {
+        Value::HandleObject(_) => std::slice::from_ref(value),
+        Value::ObjectArray(array)
+            if fixture_vector(array.shape())
+                && crate::class_registry::is_class_or_subclass(
+                    array.class_name(),
+                    &FIXTURE_CLASS.owned(),
+                ) =>
+        {
+            array.data()
+        }
+        Value::Tensor(array)
+            if array.shape() == [0, 0]
+                && array.numeric_dtype() == runmat_value::NumericDType::F64 =>
+        {
+            &[]
+        }
+        _ => return Err(path_error("PrebuiltFixtures must be a Fixture vector")),
+    };
+    if members.iter().any(|fixture| {
+        !matches!(fixture, Value::HandleObject(handle)
+            if crate::is_handle_valid(handle)
+                && crate::class_registry::is_class_or_subclass(&handle.class_name, &FIXTURE_CLASS.owned()))
+    }) {
+        return Err(path_error("PrebuiltFixtures must contain live Fixture handles"));
+    }
+    Ok(members)
+}
+
+fn fixture_vector(shape: &[usize]) -> bool {
+    let rows = shape.first().copied().unwrap_or(1);
+    let columns = shape.get(1).copied().unwrap_or(1);
+    shape.iter().skip(2).all(|&extent| extent == 1)
+        && (rows == 1 || columns == 1 || (rows == 0 && columns == 0))
+}
+
 impl RetainedPathFixture {
+    pub fn capture_prebuilt(runtime: &RuntimeContext, values: &Value) -> BuiltinResult<Vec<Self>> {
+        let _scope = runtime.enter();
+        crate::testing::ensure_testing_classes();
+        prebuilt_fixture_members(values)?
+            .iter()
+            .filter(|fixture| {
+                matches!(fixture, Value::HandleObject(handle) if handle.class_name.is(PATH_FIXTURE_CLASS))
+            })
+            .map(|fixture| Self::capture(runtime, fixture))
+            .collect()
+    }
+
     pub fn capture(runtime: &RuntimeContext, fixture: &Value) -> BuiltinResult<Self> {
         let _scope = runtime.enter();
         let Value::HandleObject(handle) = fixture else {
@@ -106,6 +170,10 @@ pub struct ActivePathFixture<'fixture> {
 }
 
 impl ActivePathFixture<'_> {
+    pub fn retained_receiver(&self) -> RootedValue {
+        self.fixture.receiver.clone()
+    }
+
     pub fn receiver(&self) -> &Value {
         self.fixture.receiver()
     }
