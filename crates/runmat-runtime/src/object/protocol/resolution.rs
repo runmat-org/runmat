@@ -288,14 +288,10 @@ pub fn resolve_object_protocol(
     if crate::indexing::object::half::payload(base).is_some() {
         return Ok(None);
     }
-    if let Value::Object(object) = base {
-        if let Some(layout) = object.bootstrapped_value_class() {
-            let runtime = crate::context::legacy::active();
-            crate::class_registry::validate_bootstrapped_value_class(runtime.as_ref(), layout)?;
-            if layout == runmat_value::BootstrappedValueClass::MatlabRelease {
-                return Ok(None);
-            }
-        }
+    if crate::class_registry::validate_bootstrapped_value_receiver(None, base)?
+        == Some(runmat_value::BootstrappedValueClass::MatlabRelease)
+    {
+        return Ok(None);
     }
     let Some(class) = crate::object::indexing::class_name_from_base(base).cloned() else {
         return Ok(None);

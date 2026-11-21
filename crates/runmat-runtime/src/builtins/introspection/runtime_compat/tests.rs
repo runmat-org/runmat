@@ -89,6 +89,22 @@ fn release_object_charges_its_finite_result_and_preserves_cancel_origin() {
         error.identifier(),
         Some("RunMat:parallel:InfrastructureFailure")
     );
+    let error = block_on(
+        crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+            &runtime,
+            alias.clone(),
+            "Release".to_owned(),
+            vec![],
+            1,
+            None,
+            None,
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.identifier(),
+        Some("RunMat:parallel:InfrastructureFailure")
+    );
     let error = block_on(crate::object::resolve::store_member_in_context(
         &runtime,
         alias.clone(),
@@ -262,7 +278,7 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
                 original_date,
             )
             .unwrap();
-            let handle = matfile_builtin(
+            let mut handle = matfile_builtin(
                 Some(writer.clone()),
                 path.clone(),
                 builtin_arguments(vec![Value::from("Writable"), Value::Bool(true)]),
@@ -270,7 +286,7 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
             .await
             .unwrap();
             for (name, report) in [("saved", saved), ("current", live)] {
-                handle
+                handle = handle
                     .with_owned_async(|value| {
                         matfile_subsasgn(
                             Some(writer.clone()),
@@ -289,9 +305,13 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
         let class = RELEASE_CLASS.owned();
         let issuance =
             crate::class_registry::issue_builtin_class_in_context(&reader, &class).unwrap();
-        let handle = matfile_builtin(Some(reader.clone()), path, builtin_arguments(vec![]))
-            .await
-            .unwrap();
+        let handle = matfile_builtin(
+            Some(reader.clone()),
+            path.clone(),
+            builtin_arguments(vec![]),
+        )
+        .await
+        .unwrap();
         let loaded = handle
             .with_owned_async(|value| matfile_subsref(Some(reader.clone()), value, member("saved")))
             .await
@@ -304,6 +324,9 @@ fn release_object_mat_round_trip_preserves_saved_types_in_a_fresh_session() {
         assert_eq!(value.property("Stage"), Some(&Value::from("release")));
         assert_eq!(value.property("Update"), Some(&Value::Num(3.0)));
         assert_release_date(value.property("Date").unwrap(), (2024, 9, 6));
+        let handle = matfile_builtin(Some(reader.clone()), path, builtin_arguments(vec![]))
+            .await
+            .unwrap();
         let current = handle
             .with_owned_async(|value| {
                 matfile_subsref(Some(reader.clone()), value, member("current"))

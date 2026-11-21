@@ -433,7 +433,8 @@ mod tests {
 
     #[test]
     fn selected_receiver_copies_share_facts_without_reclassifying_plain_objects() {
-        let class = ClassIdentity::new("SelectedBase").expect("class");
+        let layout = crate::BootstrappedValueClass::MatlabRelease;
+        let class = layout.identity().owned();
         let issuer = Arc::new(());
         let definition = Arc::new(FunctionDefinitionOwner::default());
         let constructor = BoundFunctionBinding::local(
@@ -491,10 +492,15 @@ mod tests {
             ObjectPersistencePayloadKind::SelectedClass
         );
         assert_eq!(
-            ObjectInstance::new(class).persistence_payload_kind(),
+            ObjectInstance::new(class.clone()).persistence_payload_kind(),
             ObjectPersistencePayloadKind::PlainValue
         );
-        let mut attached = ObjectInstance::new("SelectedBase");
+        let mut canonical =
+            ObjectInstance::new(class.clone()).with_bootstrapped_value_class(layout);
+        assert!(!canonical.try_attach_selected_class(Rc::clone(&facts)));
+        assert_eq!(canonical.bootstrapped_value_class(), Some(layout));
+        assert!(canonical.selected_class().is_none());
+        let mut attached = ObjectInstance::new(class);
         assert!(attached.try_attach_selected_class(Rc::clone(&facts)));
         assert!(Rc::ptr_eq(
             attached.selected_class().expect("attached facts"),
