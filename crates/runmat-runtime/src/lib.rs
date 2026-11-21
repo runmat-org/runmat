@@ -1373,8 +1373,10 @@ pub async fn call_super_method(
         super_class_identity,
         method_name,
         args,
+        1,
     )
-    .await
+    .await?
+    .try_map_owned(require_single_sequence, |error| error.into_runtime_error())
 }
 
 pub async fn call_super_method_in_context(
@@ -1384,12 +1386,35 @@ pub async fn call_super_method_in_context(
     method_name: runmat_types::MethodName,
     args: Vec<Value>,
 ) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    call_super_method_sequence_in_context(
+        runtime,
+        class_identity,
+        super_class_identity,
+        method_name,
+        args,
+        1,
+    )
+    .await?
+    .try_map_owned(require_single_sequence, |error| error.into_runtime_error())
+}
+
+/// Execute the exact superclass method with the caller's output demand.
+/// A no-output override can delegate without requesting a synthetic value.
+pub async fn call_super_method_sequence_in_context(
+    runtime: &crate::context::RuntimeContext,
+    class_identity: runmat_types::ClassIdentity,
+    super_class_identity: runmat_types::ClassIdentity,
+    method_name: runmat_types::MethodName,
+    args: Vec<Value>,
+    requested_outputs: usize,
+) -> crate::BuiltinResult<crate::execution::RootedValueSequence> {
     call_super_method_with_selected_runtime(
         Some(runtime),
         class_identity,
         super_class_identity,
         method_name,
         args,
+        requested_outputs,
     )
     .await
 }
@@ -1400,7 +1425,8 @@ async fn call_super_method_with_selected_runtime(
     super_class_identity: runmat_types::ClassIdentity,
     method_name: runmat_types::MethodName,
     args: Vec<Value>,
-) -> crate::BuiltinResult<crate::execution::RootedValue> {
+    requested_outputs: usize,
+) -> crate::BuiltinResult<crate::execution::RootedValueSequence> {
     let _argument_roots = crate::execution::RootedValueLease::for_values(args.iter())
         .map_err(|error| error.into_runtime_error())?;
     if let Some(facts) = args
@@ -1416,6 +1442,7 @@ async fn call_super_method_with_selected_runtime(
             &method_name,
             args,
             facts,
+            requested_outputs,
         )
         .await;
     }
@@ -1456,7 +1483,7 @@ async fn call_super_method_with_selected_runtime(
         runtime,
         &method.function_name,
         &args,
-        1,
+        requested_outputs,
     )
     .await
     else {
@@ -1466,7 +1493,7 @@ async fn call_super_method_with_selected_runtime(
                 .build(),
         );
     };
-    result?.try_map_owned(require_single_sequence, |error| error.into_runtime_error())
+    result
 }
 
 // handle-object builtins removed for now

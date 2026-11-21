@@ -4802,6 +4802,12 @@ classdef A
       v = 3;
     end
   end
+  methods (Access=protected)
+    function mark(obj, inputs)
+      assert(nargout == 0);
+      assert(inputs == 17);
+    end
+  end
 end
 "#,
     )
@@ -4814,12 +4820,35 @@ classdef B < A
     function v = f(obj)
       v = f@A(obj) + 4;
     end
+    function mark(obj, inputs)
+      if inputs == 17
+        mark@A(obj, inputs);
+      else
+        args = {inputs};
+        mark@A(obj, args{:});
+      end
+    end
   end
 end
 "#,
     )
     .expect("write class source");
-    std::fs::write(tmp.path().join("main.m"), "b = B(); v = b.f();").expect("write script source");
+    std::fs::write(
+        tmp.path().join("main.m"),
+        r#"
+b = B();
+v = b.f();
+b.mark(17);
+caught = false;
+try
+    b.mark(18);
+catch err
+    caught = strcmp(err.identifier, 'RunMat:assertion:failed');
+end
+assert(caught);
+"#,
+    )
+    .expect("write script source");
 
     let mut session = RunMatSession::with_options(false, false).expect("session init");
     let source_path = tmp.path().join("main.m");
