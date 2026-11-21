@@ -127,11 +127,12 @@ pub(super) fn infer(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallI
         ("BlockSize", double()),
     ]);
     let mut fact = object(
-        StaticClassIdentity::new("parquetDatastore"),
+        super::PARQUET_DATASTORE_CLASS,
         &projection.into_iter().collect::<Vec<_>>(),
     );
     if let ValueKindFact::Object(object) = &mut fact.kind {
         object.properties_complete = complete;
+        object.handle_semantics = Some(true);
     }
     finish_fixed(entry, request, fact, diagnostics)
 }

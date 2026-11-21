@@ -450,7 +450,54 @@ pub(crate) async fn parquet_datastore_builtin(
         ("BlockSize", block_size),
     ];
     fields.extend(projection.properties()?);
-    construct_descriptor_object(runtime.as_ref(), PARQUET_DATASTORE_CLASS, &fields)
+    use crate::context::host_allocation::{host_allocation_runtime_error, CapturedHostAllocation};
+    use crate::execution::{
+        object::{construct_object_from_fields_with_native, ObjectNativeInitialization},
+        RootedValue,
+    };
+    let session = runtime
+        .as_ref()
+        .map(|runtime| {
+            let allocation = CapturedHostAllocation::capture(runtime).map_err(|source| {
+                host_allocation_runtime_error(
+                    Some(runtime),
+                    "RunMat:parquetDatastore:HostAllocation",
+                    "parquetDatastore: cursor allocation authority is unavailable",
+                    source,
+                )
+            })?;
+            // Metadata remains constructible in a finite session. Its cursor
+            // cannot later adopt the unrestricted Arrow decoder by rebinding.
+            Ok::<_, crate::RuntimeError>(
+                (!allocation.is_managed()).then(|| runtime.session_lease()),
+            )
+        })
+        .transpose()?
+        .flatten();
+    let descriptor = construct_object_from_fields_with_native(
+        runtime.as_ref(),
+        PARQUET_DATASTORE_CLASS.display_name(),
+        fields.iter().map(|(name, value)| (*name, value)),
+        Some(ObjectNativeInitialization::ParquetDatastoreCursor(
+            runmat_value::ParquetDatastoreCursor::new(session),
+        )),
+    )?;
+    let target = runmat_gc::gc_allocate_rooted(descriptor.value().clone()).map_err(|source| {
+        crate::runtime_error::semantic_error_with_source(
+            "RunMat:parquetDatastore:Allocation",
+            "parquetDatastore: could not allocate the datastore receiver",
+            source,
+        )
+    })?;
+    let handle = RootedValue::in_optional_context(
+        Value::HandleObject(runmat_value::HandleRef {
+            class_name: PARQUET_DATASTORE_CLASS.owned(),
+            target: target.handle(),
+            valid: true,
+        }),
+        runtime.as_ref(),
+    )?;
+    Ok(handle.into_value_and_lease().0)
 }
 
 fn construct_descriptor_object(

@@ -1,7 +1,7 @@
 //! Evaluate built-in Parquet datastore plans through the shared Arrow importer.
 use super::{
     allocation_error, error,
-    input::{filesystem, locations, resolve_locations, BatchAuthority},
+    input::{filesystem, locations, BatchAuthority},
     suffix::Suffix,
 };
 use crate::builtins::table::{
@@ -17,37 +17,40 @@ use runmat_types::EffectKind;
 use runmat_value::{DeferredTallPlan, ObjectInstance, Value};
 use std::{path::PathBuf, sync::Weak};
 
+pub(super) mod cursor;
+
 pub(super) fn capture(
     runtime: &RuntimeContext,
     allocation: &CapturedHostAllocation,
-    descriptor: ObjectInstance,
+    receiver: &Value,
 ) -> BuiltinResult<DeferredTallPlan> {
     let _scope = runtime.enter();
-    let input = SelectedPinnedInputView::capture().map_err(|source| filesystem("tall", source))?;
+    let descriptor = cursor::snapshot(receiver, "tall")?;
     let _batch_size = descriptor_batch_rows(runtime, &descriptor, "tall")?;
     let controls = DatastoreProjectionOptions::from_descriptor(&descriptor)?;
-    let generation = input
-        .input_generation()
-        .map_err(|source| filesystem("tall", source))?;
-    let paths = resolve_locations(&input, &descriptor)?;
-    let descriptor = Value::Object(descriptor);
-    runmat_value::validate_no_transient_sequence(&descriptor).map_err(|source| {
+    let (transaction, source) = cursor::begin(runtime, allocation, &descriptor, "tall")?;
+    let authority = BatchAuthority::selected(runtime, allocation, &source.generation)?;
+    let retained = Value::Object(descriptor.clone());
+    runmat_value::validate_no_transient_sequence(&retained).map_err(|source| {
         crate::runtime_error::semantic_error_with_source(
             "RunMat:tall:InvalidSource",
             "tall: cannot retain a transient parquet source",
             source,
         )
     })?;
-    allocation
-        .check(runtime)
-        .map_err(|source| allocation_error(runtime, "tall", source))?;
-    Ok(DeferredTallPlan::parquet_datastore(
+    let plan = DeferredTallPlan::parquet_datastore(
         runtime.session_lease(),
-        descriptor,
-        generation,
-        paths,
+        retained,
+        source.generation.clone(),
+        source.paths.clone(),
         controls.output_class(),
-    ))
+    );
+    cursor::before_publication(&authority, receiver, &descriptor, "tall")?;
+    drop(authority);
+    transaction
+        .observe(source)
+        .map_err(|cause| cursor::owner_error("tall", cause))?;
+    Ok(plan)
 }
 
 pub(super) async fn evaluate(
@@ -92,6 +95,7 @@ pub(super) async fn evaluate(
                 &controls,
                 &mut binding,
                 batch_size,
+                None,
                 &check,
             ))
             .await?;
@@ -115,26 +119,26 @@ pub(super) async fn read_all(
     runtime
         .service_ports()
         .require_selected_local_effect(EffectKind::FilesystemRead)?;
-    let Value::Object(descriptor) = source.value() else {
-        return Err(invalid("readall"));
-    };
-    descriptor_batch_rows(runtime, descriptor, "readall")?;
-    DatastoreProjectionOptions::from_descriptor(descriptor)?;
-    let input =
-        SelectedPinnedInputView::capture().map_err(|source| filesystem("readall", source))?;
-    let generation = input
-        .input_generation()
-        .map_err(|source| filesystem("readall", source))?;
-    let paths = resolve_locations(&input, descriptor)?;
-    evaluate(
+    let descriptor = cursor::snapshot(source.value(), "readall")?;
+    descriptor_batch_rows(runtime, &descriptor, "readall")?;
+    let (transaction, captured) = cursor::begin(runtime, allocation, &descriptor, "readall")?;
+    let authority = BatchAuthority::selected(runtime, allocation, &captured.generation)?;
+    let retained = Value::Object(descriptor.clone());
+    let table = evaluate(
         runtime,
         allocation,
-        source.value(),
-        &generation,
-        &paths,
+        &retained,
+        &captured.generation,
+        &captured.paths,
         None,
     )
-    .await
+    .await?;
+    cursor::before_publication(&authority, source.value(), &descriptor, "readall")?;
+    drop(authority);
+    transaction
+        .observe(captured)
+        .map_err(|cause| cursor::owner_error("readall", cause))?;
+    Ok(table)
 }
 
 fn descriptor_batch_rows(
@@ -149,7 +153,7 @@ fn descriptor_batch_rows(
     .ok_or_else(|| invalid(caller))?;
     if !descriptor.is_class(PARQUET_DATASTORE_CLASS)
         || descriptor.selected_class().is_some()
-        || descriptor.has_native_payload()
+        || descriptor.parquet_datastore_cursor().is_none()
         || descriptor.dynamic_property_count() != 0
         || descriptor.property("Files").is_none()
         || !issuance.is_current_in_context(runtime)

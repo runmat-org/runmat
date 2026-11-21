@@ -112,6 +112,10 @@ pub use object::{
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,
     NumericFactorValidation, OrthogonalFactorData,
 };
+pub use object::{
+    ParquetDatastoreCursor, ParquetDatastoreCursorError, ParquetDatastorePosition,
+    ParquetDatastoreSource, ParquetDatastoreTransaction,
+};
 pub use runmat_types::{ForeignAffinity, ForeignLifetime, ForeignOwnership, ForeignTypeIdentity};
 pub use sequence::{
     validate_output_count, ValueSequence, ValueSequenceError, ValueSequenceKind,

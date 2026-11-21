@@ -69,7 +69,7 @@ pub const PARQUET_DATASTORE_DESCRIPTOR: BuiltinDescriptor = BuiltinDescriptor {
                 BuiltinParamDescriptor { name: "files", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "File specification retained without reading, expanding, or validating its location." },
                 BuiltinParamDescriptor { name: "Name,Value", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Variadic, default: None, description: "ReadSize, BlockSize, VariableNames, SelectedVariableNames, VariableNamingRule, OutputType, and RowTimes." },
             ],
-            outputs: &[BuiltinParamDescriptor { name: "descriptor", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar host value descriptor; not a live iterator or UI handle." }],
+            outputs: &[BuiltinParamDescriptor { name: "ds", ty: BuiltinParamType::Any, arity: BuiltinParamArity::Required, default: None, description: "Scalar Parquet datastore handle; aliases share one session-local cursor." }],
         },
     ],
     output_mode: BuiltinOutputMode::Fixed,

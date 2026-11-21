@@ -18,34 +18,46 @@ pub(super) fn resolve_locations(
     input: &SelectedPinnedInputView,
     descriptor: &ObjectInstance,
 ) -> BuiltinResult<Vec<PathBuf>> {
-    let invalid = || {
-        error(
-            "tall",
-            "RunMat:tall:PinnedLocation",
-            "expected explicit file or folder paths in the selected immutable inventory",
-        )
-    };
+    resolve_authored_locations(input, &authored_locations(descriptor)?)
+}
+
+pub(super) fn authored_locations(descriptor: &ObjectInstance) -> BuiltinResult<Vec<String>> {
     let locations = super::super::super::parsing::string_list(
-        descriptor.property("Files").ok_or_else(invalid)?,
+        descriptor.property("Files").ok_or_else(invalid_location)?,
     )?;
     if locations.is_empty() {
-        return Err(invalid());
+        return Err(invalid_location());
     }
+    Ok(locations)
+}
+
+pub(super) fn resolve_authored_locations(
+    input: &SelectedPinnedInputView,
+    locations: &[String],
+) -> BuiltinResult<Vec<PathBuf>> {
     locations
-        .into_iter()
+        .iter()
         .map(|location| {
             if location.trim().is_empty() || location.contains('*') || location.contains("://") {
-                return Err(invalid());
+                return Err(invalid_location());
             }
             let path = input
-                .resolve_path(Path::new(&location))
+                .resolve_path(Path::new(location))
                 .map_err(|source| filesystem("tall", source))?;
             if path.to_str().is_none() {
-                return Err(invalid());
+                return Err(invalid_location());
             }
             Ok(path)
         })
         .collect()
+}
+
+fn invalid_location() -> RuntimeError {
+    error(
+        "tall",
+        "RunMat:tall:PinnedLocation",
+        "expected explicit file or folder paths in the selected immutable inventory",
+    )
 }
 
 pub(super) struct BatchAuthority<'a> {

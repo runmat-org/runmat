@@ -1,0 +1,108 @@
+use crate::*;
+use runmat_types::{CallInference, CallRequest, EffectKind, ValueFact, ValueKindFact};
+
+const RECEIVER: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "ds",
+    ty: BuiltinParamType::Any,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "The exact selected native Parquet datastore handle.",
+};
+const AVAILABLE: BuiltinParamDescriptor = BuiltinParamDescriptor {
+    name: "tf",
+    ty: BuiltinParamType::LogicalArray,
+    arity: BuiltinParamArity::Required,
+    default: None,
+    description: "True if the original selection contains unread rows.",
+};
+const TOO_MANY_OUTPUTS: BuiltinErrorDescriptor = BuiltinErrorDescriptor {
+    code: "RM.PARQUET_DATASTORE.TOO_MANY_OUTPUTS",
+    identifier: Some("RunMat:parquetDatastore:TooManyOutputs"),
+    when: "The caller requests more outputs than the method returns.",
+    message: "too many output arguments",
+};
+const DOC: BuiltinDocumentation = BuiltinDocumentation {
+    title: None,
+    slug: None,
+    examples: &[],
+    example_exemption: Some("The native cursor fixture supplies exact immutable Parquet inputs."),
+    ..super::documentation::DOCUMENTATION
+};
+
+pub const PARQUET_DATASTORE_HASDATA_ENTRY: BuiltinCatalogEntry = method(
+    "parquetDatastore.hasdata",
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "tf = hasdata(ds)",
+            inputs: &[RECEIVER],
+            outputs: &[AVAILABLE],
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::MethodOnly,
+        errors: &[TOO_MANY_OUTPUTS],
+    },
+    infer_hasdata,
+    &[
+        EffectKind::FilesystemRead,
+        EffectKind::EnvironmentRead,
+        EffectKind::EnvironmentWrite,
+        EffectKind::MaySuspend,
+        EffectKind::MayThrow,
+    ],
+);
+
+pub const PARQUET_DATASTORE_RESET_ENTRY: BuiltinCatalogEntry = method(
+    "parquetDatastore.reset",
+    &BuiltinDescriptor {
+        signatures: &[BuiltinSignatureDescriptor {
+            label: "reset(ds)",
+            inputs: &[RECEIVER],
+            outputs: &[],
+        }],
+        output_mode: BuiltinOutputMode::Fixed,
+        completion_policy: BuiltinCompletionPolicy::MethodOnly,
+        errors: &[TOO_MANY_OUTPUTS],
+    },
+    infer_reset,
+    &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
+);
+
+const fn method(
+    name: &'static str,
+    descriptor: &'static BuiltinDescriptor,
+    inference: fn(&CallRequest, &BuiltinCatalogEntry) -> CallInference,
+    effects: &'static [EffectKind],
+) -> BuiltinCatalogEntry {
+    let mut entry = super::super::contract::entry(super::super::contract::Definition {
+        provenance: BuiltinCatalogProvenance::new(file!(), module_path!()),
+        name,
+        category: "io/tabular",
+        documentation: DOC,
+        descriptor,
+        inference,
+        extensions: &[],
+        integer_capabilities: &[],
+        integer_audit: Some(&BuiltinIntegerAuditDescriptor {
+            kind: BuiltinIntegerAuditKind::NotApplicable,
+            canonical_builtin: None,
+            notes: "These methods accept a datastore receiver and inspect or reset its selected cursor.",
+        }),
+    });
+    entry.contract.purity = BuiltinPurity::Impure;
+    entry.contract.effects = effects;
+    entry.placement.portability = BuiltinPortability::NativeOnly;
+    entry
+}
+
+fn infer_hasdata(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    crate::catalog::inference::finish_fixed(
+        entry,
+        request,
+        ValueFact::scalar(ValueKindFact::Logical),
+        Vec::new(),
+    )
+}
+
+fn infer_reset(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    crate::catalog::inference::finish_fixed_outputs(entry, request, Vec::new(), Vec::new())
+}

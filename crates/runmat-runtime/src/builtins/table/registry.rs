@@ -51,7 +51,11 @@ pub fn ensure_table_class_registered() {
         let mut parquet_properties = vec!["Files"];
         parquet_properties
             .extend(runmat_builtins::ParquetDatastoreControl::ALL.map(|field| field.label()));
-        register_plain_object_class(PARQUET_DATASTORE_CLASS, &parquet_properties);
+        register_descriptor_class(
+            PARQUET_DATASTORE_CLASS,
+            &parquet_properties,
+            Some(standard::HANDLE),
+        );
         register_plain_object_class(UITABLE_CLASS, &["Data", "ColumnName", "RowName"]);
     });
 }
@@ -106,6 +110,14 @@ fn register_tabular_class(name: runmat_types::StaticClassIdentity) {
 }
 
 fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property_names: &[&str]) {
+    register_descriptor_class(name, property_names, None);
+}
+
+fn register_descriptor_class(
+    name: runmat_types::StaticClassIdentity,
+    property_names: &[&str],
+    parent: Option<runmat_types::StaticClassIdentity>,
+) {
     let mut properties = HashMap::new();
     for property_name in property_names {
         properties.insert(
@@ -128,9 +140,13 @@ fn register_plain_object_class(name: runmat_types::StaticClassIdentity, property
             display: None,
             events: Default::default(),
             name: name.into(),
-            parent: None,
+            parent: parent.map(runmat_types::StaticClassIdentity::owned),
             properties,
-            methods: HashMap::new(),
+            methods: if name == PARQUET_DATASTORE_CLASS {
+                crate::class_registry::standard_runtime_methods(name)
+            } else {
+                HashMap::new()
+            },
         },
     );
 }

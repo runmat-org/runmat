@@ -2911,6 +2911,8 @@ mod tests {
                 "onCleanup",
                 "open",
                 "openfig",
+                "parquetDatastore.hasdata",
+                "parquetDatastore.reset",
                 "pathsep",
                 "pattern",
                 "pattern.plus",

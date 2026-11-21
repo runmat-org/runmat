@@ -29,6 +29,24 @@ pub(in crate::builtins::table) struct PinnedParquetBatches<'a> {
 }
 
 impl<'a> PinnedParquetBatches<'a> {
+    pub(in crate::builtins::table) async fn first_available_group(
+        file: &SelectedPinnedFile<'_>,
+        first_group: usize,
+        first_row: usize,
+        check: &impl Fn() -> BuiltinResult<()>,
+    ) -> BuiltinResult<Option<usize>> {
+        let metadata = footer(file, check).await?;
+        for (group, row_group) in metadata.row_groups().iter().enumerate().skip(first_group) {
+            check()?;
+            let rows = usize::try_from(row_group.num_rows()).map_err(decode)?;
+            let row = if group == first_group { first_row } else { 0 };
+            if row < rows {
+                return Ok(Some(group));
+            }
+        }
+        Ok(None)
+    }
+
     pub(in crate::builtins::table) async fn open(
         runtime: &RuntimeContext,
         allocation: &CapturedHostAllocation,
@@ -36,6 +54,7 @@ impl<'a> PinnedParquetBatches<'a> {
         controls: &DatastoreProjectionOptions,
         binding: &mut Option<ParquetDatastoreBinding>,
         batch_rows: Option<usize>,
+        exact_group: Option<usize>,
         check: &impl Fn() -> BuiltinResult<()>,
     ) -> BuiltinResult<Self> {
         require_ordinary(runtime, allocation)?;
@@ -55,7 +74,11 @@ impl<'a> PinnedParquetBatches<'a> {
             *binding = Some(first);
             result
         };
-        let row_groups = selected_row_groups(decoder.metadata().num_row_groups(), &options)?;
+        let row_groups = match exact_group {
+            Some(group) if group < decoder.metadata().num_row_groups() => vec![group],
+            Some(_) => return Err(invalid_argument("Parquet row group is no longer selected")),
+            None => selected_row_groups(decoder.metadata().num_row_groups(), &options)?,
+        };
         let mut decoder = decoder
             .with_projection(projection.mask())
             .with_row_groups(row_groups);

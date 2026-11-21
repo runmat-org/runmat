@@ -16,6 +16,7 @@ mod native;
 mod numeric_factor;
 pub mod optimization_model;
 pub mod optimization_variable;
+mod parquet_datastore;
 mod payload;
 mod selected_class;
 mod tall;
@@ -57,6 +58,10 @@ pub use numeric_factor::{
     DenseOrthogonalFactorData, FactorPermutation, NativeDenseFactorMatrix,
     NumericFactorBufferAdoption, NumericFactorCandidate, NumericFactorData, NumericFactorKind,
     NumericFactorValidation, OrthogonalFactorData,
+};
+pub use parquet_datastore::{
+    ParquetDatastoreCursor, ParquetDatastoreCursorError, ParquetDatastorePosition,
+    ParquetDatastoreSource, ParquetDatastoreTransaction,
 };
 use payload::{ObjectPayload, SharedObjectPayload};
 pub use selected_class::{

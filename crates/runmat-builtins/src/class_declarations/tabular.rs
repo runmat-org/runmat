@@ -2,6 +2,32 @@
 use super::*;
 
 pub(super) fn declaration(identity: &ClassIdentity) -> Option<ExternalClassDeclaration> {
+    if identity.is(crate::PARQUET_DATASTORE_CLASS) {
+        return Some(ExternalClassDeclaration {
+            name: identity.qualified_name(),
+            parent: Some(standard::HANDLE.owned().qualified_name()),
+            kind: ClassKind::Handle,
+            is_sealed: false,
+            is_abstract: false,
+            properties: std::iter::once("Files")
+                .chain(crate::ParquetDatastoreControl::ALL.map(|control| control.label()))
+                .map(|name| ExternalPropertyDeclaration {
+                    name: name.into(),
+                    attributes: PropertyAttributes::default(),
+                })
+                .collect(),
+            methods: ["hasdata", "reset"]
+                .into_iter()
+                .map(|method| {
+                    public_instance_method(
+                        crate::PARQUET_DATASTORE_CLASS,
+                        StaticMethodName::new(method),
+                    )
+                })
+                .collect(),
+            array_shape: None,
+        });
+    }
     if identity.is(standard::TABULAR) {
         return Some(ExternalClassDeclaration {
             name: identity.qualified_name(),

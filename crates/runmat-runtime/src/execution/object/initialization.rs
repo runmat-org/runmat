@@ -13,6 +13,7 @@ pub(crate) enum ObjectNativeInitialization<'a> {
     GraphicsReceiver(GraphicsReceiverRef),
     NumericFactor(&'a runmat_value::NumericFactorData),
     AnalyzerReport(runmat_value::AnalyzerReportEvidence),
+    ParquetDatastoreCursor(runmat_value::ParquetDatastoreCursor),
 }
 impl ObjectNativeInitialization<'_> {
     pub(super) fn additional_quote(
@@ -25,6 +26,10 @@ impl ObjectNativeInitialization<'_> {
             ),
             Self::AnalyzerReport(report) => (
                 ExactObjectBuilder::analyzer_report_native_requested_bytes(report)?,
+                1,
+            ),
+            Self::ParquetDatastoreCursor(_) => (
+                ExactObjectBuilder::parquet_datastore_cursor_requested_bytes(),
                 1,
             ),
             _ => (0, 0),
@@ -48,6 +53,9 @@ impl ObjectNativeInitialization<'_> {
             Self::AnalyzerReport(report) => {
                 return builder.try_set_analyzer_report_evidence(report, permit)
             }
+            Self::ParquetDatastoreCursor(cursor) => {
+                return builder.try_set_parquet_datastore_cursor(cursor, permit)
+            }
         })
     }
     pub(super) fn install_ordinary(self, object: ObjectInstance) -> ObjectInstance {
@@ -60,6 +68,7 @@ impl ObjectNativeInitialization<'_> {
             Self::GraphicsReceiver(value) => object.with_graphics_receiver(value),
             Self::NumericFactor(value) => object.with_numeric_factor_data(value.clone()),
             Self::AnalyzerReport(report) => object.with_analyzer_report_evidence(report),
+            Self::ParquetDatastoreCursor(cursor) => object.with_parquet_datastore_cursor(cursor),
         }
     }
 }

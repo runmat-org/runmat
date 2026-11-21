@@ -7,7 +7,7 @@ use runmat_builtins::{READALL_DESCRIPTOR, READALL_TOO_MANY_OUTPUTS};
     name = "readall",
     context = true,
     binding_variant = "default",
-    builtin_path = "crate::builtins::table::builtins::tall"
+    builtin_path = "crate::builtins::table::builtins::tall::read_all"
 )]
 pub(crate) async fn readall_builtin(
     runtime: Option<RuntimeContext>,
@@ -20,11 +20,9 @@ pub(crate) async fn readall_builtin(
         "readall",
         runtime.as_ref(),
     )?;
-    let Value::Object(descriptor) = &source else {
-        return Err(invalid("expected a selected parquetDatastore descriptor"));
-    };
-    if !descriptor.is_class(PARQUET_DATASTORE_CLASS) {
-        return Err(invalid("expected a selected parquetDatastore descriptor"));
+    if !matches!(&source, Value::HandleObject(handle) if handle.class_name.is(PARQUET_DATASTORE_CLASS))
+    {
+        return Err(invalid("expected a selected parquetDatastore handle"));
     }
     let options = options.view();
     match options.len() {

@@ -175,6 +175,98 @@ async fn verify_projection(runtime: &RuntimeContext, paths: &Value) {
     }
 }
 
+async fn verify_cursor(runtime: &RuntimeContext, paths: &Value) -> RootedValue {
+    use crate::object::dispatch::call_method_or_member_index_with_fallback_in_context as method;
+    use runmat_execution::{CancellationReason, CancellationSource};
+    let owner = crate::call_builtin_async_in_context(
+        runtime,
+        "parquetDatastore",
+        std::slice::from_ref(paths),
+    )
+    .await
+    .unwrap();
+    let alias = RootedValue::in_context(owner.value().clone(), runtime).unwrap();
+    let hasdata = |value: Value| async move {
+        let result = method(runtime, value, "hasdata".into(), Vec::new(), 1, None, None)
+            .await
+            .unwrap()
+            .try_into_single()
+            .unwrap();
+        assert!(matches!(result.value(), Value::Bool(_)));
+        matches!(result.value(), Value::Bool(true))
+    };
+    let first_id = |result: &RootedValue| {
+        let Value::Object(rows) = result.value() else {
+            panic!("Parquet rows")
+        };
+        let columns = crate::builtins::table::table_variables_ref(rows)
+            .unwrap()
+            .unwrap();
+        let Some(Value::Tensor(ids)) = columns.fields.get("id") else {
+            panic!("typed ids")
+        };
+        ids.numeric_value_at(0).unwrap()
+    };
+    assert!(hasdata(owner.value().clone()).await);
+    let armed = CancellationSource::new();
+    let cancelled = runtime.clone().with_cancellation_token(armed.token());
+    let refused = cursor::methods::read_group(&cancelled, &alias, || {
+        armed.cancel(CancellationReason::User);
+    })
+    .await
+    .unwrap_err();
+    assert!(crate::runtime_error::error_has_control_cancellation_origin(
+        &refused
+    ));
+    for expected in [0, 2, 4, 5] {
+        let batch = cursor::methods::read_group(runtime, &alias, || {})
+            .await
+            .unwrap();
+        assert_eq!(
+            first_id(&batch),
+            NumericScalar::from(IntValue::U64(FIRST + expected))
+        );
+    }
+    assert!(!hasdata(owner.value().clone()).await);
+    method(
+        runtime,
+        alias.value().clone(),
+        "reset".into(),
+        Vec::new(),
+        0,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    assert!(hasdata(owner.value().clone()).await);
+    assert_eq!(
+        first_id(
+            &cursor::methods::read_group(runtime, &owner, || {})
+                .await
+                .unwrap()
+        ),
+        NumericScalar::from(IntValue::U64(FIRST))
+    );
+    let foreign = RuntimeContext::new(Rc::new(crate::execution::RuntimeExecutionService::new()));
+    let refused = method(
+        &foreign,
+        alias.value().clone(),
+        "hasdata".into(),
+        Vec::new(),
+        1,
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused.identifier(),
+        Some("RunMat:parquetDatastore:ForeignSession")
+    );
+    owner
+}
+
 #[test]
 fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types() {
     let _lock = runmat_filesystem::provider_override_lock();
@@ -226,18 +318,13 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
             PinnedContent::File { version_id, .. } => version_id.clone(),
             _ => unreachable!(),
         };
-        let provider = Arc::new(
-            PinnedFsProvider::new(
-                base.clone(),
-                InputManifest {
-                    snapshot_id: "parquet-fixture".into(),
-                    entries,
-                },
-            )
-            .unwrap(),
-        );
+        let manifest = InputManifest {
+            snapshot_id: "parquet-fixture".into(),
+            entries,
+        };
+        let provider = Arc::new(PinnedFsProvider::new(base.clone(), manifest.clone()).unwrap());
         let selected = scope.pinned(provider).unwrap();
-        selected
+        let cursor = selected
             .run(async {
                 let paths = Value::StringArray(
                     StringArray::new(
@@ -287,6 +374,7 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                     }
                 }
                 verify_projection(&runtime, &paths).await;
+                let cursor = verify_cursor(&runtime, &paths).await;
                 let folder = call(&runtime, "parquetDatastore", &[Value::from("datasets")])
                     .await
                     .unwrap();
@@ -343,6 +431,30 @@ fn pinned_parquet_tail_crosses_files_and_row_groups_without_losing_integer_types
                 assert!(call(&runtime, "readall", &[ds.value().clone()])
                     .await
                     .is_err());
+                cursor
+            })
+            .await
+            .unwrap();
+        let replacement = scope
+            .pinned(Arc::new(
+                PinnedFsProvider::new(base.clone(), manifest).unwrap(),
+            ))
+            .unwrap();
+        replacement
+            .run(async {
+                let error =
+                    crate::object::dispatch::call_method_or_member_index_with_fallback_in_context(
+                        &runtime,
+                        cursor.value().clone(),
+                        "reset".into(),
+                        Vec::new(),
+                        0,
+                        None,
+                        None,
+                    )
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.identifier(), Some("RunMat:tall:StaleInput"));
             })
             .await
             .unwrap();

@@ -4295,9 +4295,14 @@ fn parquet_datastore_records_supported_double_controls_and_rejects_unknown_optio
         Value::Num(1_000_000.0),
     ]))
     .expect("parquet datastore");
-    let Value::Object(datastore) = datastore else {
+    let Value::HandleObject(datastore) = datastore else {
         panic!("expected parquet datastore object");
     };
+    let datastore = runmat_gc::gc_with_value(&datastore.target, |value| match value {
+        Value::Object(object) if object.parquet_datastore_cursor().is_some() => object.clone(),
+        _ => panic!("Parquet datastore must carry its exact cursor"),
+    })
+    .unwrap();
     assert_eq!(
         datastore.properties().get("ReadSize"),
         Some(&Value::Num(32.0))
