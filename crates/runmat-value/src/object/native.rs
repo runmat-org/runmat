@@ -17,7 +17,7 @@ use super::{
 use crate::optimization_model::PreparedOptimizationNative;
 use crate::{ExactArrayClaimPromotionError, SharedStorageIdentity};
 use crate::{ExactHostAllocationClaim, ExactHostAllocationPermit, ExactHostNumericAllocationError};
-use crate::{ForeignRef, HalfArray, RowFilter, Value};
+use crate::{ForeignRef, HalfArray, RowFilter, StringElement, Value};
 #[path = "native/warm_start.rs"]
 mod warm_start;
 
@@ -131,6 +131,7 @@ pub(super) enum NativeObjectPayload {
     GraphicsReceiver(GraphicsReceiverRef),
     UiStyle(UiStyleIssuer),
     WebViewerReceiver,
+    MatlabProjectInspection(MatlabProjectInspection),
     NumericFactor(SharedNativeState<NumericFactorData>),
     AnalyzerReport(SharedNativeState<AnalyzerReportEvidence>),
     FeaMeshLocations(std::sync::Arc<[super::FeaMeshLocation]>),
@@ -149,6 +150,27 @@ pub(super) struct UiStyleIssuer(Weak<()>);
 impl PartialEq for UiStyleIssuer {
     fn eq(&self, other: &Self) -> bool {
         self.0.ptr_eq(&other.0)
+    }
+}
+
+/// A closed inspection's contents confer no authority without both the
+/// issuing session and the original, still-live inspection owner.
+#[derive(Clone)]
+pub(super) struct MatlabProjectInspection {
+    root: StringElement,
+    session: Weak<()>,
+    owner: Weak<()>,
+}
+
+impl std::fmt::Debug for MatlabProjectInspection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MatlabProjectInspection").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for MatlabProjectInspection {
+    fn eq(&self, other: &Self) -> bool {
+        self.session.ptr_eq(&other.session) && self.owner.ptr_eq(&other.owner)
     }
 }
 
@@ -271,6 +293,7 @@ impl NativeObjectPayload {
             Self::GraphicsReceiver(value) => Self::GraphicsReceiver(value.clone()),
             Self::UiStyle(value) => Self::UiStyle(value.clone()),
             Self::WebViewerReceiver => Self::WebViewerReceiver,
+            Self::MatlabProjectInspection(value) => Self::MatlabProjectInspection(value.clone()),
             Self::NumericFactor(value) => Self::NumericFactor(value.clone()),
             Self::AnalyzerReport(value) => Self::AnalyzerReport(value.clone()),
             Self::FeaMeshLocations(value) => Self::FeaMeshLocations(value.clone()),
@@ -302,6 +325,7 @@ pub enum ObjectPersistencePayloadKind {
     GraphicsReceiver,
     UiStyle,
     WebViewerReceiver,
+    MatlabProjectInspection,
     NumericFactor,
     AnalyzerReport,
     FeaMeshLocations,
@@ -327,6 +351,7 @@ impl Trace for NativeObjectPayload {
             | Self::TcpAuthority(_)
             | Self::GraphicsReceiver(_)
             | Self::UiStyle(_)
+            | Self::MatlabProjectInspection(_)
             | Self::WebViewerReceiver => {}
             Self::NumericFactor(_) | Self::AnalyzerReport(_) | Self::Half(_)
             | Self::FeaMeshLocations(_) => {}
@@ -554,6 +579,9 @@ impl ObjectInstance {
             Some(NativeObjectPayload::UiStyle(_)) => ObjectPersistencePayloadKind::UiStyle,
             Some(NativeObjectPayload::WebViewerReceiver) => {
                 ObjectPersistencePayloadKind::WebViewerReceiver
+            }
+            Some(NativeObjectPayload::MatlabProjectInspection(_)) => {
+                ObjectPersistencePayloadKind::MatlabProjectInspection
             }
             Some(NativeObjectPayload::NumericFactor(_)) => {
                 ObjectPersistencePayloadKind::NumericFactor
@@ -795,6 +823,30 @@ impl ObjectInstance {
             self.generation().native_payload.as_ref(),
             Some(NativeObjectPayload::WebViewerReceiver)
         )
+    }
+
+    #[doc(hidden)]
+    pub fn with_matlab_project_inspection(
+        self,
+        root: StringElement,
+        session: Weak<()>,
+        owner: Weak<()>,
+    ) -> Self {
+        self.with_native(NativeObjectPayload::MatlabProjectInspection(
+            MatlabProjectInspection { root, session, owner },
+        ))
+    }
+
+    #[doc(hidden)]
+    pub fn matlab_project_inspection_root(&self, session: &Weak<()>) -> Option<&StringElement> {
+        let NativeObjectPayload::MatlabProjectInspection(inspection) =
+            self.generation().native_payload.as_ref()?
+        else {
+            return None;
+        };
+        let _live_owner = inspection.owner.upgrade()?;
+        let _live_session = inspection.session.upgrade()?;
+        inspection.session.ptr_eq(session).then_some(&inspection.root)
     }
 
     pub fn with_memmap_receiver(self, receiver: MemmapReceiverState) -> Self {

@@ -29,6 +29,12 @@ pub async fn isvalid_builtin(
         );
     }
     match &v {
+        #[cfg(not(target_arch = "wasm32"))]
+        Value::HandleObject(handle) if handle.class_name == runmat_types::standard::MATLAB_PROJECT => {
+            Ok(Value::Bool(runtime.as_ref().is_some_and(|runtime| {
+                runtime.matlab_project_inspection_is_live(handle)
+            })))
+        }
         Value::HandleObject(handle) if handle.class_name == HTML_VIEWER => {
             Ok(Value::Bool(runtime.as_ref().is_some_and(|runtime| {
                 runtime.web_viewer_receiver_is_live(handle)

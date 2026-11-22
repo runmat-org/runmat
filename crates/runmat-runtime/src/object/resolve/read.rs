@@ -325,6 +325,10 @@ async fn load_scalar_member_with_context(
                 Ok::<Value, crate::RuntimeError>(v)
             } else if let Some(v) = obj.property(&field) {
                 Ok(v.clone())
+            } else if let Some(error) =
+                crate::context::missing_build_plan_project(obj.class_name(), &field)
+            {
+                Err(error)
             } else if let Some((p2, owner)) =
                 lookup_property(&runmat_types::MemberName::from(field.as_str()))
             {

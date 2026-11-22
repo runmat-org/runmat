@@ -11,6 +11,54 @@ use runmat_runtime::{
 use runmat_value::Value;
 use std::{cell::RefCell, rc::Rc};
 
+/// Inspect only the provider and CWD admitted by this ordinary interpreter.
+/// An unavailable scan cannot change the Plan's descriptive root or make
+/// an apparent empty Project. No project is opened during construction.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) async fn standalone_location(
+    runtime: RuntimeContext,
+) -> runmat_runtime::BuiltinResult<runmat_runtime::context::StandaloneBuildPlanLocation> {
+    use crate::build_tool::{
+        check_task_admission, probe_standalone_folder, require_task_admission_workspace,
+    };
+    use runmat_runtime::context::StandaloneBuildPlanLocation;
+    use runmat_types::EffectKind;
+    use std::path::Path;
+
+    let root_error = |error: std::io::Error| {
+        runmat_runtime::build_runtime_error(format!("cannot read the Plan root folder: {error}"))
+            .with_identifier("RunMat:buildplan:RootFolderUnavailable")
+            .with_builtin("buildplan")
+            .build()
+    };
+    let selected = runtime.scope(async {
+        require_task_admission_workspace(&runtime)?;
+        check_task_admission(&runtime)?;
+        for effect in [EffectKind::EnvironmentRead, EffectKind::FilesystemRead] {
+            runtime.service_ports().require_selected_local_effect(effect)?;
+        }
+        let (filesystem, _) =
+            runmat_filesystem::CapturedReadScope::capture_selected(&[Path::new(".")], None)
+                .map_err(root_error)?;
+        filesystem
+            .run(async {
+                let root = runmat_filesystem::current_dir().map_err(root_error)?;
+                let project = probe_standalone_folder(&root, &filesystem, &runtime)
+                    .await?
+                    .language_projection();
+                check_task_admission(&runtime)?;
+                Ok::<_, RuntimeError>(StandaloneBuildPlanLocation { root, project })
+            })
+            .await
+            .map_err(root_error)?
+    });
+    runtime
+        .cpu_cooperation()
+        .await_cancellable(selected)
+        .await
+        .map_err(|error| error.into_runtime_error_in_context(Some(&runtime)))?
+}
+
 pub(super) struct BuildFileAuthoring {
     file: SelectedBuildFile,
     drafts: RefCell<Vec<SelectedBuildPlanAuthoring>>,

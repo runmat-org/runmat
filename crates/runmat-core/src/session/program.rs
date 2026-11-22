@@ -137,6 +137,18 @@ impl RuntimeProgramService for SessionProgramService {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn inspect_standalone_build_plan(
+        &self,
+        runtime: RuntimeContext,
+    ) -> Option<
+        runmat_runtime::context::RuntimeServiceFuture<
+            runmat_runtime::BuiltinResult<runmat_runtime::context::StandaloneBuildPlanLocation>,
+        >,
+    > {
+        Some(Box::pin(build_plan::standalone_location(runtime)))
+    }
+
     fn freeze_executable(
         &self,
         origin: FunctionBindingOrigin,

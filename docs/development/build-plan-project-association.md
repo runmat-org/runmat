@@ -1,0 +1,157 @@
+# Retain the project associated with a BuildFile
+
+When Core captures a BuildFile, it checks the file's canonical parent and its
+ancestors in the captured read-only filesystem. It keeps the nearest project
+descriptor with the original BuildFile bytes and passes that same owner to the
+finalized Plan. Discovery uses folder ancestry and does not consult the
+project file list. The Plan's `RootFolder` is still
+the BuildFile's directory, even when the project root is higher up.
+
+MATLAB's [Plan reference](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan-class.html)
+defines `Project` separately from `RootFolder`. Its
+[run version history](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan.run.html)
+records support for BuildFiles in any project subfolder starting in R2025a.
+The [R2026a Project reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.html)
+describes accessing a project without opening it. Project discovery does not
+open or switch an active project, run startup or shutdown files, or change what
+the BuildFile can read or execute.
+
+## Recognize the descriptor pair
+
+The `*.prj` file has a `MATLABProject` document element in the MathWorks
+project namespace. Its sibling `resources/project/Project.xml` identifies the
+layout. MathWorks' [R2026a-generated files](https://github.com/mathworks/traction-emotor-control-software-architecture/tree/be4847eca805905bba4088bd9f334a2b1c0a8a5d)
+witness the fixed-path pair. The [pinned read-only MathWorks parser](https://github.com/mathworks/data-explorer-core/blob/v1.60.0/src/datamodel/parser/ProjectParser.ts)
+documents the other two layouts. Core recognizes each of these signals:
+
+| `Project.xml` document element | Definition layout |
+| --- | --- |
+| `Info` with `MetadataType="fixedPathV2"` | Fixed-path multi-file |
+| `Info` with `MetadataType="distributed"` | Multi-file |
+| `project` with no declared type or `MetadataType="monolithic"` | Single-file |
+
+Core validates the descriptor documents without resolving external XML entities or
+loading any paths from them. Its evidence contains the observed root, marker,
+layout, and digests of both documents. It does not parse the full project file
+inventory or claim that the filesystem remains unchanged after capture. It does
+not infer a layout from a damaged store. Neither a RunMat package manifest nor
+the R2026b `matlab.toml` project format supplies an R2026a association.
+
+## Use the captured authority
+
+The native provider searches for a unique marker without returning an entire
+directory listing. The attenuated read scope must remain active through each
+filesystem operation. A filtered or unqualified provider cannot certify that
+no marker exists; neither does a failed or denied scan. Core also refuses
+ambiguous markers, invalid XML, symlinks that redirect a descriptor, and unknown
+layouts. It caps directory scans at 16,384 visited entries, XML nesting at 256,
+and reads at 16 KiB for the marker and 16 MiB for the definition. Running out of budget produces
+an unavailable observation, not absence. Descriptor files need a provider
+that can read from a retained, size-bounded handle.
+
+An inline or portable BuildFile source has no captured filesystem observation.
+A captured BuildFile records a verified descriptor, an observed absence throughout the
+search, or a specific error with its path and I/O classification. Compilation
+uses that observation after the host installs its RunMat package graph. Plan
+authoring and the task runner keep the same BuildFile capture. They do not
+recheck a later CWD, file, or project registration when creating task context.
+
+## Project verified absence into the language
+
+Authoring and `TaskContext.Plan` now use the same projection from the original
+BuildFile capture. If the captured search confirms absence, the Plan stores a
+typed empty `matlab.project.Project` object array. The project class inherits
+`handle` as documented in the pinned reference. The runtime uses the [standard
+empty object shape](https://www.mathworks.com/help/matlab/ref/empty.html) of
+0-by-0. The exact empty shape returned by R2026a `Plan.Project` still needs a
+local MATLAB observation. Plan edits preserve this read-only property.
+
+A detected project without a retained inspection, or an unavailable observation, raises
+`RunMat:buildplan:ProjectUnavailable` when code reads the property. The runtime
+does not turn a failed or denied probe into absence. Outside BuildFile
+authoring, the native interpreter captures the current folder and its
+selected read scope for `buildplan()` or bare `buildplan`. It runs the same
+descriptor search from that folder without selecting a BuildFile. A confirmed
+absence produces the same typed empty array. No empty or standalone
+projection grants filesystem or lifecycle authority.
+
+## Select the original lifecycle for a positive result
+
+Each verified descriptor has its own identity and a weak lease on the
+discovering session. `SelectedBuildPlan::select_captured_project` asks the
+selected host for an already retained lifecycle owner for that exact capture.
+An equal path or equal descriptor digests cannot substitute for that identity.
+The capture records the original selection once; replacing the host or
+retiring its owner cannot make an old Plan follow a new owner. The selection
+does not keep the host, session, or lifecycle alive. Application hosts must
+provide their own lifecycle. Restricted executions cannot borrow it from the
+session's presenter.
+
+The selected view gets `RootFolder` from the captured root. Loaded state and
+read-only permission come from the lifecycle owner as separate observations.
+The [pinned Project reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.html)
+gives different values for `ReadOnly` in its description and closed-project
+example, so the descriptor cannot establish that property. Selection does
+not read the filesystem, open a project, run hooks,
+or replace a RunMat package graph.
+
+### Inspect a project from the native CLI
+
+Pass the absolute canonical project marker explicitly:
+
+```sh
+runmat buildtool --build-file /work/project/buildfile.m --matlab-project-file /work/project/example.prj --tasks
+```
+
+The marker must match the descriptor already captured with that exact BuildFile.
+The command checks the original read scope and marker before resolving RunMat
+packages. It does not open the supplied path again, search from a new current
+folder, or accept an unrelated marker with equal content.
+
+The standalone CLI holds a read-only inspection lease. It does not open a MATLAB
+project or run project startup or shutdown files. Core verifies that the
+authored Plan retained the inspection before it lists or runs tasks. Releasing
+the lease at command exit retires the observation; a later command must make
+its own capture. An installed application host or restricted invocation cannot
+use this standalone inspection route. The option does not change which files
+tasks can read or write.
+
+With this explicit CLI option, `Plan.Project` and
+`TaskContext.Plan.Project` share the one scalar, non-durable Project handle
+owned by the closed inspection. `RootFolder` reports the captured project
+root, and `ReadOnly` reports the CLI inspection policy. The
+[R2026a `isLoaded(proj)` query](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.isloaded.html)
+returns a logical scalar. It is false for this closed inspection. The query
+requires the original live scalar handle; an empty, foreign, or retired
+receiver cannot report a load state. `isvalid` checks the exact run session
+and inspection lease. Clearing a variable does not end the command's inspection.
+Command exit retires its value, and a later inspection cannot revive it.
+The closed inspection does not provide editing, a project inventory or an
+open-project lifecycle.
+
+The R2026a oracle still needs to establish how MATLAB's retained Project
+references compare and behave after close or reopen. Load other properties
+from the admitted descriptor store or a selected open-project owner. Keep
+opening and startup separate from lookup. The
+[R2026a `buildtool` reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/buildtool.html)
+specifies that the MATLAB session opens the containing project before
+authoring and leaves it open after the build. The
+[`Plan.load` reference](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan.load.html)
+also specifies opening before authoring. In contrast, [`Plan.run`](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.plan.run.html)
+closes a project that it opened for the build. The explicit RunMat CLI
+inspection does not implement these behaviors.
+
+The `function_file_excludes_primary_from_localfunctions` fixture checks native
+discovery and then exercises the empty property during actual selected
+BuildFile authoring and task execution, including after edits. The
+`captured_leaf_task_receives_typed_context_and_original_read_scope` fixture
+checks that an unqualified provider cannot return an apparent empty project.
+`selected_project_lifecycle_requires_the_exact_descriptor_session_and_host`
+checks both host-reported property states, equal-byte capture refusal, host
+and session replacement, and inspection lease retirement without rebinding.
+The CLI fixture `buildtool_lists_and_runs_the_nearest_selected_buildfile` checks
+inspection through the normal executable, property and load-status reads during
+authoring and task execution, clearing a handle variable, refusal of an unrelated marker,
+and a fresh invocation against the same descriptor. Its ordinary script uses the
+same CLI binary to check standalone typed-empty readback and to distinguish
+an unprojected folder from one with a detected or invalid descriptor.

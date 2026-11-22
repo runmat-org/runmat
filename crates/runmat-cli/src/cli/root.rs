@@ -606,6 +606,9 @@ pub enum Commands {
         /// Select a .m BuildFile or a directory containing buildfile.m
         #[arg(long, value_name = "PATH")]
         build_file: Option<PathBuf>,
+        /// Require the BuildFile's exact absolute canonical .prj marker for read-only inspection
+        #[arg(long = "matlab-project-file", value_name = "ABSOLUTE_PRJ")]
+        matlab_project_file: Option<PathBuf>,
         /// Task names in request order; omit them to run Plan.DefaultTasks
         #[arg(value_name = "TASK")]
         task_names: Vec<String>,

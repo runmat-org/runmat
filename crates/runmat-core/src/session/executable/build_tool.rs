@@ -4,12 +4,14 @@ use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
+#[cfg(not(target_arch = "wasm32"))]
+use runmat_runtime::context::MatlabProjectInspectionLease;
 use runmat_runtime::context::RuntimeContext;
 use runmat_runtime::execution::RootedValue;
 
 use crate::build_tool::{
-    check_task_admission, require_task_admission_workspace, AdmittedBuildTaskFunctions,
-    SelectedBuildFile, SelectedBuildPlan,
+    check_task_admission, probe_build_project, require_task_admission_workspace,
+    AdmittedBuildTaskFunctions, BuildProjectAssociation, SelectedBuildFile, SelectedBuildPlan,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::build_tool::{
@@ -68,6 +70,20 @@ impl RunMatSession {
         action: BuildToolAction,
         control: &InvocationControl,
     ) -> Result<BuildToolOutcome, RunError> {
+        self.execute_captured_build_tool_with_project_inspection(selected, action, None, control)
+            .await
+    }
+
+    /// Bind the explicit native marker before resolving packages or running
+    /// the BuildFile. This checks only its original capture.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn inspect_captured_build_tool_project(
+        &mut self,
+        selected: &SelectedBuildFileSource,
+        marker: &Path,
+        control: &InvocationControl,
+    ) -> Result<MatlabProjectInspectionLease, RunError> {
         self.require_build_tool_foreground(control)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
@@ -82,6 +98,80 @@ impl RunMatSession {
         }
         require_task_admission_workspace(&runtime)?;
         check_task_admission(&runtime)?;
+        // Reject a revoked or substituted original read selection. This
+        // check neither opens the supplied marker nor touches process CWD.
+        selected
+            .filesystem
+            .run(runtime.scope(async {
+                selected.filesystem.check_active_read()?;
+                if runmat_filesystem::current_provider().path_namespace()
+                    != runmat_filesystem::FsPathNamespace::NativeOs
+                {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "explicit MATLAB project inspection requires native path authority",
+                    ));
+                }
+                Ok::<(), std::io::Error>(())
+            }))
+            .await
+            .and_then(std::convert::identity)
+            .map_err(|error| build_file_error(error.to_string()))?;
+        ensure_invocation_allowed(control, &runtime)?;
+        match selected.project_association() {
+            BuildProjectAssociation::Present(project) => {
+                Ok(project.bind_explicit_local_inspection(&runtime, marker)?)
+            }
+            BuildProjectAssociation::Absent => Err(build_file_error(
+                "the selected BuildFile has no MATLAB project descriptor",
+            )),
+            BuildProjectAssociation::Unavailable(error) => Err(build_file_error(format!(
+                "cannot inspect the selected BuildFile project: {}",
+                error.cause()
+            ))),
+        }
+    }
+
+    /// Run the originally captured BuildFile with the optional exact local
+    /// inspection. Keep its lease through authoring and task execution.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[doc(hidden)]
+    pub async fn execute_captured_build_tool_with_project_inspection(
+        &mut self,
+        selected: SelectedBuildFileSource,
+        action: BuildToolAction,
+        inspection: Option<MatlabProjectInspectionLease>,
+        control: &InvocationControl,
+    ) -> Result<BuildToolOutcome, RunError> {
+        self.require_build_tool_foreground(control)?;
+        let external = control.cancellation();
+        let admission = self.admit_execution(external.as_ref());
+        let runtime = self
+            .runtime_context
+            .clone()
+            .with_cancellation_token(admission.token());
+        if selected.session != runtime.local_identity() {
+            return Err(build_file_error(
+                "selected BuildFile belongs to another session",
+            ));
+        }
+        require_task_admission_workspace(&runtime)?;
+        check_task_admission(&runtime)?;
+        if let Some(inspection) = &inspection {
+            let BuildProjectAssociation::Present(project) = selected.project_association() else {
+                return Err(build_file_error(
+                    "the selected BuildFile lost its project capture",
+                ));
+            };
+            if !project
+                .select(&runtime)?
+                .is_some_and(|project| inspection.owns(project))
+            {
+                return Err(build_file_error(
+                    "project inspection belongs to a different BuildFile capture",
+                ));
+            }
+        }
         if matches!(&action, BuildToolAction::Run(_)) {
             // The authoring function is executable user code. Refuse a
             // missing task root or unavailable isolation before invoking it;
@@ -101,6 +191,13 @@ impl RunMatSession {
             .compile_selected_build_file_source(selected, control)
             .await?;
         let plan = self.author_selected_build_file(&file, control).await?;
+        if let Some(inspection) = &inspection {
+            let association = plan
+                .select_captured_project(&runtime)?
+                .filter(|project| inspection.owns(project))
+                .ok_or_else(|| build_file_error("the authored Plan lost its selected project"))?;
+            association.read(&runtime)?;
+        }
         match action {
             BuildToolAction::List => {
                 let mut tasks = Vec::new();
@@ -143,16 +240,11 @@ impl RunMatSession {
             .runtime_context
             .clone()
             .with_cancellation_token(admission.token());
-        let (path, text, filesystem) = BuildToolReadSelection::capture(&runtime, explicit)?
+        let selected = BuildToolReadSelection::capture(&runtime, explicit)?
             .read(&runtime)
             .await?;
         ensure_invocation_allowed(control, &runtime)?;
-        Ok(SelectedBuildFileSource {
-            path,
-            text,
-            filesystem,
-            session: runtime.local_identity(),
-        })
+        Ok(selected)
     }
 
     /// Compile the primary bytes captured by the original session and provider.
@@ -168,6 +260,7 @@ impl RunMatSession {
             path,
             text,
             filesystem,
+            project,
             session,
         } = selected;
         if session != self.runtime_context.local_identity() {
@@ -187,8 +280,14 @@ impl RunMatSession {
             .await_cancellable(runtime.scope(filesystem.run(async {
                 check_task_admission(&runtime)?;
                 self.ensure_user_path_hydrated().await?;
-                self.compile_captured_build_file(&path, Some(text), &filesystem, control, &runtime)
-                    .await
+                self.compile_captured_build_file(
+                    &path,
+                    Some((text, project)),
+                    &filesystem,
+                    control,
+                    &runtime,
+                )
+                .await
             })))
             .await
             .map_err(|error| RunError::Runtime(error.into_runtime_error()))?
@@ -296,7 +395,7 @@ impl RunMatSession {
     async fn compile_captured_build_file(
         &mut self,
         path: &Path,
-        text: Option<String>,
+        captured: Option<(String, BuildProjectAssociation)>,
         filesystem: &runmat_filesystem::CapturedReadScope,
         control: &InvocationControl,
         runtime: &RuntimeContext,
@@ -306,24 +405,29 @@ impl RunMatSession {
             .project_handoff
             .as_ref()
             .map(|handoff| &handoff.project);
-        let (path, source) = match text {
-            Some(text) => (
+        let (path, source, association) = match captured {
+            Some((text, association)) => (
                 path.to_path_buf(),
                 ExecutableSource::from_selected_path_text(path, text, project)
                     .await
                     .map_err(build_file_error)?,
+                association,
             ),
-            None => ExecutableSource::capture_selected_path(path, project)
-                .await
-                .map_err(build_file_error)?,
+            None => {
+                let (path, source) = ExecutableSource::capture_selected_path(path, project)
+                    .await
+                    .map_err(build_file_error)?;
+                let association = probe_build_project(&path, filesystem, runtime).await?;
+                (path, source, association)
+            }
         };
         check_task_admission(runtime)?;
         let executable = self.compile_executable_unit(source, None).await?;
         ensure_invocation_allowed(control, runtime)?;
         check_task_admission(runtime)?;
         let file = SelectedBuildFile::from_executable(executable)
-            .map(|file| file.with_captured_path(path, filesystem.clone()))
-            .map_err(build_file_error)?;
+            .map_err(build_file_error)?
+            .with_captured_path(path, filesystem.clone(), association);
         ensure_invocation_allowed(control, runtime)?;
         Ok(file)
     }
@@ -560,26 +664,34 @@ impl BuildToolReadSelection {
     pub(in crate::session) async fn read(
         self,
         runtime: &RuntimeContext,
-    ) -> Result<(PathBuf, String, runmat_filesystem::CapturedReadScope), RunError> {
+    ) -> Result<SelectedBuildFileSource, RunError> {
         let Self {
             filesystem,
             start,
             explicit,
         } = self;
-        let (path, text) = runtime
+        let (path, text, project) = runtime
             .cpu_cooperation()
             .await_cancellable(runtime.scope(filesystem.run(async {
                 let path = locate_build_file(&start, explicit, runtime).await?;
                 check_task_admission(runtime)?;
-                ExecutableSource::capture_selected_path_text(&path)
+                let (path, text) = ExecutableSource::capture_selected_path_text(&path)
                     .await
-                    .map_err(build_file_error)
+                    .map_err(build_file_error)?;
+                let project = probe_build_project(&path, &filesystem, runtime).await?;
+                Ok::<_, RunError>((path, text, project))
             })))
             .await
             .map_err(|error| RunError::Runtime(error.into_runtime_error_in_context(Some(runtime))))?
             .map_err(|error| build_file_error(error.to_string()))??;
         check_task_admission(runtime)?;
-        Ok((path, text, filesystem))
+        Ok(SelectedBuildFileSource {
+            path,
+            text,
+            filesystem,
+            project,
+            session: runtime.local_identity(),
+        })
     }
 }
 

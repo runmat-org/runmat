@@ -451,6 +451,18 @@ impl FsProvider for SelectedFsProvider {
         self.require_absolute(path)?;
         self.inner.read_dir(path).await
     }
+    async fn unique_directory_entry_with_extension(
+        &self,
+        directory: &Path,
+        extension: &str,
+        maximum_entries: usize,
+    ) -> io::Result<Option<DirEntry>> {
+        self.require_read()?;
+        self.require_absolute(directory)?;
+        self.inner
+            .unique_directory_entry_with_extension(directory, extension, maximum_entries)
+            .await
+    }
     async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         self.require_read()?;
         self.require_absolute(path)?;

@@ -109,9 +109,11 @@ pub(crate) fn is_handle_valid(handle: &runmat_value::HandleRef) -> bool {
 }
 
 pub(crate) fn is_handle_target_valid(handle: &runmat_value::HandleRef) -> bool {
-    if handle.class_name == runmat_types::standard::HTML_VIEWER {
-        // Viewer liveness belongs to the explicitly selected runtime's tab
-        // registry. The ordinary object flag cannot attest to that authority.
+    if handle.class_name == runmat_types::standard::HTML_VIEWER
+        || handle.class_name == runmat_types::standard::MATLAB_PROJECT
+    {
+        // Selected receiver liveness requires the explicitly supplied
+        // Runtime. The ordinary object flag cannot attest to that authority.
         return false;
     }
     let target = runmat_gc::gc_with_value(&handle.target, |target| match target {

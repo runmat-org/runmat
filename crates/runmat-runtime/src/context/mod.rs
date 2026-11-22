@@ -5,7 +5,9 @@
 //! migrated through [`legacy`] and must not become new semantic dependencies.
 
 mod build_task_context;
-pub(crate) use build_task_context::is_installed_build_task_snapshot_class;
+pub(crate) use build_task_context::{
+    is_installed_build_task_snapshot_class, missing_build_plan_project,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use build_task_context::{
     normalize_plan_default_tasks, normalize_task_edit, plan_named_task, propose_named_task,
@@ -13,9 +15,11 @@ pub(crate) use build_task_context::{
     validate_plan_index_receiver, validate_task_index_receiver,
 };
 pub use build_task_context::{
-    build_task_callback_key, AuthoredBuildPlan, AuthoredBuildTask, BuildPlanSnapshot,
-    BuildTaskSnapshot,
+    build_task_callback_key, AuthoredBuildPlan, AuthoredBuildTask, BuildPlanProjectProjection,
+    BuildPlanSnapshot, BuildTaskSnapshot,
 };
+#[cfg(not(target_arch = "wasm32"))]
+pub use build_task_context::StandaloneBuildPlanLocation;
 mod cancellation_context;
 mod capability;
 pub(crate) mod gpu_device;
@@ -142,6 +146,13 @@ pub(crate) mod host_presentation;
 mod local_task_admission;
 mod local_tasks;
 mod managed_observations;
+mod matlab_project;
+#[cfg(not(target_arch = "wasm32"))]
+pub use matlab_project::MatlabProjectInspectionLease;
+pub use matlab_project::{
+    CapturedMatlabProject, MatlabProjectDescriptor, MatlabProjectLayout, MatlabProjectLifecycleOwner,
+    MatlabProjectLoadState, MatlabProjectProperties, MatlabProjectState, SelectedMatlabProject,
+};
 mod native_continuation;
 pub(crate) mod output_projection;
 pub(crate) mod overlay_storage;
