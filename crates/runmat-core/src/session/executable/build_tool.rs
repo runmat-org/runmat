@@ -334,15 +334,28 @@ impl RunMatSession {
         let filesystem = file
             .read_scope()
             .ok_or_else(|| build_file_error("selected BuildFile has no captured filesystem"))?;
+        let root = file
+            .captured_path()
+            .and_then(Path::parent)
+            .ok_or_else(|| build_file_error("selected BuildFile has no captured directory"))?;
         let scope = self.program_service.select_build_file(file)?;
         let invocation = crate::ProcedureInvocation {
             target: crate::ProcedureTarget::SemanticFunction(file.primary().function),
             arguments: Vec::new().into(),
             requested_outputs: 1,
         };
-        let output = filesystem
-            .run(self.invoke_executable(unit, invocation, control))
+        // An absolute source capture has no ambient CWD. Authored code still
+        // needs relative resolution (including the ordinary name resolver).
+        let output = runtime
+            .cpu_cooperation()
+            .await_cancellable(filesystem.run_with_default_directory(
+                root,
+                self.invoke_executable(unit, invocation, control),
+            ))
             .await
+            .map_err(|error| {
+                RunError::Runtime(error.into_runtime_error_in_context(Some(&runtime)))
+            })?
             .map_err(|error| build_file_error(error.to_string()))??;
         ensure_invocation_allowed(control, &runtime)?;
         let [plan] = output.as_slice() else {
