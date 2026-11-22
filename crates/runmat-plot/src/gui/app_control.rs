@@ -306,8 +306,10 @@ pub fn paint_tree(
             heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
         },
         geometry: AppFrameGeometry::default(),
+        // egui keeps the last interaction position for one frame after
+        // PointerGone so drags can finish. A tooltip needs a live hover.
         track_tooltip: frames.iter().any(|frame| !frame.tooltip.is_empty())
-            && !ui.input(|input| input.pointer.any_down()),
+            && ui.input(|input| input.pointer.hover_pos().is_some() && !input.pointer.any_down()),
         tooltip: None,
     };
     paint.paint(ui, None, viewport, viewport, 0);

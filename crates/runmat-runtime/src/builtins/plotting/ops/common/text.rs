@@ -5,7 +5,8 @@ use runmat_value::Value;
 
 use crate::builtins::plotting::properties::{parse_text_style_pairs, split_legend_style_pairs};
 use crate::builtins::plotting::state::{
-    axes_handle_exists, current_axes_state, decode_axes_handle, FigureError, FigureHandle, LegendEdit,
+    axes_handle_exists, current_axes_state, decode_axes_handle, is_axes_handle_alias_number,
+    FigureError, FigureHandle, LegendEdit,
 };
 use crate::builtins::plotting::style::value_as_string;
 use crate::builtins::plotting::{plotting_error, plotting_error_with_source};
@@ -323,6 +324,14 @@ pub(crate) fn split_axes_target_deferred<'a>(
                 format!("{builtin}: invalid axes handle"),
             ));
         }
+        if numeric_handle_scalar(first).is_some_and(is_axes_handle_alias_number) {
+            // An unissued or retired alias remains an explicit axes argument.
+            // Do not reinterpret it as annotation text or a legend label.
+            return Err(plotting_error(
+                builtin,
+                format!("{builtin}: invalid axes handle"),
+            ));
+        }
     }
     Ok(DeferredAxesArguments {
         target: None,
@@ -332,6 +341,18 @@ pub(crate) fn split_axes_target_deferred<'a>(
 
 fn try_parse_axes_target(value: &Value) -> Option<(FigureHandle, usize)> {
     decode_axes_handle(numeric_handle_scalar(value)?).ok()
+}
+
+#[cfg(test)]
+pub(crate) fn retired_axes_alias_for_test() -> f64 {
+    use crate::builtins::plotting::state::{close_figure, new_figure_handle, publish_axes_handle};
+    let figure = new_figure_handle();
+    let axes = current_axes_state();
+    assert_eq!(axes.handle, figure);
+    let alias = publish_axes_handle(axes.handle, axes.active_index).expect("live axes alias");
+    close_figure(Some(figure)).expect("retire original axes with its Figure");
+    assert!(is_axes_handle_alias_number(alias) && decode_axes_handle(alias).is_err());
+    alias
 }
 
 fn collect_label_strings(
@@ -405,14 +426,24 @@ mod tests {
 
     #[test]
     fn axes_target_parser_reads_typed_integer_storage_exactly() {
-        let encoded =
-            crate::builtins::plotting::state::encode_axes_handle(FigureHandle::from(7), 2);
+        use crate::builtins::plotting::tests::{ensure_plot_test_env, lock_plot_registry};
+        let _guard = lock_plot_registry();
+        ensure_plot_test_env();
+        crate::builtins::plotting::reset_plot_state();
+        let encoded = crate::builtins::plotting::subplot::subplot_builtin(
+            Value::Num(1.0),
+            Value::Num(3.0),
+            Value::Num(3.0),
+        )
+        .unwrap();
+        let target = current_axes_state();
+        assert!(encoded > f64::from(u32::MAX));
         let tensor =
-            Tensor::new_integer(IntegerStorage::U32(vec![encoded as u32]), vec![1, 1]).unwrap();
+            Tensor::new_integer(IntegerStorage::U64(vec![encoded as u64]), vec![1, 1]).unwrap();
 
         assert_eq!(
             try_parse_axes_target(&Value::Tensor(tensor)),
-            Some((FigureHandle::from(7), 2))
+            Some((target.handle, 2))
         );
     }
 }

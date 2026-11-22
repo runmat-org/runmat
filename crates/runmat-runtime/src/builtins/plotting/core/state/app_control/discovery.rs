@@ -198,8 +198,26 @@ fn direct_axes_children(
         if entry.state.figure_axes() != (figure, index) {
             continue;
         }
-        let PlotChildHandleState::Surface(surface) = entry.state.as_ref() else {
-            return Err(unsupported());
+        let surface = match entry.state.as_ref() {
+            PlotChildHandleState::Surface(surface) => surface,
+            // A property snapshot can issue these metadata handles before
+            // Children is read. They aren't chart entries in the scene.
+            PlotChildHandleState::Decoration(decoration)
+                if matches!(
+                    decoration.kind,
+                    PlotObjectKind::Title
+                        | PlotObjectKind::Subtitle
+                        | PlotObjectKind::XLabel
+                        | PlotObjectKind::YLabel
+                        | PlotObjectKind::ZLabel
+                        | PlotObjectKind::XAxis
+                        | PlotObjectKind::YAxis
+                        | PlotObjectKind::SuperTitle
+                ) =>
+            {
+                continue;
+            }
+            _ => return Err(unsupported()),
         };
         let Some(value) = entry.value.as_ref() else {
             return Err(unsupported());

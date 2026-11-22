@@ -84,8 +84,9 @@ fn linkaxes_handle_vector_reads_typed_integer_storage_exactly() {
     let _guard = setup();
     let first = subplot(1.0, 2.0, 1.0);
     let second = subplot(1.0, 2.0, 2.0);
+    assert!(first > f64::from(u32::MAX) && second > f64::from(u32::MAX));
     let handles = Tensor::new_integer(
-        runmat_value::IntegerStorage::U32(vec![first as u32, second as u32]),
+        runmat_value::IntegerStorage::U64(vec![first as u64, second as u64]),
         vec![1, 2],
     )
     .expect("typed axes handles");
