@@ -1,10 +1,11 @@
 //! Read nominal dictionaries and aggregate their physical observation codes.
 
+use super::dictionary::selected_categorical_dictionary;
 use super::level_queries::{LevelQueries, LevelQuery};
 use super::*;
 use crate::context::host_allocation::{
     host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
-    HostAllocationPolicy, HostAllocationReceipt, HostTypedWorkspace,
+    HostAllocationPolicy, HostAllocationReceipt, HostControlVec, HostTypedWorkspace,
 };
 use crate::context::RuntimeContext;
 use crate::execution::{object::replacement, CpuCooperationBudget, RootedValue};
@@ -31,7 +32,7 @@ pub(in crate::builtins::table) async fn nominal_levels(
             },
         )
         .await?;
-    work.publish(object, codes, None)
+    work.publish_codes(object, codes)
 }
 
 pub(in crate::builtins::table) async fn nominal_level_counts(
@@ -168,20 +169,35 @@ pub(in crate::builtins::table) async fn nominal_drop_levels(
     value: Value,
     old_levels: Option<&Value>,
 ) -> BuiltinResult<RootedValue> {
-    // The mutable remapping plan and new dictionary need a complete
-    // simultaneous peak quote before this can run with finite workspace.
-    crate::context::host_allocation::require_unbounded_workspace(
-        runtime,
-        "droplevels",
-        "nominal dictionary updates require unrestricted host workspace",
-    )?;
     let mut work = LevelRead::capture(runtime)?;
     let source = work.root(value)?;
     let (object, labels) = work.view(&source, "droplevels").await?;
+    // Nominal construction and encoding guarantee only these plain fields.
+    // Reject a forged object whose state a fresh nominal result cannot keep.
+    if object.property_count() != 4
+        || object.dynamic_property_count() != 0
+        || object.selected_class().is_some()
+        || object.has_native_payload()
+        || !matches!(object.property("Ordinal"), Some(Value::Bool(false)))
+        || !matches!(object.property("Protected"), Some(Value::Bool(false)))
+    {
+        return Err(invalid_variable(
+            "droplevels requires canonical nominal storage",
+        ));
+    }
     let dictionary = dictionary(object)?;
-    let mut mapping = runmat_value::exact_capacity_vec(dictionary.len())
-        .map_err(|cause| work.allocation(cause.into()))?;
-    mapping.resize(dictionary.len(), usize::from(old_levels.is_some()));
+    let owner = work
+        .captured
+        .as_ref()
+        .and_then(CapturedHostAllocation::control_owner);
+    let mut mapping = HostControlVec::with_capacity(dictionary.len(), owner.as_ref())
+        .map_err(|cause| work.allocation(cause))?;
+    for _ in 0..dictionary.len() {
+        mapping
+            .try_push(usize::from(old_levels.is_some()))
+            .map_err(|_| invalid_variable("nominal remap capacity changed"))?;
+        work.completed().await?;
+    }
     if let Some(old_levels) = old_levels {
         let queries = LevelQueries::from_value(old_levels)?;
         for index in 0..queries.len() {
@@ -206,17 +222,26 @@ pub(in crate::builtins::table) async fn nominal_drop_levels(
         work.check()?;
         return Ok(source);
     }
-    let mut elements =
-        runmat_value::exact_capacity_vec(count).map_err(|cause| work.allocation(cause.into()))?;
-    for (index, target) in mapping.iter_mut().enumerate() {
+    let mut next = 0;
+    for target in mapping.iter_mut() {
         if *target != 0 {
-            elements.push(dictionary[index].clone());
-            *target = elements.len();
+            next += 1;
+            *target = next;
         }
         work.completed().await?;
     }
-    let dictionary =
-        StringArray::from_elements_unbounded(elements, vec![1, count]).map_err(invalid_variable)?;
+    let dictionary = selected_categorical_dictionary(
+        runtime,
+        work.captured.as_ref(),
+        count,
+        dictionary
+            .iter()
+            .zip(mapping.iter())
+            .filter_map(|(label, &target)| {
+                (target != 0).then(|| label.text_ref().expect("checked categorical dictionary"))
+            }),
+    )
+    .await?;
     let shape = labels.shape();
     let codes = work
         .tensor(
@@ -235,7 +260,31 @@ pub(in crate::builtins::table) async fn nominal_drop_levels(
             },
         )
         .await?;
-    work.publish(object, codes, Some(dictionary))
+    drop(mapping);
+    // Build fresh class and property metadata with the output owner. Generic
+    // replacement can promote the input's metadata, which would survive a
+    // cancelled output through any still-live source aliases.
+    let fields = categorical_code_fields(codes, dictionary, false, false);
+    let fields = fields.iter().map(|(name, value)| (*name, value));
+    let output = match work.runtime.zip(work.captured.as_ref()) {
+        Some((runtime, captured)) => {
+            crate::execution::object::construct_object_with_metadata_in_captured_context(
+                runtime,
+                captured,
+                NOMINAL_CLASS.display_name(),
+                fields,
+                None,
+                None,
+            )?
+        }
+        None => crate::execution::object::construct_object_from_borrowed_fields(
+            None,
+            NOMINAL_CLASS.display_name(),
+            fields,
+        )?,
+    };
+    work.check()?;
+    Ok(output)
 }
 
 fn dictionary(object: &ObjectInstance) -> BuiltinResult<&[StringElement]> {
@@ -341,21 +390,9 @@ impl<'a> LevelRead<'a> {
         Ok(None)
     }
 
-    fn publish(
-        &self,
-        object: &ObjectInstance,
-        codes: Tensor,
-        dictionary: Option<StringArray>,
-    ) -> BuiltinResult<RootedValue> {
+    fn publish_codes(&self, object: &ObjectInstance, codes: Tensor) -> BuiltinResult<RootedValue> {
         let codes = self.root(Value::Tensor(codes))?;
-        let dictionary = dictionary
-            .map(|value| self.root(Value::StringArray(value)))
-            .transpose()?;
-        let update = std::iter::once(("Codes", codes.value())).chain(
-            dictionary
-                .as_ref()
-                .map(|dictionary| ("Categories", dictionary.value())),
-        );
+        let update = std::iter::once(("Codes", codes.value()));
         let mut output = object.clone();
         let allocation = |_, error| self.allocation(error);
         if let Some((runtime, captured)) = self.runtime.zip(self.captured.as_ref()) {

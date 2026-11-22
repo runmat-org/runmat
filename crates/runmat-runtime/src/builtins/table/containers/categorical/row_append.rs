@@ -9,9 +9,7 @@ use crate::context::{
     RuntimeContext,
 };
 use hashbrown::HashMap;
-use runmat_value::{
-    ExactArrayStorage, ExactHostNumericAllocationError, SharedShape, StringElement, Utf8Text,
-};
+use runmat_value::{ExactHostNumericAllocationError, Utf8Text};
 use std::collections::hash_map::RandomState;
 
 pub(in crate::builtins::table) struct CategoricalRowAppend {
@@ -265,7 +263,9 @@ impl CategoricalRowAppend {
         .await?;
         drop(views);
         drop(codes);
-        let dictionary = self.dictionary_value(runtime)?;
+        let dictionary = super::dictionary::selected_categorical_dictionary(
+            Some(runtime), Some(&self.allocation), self.categories.len(), self.categories.iter(),
+        ).await?;
         let fields =
             categorical_code_fields(output_codes, dictionary, self.ordinal, self.protected);
         let value = crate::execution::object::construct_object_with_metadata_in_captured_context(
@@ -280,51 +280,6 @@ impl CategoricalRowAppend {
         Ok(value.into_value_and_lease().0)
     }
 
-    fn dictionary_value(&self, runtime: &RuntimeContext) -> BuiltinResult<StringArray> {
-        let count = self.categories.len();
-        let shape = [1, count];
-        let error = |cause| allocation_error(runtime, cause);
-        if !self.allocation.is_managed() {
-            return StringArray::from_texts_unbounded(self.categories.to_vec(), shape.to_vec())
-                .map_err(invalid_variable);
-        }
-        let bytes =
-            StringArray::requested_bytes_for_new_dimensions(count, shape.len(), std::iter::empty())
-                .map_err(|cause| error(cause.into()))?;
-        let retained = HostAllocationPlan::retained_exact_output_bytes(
-            u64::try_from(bytes).map_err(|_| error(HostAllocationError::Overflow))?,
-            1 + usize::from(count != 0),
-        )
-        .map_err(error)?;
-        let receipt = self
-            .allocation
-            .admit(
-                runtime,
-                HostAllocationPlan::new(0, retained).map_err(error)?,
-            )
-            .map_err(error)?
-            .ok_or_else(|| error(HostAllocationError::StaleAuthority))?;
-        receipt
-            .with_output_construction(runtime, |permit| {
-                let mut slots = ExactArrayStorage::try_begin(count, permit)
-                    .map_err(|cause| error(cause.into()))?;
-                for text in self.categories.iter() {
-                    self.allocation.check(runtime).map_err(error)?;
-                    slots
-                        .try_push(StringElement::Text(text.clone()))
-                        .map_err(|_| {
-                            invalid_variable("categorical dictionary slot extent changed")
-                        })?;
-                }
-                let slots = slots
-                    .try_finish()
-                    .map_err(|_| invalid_variable("categorical dictionary is incomplete"))?;
-                let shape = SharedShape::new_admitted_from_slice(&shape, permit)
-                    .map_err(|cause| error(cause.into()))?;
-                StringArray::from_admitted(slots, shape).map_err(invalid_variable)
-            })
-            .map_err(error)?
-    }
 }
 
 fn layout(object: &ObjectInstance) -> BuiltinResult<(bool, bool, &[usize])> {

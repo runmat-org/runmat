@@ -1,11 +1,115 @@
 //! Extend category dictionaries through canonical string collection and text owners.
 use super::*;
 use crate::context::host_allocation::{
-    host_allocation_runtime_error, HostAllocationError, HostAllocationPlan, HostAllocationPolicy,
-    HostAllocationReceipt,
+    host_allocation_runtime_error, CapturedHostAllocation, HostAllocationError, HostAllocationPlan,
+    HostAllocationPolicy, HostAllocationReceipt,
 };
 use crate::context::RuntimeContext;
-use runmat_value::{ExactArrayStorage, SharedShape};
+use crate::execution::CpuCooperationBudget;
+use runmat_value::{ExactArrayStorage, SharedShape, Utf8Text};
+
+/// Allocate a new dictionary in declared order. The new slots and shape
+/// retain their own claims. An unclaimed source label is copied so abandoned
+/// construction cannot leave a new claim on the original dictionary.
+pub(super) async fn selected_categorical_dictionary<'a>(
+    runtime: Option<&RuntimeContext>,
+    captured: Option<&CapturedHostAllocation>,
+    count: usize,
+    texts: impl Iterator<Item = &'a Utf8Text>,
+) -> BuiltinResult<StringArray> {
+    let error = |cause| {
+        host_allocation_runtime_error(
+            runtime,
+            "RunMat:categorical:AllocationFailed",
+            "categorical dictionary output admission failed",
+            cause,
+        )
+    };
+    let authority = runtime.zip(captured);
+    let check = || {
+        match authority {
+            Some((runtime, captured)) => captured.check(runtime),
+            None => HostAllocationReceipt::policy(runtime).and_then(|policy| match policy {
+                HostAllocationPolicy::Unbounded => Ok(()),
+                _ => Err(HostAllocationError::StaleAuthority),
+            }),
+        }
+        .map_err(error)
+    };
+    check()?;
+    let shape = [1, count];
+    let mut cpu = authority.map(|(runtime, owner)| {
+        CpuCooperationBudget::new(runtime.execution().clone(), owner.cancellation_token())
+    });
+    if let Some((runtime, owner)) = authority.filter(|(_, owner)| owner.is_managed()) {
+        let bytes =
+            StringArray::requested_bytes_for_new_dimensions(count, shape.len(), std::iter::empty())
+                .map_err(|cause| error(cause.into()))?;
+        let retained = HostAllocationPlan::retained_exact_output_bytes(
+            u64::try_from(bytes).map_err(|_| error(HostAllocationError::Overflow))?,
+            1 + usize::from(count != 0),
+        )
+        .map_err(error)?;
+        let receipt = owner
+            .admit(
+                runtime,
+                HostAllocationPlan::new(0, retained).map_err(error)?,
+            )
+            .map_err(error)?
+            .ok_or_else(|| error(HostAllocationError::StaleAuthority))?;
+        let permit = receipt.output_permit(runtime).map_err(error)?;
+        let mut slots =
+            ExactArrayStorage::try_begin(count, &permit).map_err(|cause| error(cause.into()))?;
+        for text in texts {
+            check()?;
+            let output = if text.has_retained_claim() {
+                text.clone()
+            } else {
+                crate::call::argument_text::copy_parts_captured(&[text.as_str()], runtime, owner)?
+            };
+            slots.try_push(StringElement::Text(output)).map_err(|_| {
+                invalid_variable("categorical dictionary slots exceeded their selected extent")
+            })?;
+            dictionary_turn(&mut cpu, Some(runtime)).await?;
+            receipt.checkpoint(runtime).map_err(error)?;
+        }
+        let slots = slots
+            .try_finish()
+            .map_err(|_| invalid_variable("categorical dictionary slots are incomplete"))?;
+        let shape = SharedShape::new_admitted_from_slice(&shape, &permit)
+            .map_err(|cause| error(cause.into()))?;
+        receipt.checkpoint(runtime).map_err(error)?;
+        check()?;
+        StringArray::from_admitted(slots, shape).map_err(invalid_variable)
+    } else {
+        let mut elements =
+            runmat_value::exact_capacity_vec(count).map_err(|cause| error(cause.into()))?;
+        for text in texts {
+            check()?;
+            if elements.len() == count {
+                return Err(invalid_variable(
+                    "categorical dictionary slots exceeded their selected extent",
+                ));
+            }
+            elements.push(StringElement::Text(text.clone()));
+            dictionary_turn(&mut cpu, runtime).await?;
+        }
+        check()?;
+        StringArray::from_elements_unbounded(elements, shape.to_vec()).map_err(invalid_variable)
+    }
+}
+
+async fn dictionary_turn(
+    cpu: &mut Option<CpuCooperationBudget>,
+    runtime: Option<&RuntimeContext>,
+) -> BuiltinResult<()> {
+    if let Some(cpu) = cpu {
+        cpu.checkpoint(1)
+            .await
+            .map_err(|error| error.into_runtime_error_in_context(runtime))?;
+    }
+    Ok(())
+}
 
 /// Retain the interval order from a numeric bin plan, even when an interval
 /// has no matching observation. The caller admits the unbounded bin plan.

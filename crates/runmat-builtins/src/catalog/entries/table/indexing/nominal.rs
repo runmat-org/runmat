@@ -244,7 +244,8 @@ const DROPLEVELS_DOCUMENTATION: BuiltinDocumentation = BuiltinDocumentation {
     related: &["nominal", "nominal.getlabels", "islevel"],
     sections: &[BuiltinDocumentationSection { heading: "Remove levels", paragraphs: &[
         "The result keeps the same array shape and the original order of the remaining levels. The input array is unchanged.",
-        "This operation requires unrestricted host workspace for dictionary and code remapping. RunMat rejects unknown labels in an explicit removal list.",
+        "A direct call admits the level remap, code and dictionary storage, and new object metadata under finite host memory. Dotted lookup requires unrestricted host workspace.",
+        "RunMat rejects unknown labels in an explicit removal list.",
     ]}],
     examples: &[BuiltinExample {
         id: "remove-nominal-levels", title: "Remove an observed level",

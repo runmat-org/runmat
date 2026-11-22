@@ -28,7 +28,10 @@ finite host memory. The second argument is the nominal receiver.
 named levels and marks their observations undefined. Both forms preserve the
 original observation shape and the order of the remaining levels. RunMat
 publishes the new dictionary and codes together; the original value stays
-unchanged. Dictionary remapping requires unrestricted host workspace.
+unchanged. A direct call admits its temporary remap and final backing under
+the original finite host authority. Cancellation releases the tentative
+output and its scratch without charging the live input. Dotted method lookup
+still requires unrestricted host workspace.
 
 The table/indexing catalog gives the receiver-first methods and
 `nominal.subsref` method-only bindings. The separate `islevel` binding

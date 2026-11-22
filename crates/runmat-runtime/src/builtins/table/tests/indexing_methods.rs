@@ -352,11 +352,12 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
         let member = block_on(islevel_builtin(
             Some(runtime.clone()), Value::CharArray(CharArray::new_row("😀")), source.clone(),
         ));
-        let deferred_mutation = block_on(nominal_droplevels(Some(runtime.clone()), source.clone(),
-            crate::builtins::common::test_support::builtin_arguments(vec![])));
-        assert!(deferred_mutation.is_err(), "dictionary remapping is gated under finite workspace");
+        let mutation = block_on(nominal_droplevels(
+            Some(runtime.clone()), source.clone(),
+            crate::builtins::common::test_support::builtin_arguments(vec![Value::string("α")]),
+        ));
         if budget == 1 {
-            assert!(counts.is_err() && levels.is_err() && member.is_err());
+            assert!(counts.is_err() && levels.is_err() && member.is_err() && mutation.is_err());
         } else {
             let counts = counts.unwrap();
             let levels = levels.unwrap();
@@ -369,8 +370,18 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
                 if object.is_class(NOMINAL_CLASS)
                 && matches!(object.property("Codes"), Some(Value::Tensor(codes))
                     if codes.shape() == [1, 2] && codes.as_f64_slice() == Some(&[1., 2.][..]))));
+            let mutation = mutation.unwrap();
+            let Value::Object(updated) = mutation.value() else { panic!("managed nominal output") };
+            assert!(updated.is_class(NOMINAL_CLASS));
+            assert!(matches!(updated.property("Codes"), Some(Value::Tensor(codes))
+                if codes.shape() == [3, 1] && matches!(codes.as_f64_slice(),
+                    Some([first, 1., last]) if first.is_nan() && last.is_nan())));
+            assert!(matches!(updated.property("Categories"), Some(Value::StringArray(dictionary))
+                if dictionary.data().len() == 1 && dictionary.data()[0].as_str() == Some("😀")));
+            assert!(matches!(object.property("Categories"), Some(Value::StringArray(dictionary))
+                if dictionary.data().len() == 2));
             assert!(ledger.snapshot().live_claimed_bytes > prior);
-            drop((levels, counts, member));
+            drop((levels, counts, member, mutation));
         }
         assert_eq!(ledger.snapshot().live_claimed_bytes, prior);
         assert_eq!(ledger.snapshot().live_reserved_bytes, prior);
@@ -416,6 +427,76 @@ fn nominal_labels_use_exact_managed_outputs_and_release_their_claims() {
         assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
         assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     }
+
+    // Cancel after the new dictionary and admitted code destination exist.
+    // Keep an unclaimed source alias alive to detect any accidental promotion
+    // of source labels or class/property metadata.
+    use crate::execution::{CpuCooperationPolicy, ExecutionServiceError, RuntimeExecutionService};
+    use runmat_execution::{CancellationReason, CancellationSource};
+    use std::future::{poll_fn, Future};
+    use std::num::NonZeroU64;
+    use std::task::Poll;
+
+    fn yield_once() -> crate::context::RuntimeServiceFuture<Result<(), ExecutionServiceError>> {
+        Box::pin(async {
+            let mut yielded = false;
+            poll_fn(|cx| {
+                if yielded {
+                    Poll::Ready(())
+                } else {
+                    yielded = true;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                }
+            }).await;
+            Ok(())
+        })
+    }
+
+    const OBSERVATIONS: usize = 2048;
+    let source = nominal_from_args(crate::call::FunctionArgumentView::from_slice(&[
+        Value::Tensor(Tensor::new(vec![3.; OBSERVATIONS], vec![OBSERVATIONS, 1]).unwrap()),
+        Value::StringArray(StringArray::new(
+            vec!["unused".into(), "😀".into()], vec![1, 2],
+        ).unwrap()),
+        Value::Tensor(Tensor::new(vec![1., 3.], vec![1, 2]).unwrap()),
+    ])).unwrap();
+    let ledger = ManagedHostEffectLedger::new(1024 * 1024);
+    let cancellation = CancellationSource::new();
+    let runtime = RuntimeContext::new(Rc::new(RuntimeExecutionService::new().with_cpu_task_turn(
+        CpuCooperationPolicy::WorkQuantum(NonZeroU64::new(1).unwrap()), yield_once,
+    )))
+        .with_service_ports(
+            RuntimeServicePorts::default().with_parallel(Rc::new(Finite(ledger.clone()))),
+        )
+        .with_cancellation_token(cancellation.token());
+    let mut observed_destination = false;
+    let result = {
+        let mut operation = std::pin::pin!(nominal_droplevels(
+            Some(runtime), source.clone(),
+            crate::builtins::common::test_support::builtin_arguments(vec![]),
+        ));
+        block_on(poll_fn(|cx| {
+            let progress = operation.as_mut().poll(cx);
+            if progress.is_pending() && ledger.snapshot().live_claimed_bytes >= (OBSERVATIONS * 8) as u64 {
+                observed_destination = true;
+                cancellation.cancel(CancellationReason::User);
+            }
+            progress
+        }))
+    };
+    assert!(observed_destination, "cancellation must interrupt real admitted work");
+    assert!(crate::runtime_error::error_has_control_cancellation_origin(
+        &result.expect_err("the new nominal value must not publish after cancellation"),
+    ));
+    assert_eq!(ledger.snapshot().live_claimed_bytes, 0);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let Value::Object(original) = &source else { panic!("source nominal alias") };
+    assert!(matches!(original.property("Categories"), Some(Value::StringArray(dictionary))
+        if dictionary.data().len() == 2 && dictionary.data().iter()
+            .all(|label| !label.text_ref().unwrap().has_retained_claim())));
+    assert!(matches!(original.property("Codes"), Some(Value::Tensor(codes))
+        if codes.shape() == [OBSERVATIONS, 1] && codes.as_f64_slice().unwrap()[0] == 2.));
 }
 
 #[test]
