@@ -82,7 +82,7 @@ pub trait RuntimeWorkerAttachmentRoot: std::fmt::Debug {
 #[derive(Debug)]
 pub struct CapturedWorkerAttachments {
     invocation: WorkerAttachmentInvocation,
-    root: Rc<dyn RuntimeWorkerAttachmentRoot>,
+    root: Option<Rc<dyn RuntimeWorkerAttachmentRoot>>,
     task_hooks: BTreeMap<WorkerTaskHook, CapturedTaskHookSource>,
     complete_graph_hook_inventory: bool,
 }
@@ -97,6 +97,7 @@ impl CapturedWorkerAttachments {
     ) -> bool {
         self.invocation.assignment.as_ref() == Some(assignment)
             && self.invocation.job == Some(job)
+            && self.root.is_some()
             && self.task_hooks.is_empty()
     }
 
@@ -161,17 +162,17 @@ impl CapturedWorkerAttachments {
         drop(destinations);
         Ok(Self {
             invocation,
-            root,
+            root: Some(root),
             task_hooks: BTreeMap::new(),
             complete_graph_hook_inventory: false,
         })
     }
 
     pub(crate) fn root(&self) -> &Path {
-        self.root.root()
+        self.root.as_ref().expect("selected attachment folder").root()
     }
     pub(crate) fn entries(&self) -> &[WorkerAttachedFile] {
-        self.root.top_level_entries()
+        self.root.as_ref().map_or(&[], |root| root.top_level_entries())
     }
 }
 
@@ -257,8 +258,9 @@ impl RuntimeContext {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
-        let filesystem = attachments
-            .root
+        let root = attachments.root.as_ref()
+            .ok_or_else(|| invalid("selected Script attachments have no staged root".into()))?;
+        let filesystem = root
             .script_read_filesystem(Arc::downgrade(&lifetime), cancellation.clone());
         if cancellation.is_cancelled() {
             return Err(cancelled());
@@ -289,6 +291,10 @@ impl RuntimeContext {
             .map(|owner| owner.filesystem.clone())
     }
     pub(crate) fn worker_attachments(&self) -> Option<Rc<CapturedWorkerAttachments>> {
+        self.worker_attachment_inventory().filter(|receipt| receipt.root.is_some())
+    }
+
+    fn worker_attachment_inventory(&self) -> Option<Rc<CapturedWorkerAttachments>> {
         self.state()
             .worker_attachments
             .borrow()

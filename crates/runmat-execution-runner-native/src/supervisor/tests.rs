@@ -705,6 +705,7 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
     }
     retained.task = Some(original.clone());
     retained.validate().unwrap();
+    verify_empty_attached_hook_inventory(retained.clone()).await;
     for original_submission in [&submission, &retained] {
         let mut self_placed = original_submission.clone();
         self_placed.request.job_id = Some(runmat_execution::JobId::derive(&[b"caller-job-claim"]));
@@ -1115,4 +1116,107 @@ async fn persisted_graph_failure_keeps_its_typed_workload_identity() {
         store.record(record.handle.id).is_err(),
         "Graph failure cannot be relabeled as a Direct program response",
     );
+}
+
+/// Use the scheduler, retained parent stager, and verified worker open from
+/// the existing compiled Graph fixture. No extra worker process is required.
+async fn verify_empty_attached_hook_inventory(mut submission: GraphBatchSubmission) {
+    use runmat_execution_runner::DriverAction;
+    use runmat_runtime::context::{RuntimeContext, WorkerTaskHook};
+    use std::rc::Rc;
+
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = test_config(&temp);
+    config.execution.local_memory_capacity_bytes = Some(config.execution.worker_memory_bytes);
+    config.execution.local_cpu_capacity_millicores = Some(config.execution.worker_cpu_millicores);
+    let supervisor = LocalSupervisor::open(config.clone()).unwrap();
+    let context = supervisor.execution_context(Some("retained-graph-key")).await.unwrap();
+    let task = submission.task.as_mut().unwrap();
+    task.request.scope_id = context.scope_id;
+    task.request.pool_id = context.pool_id;
+    let store = supervisor.store.lock().await;
+    let (record, _) = store.create_graph(submission.clone(), 1).unwrap();
+    let job = record.handle.id;
+    let persisted = store.validated_request(job).unwrap();
+    let super::store::PersistedWorkload::Graph { submission } = &persisted.workload else {
+        panic!("the persisted job must name the retained Graph");
+    };
+    let task = submission.task.as_ref().unwrap();
+    let mut scheduler = supervisor.scheduler.lock().await;
+    scheduler.tick().unwrap();
+    let assigned = scheduler.admit(job, task).unwrap().into_iter().find_map(|action| {
+        match action {
+            DriverAction::Launch(assignment) => Some(assignment),
+            _ => None,
+        }
+    }).expect("the retained Graph was assigned a local attempt");
+    let directory = store.job_dir(job);
+    store.assign_program(job, &super::DurableProgramAttempt {
+        schema_version: 1,
+        request: assigned.clone(),
+        config: config.execution.clone(),
+        job_directory: directory.clone(),
+    }).unwrap();
+    let lease = super::DurableAttemptLease::acquire_for_job(&directory, &assigned, job)
+        .unwrap()
+        .with_original_graph_hook_capture(submission.attached_task_hooks.as_ref())
+        .unwrap();
+    lease.validate_graph_hook_capture(None).unwrap();
+    drop(scheduler);
+    drop(store);
+
+    let artifacts = crate::local_store::ArtifactStore::new(config.paths.root.join("artifacts")).unwrap();
+    let objects = crate::FilesystemObjectStore::open(
+        config.paths.root.join("objects"),
+        config.execution.max_object_bytes,
+    ).unwrap();
+    let provider = crate::process_provider::NativeProcessProvider {
+        config: &config.execution,
+        artifacts: &artifacts,
+        objects: &objects,
+    };
+    let (launch, _) = crate::driver::process::graph::prepare(
+        &provider, &assigned, task, submission.request.clone(), job, None, None,
+    ).unwrap();
+    let crate::protocol::WorkerLaunchRequest::StagedGraph(launch) = launch else {
+        panic!("the retained job must use a verified staged worker launch");
+    };
+    let reference = launch.staged_graph_v10;
+    let opened = crate::worker::open_staged_graph_in_store(reference.clone(), &artifacts).unwrap();
+    let inventory = opened.empty_attachment_inventory.expect("verified durable empty inventory");
+    let assigned = opened.program.request.assignment.expect("worker placement is installed");
+    let runtime = RuntimeContext::new(Rc::new(runmat_runtime::execution::RuntimeExecutionService::new()));
+    let _assignment = runtime.enter_execution_assignment(Some(assigned.clone()));
+    let _job = runtime.enter_execution_job(Some(job));
+    assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Startup).is_err());
+    {
+        let _inventory = runtime.enter_worker_attachments(Some(inventory));
+        for hook in [WorkerTaskHook::Startup, WorkerTaskHook::Finish] {
+            assert!(runtime.resolve_certified_attached_task_hook(hook).unwrap().is_none());
+        }
+        assert!(runmat_runtime::parallel::current::attached_files(&runtime, None).is_err(),
+            "a root-free decision must never grant data access");
+        {
+            let _foreign = runtime.enter_execution_job(Some(runmat_execution::JobId::derive(&[b"foreign-job"])));
+            assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Finish).is_err());
+        }
+        let mut successor = assigned;
+        successor.attempt_id = runmat_execution::identity::AttemptId::derive(&[b"other-attempt"]);
+        let _foreign = runtime.enter_execution_assignment(Some(successor));
+        assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Finish).is_err());
+    }
+    assert!(runtime.resolve_certified_attached_task_hook(WorkerTaskHook::Finish).is_err());
+
+    // Older or ordinary staged Graph bytes also omit attached_task_hooks, but
+    // the authenticated payload has no durable job and cannot prove absence.
+    let ordinary = artifacts.put_streamed_graph(&crate::protocol::BorrowedStoredGraph {
+        request: &submission.request,
+        attached_task_hooks: None,
+    }, runmat_execution::resource::MAX_GRAPH_PROGRAM_WIRE_BYTES).unwrap();
+    let mut ordinary_ref = reference;
+    ordinary_ref.artifact_id = ordinary.id;
+    ordinary_ref.stored_digest = ordinary.digest;
+    ordinary_ref.stored_length = ordinary.length;
+    let ordinary = crate::worker::open_staged_graph_in_store(ordinary_ref, &artifacts).unwrap();
+    assert!(ordinary.empty_attachment_inventory.is_none());
 }

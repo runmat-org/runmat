@@ -42,6 +42,37 @@ impl std::fmt::Debug for CapturedTaskHookSource {
 }
 
 impl CapturedWorkerAttachments {
+    /// Only the host opening the exact verified durable Graph artifact may
+    /// publish this root-free decision. It proves no files were selected; it
+    /// cannot authorize a filesystem or an attachment folder projection.
+    #[doc(hidden)]
+    pub fn from_certified_empty_graph_hook_inventory(
+        assignment: ProgramExecutionAssignment,
+        job: JobId,
+    ) -> Result<Self, String> {
+        if assignment.backend != runmat_execution::PoolBackend::LocalProcesses {
+            return Err("empty attached hook inventory requires an assigned local job".into());
+        }
+        Ok(Self {
+            invocation: WorkerAttachmentInvocation::new(Some(assignment), Some(job))?,
+            root: None,
+            task_hooks: BTreeMap::new(),
+            complete_graph_hook_inventory: true,
+        })
+    }
+
+    #[doc(hidden)]
+    pub fn is_certified_empty_graph_hook_inventory_for(
+        &self,
+        assignment: Option<&ProgramExecutionAssignment>,
+        job: Option<JobId>,
+    ) -> bool {
+        self.root.is_none()
+            && self.complete_graph_hook_inventory
+            && self.invocation.assignment.as_ref() == assignment
+            && self.invocation.job == job
+    }
+
     /// The durable Graph stager has checked its entire immutable attachment
     /// manifest, including eligible directory descendants, and supplied every
     /// permitted hook with its original bytes. Only that host can certify an
@@ -163,7 +194,7 @@ impl RuntimeContext {
             return Err("the selected attached hook inventory is cancelled".into());
         }
         let receipt = self
-            .worker_attachments()
+            .worker_attachment_inventory()
             .filter(|receipt| receipt.complete_graph_hook_inventory)
             .ok_or("no complete attached hook inventory for this worker attempt")?;
         Ok(receipt

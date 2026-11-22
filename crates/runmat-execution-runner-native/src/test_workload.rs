@@ -1,7 +1,7 @@
 use runmat_execution_artifact::{
     ExecutableForm, GraphExecutionRequest, ProgramExecutionRequest, ProgramExecutionResponse,
 };
-use runmat_runtime::context::WorkerTaskHook;
+use runmat_runtime::context::{CapturedWorkerAttachments, WorkerTaskHook};
 use runmat_test_runner::worker::{RunSubmission, WorkerExecution};
 use runmat_test_runner_execution::{
     ObservedTestWorkload, PluginTestWorkload, TestAttemptWorkload, TestClassGroupWorkload,
@@ -448,6 +448,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
     scratch: &Path,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
+    empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
 ) -> GraphHostExecution {
     execute_host_selected_graph_request(
         request,
@@ -457,6 +458,7 @@ pub(crate) async fn execute_host_graph_request_in_parent_scratch(
         Some(scratch),
         console_host,
         script_grant,
+        empty_attachment_inventory,
     )
     .await
 }
@@ -469,7 +471,22 @@ async fn execute_host_selected_graph_request(
     scratch: Option<&Path>,
     console_host: Option<Rc<runmat_runtime::context::PortableConsoleHost>>,
     script_grant: Option<crate::worker::VerifiedStagedScriptGrant>,
+    empty_attachment_inventory: Option<Rc<CapturedWorkerAttachments>>,
 ) -> GraphHostExecution {
+    if empty_attachment_inventory.as_ref().is_some_and(|inventory| {
+        attached_task_hooks.is_some()
+            || pool_attachments.is_some()
+            || script_grant.is_some()
+            || !inventory.is_certified_empty_graph_hook_inventory_for(
+                request.assignment.as_ref(),
+                request.job_id,
+            )
+    }) {
+        return GraphHostExecution::Completed(ProgramExecutionResponse::Failure {
+            message: "empty Graph attachment inventory differs from its exact durable attempt"
+                .into(),
+        });
+    }
     // Refuse a stale receipt before materialization, host initialization or
     // script effects. Default entrypoints cannot manufacture this local type.
     if let Some(grant) = &script_grant {
@@ -515,7 +532,10 @@ async fn execute_host_selected_graph_request(
             message: "selected foreign bundles require parent-owned attempt scratch".into(),
         });
     }
-    let has_graph_hook_inventory = attached_task_hooks.is_some() && script_grant.is_none();
+    let materializes_attachments = attached_task_hooks.is_some() || pool_attachments.is_some();
+    let has_graph_hook_inventory =
+        (attached_task_hooks.is_some() || empty_attachment_inventory.is_some())
+            && script_grant.is_none();
     let attachments = if let Some((captured, scratch_bytes)) = attached_task_hooks {
         let (Some(scratch), Some(assignment), Some(job)) = (
             scratch,
@@ -580,7 +600,7 @@ async fn execute_host_selected_graph_request(
             Err(message) => return GraphHostExecution::Completed(ProgramExecutionResponse::Failure { message }),
         }
     } else {
-        None
+        empty_attachment_inventory
     };
     // All bundle objects are authenticated before any foreign adapter is
     // constructed or installed. The child's typed path views never delete
@@ -637,7 +657,7 @@ async fn execute_host_selected_graph_request(
             });
         }
     }
-    if attachments.is_some() && script_grant.is_none() {
+    if materializes_attachments && script_grant.is_none() {
         use runmat_execution::LanguageCompatibilityMode;
         let mode = admitted
             .request()
