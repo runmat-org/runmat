@@ -256,6 +256,7 @@ impl RuntimeClassState {
         // Fixed value metadata belongs to session startup. Keep the separate
         // primitive baseline for checked products and authored class ancestry.
         for definition in standard_methods::bootstrapped_value_definitions() {
+            let definition = definition.into_registered();
             state
                 .method_bindings
                 .extend(bind_methods_for_class_with_ownership(
