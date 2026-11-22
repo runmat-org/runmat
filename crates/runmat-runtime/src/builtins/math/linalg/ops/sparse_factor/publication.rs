@@ -156,7 +156,7 @@ pub(in crate::builtins) enum SparsePublication<'a> {
     },
 }
 
-impl<R: PublicationReceiptOwner> ManagedPublication<R> {
+impl<R> ManagedPublication<R> {
     fn pointer(&mut self, index: usize, value: usize) -> Result<(), SparsePublicationError> {
         if index != self.next_pointer || index > self.columns || value > self.entries {
             return Err(SparsePublicationError::Invalid(
