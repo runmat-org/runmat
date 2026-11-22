@@ -5,7 +5,9 @@ mod controls;
 mod datastore;
 #[cfg(not(target_arch = "wasm32"))]
 mod filter;
-pub(in crate::builtins::table) use datastore::{partition_method, DatastoreProjectionOptions};
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::builtins::table) use datastore::partition_method;
+pub(in crate::builtins::table) use datastore::DatastoreProjectionOptions;
 #[cfg(not(target_arch = "wasm32"))]
 mod datastore_binding;
 #[cfg(not(target_arch = "wasm32"))]

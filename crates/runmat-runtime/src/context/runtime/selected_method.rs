@@ -81,12 +81,16 @@ impl AdmittedSelectedMethodFrame {
 }
 
 impl RuntimeContext {
-    pub(crate) fn with_selected_method_body(
+    /// Entrust the selected executor with a receiver-method intent. Entry
+    /// must still authenticate the exact receiver declaration and body lease.
+    #[doc(hidden)]
+    pub fn with_selected_method_body(
         mut self,
         facts: Rc<runmat_value::SelectedObjectClassFacts>,
         declaration: Arc<runmat_value::SelectedReceiverMethodDeclaration>,
     ) -> Self {
         self.selected_method_frame = None;
+        self.protected_run_test_hook = None;
         self.selected_method_body = Some((facts, declaration, SelectedMethodDispatch::Virtual));
         self
     }
@@ -97,6 +101,7 @@ impl RuntimeContext {
         declaration: Arc<runmat_value::SelectedReceiverMethodDeclaration>,
     ) -> Self {
         self.selected_method_frame = None;
+        self.protected_run_test_hook = None;
         self.selected_method_body = Some((facts, declaration, SelectedMethodDispatch::Superclass));
         self
     }
@@ -194,6 +199,18 @@ impl RuntimeContext {
         })
     }
 
+    pub(crate) fn with_protected_run_test_hook(
+        mut self,
+        hook: Rc<crate::testing::ProtectedRunTestHook>,
+    ) -> Self {
+        self.protected_run_test_hook = Some(hook);
+        self
+    }
+
+    pub(crate) fn protected_run_test_hook(&self) -> Option<&crate::testing::ProtectedRunTestHook> {
+        self.protected_run_test_hook.as_deref()
+    }
+
     pub fn selected_method_frame_access(
         &self,
         owner: &runmat_types::ClassMethodOwner,
@@ -259,6 +276,23 @@ impl RuntimeContext {
     ) -> bool {
         self.current_selected_method_frame()
             .is_some_and(|frame| frame.binding() == Some(binding))
+    }
+
+    /// Reuse the exact admitted receiver/body lease in the executable frame.
+    /// The executor still checks it against the selected source definition.
+    #[doc(hidden)]
+    pub fn admitted_selected_method_binding(
+        &self,
+        function: runmat_types::FunctionId,
+    ) -> Option<runmat_value::BoundFunctionBinding> {
+        self.current_selected_method_frame()?
+            .binding()
+            .filter(|binding| {
+                binding.function == function.0
+                    && binding.authority.admits_local(&self.session_lease())
+                    && binding.authority.local_lease(function.0).is_some()
+            })
+            .cloned()
     }
 
     pub fn has_retained_super_body_for(

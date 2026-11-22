@@ -45,11 +45,11 @@ pub(super) const TEST_RUNNER_PLUGIN: BuiltinDocumentation = BuiltinDocumentation
     title: Some("matlab.unittest.plugins.TestRunnerPlugin"),
     slug: Some("matlab.unittest.plugins.TestRunnerPlugin"),
     summary: "Construct a base test-runner plugin object.",
-    description: "`TestRunnerPlugin()` creates a scalar plugin object accepted by `TestRunner.addPlugin`.",
+    description: "`TestRunnerPlugin()` creates a scalar object of the base plugin class. To configure a RunMat test runner, create a supported concrete plugin instead.",
     keywords: &["test", "runner", "plugin", "extension"],
     related: &["matlab.unittest.TestRunner.addPlugin", "matlab.unittest.plugins.CodeCoveragePlugin.forFolder"],
     sections: &[
-        BuiltinDocumentationSection { heading: "Current plugin behavior", paragraphs: &["The constructor accepts no inputs and returns a host object of the concrete TestRunnerPlugin class. The current object is value-backed; RunMat does not yet promise MATLAB handle identity for base or custom plugins.", "A runner retains the object when `addPlugin` is called. Custom TestRunnerPlugin callback hooks are not dispatched by the current Core test executor, so constructing or adding a subclass is not a claim of MATLAB plugin extension parity."] },
+        BuiltinDocumentationSection { heading: "Choose a plugin", paragraphs: &["Use XMLPlugin.producingJUnitFormat for a JUnit report, DiagnosticsRecordingPlugin for recorded diagnostics, or CodeCoveragePlugin.forFolder for folder coverage. Attach the configured plugin with TestRunner.addPlugin.", "RunMat rejects the base object and custom subclasses during registration. It does not yet execute custom TestRunnerPlugin hooks or provide MATLAB handle semantics for the base object."] },
     ],
     examples: BASE_EXAMPLES,
     example_exemption: None,
@@ -77,4 +77,56 @@ pub(super) const CODE_COVERAGE_FOR_FOLDER: BuiltinDocumentation = BuiltinDocumen
     links: &[BuiltinDocumentationLink { label: "MATLAB CodeCoveragePlugin.forFolder", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.codecoverageplugin.forfolder.html") }],
     media: &[], evidence: EVIDENCE, introduced: None,
     status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const XML_PLUGIN_FOR_JUNIT: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.plugins.XMLPlugin.producingJUnitFormat"),
+    slug: Some("matlab.unittest.plugins.XMLPlugin.producingJUnitFormat"),
+    summary: "Create a plugin that writes a JUnit XML report.",
+    description: "`XMLPlugin.producingJUnitFormat(filename)` creates a plugin for `runner.addPlugin(plugin)`. The runner writes the report after executing its suite.",
+    keywords: &["test", "runner", "JUnit", "XML"],
+    related: &["testrunner", "matlab.unittest.TestRunner.addPlugin"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Choose an output file", paragraphs: &["Pass a character vector or string scalar ending in .xml. The runner resolves a relative filename in the caller's current folder when it runs the suite. It uses the caller's selected filesystem and overwrites an existing report if that filesystem permits it. The constructor does not open or create the file."] },
+        BuiltinDocumentationSection { heading: "Choose failure details", paragraphs: &["Pass `'OutputDetail', level` to select the amount of failure information. The default is `Detailed` (3). Levels range from `None` (0) through `Verbose` (4). A test failure still appears in the report when its details are omitted. The plugin does not add console output or diagnostic records to a minimal runner."] },
+    ],
+    examples: &[],
+    example_exemption: Some("The testrunner native and browser fixtures run a minimal suite with the XML plugin and read its report."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB XMLPlugin.producingJUnitFormat", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.xmlplugin.producingjunitformat.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink { label: "Selected JUnit report publication", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-core/src/testing/runtime_adapter/junit.rs") }],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Native selected runner and JUnit artifact", location: "crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection" }],
+        notes: &[],
+    },
+    introduced: None,
+    status: None,
+};
+
+pub(super) const DIAGNOSTICS_RECORDING_PLUGIN: BuiltinDocumentation = BuiltinDocumentation {
+    authority: BuiltinDocumentationAuthority::Catalog,
+    title: Some("matlab.unittest.plugins.DiagnosticsRecordingPlugin"),
+    slug: Some("matlab.unittest.plugins.DiagnosticsRecordingPlugin"),
+    summary: "Record diagnostics on test results.",
+    description: "Add `DiagnosticsRecordingPlugin` to a test runner to retain diagnostic records in `results(k).Details.DiagnosticRecord`. The plugin does not print output.",
+    keywords: &["test", "runner", "diagnostics", "recording"],
+    related: &["testrunner", "matlab.unittest.TestRunner.addPlugin"],
+    sections: &[
+        BuiltinDocumentationSection { heading: "Select events", paragraphs: &["The plugin records failing events and logs at level Terse or below by default. Set `IncludingPassingDiagnostics=true` to include successful qualifications or change `LoggingLevel` to include messages through that verbosity. Use `LoggingLevel=0` to omit logged events. Add only one explicit recording plugin; it supplies the runner's recording settings."] },
+        BuiltinDocumentationSection { heading: "Choose report detail", paragraphs: &["Set `OutputDetail` to change the amount of information in `Report`, from None (0) to Verbose (4). The underlying record still retains its typed diagnostic fields. The three properties expose the selected options."] },
+    ],
+    examples: &[],
+    example_exemption: Some("The existing Core TestRunner fixture exercises the selected recording plugin and passing-event selection."),
+    faqs: &[],
+    links: &[BuiltinDocumentationLink { label: "MATLAB DiagnosticsRecordingPlugin", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.plugins.diagnosticsrecordingplugin-class.html") }],
+    media: &[],
+    evidence: BuiltinDocumentationEvidence {
+        implementation: &[BuiltinDocumentationLink { label: "Typed record projection", target: BuiltinDocumentationLinkTarget::Source("https://github.com/runmat-org/runmat/blob/main/crates/runmat-runtime/src/testing/records.rs") }],
+        verification: &[BuiltinEvidenceReference { kind: BuiltinEvidenceKind::IntegrationTest, label: "Passing and logged diagnostic selection", location: "crates/runmat-core/src/tests.rs:testsuite_and_testrunner_share_semantic_core_discovery_and_selection" }],
+        notes: &[],
+    },
+    introduced: None,
+    status: None,
 };

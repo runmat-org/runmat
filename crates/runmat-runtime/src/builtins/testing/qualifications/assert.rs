@@ -53,7 +53,7 @@ async fn assert_true(
     binding_variant = "default",
     builtin_path = "crate::builtins::testing::qualifications::assert"
 )]
-fn assert_that(
+async fn assert_that(
     receiver: Value,
     actual: Value,
     constraint: Value,
@@ -67,4 +67,5 @@ fn assert_that(
         constraint,
         diagnostics,
     )
+    .await
 }

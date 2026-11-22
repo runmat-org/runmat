@@ -177,8 +177,8 @@ import {
   FEA_RUN_DATASET_SCHEMA_VERSION,
 } from "./fea-contracts.js";
 import { createDefaultFsProvider } from "./fs/default.js";
-import type { FreezeTestSnapshotInput, ProjectTestLayout, RunMatTestPreparationNative } from "./testing/types.js";
-export type { FreezeTestSnapshotInput, ProjectTestLayout } from "./testing/types.js";
+import type { ClassGroupExecution, FreezeTestSnapshotInput, ProjectTestLayout, RunMatTestPreparationNative, TestClassGroupInput } from "./testing/types.js";
+export type { ClassGroupExecution, FreezeTestSnapshotInput, ProjectTestLayout, TestClassGroupInput } from "./testing/types.js";
 import type { PlotPresenceFrame, PlotPointerPosition } from "./plot-presence.js";
 export type { PlotPresenceFrame, PlotPointerPosition } from "./plot-presence.js";
 import { createIndexedDbPackageCache } from "./package-cache/indexeddb.js";
@@ -1505,6 +1505,7 @@ export interface RunMatSessionHandle {
     events: unknown[];
     coverage?: unknown[];
   }>;
+  executeTestClassGroup?(input: TestClassGroupInput): Promise<ClassGroupExecution>;
 }
 
 interface NativeInitOptions {
@@ -1643,6 +1644,7 @@ interface RunMatNativeSession extends ProjectEntrypointSessionExports {
     events: unknown[];
     coverage?: unknown[];
   }>;
+  executeTestClassGroup?: (input: TestClassGroupInput) => Promise<ClassGroupExecution>;
 }
 
 type WorkspaceMaterializeSelectorWire =
@@ -3450,6 +3452,14 @@ class WebRunMatSession implements RunMatSessionHandle {
       throw new Error("The loaded runmat-wasm module does not expose executeTestAttempt yet.");
     }
     return this.native.executeTestAttempt(input);
+  }
+
+  async executeTestClassGroup(input: TestClassGroupInput): Promise<ClassGroupExecution> {
+    this.ensureActive();
+    if (typeof this.native.executeTestClassGroup !== "function") {
+      throw new Error("The loaded runmat-wasm module cannot execute a class fixture group.");
+    }
+    return this.native.executeTestClassGroup(input);
   }
 }
 

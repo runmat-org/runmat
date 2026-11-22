@@ -247,6 +247,43 @@ pub fn invoke_resolved_object_method_in_context<'runtime, 'method>(
     invoke_resolved_object_method_with_context(Some(runtime), method, arguments, requested_outputs)
 }
 
+/// Invoke the method selected for a bare source statement. A declared
+/// no-output method has no value to publish to `ans`; an ordinary method
+/// still owes the statement one scalar result. Explicit output requests must
+/// instead use `invoke_resolved_object_method_in_context` with their count.
+pub async fn invoke_resolved_object_method_for_statement_in_context(
+    runtime: &RuntimeContext,
+    method: &ResolvedObjectMethod,
+    arguments: Vec<Value>,
+) -> Result<Option<RootedValue>, RuntimeError> {
+    let requested_outputs = automatic_method_output_count(method)?;
+    let result =
+        invoke_resolved_object_method_in_context(runtime, method, arguments, requested_outputs)
+            .await?;
+    if requested_outputs == 0 {
+        Ok(None)
+    } else {
+        result.try_into_single().map(Some)
+    }
+}
+
+/// Read the selected callable's output contract, not its member spelling.
+/// Source-authored methods with the same name retain their scalar request.
+pub(crate) fn automatic_method_output_count(
+    method: &ResolvedObjectMethod,
+) -> Result<usize, RuntimeError> {
+    if !super::resolved_method_is_current(method) {
+        return Err(stale_selected_method());
+    }
+    Ok(usize::from(!matches!(
+        &method.target,
+        ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
+        | ResolvedObjectMethodTarget::SelectedHost(_, id)
+            if method.fallback == runmat_types::CallableFallbackPolicy::None
+                && runmat_builtins::builtin_declares_zero_outputs(&id.0)
+    )))
+}
+
 fn invoke_resolved_object_method_with_context<'runtime, 'method>(
     runtime: Option<&'runtime RuntimeContext>,
     method: &'method ResolvedObjectMethod,
@@ -287,22 +324,6 @@ pub(crate) fn invoke_resolved_object_method_retained<'a>(
         runtime,
         invoke_resolved_object_method_in_scope(runtime, method, arguments, requested_outputs),
     )
-}
-
-/// Read the output contract of the exact selected method. Source-authored
-/// methods with the same spelling retain their ordinary scalar request.
-pub(crate) fn automatic_method_output_count(
-    method: &ResolvedObjectMethod,
-) -> Result<usize, RuntimeError> {
-    if !super::resolved_method_is_current(method) {
-        return Err(stale_selected_method());
-    }
-    Ok(usize::from(!matches!(
-        &method.target,
-        ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
-            if method.fallback == runmat_types::CallableFallbackPolicy::None
-                && runmat_builtins::builtin_declares_zero_outputs(&id.0)
-    )))
 }
 
 /// Admit the already selected declaration under the existing instance-method
@@ -426,6 +447,44 @@ async fn invoke_resolved_object_method_in_scope(
                         .await
                 }
             }
+        }
+        ResolvedObjectMethodTarget::SelectedHost(facts, builtin) => {
+            let receiver = arguments.first().ok_or_else(|| {
+                semantic_error(
+                    "SelectedObjectReceiverInvalid",
+                    "framework method requires its receiver",
+                )
+            })?;
+            if !matches!(receiver, Value::HandleObject(handle) if crate::is_handle_valid(handle)) {
+                return Err(semantic_error(
+                    "SelectedObjectReceiverInvalid",
+                    "framework method requires a live TestCase",
+                ));
+            }
+            let selected = super::resolution::selected_receiver_facts(receiver)?;
+            if selected
+                .as_ref()
+                .is_none_or(|selected| !Rc::ptr_eq(facts, selected))
+                || facts.method(&method.method).is_none_or(|member| {
+                    &member.owner.declaring_class != &method.declaring_class
+                        || member.host_builtin.as_ref() != Some(builtin)
+                })
+            {
+                return Err(semantic_error(
+                    "SelectedObjectReceiverInvalid",
+                    "framework method differs from the selected receiver definition",
+                ));
+            }
+            crate::class_registry::checked_receiver_facts(facts)?;
+            let descriptor = CallableDescriptor::resolved(
+                runmat_types::CallableIdentity::Builtin(builtin.clone()),
+                Vec::new(),
+                requested_outputs,
+                runmat_types::CallableFallbackPolicy::None,
+                CallableCallKind::Direct,
+            )
+            .with_retained_arguments(arguments)?;
+            crate::call::descriptor::execute_retained_callable_descriptor(runtime, descriptor).await
         }
         ResolvedObjectMethodTarget::Named(callable) => {
             let descriptor = CallableDescriptor::resolved(

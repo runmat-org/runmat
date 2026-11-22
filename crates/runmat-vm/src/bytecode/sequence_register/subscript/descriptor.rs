@@ -2,6 +2,33 @@ use super::super::Instr;
 
 pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(), String> {
     for (pc, instruction) in instructions.iter().enumerate() {
+        if let Instr::ReadSubscriptPath {
+            steps,
+            selection,
+            context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+            to_sequence_register,
+        } = instruction
+        {
+            if !*to_sequence_register
+                || *selection != runmat_types::SequenceUse::RequireSingle
+                || !matches!(steps.as_slice(),
+                    [super::super::super::BytecodeSubscriptStep::DottedInvoke { member, .. }]
+                        if runmat_builtins::builtin_method_may_have_no_statement_output(&member.0))
+            {
+                return Err(format!("automatic statement subscript at instruction {pc} has no verified terminal method and output owner"));
+            }
+        }
+        if matches!(
+            instruction,
+            Instr::CaptureSubscriptPath {
+                context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                ..
+            }
+        ) {
+            return Err(format!(
+                "automatic statement at instruction {pc} cannot publish an expansion sequence"
+            ));
+        }
         let (steps, selection, to_register) = match instruction {
             Instr::ReadSubscriptPath {
                 steps,
@@ -76,7 +103,18 @@ pub(super) fn validate_subscript_descriptors(instructions: &[Instr]) -> Result<(
                 format!("subscript path operand count overflows at instruction {pc}")
             })
         })?;
-        if to_register && selection != Some(runmat_types::SequenceUse::SelectDestinationCardinality)
+        let automatic_statement = matches!(
+            instruction,
+            Instr::ReadSubscriptPath {
+                context: runmat_types::ObjectIndexingContext::AutomaticStatement,
+                ..
+            }
+        );
+        // The automatic statement descriptor above selects zero or one
+        // output; transient flow requires its own immediate publisher.
+        if to_register
+            && !automatic_statement
+            && selection != Some(runmat_types::SequenceUse::SelectDestinationCardinality)
         {
             return Err(format!(
                 "subscript path at instruction {pc} writes the sequence register without destination-cardinality selection"

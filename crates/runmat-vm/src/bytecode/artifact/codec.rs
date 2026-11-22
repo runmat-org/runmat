@@ -9,14 +9,6 @@ use crate::bytecode::{
 const SCRIPT_V2_PREAMBLE: &[u8] = b"runmat-interpreter-script-v2\n";
 const PROGRAM_V2_PREAMBLE: &[u8] = b"runmat-interpreter-program-v2\n";
 
-fn previous_instruction_revision(bytecode: u16) -> InstructionWireRevision {
-    match bytecode {
-        27 => InstructionWireRevision::Legacy,
-        28 => InstructionWireRevision::DisplayFacts,
-        _ => unreachable!("legacy codec branch admits exactly bytecode 27 or 28"),
-    }
-}
-
 pub fn encode_interpreter_script_v2(
     bytecode: &Bytecode,
 ) -> Result<Vec<u8>, InterpreterPayloadError> {
@@ -61,20 +53,21 @@ pub fn decode_interpreter_script_v2(bytes: &[u8]) -> Result<Bytecode, Interprete
         )],
     );
     let (body, revision) = match decoded {
-        Ok(body) => (body, InstructionWireRevision::AutomaticStatement),
-        Err(InterpreterPayloadError::UnsupportedRevision {
+        Ok(body) => (body, InstructionWireRevision::default()),
+        Err(error @ InterpreterPayloadError::UnsupportedRevision {
             field: InterpreterRevisionField::Bytecode,
-            actual: actual @ (27 | 28),
+            actual,
             ..
-        }) => (
-            decode_envelope(
+        }) => {
+            let revision = InstructionWireRevision::from_bytecode(actual).ok_or(error)?;
+            let body = decode_envelope(
                 bytes,
                 InterpreterPayloadForm::ScriptV2,
                 SCRIPT_V2_PREAMBLE,
                 &[("bytecode", InterpreterRevisionField::Bytecode, actual)],
-            )?,
-            previous_instruction_revision(actual),
-        ),
+            )?;
+            (body, revision)
+        }
         Err(error) => return Err(error),
     };
     let mut bytecode: Bytecode = decode_canonical_body(body, InterpreterPayloadForm::ScriptV2)?;
@@ -170,13 +163,14 @@ pub fn decode_interpreter_program_v2(
         ],
     );
     let (body, revision) = match decoded {
-        Ok(body) => (body, InstructionWireRevision::AutomaticStatement),
-        Err(InterpreterPayloadError::UnsupportedRevision {
+        Ok(body) => (body, InstructionWireRevision::default()),
+        Err(error @ InterpreterPayloadError::UnsupportedRevision {
             field: InterpreterRevisionField::Bytecode,
-            actual: actual @ (27 | 28),
+            actual,
             ..
-        }) => (
-            decode_envelope(
+        }) => {
+            let revision = InstructionWireRevision::from_bytecode(actual).ok_or(error)?;
+            let body = decode_envelope(
                 bytes,
                 InterpreterPayloadForm::ProgramV2,
                 PROGRAM_V2_PREAMBLE,
@@ -185,12 +179,12 @@ pub fn decode_interpreter_program_v2(
                     (
                         "function_registry",
                         InterpreterRevisionField::FunctionRegistry,
-                        previous_instruction_revision(actual).function_registry_schema(),
+                        revision.function_registry_schema(),
                     ),
                 ],
-            )?,
-            previous_instruction_revision(actual),
-        ),
+            )?;
+            (body, revision)
+        }
         Err(error) => return Err(error),
     };
     let mut registry: FunctionRegistry =

@@ -16,7 +16,7 @@ pub(super) mod program_sources;
 #[path = "compile/test_source_authority.rs"]
 mod test_source_authority;
 use program_sources::identity::{executable_primary_access_path, executable_source_identity};
-use test_source_authority::CapturedTestSourceAuthority;
+use test_source_authority::{CapturedTestSourceAuthority, TestSourceSelection};
 
 enum ExecutableComposition<'a> {
     Default,
@@ -238,6 +238,7 @@ pub(super) struct ObservedSourceRevision {
 pub(super) struct DiscoveredSourceStatement {
     pub statement: runmat_parser::Stmt,
     pub is_private: bool,
+    pub is_entry_function: bool,
     pub source: Option<Arc<SourceContextData>>,
 }
 
@@ -311,6 +312,13 @@ fn function_names_in_statements(stmts: &[runmat_parser::Stmt]) -> impl Iterator<
     })
 }
 
+pub(super) fn source_entry_function(stmts: &[runmat_parser::Stmt]) -> Option<&str> {
+    match stmts.first()? {
+        runmat_parser::Stmt::Function { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
 fn class_name_in_statements(stmts: &[runmat_parser::Stmt]) -> Option<&str> {
     stmts.iter().find_map(|stmt| {
         if let runmat_parser::Stmt::ClassDef { name, .. } = stmt {
@@ -321,6 +329,7 @@ fn class_name_in_statements(stmts: &[runmat_parser::Stmt]) -> Option<&str> {
     })
 }
 
+#[cfg(test)]
 pub(super) fn source_context_function_names_in_statements(
     stmts: &[runmat_parser::Stmt],
 ) -> Vec<String> {
@@ -366,7 +375,7 @@ impl CompanionSourceDiscovery {
         let is_private = private_owner_scope.is_some();
         if is_private {
             let owner_scope = private_owner_scope.unwrap_or_default();
-            for function_name in function_names_in_statements(&body) {
+            if let Some(function_name) = source_entry_function(&body) {
                 self.private_function_names
                     .insert(function_name.to_string());
                 self.private_function_owners
@@ -379,10 +388,12 @@ impl CompanionSourceDiscovery {
                     .extend(private_aliases);
             }
         }
-        for stmt in body {
+        let function_file = is_function_source_body(&body);
+        for (ordinal, stmt) in body.into_iter().enumerate() {
             self.statements.push(DiscoveredSourceStatement {
                 statement: stmt,
                 is_private,
+                is_entry_function: function_file && ordinal == 0,
                 source: source_context.clone(),
             });
         }
@@ -393,7 +404,7 @@ impl CompanionSourceDiscovery {
             .statements
             .iter()
             .filter_map(|discovered| {
-                if !discovered.is_private {
+                if !discovered.is_private || !discovered.is_entry_function {
                     return None;
                 }
                 if let runmat_parser::Stmt::Function { name, .. } = &discovered.statement {
@@ -405,23 +416,35 @@ impl CompanionSourceDiscovery {
             .collect();
 
         let old_statements = std::mem::take(&mut self.statements);
+        let shadowed_entry = |discovered: &DiscoveredSourceStatement| {
+            if let runmat_parser::Stmt::Function { name, .. } = &discovered.statement {
+                discovered.is_entry_function
+                    && (primary_function_names.contains(name)
+                        || (!discovered.is_private
+                            && discovered_private_function_names.contains(name)))
+            } else {
+                false
+            }
+        };
+        let shadowed_sources = old_statements
+            .iter()
+            .filter(|candidate| shadowed_entry(candidate))
+            .filter_map(|candidate| candidate.source.as_ref().map(Arc::as_ptr))
+            .collect::<HashSet<_>>();
         self.private_function_names.clear();
         self.private_function_owners.clear();
         self.private_function_aliases.clear();
 
         for discovered in old_statements {
-            let keep = match &discovered.statement {
-                runmat_parser::Stmt::Function { name, .. } => {
-                    !primary_function_names.contains(name)
-                        && (discovered.is_private
-                            || !discovered_private_function_names.contains(name))
-                }
-                _ => true,
-            };
-            if !keep {
+            if shadowed_entry(&discovered)
+                || discovered
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| shadowed_sources.contains(&Arc::as_ptr(source)))
+            {
                 continue;
             }
-            if discovered.is_private {
+            if discovered.is_private && discovered.is_entry_function {
                 if let runmat_parser::Stmt::Function { name, .. } = &discovered.statement {
                     self.private_function_names.insert(name.clone());
                     let owner_scope = function_owner_scope_from_qualified_name(name);
@@ -1105,11 +1128,46 @@ impl RunMatSession {
         snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
         span_only: bool,
     ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        let selection = if span_only {
+            TestSourceSelection::Section(descriptor.span)
+        } else {
+            TestSourceSelection::Whole
+        };
+        self.compile_test_source_selection(source, descriptor, snapshot, selection)
+            .await
+    }
+
+    pub(crate) async fn compile_test_class_executable_unit(
+        &mut self,
+        source: crate::ExecutableSource,
+        descriptor: &runmat_test::descriptor::SourceDescriptor,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        class: &runmat_types::ClassIdentity,
+    ) -> std::result::Result<crate::ExecutableUnit, RunError> {
+        self.compile_test_source_selection(
+            source,
+            descriptor,
+            snapshot,
+            TestSourceSelection::Class {
+                class,
+                span: descriptor.span,
+            },
+        )
+        .await
+    }
+
+    async fn compile_test_source_selection(
+        &mut self,
+        source: crate::ExecutableSource,
+        descriptor: &runmat_test::descriptor::SourceDescriptor,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        selection: TestSourceSelection<'_>,
+    ) -> std::result::Result<crate::ExecutableUnit, RunError> {
         let authority = CapturedTestSourceAuthority::new(
             snapshot,
             descriptor,
             &source,
-            span_only,
+            selection,
             self.project_handoff.as_ref(),
         )
         .map_err(|error| {
@@ -1125,6 +1183,33 @@ impl RunMatSession {
             ExecutableComposition::Test(&authority),
         )
         .await
+    }
+
+    /// Evaluate an authenticated fixture declaration without publishing an
+    /// interactive binding or sending process-local handles through a codec.
+    pub(crate) async fn evaluate_test_fixture_declaration(
+        &mut self,
+        source: crate::ExecutableSource,
+        snapshot: &runmat_test::discovery::FrozenTestRunSnapshot,
+        request: &runmat_test::discovery::MaterializationRequest,
+        control: &crate::InvocationControl,
+    ) -> std::result::Result<runmat_runtime::execution::RootedValue, RunError> {
+        let unit = self
+            .compile_test_source_selection(
+                source,
+                &request.source,
+                snapshot,
+                TestSourceSelection::SharedFixture(request),
+            )
+            .await?;
+        let invocation = crate::ProcedureInvocation {
+            requested_outputs: 1,
+            ..crate::ProcedureInvocation::entrypoint()
+        };
+        self.invoke_executable(&unit, invocation, control)
+            .await?
+            .try_into_single()
+            .map_err(RunError::Runtime)
     }
 
     /// Compile against an explicit immutable source inventory. Missing captures
@@ -1311,7 +1396,10 @@ impl RunMatSession {
                         &source.text,
                         Some(&source),
                         test_authority,
-                        if retained_primary {
+                        if retained_primary
+                            || test_authority
+                                .is_some_and(CapturedTestSourceAuthority::selects_shared_fixture)
+                        {
                             WorkspaceBindings::Isolated
                         } else {
                             WorkspaceBindings::Session
@@ -1329,16 +1417,53 @@ impl RunMatSession {
         };
 
         let mut prepared = result?;
+        let generated_test_default = if let Some(authority) = test_authority {
+            let primary = prepared
+                .bytecode
+                .source_id
+                .and_then(runmat_vm::BytecodeSourceRef::program);
+            authority
+                .check_generated_class_default(&prepared.mir, primary)
+                .map_err(|error| {
+                    RunError::Runtime(
+                        build_runtime_error(error)
+                            .with_identifier("RunMat:Testing:SelectedTestCase")
+                            .build(),
+                    )
+                })?
+        } else {
+            false
+        };
         let source_map = prepared
             .portable_source_map
             .take()
             .expect("portable compilation must retain its source table");
-        let revision = crate::ExecutableRevision::derive_with_selection(
+        let mut revision = crate::ExecutableRevision::derive_with_selection(
             &source,
             program_revision,
             crate::program_environment(self.compat_mode),
             test_authority.and_then(CapturedTestSourceAuthority::executable_selection),
         );
+        if generated_test_default {
+            // A selected class execution and its unchanged declaration-only
+            // artifact can coexist without a shared callable origin.
+            revision.program_revision = runmat_execution::DomainContribution::new(
+                "frozen-test-default-constructor-v4",
+                runmat_execution::Digest::sha256(revision.source_digest.as_bytes()),
+            )
+            .and_then(|contribution| {
+                revision
+                    .program_revision
+                    .with_domain_contribution(contribution)
+            })
+            .map_err(|error| {
+                RunError::Runtime(
+                    build_runtime_error(error.to_string())
+                        .with_identifier("RunMat:ExecutableSourceIdentity")
+                        .build(),
+                )
+            })?;
+        }
         prepared
             .attach_function_origins(&revision.program_revision, &source_map)
             .map_err(|error| {
@@ -1636,12 +1761,13 @@ impl RunMatSession {
             source_table,
             source_catalog,
             project_symbol_aliases,
+            frozen_initializers,
         ) = {
             let _span = info_span!("runtime.parse").entered();
             let mut ast = parse_with_options(input, ParserOptions::new(self.compat_mode))?;
             if let Some(authority) = test_authority {
                 authority
-                    .select_program(&mut ast, input.len())
+                    .select_program(&mut ast, input, self.compat_mode)
                     .map_err(|error| {
                         RunError::Runtime(
                             build_runtime_error(error)
@@ -1649,8 +1775,12 @@ impl RunMatSession {
                                 .build(),
                         )
                     })?;
+            } else if portable_source.is_none() && source_fullpath_name.is_none() {
+                super::dynamic::lower_interactive_test_case_default_constructor(&mut ast.body)
+                    .map_err(RunError::Runtime)?;
             }
-            let primary_function_names = function_names_in_statements(&ast.body)
+            let primary_function_names = source_entry_function(&ast.body)
+                .into_iter()
                 .map(ToString::to_string)
                 .collect::<HashSet<_>>();
             let mut companion = self
@@ -1658,6 +1788,17 @@ impl RunMatSession {
                 .take()
                 .unwrap_or_default();
             companion.apply_function_precedence(&primary_function_names);
+            if let Some(authority) = test_authority {
+                authority
+                    .lower_class_default(&mut ast.body, &mut companion)
+                    .map_err(|error| {
+                        RunError::Runtime(
+                            build_runtime_error(error)
+                                .with_identifier("RunMat:Testing:SelectedTestCase")
+                                .build(),
+                        )
+                    })?;
+            }
             let mut retained_sources = Vec::new();
             {
                 let retained_ids = self
@@ -1740,6 +1881,19 @@ impl RunMatSession {
                         .build(),
                 )
             })?;
+            let frozen_initializers = match test_authority {
+                Some(authority) => {
+                    authority.compiler_initializers(ast.body.len(), &source_table.statement_sources)
+                }
+                None => Ok(Vec::new()),
+            }
+            .map_err(|error| {
+                RunError::Runtime(
+                    build_runtime_error(error)
+                        .with_identifier("RunMat:Testing:SelectedTestCase")
+                        .build(),
+                )
+            })?;
             let private_companion_function_names =
                 std::mem::take(&mut companion.private_function_names);
             let private_companion_function_owners =
@@ -1764,6 +1918,7 @@ impl RunMatSession {
                 source_table,
                 source_catalog,
                 project_symbol_aliases,
+                frozen_initializers,
             )
         };
         let (lowering, mut mir, mut bytecode) = {
@@ -1781,7 +1936,7 @@ impl RunMatSession {
                 .cloned()
                 .unwrap_or_default();
             let primary_source = source_table.primary_source();
-            let frontend = runmat_static_analysis::frontend::analyze_program_with_catalog(
+            let frontend = runmat_static_analysis::frontend::analyze_program_with_catalog_and_frozen_initializers(
                 &ast,
                 &LoweringContext::new(&workspace_bindings)
                     .with_bound_functions(&function_names)
@@ -1798,6 +1953,7 @@ impl RunMatSession {
                     .with_runmat_extensions_enabled(self.compat_mode.allows_runmat_extensions())
                     .with_top_level_await_enabled(self.top_level_await_enabled),
                 source_catalog.as_ref(),
+                &frozen_initializers,
             );
             if let Some(error) = frontend.lowering_failure {
                 return Err(error.into());
@@ -2019,7 +2175,9 @@ impl RunMatSession {
 
         let mut replaced_sources = Vec::new();
         for function in current_registry.functions.values() {
-            if private_companion_function_names.contains(&function.display_name) {
+            if !function.publishes_global_name()
+                || private_companion_function_names.contains(&function.display_name)
+            {
                 continue;
             }
             if let Some(existing_id) = session_registry.resolve_name(&function.display_name) {

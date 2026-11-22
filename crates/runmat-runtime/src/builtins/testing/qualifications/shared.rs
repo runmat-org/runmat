@@ -33,7 +33,7 @@ pub async fn qualify_binary(
         builtin,
         qualification,
         passed,
-        format!("{builtin} failed"),
+        format!("{builtin} {}", outcome(passed)),
         diagnostic_args,
         vec![
             DiagnosticDetail {
@@ -46,6 +46,7 @@ pub async fn qualify_binary(
             },
         ],
     )
+    .await
 }
 
 pub async fn qualify_logical(
@@ -62,7 +63,7 @@ pub async fn qualify_logical(
         builtin,
         qualification,
         passed,
-        format!("{builtin} failed"),
+        format!("{builtin} {}", outcome(passed)),
         diagnostic_args,
         vec![
             DiagnosticDetail {
@@ -75,6 +76,7 @@ pub async fn qualify_logical(
             },
         ],
     )
+    .await
 }
 
 pub async fn qualify_empty(
@@ -91,7 +93,7 @@ pub async fn qualify_empty(
         builtin,
         qualification,
         empty == expected_empty,
-        format!("{builtin} failed"),
+        format!("{builtin} {}", outcome(empty == expected_empty)),
         diagnostic_args,
         vec![DiagnosticDetail {
             label: "ActualSize".into(),
@@ -101,9 +103,10 @@ pub async fn qualify_empty(
             ),
         }],
     )
+    .await
 }
 
-pub fn qualify_that(
+pub async fn qualify_that(
     builtin: &'static str,
     qualification: QualificationKind,
     receiver: Value,
@@ -163,16 +166,21 @@ pub fn qualify_that(
         builtin,
         qualification,
         passed,
-        format!("{builtin} failed for {}", constraint.class_name()),
+        format!(
+            "{builtin} {} for {}",
+            outcome(passed),
+            constraint.class_name()
+        ),
         diagnostic_args,
         vec![DiagnosticDetail {
             label: "Actual".into(),
             value: bounded_value(&actual),
         }],
     )
+    .await
 }
 
-fn finish_qualification(
+async fn finish_qualification(
     builtin: &'static str,
     qualification: QualificationKind,
     passed: bool,
@@ -180,23 +188,54 @@ fn finish_qualification(
     diagnostic_args: crate::call::BuiltinArguments,
     details: Vec<DiagnosticDetail>,
 ) -> BuiltinResult<Value> {
-    if passed {
+    if passed && !crate::testing::wants_passing_diagnostics() {
         return empty_value();
     }
-    let user_message = diagnostic_message(diagnostic_args.view(), builtin)?;
+    let selected = if let Some(argument) = diagnostic_args.first() {
+        let runtime = crate::context::legacy::active();
+        crate::testing::evaluate_selected_figure_diagnostic(runtime.as_ref(), argument).await?
+    } else {
+        None
+    };
+    let (user_message, artifact_receipt) = match selected {
+        Some(selected) => (Some(selected.message), selected.artifact_receipt),
+        None => (diagnostic_message(diagnostic_args.view(), builtin)?, None),
+    };
     let phase = crate::testing::active_test_context()
         .map(|context| context.phase)
         .unwrap_or(ExecutionPhase::TestBody);
-    let identifier = qualification_identifier(qualification);
+    let identifier = if passed {
+        qualification.passing_identifier()
+    } else {
+        qualification_identifier(qualification)
+    };
     let mut diagnostic = Diagnostic {
         identifier: identifier.into(),
         message: String::new(),
-        severity: DiagnosticSeverity::Error,
+        severity: if passed {
+            DiagnosticSeverity::Information
+        } else {
+            DiagnosticSeverity::Error
+        },
         phase,
         source: crate::testing::current_diagnostic_source(),
         details,
     };
     diagnostic.set_qualification_messages(default_message, user_message);
+    if let Some(receipt) = artifact_receipt {
+        diagnostic.set_local_artifact_receipt(receipt);
+    }
+    if passed {
+        // Hitting the protocol's diagnostic cap cannot turn a passing
+        // qualification into a failed test.
+        crate::testing::record_passing_diagnostic(diagnostic);
+        return empty_value();
+    }
+    crate::testing::evaluate_active_failure_callbacks(
+        &mut diagnostic,
+        qualification == QualificationKind::AssumptionFailed,
+    )
+    .await;
     let message = diagnostic.message.clone();
     let recorded = crate::testing::record_test_command(TestCommand::Qualify {
         qualification,
@@ -210,6 +249,14 @@ fn finish_qualification(
         .with_identifier(identifier)
         .with_builtin(builtin)
         .build())
+}
+
+fn outcome(passed: bool) -> &'static str {
+    if passed {
+        "passed"
+    } else {
+        "failed"
+    }
 }
 
 fn validate_receiver(builtin: &'static str, receiver: &Value) -> BuiltinResult<()> {
@@ -353,6 +400,7 @@ mod tests {
     use runmat_value::ObjectInstance;
 
     use super::*;
+    use futures::executor::block_on;
 
     fn context() -> crate::testing::TestContextGuard {
         crate::testing::install_test_context(
@@ -451,14 +499,14 @@ mod tests {
             runmat_types::standard::UNIT_TEST_IS_EQUAL_TO,
         );
         constraint.insert("Expected".into(), Value::Num(42.0));
-        let outcome = qualify_that(
+        let outcome = block_on(qualify_that(
             "verifyThat",
             QualificationKind::VerificationFailed,
             crate::testing::test_case_object("test", false),
             Value::Num(42.0),
             Value::Object(constraint.finish()),
             crate::execution::RootedValues::new(vec![]).unwrap().into(),
-        )
+        ))
         .unwrap();
         assert!(matches!(outcome, Value::Tensor(tensor) if tensor.is_empty()));
     }
@@ -477,14 +525,14 @@ mod tests {
                 runmat_types::standard::UNIT_TEST_IS_EQUAL_TO,
             );
             constraint.insert("Expected".into(), expected);
-            qualify_that(
+            block_on(qualify_that(
                 "verifyThat",
                 QualificationKind::VerificationFailed,
                 crate::testing::test_case_object("test", false),
                 actual,
                 Value::Object(constraint.finish()),
                 crate::execution::RootedValues::new(vec![]).unwrap().into(),
-            )
+            ))
             .unwrap();
         }
         assert_eq!(guard.handle().commands().len(), 2);
@@ -499,19 +547,19 @@ mod tests {
                 Value::Bool(false),
             ),
         ] {
-            let outcome = qualify_that(
+            let outcome = block_on(qualify_that(
                 "verifyThat",
                 QualificationKind::VerificationFailed,
                 crate::testing::test_case_object("test", false),
                 actual,
                 Value::Object(ObjectInstance::new(class)),
                 crate::execution::RootedValues::new(vec![]).unwrap().into(),
-            )
+            ))
             .unwrap();
             assert!(matches!(outcome, Value::Tensor(tensor) if tensor.is_empty()));
         }
         let guard = context();
-        qualify_that(
+        block_on(qualify_that(
             "verifyThat",
             QualificationKind::VerificationFailed,
             crate::testing::test_case_object("test", false),
@@ -520,7 +568,7 @@ mod tests {
                 runmat_types::standard::UNIT_TEST_IS_TRUE,
             )),
             crate::execution::RootedValues::new(vec![]).unwrap().into(),
-        )
+        ))
         .unwrap();
         assert_eq!(guard.handle().commands().len(), 1);
     }

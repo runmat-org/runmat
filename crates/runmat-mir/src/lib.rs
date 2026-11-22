@@ -52,5 +52,8 @@ pub use terminator::*;
 /// newly declared locals so their entry initialization survives serialization.
 /// Version 16 adds external deferred targets (`MirRvalue::ExternalFuture`).
 /// Version 18 retains original program-source ownership on class declarations.
-/// Version 22 carries optional results for function-syntax method statements.
-pub const MIR_SCHEMA_VERSION: u16 = 22;
+/// Version 20 carries optional results for bare selected method statements.
+/// Version 21 retains ordered direct-superclass declarations for staged code.
+/// Version 22 uses the selected method catalog for function-syntax statements.
+/// Version 23 combines those statements with dotted calls and superclass lists.
+pub const MIR_SCHEMA_VERSION: u16 = 23;

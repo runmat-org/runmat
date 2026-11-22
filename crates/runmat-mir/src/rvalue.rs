@@ -81,11 +81,11 @@ pub enum MirRvalue {
 }
 
 impl MirRvalue {
-    /// Select function syntax that may reach a catalogued no-output method.
+    /// Select a statement that may reach a catalogued no-output method.
     /// Resolve the actual receiver and callable at runtime. A user function
     /// with the same name can still return an ordinary statement result.
     pub fn may_have_automatic_statement_result(&self) -> bool {
-        use runmat_types::{CallSyntax, CallableIdentity};
+        use runmat_types::{CallSyntax, CallableIdentity, ObjectIndexingContext, SequenceUse};
         match self {
             Self::Call(call) => {
                 call.syntax == CallSyntax::Plain
@@ -94,6 +94,18 @@ impl MirRvalue {
                     && matches!(&call.callee,
                         crate::MirCallee::Static(CallableIdentity::DynamicName(name))
                             if runmat_builtins::builtin_method_may_have_no_statement_output(&name.0))
+            }
+            Self::SubscriptChain(chain) => {
+                chain.context == ObjectIndexingContext::Statement
+                    && chain.sequence_use == SequenceUse::RequireSingle
+                    && matches!(chain.steps.last(),
+                    Some(crate::MirSubscriptStep::DottedInvoke { member, arguments, .. })
+                        if runmat_builtins::builtin_method_may_have_no_statement_output(&member.0)
+                            && !arguments.iter().any(|argument| match argument {
+                            crate::MirDottedInvokeArgument::Contextual(_) => true,
+                            crate::MirDottedInvokeArgument::Call(region) => region.contains_unscoped_end(),
+                            crate::MirDottedInvokeArgument::Colon => false,
+                        }))
             }
             _ => false,
         }

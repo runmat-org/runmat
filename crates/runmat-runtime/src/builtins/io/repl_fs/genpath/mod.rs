@@ -20,3 +20,15 @@ use runmat_value::Value;
 async fn genpath_builtin(args: crate::call::BuiltinArguments) -> crate::BuiltinResult<Value> {
     execute::run(args).await
 }
+
+pub(crate) async fn test_fixture_folders(
+    folder: &str,
+    include_subfolders: bool,
+) -> crate::BuiltinResult<Vec<String>> {
+    let root = root::resolve(Some(folder)).await?;
+    if include_subfolders {
+        traversal::collect(&root, &exclusions::Exclusions::default()).await
+    } else {
+        Ok(vec![root.canonical])
+    }
+}

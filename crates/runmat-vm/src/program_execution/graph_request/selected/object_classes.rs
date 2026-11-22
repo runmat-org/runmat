@@ -131,6 +131,7 @@ pub(super) fn admit(
             if !declaration.is_abstract
                 && !declaration.owner.is_static
                 && admitted_binding.is_none()
+                && declaration.host_builtin.is_none()
             {
                 return Err("selected ordinary class method lacks an admitted body".into());
             }

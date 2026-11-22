@@ -32,7 +32,7 @@ impl RunMatSession {
         };
         let ready = self.generic_native_cache.ready_routes(
             invocation.unit,
-            invocation.preferred_function,
+            invocation.procedure_origin,
             invocation.profile,
             initial,
         )?;
@@ -61,7 +61,7 @@ impl RunMatSession {
             .expect("selection authenticated an admitted ready publication");
         if !self.generic_native_cache.ready_entry_is_current(
             invocation.unit,
-            invocation.preferred_function,
+            invocation.procedure_origin,
             &selected,
         )? {
             return Ok(SelectedReadyRoute {

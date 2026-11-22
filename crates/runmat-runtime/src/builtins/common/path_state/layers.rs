@@ -32,7 +32,7 @@ impl PathEntry {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct SessionPaths {
     pub(super) current: Vec<PathEntry>,
     pub(super) factory: Vec<PathEntry>,

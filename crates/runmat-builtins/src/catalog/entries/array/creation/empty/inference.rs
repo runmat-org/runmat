@@ -1,4 +1,4 @@
-use crate::catalog::inference::{argument_error, finish_fixed, literal_text};
+use crate::catalog::inference::{argument_error, finish_fixed, intrinsic_half_fact, literal_text};
 use crate::BuiltinCatalogEntry;
 use runmat_types::*;
 
@@ -11,6 +11,16 @@ pub(super) fn infer_integer(
 }
 pub(super) fn infer_global(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
     infer(request, entry, None)
+}
+
+pub(super) fn infer_half(request: &CallRequest, entry: &BuiltinCatalogEntry) -> CallInference {
+    let mut diagnostics = Vec::new();
+    let shape = checked_shape(
+        &request.literals.literal_args,
+        request.arguments.len(),
+        &mut diagnostics,
+    );
+    finish_fixed(entry, request, intrinsic_half_fact(shape), diagnostics)
 }
 
 fn infer(
@@ -59,18 +69,27 @@ fn infer(
         }
     }
     let mut diagnostics = Vec::new();
-    match dimensions(literals, count) {
-        Ok(Some(shape)) => {
-            output.shape = ShapeFact::from(shape.into_iter().map(Some).collect::<Vec<_>>())
-        }
-        Err(()) => diagnostics.push(argument_error(
-            "RM-EMPTY-SIZE",
-            "empty requires integer dimensions and at least one zero dimension",
-            0,
-        )),
-        Ok(None) => {}
-    }
+    output.shape = checked_shape(literals, count, &mut diagnostics);
     finish_fixed(entry, request, output, diagnostics)
+}
+
+fn checked_shape(
+    literals: &[LiteralValue],
+    count: usize,
+    diagnostics: &mut Vec<InferenceDiagnostic>,
+) -> ShapeFact {
+    match dimensions(literals, count) {
+        Ok(Some(shape)) => ShapeFact::from(shape.into_iter().map(Some).collect::<Vec<_>>()),
+        Err(()) => {
+            diagnostics.push(argument_error(
+                "RM-EMPTY-SIZE",
+                "empty requires integer dimensions and at least one zero dimension",
+                0,
+            ));
+            ShapeFact::Unknown
+        }
+        Ok(None) => ShapeFact::Unknown,
+    }
 }
 
 fn dimensions(literals: &[LiteralValue], count: usize) -> Result<Option<Vec<usize>>, ()> {

@@ -256,9 +256,16 @@ pub enum Stmt {
         attributes: Vec<Attr>,
         name: String,
         super_class: Option<String>,
+        direct_superclasses: Option<ClassParentSyntax>,
         members: Vec<ClassMember>,
         span: Span,
     },
+}
+
+#[derive(Debug, PartialEq, Clone)]
+pub struct ClassParentSyntax {
+    pub names: Vec<String>,
+    pub handle_compatible: Option<bool>,
 }
 
 #[derive(Debug, PartialEq, Clone)]

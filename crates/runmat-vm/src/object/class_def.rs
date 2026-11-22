@@ -1,5 +1,8 @@
+use runmat_runtime::class_registry::DirectSuperclasses;
 use runmat_types::{ClassIdentity, MemberAccess};
 use runmat_value::Value;
+
+use crate::bytecode::instr::{BytecodeClassProperty, Instr};
 
 pub struct RuntimeClassPropertyRegistration {
     pub is_hidden: Option<bool>,
@@ -16,7 +19,7 @@ pub struct RuntimeClassPropertyRegistration {
 pub struct ClassRegistration<P> {
     pub display: Option<runmat_types::DisplayAttributeFacts>,
     pub name: ClassIdentity,
-    pub super_class: Option<ClassIdentity>,
+    pub parent: DirectSuperclasses,
     pub is_sealed: bool,
     pub is_abstract: bool,
     pub properties: Vec<P>,
@@ -30,7 +33,7 @@ impl<P> ClassRegistration<P> {
         ClassRegistration {
             display: self.display,
             name: self.name,
-            super_class: self.super_class,
+            parent: self.parent,
             is_sealed: self.is_sealed,
             is_abstract: self.is_abstract,
             properties: self.properties.into_iter().map(convert).collect(),
@@ -41,13 +44,53 @@ impl<P> ClassRegistration<P> {
     }
 }
 
+impl ClassRegistration<BytecodeClassProperty> {
+    pub(crate) fn from_instruction(
+        instruction: &Instr,
+    ) -> Result<Option<Self>, runmat_runtime::RuntimeError> {
+        let Instr::RegisterClass {
+            display,
+            name,
+            is_sealed,
+            is_abstract,
+            properties,
+            methods,
+            events,
+            enumerations,
+            ..
+        } = instruction
+        else {
+            return Ok(None);
+        };
+        let (parents, handle_compatible) = instruction.class_parents().map_err(|error| {
+            runmat_runtime::build_runtime_error(error)
+                .with_identifier("RunMat:ClassProductInvalid")
+                .build()
+        })?;
+        Ok(Some(Self {
+            display: *display,
+            name: name.clone(),
+            parent: DirectSuperclasses {
+                names: parents.to_vec(),
+                handle_compatible,
+            },
+            is_sealed: *is_sealed,
+            is_abstract: *is_abstract,
+            properties: properties.clone(),
+            methods: methods.clone(),
+            events: events.clone(),
+            enumerations: enumerations.clone(),
+        }))
+    }
+}
+
 pub(crate) fn checked_class_registration(
     registration: ClassRegistration<RuntimeClassPropertyRegistration>,
-) -> runmat_runtime::class_registry::CheckedClassRegistration {
+) -> runmat_runtime::class_registry::CheckedClassRegistration<DirectSuperclasses> {
     let ClassRegistration {
         display,
         name,
-        super_class,
+        parent,
         is_sealed,
         is_abstract,
         properties,
@@ -100,7 +143,7 @@ pub(crate) fn checked_class_registration(
             .map(|event| (event.name.clone(), event))
             .collect(),
         name: name.clone(),
-        parent: super_class.clone(),
+        parent,
         properties: prop_map,
         methods: method_map,
     };

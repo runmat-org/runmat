@@ -46,6 +46,113 @@ fn init_options(enable_gpu: bool) -> JsValue {
 }
 
 #[wasm_bindgen_test(async)]
+async fn test_worker_executes_class_fixture_group_in_one_browser_session() {
+    use runmat_test::discovery::{FrozenTestRunSnapshot, SavedRunSource};
+    use runmat_test::result::AttemptResult;
+
+    let content = r#"classdef BrowserGroupedTest < matlab.unittest.TestCase
+    properties
+        State = 0
+    end
+    methods (TestClassSetup)
+        function prepare(testCase)
+            assert(testCase.State == 0);
+            testCase.State = 8;
+            disp('browser-class-setup');
+        end
+    end
+    methods (Test)
+        function testFirst(testCase)
+            assert(testCase.State == 8);
+            testCase.State = 99;
+        end
+        function testSecond(testCase)
+            assert(testCase.State == 8);
+        end
+    end
+    methods (TestClassTeardown)
+        function finish(testCase)
+            assert(testCase.State == 8);
+            disp('browser-class-teardown');
+        end
+    end
+end"#;
+    let digest = |input: &str| runmat_execution::Digest::sha256(input).to_string();
+    let snapshot = FrozenTestRunSnapshot::freeze(
+        digest("browser-class-graph"),
+        digest("browser-class-sources"),
+        runmat_core::program_environment(runmat_core::CompatMode::Matlab),
+        digest("browser-class-config"),
+        vec![SavedRunSource {
+            owner_identity: "path:workspace".into(),
+            relative_path: "BrowserGroupedTest.m".into(),
+            content: content.into(),
+        }],
+        Vec::new(),
+    )
+    .expect("freeze class source");
+    let plan = runmat_core::RunMatSession::with_options(false, false)
+        .expect("class planner")
+        .prepare_tests(&snapshot, &Default::default())
+        .expect("discover class fixture group")
+        .plan;
+    let group = &plan.suites[0].fixture_groups[0];
+    assert_eq!(group.tests.len(), 2);
+    assert!(group.requires_class_owned_attempt());
+    let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
+    let single = serde_json::json!({
+        "snapshot": &snapshot,
+        "plan": &plan,
+        "testId": &group.tests[0].id,
+        "attempt": 1
+    });
+    let serializer = serde_wasm_bindgen::Serializer::new().serialize_maps_as_objects(true);
+    use serde::Serialize;
+    assert!(runtime
+        .execute_test_attempt_js(single.serialize(&serializer).unwrap())
+        .await
+        .is_err());
+    let selected = serde_json::json!({
+        "snapshot": &snapshot,
+        "plan": &plan,
+        "groupId": &group.id,
+        "attempt": 2
+    });
+    let value = runtime
+        .execute_test_class_group_js(selected.serialize(&serializer).unwrap())
+        .await
+        .expect("settle one class fixture group");
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct GroupReceipt {
+        run_id: runmat_test::identity::RunId,
+        group_id: runmat_test::identity::FixtureGroupId,
+        attempt: u32,
+        results: Vec<AttemptResult>,
+    }
+    let receipt: GroupReceipt = serde_wasm_bindgen::from_value(value).expect("class group receipt");
+    assert_eq!(receipt.run_id, plan.run_id);
+    assert_eq!(receipt.group_id, group.id);
+    assert_eq!(receipt.attempt, 2);
+    assert_eq!(receipt.results.len(), group.tests.len());
+    for (result, test) in receipt.results.iter().zip(&group.tests) {
+        assert_eq!(result.test_id, test.id);
+        assert_eq!(result.attempt, 2);
+        assert!(result.state.is_success(), "{:?}", result.diagnostics);
+    }
+    for marker in ["browser-class-setup", "browser-class-teardown"] {
+        assert_eq!(
+            receipt
+                .results
+                .iter()
+                .map(|result| result.output.matches(marker).count())
+                .sum::<usize>(),
+            1
+        );
+    }
+}
+
+#[wasm_bindgen_test(async)]
 async fn testrunner_presets_execute_saved_suite_in_browser_session() {
     let runtime = runmat_wasm::init_runmat(init_options(false)).await.unwrap();
     let provider = shared::test_fs_provider();
@@ -59,7 +166,9 @@ end
 
 function testFailure(testCase)
     testCase.log('Terse', 'browser diagnostic');
+    testCase.onFailure(@() disp('browser failure context'));
     testCase.verifyEqual(1, 2, 'browser comparison failed');
+    testCase.verifyTrue(true);
 end
 "#;
     let write_result = write
@@ -73,14 +182,14 @@ end
         .await
         .expect("fixture saved");
     runtime
-        .set_fs_provider(provider)
+        .set_fs_provider(provider.clone())
         .expect("select the filesystem containing the saved suite");
 
     let recorded = shared::execute_script_with_runtime(
         &runtime,
         r#"
-suite = testsuite('/browserRunnerTest.m', 'Name', 'testFailure');
-runner = testrunner('OutputDetail', 'None');
+suite = testsuite('/browserRunnerTest.m', 'ProcedureName', 'testFailure');
+runner = testrunner(OutputDetail="None");
 results = runner.run(suite);
 records = results.Details.DiagnosticRecord;
 assert(results.Failed && ~results.Incomplete, 'Verification failure stays complete');
@@ -92,36 +201,125 @@ assert(records(1).Stack.line == 6, 'Log comes from the saved source line');
 assert(isdatetime(records(1).Timestamp) && isnan(year(records(1).Timestamp)));
 assert(strcmp(records(2).Event, 'VerificationFailed'));
 assert(strcmp(records(2).TestDiagnosticResults.DiagnosticText, 'browser comparison failed'));
-assert(records(2).Stack.line == 7, 'Qualification comes from the saved source line');
+assert(records(2).Stack.line == 8, 'Qualification comes from the saved source line');
+assert(contains(records(2).AdditionalDiagnosticResults.DiagnosticText, 'browser failure context'));
+direct = runtests('/browserRunnerTest.m', OutputDetail=0, LoggingLevel="None");
+kept = direct.Details.DiagnosticRecord;
+assert(direct.Failed && numel(kept) == 1);
+assert(strcmp(kept.Event, 'VerificationFailed'));
 "#,
     )
     .await;
     assert!(recorded.error.is_none(), "{:?}", recorded.error);
     assert!(shared::stdout_text(&recorded).is_empty());
 
+    let default_run = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+direct = run(suite);
+dotted = suite.run();
+assert(direct.Failed && dotted.Failed && ~direct.Incomplete && ~dotted.Incomplete);
+assert(numel(direct.Details.DiagnosticRecord) == 2);
+assert(numel(dotted.Details.DiagnosticRecord) == 2);
+"#,
+    )
+    .await;
+    assert!(default_run.error.is_none(), "{:?}", default_run.error);
+
     let printed = shared::execute_script_with_runtime(
         &runtime,
         r#"
-runner = testrunner('textoutput', 'LoggingLevel', 'Terse');
-results = runner.run(suite);
-assert(results.Failed && isempty(fieldnames(results.Details)));
+runner = testrunner("textoutput", LoggingLevel="Terse");
+results = run(runner, [suite suite]);
+assert(numel(results) == 2 && results(1).Failed && results(2).Failed);
+assert(isempty(fieldnames(results(1).Details)) && isempty(fieldnames(results(2).Details)));
 "#,
     )
     .await;
     assert!(printed.error.is_none(), "{:?}", printed.error);
-    assert!(shared::stdout_text(&printed).contains("browser diagnostic"));
+    assert_eq!(
+        shared::stdout_text(&printed).matches("browser diagnostic").count(),
+        2
+    );
 
     let minimal = shared::execute_script_with_runtime(
         &runtime,
         r#"
-runner = testrunner('minimal');
+runner = testrunner("minimal", OutputDetail="Verbose", LoggingLevel=4);
+plugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('/browser-results.xml');
+ans = 89;
+runner.addPlugin(plugin)
+assert(ans == 89 && numel(runner.Plugins) == 1);
 results = runner.run(suite);
 assert(results.Failed && isempty(fieldnames(results.Details)));
+xml = fileread('/browser-results.xml');
+assert(contains(xml, 'name="testFailure"') && contains(xml, '<failure '));
+assert(contains(xml, 'browser comparison failed') && contains(xml, 'browser failure context'));
+assert(~contains(xml, 'browser diagnostic'));
 "#,
     )
     .await;
     assert!(minimal.error.is_none(), "{:?}", minimal.error);
     assert!(shared::stdout_text(&minimal).is_empty());
+    let explicit = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+runner = testrunner("minimal");
+plugin = matlab.unittest.plugins.DiagnosticsRecordingPlugin( ...
+    IncludingPassingDiagnostics=true, LoggingLevel=0, OutputDetail="None");
+ans = 97;
+addPlugin(runner, plugin)
+assert(ans == 97 && numel(runner.Plugins) == 1);
+result = runner.run(suite);
+records = result.Details.DiagnosticRecord;
+assert(numel(records) == 2);
+passing = records.selectPassed();
+assert(strcmp(passing.Event, 'VerificationPassed') && isempty(passing.Report));
+"#,
+    )
+    .await;
+    assert!(explicit.error.is_none(), "{:?}", explicit.error);
+    assert!(shared::stdout_text(&explicit).is_empty());
+    let figure_fixture = br#"function tests = browserFigureDiagnosticTest()
+    tests = functiontests(localfunctions);
+end
+function testFigureDiagnostic(testCase)
+    f = uifigure('Visible', 'off');
+    testCase.addTeardown(@close, f);
+    d = matlab.unittest.diagnostics.FigureDiagnostic(f, Prefix="Browser_", Formats="fig");
+    testCase.onFailure(d);
+    testCase.verifyEqual(4, 5, 'original failure');
+end
+"#;
+    let saved = write
+        .call2(
+            &provider,
+            &JsValue::from_str("/browserFigureDiagnosticTest.m"),
+            &js_sys::Uint8Array::from(figure_fixture.as_slice()).into(),
+        )
+        .unwrap();
+    JsFuture::from(js_sys::Promise::resolve(&saved)).await.unwrap();
+    let figure = shared::execute_script_with_runtime(
+        &runtime,
+        r#"
+suite = testsuite('/browserFigureDiagnosticTest.m');
+runner = testrunner(OutputDetail=0);
+runner.ArtifactsRootFolder = "/";
+result = runner.run(suite);
+assert(result.Failed && ~result.Incomplete);
+record = result.Details.DiagnosticRecord;
+assert(strcmp(record.TestDiagnosticResults.DiagnosticText, 'original failure'));
+artifact = record.AdditionalDiagnosticResults.Artifacts;
+assert(startsWith(artifact.Name, 'Browser_') && endsWith(artifact.Name, '.fig'));
+disp(artifact.FullPath);
+"#,
+    ).await;
+    assert!(figure.error.is_none(), "{:?}", figure.error);
+    let path = shared::stdout_text(&figure);
+    let read: js_sys::Function = js_sys::Reflect::get(&provider, &JsValue::from_str("readFile")).unwrap().dyn_into().unwrap();
+    let bytes = read.call1(&provider, &JsValue::from_str(path.trim())).unwrap();
+    let bytes = JsFuture::from(js_sys::Promise::resolve(&bytes)).await.unwrap();
+    assert!(js_sys::Uint8Array::new(&bytes).to_vec().starts_with(b"RUNMAT-FIGURE-ARCHIVE-V2\n"));
     runtime.dispose();
 }
 

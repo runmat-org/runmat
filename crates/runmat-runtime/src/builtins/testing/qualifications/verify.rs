@@ -185,7 +185,7 @@ async fn verify_not_empty(
     binding_variant = "default",
     builtin_path = "crate::builtins::testing::qualifications::verify"
 )]
-fn verify_that(
+async fn verify_that(
     receiver: Value,
     actual: Value,
     constraint: Value,
@@ -199,4 +199,5 @@ fn verify_that(
         constraint,
         diagnostics,
     )
+    .await
 }

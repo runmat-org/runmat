@@ -204,6 +204,17 @@ pub fn analyze_program_with_catalog(
     lowering_context: &LoweringContext<'_>,
     source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
 ) -> FrontendAnalysis {
+    analyze_program_with_catalog_and_frozen_initializers(ast, lowering_context, source_catalog, &[])
+}
+
+/// Compile the selected frozen constructors through the ordinary frontend.
+/// Only this explicit input admits a private initializer guard in class bodies.
+pub fn analyze_program_with_catalog_and_frozen_initializers(
+    ast: &runmat_parser::Program,
+    lowering_context: &LoweringContext<'_>,
+    source_catalog: Option<&runmat_package::DiscoveredSourceSymbols>,
+    initializers: &[runmat_vm::FrozenTestSuperclassInitialization],
+) -> FrontendAnalysis {
     let lowering = match runmat_hir::lower(ast, lowering_context) {
         Ok(lowering) => lowering,
         Err(error) => {
@@ -289,7 +300,7 @@ pub fn analyze_program_with_catalog(
     ));
     diagnostics.extend(resolution.diagnostics);
 
-    let compiled = compile_lowering(&lowering, &mir, &facts);
+    let compiled = compile_lowering(&lowering, &mir, &facts, initializers);
     let compile_failure = compiled.as_ref().err().cloned();
     if let Some(error) = &compile_failure {
         diagnostic_stages.push(DiagnosticStage::Compile);
@@ -353,13 +364,16 @@ fn compile_lowering(
     lowering: &LoweringResult,
     mir: &MirAssembly,
     analysis: &AnalysisStore,
+    initializers: &[runmat_vm::FrozenTestSuperclassInitialization],
 ) -> Result<runmat_vm::Bytecode, CompileError> {
     let Some(entrypoint) = lowering.assembly.entrypoints.first() else {
-        let bound_functions = runmat_vm::compile_semantic_function_registry_with_analysis(
-            &lowering.assembly,
-            mir,
-            analysis,
-        )?;
+        let bound_functions =
+            runmat_vm::compile_frozen_test_semantic_function_registry_with_analysis(
+                &lowering.assembly,
+                mir,
+                analysis,
+                initializers,
+            )?;
         let function_registry = runmat_vm::FunctionRegistry::new(bound_functions.clone());
         let declarations = runmat_vm::compile_class_declarations(
             &lowering.assembly,
@@ -375,6 +389,11 @@ fn compile_lowering(
         bytecode.function_registry = function_registry;
         return Ok(bytecode);
     };
+    if !initializers.is_empty() {
+        return Err(CompileError::new(
+            "frozen superclass initialization requires a class-only product",
+        ));
+    }
     runmat_vm::compile_with_analysis(&lowering.assembly, mir, entrypoint.id, analysis)
 }
 

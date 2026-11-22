@@ -8,7 +8,8 @@ use runmat_types::{standard, CallableIdentity, MemberAccess, MethodName, StaticC
 use runmat_value::Value;
 
 use super::{
-    register_builtin_class, ClassRegistration, RuntimeClass, RuntimeMethod, RuntimeProperty,
+    register_builtin_class, ClassRegistration, RegisteredRuntimeClass, RuntimeClass, RuntimeMethod,
+    RuntimeProperty,
 };
 
 pub(super) const BOOTSTRAPPED_VALUE_CLASSES: [StaticClassIdentity; 2] =
@@ -57,7 +58,7 @@ pub(crate) fn validate_bootstrapped_value_receiver(
 fn with_bootstrapped_value_class<T>(
     context: Option<&crate::context::RuntimeContext>,
     layout: runmat_value::BootstrappedValueClass,
-    select: impl FnOnce(&RuntimeClass) -> T,
+    select: impl FnOnce(&RegisteredRuntimeClass) -> T,
 ) -> Result<T, crate::RuntimeError> {
     let identity = layout.identity();
     let name = identity.display_name();

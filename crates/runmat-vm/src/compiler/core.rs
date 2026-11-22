@@ -29,6 +29,7 @@ pub struct ClassRegistration {
     display: Option<runmat_types::DisplayAttributeFacts>,
     name: runmat_types::ClassIdentity,
     super_class: Option<runmat_types::ClassIdentity>,
+    direct_superclasses: Option<crate::bytecode::instr::BytecodeDirectSuperclasses>,
     is_sealed: bool,
     is_abstract: bool,
     properties: Vec<BytecodeClassProperty>,
@@ -43,6 +44,7 @@ impl ClassRegistration {
             display: self.display,
             name: self.name,
             super_class: self.super_class,
+            direct_superclasses: self.direct_superclasses,
             is_sealed: self.is_sealed,
             is_abstract: self.is_abstract,
             properties: self.properties,
@@ -87,6 +89,15 @@ pub struct Compiler {
     current_catch_scope: Option<runmat_mir::CatchScopeId>,
     pending_place_mutation: Option<MirPlaceMutation>,
     index_end_context: Option<IndexEndContext>,
+    frozen_initializer: Option<FrozenInitializerFrame>,
+}
+
+struct FrozenInitializerFrame {
+    receiver: usize,
+    initialized: usize,
+    class: runmat_types::ClassIdentity,
+    parent: runmat_types::ClassIdentity,
+    consumed_template: bool,
 }
 
 /// The innermost selector owns `end`, regardless of how its receiver is prepared.
@@ -241,6 +252,7 @@ fn hir_class_registrations_for_source(
                         })
                 });
             if super_class.is_none()
+                && class.declaration.inheritance.direct_superclasses.is_none()
                 && matches!(class.declaration.kind, runmat_hir::ClassKind::Handle)
             {
                 super_class = Some(runmat_types::standard::HANDLE.owned());
@@ -319,6 +331,17 @@ fn hir_class_registrations_for_source(
                 display: Some(class.declaration.display_declaration().attributes()),
                 name,
                 super_class,
+                direct_superclasses: class
+                    .declaration
+                    .inheritance
+                    .direct_superclasses
+                    .as_ref()
+                    .map(
+                        |direct| crate::bytecode::instr::BytecodeDirectSuperclasses {
+                            names: direct.names.clone(),
+                            handle_compatible: direct.handle_compatible,
+                        },
+                    ),
                 is_sealed: class.declaration.is_sealed,
                 is_abstract: class.declaration.is_abstract,
                 properties,
@@ -425,6 +448,7 @@ impl Compiler {
             current_catch_scope: None,
             pending_place_mutation: None,
             index_end_context: None,
+            frozen_initializer: None,
         })
     }
 
@@ -472,6 +496,7 @@ impl Compiler {
             current_catch_scope: None,
             pending_place_mutation: None,
             index_end_context: None,
+            frozen_initializer: None,
         })
     }
 
@@ -508,8 +533,75 @@ impl Compiler {
         for (path, wildcard) in self.imports.clone() {
             self.emit(Instr::RegisterImport { path, wildcard });
         }
+        if let Some(initialized) = self
+            .frozen_initializer
+            .as_ref()
+            .map(|frame| frame.initialized)
+        {
+            self.emit_raw(Instr::LoadBool(false));
+            self.emit_raw(Instr::StoreVar(initialized));
+        }
         self.compile_mir_body(&body)?;
+        if self
+            .frozen_initializer
+            .as_ref()
+            .is_some_and(|frame| !frame.consumed_template)
+        {
+            return Err(self
+                .compile_error("selected frozen superclass initializer has no semantic template"));
+        }
         Ok(())
+    }
+
+    /// Select the original instance output, not a name or a user local. The
+    /// frozen compiler has already checked source and direct class ownership.
+    pub(crate) fn select_frozen_initializer(
+        &mut self,
+        class: &runmat_types::ClassIdentity,
+        parent: &runmat_types::ClassIdentity,
+    ) -> Result<(), CompileError> {
+        let binding = self
+            .body
+            .as_ref()
+            .and_then(|body| body.abi.fixed_output_bindings().next())
+            .copied()
+            .ok_or_else(|| {
+                self.compile_error("frozen constructor has no instance output binding")
+            })?;
+        let receiver = self.binding_slot(binding)?;
+        self.frozen_initializer = Some(FrozenInitializerFrame {
+            receiver,
+            initialized: self.alloc_temp(),
+            class: class.clone(),
+            parent: parent.clone(),
+            consumed_template: false,
+        });
+        Ok(())
+    }
+
+    fn ensure_frozen_initializer(&mut self) {
+        let Some(frame) = self.frozen_initializer.as_ref() else {
+            return;
+        };
+        let initialized = frame.initialized;
+        let call = Instr::CallSuperConstructorMulti {
+            current_class: frame.class.clone(),
+            super_class: frame.parent.clone(),
+            arg_count: 0,
+            out_count: 1,
+        };
+        self.emit_raw(Instr::LoadVar(initialized));
+        let initialize = self.emit_raw(Instr::JumpIfFalse(usize::MAX));
+        let done = self.emit_raw(Instr::Jump(usize::MAX));
+        self.patch(initialize, Instr::JumpIfFalse(self.instructions.len()));
+        self.emit_raw(call);
+        // Retained super construction updates the existing selected TestCase
+        // handle. The ordinary result is that same receiver, already rooted
+        // in its frame slot. Only a successful call commits initialization.
+        self.emit_raw(Instr::Pop);
+        self.emit_raw(Instr::LoadBool(true));
+        self.emit_raw(Instr::StoreVar(initialized));
+        self.patch(done, Instr::Jump(self.instructions.len()));
     }
 
     fn compile_mir_body(&mut self, body: &MirBody) -> Result<(), CompileError> {
@@ -666,6 +758,10 @@ impl Compiler {
                 MirTerminatorKind::Return(values) => {
                     for scope in exception_scopes.active_at(block.id) {
                         self.emit(Instr::LeaveTry(scope));
+                    }
+                    {
+                        let _span = SpanGuard::new(self, block.terminator.span);
+                        self.ensure_frozen_initializer();
                     }
                     if values.is_empty() && block_index + 1 < blocks.len() {
                         self.emit(Instr::Return);
@@ -1055,6 +1151,27 @@ impl Compiler {
         next: Option<&MirStmtKind>,
     ) -> Result<(), CompileError> {
         let _span_guard = SpanGuard::new(self, stmt.span);
+        if let (Some(frame), MirStmtKind::Expr(MirRvalue::Call(call))) =
+            (&mut self.frozen_initializer, &stmt.kind)
+        {
+            if let MirCallee::SuperConstructor {
+                current_class,
+                super_class,
+            } = &call.callee
+            {
+                if current_class != &frame.class
+                    || super_class != &frame.parent
+                    || !call.args.is_empty()
+                    || frame.consumed_template
+                {
+                    return Err(self.compile_error(
+                        "invalid selected frozen superclass initialization template",
+                    ));
+                }
+                frame.consumed_template = true;
+                return Ok(());
+            }
+        }
         match &stmt.kind {
             MirStmtKind::PrepareFixedAssignment(preparation) => {
                 self.pending_place_mutation = None;
@@ -1174,6 +1291,9 @@ impl Compiler {
             return Err(self.compile_error("invalid automatic statement call"));
         }
         match value {
+            MirRvalue::SubscriptChain(chain) => {
+                self.compile_automatic_statement_subscript_chain(chain)
+            }
             MirRvalue::Call(call) => {
                 let MirCallee::Static(identity) = &call.callee else {
                     return Err(self.compile_error("automatic named statement lacks a static name"));
@@ -4868,6 +4988,46 @@ impl Compiler {
     }
 
     pub fn emit(&mut self, instr: Instr) -> usize {
+        let receiver_access = match &instr {
+            Instr::LoadVar(slot)
+            | Instr::LoadLocal(slot)
+            | Instr::LoadVarForIndexAssignment(slot)
+            | Instr::LoadVarForCellAssignment(slot)
+            | Instr::LoadVarForStructAssignment(slot)
+            | Instr::BeginFixedAssignment {
+                root_slot: slot, ..
+            }
+            | Instr::BeginSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareMemberSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareMemberDynamicSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareIndexedMemberSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareIndexedMemberDynamicSequenceOutputTarget {
+                root_slot: slot, ..
+            }
+            | Instr::PrepareCellContentsSequenceOutputTarget {
+                root_slot: slot, ..
+            } => Some(*slot),
+            _ => None,
+        };
+        if self
+            .frozen_initializer
+            .as_ref()
+            .is_some_and(|frame| receiver_access == Some(frame.receiver))
+        {
+            self.ensure_frozen_initializer();
+        }
+        self.emit_raw(instr)
+    }
+
+    fn emit_raw(&mut self, instr: Instr) -> usize {
         match &instr {
             Instr::LoadVar(id)
             | Instr::LoadVarForIndexAssignment(id)
@@ -5064,6 +5224,7 @@ mod tests {
             current_catch_scope: None,
             pending_place_mutation: None,
             index_end_context: None,
+            frozen_initializer: None,
         }
     }
 
@@ -5189,6 +5350,121 @@ mod tests {
     }
 
     #[test]
+    fn staged_authored_parallel_plugin_retains_both_framework_owners() {
+        use runmat_types::standard::{UNIT_TEST_PARALLELIZABLE, UNIT_TEST_RUNNER_PLUGIN};
+
+        let source = r#"
+plugin = StagedParallelPlugin();
+runnerPlugin = isa(plugin, 'matlab.unittest.plugins.TestRunnerPlugin');
+parallelInterface = isa(plugin, 'matlab.unittest.plugins.Parallelizable');
+supports = plugin.supportsParallel();
+classdef StagedParallelPlugin < matlab.unittest.plugins.TestRunnerPlugin & matlab.unittest.plugins.Parallelizable
+    properties
+        Allow = true
+    end
+    methods
+        function plugin = StagedParallelPlugin()
+            plugin.Allow = true;
+        end
+        function tf = supportsParallel(plugin)
+            tf = plugin.Allow;
+        end
+    end
+    methods (Access=protected)
+        function runTestSuite(plugin, data)
+            runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin, data);
+        end
+    end
+end
+"#;
+        assert!(
+            runmat_parser::parse(source).is_err(),
+            "ordinary parse is not opted in"
+        );
+        let ast = runmat_parser::parse_with_options(
+            source,
+            runmat_parser::ParserOptions::default().with_staged_class_inheritance(),
+        )
+        .unwrap();
+        let hir = runmat_hir::lower(&ast, &runmat_hir::LoweringContext::empty())
+            .unwrap()
+            .assembly;
+        let mir = runmat_mir::lowering::lower_assembly(&hir).unwrap();
+        let entry = hir.entrypoints[0].id;
+        let bytecode = crate::bytecode::compile(&hir, &mir, entry).unwrap();
+        assert_eq!(
+            bytecode.artifact_revision,
+            crate::InstructionWireRevision::DirectSuperclasses
+        );
+        assert_eq!(
+            bytecode.function_registry.artifact_revision,
+            bytecode.artifact_revision
+        );
+        let declaration = bytecode
+            .instructions
+            .iter()
+            .find(|instruction| matches!(instruction, Instr::RegisterClass { .. }))
+            .unwrap();
+        let parent_order = [
+            UNIT_TEST_RUNNER_PLUGIN.owned(),
+            UNIT_TEST_PARALLELIZABLE.owned(),
+        ];
+        assert_eq!(
+            declaration.class_parents().unwrap().0,
+            parent_order.as_slice()
+        );
+        let registration = || {
+            crate::interpreter::dispatch::checked_class_registration(
+                crate::object::class_def::ClassRegistration::from_instruction(declaration)
+                    .unwrap()
+                    .unwrap(),
+            )
+        };
+        let runtime = runmat_runtime::context::RuntimeContext::new(std::rc::Rc::new(
+            runmat_runtime::execution::RuntimeExecutionService::new(),
+        ));
+        let _scope = runtime.enter();
+        let selected =
+            runmat_runtime::class_registry::prepare_selected_class_projection(vec![registration()])
+                .unwrap();
+        let identity = runmat_types::ClassIdentity::from("StagedParallelPlugin");
+        let facts = selected.receiver_declarations(&identity).unwrap();
+        assert!(facts.is_handle_class());
+        for parent in parent_order {
+            assert!(facts.inherits_from(&identity, &parent));
+        }
+        assert_eq!(
+            facts
+                .method(&runmat_types::MethodName::from("supportsParallel"))
+                .unwrap()
+                .owner
+                .declaring_class,
+            identity,
+        );
+        let around_suite = facts
+            .method(&runmat_types::MethodName::from("runTestSuite"))
+            .unwrap();
+        assert_eq!(around_suite.owner.declaring_class, identity);
+        assert_eq!(around_suite.access, runmat_types::MemberAccess::Protected);
+        // Install the checked framework declarations in the same invocation
+        // before entering its fresh compiled method registry. The interpreter
+        // binds function bodies during entry; a projection built before that
+        // entry is not executable method authority.
+        runmat_runtime::class_registry::register_checked_classes(vec![registration()]).unwrap();
+        let values = futures::executor::block_on(crate::interpret(&bytecode))
+            .expect("execute the authored plugin");
+        let exports = &bytecode.layout.as_ref().unwrap().entrypoints[&entry].exports;
+        for name in ["runnerPlugin", "parallelInterface", "supports"] {
+            let slot = exports
+                .iter()
+                .find(|export| export.name == name)
+                .unwrap()
+                .slot;
+            assert_eq!(values[slot.0], runmat_value::Value::Bool(true), "{name}");
+        }
+    }
+
+    #[test]
     fn selected_display_visibility_survives_class_instruction_projection() {
         let project = |source: &str| {
             let ast = runmat_parser::parse(source).unwrap();
@@ -5218,32 +5494,10 @@ mod tests {
         assert!(!hidden);
         assert_ne!(public_instruction, hidden_instruction);
         let register = |instruction: Instr| {
-            let Instr::RegisterClass {
-                display,
-                name,
-                super_class,
-                is_sealed,
-                is_abstract,
-                properties,
-                methods,
-                events,
-                enumerations,
-            } = instruction
-            else {
-                panic!("class")
-            };
             crate::interpreter::dispatch::checked_class_registration(
-                crate::object::class_def::ClassRegistration {
-                    display,
-                    name,
-                    super_class,
-                    is_sealed,
-                    is_abstract,
-                    properties,
-                    methods,
-                    events,
-                    enumerations,
-                },
+                crate::object::class_def::ClassRegistration::from_instruction(&instruction)
+                    .expect("checked class instruction")
+                    .expect("class instruction"),
             )
         };
         let (_, constant_instruction) = project(concat!(

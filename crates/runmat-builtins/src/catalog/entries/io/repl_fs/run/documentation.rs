@@ -10,9 +10,15 @@ const SECTIONS: &[BuiltinDocumentationSection] = &[
             "Command syntax is supported: `run script_name` is equivalent to `run('script_name')`.",
             "The target file is executed as a script, not as a function. Assignments mutate the caller workspace and local functions in the script remain available to that script.",
             "`mfilename` inside the executed script reports the executed file name and full path, matching the script source context.",
-            "`run` has no outputs. Requesting an output raises `RunMat:run:TooManyOutputs` before executing the file.",
+            "`run(script)` has no outputs. Requesting an output raises `RunMat:run:TooManyOutputs` before executing the file.",
             "If the script throws an error, the error is catchable by the caller and assignments performed before that error remain in the caller workspace.",
             "Names that may be introduced by a script are tracked as dynamic workspace bindings. Bare reads of names the script did not assign raise `RunMat:UndefinedVariable` at runtime unless the name is a builtin constant; call syntax such as `name(...)` checks the caller workspace first, then falls back to normal function or builtin resolution.",
+        ],
+    },
+    BuiltinDocumentationSection {
+        heading: "Run a test suite",
+        paragraphs: &[
+            "`results = run(runner, suite)` runs a selected TestSuite when the first argument is a `matlab.unittest.TestRunner`. It is the same operation as `runner.run(suite)` and returns the test results without running a script in the caller workspace.",
         ],
     },
     BuiltinDocumentationSection {
@@ -32,7 +38,7 @@ const FAQS: &[BuiltinDocumentationFaq] = &[
     },
     BuiltinDocumentationFaq {
         question: "Can `run` return a value?",
-        answer: "No. MATLAB's `run` executes for side effects in the caller workspace and does not return outputs.",
+        answer: "`run(script)` executes for side effects in the caller workspace and returns no value. `run(runner, suite)` returns test results.",
     },
     BuiltinDocumentationFaq {
         question: "Where does `run` search?",

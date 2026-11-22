@@ -143,6 +143,7 @@ export interface RunMatTestSession extends RunMatTestPreparationSession {
     testId: string;
     attempt: number;
   }): Promise<WorkerExecution>;
+  executeTestClassGroup?(input: TestClassGroupInput): Promise<ClassGroupExecution>;
   cancelExecution(): void;
   dispose?(): void;
 }
@@ -151,6 +152,21 @@ export interface WorkerExecution {
   result: unknown;
   events: unknown[];
   coverage?: CoverageFragment[];
+}
+
+export type TestClassGroupInput = FrozenTestSubmission & WorkerClassGroupInput;
+
+export interface ClassGroupExecution {
+  runId: string;
+  groupId: string;
+  attempt: number;
+  results: Array<{
+    test_id: string;
+    attempt: number;
+    state: BrowserTestRunOutput["result"]["state"];
+  }>;
+  events: BrowserTestEvent[];
+  coverage: unknown[];
 }
 
 export interface CoverageFragment {
@@ -216,6 +232,13 @@ export interface WorkerExecutionInput {
   attempt: number;
   deadlineMs?: number;
 }
+
+export interface WorkerClassGroupInput {
+  groupId: string;
+  attempt: number;
+}
+
+export type WorkerClassGroupCancellation = WorkerClassGroupInput & WorkerCancellationInput;
 
 export interface WorkerCancellationInput {
   runId: string;

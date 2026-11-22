@@ -12,6 +12,12 @@ pub(super) enum Admission<'a> {
     Captured(&'a ArchiveAdmittedCapturedGraphCode),
 }
 
+pub(super) enum Roots<'a> {
+    Invocation(&'a GraphInvocationRoots),
+    SavedCallables,
+    WorkerPluginReceivers,
+}
+
 pub(super) struct View<'a> {
     pub primary_unit: &'a [u8],
     pub retained_units: &'a [Vec<u8>],
@@ -19,7 +25,7 @@ pub(super) struct View<'a> {
     pub class_dependencies: &'a [GraphClassDependency],
     pub class_method_dependencies: &'a [GraphClassMethodDependency],
     pub static_dependencies: &'a [GraphStaticDependency],
-    pub roots: Option<&'a GraphInvocationRoots>,
+    pub roots: Roots<'a>,
     pub primary_revision: Option<&'a ProgramRevision>,
     pub schema_version: u16,
 }
@@ -36,7 +42,7 @@ impl Admission<'_> {
                     class_dependencies: &request.class_dependencies,
                     class_method_dependencies: &request.class_method_dependencies,
                     static_dependencies: &request.static_dependencies,
-                    roots: Some(&request.roots),
+                    roots: Roots::Invocation(&request.roots),
                     primary_revision: Some(&request.recipe.program_revision),
                     schema_version: request.schema_version,
                 }
@@ -50,7 +56,11 @@ impl Admission<'_> {
                     class_dependencies: &code.class_dependencies,
                     class_method_dependencies: &code.class_method_dependencies,
                     static_dependencies: &code.static_dependencies,
-                    roots: None,
+                    roots: if admitted.is_worker_plugin_receiver_capture() {
+                        Roots::WorkerPluginReceivers
+                    } else {
+                        Roots::SavedCallables
+                    },
                     primary_revision: None,
                     schema_version: code.schema_version,
                 }

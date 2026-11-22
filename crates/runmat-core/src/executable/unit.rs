@@ -35,10 +35,10 @@ mod class_products;
 pub(crate) use class_products::RuntimeConstructorAdmissions;
 #[path = "unit/code_cache.rs"]
 mod code_cache;
-#[path = "unit/function_identity.rs"]
-mod function_identity;
 #[path = "unit/debugger.rs"]
 mod debugger;
+#[path = "unit/function_identity.rs"]
+mod function_identity;
 pub use debugger::DebuggerStatementLocation;
 #[path = "unit/selected_runtime.rs"]
 mod selected_runtime;
@@ -602,7 +602,7 @@ impl ExecutableUnit {
     /// session namespace; native compilation retains the immutable MIR identity.
     /// A class-source request may use its typed constructor owner when no
     /// function has the exact public name.
-    #[cfg(any(not(target_arch = "wasm32"), test))]
+    #[cfg(test)]
     pub(crate) fn native_function_id(&self, name: &str) -> Option<runmat_hir::FunctionId> {
         native_function_id_in_mir(&self.mir, name)
     }
@@ -617,11 +617,32 @@ impl ExecutableUnit {
         constructor_function_id_in_mir(&self.mir, class, Some(primary_source))
     }
 
-    pub(crate) fn procedure_input_count(&self, name: &str) -> Option<usize> {
-        self.functions
-            .resolve_name(name)
-            .and_then(|id| self.functions.get(id))
-            .map(|function| function.input_slots.len())
+    pub(crate) fn selected_test_procedure(
+        &self,
+        name: &str,
+        procedure: &runmat_test::descriptor::ProcedureDescriptor,
+    ) -> Option<&runmat_vm::FunctionBytecode> {
+        let source = self.primary_source_id().ok()?;
+        self.source_map.entries().iter().find(|record| {
+            record.source_id == source
+                && record.owner_identity == procedure.source.owner_identity
+                && record.relative_path == procedure.source.relative_path
+        })?;
+        let mut matching = self
+            .mir
+            .functions
+            .iter()
+            .filter_map(|(function, metadata)| {
+                (metadata.name.0 == name
+                    && metadata.source == source
+                    && metadata.span.start == procedure.source.span.start_byte as usize
+                    && metadata.span.end == procedure.source.span.end_byte as usize
+                    && self.owns_callable(*function))
+                .then(|| self.functions.get(*function))
+                .flatten()
+            });
+        let exact = matching.next()?;
+        matching.next().is_none().then_some(exact)
     }
 
     pub(crate) fn bytecode(&self) -> &runmat_vm::Bytecode {
@@ -633,7 +654,7 @@ impl ExecutableUnit {
     }
 }
 
-#[cfg(any(not(target_arch = "wasm32"), test))]
+#[cfg(test)]
 fn native_function_id_in_mir(
     mir: &runmat_mir::MirAssembly,
     name: &str,

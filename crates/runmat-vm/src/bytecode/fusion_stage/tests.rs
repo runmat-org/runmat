@@ -207,8 +207,19 @@ fn session_remap_seals_local_helper_callback_and_source_only_after_owned_transfo
         "y=outer(1); function y=outer(x); f=@inner; q=f(x); mu=q+1; sigma=mu.*2; y=sigma-3; end; function z=inner(x); z=x+4; end",
     );
     let registry = bytecode.function_registry();
-    let outer_id = registry.resolve_name("outer").expect("outer function");
-    let inner_id = registry.resolve_name("inner").expect("local helper");
+    let local = |name| {
+        registry
+            .functions
+            .values()
+            .find(|body| {
+                body.display_name == name
+                    && body.source_role == runmat_types::FunctionSourceRole::Local
+            })
+            .expect("exact local compiler body")
+            .function
+    };
+    let outer_id = local("outer");
+    let inner_id = local("inner");
     let remap = std::collections::HashMap::from([
         (outer_id, runmat_hir::FunctionId(701)),
         (inner_id, runmat_hir::FunctionId(702)),

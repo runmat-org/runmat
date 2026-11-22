@@ -128,7 +128,10 @@ fn standalone_derived_constructor_runs_retained_base_on_same_handle() {
             .iter()
             .find(|class| class.class.display_name() == "AotBase")
             .expect("base class");
-        assert_eq!(derived.parent.as_ref(), Some(&base.class));
+        assert_eq!(
+            derived.direct_superclasses.as_slice(),
+            std::slice::from_ref(&base.class)
+        );
         assert!(derived.constructor.is_some() && base.constructor.is_some());
         let mut missing_base = assembly.clone();
         missing_base

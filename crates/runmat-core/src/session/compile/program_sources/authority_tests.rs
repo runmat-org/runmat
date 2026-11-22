@@ -102,6 +102,79 @@ fn admitted_function_source_must_match_its_hir_module_not_merely_any_map_entry()
 }
 
 #[test]
+fn companion_file_local_declarations_keep_distinct_compiler_bodies() {
+    let primary = "first = left.entry(); second = right.entry();";
+    let left = "function y=entry(); y=helper(); end\nfunction x=helper(); x=1; end";
+    let right = "function y=entry(); y=helper(); end\nfunction x=helper(); x=2; end";
+    let mut ast = runmat_parser::parse(primary).unwrap();
+    let mut sources = vec![ProgramSourceId(0); ast.body.len()];
+    let entries = [
+        (0, "main.m", primary),
+        (1, "+left/entry.m", left),
+        (2, "+right/entry.m", right),
+    ];
+    for ((ordinal, _, text), name) in entries[1..].iter().zip(["left.entry", "right.entry"]) {
+        let mut file = runmat_parser::parse(text).unwrap();
+        runmat_static_analysis::project::composition::qualify_companion_functions(
+            &mut file.body,
+            name,
+        );
+        sources.extend(std::iter::repeat_n(
+            ProgramSourceId(*ordinal),
+            file.body.len(),
+        ));
+        ast.body.extend(file.body);
+    }
+    let frontend = runmat_static_analysis::frontend::analyze_program_with_catalog(
+        &ast,
+        &runmat_hir::LoweringContext::empty()
+            .with_primary_source(ProgramSourceId(0))
+            .with_top_level_sources(&sources),
+        None,
+    );
+    let hir = &frontend.lowering.as_ref().expect("HIR").assembly;
+    let bytecode = frontend
+        .bytecode
+        .expect("exact companion source compilation");
+    let table = ProgramSourceTable {
+        primary_source: ProgramSourceId(0),
+        source_map: crate::ExecutableSourceMap::new(
+            entries
+                .into_iter()
+                .map(|(ordinal, file, text)| crate::SourceMapEntry {
+                    source_id: ProgramSourceId(ordinal),
+                    owner_identity: "fixture".into(),
+                    relative_path: file.into(),
+                    display_name: file.into(),
+                    content_revision: runmat_execution::Digest::sha256(text.as_bytes()),
+                    full_path: None,
+                    text: text.into(),
+                })
+                .collect(),
+        ),
+        statement_sources: sources,
+        function_sources: HashMap::new(),
+        retained_runtime_sources: HashMap::new(),
+    };
+    table.validate_compiled_sources(&bytecode, hir).unwrap();
+    let registry = &bytecode.function_registry;
+    assert!(registry.resolve_name("helper").is_none());
+    for name in ["left.entry", "right.entry"] {
+        let entry = registry.get(registry.resolve_name(name).unwrap()).unwrap();
+        let helper = registry
+            .functions
+            .values()
+            .find(|candidate| {
+                candidate.source_id == entry.source_id && candidate.display_name == "helper"
+            })
+            .expect("file-local helper");
+        assert!(entry.instructions.iter().any(|instruction| matches!(
+            instruction, runmat_vm::Instr::CallSemanticFunctionMulti(target, _, _) if *target == helper.function
+        )), "the entry must call its own helper");
+    }
+}
+
+#[test]
 fn overlapping_companion_diagnostics_keep_exact_source_owner() {
     let primary = "function C = entry_a(); A=rand(3,4); B=rand(3,4); C=A*B; end";
     let companion = "function C = entry_b(); A=rand(3,4); B=rand(3,4); C=A*B; end";

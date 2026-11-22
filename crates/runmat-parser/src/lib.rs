@@ -8,8 +8,8 @@ mod parser;
 mod span;
 
 pub use ast::{
-    Attr, BinOp, ClassMember, ClassNamedDecl, ClassPropertyDecl, Expr, FunctionArgDim,
-    FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
+    Attr, BinOp, ClassMember, ClassNamedDecl, ClassParentSyntax, ClassPropertyDecl, Expr,
+    FunctionArgDim, FunctionArgSizeSpec, FunctionArgValidationDecl, FunctionArgValidatorDecl,
     FunctionArgumentsBlockKind, LValue, MultiAssignTarget, Program, ScriptSection, SpmdHeader,
     Stmt, UnOp,
 };

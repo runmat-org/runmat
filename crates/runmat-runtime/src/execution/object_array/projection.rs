@@ -35,7 +35,7 @@ pub(crate) fn select(
         runtime,
     )?;
     let count = indices.clone().count();
-    let family = source.builtin_family();
+    let family = source.builtin_family_for_projection();
     let needs_provenance = count == 0 && family.is_none();
     let capacity = if needs_provenance {
         source
@@ -46,8 +46,11 @@ pub(crate) fn select(
         0
     };
     let class = if let Some(family) = family {
-        Class::BuiltinFamily(
-            family,
+        let class = if count == 0 {
+            family
+                .leaf_class(source.class_name())
+                .unwrap_or(family.root())
+        } else {
             family
                 .common_class(indices.clone().map(|index| source.data().get(index)))
                 .ok_or_else(|| {
@@ -55,8 +58,9 @@ pub(crate) fn select(
                         "IndexOutOfBounds",
                         "Object array selection is out of bounds or contains an invalid class",
                     )
-                })?,
-        )
+                })?
+        };
+        Class::BuiltinFamily(family, class)
     } else {
         Class::Owner(source.class_name_owner())
     };

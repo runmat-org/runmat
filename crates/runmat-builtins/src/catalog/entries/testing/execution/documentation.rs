@@ -60,8 +60,8 @@ const TESTRUNNER_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
 }];
 
 const PLUGIN_EXAMPLES: &[BuiltinExample] = &[BuiltinExample {
-    id: "attach-plugin", title: "Attach a plugin to the same runner handle",
-    program: "runner = matlab.unittest.TestRunner.withTextOutput();\nplugin = matlab.unittest.plugins.TestRunnerPlugin();\nrunner = runner.addPlugin(plugin);",
+    id: "attach-plugin", title: "Attach a JUnit reporter to a silent runner",
+    program: "runner = testrunner(\"minimal\");\nplugin = matlab.unittest.plugins.XMLPlugin.producingJUnitFormat(\"results.xml\");\nrunner.addPlugin(plugin);",
     display_output: None, compatibility: BuiltinExampleCompatibility::RunMat,
     harness: BuiltinExampleHarness::Portable, fixture: BuiltinExampleFixture::None,
     requirements: BuiltinExampleRequirements::NONE,
@@ -111,9 +111,12 @@ pub(super) const WITH_TEXT_OUTPUT: BuiltinDocumentation = BuiltinDocumentation {
 pub(super) const ADD_PLUGIN: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog, title: Some("matlab.unittest.TestRunner.addPlugin"), slug: Some("matlab.unittest.TestRunner.addPlugin"),
     summary: "Attach a TestRunnerPlugin to a runner handle.",
-    description: "`runner.addPlugin(plugin)` mutates the runner's plugin list and returns the same TestRunner handle.",
+    description: "Attach a configured plugin with `runner.addPlugin(plugin)` or `addPlugin(runner, plugin)`. Both forms modify the existing runner and return no value.",
     keywords: &["test", "runner", "plugin"], related: &["matlab.unittest.plugins.TestRunnerPlugin", "matlab.unittest.plugins.CodeCoveragePlugin.forFolder", "matlab.unittest.TestRunner.run"],
-    sections: &[BuiltinDocumentationSection { heading: "Plugin execution", paragraphs: &["The plugin must be a TestRunnerPlugin object or subclass. The Core executor recognizes CodeCoveragePlugin folder selection during a run. Arbitrary plugin lifecycle callbacks and report generation are not dispatched yet; storing a custom plugin is not a promise that its hooks execute."] }],
+    sections: &[BuiltinDocumentationSection { heading: "Plugin execution", paragraphs: &[
+        "Attach XMLPlugin to produce a JUnit report, DiagnosticsRecordingPlugin to configure recorded events, or CodeCoveragePlugin.forFolder to select folders for coverage. The runner supports one explicit recording plugin and one folder coverage plugin. Each XML plugin writes to its own selected destination.",
+        "The runner validates the plugin before changing its plugin list. It rejects custom TestRunnerPlugin subclasses until their lifecycle hooks are supported.",
+    ] }],
     examples: PLUGIN_EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB addPlugin", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testrunner.addplugin.html") }], media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
 };
 
@@ -130,12 +133,25 @@ pub(super) const WITH_NO_PLUGINS: BuiltinDocumentation = BuiltinDocumentation {
 pub(super) const TESTRUNNER: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog, title: Some("testrunner"), slug: Some("testrunner"),
     summary: "Create a runner for your test suite.",
-    description: "Use `runner = testrunner` to report test progress and record diagnostics. Pass the suite to `runner.run(suite)` and read `Details.DiagnosticRecord` on a result to inspect recorded events.",
+    description: "Create a `matlab.unittest.TestRunner` handle, then pass a selected suite to `results = run(runner,suite)`. Choose the default runner to keep diagnostic records on the results.",
     keywords: &["test", "runner", "diagnostics", "suite"], related: &["testsuite", "matlab.unittest.TestRunner.run"],
     sections: &[
-        BuiltinDocumentationSection { heading: "Choose a runner", paragraphs: &["Call `testrunner('minimal')` for a runner with no plugins or output. Call `testrunner('textoutput')` to print progress and diagnostics without storing records on the results. Use the default runner when you need records after the run."] },
-        BuiltinDocumentationSection { heading: "Control verbosity", paragraphs: &["Set `OutputDetail` to control the report. Set `LoggingLevel` to include messages at that level or lower, or to `None` to omit logged messages. Both options accept an integer from 0 through 4, an enumeration member, or its name. The minimal runner stays silent."] },
-        BuiltinDocumentationSection { heading: "Record contents", paragraphs: &["RunMat records qualification failures, logged messages, and uncaught exceptions from selected tests. Qualification records keep the framework explanation and the supplied message separately. Exception records expose the original error in `Exception`. `AdditionalDiagnosticResults` is an empty row of `DiagnosticResult` objects; RunMat does not yet run `onFailure` diagnostics. Logged timestamps use UTC and are NaT in sessions without a clock for physical observations. Stack entries use source locations captured during the run. The stack is empty when RunMat cannot resolve a location. Diagnostic artifacts are not yet available."] },
+        BuiltinDocumentationSection { heading: "Choose a runner", paragraphs: &[
+            "`runner = testrunner` uses the same reporting and recording settings as `runtests`. After the run, read `results(k).Details.DiagnosticRecord` for recorded events.",
+            "`runner = testrunner(\"minimal\")` starts without plugins. Add `matlab.unittest.plugins.XMLPlugin.producingJUnitFormat('results.xml')` to write a JUnit report without turning on console reporting.",
+            "`runner = testrunner(\"textoutput\")` prints progress and diagnostics. Without a recording plugin, this runner leaves `Details` empty.",
+        ] },
+        BuiltinDocumentationSection { heading: "Share a path fixture across a test class", paragraphs: &[
+            "Declare a PathFixture with the class's `SharedTestFixtures` attribute. RunMat sets up the selected fixture while it runs the class and restores that path when the class finishes. Tests read the live fixture with `testCase.getSharedTestFixtures()` or select it by class name.",
+            "When you prepare the same fixture yourself, assign the live handle to `runner.PrebuiltFixtures`. The runner uses a compatible prebuilt handle without setting it up or tearing it down. Restore the path yourself after the run. A fixture passed to `applyFixture` inside a test keeps its own lifecycle.",
+        ] },
+        BuiltinDocumentationSection { heading: "Run a selected suite", paragraphs: &["Pass a `TestSuite` to `run(runner,suite)` or `runner.run(suite)`. The runner executes the selected tests in suite order. A repeated entry runs again and gets its own result. An empty suite runs no tests."] },
+        BuiltinDocumentationSection { heading: "Control verbosity", paragraphs: &[
+            "Pass `OutputDetail` or `LoggingLevel` after the preset or directly to the default runner, for example `testrunner(\"textoutput\", OutputDetail=\"Verbose\", LoggingLevel=\"Detailed\")`. Both accept 0 through 4, a `matlab.automation.Verbosity` member, or its name: `None`, `Terse`, `Concise`, `Detailed`, or `Verbose`.",
+            "Set `OutputDetail=0` to turn off the console report without turning off diagnostic recording on the default runner. Set `LoggingLevel=0` to omit logged messages. The minimal runner stays silent without a reporting plugin.",
+        ] },
+        BuiltinDocumentationSection { heading: "Record contents", paragraphs: &["RunMat records qualification failures, logged messages, and uncaught exceptions from selected tests. Qualification records keep the framework explanation and supplied diagnostic separately. Exception records expose the original error in Exception. Read diagnostics registered through onFailure in AdditionalDiagnosticResults. Logged timestamps use UTC and are NaT when the session has no physical clock. The Stack property uses source locations captured during the run. Add DiagnosticsRecordingPlugin to configure record detail, logged messages, or passing qualifications."] },
+        BuiltinDocumentationSection { heading: "Find saved figure artifacts", paragraphs: &["Use FigureDiagnostic with a qualification, log, or onFailure to save the selected Figure. Set ArtifactsRootFolder to a writable folder or use the selected temporary folder. The runner creates a unique subfolder when it first saves a file. Read Artifacts on the corresponding DiagnosticResult to get the original saved file paths. The runner does not execute arbitrary custom Diagnostic subclasses."] },
     ],
     examples: TESTRUNNER_EXAMPLES, example_exemption: None, faqs: &[],
     links: &[BuiltinDocumentationLink { label: "MATLAB testrunner", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/testrunner.html") }],
@@ -145,7 +161,10 @@ pub(super) const TESTRUNNER: BuiltinDocumentation = BuiltinDocumentation {
 pub(super) const WITH_DEFAULT_PLUGINS: BuiltinDocumentation = BuiltinDocumentation {
     title: Some("matlab.unittest.TestRunner.withDefaultPlugins"),
     slug: Some("matlab.unittest.TestRunner.withDefaultPlugins"),
-    description: "Create the same runner as `testrunner` through the TestRunner class.",
+    description: "`matlab.unittest.TestRunner.withDefaultPlugins` creates the same default runner as `testrunner`. Pass `OutputDetail` and `LoggingLevel` as optional name-value pairs.",
+    sections: &[BuiltinDocumentationSection { heading: "Run and read diagnostics", paragraphs: &[
+        "Run the selected suite with `results = run(runner,suite)`. Inspect `results(k).Details.DiagnosticRecord` for saved diagnostics. Setting `OutputDetail=0` silences the console without disabling recording.",
+    ] }],
     related: &["testrunner", "matlab.unittest.TestRunner.run"],
     example_exemption: Some("The testrunner example exercises the shared default runner."),
     examples: &[],
@@ -156,8 +175,25 @@ pub(super) const WITH_DEFAULT_PLUGINS: BuiltinDocumentation = BuiltinDocumentati
 pub(super) const RUN: BuiltinDocumentation = BuiltinDocumentation {
     authority: BuiltinDocumentationAuthority::Catalog, title: Some("matlab.unittest.TestRunner.run"), slug: Some("matlab.unittest.TestRunner.run"),
     summary: "Run selected tests and return structured TestResult objects.",
-    description: "`runner.run(suite)` delegates a TestSuite selection to the active Core test executor and returns one TestResult per executed test.",
+    description: "`runner.run(suite)` runs the selected TestSuite cases in the supplied order and returns one TestResult per executed test.",
     keywords: &["test", "runner", "results", "failure"], related: &["functiontests", "matlab.unittest.TestRunner.withTextOutput", "runtests"],
-    sections: &[BuiltinDocumentationSection { heading: "Execution and outcomes", paragraphs: &["The runner resolves the suite's source files through Core and executes each selected test in an isolated test session. Check `Passed`, `Failed`, and `Incomplete` on each result. `Duration` measures the test lifecycle, including setup and teardown, in seconds. It is `NaN` when the session cannot observe physical elapsed time.", "Install a Core testing service and grant access to the selected source files before running a suite. Without the executor, RunMat returns `RunMat:Testing:RequiresExecutor`. Runners created with `withTextOutput` report to the calling console and leave `Details` empty. Arbitrary plugin callbacks are still unavailable."] }],
+    sections: &[BuiltinDocumentationSection { heading: "Execution and outcomes", paragraphs: &[
+        "The runner resolves the selected source files and executes the suite in a dedicated test session. For consecutive selections from one test class, it keeps one instance for class setup and teardown. Each test receives its own copy of the class state after setup, then runs its method setup, test body, and method teardown. Class teardown settles before the runner returns the affected results.",
+        "Check `Passed`, `Failed`, and `Incomplete` on each result. `Duration` measures the test lifecycle in seconds when the session has a physical clock. It is `NaN` otherwise.",
+        "The runner needs a Core testing service and access to the selected source files. Without the executor, RunMat returns `RunMat:Testing:RequiresExecutor`. Runners created with `withTextOutput` report to the calling console and leave `Details` empty unless you attach a recording plugin.",
+        "Opening a worker pool does not change `run`: it executes the suite serially. RunMat does not expose `runInParallel` or custom plugin hooks.",
+    ] }],
     examples: RUN_EXAMPLES, example_exemption: None, faqs: &[], links: &[BuiltinDocumentationLink { label: "MATLAB TestRunner.run", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testrunner.run.html") }], media: &[], evidence: EVIDENCE, introduced: None, status: Some(BuiltinDocumentationStatus::Partial),
+};
+
+pub(super) const SUITE_RUN: BuiltinDocumentation = BuiltinDocumentation {
+    title: Some("matlab.unittest.TestSuite.run"),
+    slug: Some("matlab.unittest.TestSuite.run"),
+    summary: "Run the selected tests with the default runner.",
+    description: "Call `results = run(suite)` or `results = suite.run()` to run a selected TestSuite with the same reporter and diagnostic recorder as the default `testrunner`. Results retain suite order, including repeated cases. An empty selection runs no tests.",
+    examples: &[],
+    example_exemption: Some("The testsuite reference shows the selected suite used by the runner."),
+    related: &["testsuite", "testrunner", "matlab.unittest.TestRunner.run"],
+    links: &[BuiltinDocumentationLink { label: "MATLAB TestSuite.run", target: BuiltinDocumentationLinkTarget::External("https://www.mathworks.com/help/matlab/ref/matlab.unittest.testsuite.run.html") }],
+    ..RUN
 };

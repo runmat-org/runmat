@@ -1,6 +1,85 @@
 use super::*;
 
 #[test]
+fn selected_authored_parallel_plugin_uses_exact_compact_class_source() {
+    let _serial = runmat_filesystem::provider_override_lock();
+    let temporary = tempfile::TempDir::new().expect("plugin source root");
+    let path = temporary.path().join("SelectedRunnerPlugin.m");
+    let source = r#"
+classdef SelectedRunnerPlugin < matlab.unittest.plugins.TestRunnerPlugin & matlab.unittest.plugins.Parallelizable
+    properties
+        Allow = true
+    end
+    methods
+        function plugin = SelectedRunnerPlugin(allow)
+            plugin.Allow = allow;
+        end
+        function tf = supportsParallel(plugin)
+            tf = plugin.Allow;
+        end
+    end
+    methods (Access=protected)
+        function runTestSuite(plugin,data)
+            runTestSuite@matlab.unittest.plugins.TestRunnerPlugin(plugin,data);
+        end
+    end
+end
+"#;
+    std::fs::write(&path, source).expect("authored .m plugin");
+    let root = temporary.path().to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "addpath('{root}'); plugin = SelectedRunnerPlugin(false); supports = plugin.supportsParallel(); runnerBase = isa(plugin,'matlab.unittest.plugins.TestRunnerPlugin'); parallelBase = isa(plugin,'matlab.unittest.plugins.Parallelizable');"
+    );
+    let mut ordinary = RunMatSession::with_options(false, false).expect("ordinary session");
+    let denied = crate::execute_text_request_for_testing(&mut ordinary, &script)
+        .expect("ordinary evaluator reports rejection");
+    assert!(
+        denied.error.is_some(),
+        "ordinary parser must reject the class"
+    );
+
+    let mut selected = RunMatSession::with_options(false, false).expect("selected session");
+    selected
+        .select_staged_parallel_test_plugin_source(
+            path.clone(),
+            runmat_types::ClassIdentity::new("SelectedRunnerPlugin").expect("class identity"),
+            runmat_execution::Digest::sha256(source.as_bytes()),
+        )
+        .expect("select one reviewed source revision");
+    let accepted = crate::execute_text_request_for_testing(&mut selected, &script)
+        .expect("selected evaluator");
+    assert!(accepted.error.is_none(), "{accepted:?}");
+    let vars = selected.get_variables().expect("selected workspace");
+    assert_eq!(vars.get("supports"), Some(&Value::Bool(false)));
+    assert_eq!(vars.get("runnerBase"), Some(&Value::Bool(true)));
+    assert_eq!(vars.get("parallelBase"), Some(&Value::Bool(true)));
+
+    let cached = selected
+        .dynamic_function_cache
+        .get(&path)
+        .expect("exact source cache");
+    assert_eq!(
+        cached
+            .admitted
+            .envelope()
+            .manifest
+            .revisions
+            .bytecode_schema,
+        31,
+        "dynamic class constructor retains the staged compact code"
+    );
+    assert_eq!(
+        cached
+            .admitted
+            .envelope()
+            .manifest
+            .revisions
+            .function_registry_schema,
+        23
+    );
+}
+
+#[test]
 fn eval_selected_handle_retains_its_exact_body_without_named_publication() {
     let mut session = RunMatSession::with_options(false, false).expect("session");
     let result = crate::execute_text_request_for_testing(
