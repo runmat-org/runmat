@@ -23,7 +23,7 @@ fn issue_class(runtime: &RuntimeContext) -> bool {
                 name: PROJECT.owned(),
                 display: None,
                 parent: Some(standard::HANDLE.owned()),
-                properties: ["RootFolder", "ReadOnly"]
+                properties: ["Name", "RootFolder", "ReadOnly"]
                     .into_iter()
                     .map(|name| {
                         let name = MemberName(name.to_owned());

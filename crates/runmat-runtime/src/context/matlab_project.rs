@@ -36,6 +36,43 @@ struct Descriptor {
     layout: MatlabProjectLayout,
     marker_digest: Digest,
     definition_digest: Digest,
+    name: Option<MatlabProjectNameEvidence>,
+}
+
+/// The authored name and exact XML record(s) that selected it. The optional
+/// second digest belongs to a fixed-path pointer, never to a live lookup.
+#[derive(Debug)]
+pub struct MatlabProjectNameEvidence {
+    text: String,
+    definition_digest: Digest,
+    pointer_digest: Option<Digest>,
+}
+
+impl MatlabProjectNameEvidence {
+    #[doc(hidden)]
+    pub fn from_verified_record(
+        text: String,
+        definition_digest: Digest,
+        pointer_digest: Option<Digest>,
+    ) -> Self {
+        Self {
+            text,
+            definition_digest,
+            pointer_digest,
+        }
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn definition_digest(&self) -> Digest {
+        self.definition_digest
+    }
+
+    pub fn pointer_digest(&self) -> Option<Digest> {
+        self.pointer_digest
+    }
 }
 
 impl MatlabProjectDescriptor {
@@ -53,6 +90,9 @@ impl MatlabProjectDescriptor {
     }
     pub fn definition_digest(&self) -> Digest {
         self.0.definition_digest
+    }
+    pub fn name_evidence(&self) -> Option<&MatlabProjectNameEvidence> {
+        self.0.name.as_ref()
     }
 
     /// Identical paths and bytes are not permission to adopt another capture.
@@ -95,6 +135,7 @@ impl CapturedMatlabProject {
         layout: MatlabProjectLayout,
         marker_digest: Digest,
         definition_digest: Digest,
+        name: Option<MatlabProjectNameEvidence>,
     ) -> Self {
         Self {
             descriptor: MatlabProjectDescriptor(Rc::new(Descriptor {
@@ -103,6 +144,7 @@ impl CapturedMatlabProject {
                 layout,
                 marker_digest,
                 definition_digest,
+                name,
             })),
             session: runtime.session_lease(),
             selection: OnceCell::new(),
@@ -410,6 +452,7 @@ impl SelectedMatlabProject {
             .ok_or_else(|| unavailable("the selected Project root folder is not valid UTF-8"))?;
         let backing = ObjectInstance::new(MATLAB_PROJECT).with_matlab_project_inspection(
             text.into(),
+            self.descriptor.name_evidence().map(|name| name.text().into()),
             self.session.clone(),
             proof,
         );
@@ -479,7 +522,10 @@ impl RuntimeContext {
     fn with_live_matlab_project_inspection<T>(
         &self,
         receiver: &HandleRef,
-        read: impl FnOnce(&runmat_value::StringElement) -> T,
+        read: impl FnOnce(
+            &runmat_value::StringElement,
+            Option<&runmat_value::StringElement>,
+        ) -> T,
     ) -> Option<T> {
         if !receiver.valid
             || receiver.class_name != MATLAB_PROJECT
@@ -496,14 +542,17 @@ impl RuntimeContext {
             if !object.is_class(MATLAB_PROJECT) || !crate::object_handle_flag_valid(object) {
                 return None;
             }
-            object.matlab_project_inspection_root(&session).map(read)
+            object
+                .matlab_project_inspection_fields(&session)
+                .map(|(root, name)| read(root, name))
         })
         .ok()
         .flatten()
     }
 
     pub(crate) fn matlab_project_inspection_is_live(&self, receiver: &HandleRef) -> bool {
-        self.with_live_matlab_project_inspection(receiver, |_| ()).is_some()
+        self.with_live_matlab_project_inspection(receiver, |_, _| ())
+            .is_some()
     }
 
     pub(crate) fn matlab_project_inspection_loaded(
@@ -512,7 +561,7 @@ impl RuntimeContext {
     ) -> BuiltinResult<bool> {
         // Only a closed inspection can issue this receiver. Its owner cannot
         // transition to an open state; retirement invalidates the receiver.
-        self.with_live_matlab_project_inspection(receiver, |_| false)
+        self.with_live_matlab_project_inspection(receiver, |_, _| false)
             .ok_or_else(|| unavailable("the original Project inspection is not live"))
     }
 
@@ -526,14 +575,16 @@ impl RuntimeContext {
             "selected Project inspection",
             "reading a Project inspection requires unrestricted workspace",
         )?;
-        let root = self
-            .with_live_matlab_project_inspection(receiver, Clone::clone)
-            .ok_or_else(|| unavailable("the original Project inspection is not live"))?;
-        match name {
-            "RootFolder" => Ok(Value::String(root)),
+        self.with_live_matlab_project_inspection(receiver, |root, project_name| match name {
+            "RootFolder" => Ok(Value::String(root.clone())),
+            "Name" => project_name
+                .cloned()
+                .map(Value::String)
+                .ok_or_else(|| unavailable("the selected Project has no verified name record")),
             "ReadOnly" => Ok(Value::Bool(true)),
             _ => Err(unavailable("this property is unavailable on a closed Project inspection")),
-        }
+        })
+        .ok_or_else(|| unavailable("the original Project inspection is not live"))?
     }
 }
 
@@ -604,6 +655,11 @@ mod tests {
             MatlabProjectLayout::FixedPathMultiFile,
             Digest::sha256(b"marker"),
             Digest::sha256(b"definition"),
+            Some(MatlabProjectNameEvidence::from_verified_record(
+                "Captured project".to_owned(),
+                Digest::sha256(b"name-definition"),
+                Some(Digest::sha256(b"name-pointer")),
+            )),
         )
     }
 
@@ -747,6 +803,16 @@ mod tests {
             );
             assert_eq!(
                 standalone
+                    .read_matlab_project_inspection_member(receiver, "Name")
+                    .unwrap()
+                    .string_text(),
+                Some("Captured project")
+            );
+            assert!(foreign
+                .read_matlab_project_inspection_member(receiver, "Name")
+                .is_err());
+            assert_eq!(
+                standalone
                     .read_matlab_project_inspection_member(receiver, "ReadOnly")
                     .unwrap(),
                 Value::Bool(true)
@@ -768,6 +834,9 @@ mod tests {
                 .is_err());
             assert!(standalone
                 .read_matlab_project_inspection_member(receiver, "RootFolder")
+                .is_err());
+            assert!(standalone
+                .read_matlab_project_inspection_member(receiver, "Name")
                 .is_err());
             assert!(local
                 .bind_explicit_local_inspection(&standalone, local.marker())

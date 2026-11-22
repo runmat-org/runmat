@@ -195,6 +195,36 @@ impl FsProvider for NativeFsProvider {
         unique_native_directory_entry(directory, extension, maximum_entries)
     }
 
+    async fn read_dir_bounded(
+        &self,
+        directory: &Path,
+        maximum_entries: usize,
+    ) -> io::Result<Vec<DirEntry>> {
+        if !directory.is_absolute() || maximum_entries == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "bounded listing requires an absolute directory and positive entry limit",
+            ));
+        }
+        let mut entries = Vec::new();
+        for (index, entry) in fs::read_dir(directory)?.enumerate() {
+            if index >= maximum_entries {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "directory listing exceeded its entry limit",
+                ));
+            }
+            let entry = entry?;
+            entries.try_reserve(1).map_err(io::Error::other)?;
+            entries.push(DirEntry::new(
+                entry.path(),
+                entry.file_name(),
+                entry.file_type()?.into(),
+            ));
+        }
+        Ok(entries)
+    }
+
     async fn open_mapped_backing(
         &self,
         path: &Path,

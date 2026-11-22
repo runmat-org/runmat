@@ -182,6 +182,22 @@ assert(loadStateUnavailable);
         r#"<Info MetadataType="fixedPathV2"/>"#,
     )
     .unwrap();
+    let name_store = definition.join("root");
+    std::fs::create_dir(&name_store).unwrap();
+    std::fs::write(
+        name_store.join("capturep.xml"),
+        r#"<Info location="ProjectData" type="Info"/>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        name_store.join("decoyp.xml"),
+        r#"<Info location="Other" type="Info"/>"#,
+    )
+    .unwrap();
+    std::fs::write(name_store.join("decoyd.xml"), r#"<Info Name="wrong"/>"#).unwrap();
+    let name_definition = name_store.join("captured.xml");
+    let name_bytes = r#"<Info Name="A&amp;B &quot;µ&quot;"/>"#;
+    std::fs::write(&name_definition, name_bytes).unwrap();
     let project_marker = std::fs::canonicalize(&project_marker).unwrap();
     let project_unavailable = || {
         let output = standalone();
@@ -203,6 +219,8 @@ assert(loadStateUnavailable);
             r#"inspection = plan.Project;
 assert(isa(inspection, 'matlab.project.Project') && isvalid(inspection));
 assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootFolder)));
+assert(isstring(inspection.Name) && isscalar(inspection.Name));
+assert(strcmp(inspection.Name, 'A&B "µ"'));
 loaded = isLoaded(inspection);
 assert(islogical(loaded) && isscalar(loaded) && ~loaded);
 clear inspection;
@@ -215,6 +233,7 @@ inspection = plan.Project;
 assert(isa(inspection, 'matlab.project.Project') && isvalid(inspection));
 loaded = isLoaded(inspection);
 assert(islogical(loaded) && isscalar(loaded) && ~loaded);
+assert(strcmp(inspection.Name, 'A&B "µ"'));
 assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootFolder)));"#,
         );
     // The BuildFile's own folder and the captured project root differ.
@@ -226,6 +245,12 @@ assert(inspection.ReadOnly && strcmp(inspection.RootFolder, fileparts(plan.RootF
             .contains("the selected Plan has no available MATLAB Project value"),
         "{no_inspection:#?}"
     );
+    std::fs::write(&name_definition, r#"<Info Name="bad & entity"/>"#).unwrap();
+    let invalid_name = run(&["--tasks", "--matlab-project-file", project_arg]);
+    assert_eq!(invalid_name.status.code(), Some(1), "{invalid_name:#?}");
+    assert!(String::from_utf8_lossy(&invalid_name.stderr)
+        .contains("the selected Project has no verified name record"));
+    std::fs::write(&name_definition, name_bytes).unwrap();
     let inspected = run(&["--tasks", "--matlab-project-file", project_arg]);
     assert!(inspected.status.success(), "{inspected:#?}");
     assert_eq!(inspected.stdout, list.stdout);

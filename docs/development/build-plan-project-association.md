@@ -37,6 +37,33 @@ inventory or claim that the filesystem remains unchanged after capture. It does
 not infer a layout from a damaged store. Neither a RunMat package manifest nor
 the R2026b `matlab.toml` project format supplies an R2026a association.
 
+## Read the authored project name
+
+The [R2026a Project reference](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.html)
+defines `Name` as a string scalar. Core reads the authored name from the
+same selected filesystem before authoring the BuildFile. The
+[pinned MathWorks reader](https://github.com/mathworks/data-explorer-core/blob/v1.60.0/src/datamodel/parser/ProjectParser.ts)
+and [R2026a example pointer](https://github.com/mathworks/traction-emotor-control-software-architecture/blob/be4847eca805905bba4088bd9f334a2b1c0a8a5d/resources/project/root/GiiBklLgTxteCEmomM8RCvWT0nQp.xml)
+with its [definition](https://github.com/mathworks/traction-emotor-control-software-architecture/blob/be4847eca805905bba4088bd9f334a2b1c0a8a5d/resources/project/root/GiiBklLgTxteCEmomM8RCvWT0nQd.xml)
+identify the name record:
+
+- Fixed-path multi-file: find the `ProjectData` / `Info` pointer in
+  `resources/project/root` and read the matching definition.
+- Multi-file: read `resources/project/ProjectData.type.Info.xml`.
+- Single-file: read the definition directly inside the top-level
+  `Info Location="ProjectData"` entity of the captured `Project.xml`.
+
+The fixed-path read visits at most 256 immediate entries and never follows a
+directory or filename supplied by the XML. Each sidecar is limited to 16 KiB,
+and the name attribute to 4 KiB. Core retains the verified name and record
+digests with the descriptor. The CLI inspection returns that name even if
+the files are later edited. If the record is missing, unreadable, ambiguous,
+or malformed, reading `Name` raises `RunMat:buildplan:ProjectUnavailable`.
+The inspection can still report its verified root and load status. Core
+does not substitute the marker stem, directory name, or an empty string.
+The format evidence does not establish a `Description` record or the
+default value when no authored name exists; those paths remain unsupported.
+
 ## Use the captured authority
 
 The native provider searches for a unique marker without returning an entire
@@ -119,7 +146,8 @@ tasks can read or write.
 With this explicit CLI option, `Plan.Project` and
 `TaskContext.Plan.Project` share the one scalar, non-durable Project handle
 owned by the closed inspection. `RootFolder` reports the captured project
-root, and `ReadOnly` reports the CLI inspection policy. The
+root, `Name` reports the captured authored name when verified, and
+`ReadOnly` reports the CLI inspection policy. The
 [R2026a `isLoaded(proj)` query](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.project.project.isloaded.html)
 returns a logical scalar. It is false for this closed inspection. The query
 requires the original live scalar handle; an empty, foreign, or retired
@@ -151,7 +179,8 @@ checks both host-reported property states, equal-byte capture refusal, host
 and session replacement, and inspection lease retirement without rebinding.
 The CLI fixture `buildtool_lists_and_runs_the_nearest_selected_buildfile` checks
 inspection through the normal executable, property and load-status reads during
-authoring and task execution, clearing a handle variable, refusal of an unrelated marker,
+authoring and task execution, a malformed name record, clearing a handle
+variable, refusal of an unrelated marker,
 and a fresh invocation against the same descriptor. Its ordinary script uses the
 same CLI binary to check standalone typed-empty readback and to distinguish
 an unprojected folder from one with a detected or invalid descriptor.
