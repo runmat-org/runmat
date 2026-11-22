@@ -265,6 +265,7 @@ pub(crate) fn figure_scene_is_current(
 }
 
 #[cfg(any(
+    test,
     all(feature = "gui", not(target_arch = "wasm32")),
     all(target_arch = "wasm32", feature = "plot-web")
 ))]
