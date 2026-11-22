@@ -1,10 +1,6 @@
 use crate::data_contract::{
     DataChunkUploadRequest, DataChunkUploadTarget, DataManifestDescriptor, DataManifestRequest,
 };
-use crate::workspace::{
-    WorkspaceCaptureRequest, WorkspacePublicationOutcome, WorkspacePublicationRequest,
-    WorkspaceSnapshot,
-};
 use crate::{
     AtomicCreateResult, DirEntry, FileHandle, FsFileType, FsMetadata, FsProvider, OpenFlags,
     PublicationDurability,
@@ -116,17 +112,6 @@ impl RemoteFsProvider {
             shard_size_bytes: config.shard_size_bytes.max(8 * 1024 * 1024),
             timeout_ms: config.timeout_ms.max(1),
         })
-    }
-
-    fn workspace_request<I: Serialize, O: serde::de::DeserializeOwned>(
-        &self,
-        route: &str,
-        request: &I,
-    ) -> io::Result<O> {
-        let bytes = super::workspace_wire::encode(request)?;
-        let response =
-            self.send_bytes("POST", route, &[], Some(&bytes), Some("application/cbor"))?;
-        super::workspace_wire::decode(&response)
     }
 
     fn endpoint(&self, route: &str, query: &[(&str, String)]) -> io::Result<String> {
@@ -1049,27 +1034,6 @@ impl FsProvider for RemoteFsProvider {
                 readonly,
             },
         )
-    }
-
-    async fn capture_workspace(
-        &self,
-        request: WorkspaceCaptureRequest,
-    ) -> io::Result<WorkspaceSnapshot> {
-        self.workspace_request("/collaboration/workspace/capture", &request)
-    }
-
-    async fn lookup_workspace_publication(
-        &self,
-        request: &WorkspacePublicationRequest,
-    ) -> io::Result<Option<WorkspacePublicationOutcome>> {
-        self.workspace_request("/collaboration/workspace/lookup", request)
-    }
-
-    async fn publish_workspace(
-        &self,
-        request: WorkspacePublicationRequest,
-    ) -> io::Result<WorkspacePublicationOutcome> {
-        self.workspace_request("/collaboration/workspace/publish", &request)
     }
 
     async fn publish_output(
