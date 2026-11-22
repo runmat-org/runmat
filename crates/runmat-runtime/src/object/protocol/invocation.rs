@@ -267,17 +267,14 @@ pub async fn invoke_resolved_object_method_for_statement_in_context(
     }
 }
 
+/// Read the selected callable's output contract, not its member spelling.
+/// Source-authored methods with the same name retain their scalar request.
 pub(crate) fn automatic_method_output_count(
     method: &ResolvedObjectMethod,
 ) -> Result<usize, RuntimeError> {
     if !super::resolved_method_is_current(method) {
-        return Err(semantic_error(
-            "StaleObjectProtocolResolution",
-            "object protocol binding changed after the operation was prepared",
-        ));
+        return Err(stale_selected_method());
     }
-    // Consult the exact selected callable, not the member spelling. A retained
-    // authored method named like a zero-output builtin may return a value.
     Ok(usize::from(!matches!(
         &method.target,
         ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
@@ -327,22 +324,6 @@ pub(crate) fn invoke_resolved_object_method_retained<'a>(
         runtime,
         invoke_resolved_object_method_in_scope(runtime, method, arguments, requested_outputs),
     )
-}
-
-/// Read the output contract of the exact selected method. Source-authored
-/// methods with the same spelling retain their ordinary scalar request.
-pub(crate) fn automatic_method_output_count(
-    method: &ResolvedObjectMethod,
-) -> Result<usize, RuntimeError> {
-    if !super::resolved_method_is_current(method) {
-        return Err(stale_selected_method());
-    }
-    Ok(usize::from(!matches!(
-        &method.target,
-        ResolvedObjectMethodTarget::Named(runmat_types::CallableIdentity::Builtin(id))
-            if method.fallback == runmat_types::CallableFallbackPolicy::None
-                && runmat_builtins::builtin_declares_zero_outputs(&id.0)
-    )))
 }
 
 /// Admit the already selected declaration under the existing instance-method
