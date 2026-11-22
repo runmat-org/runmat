@@ -105,6 +105,7 @@ pub(super) async fn reorder_children(
     work.check()?;
     let (scene, ()) = commit_control_update(
         runtime,
+        work,
         selection,
         &source,
         candidate,

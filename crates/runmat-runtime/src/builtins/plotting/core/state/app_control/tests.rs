@@ -5,9 +5,10 @@ use crate::context::{
     GraphicsCallbackHostEvent, GraphicsCallbackHostFailure, GraphicsCallbackReceipt,
     GraphicsCallbackResult, GraphicsCallbackRolePayload, GraphicsFlushDisposition,
     GraphicsFlushReceipt, GraphicsFlushRequest, GraphicsPresentation, GraphicsSceneStaging,
-    RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation,
+    ParallelCapability, RuntimeFreshAppFigurePreparation, RuntimeFreshAppFigureReservation,
     RuntimeGraphicsCallbackQueue, RuntimeGraphicsFlushOperation, RuntimeServiceFuture,
-    RuntimeServicePorts, RuntimeSourceEvaluationService, SessionSourceEvaluation,
+    RuntimeParallelResources, RuntimeParallelService, RuntimeServicePorts,
+    RuntimeSourceEvaluationService, SessionSourceEvaluation,
     SourceEvaluationProvenance,
 };
 use std::{
@@ -1006,8 +1007,34 @@ fn selected_edit_fields_commit_only_focused_input_on_the_original_scene() {
 }
 
 #[derive(Default)]
+struct CancelReparentPolicy {
+    source: runmat_execution::cancellation::CancellationSource,
+    remaining: Cell<u8>,
+    fired: Cell<bool>,
+}
+
+impl RuntimeParallelService for CancelReparentPolicy {
+    fn supports(&self, _: ParallelCapability) -> bool {
+        false
+    }
+
+    fn placement_resources(&self) -> RuntimeParallelResources {
+        match self.remaining.get() {
+            0 => {}
+            1 => {
+                self.remaining.set(0);
+                self.fired.set(self.source.cancel(runmat_execution::CancellationReason::User));
+            }
+            prior => self.remaining.set(prior - 1),
+        }
+        RuntimeParallelResources::default()
+    }
+}
+
+#[derive(Default)]
 pub(in super::super) struct Host {
     refuse: Cell<bool>,
+    reparent_policy: RefCell<Option<Rc<CancelReparentPolicy>>>,
     presented: Cell<usize>,
     editor_surface: Option<runmat_plot::plots::app_geometry::AppGeometrySurface>,
     editor_multiline: Cell<bool>,
@@ -1242,6 +1269,12 @@ impl RuntimeGraphicsPresentationService for Host {
         if self.refuse.get() {
             Err(failure("test", "selected host refused a prepared scene"))
         } else {
+            if let Some(policy) = self.reparent_policy.borrow_mut().take() {
+                // One post-admission check materializes the scene. A move out
+                // of a grid needs no new layout lease; the next check is the
+                // final precommit allocation policy query.
+                policy.remaining.set(2);
+            }
             Ok(())
         }
     }
@@ -3672,6 +3705,31 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             assert!(move_parent(nested_grid.value(), grouped.value()).is_err());
             host.refuse_scene_updates(false);
             assert!(nested.ensure_current().is_ok());
+
+            let policy = Rc::new(CancelReparentPolicy::default());
+            let invocation = runtime
+                .clone()
+                .with_cancellation_token(policy.source.token())
+                .with_service_ports(runtime.service_ports().clone().with_parallel(policy.clone()));
+            let before_cancel = host.presented_scene_count();
+            host.reparent_policy.replace(Some(policy.clone()));
+            let error = futures::executor::block_on(store_member_traced_in_context(
+                &invocation,
+                nested_grid.value().clone(),
+                "Parent".into(),
+                group.value().clone(),
+                None,
+            ))
+            .err()
+            .expect("the last host policy check cannot publish after cancelling");
+            assert!(policy.fired.get(), "the final allocation policy callback ran");
+            assert!(error.identifier().is_some_and(|id| id.contains("Cancelled")));
+            assert_eq!(host.presented_scene_count(), before_cancel);
+            assert!(nested.ensure_current().is_ok());
+            assert_eq!(member(nested_grid.value(), "Parent").unwrap().value(), grid.value());
+            assert_eq!(member(nested_grid.value(), "Layout").unwrap().value(), nested_options.value());
+            assert_eq!(cell(&descendant), cells[4]);
+
             move_parent(nested_grid.value(), grouped.value()).unwrap();
             assert_eq!(member(nested_grid.value(), "Parent").unwrap().value(), grouped.value());
             assert!(selected(nested_grid.value()).receiver().shares_lease(nested.receiver()));

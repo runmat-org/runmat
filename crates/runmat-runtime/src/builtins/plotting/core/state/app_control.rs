@@ -1239,6 +1239,7 @@ fn update_frame_with_properties<T>(
     work.check()?;
     let (scene, displaced) = commit_control_update(
         runtime,
+        work,
         selection,
         &source,
         candidate,
@@ -1270,6 +1271,7 @@ fn selected_control_source(
 /// registry guard before its old roots are released.
 fn commit_control_update<T>(
     runtime: &RuntimeContext,
+    work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     source: &FigureOwner,
     candidate: Figure,
@@ -1294,6 +1296,9 @@ fn commit_control_update<T>(
     let parent = selection.figure_receiver();
     let predecessor = state.scene_lease.clone();
     let mutation = admitted_mutation(runtime, selection, state, name)?;
+    // All host calls finish before this lock. Check the original invocation
+    // at publication without consulting the allocation provider again.
+    work.check_invocation()?;
     let state = get_state_mut(&mut guard, figure);
     let old = replace_entry(
         state
