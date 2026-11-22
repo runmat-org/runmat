@@ -82,6 +82,7 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
         base: MemoryFsProvider,
         original: Mutex<Option<WorkspacePublicationRequest>>,
         exact_lookup: bool,
+        allow_analysis_reads: bool,
     }
 
     fn unrelated_receipt() -> WorkspacePublicationOutcome {
@@ -100,6 +101,9 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
         }
         fn path_namespace(&self) -> FsPathNamespace {
             self.base.path_namespace()
+        }
+        fn current_dir_override(&self) -> Option<PathBuf> {
+            self.base.current_dir_override()
         }
         async fn capture_workspace(
             &self,
@@ -131,11 +135,24 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
                 Ok(Some(unrelated_receipt()))
             }
         }
-        fn open(&self, _: &Path, _: &OpenFlags) -> io::Result<Box<dyn FileHandle>> {
-            unreachable!("source fixes do not bypass workspace publication")
+        fn open(&self, path: &Path, flags: &OpenFlags) -> io::Result<Box<dyn FileHandle>> {
+            assert!(self.allow_analysis_reads, "source fixes do not open a file");
+            assert!(
+                !(flags.write
+                    || flags.append
+                    || flags.truncate
+                    || flags.create
+                    || flags.create_new),
+                "host only permits reading analyzed sources"
+            );
+            self.base.open(path, flags)
         }
-        async fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
-            unreachable!("source fixes use the captured inventory")
+        async fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+            assert!(
+                self.allow_analysis_reads,
+                "source fixes use the captured inventory"
+            );
+            self.base.read(path).await
         }
         async fn write(&self, _: &Path, _: &[u8]) -> io::Result<()> {
             unreachable!("source fixes do not write directly")
@@ -146,14 +163,17 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
         async fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
             self.base.metadata(path).await
         }
-        async fn symlink_metadata(&self, _: &Path) -> io::Result<FsMetadata> {
-            unreachable!()
+        async fn symlink_metadata(&self, path: &Path) -> io::Result<FsMetadata> {
+            assert!(self.allow_analysis_reads);
+            self.base.symlink_metadata(path).await
         }
-        async fn read_dir(&self, _: &Path) -> io::Result<Vec<DirEntry>> {
-            unreachable!()
+        async fn read_dir(&self, path: &Path) -> io::Result<Vec<DirEntry>> {
+            assert!(self.allow_analysis_reads);
+            self.base.read_dir(path).await
         }
-        async fn canonicalize(&self, _: &Path) -> io::Result<PathBuf> {
-            unreachable!()
+        async fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+            assert!(self.allow_analysis_reads);
+            self.base.canonicalize(path).await
         }
         async fn create_dir(&self, _: &Path) -> io::Result<()> {
             unreachable!()
@@ -183,6 +203,7 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
             base: base.clone(),
             original: Mutex::new(None),
             exact_lookup,
+            allow_analysis_reads: false,
         });
         let request = AnalyzerSourceEdits {
             path: path.clone(),
@@ -208,6 +229,39 @@ fn selected_local_source_fix_recovers_only_its_exact_receipt() {
             );
         }
         assert_eq!(base.read_project_path(&path).unwrap(), b"x = 1;\n");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _serial = runmat_filesystem::provider_override_lock();
+        let base = MemoryFsProvider::with_current_dir("/study");
+        let path = Path::new("/study/values.m");
+        base.write_project_path(path, b"x = 1\n").unwrap();
+        let host = Arc::new(LocalHost {
+            base: base.clone(),
+            original: Mutex::new(None),
+            exact_lookup: false,
+            allow_analysis_reads: true,
+        });
+        let _selected = runmat_filesystem::replace_provider(host.clone());
+        let mut session =
+            crate::RunMatSession::with_frozen_environment(false, false, Vec::new()).unwrap();
+        let result = crate::execute_text_request_for_testing(
+            &mut session,
+            concat!(
+                "report = codeIssues('/study/values.m', CodeAnalyzerConfiguration='factory');\n",
+                "[updated, outcomes] = fix(report, 'NOPTS');",
+            ),
+        )
+        .unwrap();
+        let error = result.error.as_ref().expect("never return a stale report");
+        assert_eq!(
+            error.identifier.as_deref(),
+            Some("RunMat:CodeAnalyzer:FixPublicationUnconfirmed")
+        );
+        assert!(error.message.contains("Run codeIssues again"));
+        assert!(host.original.lock().unwrap().is_some());
+        assert_eq!(base.read_project_path(path).unwrap(), b"x = 1;\n");
     }
 }
 

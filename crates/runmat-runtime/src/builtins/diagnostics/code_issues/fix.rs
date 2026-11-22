@@ -24,6 +24,7 @@ use std::{
 };
 
 const NAME: &str = "fix";
+const PUBLICATION_UNCONFIRMED: &str = "RunMat:CodeAnalyzer:FixPublicationUnconfirmed";
 
 fn invalid(detail: impl std::fmt::Display) -> RuntimeError {
     crate::build_runtime_error(format!("fix: {detail}"))
@@ -39,6 +40,17 @@ fn selected_provider_mismatch(detail: &'static str) -> RuntimeError {
         .with_identifier("RunMat:CodeAnalyzer:SelectedProviderMismatch")
         .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
         .build()
+}
+
+fn after_publication(id: &'static str, detail: &'static str, cause: RuntimeError) -> RuntimeError {
+    crate::build_runtime_error(format!(
+        "fix: {detail} Run codeIssues again before retrying."
+    ))
+    .with_builtin(NAME)
+    .with_identifier(id)
+    .with_gpu_gather_retry(crate::GpuGatherRetry::Never)
+    .with_source(cause)
+    .build()
 }
 
 fn reports_match_provider(
@@ -179,21 +191,33 @@ pub async fn fix_report_builtin(
     if count == 0 {
         return Ok(RootedValueSequence::empty());
     }
-    let updated = if edited { analyze().await? } else { current };
-    if !reports_match_provider(&updated, source_provider) {
-        return Err(selected_provider_mismatch(
-            "edits were applied, but the original provider is no longer selected to refresh the report",
-        ));
-    }
-    let status = report_object(&runtime, updated, configuration_name, configuration_file).await?;
-    let sequence = if count == 2 {
-        let results = results::table(&runtime, &rows, &failures)?;
-        ValueSequence::comma_separated(vec![status.value().clone(), results.value().clone()])
-    } else {
-        ValueSequence::single(status.value().clone())
-    }
-    .map_err(invalid)?;
-    RootedValueSequence::in_context(sequence, &runtime)
+    let output = async {
+        let updated = if edited { analyze().await? } else { current };
+        if !reports_match_provider(&updated, source_provider) {
+            return Err(source_provider_changed());
+        }
+        let status =
+            report_object(&runtime, updated, configuration_name, configuration_file).await?;
+        let sequence = if count == 2 {
+            let results = results::table(&runtime, &rows, &failures)?;
+            ValueSequence::comma_separated(vec![status.value().clone(), results.value().clone()])
+        } else {
+            ValueSequence::single(status.value().clone())
+        }
+        .map_err(invalid)?;
+        RootedValueSequence::in_context(sequence, &runtime)
+    };
+    output.await.map_err(|error| {
+        if edited {
+            after_publication(
+                "RunMat:CodeAnalyzer:FixAppliedStatusUnavailable",
+                "Source edits committed, but the updated report is unavailable.",
+                error,
+            )
+        } else {
+            error
+        }
+    })
 }
 
 type Batches = BTreeMap<usize, Vec<(usize, AnalyzerReplacement)>>;
@@ -265,10 +289,28 @@ async fn apply_selected(
             .await
         {
             Ok(()) => edited = true,
-            Err(error) if error.identifier.as_deref() == Some("RunMat:Cancelled") => {
-                return Err(error)
-            }
             Err(error) => {
+                // An uncertain commit may already be visible. It cannot be a
+                // normal failed row paired with a pre-edit report.
+                match error.identifier.as_deref() {
+                    Some(PUBLICATION_UNCONFIRMED) => {
+                        let detail = if edited {
+                            "Earlier files were updated, and a later source edit might also be visible."
+                        } else {
+                            "Publication could not be confirmed. A source edit might be visible."
+                        };
+                        return Err(after_publication(PUBLICATION_UNCONFIRMED, detail, error));
+                    }
+                    Some("RunMat:Cancelled") if edited => {
+                        return Err(after_publication(
+                            "RunMat:CodeAnalyzer:FixPartiallyApplied",
+                            "Earlier files were updated before cancellation.",
+                            error,
+                        ));
+                    }
+                    Some("RunMat:Cancelled") => return Err(error),
+                    _ => {}
+                }
                 let result = FixFailure::from_runtime(error);
                 for row in rows {
                     failures[row] = Some(result.clone());
