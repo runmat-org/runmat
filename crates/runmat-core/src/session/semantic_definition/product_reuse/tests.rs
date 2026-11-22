@@ -67,6 +67,7 @@ fn closed_external_and_dotted_references_prove_then_rebind_the_draft() {
             member: MemberName("stable".into()),
             arguments: vec![],
             semantic_fallback: Some(Arc::new(external(id))),
+            authored_arguments: None,
         }],
         selection: runmat_types::SequenceUse::RequireSingle,
         context: runmat_types::ObjectIndexingContext::Expression,
