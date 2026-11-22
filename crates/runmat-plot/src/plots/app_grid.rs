@@ -136,11 +136,15 @@ impl GridSpec {
             return None;
         }
         let [left, bottom, _, top] = self.padding;
+        // Only the overlay measures a scrolled viewport. Headless layout
+        // still resolves the same unshifted cell rectangles.
+        #[cfg(feature = "egui-overlay")]
         let can_scroll = children.clone().next().is_some()
             && self.rows.iter().chain(&self.columns).any(|track| matches!(track, GridTrack::Fixed(_)));
         let columns = self.columns_at_width(width, children.clone(), &mut measure)?;
         let mut fit = requirements(&self.rows, children, Some(&columns), false, &mut measure)?;
         let rows = Axis::resolve(&self.rows, self.row_spacing, height - top - bottom, &mut fit);
+        #[cfg(feature = "egui-overlay")]
         let limits = if can_scroll {
             [
                 (left + columns.extent() + self.padding[2] - width).max(0.0),
@@ -154,7 +158,9 @@ impl GridSpec {
             columns,
             left,
             top: height - top,
+            #[cfg(feature = "egui-overlay")]
             height,
+            #[cfg(feature = "egui-overlay")]
             limits,
         })
     }
@@ -323,7 +329,9 @@ pub struct GridGeometry {
     columns: Axis,
     left: f64,
     top: f64,
+    #[cfg(feature = "egui-overlay")]
     height: f64,
+    #[cfg(feature = "egui-overlay")]
     limits: [f64; 2],
 }
 
@@ -367,6 +375,7 @@ pub struct GridScrollProjection {
     pub request_applied: bool,
 }
 
+#[cfg(feature = "egui-overlay")]
 impl GridScrollProjection {
     pub(crate) fn translate(self, mut rect: [f64; 4]) -> [f64; 4] {
         rect[0] -= self.offset[0];
@@ -395,6 +404,7 @@ impl GridGeometry {
     /// without rerunning fit, resizing children or shifting the Grid itself.
     /// The clip is the exact visible parent-relative lower-left rectangle,
     /// so Reveal also works when an ancestor cuts off part of this Grid.
+    #[cfg(feature = "egui-overlay")]
     pub(crate) fn project_scroll(
         &self,
         previous: [f64; 2],
@@ -446,6 +456,7 @@ struct Axis {
 }
 
 impl Axis {
+    #[cfg(feature = "egui-overlay")]
     fn extent(&self) -> f64 {
         self.ends[self.count - 1]
     }
