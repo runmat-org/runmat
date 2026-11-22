@@ -212,6 +212,16 @@ the retained authored plan. It then acquires a fresh invocation with the
 original filesystem selection and runs the original callbacks. It never
 reopens the BuildFile or derives authority from its pathname.
 
+In the selected BuildFile, use
+`plan("taskName").Actions(end+1) = @nextAction` to append a
+[Task action](https://www.mathworks.com/help/matlab/ref/matlab.buildtool.taskaction-class.html)
+after the existing actions. To replace one action, assign to its position.
+The right-hand side must supply one action admitted by this BuildFile.
+The property remains a `TaskAction` row, including after the first append.
+An index past the next position leaves the original task unchanged.
+This route covers ordinary Tasks; it does not add custom or built-in Task
+subclasses.
+
 The loader accepts a BuildFile whose lack of a Project is established by
 the captured read. A Project-associated capture must already carry its
 exact admitted open Project. A descriptor alone cannot open a Project or

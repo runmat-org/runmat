@@ -252,6 +252,10 @@ fn buildtool_task(
 
 fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult<Vec<RootedValue>> {
     let actions = crate::context::task_action_inputs(runtime, value)?;
+    admit_task_actions(runtime, &actions)
+}
+
+fn admit_task_actions(runtime: &RuntimeContext, actions: &[&Value]) -> BuiltinResult<Vec<RootedValue>> {
     if actions.is_empty() {
         return Ok(Vec::new());
     }
@@ -259,7 +263,7 @@ fn retain_task_actions(runtime: &RuntimeContext, value: &Value) -> BuiltinResult
         .service_ports()
         .require_program("admit Task actions")
         .map_err(|_| required())?;
-    service.admit_build_task_actions(runtime, &actions)
+    service.admit_build_task_actions(runtime, actions)
 }
 
 fn invalid_task_options() -> crate::RuntimeError {
@@ -427,14 +431,11 @@ async fn task_subsasgn(
     }
     if matches!(path.steps()[0].selector(), ObjectIndexSelector::Member(name) if name.as_str() == "Actions")
     {
-        if path.steps().len() != 1 {
-            return Err(error(
-                "RunMat:buildplan:IndexedActionAssignmentUnavailable",
-                "assign the complete Task action list",
-            ));
+        if path.steps().len() == 1 {
+            let actions = retain_task_actions(runtime, &rhs)?;
+            return crate::context::replace_task_actions(runtime, &task, &actions);
         }
-        let actions = retain_task_actions(runtime, &rhs)?;
-        return crate::context::replace_task_actions(runtime, &task, &actions);
+        return edit_indexed_task_action(runtime, &task, path.steps(), &rhs).await;
     }
     let proposal = protocol::assign_builtin_subscript_path(
         Some(runtime),
@@ -445,6 +446,61 @@ async fn task_subsasgn(
     )
     .await?;
     crate::context::normalize_task_edit(runtime, proposal.value(), None)
+}
+
+async fn edit_indexed_task_action(
+    runtime: &RuntimeContext,
+    task: &Value,
+    path: &[ObjectSubscript],
+    rhs: &Value,
+) -> BuiltinResult<RootedValue> {
+    use crate::indexing::selectors::{index_scalar_from_value_in_context, IndexScalar};
+
+    let invalid = || error(
+        "RunMat:buildplan:InvalidActionSubscript",
+        "replace one Task action or append at the next position using a positive integer scalar",
+    );
+    let [_, step] = path else {
+        return Err(invalid());
+    };
+    if step.kind() != ObjectIndexKind::Paren {
+        return Err(invalid());
+    }
+    let index = match step.selector() {
+        ObjectIndexSelector::ScalarIndices { indices } => {
+            let [index] = indices.as_slice() else {
+                return Err(invalid());
+            };
+            *index
+        }
+        ObjectIndexSelector::IndexValues { components } => {
+            let [ObjectIndexComponent::Value(value @ (Value::Num(_) | Value::Int(_) | Value::Tensor(_)))] =
+                components.as_slice()
+            else {
+                return Err(invalid());
+            };
+            index_scalar_from_value_in_context(Some(runtime), value)
+                .await?
+                .and_then(IndexScalar::positive_usize)
+                .ok_or_else(invalid)?
+        }
+        ObjectIndexSelector::Member(_) => return Err(invalid()),
+    };
+    let upper = crate::context::task_action_count(task)?
+        .checked_add(1)
+        .ok_or_else(invalid)?;
+    if !(1..=upper).contains(&index) {
+        return Err(invalid());
+    }
+    let inputs = crate::context::task_action_inputs(runtime, rhs)?;
+    if inputs.len() != 1 {
+        return Err(error("RunMat:buildplan:InvalidTaskActions", "indexed assignment requires one Task action"));
+    }
+    let actions = admit_task_actions(runtime, &inputs)?;
+    let [action] = actions.as_slice() else {
+        return Err(error("RunMat:buildplan:InvalidTaskActions", "expected one admitted local Task action"));
+    };
+    crate::context::replace_task_action_at(runtime, task, index, action)
 }
 
 fn plan_key(step: &ObjectSubscript) -> BuiltinResult<&str> {

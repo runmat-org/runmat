@@ -212,10 +212,10 @@ const INDEX_ERRORS: &[BuiltinErrorDescriptor] = &[
         message: "Edit a selected Task through a writable property.",
     },
     BuiltinErrorDescriptor {
-        code: "RM.BUILDPLAN.TASK_INDEXED_ACTION_FILL",
-        identifier: Some("RunMat:buildplan:IndexedActionAssignmentUnavailable"),
-        when: "A write targets only part of the Actions property.",
-        message: "Assign the complete Task action list.",
+        code: "RM.BUILDPLAN.TASK_ACTION_SUBSCRIPT",
+        identifier: Some("RunMat:buildplan:InvalidActionSubscript"),
+        when: "An Actions write uses a selector other than a positive scalar position within the action row or immediately after it.",
+        message: "Replace one action or append it at the next position.",
     },
 ];
 const SUBSREF: BuiltinDescriptor = BuiltinDescriptor {
@@ -298,7 +298,7 @@ pub const PLAN_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
 pub const TASK_SUBSASGN_CATALOG_ENTRY: BuiltinCatalogEntry = index_method(
     "matlab.buildtool.Task.subsasgn",
     "matlab.buildtool.task.subsasgn",
-    "Edit a detached Task description, dependency list, or complete action list.",
+    "Edit a Task description or dependencies, replace its action list, or assign one action by position.",
     &SUBSASGN,
 );
 
@@ -355,7 +355,7 @@ pub const TASK_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         description: "The no-input constructor creates an unnamed Task with an empty description, dependency list, and typed action row. In a selected BuildFile, set `Actions` to a local function handle or closure, a cell vector of those handles, or a TaskAction vector. Core runs the admitted actions in their listed order and stops the task on failure. The receiving Plan supplies the name and validates its graph.",
         keywords: &["Task", "buildplan", "local function"], related: &["buildplan"],
         sections: &[BuiltinDocumentationSection { heading: "Availability", paragraphs: &[
-            "Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. Nonempty actions require local functions or closures owned by the selected BuildFile. Indexed action assignment, standalone action admission, task I/O configuration, and incremental execution are unavailable.",
+            r#"Edit `Description`, `Dependencies`, or the complete `Actions` property after construction. In the selected BuildFile, replace one action by position or append one with `plan("taskName").Actions(end+1) = @nextAction`. Actions run in property order and the row cannot have gaps. Nonempty actions require local functions or closures owned by the selected BuildFile. Standalone action admission, custom Task subclasses, task I/O configuration, and incremental execution are unavailable."#,
         ] }],
         example_exemption: Some("Action admission requires the selected BuildFile interpreter fixture."),
         status: Some(BuiltinDocumentationStatus::Partial), ..BuiltinDocumentation::EMPTY

@@ -907,7 +907,31 @@ assert(strcmp(replacement.Name,''));
 assert(strcmp(replacement.Description,'Checked constructor'));
 assert(numel(replacement.Actions) == 2);
 replacement.Actions = replacement.Actions;
-empty("package") = replacement;
+firstAction = replacement.Actions(1);
+single = matlab.buildtool.Task(Description="Checked constructor",Dependencies="fence");
+single.Actions(end+1) = @afterCheck;
+assert(isa(single.Actions,'matlab.buildtool.TaskAction'));
+assert(isequal(size(single.Actions),[1 1]));
+single.Actions(1) = firstAction;
+empty("package") = single;
+empty("package").Actions(end+1) = @afterCheck;
+assert(numel(single.Actions) == 1);
+assert(isequal(size(empty("package").Actions), [1 2]));
+assert(strcmp(empty("package").Actions(2).Name, 'afterCheck'));
+try
+    empty("package").Actions(end+2) = @afterCheck;
+    error('a gap in the action row was accepted');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:InvalidActionSubscript'));
+end
+try
+    empty("package").Actions(end+1) = @sin;
+    error('an ambient builtin became an indexed Task action');
+catch e
+    assert(strcmp(e.identifier,'RunMat:buildplan:InvalidTaskActions') || ...
+        strcmp(e.identifier,'RunMat:BuildTool:SelectedTaskFunction'));
+end
+assert(isequal(size(empty("package").Actions),[1 2]));
 empty("failure") = matlab.buildtool.Task(Actions={@failureTask,@afterCheck});
 empty.DefaultTasks = {'package'};
 plan = empty;

@@ -592,6 +592,39 @@ pub(crate) fn replace_task_actions(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn task_action_count(value: &Value) -> BuiltinResult<usize> {
+    Ok(task_actions_array(task_property(task_object(value)?, "Actions")?)?.len())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn replace_task_action_at(
+    runtime: &RuntimeContext,
+    task: &Value,
+    index: usize,
+    action: &RootedValue,
+) -> BuiltinResult<RootedValue> {
+    let source = task_property(task_object(task)?, "Actions")?;
+    let count = task_actions_array(source)?.len();
+    // A singleton action property is still stored as a typed row. Generic
+    // object indexing uses a scalar object carrier for that geometry.
+    if index == 1 && count <= 1 {
+        return replace_task_actions(runtime, task, std::slice::from_ref(action));
+    }
+    let replacement = runtime.materialize_task_actions(&[action.value()])?;
+    let assigned = crate::indexing::object::assign_scalar_indices_in_context(
+        Some(runtime),
+        source.clone(),
+        &[index],
+        replacement.value().clone(),
+    )?;
+    if !matches!(task_actions_array(&assigned)?.shape(), [1, _]) {
+        return Err(invalid("Actions must remain a TaskAction row"));
+    }
+    let assigned = RootedValue::in_context(assigned, runtime)?;
+    normalize_task_with_actions(runtime, task, None, Some(assigned.value()))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn normalize_task_with_actions(
     runtime: &RuntimeContext,
     value: &Value,
