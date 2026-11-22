@@ -658,6 +658,19 @@ pub trait FsProvider: Send + Sync + 'static {
         ))
     }
 
+    /// Complete direct listing within a caller-provided bound. A provider
+    /// must enforce the bound while visiting entries, not after a full read.
+    async fn read_dir_bounded(
+        &self,
+        _directory: &Path,
+        _maximum_entries: usize,
+    ) -> io::Result<Vec<DirEntry>> {
+        Err(io::Error::new(
+            ErrorKind::Unsupported,
+            "provider does not certify complete bounded directory listing",
+        ))
+    }
+
     fn current_dir_override(&self) -> Option<PathBuf> {
         None
     }

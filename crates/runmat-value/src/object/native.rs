@@ -158,6 +158,7 @@ impl PartialEq for UiStyleIssuer {
 #[derive(Clone)]
 pub(super) struct MatlabProjectInspection {
     root: StringElement,
+    name: Option<StringElement>,
     session: Weak<()>,
     owner: Weak<()>,
 }
@@ -829,16 +830,20 @@ impl ObjectInstance {
     pub fn with_matlab_project_inspection(
         self,
         root: StringElement,
+        name: Option<StringElement>,
         session: Weak<()>,
         owner: Weak<()>,
     ) -> Self {
         self.with_native(NativeObjectPayload::MatlabProjectInspection(
-            MatlabProjectInspection { root, session, owner },
+            MatlabProjectInspection { root, name, session, owner },
         ))
     }
 
     #[doc(hidden)]
-    pub fn matlab_project_inspection_root(&self, session: &Weak<()>) -> Option<&StringElement> {
+    pub fn matlab_project_inspection_fields(
+        &self,
+        session: &Weak<()>,
+    ) -> Option<(&StringElement, Option<&StringElement>)> {
         let NativeObjectPayload::MatlabProjectInspection(inspection) =
             self.generation().native_payload.as_ref()?
         else {
@@ -846,7 +851,10 @@ impl ObjectInstance {
         };
         let _live_owner = inspection.owner.upgrade()?;
         let _live_session = inspection.session.upgrade()?;
-        inspection.session.ptr_eq(session).then_some(&inspection.root)
+        inspection
+            .session
+            .ptr_eq(session)
+            .then_some((&inspection.root, inspection.name.as_ref()))
     }
 
     pub fn with_memmap_receiver(self, receiver: MemmapReceiverState) -> Self {

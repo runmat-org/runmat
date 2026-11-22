@@ -416,7 +416,7 @@ runmat buildtool --help
 
 Without `--build-file`, RunMat selects the nearest `buildfile.m` in the current directory or its parents. Pass a `.m` file or a directory containing `buildfile.m` to select it explicitly. RunMat evaluates the primary function to obtain its Plan. `--tasks` prints the authored names and descriptions without running any actions.
 
-To inspect a MATLAB project while running its BuildFile, pass the absolute canonical `.prj` marker with `--matlab-project-file`. It must match the project descriptor captured for the BuildFile. During the command, the BuildFile and its tasks can read `plan.Project.RootFolder` and `plan.Project.ReadOnly`, or call `isLoaded(plan.Project)` to confirm the project is closed. The inspection does not open the project, run startup files, or change task filesystem permissions.
+To inspect a MATLAB project while running its BuildFile, pass the absolute canonical `.prj` marker with `--matlab-project-file`. It must match the project descriptor captured for the BuildFile. During the command, the BuildFile and its tasks can read `plan.Project.RootFolder`, `plan.Project.ReadOnly`, and `plan.Project.Name` if the captured store supplies a verified name. Call `isLoaded(plan.Project)` to confirm the project is closed. The inspection does not open the project, run startup files, or change task filesystem permissions.
 
 With no task names, the command runs the Plan's `DefaultTasks`. Dependencies run first, and each task runs at most once per invocation. Each task starts at the BuildFile directory. A failed task stops execution and returns a nonzero exit status; it does not undo completed actions or writes. Use Ctrl+C to cancel the run.
 

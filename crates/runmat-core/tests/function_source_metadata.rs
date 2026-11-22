@@ -283,11 +283,21 @@ async fn function_file_excludes_primary_from_localfunctions() {
         let distributed = br#"<Info MetadataType="distributed"/>"#;
         std::fs::write(&marker, marker_bytes).unwrap();
         std::fs::write(&definition, fixed).unwrap();
+        let fixed_names = store.join("root");
+        std::fs::create_dir(&fixed_names).unwrap();
+        let pointer = br#"<Info location="ProjectData" type="Info"/>"#;
+        let fixed_name = br#"<Info Name="Original &amp; captured"/>"#;
+        std::fs::write(fixed_names.join("record_sp.xml"), pointer).unwrap();
+        let name_path = fixed_names.join("record_sd.xml");
+        std::fs::write(&name_path, fixed_name).unwrap();
         let source = session
             .select_build_file_source(Some(&path), &control)
             .await
             .unwrap();
         std::fs::write(&definition, distributed).unwrap();
+        std::fs::write(&name_path, br#"<Info Name="Replaced"/>"#).unwrap();
+        let distributed_name = br#"<Info Name="Distributed name"/>"#;
+        std::fs::write(store.join("ProjectData.type.Info.xml"), distributed_name).unwrap();
         let captured = session
             .compile_selected_build_file_source(source, &control)
             .await
@@ -324,6 +334,10 @@ async fn function_file_excludes_primary_from_localfunctions() {
             project.definition_digest(),
             runmat_execution::Digest::sha256(fixed)
         );
+        let name = project.name_evidence().expect("retain the original fixed-path name");
+        assert_eq!(name.text(), "Original & captured");
+        assert_eq!(name.definition_digest(), runmat_execution::Digest::sha256(fixed_name));
+        assert_eq!(name.pointer_digest(), Some(runmat_execution::Digest::sha256(pointer)));
         let project_runtime = session
             .execution_runtime_context(captured.executable().revision().program_revision.clone());
         assert!(
@@ -345,8 +359,14 @@ async fn function_file_excludes_primary_from_localfunctions() {
             .capture_build_file(&path, &control)
             .await
             .expect("capture replacement");
-        assert!(matches!(fresh.project_association(),
-            Some(BuildProjectAssociation::Present(project)) if project.layout() == BuildProjectLayout::MultiFile));
+        let Some(BuildProjectAssociation::Present(distributed_project)) = fresh.project_association() else {
+            panic!("the rewritten layout must be captured as a new project observation");
+        };
+        assert_eq!(distributed_project.layout(), BuildProjectLayout::MultiFile);
+        let name = distributed_project.name_evidence().unwrap();
+        assert_eq!(name.text(), "Distributed name");
+        assert_eq!(name.definition_digest(), runmat_execution::Digest::sha256(distributed_name));
+        assert_eq!(name.pointer_digest(), None);
         assert_eq!(
             fresh.task_declarations()[0].description(),
             Some("Replacement help.")
@@ -361,13 +381,27 @@ async fn function_file_excludes_primary_from_localfunctions() {
                 .unwrap()
                 .origin()
         );
-        std::fs::write(&definition, br#"<project MetadataType="monolithic"><Info Location="ProjectData"><Info Name="Demo"/></Info></project>"#).unwrap();
+        let monolithic = br#"<project MetadataType="monolithic"><Info Location="Other"><Info Name="wrong"/></Info><Info Location="ProjectData"><Info Name="Demo"/></Info></project>"#;
+        std::fs::write(&definition, monolithic).unwrap();
         let single_file = session
             .select_build_file_source(Some(&path), &control)
             .await
             .unwrap();
-        assert!(matches!(single_file.project_association(),
-            BuildProjectAssociation::Present(project) if project.layout() == BuildProjectLayout::SingleFile));
+        let BuildProjectAssociation::Present(single_file) = single_file.project_association() else {
+            panic!("the monolithic project must be captured");
+        };
+        assert_eq!(single_file.layout(), BuildProjectLayout::SingleFile);
+        let name = single_file.name_evidence().unwrap();
+        assert_eq!(name.text(), "Demo");
+        assert_eq!(name.definition_digest(), runmat_execution::Digest::sha256(monolithic));
+        assert_eq!(name.pointer_digest(), None);
+
+        std::fs::write(&definition, fixed).unwrap();
+        std::fs::write(fixed_names.join("duplicatep.xml"), pointer).unwrap();
+        std::fs::write(fixed_names.join("duplicated.xml"), fixed_name).unwrap();
+        let duplicate = session.select_build_file_source(Some(&path), &control).await.unwrap();
+        assert!(matches!(duplicate.project_association(),
+            BuildProjectAssociation::Present(project) if project.name_evidence().is_none()));
         std::fs::write(&marker, br#"<MATLABProject xmlns="urn:unrelated"/>"#).unwrap();
         let invalid = session
             .select_build_file_source(Some(&path), &control)

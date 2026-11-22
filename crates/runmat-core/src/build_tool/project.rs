@@ -1,6 +1,8 @@
 //! Describe the MATLAB project selected by a captured BuildFile. The probe
 //! reads descriptor evidence; it does not open a project or interpret hooks.
 
+mod name;
+
 use quick_xml::{
     events::{BytesStart, Event},
     name::ResolveResult,
@@ -215,7 +217,10 @@ async fn probe_root(
             (definition.clone(), cause)
         })?;
     let layout = parse_descriptor(&definition_bytes, definition_layout)
-        .map_err(|cause| (definition, cause))?;
+        .map_err(|cause| (definition.clone(), cause))?;
+    let name = name::capture(filesystem, provider, root, layout, &definition_bytes)
+        .await
+        .ok();
     Ok(Some(BuildProjectDescriptor::from_verified_descriptor(
         runtime,
         root.to_path_buf(),
@@ -223,6 +228,7 @@ async fn probe_root(
         layout,
         Digest::sha256(&marker_bytes),
         Digest::sha256(&definition_bytes),
+        name,
     )))
 }
 
@@ -319,13 +325,31 @@ fn parse_descriptor<T>(
     bytes: &[u8],
     mut root: impl FnMut(ResolveResult<'_>, &BytesStart<'_>) -> io::Result<T>,
 ) -> io::Result<T> {
+    let mut result = None;
+    visit_descriptor(bytes, |depth, namespace, element, _| {
+        if depth == 0 {
+            result = Some(root(namespace, element)?);
+        }
+        Ok(())
+    })?;
+    result.ok_or_else(|| invalid("project descriptor has no XML root"))
+}
+
+fn valid_xml_character(ch: char) -> bool {
+    matches!(ch, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}')
+}
+
+fn visit_descriptor(
+    bytes: &[u8],
+    mut visit: impl FnMut(usize, ResolveResult<'_>, &BytesStart<'_>, bool) -> io::Result<()>,
+) -> io::Result<()> {
     let source = std::str::from_utf8(bytes).map_err(invalid_xml)?;
-    if !source.chars().all(|ch| matches!(ch, '\t' | '\n' | '\r' | ' '..='\u{d7ff}' | '\u{e000}'..='\u{fffd}' | '\u{10000}'..='\u{10ffff}')) {
+    if !source.chars().all(valid_xml_character) {
         return Err(invalid("project descriptor contains an invalid XML character"));
     }
     let mut reader = NsReader::from_str(source);
     reader.config_mut().check_comments = true;
-    let mut result = None;
+    let mut found_root = false;
     let mut depth = 0_usize;
     let mut first_event = true;
     loop {
@@ -347,11 +371,12 @@ fn parse_descriptor<T>(
                     quick_xml::escape::unescape(value).map_err(invalid_xml)?;
                 }
                 if depth == 0 {
-                    if result.is_some() {
+                    if found_root {
                         return Err(invalid("project descriptor has more than one XML root"));
                     }
-                    result = Some(root(namespace, &element)?);
+                    found_root = true;
                 }
+                visit(depth, namespace, &element, opens)?;
                 depth += usize::from(opens);
                 if depth > MAX_XML_DEPTH {
                     return Err(io::Error::new(
@@ -388,9 +413,8 @@ fn parse_descriptor<T>(
                     return Err(invalid("project descriptor does not declare UTF-8"));
                 }
             }
-            Event::Eof if depth == 0 => {
-                return result.ok_or_else(|| invalid("project descriptor has no XML root"))
-            }
+            Event::Eof if depth == 0 && found_root => return Ok(()),
+            Event::Eof if !found_root => return Err(invalid("project descriptor has no XML root")),
             _ => return Err(invalid("unexpected XML content in project descriptor")),
         }
         first_event = false;
