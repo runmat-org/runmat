@@ -19,6 +19,7 @@ impl CallbackClaim {
 
     /// Retire the still-active claim as part of canonical Figure deletion.
     /// A prior replacement or generic revoke wins the same atomic fence.
+    #[cfg(any(test, feature = "plot-core"))]
     pub(super) fn retire_for_selected_figure_close(&self) -> bool {
         self.0
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |state| {
@@ -28,6 +29,7 @@ impl CallbackClaim {
             .is_ok()
     }
 
+    #[cfg(any(test, feature = "plot-core"))]
     pub(super) fn selected_figure_closed(&self) -> bool {
         self.0.load(Ordering::Acquire) & SELECTED_FIGURE_CLOSED != 0
     }

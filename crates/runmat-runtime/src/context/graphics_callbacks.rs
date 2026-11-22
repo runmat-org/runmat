@@ -1013,6 +1013,7 @@ impl RuntimeGraphicsCallbackQueue {
     }
 
     #[cfg(any(
+        all(test, feature = "plot-core"),
         all(feature = "gui", not(target_arch = "wasm32")),
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
@@ -1730,6 +1731,7 @@ impl RuntimeGraphicsCallbackQueue {
         // cooperation turn is pending. Starting an invocation and
         // retiring its claim have one atomic winner.
         let event = envelope.event;
+        #[cfg(feature = "plot-core")]
         let can_close_own_figure = event.kind == GraphicsCallbackKind::NativeFigureClose
             || (parent.is_none() && matches!(
                 event.kind,
@@ -1744,6 +1746,7 @@ impl RuntimeGraphicsCallbackQueue {
                 GraphicsCallbackMutationScope::begin(
                     payload.figure_and_scene().0.clone(),
                     payload.figure_and_scene().1.clone(),
+                    #[cfg(feature = "plot-core")]
                     can_close_own_figure.then(|| Arc::clone(&claim)),
                     #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
                     envelope.app_input.as_ref().and_then(AppInput::opening_editor),
@@ -1850,6 +1853,7 @@ impl RuntimeGraphicsCallbackQueue {
         // A top-level app callback can close its own Figure. The registry
         // atomically retires its still-active claim before dropping the
         // control. A generic revoke or replacement is not proof of close.
+        #[cfg(feature = "plot-core")]
         let closed_own_figure = can_close_own_figure
             && claim.selected_figure_closed()
             && mutation
@@ -1859,6 +1863,8 @@ impl RuntimeGraphicsCallbackQueue {
                     let (figure, original) = payload.figure_and_scene();
                     scope.committed_figure_retirement(figure, original)
                 });
+        #[cfg(not(feature = "plot-core"))]
+        let closed_own_figure = false;
         let authority_lost = callback.representation() == IngressRepresentation::Bound
             && (!(closed_own_figure || (final_scene.is_some() && claim.is_live()))
                 || queue.is_closed()

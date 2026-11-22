@@ -1,9 +1,11 @@
 //! Invocation-local scene successors issued only by admitted mutation guards.
 
+#[cfg(feature = "plot-core")]
 use super::CallbackClaim;
 use runmat_value::{GraphicsReceiverRef, GraphicsSceneLease};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+#[cfg(feature = "plot-core")]
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -14,6 +16,7 @@ struct Inner {
     original: GraphicsSceneLease,
     current: RefCell<GraphicsSceneLease>,
     retired: Cell<bool>,
+    #[cfg(feature = "plot-core")]
     close_claim: Option<Arc<CallbackClaim>>,
     live: Cell<bool>,
     #[cfg(feature = "plot-core")]
@@ -80,7 +83,7 @@ impl GraphicsCallbackMutationScope {
     pub(super) fn begin(
         receiver: GraphicsReceiverRef,
         scene: GraphicsSceneLease,
-        close_claim: Option<Arc<CallbackClaim>>,
+        #[cfg(feature = "plot-core")] close_claim: Option<Arc<CallbackClaim>>,
         #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
         opening_editor: Option<runmat_plot::plots::app_geometry::AppEditorReceipt>,
         #[cfg(all(feature = "plot-core", any(test, feature = "menu-qualification")))]
@@ -91,6 +94,7 @@ impl GraphicsCallbackMutationScope {
             original: scene.clone(),
             current: RefCell::new(scene),
             retired: Cell::new(false),
+            #[cfg(feature = "plot-core")]
             close_claim,
             live: Cell::new(true),
             #[cfg(feature = "plot-core")]
@@ -231,6 +235,7 @@ impl GraphicsCallbackMutationScope {
         }
     }
 
+    #[cfg(feature = "plot-core")]
     pub(crate) fn committed_figure_retirement(
         &self,
         receiver: &GraphicsReceiverRef,
