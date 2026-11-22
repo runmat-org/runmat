@@ -101,7 +101,7 @@ fn nominal_read_methods_preserve_levels_class_and_array_geometry() {
     assert_eq!(unqualified, Value::Cell(labels.clone()));
     let levels = block_on(crate::call_builtin_async("getlevels", std::slice::from_ref(&source)))
         .expect("ordinary type-directed levels");
-    assert!(matches!(&levels, Value::Object(object)
+    assert!(matches!(levels.value(), Value::Object(object)
         if object.is_class(NOMINAL_CLASS)
         && object.property("Categories") == original.property("Categories")
         && matches!(object.property("Codes"), Some(Value::Tensor(codes))
