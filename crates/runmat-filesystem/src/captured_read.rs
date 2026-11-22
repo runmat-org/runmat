@@ -295,6 +295,50 @@ impl CapturedReadScope {
         .await
     }
 
+    /// Run code which needs relative resolution after an absolute-only
+    /// capture. Retain any admitted directory; otherwise accept the caller's
+    /// exact directory in this provider's namespace. The directory and
+    /// provider remain read-only, and no surrounding owner is replaced.
+    pub async fn run_with_default_directory<F: Future>(
+        &self,
+        directory: &Path,
+        future: F,
+    ) -> io::Result<F::Output> {
+        if self.selected.directory.is_some() {
+            return self.run(future).await;
+        }
+        if !self.original_selection
+            || !self.selected.readonly
+            || self.selected.invocation_owner.is_some()
+        {
+            return Err(derivation_denied());
+        }
+        require_isolated_entry()?;
+        let mut read = self.clone();
+        read.original_selection = false;
+        read.selected.directory = Some(crate::invocation::InvocationFilesystem::new(
+            self.selected.invocation_provider.clone(),
+            directory.to_owned(),
+            true,
+            false,
+        )?);
+        read.selected.isolated_directory = true;
+        let mut execution = std::pin::pin!(read.run(async {
+            if !crate::metadata_async(directory).await?.is_dir() {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "selected read scope root is not a directory",
+                ));
+            }
+            Ok(future.await)
+        }));
+        poll_fn(|cx| {
+            require_isolated_entry()?;
+            execution.as_mut().poll(cx)
+        })
+        .await?
+    }
+
     /// Require this exact attenuated view before obtaining the active
     /// provider. Callers must not fall back to the process provider.
     pub fn check_active_read(&self) -> io::Result<()> {
@@ -789,12 +833,38 @@ mod tests {
         let _restore = replace_provider(first.clone());
         let (scope, paths) = CapturedReadScope::capture(&[Path::new("a.m")], None).unwrap();
         assert_eq!(paths, vec![PathBuf::from("/first/a.m")]);
+        let (absolute, _) = CapturedReadScope::capture(&[Path::new("/first/a.m")], None).unwrap();
         let second: Arc<dyn FsProvider> = Arc::new(MemoryFsProvider::with_current_dir("/second"));
         crate::set_provider(second.clone());
         // Provider replacement retains an existing virtual CWD. The local
         // execution scope must preserve that exact ambient state, not install
         // the replacement provider's suggested default.
         let ambient_directory = crate::current_dir().unwrap();
+        futures::executor::block_on(absolute.run(async {
+            assert!(crate::current_dir().is_err());
+        }))
+        .unwrap();
+        futures::executor::block_on(absolute.run_with_default_directory(
+            Path::new("/first"),
+            async {
+                assert_eq!(crate::current_dir().unwrap(), Path::new("/first"));
+                assert_eq!(crate::read_async("a.m").await.unwrap(), b"first");
+                assert!(crate::write_async("a.m", b"denied").await.is_err());
+                assert!(crate::set_current_dir_async("/").await.is_err());
+            },
+        ))
+        .unwrap();
+        futures::executor::block_on(scope.run(async {
+            assert!(absolute
+                .run_with_default_directory(Path::new("/first"), async {
+                    panic!("a default directory displaced the active read selection");
+                })
+                .await
+                .is_err());
+        }))
+        .unwrap();
+        assert_eq!(crate::current_dir().unwrap(), ambient_directory);
+        assert!(Arc::ptr_eq(&crate::current_provider(), &second));
         let mut ready = false;
         let mut future = std::pin::pin!(scope.run(poll_fn(|cx| {
             assert_eq!(crate::current_dir().unwrap(), PathBuf::from("/first"));
