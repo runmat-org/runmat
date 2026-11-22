@@ -3441,8 +3441,10 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
 
         #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
         let make_grid = {
-            assert!(crate::builtin::runtime_builtin_bindings_by_name("uigridlayout").is_empty());
-            assert!(runtime.selected_graphics_language_binding("uigridlayout").is_none());
+            for name in ["uigridlayout", "uipanel", "uibuttongroup", "uitabgroup", "uitab"] {
+                assert!(crate::builtin::runtime_builtin_bindings_by_name(name).is_empty());
+                assert!(runtime.selected_graphics_language_binding(name).is_none());
+            }
             host.select_menu_owner(&runtime);
             assert!(runtime.selected_graphics_language_binding("uigridlayout").is_some());
             let before = host.presented_scene_count();
@@ -4268,6 +4270,38 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             .borrow()
             .as_ref()
             .is_some_and(|retired| retired.shares_lease(&figure_receiver)));
+
+        #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+        {
+            let figure = futures::executor::block_on(explicit(&[])).unwrap();
+            let call = |name: &str, args: &[Value]| {
+                futures::executor::block_on(
+                    crate::call_builtin_async_with_outputs_in_context(&runtime, name, args, 1),
+                )
+            };
+            let panel = call("uipanel", &[Value::from("Parent"), figure.value().clone()]).unwrap();
+            let group = call("uibuttongroup", std::slice::from_ref(figure.value())).unwrap();
+            let tab_group = call("uitabgroup", std::slice::from_ref(figure.value())).unwrap();
+            let tab = call("uitab", std::slice::from_ref(tab_group.value())).unwrap();
+            let outer = call("uigridlayout", std::slice::from_ref(figure.value())).unwrap();
+            let owner = selected(figure.value());
+            for parent in [panel.value(), group.value(), tab.value(), outer.value()] {
+                let grid = call("uigridlayout", std::slice::from_ref(parent)).unwrap();
+                let selection = selected(grid.value());
+                assert!(selection.figure_receiver().shares_lease(owner.figure_receiver()));
+                let exact_parent = read(Some(&runtime), &selection, Some("Parent"), "test").unwrap();
+                assert!(selected(&exact_parent).receiver().shares_lease(selected(parent).receiver()));
+            }
+            let before = host.presented_scene_count();
+            assert!(call("uigridlayout", std::slice::from_ref(tab_group.value())).is_err());
+            assert!(call("uipanel", &[
+                figure.value().clone(), Value::from("Parent"), figure.value().clone(),
+            ]).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+            close_figure_receiver("test", owner.figure_receiver()).unwrap();
+            assert!(call("uigridlayout", std::slice::from_ref(panel.value())).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+        }
     });
 }
 

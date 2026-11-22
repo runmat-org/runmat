@@ -44,6 +44,35 @@ enum Constructor {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     GridLayout,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    GridParentContainer,
+}
+
+type Invoke = fn(RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture;
+
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn grid_parent_binding(name: &str) -> Option<(&'static str, Invoke)> {
+    Some(match name {
+        "uipanel" => ("uipanel", |invocation| {
+            invoke(invocation, "uipanel", Constructor::GridParentContainer)
+        }),
+        "uibuttongroup" => ("uibuttongroup", |invocation| {
+            invoke(invocation, "uibuttongroup", Constructor::GridParentContainer)
+        }),
+        "uitabgroup" => ("uitabgroup", |invocation| {
+            invoke(invocation, "uitabgroup", Constructor::GridParentContainer)
+        }),
+        "uitab" => ("uitab", |invocation| {
+            invoke(invocation, "uitab", Constructor::GridParentContainer)
+        }),
+        _ => return None,
+    })
 }
 
 fn admits(runtime: &RuntimeContext, name: &'static str) -> bool {
@@ -57,7 +86,7 @@ pub(crate) fn selected_qualification_binding(
     runtime: &RuntimeContext,
     name: &str,
 ) -> Option<RuntimeBuiltinBinding> {
-    let (builtin, invoke): (&'static str, fn(RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture) = match name {
+    let (builtin, invoke): (&'static str, Invoke) = match name {
         ITEM => (ITEM, invoke_item),
         CONTEXT => (CONTEXT, invoke_context),
         PRESS_TARGET => (PRESS_TARGET, invoke_press_target),
@@ -81,6 +110,15 @@ pub(crate) fn selected_qualification_binding(
             all(feature = "plot-web", target_arch = "wasm32")
         ))]
         GRID_IN_VIEW => (GRID_IN_VIEW, invoke_grid_in_view),
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        _ => grid_parent_binding(name)?,
+        #[cfg(not(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )))]
         _ => return None,
     };
     admits(runtime, builtin).then(|| RuntimeBuiltinBinding::new(
@@ -192,6 +230,12 @@ fn invoke(
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
             Constructor::GridLayout => super::app_control::create_grid_layout(runtime, args.view()).await?,
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            Constructor::GridParentContainer =>
+                super::app_control::create_grid_parent_container(runtime, args.view(), name).await?,
         };
         if requested_outputs == Some(0) {
             Ok(RootedValueSequence::empty())

@@ -65,7 +65,7 @@ pub(crate) use language::selected_language_binding;
 #[cfg(feature = "menu-qualification")]
 pub(super) use language::create_button as qualify_press_target;
 pub(crate) use language::set;
-// Other constructors remain local fixtures until their hosts are qualified.
+// Direct fixture helpers for builds without the selected product bindings.
 #[cfg(test)]
 use language::{
     create_button, create_button_group, create_check_box, create_classic_control,
@@ -83,6 +83,14 @@ use language::{
     )
 ))]
 pub(super) use language::{create_grid_layout, create_label};
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
+pub(super) use language::create_grid_parent_container;
 #[path = "app_control/activation.rs"]
 mod activation;
 #[cfg(any(test, feature = "menu-qualification"))]
