@@ -73,6 +73,19 @@ pub struct Collection {
     /// Entries may be written `private`, kept out of the file's interface; the entry then
     /// carries `"private": true`.
     pub private: bool,
+    /// Entries are scopes that hold entries of other collections (`sheet s1 { view … }`).
+    pub scope: Option<Scope>,
+}
+
+/// A collection whose entries are written as blocks holding their own fields and the entries of
+/// other collections: `sheet s1 { format = a3  view front = … }`. Each entry inside names its
+/// scope through `back` (`"sheet": "s1"`), which is never written.
+#[derive(Debug, Clone, Copy)]
+pub struct Scope {
+    /// The field each inner entry fills with the scope's name (`sheet`).
+    pub back: &'static str,
+    /// The statement words written inside the scope, and only there (`view`, `table`).
+    pub children: &'static [&'static str],
 }
 
 /// The entry field a `private` declaration sets.
@@ -265,6 +278,9 @@ pub struct ParsedEntry {
     /// The values as written, by key: a record's entries in order, `(value field, value)` for
     /// the short form, `("", value)` for a field. `None`: compared as a whole statement.
     pub written: Option<Vec<(String, Json, Span)>>,
+    /// The site of the scope the statement is written in (`sheet.s1`); `None` at the top of
+    /// the declaration.
+    pub scope: Option<String>,
 }
 
 /// A parsed design document.
@@ -370,6 +386,8 @@ struct Parse<'a> {
     diagnostics: Vec<FeaSyntaxDiagnostic>,
     /// The statement being read is written `private`.
     private_next: bool,
+    /// The scope being read: its grammar, name and site.
+    scope: Option<(Scope, String, String)>,
 }
 
 /// Parses `source` (at `path`) with `grammar`.
@@ -393,6 +411,7 @@ pub fn parse_document(
         json_spans: Vec::new(),
         diagnostics: syntax.diagnostics.clone(),
         private_next: false,
+        scope: None,
     };
     if let Some(field) = grammar.path_field {
         parse
@@ -713,6 +732,14 @@ impl Parse<'_> {
                 Some(block) => self.check_block(check.name(), block, span),
                 None => self.named_form("check", check.name(), check.value(), span),
             },
+            Statement::Block(block)
+                if self
+                    .collection(&block.keyword())
+                    .is_some_and(|c| c.scope.is_some()) =>
+            {
+                let collection = self.collection(&block.keyword()).expect("checked above");
+                self.scope_block(collection, block, span);
+            }
             Statement::Block(block) => {
                 let lowered = self
                     .hook
@@ -803,6 +830,153 @@ impl Parse<'_> {
 
     fn label(&self) -> String {
         self.grammar.dialect.spec().label.to_lowercase()
+    }
+
+    /// The word of the scope collection whose blocks hold `word`'s entries.
+    fn scope_of(&self, word: &str) -> Option<&'static str> {
+        self.grammar
+            .collections
+            .iter()
+            .find(|c| c.scope.is_some_and(|scope| scope.children.contains(&word)))
+            .map(|c| c.word)
+    }
+
+    /// `sheet s1 { format = a3  view front = … }`: the scope's own fields, then the entries
+    /// written inside it, each naming the scope through its back field.
+    fn scope_block(
+        &mut self,
+        collection: &'static Collection,
+        block: &ast::BlockStatement,
+        span: Span,
+    ) {
+        let scope = collection.scope.expect("a scope collection");
+        let word = collection.word;
+        if self.scope.is_some() {
+            self.diagnostics.push(diagnostic(
+                span,
+                format!("a `{word}` is not written inside another scope"),
+            ));
+            return;
+        }
+        let Some(name) = block.name() else {
+            self.diagnostics.push(diagnostic(
+                block.keyword_span(),
+                format!("a `{word}` needs a name: `{word} <name> {{ … }}`"),
+            ));
+            return;
+        };
+        if let Some(clause) = block.clauses().first() {
+            self.diagnostics.push(diagnostic(
+                clause.span(),
+                format!("a `{word}` takes no clauses"),
+            ));
+            return;
+        }
+        let name = name.text();
+        let Some((site, json_path)) = self.place(collection, Some(&name), span) else {
+            return;
+        };
+        let statements = block.block().map(|b| b.statements()).unwrap_or_default();
+        let mut fields: Vec<(String, Json)> = Vec::new();
+        let mut written: Written = Vec::new();
+        let mut inner = Vec::new();
+        for statement in statements {
+            let field = match &statement {
+                Statement::Assignment(assignment)
+                    if assignment.relation() == ast::Relation::Equal
+                        && assignment.target().len() == 1
+                        && !scope.children.contains(&assignment.target()[0].as_str()) =>
+                {
+                    Some(assignment.clone())
+                }
+                _ => None,
+            };
+            let Some(assignment) = field else {
+                inner.push(statement);
+                continue;
+            };
+            let key = assignment.target()[0].clone();
+            if key == scope.back || collection.id == Some(key.as_str()) {
+                self.diagnostics.push(diagnostic(
+                    assignment.target_span(),
+                    format!("`{key}` is not set by assignment"),
+                ));
+                continue;
+            }
+            if fields.iter().any(|(existing, _)| *existing == key) {
+                self.diagnostics.push(diagnostic(
+                    assignment.target_span(),
+                    format!("`{key}` is set twice"),
+                ));
+                continue;
+            }
+            let Some(value) = assignment.value() else {
+                continue;
+            };
+            let mut spans = Vec::new();
+            let lowered = lower_expr(&value, self.hook, &key, &mut spans);
+            self.record_spans(&site, &json_path, spans);
+            match lowered {
+                Ok(item) => {
+                    written.push((key.clone(), item.clone(), value.span()));
+                    fields.push((key, item));
+                }
+                Err(error) => self.diagnostics.push(lower_error(error)),
+            }
+        }
+        let head_end = block.block().map_or(span.end, |b| b.span().start);
+        let head_span = Span {
+            start: span.start,
+            end: head_end,
+        };
+        self.push_entry(
+            collection,
+            Some(name.clone()),
+            None,
+            site.clone(),
+            &json_path,
+            span,
+            head_span,
+            None,
+            fields,
+            written,
+        );
+        self.scope = Some((scope, name, site));
+        for statement in inner {
+            let child = match &statement {
+                Statement::Value(value) => Some(value.keyword()),
+                Statement::Block(block) => Some(block.keyword()),
+                _ => None,
+            };
+            if !child
+                .as_deref()
+                .is_some_and(|c| scope.children.contains(&c))
+            {
+                let at = statement.span();
+                let child = child.unwrap_or_else(|| {
+                    statement
+                        .syntax()
+                        .first_child_token()
+                        .map(|t| t.text().to_string())
+                        .unwrap_or_default()
+                });
+                self.diagnostics.push(diagnostic(
+                    at,
+                    format!(
+                        "a `{word}` holds `<field> = <value>` and {}; `{child}` is written outside it",
+                        scope
+                            .children
+                            .iter()
+                            .map(|c| format!("`{c}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                ));
+                continue;
+            }
+            self.statement(&statement);
+        }
+        self.scope = None;
     }
 
     fn named_form(&mut self, word: &str, name: Option<ast::Name>, value: Option<Expr>, span: Span) {
@@ -901,6 +1075,22 @@ impl Parse<'_> {
         written: Written,
     ) {
         let mut fields: Vec<(String, Json)> = Vec::new();
+        let inside = self
+            .scope
+            .as_ref()
+            .filter(|(scope, _, _)| scope.children.contains(&collection.word))
+            .map(|(scope, name, site)| (scope.back, name.clone(), site.clone()));
+        if let Some(outer) = self.scope_of(collection.word).filter(|_| inside.is_none()) {
+            self.private_next = false;
+            self.diagnostics.push(diagnostic(
+                span,
+                format!(
+                    "a `{}` is written inside its {outer}: `{outer} <name> {{ {} … }}`",
+                    collection.word, collection.word
+                ),
+            ));
+            return;
+        }
         if let (Some(id), Some(name)) = (collection.id, name) {
             fields.push((id.to_string(), Json::String(name)));
         }
@@ -918,6 +1108,19 @@ impl Parse<'_> {
                     return;
                 }
             }
+        }
+        if let Some((back, scope_name, _)) = &inside {
+            if rest.iter().any(|(key, _)| key == back) {
+                self.private_next = false;
+                self.diagnostics.push(diagnostic(
+                    value_span.unwrap_or(span),
+                    format!(
+                        "`{back}` comes from the enclosing `{back} {scope_name} {{ … }}`; leave it out"
+                    ),
+                ));
+                return;
+            }
+            fields.push((back.to_string(), Json::String(scope_name.clone())));
         }
         for (key, item) in rest {
             if fields.iter().any(|(existing, _)| *existing == key) {
@@ -939,6 +1142,7 @@ impl Parse<'_> {
             head_span,
             value_span,
             written: Some(written),
+            scope: inside.map(|(_, _, site)| site),
         });
         self.collections
             .entry(collection.field)
@@ -1378,6 +1582,7 @@ impl Parse<'_> {
                     head_span,
                     value_span: Some(value.span()),
                     written: Some(vec![(String::new(), item.clone(), value.span())]),
+                    scope: None,
                 });
                 self.fields.push((word.to_string(), item));
             }
@@ -1486,6 +1691,7 @@ impl Parse<'_> {
             head_span: span,
             value_span: None,
             written: None,
+            scope: None,
         });
         self.spans
             .insert(format!("{}[{index}]", grammar.site), span);
@@ -1559,6 +1765,34 @@ pub fn print_document(
             let elider = Elider::for_entry(
                 grammar, collection, index, entry, json, &canonical, model, hook,
             );
+            if let Some(scope) = collection.scope {
+                group.push(print_scope(
+                    grammar, collection, scope, entry, &elider, json, &canonical, model, hook,
+                )?);
+                continue;
+            }
+            if let Some(outer) = grammar.collections.iter().find(|c| {
+                c.scope
+                    .is_some_and(|scope| scope.children.contains(&collection.word))
+            }) {
+                // Printed inside its scope; an entry naming no scope has nowhere to go.
+                let back = outer.scope.expect("a scope collection").back;
+                let named = entry.get(back).and_then(Json::as_str);
+                let found = named.is_some_and(|name| {
+                    matches!(json.get(outer.field), Some(Json::Array(scopes)) if scopes.iter().any(|s| {
+                        outer.id.and_then(|id| s.get(id)).and_then(Json::as_str) == Some(name)
+                    }))
+                });
+                if !found {
+                    return Err(PrintError(format!(
+                        "a `{}` belongs to a `{}`, and `{}` names none",
+                        collection.word,
+                        outer.word,
+                        named.unwrap_or("")
+                    )));
+                }
+                continue;
+            }
             group.push(print_entry(collection, entry, &elider, hook)?);
         }
         if !group.is_empty() {
@@ -1610,7 +1844,7 @@ pub fn print_document(
             continue;
         }
         out.push_str(INDENT);
-        out.push_str(&statement.replace('\n', &format!("\n{INDENT}")));
+        out.push_str(&indent_lines(&statement));
         out.push('\n');
     }
     out.push_str("}\n");
@@ -1871,6 +2105,157 @@ impl<'a> Elider<'a> {
             other => other.clone(),
         }
     }
+}
+
+/// `json` with each scope's entries in the order the file writes them: the entries of a child
+/// collection grouped by their scope, scopes in order, and in their own order within a scope
+/// (`sheet s1 { view a  view c }  sheet s2 { view b }` reads back as `[a, c, b]`). Entries that
+/// name no scope keep their place at the end.
+pub fn in_scope_order(grammar: &DocumentGrammar, json: &Json) -> Json {
+    let Json::Object(fields) = json else {
+        return json.clone();
+    };
+    let mut fields = fields.clone();
+    for outer in grammar.collections {
+        let (Some(scope), Some(id)) = (outer.scope, outer.id) else {
+            continue;
+        };
+        let names: Vec<String> = match json.get(outer.field) {
+            Some(Json::Array(entries)) => entries
+                .iter()
+                .filter_map(|e| e.get(id).and_then(Json::as_str).map(str::to_string))
+                .collect(),
+            _ => continue,
+        };
+        for child in grammar
+            .collections
+            .iter()
+            .filter(|c| scope.children.contains(&c.word))
+        {
+            for (key, value) in fields.iter_mut() {
+                if key != child.field {
+                    continue;
+                }
+                if let Json::Array(entries) = value {
+                    let rank = |entry: &Json| {
+                        entry
+                            .get(scope.back)
+                            .and_then(Json::as_str)
+                            .and_then(|name| names.iter().position(|n| n == name))
+                            .unwrap_or(names.len())
+                    };
+                    entries.sort_by_key(rank);
+                }
+            }
+        }
+    }
+    Json::Object(fields)
+}
+
+/// `text`'s continuation lines indented one level; blank lines stay empty.
+fn indent_lines(text: &str) -> String {
+    text.split('\n')
+        .enumerate()
+        .map(|(index, line)| {
+            if index == 0 || line.is_empty() {
+                line.to_string()
+            } else {
+                format!("{INDENT}{line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A scope entry as a block: its own fields, then the entries of each child collection that
+/// name it, without their back field.
+#[allow(clippy::too_many_arguments)]
+fn print_scope(
+    grammar: &DocumentGrammar,
+    collection: &Collection,
+    scope: Scope,
+    entry: &Json,
+    elider: &Elider<'_>,
+    json: &Json,
+    canonical: &serde_json::Value,
+    model: &dyn DocumentModel,
+    hook: &dyn ValueSyntax,
+) -> Result<String, PrintError> {
+    let Json::Object(fields) = entry else {
+        return Err(PrintError(format!("a `{}` is a record", collection.word)));
+    };
+    let id = collection.id.unwrap_or("name");
+    let name = entry
+        .get(id)
+        .and_then(Json::as_str)
+        .ok_or_else(|| PrintError(format!("a `{}` needs a name", collection.word)))?;
+    if !is_identifier(name) {
+        return Err(PrintError(format!(
+            "`{name}` cannot be written as a {} name",
+            collection.word
+        )));
+    }
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    let mut own = Vec::new();
+    for (key, value) in fields {
+        if key == id || elider.removable(&[Step::Key(key.clone())]) {
+            continue;
+        }
+        if !is_bare_word(key) {
+            return Err(PrintError(format!(
+                "the field `{key}` cannot be written as a name"
+            )));
+        }
+        let value = elider.elide(value, &[Step::Key(key.clone())]);
+        own.push(format!("{key} = {}", print_json(&value, hook, 1)));
+    }
+    if !own.is_empty() {
+        groups.push(own);
+    }
+    for child in grammar
+        .collections
+        .iter()
+        .filter(|c| scope.children.contains(&c.word))
+    {
+        let Some(Json::Array(entries)) = json.get(child.field) else {
+            continue;
+        };
+        let mut group = Vec::new();
+        for (index, item) in entries.iter().enumerate() {
+            if item.get(scope.back).and_then(Json::as_str) != Some(name) {
+                continue;
+            }
+            let elider =
+                Elider::for_entry(grammar, child, index, item, json, canonical, model, hook);
+            let rest = match item {
+                Json::Object(fields) => Json::Object(
+                    fields
+                        .iter()
+                        .filter(|(key, _)| key != scope.back)
+                        .cloned()
+                        .collect(),
+                ),
+                other => other.clone(),
+            };
+            group.push(print_entry(child, &rest, &elider, hook)?);
+        }
+        if !group.is_empty() {
+            groups.push(group);
+        }
+    }
+    let mut out = format!("{} {name} {{\n", collection.word);
+    for (index, group) in groups.iter().enumerate() {
+        if index > 0 {
+            out.push('\n');
+        }
+        for statement in group {
+            out.push_str(INDENT);
+            out.push_str(&indent_lines(statement));
+            out.push('\n');
+        }
+    }
+    out.push('}');
+    Ok(out)
 }
 
 fn print_entry(

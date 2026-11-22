@@ -185,8 +185,14 @@ assembly top {
 
 drawing seat {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = seat_frame, at = [150, 165], display = hidden_lines)
+
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view front = standard(orientation = front, model = seat_frame, at = [150, 165], display = hidden_lines)
+    }
 }
 "#;
     let scope = scope_with(&[("/p/seat.drawing", drawing)]);
@@ -427,7 +433,7 @@ fn a_project_at_the_workspace_root_resolves_and_lists_absolute_folders() {
 #[test]
 fn a_design_named_by_a_file_key_is_an_error_that_says_to_name_the_design() {
     let bracket = part("bracket");
-    let drawing = "drawing d {\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = { file = \"bracket.part\" }, at = [150, 165], display = hidden_lines)\n}\n";
+    let drawing = "drawing d {\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view front = standard(orientation = front, model = { file = \"bracket.part\" }, at = [150, 165], display = hidden_lines)\n    }\n}\n";
     let scope = scope_with(&[("/p/d.drawing", drawing), ("/p/bracket.part", &bracket)]);
     let parsed = parse_drawing_in("/p/d.drawing", drawing, &scope);
     let messages: Vec<&str> = parsed

@@ -181,6 +181,14 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
     if !old.is_valid() {
         return Err(EditFailure::Invalid(old.diagnostics));
     }
+    // The file writes scoped entries grouped by scope (a sheet's views inside its block), so the
+    // model the edit makes is compared in that order.
+    let ordered: T = Json::from_serialize(new)
+        .ok()
+        .map(|json| runmat_language::document::in_scope_order(grammar, &json))
+        .and_then(|json| json.decode().ok())
+        .ok_or_else(|| EditFailure::Model("the new model does not serialise".into()))?;
+    let new = &ordered;
     // Designs print as the source names them, so statements the edit leaves alone keep their
     // text.
     let froms = crate::modules::written_froms(grammar, path, source, scope);
@@ -198,11 +206,18 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
         .block
         .and_then(|span| declaration_block(&tree, span))
         .ok_or_else(|| EditFailure::Model("the file has no declaration block".into()))?;
-    let statements = block_statements(&block);
-    let index_of = |span: Span| {
-        statements
-            .iter()
-            .position(|node| node.trimmed_span() == span)
+    // The block an entry is written in: its scope's (`sheet s1 { … }`) or the declaration's.
+    let block_of = |scope: Option<&str>| -> Option<SyntaxNode> {
+        match scope {
+            None => Some(block.clone()),
+            Some(site) => {
+                let site = renamed_back(renames, site);
+                let located = by_site(old_syntax)
+                    .get(site.as_str())
+                    .map(|l| l.entry.span)?;
+                statement_node(&tree, located)?.child(runmat_language::tree::NodeKind::Block)
+            }
+        }
     };
 
     let renamed: BTreeMap<&str, &str> = renames
@@ -236,6 +251,21 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
                 .push((new_position, located.position));
         }
     }
+    // An entry now in another scope (a view moved to another sheet) moves.
+    let mut rescoped: BTreeSet<usize> = BTreeSet::new();
+    for (new_position, entry) in new_syntax.entries.iter().enumerate() {
+        let site = renamed
+            .get(entry.site.as_str())
+            .copied()
+            .unwrap_or(entry.site.as_str());
+        if let Some(located) = old_sites.get(site) {
+            let old_scope = located.entry.scope.as_deref();
+            let new_scope = entry.scope.as_deref().map(|s| renamed_back(renames, s));
+            if old_scope != new_scope.as_deref() {
+                rescoped.insert(new_position);
+            }
+        }
+    }
     let mut moved: BTreeSet<usize> = BTreeSet::new();
     for list in pairs.values() {
         let old_positions: Vec<usize> = list.iter().map(|(_, old)| *old).collect();
@@ -246,6 +276,7 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
             }
         }
     }
+    moved.extend(rescoped);
 
     let text_of = |entry: &ParsedEntry| printed[entry.span.start..entry.span.end].to_string();
     for (new_position, entry) in new_syntax.entries.iter().enumerate() {
@@ -270,14 +301,15 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
                 (false, _) => text_of(entry),
             };
             edits.push(remove_statement(source, &node));
+            let into = block_of(entry.scope.as_deref())
+                .ok_or_else(|| EditFailure::Model(format!("`{site}` has no scope to go in")))?;
             let target = insertion_index(
                 new_syntax,
                 new_position,
                 &old_sites,
                 &renamed,
                 &moved,
-                &index_of,
-                statements.len(),
+                &into,
             );
             let indent = indentation_at(source, previous.span.start).to_string();
             let text = if unchanged {
@@ -286,18 +318,19 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
                     .unwrap_or(&text)
                     .to_string()
             } else {
-                reindent(&text, &new_indent, &indent)
+                reindent(&text, indentation_at(&printed, entry.span.start), &indent)
             };
             edits.push(insert_statement(
                 source,
-                &block,
+                &into,
                 target,
                 &dedent_first(&text, &indent),
             ));
             continue;
         }
-        let plain = entry_edits(source, &printed, previous, entry, &new_indent);
-        match line_edits(source, &tree, &printed, previous, entry, &new_indent) {
+        let entry_indent = indentation_at(&printed, entry.span.start).to_string();
+        let plain = entry_edits(source, &printed, previous, entry, &entry_indent);
+        match line_edits(source, &tree, &printed, previous, entry, &entry_indent) {
             Some(lines) => {
                 fine.extend(lines);
                 coarse.extend(plain);
@@ -308,6 +341,14 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
     // Removed entries.
     for entry in &old_syntax.entries {
         if matched.contains(entry.site.as_str()) {
+            continue;
+        }
+        // Removed with its scope.
+        if entry
+            .scope
+            .as_deref()
+            .is_some_and(|scope| !matched.contains(scope))
+        {
             continue;
         }
         let node = statement_node(&tree, entry.span)
@@ -323,23 +364,38 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
         if old_sites.contains_key(site) {
             continue;
         }
+        // Added with its scope: written in the scope's text.
+        let Some(into) = (match entry.scope.as_deref() {
+            Some(scope) if !old_sites.contains_key(renamed_back(renames, scope).as_str()) => None,
+            scope => Some(
+                block_of(scope)
+                    .ok_or_else(|| EditFailure::Model(format!("`{site}` has no scope to go in")))?,
+            ),
+        }) else {
+            continue;
+        };
+        let statements = block_statements(&into);
         let target = insertion_index(
             new_syntax,
             new_position,
             &old_sites,
             &renamed,
             &moved,
-            &index_of,
-            statements.len(),
+            &into,
         );
-        let indent = statements
-            .first()
-            .map(|node| indentation_at(source, node.trimmed_span().start).to_string())
-            .unwrap_or_else(|| new_indent.clone());
-        let text = reindent(&text_of(entry), &new_indent, &indent);
+        let text_indent = indentation_at(&printed, entry.span.start).to_string();
+        let indent = match statements.first() {
+            Some(node) => indentation_at(source, node.trimmed_span().start).to_string(),
+            None if entry.scope.is_some() => {
+                let parent = indentation_at(source, into.span().start).to_string();
+                format!("{parent}{}", runmat_language::json::INDENT)
+            }
+            None => new_indent.clone(),
+        };
+        let text = reindent(&text_of(entry), &text_indent, &indent);
         edits.push(insert_statement(
             source,
-            &block,
+            &into,
             target,
             &dedent_first(&text, &indent),
         ));
@@ -403,6 +459,14 @@ pub fn diff_source_in<T: Serialize + DeserializeOwned + PartialEq>(
     })
 }
 
+/// The site an entry had before the edit renamed it (`sheet.s1` for a sheet renamed to `s2`).
+fn renamed_back(renames: &[Rename], site: &str) -> String {
+    renames
+        .iter()
+        .find(|(_, to)| to == site)
+        .map_or_else(|| site.to_string(), |(from, _)| from.clone())
+}
+
 /// Continuation lines of `text` are already at `indent`; `insert_statement` adds `indent` to
 /// them again, so take it off here.
 fn dedent_first(text: &str, indent: &str) -> String {
@@ -430,11 +494,18 @@ fn insertion_index(
     old_sites: &BTreeMap<&str, Located<'_>>,
     renamed: &BTreeMap<&str, &str>,
     moved: &BTreeSet<usize>,
-    index_of: &dyn Fn(Span) -> Option<usize>,
-    end: usize,
+    into: &SyntaxNode,
 ) -> usize {
+    let statements = block_statements(into);
+    let end = statements.len();
+    let index_of = |span: Span| {
+        statements
+            .iter()
+            .position(|node| node.trimmed_span() == span)
+    };
+    let scope = new_syntax.entries[new_position].scope.as_deref();
     for (position, later) in new_syntax.entries.iter().enumerate().skip(new_position + 1) {
-        if moved.contains(&position) {
+        if moved.contains(&position) || later.scope.as_deref() != scope {
             continue;
         }
         let site = renamed

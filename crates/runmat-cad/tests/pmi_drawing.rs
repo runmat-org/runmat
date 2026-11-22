@@ -200,7 +200,7 @@ fn drawing() -> DrawingDocument {
     };
     let view = |name: &str, kind: ViewKind| View {
         name: name.into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         model: model.clone(),
         kind,
         at: [100.0, 100.0],
@@ -243,7 +243,7 @@ fn drawing() -> DrawingDocument {
             ],
         }],
         sheets: vec![Sheet {
-            name: "1".into(),
+            name: "s1".into(),
             format: "a3".into(),
             scale: (1, 2),
             projection: Projection::ThirdAngle,
@@ -332,7 +332,7 @@ fn drawing() -> DrawingDocument {
         ],
         tables: vec![DrawingTable {
             name: "bom".into(),
-            sheet: "1".into(),
+            sheet: "s1".into(),
             kind: TableKind::Bom {
                 view: "front".into(),
                 include_fasteners: true,
@@ -357,7 +357,7 @@ fn d01_drawings_check_views_annotations_tables_and_title_blocks() {
         "balloon numbers follow the BOM table"
     );
     assert_eq!(rep.resolved["d1"].len(), 2);
-    let tb = &rep.title_blocks["1"];
+    let tb = &rep.title_blocks["s1"];
     assert_eq!(tb[0], ("Part number".to_string(), "BR-1".to_string()));
     assert_eq!(tb[1].1, "C");
     let warnings: Vec<&str> = rep
@@ -436,7 +436,7 @@ fn d02_broken_references_are_reported_with_view_and_annotation() {
     });
     d.views.push(View {
         name: "loop".into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         model: d.views[0].model.clone(),
         kind: ViewKind::Projected {
             from: "loop".into(),

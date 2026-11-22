@@ -40,6 +40,7 @@ export const RULES = [
   ['imports', 'A design another file holds comes in through an import at the top of the file: `use part arm from "./parts/arm.part" as a { … }` becomes `import { arm } from "./parts/arm.part"` and `instance a : arm = { … }`, with `override <target> { … }` blocks gathered into `overrides = { <target> = { … } }` and `input.x = v` written `inputs = { x = v }`. A file-level `use material aluminum from "./materials"` becomes `import { aluminum } from "./materials"`, `use "./lib" as lib` becomes `import * as lib from "./lib"`, a drawing\'s `model = { part = arm, from = "./arm.part" }` becomes `model = arm`, an interface frame\'s `part = skeleton, from = "…"` becomes `part = skeleton`, and a fastener `family = { kind = part, name = hi_lok, from = "…" }` becomes `family = hi_lok`. A design in the same folder or a package is imported from its file.'],
   ['module', 'A library `.circuit` (footprints, symbols and parts, no circuit) becomes a `.module` file of the same name, and the imports that name it name the `.module`: `import { "LDO-3V3" } from "lib/parts.circuit"` becomes `import { "LDO-3V3" } from "lib/parts.module"`.'],
   ['layout_circuit', 'A layout names the circuit it lays out: after `import { io } from "./io.circuit"`, the layout block starts with `circuit = io`.'],
+  ['sheets', 'A drawing sheet is a scope that holds its views and tables: `sheet "1" = { format = a3, scale = [1, 2] }` and each `view` or `table` that says `sheet = "1"` become `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`, without the `sheet` arguments. A sheet named by a number takes the name `s<number>`; its number in the title block is its position.'],
   ['component_type', 'A circuit component names its library entry as its type: `component U1 : "LDO-3V3"` becomes `component U1 : "LDO-3V3"`, and an alternate fitting\'s `part` becomes `device`.'],
 ];
 
@@ -589,6 +590,11 @@ export function convertDesignSource(text, dialect, file = null) {
     const named = layoutCircuitRule(out);
     if (named !== out) converter.note('layout_circuit');
     out = named;
+  }
+  if (dialect === 'drawing') {
+    const scoped = sheetsRule(out);
+    if (scoped !== out) converter.note('sheets');
+    out = scoped;
   }
   if (['part', 'assembly', 'drawing'].includes(dialect)) {
     // Designs in other folders by file first (needs the file's place), then imports.
@@ -1144,6 +1150,112 @@ export function layoutCircuitRule(text) {
   if (!imp) return text;
   const name = imp[2] ?? imp[1];
   return text.replace(/^(layout\s+(?:"[^"\n]*"|[A-Za-z_][A-Za-z0-9_]*)\s*\{[ \t]*\r?\n)/m, (open) => `${open}    circuit = ${name}\n`);
+}
+
+/** A sheet's scope name from its old quoted name: `"1"` → `s1`, `detail` → `detail`. */
+export function sheetName(raw) {
+  const name = raw.startsWith('"') ? JSON.parse(raw) : raw;
+  if (/^[0-9]+$/.test(name)) return `s${name}`;
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return name;
+  const cleaned = name.replace(/[^A-Za-z0-9_]+/g, '_');
+  return /^[A-Za-z_]/.test(cleaned) ? cleaned : `s${cleaned}`;
+}
+
+/**
+ * Rule `sheets`: a drawing sheet is a scope holding its views and tables. `sheet "1" = {
+ * format = a3, scale = [1, 2] }` and the views and tables that say `sheet = "1"` become `sheet
+ * s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`, without the `sheet`
+ * arguments.
+ */
+export function sheetsRule(text) {
+  if (!/^[ \t]*sheet\s+("[^"\n]*"|[A-Za-z_][A-Za-z0-9_]*)\s*=\s*\{/m.test(text)) return text;
+  const tokens = tokenize(text);
+  const d = tokens.findIndex((t, i) => t.kind === 'ident' && t.text === 'drawing' && (i === 0 || tokens[i - 1].kind === 'nl'));
+  if (d < 0) return text;
+  const open = tokens.findIndex((t, i) => i > d && t.kind === 'punct' && t.text === '{');
+  const close = closing(tokens, open);
+  if (open < 0 || close < 0) return text;
+  const items = splitItems(tokens, open, close, true);
+  const lineStart = (offset) => text.lastIndexOf('\n', offset - 1) + 1;
+  const lineEnd = (offset) => {
+    const nl = text.indexOf('\n', offset);
+    return nl < 0 ? text.length : nl + 1;
+  };
+  // Each statement's region: from after the previous statement's line (its leading comments)
+  // to the end of its own last line.
+  let previousEnd = lineEnd(tokens[open].end);
+  const statements = items.map((item) => {
+    const first = tokens[item.start];
+    const last = tokens[item.end - 1];
+    const region = { start: previousEnd, end: lineEnd(last.end), first: item.start, last: item.end - 1 };
+    previousEnd = region.end;
+    return region;
+  });
+  const words = (st) => {
+    const word = tokens[st.first].text;
+    const nameAt = nextSignificant(tokens, st.first + 1);
+    return { word, name: tokens[nameAt]?.text ?? '', nameAt };
+  };
+  const indent = statements.length ? lineIndent(tokens, statements[0].first) : '    ';
+  const inner = `${indent}    `;
+  const reindent = (body) => body.split('\n').map((line) => (line.trim() ? `    ${line}` : line)).join('\n');
+  const sheets = new Map();
+  const children = new Map();
+  const moved = new Set();
+  for (const [index, st] of statements.entries()) {
+    const { word, name, nameAt } = words(st);
+    if (word === 'sheet') {
+      const eq = nextSignificant(tokens, nameAt + 1);
+      const brace = nextSignificant(tokens, eq + 1);
+      if (tokens[eq]?.text !== '=' || tokens[brace]?.text !== '{') continue;
+      const end = closing(tokens, brace);
+      const fields = splitItems(tokens, brace, end, true).map((f) => text.slice(tokens[f.start].start, tokens[f.end - 1].end));
+      const lead = text.slice(st.start, lineStart(tokens[st.first].start)).replace(/^[ \t]*\n/gm, '');
+      sheets.set(index, { name: sheetName(name), old: name.startsWith('"') ? JSON.parse(name) : name, fields, lead });
+    } else if (word === 'view' || word === 'table') {
+      const call = tokens.findIndex((t, i) => i > nameAt && i <= st.last && t.kind === 'punct' && t.text === '(');
+      if (call < 0) continue;
+      const end = closing(tokens, call);
+      const args = splitItems(tokens, call, end, false);
+      const at = args.findIndex((a) => tokens[a.start].text === 'sheet' && tokens[nextSignificant(tokens, a.start + 1)]?.text === '=');
+      if (at < 0) continue;
+      const arg = args[at];
+      const valueTok = tokens[nextSignificant(tokens, nextSignificant(tokens, arg.start + 1) + 1)];
+      const sheet = valueTok.kind === 'string' ? JSON.parse(valueTok.text) : valueTok.text;
+      const multiline = text.slice(tokens[call].end, tokens[args[0].start].start).includes('\n');
+      let cut;
+      const comma = nextSignificant(tokens, arg.end);
+      if (multiline) {
+        const stop = tokens[comma]?.text === ',' ? tokens[comma].end : tokens[arg.end - 1].end;
+        cut = [lineStart(tokens[arg.start].start), lineEnd(stop)];
+      } else if (tokens[comma]?.text === ',') {
+        cut = [tokens[arg.start].start, tokens[nextSignificant(tokens, comma + 1)].start];
+      } else {
+        const before = prevSignificant(tokens, arg.start - 1);
+        cut = [tokens[before].text === ',' ? tokens[before].start : tokens[arg.start].start, tokens[arg.end - 1].end];
+      }
+      const body = text.slice(st.start, cut[0]) + text.slice(cut[1], st.end);
+      const leadingBlank = body.replace(/^([ \t]*\n)+/, '');
+      if (!children.has(sheet)) children.set(sheet, { view: [], table: [] });
+      children.get(sheet)[word].push(reindent(leadingBlank.replace(/\n$/, '')));
+      moved.add(index);
+    }
+  }
+  if (!sheets.size) return text;
+  let out = text.slice(0, statements[0]?.start ?? close);
+  for (const [index, st] of statements.entries()) {
+    if (moved.has(index)) continue;
+    const sheet = sheets.get(index);
+    if (!sheet) {
+      out += text.slice(st.start, st.end);
+      continue;
+    }
+    const kids = children.get(sheet.old) ?? { view: [], table: [] };
+    const groups = [sheet.fields.map((f) => `${inner}${f}`).join('\n'), kids.view.join('\n'), kids.table.join('\n')].filter((g) => g.trim());
+    out += `\n${sheet.lead}${indent}sheet ${sheet.name} {\n${groups.join('\n\n')}\n${indent}}\n\n`;
+  }
+  out += text.slice(statements.length ? statements[statements.length - 1].end : tokens[close].start);
+  return out.replace(/\n{3,}/g, '\n\n').replace(/\{\n\n/g, '{\n').replace(/\n\n(\s*\})/g, '\n$1');
 }
 
 /** The names a library `.circuit` declares: part MPNs, footprints and symbols. */

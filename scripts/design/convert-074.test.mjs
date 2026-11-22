@@ -1,7 +1,7 @@
 // node --test scripts/design/convert-074.test.mjs
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { circuitImportsRule, layoutCircuitRule, moduleImportsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
+import { circuitImportsRule, layoutCircuitRule, moduleImportsRule, sheetsRule, convertDesignSource, convertMarkdown, convertRust, convertTypeScript, designPaths, importsRule } from './convert-074.mjs';
 
 const part = (body) => `runmat 0.7\nstd 1\n\npart p {\n${body}\n}\n`;
 const converted = (body, dialect = 'part') => convertDesignSource(dialect === 'part' ? part(body) : body, dialect).text;
@@ -272,4 +272,49 @@ test('a layout names its circuit', () => {
   assert.equal(layoutCircuitRule(text), 'import { io as board } from "./io.circuit"\n\nlayout io {\n    circuit = board\n    outline = []\n}\n');
   assert.equal(layoutCircuitRule(layoutCircuitRule(text)), layoutCircuitRule(text));
   assert.equal(convertDesignSource('import { io } from "./io.circuit"\n\nlayout io {\n}\n', 'circuit.layout').text, 'import { io } from "./io.circuit"\n\nlayout io {\n    circuit = io\n}\n');
+});
+
+test('a drawing sheet becomes a scope holding its views and tables', () => {
+  const text = [
+    'drawing d {',
+    '    format a3 = { size = { size = iso, name = A3 }, title_block = [] }',
+    '    sheet "1" = { format = a3, scale = [1, 2], projection = third_angle }',
+    '',
+    '    // The main view.',
+    '    view front = standard(orientation = front, sheet = "1", model = d, at = [100, 100])',
+    '    view top = projected(',
+    '        from = front,',
+    '        sheet = "1",',
+    '        model = d,',
+    '    )',
+    '    annotation n = note(text = "X", view = front)',
+    '    table bom = bom(view = front, sheet = "1")',
+    '}',
+    '',
+  ].join('\n');
+  const expected = [
+    'drawing d {',
+    '    format a3 = { size = { size = iso, name = A3 }, title_block = [] }',
+    '',
+    '    sheet s1 {',
+    '        format = a3',
+    '        scale = [1, 2]',
+    '        projection = third_angle',
+    '',
+    '        // The main view.',
+    '        view front = standard(orientation = front, model = d, at = [100, 100])',
+    '        view top = projected(',
+    '            from = front,',
+    '            model = d,',
+    '        )',
+    '',
+    '        table bom = bom(view = front)',
+    '    }',
+    '',
+    '    annotation n = note(text = "X", view = front)',
+    '}',
+    '',
+  ].join('\n');
+  assert.equal(sheetsRule(text), expected);
+  assert.equal(sheetsRule(expected), expected);
 });

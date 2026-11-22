@@ -145,9 +145,16 @@ drawing vent_cover_flat {
             { label = "Scale", source = { source = scale } },
         ]
     }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view flat = flat_pattern(feature = flat, sheet = "1", model = vent_cover, at = [200, 170], display = visible_lines)
-    table bends = bend(view = flat, sheet = "1", at = [20, 120])
+
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view flat = flat_pattern(feature = flat, model = vent_cover, at = [200, 170], display = visible_lines)
+
+        table bends = bend(view = flat, at = [20, 120])
+    }
 }
 ```
 

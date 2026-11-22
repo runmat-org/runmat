@@ -519,7 +519,7 @@ mod tests {
         // The assembly's parts list reads them.
         let text = "import { daq } from \".\"\n\nassembly box {\n    instance board : daq\n}\n";
         files.insert("/p/box.assembly".into(), text.into());
-        let drawing = "import { box } from \".\"\n\ndrawing box {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = box, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\")\n}\n";
+        let drawing = "import { box } from \".\"\n\ndrawing box {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = box, at = [150, 150], display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n}\n";
         let out: serde_json::Value = serde_json::from_str(&crate::drawing::compile_json(
             "/p/box.drawing",
             drawing,

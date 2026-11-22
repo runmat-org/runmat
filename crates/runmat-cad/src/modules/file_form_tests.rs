@@ -13,7 +13,7 @@ fn scope(files: &[(&str, &str)]) -> ModuleScope {
 /// A drawing in `drawings/` whose view shows the model `model`.
 fn drawing(model: &str) -> String {
     format!(
-        "drawing l_bracket {{\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view front = standard(orientation = front, sheet = \"1\", model = {model}, at = [150, 165], display = hidden_lines)\n}}\n"
+        "drawing l_bracket {{\n    sheet s1 {{\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view front = standard(orientation = front, model = {model}, at = [150, 165], display = hidden_lines)\n    }}\n}}\n"
     )
 }
 

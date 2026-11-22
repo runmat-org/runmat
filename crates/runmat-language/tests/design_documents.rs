@@ -90,6 +90,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             unique: true,
             relation: None,
             private: false,
+            scope: None,
         },
         Collection {
             word: "feature",
@@ -106,6 +107,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             unique: true,
             relation: None,
             private: false,
+            scope: None,
         },
         Collection {
             word: "material",
@@ -118,6 +120,7 @@ const GRAMMAR: DocumentGrammar = DocumentGrammar {
             unique: true,
             relation: None,
             private: false,
+            scope: None,
         },
     ],
     links: Some(LinkGrammar {
@@ -364,6 +367,7 @@ const CHECKED: DocumentGrammar = DocumentGrammar {
         unique: true,
         relation: None,
         private: false,
+        scope: None,
     }],
     links: None,
 };

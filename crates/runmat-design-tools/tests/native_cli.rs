@@ -26,14 +26,19 @@ drawing sheet {
         size = { size = iso, name = A3 }
         title_block = [{ label = Sheet, source = { source = sheet_number } }]
     }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = plate,
-        at = [130, 120],
-        display = hidden_lines,
-    )
+
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view front = standard(
+            orientation = front,
+            model = plate,
+            at = [130, 120],
+            display = hidden_lines,
+        )
+    }
 }
 "#;
 

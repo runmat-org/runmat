@@ -45,6 +45,7 @@ With `--check`, it writes nothing, lists the files that would change, and exits 
 | `use sheet buck from "./power" as reg` in a circuit | `import { buck as reg } from "./power"` |
 | `use "../library/parts.circuit"` in a circuit | `import { "GPS-M12", sot23 } from "../library/parts.module"`: the converter imports the library entries the file names. |
 | A library `.circuit`: `footprint`, `symbol` and `part` declarations and no `circuit` | The same declarations in a `.module` file of the same name. The converter renames the file, and the imports that name it name the `.module`. |
+| `sheet "1" = { format = a3, scale = [1, 2] }` in a drawing, and `sheet = "1"` in its views and tables | `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`: the sheet is a block that holds its views and tables, and they no longer name it. A sheet named by a number is named `s<number>`; its number in the title block is its position. |
 | `;` between two statements on one line | A line break |
 
 A variant inside a value is written as a call to the variant: `placement`, `rotation`, `spacing`, `when`, `anchor`, `motion` and the feature options (`extent`, `mode`, `layout`, `end`) take this form. A record whose fields name another record's kind stays a record.

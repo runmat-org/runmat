@@ -120,31 +120,32 @@ drawing plate {
         ]
     }
 
-    sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
+    sheet s1 {
+        format = a3
+        scale = [2, 1]
+        projection = third_angle
 
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = plate,
-        at = [130, 120],
-        display = hidden_lines,
-    )
-    view top = projected(
-        from = front,
-        direction = up,
-        sheet = "1",
-        model = plate,
-        at = [130, 215],
-        display = hidden_lines,
-    )
-    view right = projected(
-        from = front,
-        direction = right,
-        sheet = "1",
-        model = plate,
-        at = [290, 120],
-        display = hidden_lines,
-    )
+        view front = standard(
+            orientation = front,
+            model = plate,
+            at = [130, 120],
+            display = hidden_lines,
+        )
+        view top = projected(
+            from = front,
+            direction = up,
+            model = plate,
+            at = [130, 215],
+            display = hidden_lines,
+        )
+        view right = projected(
+            from = front,
+            direction = right,
+            model = plate,
+            at = [290, 120],
+            display = hidden_lines,
+        )
+    }
 }
 "#;
     let files: Files = [

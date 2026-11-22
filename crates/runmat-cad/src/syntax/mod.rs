@@ -55,7 +55,7 @@ use crate::modules::ModuleScope;
 use crate::scope::UseDecl;
 use runmat_language::document::{
     parse_document, print_document, Collection, DocumentGrammar, DocumentModel, DocumentSyntax,
-    LinkGrammar, PrintError, Relation, Tagged, UseItem,
+    LinkGrammar, PrintError, Relation, Scope, Tagged, UseItem,
 };
 use runmat_language::json::Json;
 use runmat_language::{Dialect, FeaSyntaxDiagnostic};
@@ -75,6 +75,7 @@ const fn named(word: &'static str, field: &'static str, site: &'static str) -> C
         unique: true,
         relation: None,
         private: false,
+        scope: None,
     }
 }
 
@@ -247,7 +248,7 @@ pub const ASSEMBLY: DocumentGrammar = DocumentGrammar {
     links: Some(LINKS),
 };
 
-/// `.drawing`: sheet formats, sheets, views, annotations and tables.
+/// `.drawing`: sheet formats, sheets (scopes holding their views and tables), annotations.
 pub const DRAWING: DocumentGrammar = DocumentGrammar {
     dialect: Dialect::Drawing,
     declaration: "drawing",
@@ -255,8 +256,16 @@ pub const DRAWING: DocumentGrammar = DocumentGrammar {
     path_field: Some("path"),
     collections: &[
         named("format", "formats", "format"),
-        named("sheet", "sheets", "sheet"),
-        // `view front = standard(orientation = front, sheet = "1", model = …, at = [100, 100])`
+        // `sheet s1 { format = a3  scale = [1, 2]  view front = …  table bom = … }`: views and
+        // tables are written inside their sheet, which fills their `sheet` field.
+        Collection {
+            scope: Some(Scope {
+                back: "sheet",
+                children: &["view", "table"],
+            }),
+            ..named("sheet", "sheets", "sheet")
+        },
+        // `view front = standard(orientation = front, model = …, at = [100, 100])`
         Collection {
             tagged: Some(Tagged {
                 field: "kind",

@@ -15,11 +15,26 @@ drawing drone {
         ]
     }
 
-    sheet "1" = { format = a2, scale = [1, 2], projection = third_angle }
+    sheet s1 {
+        format = a2
+        scale = [1, 2]
+        projection = third_angle
 
-    view front = standard(orientation = front, sheet = "1", model = drone, at = [121, 80], display = visible_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = drone, at = [121, 215], display = visible_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = drone, at = [400, 325], scale = [5, 8], display = visible_lines)
+        view front = standard(orientation = front, model = drone, at = [121, 80], display = visible_lines)
+        view top = projected(from = front, direction = up, model = drone, at = [121, 215], display = visible_lines)
+        view iso = standard(orientation = isometric, model = drone, at = [400, 325], scale = [5, 8], display = visible_lines)
+
+        table parts = bom(view = iso, at = [228, 225.5])
+        table notes = notes(
+            rows = [
+                "DIMENSIONS IN MILLIMETERS. GENERAL TOLERANCES ISO 2768-mK UNLESS STATED.",
+                "THIRD-ANGLE PROJECTION: SEE THE PROJECTION SYMBOL LEFT OF THE TITLE BLOCK.",
+                "DEBURR ALL PARTS AND BREAK SHARP EDGES 0.2 TO 0.5 MM.",
+                "MATERIAL AND FINISH OF EACH ITEM PER THE PARTS LIST.",
+                "TOLERANCING TO ISO 8015. DRAWN TO ISO 128 AND ISO 5456-2.",
+            ],
+        )
+    }
 
     annotation b1 = balloon(occurrence = [{ name = body_top }], table = parts, view = iso)
     annotation b2 = balloon(occurrence = [{ name = body_bottom }], table = parts, view = front)
@@ -29,16 +44,4 @@ drawing drone {
     annotation b6 = balloon(occurrence = [{ name = gimbal }, { name = camera }], table = parts, view = front)
     annotation b7 = balloon(occurrence = [{ name = vision_front_left }], table = parts, view = iso)
     annotation b8 = balloon(occurrence = [{ name = light_pipe }], table = parts, view = iso)
-
-    table parts = bom(view = iso, sheet = "1", at = [228, 225.5])
-    table notes = notes(
-        rows = [
-            "DIMENSIONS IN MILLIMETERS. GENERAL TOLERANCES ISO 2768-mK UNLESS STATED.",
-            "THIRD-ANGLE PROJECTION: SEE THE PROJECTION SYMBOL LEFT OF THE TITLE BLOCK.",
-            "DEBURR ALL PARTS AND BREAK SHARP EDGES 0.2 TO 0.5 MM.",
-            "MATERIAL AND FINISH OF EACH ITEM PER THE PARTS LIST.",
-            "TOLERANCING TO ISO 8015. DRAWN TO ISO 128 AND ISO 5456-2.",
-        ],
-        sheet = "1",
-    )
 }

@@ -488,7 +488,7 @@ fn drawing() -> DrawingDocument {
     };
     let view = |name: &str, kind: ViewKind| View {
         name: name.into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         model: model.clone(),
         kind,
         at: [100.0, 100.0],
@@ -531,7 +531,7 @@ fn drawing() -> DrawingDocument {
             ],
         }],
         sheets: vec![Sheet {
-            name: "1".into(),
+            name: "s1".into(),
             format: "a3".into(),
             scale: (1, 2),
             projection: Projection::ThirdAngle,
@@ -623,7 +623,7 @@ fn drawing() -> DrawingDocument {
         ],
         tables: vec![DrawingTable {
             name: "bom".into(),
-            sheet: "1".into(),
+            sheet: "s1".into(),
             kind: TableKind::Bom {
                 view: "front".into(),
                 include_fasteners: true,

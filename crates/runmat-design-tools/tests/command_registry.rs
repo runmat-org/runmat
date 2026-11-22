@@ -26,16 +26,24 @@ drawing sheet {
         title_block = [{ label = Sheet, source = { source = sheet_number } }]
     }
 
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    sheet "2" = { format = a3, scale = [1, 1], projection = third_angle }
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
 
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = plate,
-        at = [130, 120],
-        display = hidden_lines,
-    )
+        view front = standard(
+            orientation = front,
+            model = plate,
+            at = [130, 120],
+            display = hidden_lines,
+        )
+    }
+
+    sheet s2 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+    }
 }
 "#;
 

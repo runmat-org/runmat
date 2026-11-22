@@ -14,12 +14,17 @@ drawing l_bracket {
             { label = "Rev", source = { source = revision } },
         ]
     }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
 
-    view front = standard(orientation = front, sheet = "1", model = l_bracket, at = [90, 150], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = l_bracket, at = [90, 225], display = hidden_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = l_bracket, at = [200, 150], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = l_bracket, at = [310, 170], display = visible_lines)
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view front = standard(orientation = front, model = l_bracket, at = [90, 150], display = hidden_lines)
+        view top = projected(from = front, direction = up, model = l_bracket, at = [90, 225], display = hidden_lines)
+        view right = projected(from = front, direction = right, model = l_bracket, at = [200, 150], display = hidden_lines)
+        view iso = standard(orientation = isometric, model = l_bracket, at = [310, 170], display = visible_lines)
+    }
 
     annotation base_holes = hole_callout(hole = feature.base_holes.face.wall(a), view = top)
     annotation base_pos = gdt(tolerance = base_position, view = top)

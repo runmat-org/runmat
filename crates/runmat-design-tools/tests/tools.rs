@@ -539,15 +539,18 @@ drawing sheet {
         title_block = [{ label = Sheet, source = { source = sheet_number } }]
     }
 
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
 
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = bracket,
-        at = [130, 120],
-        display = hidden_lines,
-    )
+        view front = standard(
+            orientation = front,
+            model = bracket,
+            at = [130, 120],
+            display = hidden_lines,
+        )
+    }
 }
 "#;
     assert!(

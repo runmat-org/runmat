@@ -5,7 +5,7 @@ use crate::runtime::Files;
 use serde_json::Value;
 
 fn drawing(part: &str, table: &str) -> String {
-    format!("import {{ {part} }} from \".\"\n\ndrawing frame {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view front = standard(orientation = top, sheet = \"1\", model = {part}, at = [150, 150], display = visible_lines)\n{table}}}\n")
+    format!("import {{ {part} }} from \".\"\n\ndrawing frame {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view front = standard(orientation = top, model = {part}, at = [150, 150], display = visible_lines)\n{table}    }}\n}}\n")
 }
 
 #[test]
@@ -13,7 +13,7 @@ fn a_cut_list_table_lists_the_drawn_weldments_members() {
     let files: Files = [("/p/frame.part".to_owned(), crate::analyze::tests::frame())].into();
     let text = drawing(
         "frame",
-        "    table cuts = cut_list(view = front, sheet = \"1\", at = [20, 120])\n",
+        "    table cuts = cut_list(view = front, at = [20, 120])\n",
     );
     let out: Value =
         serde_json::from_str(&compile_json("/p/frame.drawing", &text, &files)).unwrap();
@@ -37,10 +37,7 @@ fn a_cut_list_table_lists_the_drawn_weldments_members() {
 fn a_cut_list_on_a_part_without_members_says_so() {
     let bracket = include_str!("../../../tests/corpus/documents/bracket.part");
     let files: Files = [("/p/bracket.part".to_owned(), bracket.to_owned())].into();
-    let text = drawing(
-        "bracket",
-        "    table cuts = cut_list(view = front, sheet = \"1\")\n",
-    );
+    let text = drawing("bracket", "    table cuts = cut_list(view = front)\n");
     let out: Value =
         serde_json::from_str(&compile_json("/p/frame.drawing", &text, &files)).unwrap();
     let messages: Vec<&str> = out["projection"]["data"]["diagnostics"]

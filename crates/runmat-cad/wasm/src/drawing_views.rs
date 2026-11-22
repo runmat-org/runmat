@@ -323,8 +323,14 @@ mod tests {
 
 drawing bracket {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = bracket, at = [100, 100], display = visible_lines)
+
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view front = standard(orientation = front, model = bracket, at = [100, 100], display = visible_lines)
+    }
 }
 "#.to_string();
         (files, text)
@@ -413,10 +419,16 @@ drawing bracket {
 
 drawing bracket {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = bracket, at = [100, 100], display = visible_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [100, 180], display = visible_lines)
-    view a_a = section(from = top, plane = origin.yz, label = A, sheet = "1", model = bracket, at = [260, 180], display = visible_lines)
+
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view front = standard(orientation = front, model = bracket, at = [100, 100], display = visible_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [100, 180], display = visible_lines)
+        view a_a = section(from = top, plane = origin.yz, label = A, model = bracket, at = [260, 180], display = visible_lines)
+    }
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
 }
@@ -462,7 +474,7 @@ drawing bracket {
             &all,
         ))
         .unwrap();
-        let prims = out["projection"]["data"]["layouts"]["1"]["primitives"]
+        let prims = out["projection"]["data"]["layouts"]["s1"]["primitives"]
             .as_array()
             .cloned()
             .unwrap_or_default();

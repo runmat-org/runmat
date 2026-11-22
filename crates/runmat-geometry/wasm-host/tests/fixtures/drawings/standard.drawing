@@ -13,31 +13,33 @@ drawing standard {
         ]
     }
 
-    sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
+    sheet s1 {
+        format = a3
+        scale = [2, 1]
+        projection = third_angle
 
-    view front = standard(orientation = front, sheet = "1", model = bracket, at = [115, 85], display = hidden_lines)
-    view top = projected(from = front, direction = up, sheet = "1", model = bracket, at = [115, 165], display = hidden_lines)
-    view right = projected(from = front, direction = right, sheet = "1", model = bracket, at = [275, 85], display = hidden_lines)
-    view a_a = section(
-        from = top,
-        plane = feature.h.face.wall(a),
-        label = A,
-        sheet = "1",
-        model = bracket,
-        at = [300, 160],
-        display = hidden_lines,
-    )
-    view b = detail(
-        from = right,
-        center = edges_between(feature.body.face.side(s1.l1), feature.body.face.end),
-        radius = 4 mm,
-        label = B,
-        sheet = "1",
-        model = bracket,
-        at = [345, 235],
-        scale = [8, 1],
-        display = hidden_lines,
-    )
+        view front = standard(orientation = front, model = bracket, at = [115, 85], display = hidden_lines)
+        view top = projected(from = front, direction = up, model = bracket, at = [115, 165], display = hidden_lines)
+        view right = projected(from = front, direction = right, model = bracket, at = [275, 85], display = hidden_lines)
+        view a_a = section(
+            from = top,
+            plane = feature.h.face.wall(a),
+            label = A,
+            model = bracket,
+            at = [300, 160],
+            display = hidden_lines,
+        )
+        view b = detail(
+            from = right,
+            center = edges_between(feature.body.face.side(s1.l1), feature.body.face.end),
+            radius = 4 mm,
+            label = B,
+            model = bracket,
+            at = [345, 235],
+            scale = [8, 1],
+            display = hidden_lines,
+        )
+    }
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
     annotation thickness = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)

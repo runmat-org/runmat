@@ -72,7 +72,7 @@ pub fn title_layouts(
 mod tests {
     use super::*;
 
-    const LOGO_DRAWING: &str = "drawing plate {\n    format a3 = {\n        size = { size = iso, name = A3 }\n        title_block = [\n            { label = \"Title\", source = { source = literal, text = \"Plate\" } },\n            { label = \"\", source = { source = image, file = \"runmat-logo.svg\" } },\n        ]\n    }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n}\n";
+    const LOGO_DRAWING: &str = "drawing plate {\n    format a3 = {\n        size = { size = iso, name = A3 }\n        title_block = [\n            { label = \"Title\", source = { source = literal, text = \"Plate\" } },\n            { label = \"\", source = { source = image, file = \"runmat-logo.svg\" } },\n        ]\n    }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n    }\n}\n";
 
     #[test]
     fn a_logo_field_draws_the_svg_outline_in_its_cell_and_a_missing_file_warns() {
@@ -92,7 +92,7 @@ mod tests {
         ))
         .unwrap();
         let data = &out["projection"]["data"];
-        let cells = data["title_layouts"]["1"]["cells"].as_array().unwrap();
+        let cells = data["title_layouts"]["s1"]["cells"].as_array().unwrap();
         assert_eq!(cells.len(), 2, "{data}");
         assert_eq!(cells[0]["value"]["text"], "Plate");
         let loops = cells[1]["logo"].as_array().unwrap();

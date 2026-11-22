@@ -352,7 +352,7 @@ fn model() -> ModelRef {
 fn top_view() -> View {
     View {
         name: "top".into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         model: model(),
         kind: ViewKind::Standard {
             orientation: Orientation::Top,
@@ -562,7 +562,7 @@ fn drawing() -> DrawingDocument {
             title_block: vec![],
         }],
         sheets: vec![Sheet {
-            name: "1".into(),
+            name: "s1".into(),
             format: "a3".into(),
             scale: (1, 2),
             projection: Projection::ThirdAngle,
@@ -594,7 +594,7 @@ fn drawing() -> DrawingDocument {
         tables: vec![
             DrawingTable {
                 name: "bom".into(),
-                sheet: "1".into(),
+                sheet: "s1".into(),
                 kind: TableKind::Bom {
                     view: "iso".into(),
                     include_fasteners: false,
@@ -610,7 +610,7 @@ fn drawing() -> DrawingDocument {
             },
             DrawingTable {
                 name: "holes".into(),
-                sheet: "1".into(),
+                sheet: "s1".into(),
                 kind: TableKind::Hole {
                     view: "top".into(),
                     origin: Reference::start_cap("body"),
@@ -698,7 +698,7 @@ fn t06_drawing_merges_field_by_field_by_stable_id() {
     );
     ours.tables.push(DrawingTable {
         name: "revisions".into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         kind: TableKind::Revision { rows: Vec::new() },
         at: Some([5.0, 5.0]),
     });

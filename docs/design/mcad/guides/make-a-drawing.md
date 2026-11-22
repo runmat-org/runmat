@@ -58,12 +58,27 @@ drawing motor_plate {
             { label = "Rev", source = { source = revision } },
         ]
     }
-    sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
 
-    view front = standard(orientation = top, sheet = "1", model = motor_plate, at = [120, 180], display = hidden_lines)
-    view side = projected(from = front, direction = right, sheet = "1", model = motor_plate, at = [260, 180], display = hidden_lines)
-    view a_a = section(from = front, plane = feature.bore.face.wall(c), label = A, sheet = "1", model = motor_plate, at = [120, 70], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = motor_plate, at = [320, 80], scale = [1, 1], display = shaded)
+    sheet s1 {
+        format = a3
+        scale = [2, 1]
+        projection = third_angle
+
+        view front = standard(orientation = top, model = motor_plate, at = [120, 180], display = hidden_lines)
+        view side = projected(from = front, direction = right, model = motor_plate, at = [260, 180], display = hidden_lines)
+        view a_a = section(from = front, plane = feature.bore.face.wall(c), label = A, model = motor_plate, at = [120, 70], display = hidden_lines)
+        view iso = standard(orientation = isometric, model = motor_plate, at = [320, 80], scale = [1, 1], display = shaded)
+
+        table holes = hole(view = front, origin = feature.body.face.side(outline.left), at = [300, 260])
+        table notes = notes(
+            rows = [
+                "MATERIAL: {material}.",
+                "BREAK ALL SHARP EDGES 0.2 TO 0.5 MM; DEBURR ALL HOLES BOTH SIDES.",
+                "UNTOLERANCED DIMENSIONS: ISO 2768-mK.",
+                "MARK {part_number} ON THE UNDERSIDE.",
+            ],
+        )
+    }
 
     annotation width = dimension(style = linear, references = [feature.body.face.side(outline.left), feature.body.face.side(outline.right)], view = front)
     annotation thickness = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = side)
@@ -73,17 +88,6 @@ drawing motor_plate {
     annotation datum_a = datum_symbol(label = A, view = side)
     annotation seat = surface_finish(on = feature.body.face.start, view = side)
     annotation bore_note = note(text = "PRESS FIT FOR THE MOTOR'S PILOT", leader = feature.bore.face.wall(c), width = 40 mm, view = front)
-
-    table holes = hole(view = front, origin = feature.body.face.side(outline.left), sheet = "1", at = [300, 260])
-    table notes = notes(
-        rows = [
-            "MATERIAL: {material}.",
-            "BREAK ALL SHARP EDGES 0.2 TO 0.5 MM; DEBURR ALL HOLES BOTH SIDES.",
-            "UNTOLERANCED DIMENSIONS: ISO 2768-mK.",
-            "MARK {part_number} ON THE UNDERSIDE.",
-        ],
-        sheet = "1",
-    )
 }
 ```
 
@@ -110,9 +114,15 @@ drawing motor_plate_shop {
         size = { size = iso, name = A3 }
         title_block = [{ label = "Sheet", source = { source = sheet_number } }]
     }
-    sheet "1" = { format = a3, scale = [2, 1], projection = third_angle }
-    view front = standard(orientation = top, sheet = "1", model = motor_plate, at = [120, 180], display = hidden_lines)
-    view iso = standard(orientation = isometric, sheet = "1", model = motor_plate_2, at = [320, 80], scale = [1, 1], display = shaded)
+
+    sheet s1 {
+        format = a3
+        scale = [2, 1]
+        projection = third_angle
+
+        view front = standard(orientation = top, model = motor_plate, at = [120, 180], display = hidden_lines)
+        view iso = standard(orientation = isometric, model = motor_plate_2, at = [320, 80], scale = [1, 1], display = shaded)
+    }
 }
 ```
 

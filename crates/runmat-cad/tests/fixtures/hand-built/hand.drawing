@@ -3,92 +3,106 @@ import { bracket } from "./bracket.part"
 drawing bracket {
     format a3 = { size = { size = iso, name = A3 }, title_block = [], standard = asme }
     format a4 = { size = { size = iso, name = A4 }, title_block = [], standard = asme }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    sheet "2" = { format = a4, scale = [1, 1], projection = third_angle }
-    view front = standard(
-        orientation = front,
-        sheet = "1",
-        model = bracket,
-        at = [100, 95],
-        display = hidden_lines,
-    )
-    view top = projected(
-        from = front,
-        direction = up,
-        sheet = "1",
-        model = bracket,
-        at = [100, 155],
-        display = hidden_lines,
-    )
-    view right = projected(
-        from = front,
-        direction = right,
-        sheet = "1",
-        model = bracket,
-        at = [195, 95],
-        display = hidden_lines,
-    )
-    view a_a = section(
-        from = top,
-        plane = feature.h.face.wall(a),
-        label = A,
-        sheet = "1",
-        model = bracket,
-        at = [210, 155],
-        display = visible_lines,
-    )
-    view detail_b = detail(
-        from = front,
-        center = feature.body.face.end,
-        radius = 6 mm,
-        label = B,
-        sheet = "1",
-        model = bracket,
-        at = [194, 95],
-        scale = [4, 1],
-        display = hidden_lines,
-    )
-    view view_c = auxiliary(
-        from = front,
-        edge = feature.body.face.side(s1.l2),
-        label = C,
-        sheet = "1",
-        model = bracket,
-        at = [210, 135],
-        display = hidden_lines,
-    )
-    view front_broken = broken_out(
-        from = front,
-        boundary = [[-12, -4], [12, -4], [12, 4], [-12, 4]],
-        depth = 5 mm,
-        sheet = "1",
-        model = bracket,
-        at = [210, 95],
-        display = hidden_lines,
-    )
-    view isometric = standard(
-        orientation = isometric,
-        sheet = "1",
-        model = bracket,
-        at = [340, 220],
-        scale = [1, 2],
-        display = visible_lines,
-    )
-    view bottom = standard(
-        orientation = bottom,
-        sheet = "1",
-        model = bracket,
-        at = [433.1, 115],
-        display = shaded,
-    )
-    view bottom2 = projected(
-        from = front,
-        direction = down,
-        sheet = "1",
-        model = bracket,
-        at = [100, 35],
-        display = hidden_lines,
-    )
+
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view front = standard(
+            orientation = front,
+            model = bracket,
+            at = [100, 95],
+            display = hidden_lines,
+        )
+        view top = projected(
+            from = front,
+            direction = up,
+            model = bracket,
+            at = [100, 155],
+            display = hidden_lines,
+        )
+        view right = projected(
+            from = front,
+            direction = right,
+            model = bracket,
+            at = [195, 95],
+            display = hidden_lines,
+        )
+        view a_a = section(
+            from = top,
+            plane = feature.h.face.wall(a),
+            label = A,
+            model = bracket,
+            at = [210, 155],
+            display = visible_lines,
+        )
+        view detail_b = detail(
+            from = front,
+            center = feature.body.face.end,
+            radius = 6 mm,
+            label = B,
+            model = bracket,
+            at = [194, 95],
+            scale = [4, 1],
+            display = hidden_lines,
+        )
+        view view_c = auxiliary(
+            from = front,
+            edge = feature.body.face.side(s1.l2),
+            label = C,
+            model = bracket,
+            at = [210, 135],
+            display = hidden_lines,
+        )
+        view front_broken = broken_out(
+            from = front,
+            boundary = [[-12, -4], [12, -4], [12, 4], [-12, 4]],
+            depth = 5 mm,
+            model = bracket,
+            at = [210, 95],
+            display = hidden_lines,
+        )
+        view isometric = standard(
+            orientation = isometric,
+            model = bracket,
+            at = [340, 220],
+            scale = [1, 2],
+            display = visible_lines,
+        )
+        view bottom = standard(
+            orientation = bottom,
+            model = bracket,
+            at = [433.1, 115],
+            display = shaded,
+        )
+        view bottom2 = projected(
+            from = front,
+            direction = down,
+            model = bracket,
+            at = [100, 35],
+            display = hidden_lines,
+        )
+
+        table holes = hole(
+            view = top,
+            origin = feature.body.face.side(s1.l4),
+            spec = { features = [h] },
+        )
+        table revisions = revision(
+            rows = [
+                { rev = A, description = "Initial release", date = "2026-11-06" },
+                { rev = B, description = "Hole to H7" },
+            ],
+        )
+    }
+
+    sheet s2 {
+        format = a4
+        scale = [1, 1]
+        projection = third_angle
+    }
+
     annotation dim = dimension(
         style = linear,
         references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)],
@@ -132,17 +146,4 @@ drawing bracket {
     annotation note2 = note(text = DEBURR, leader = feature.body.face.end, view = front)
     annotation center = center_mark(on = feature.h.face.wall(a), view = top)
     annotation centerline = centerline(between = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], view = front)
-    table holes = hole(
-        view = top,
-        origin = feature.body.face.side(s1.l4),
-        spec = { features = [h] },
-        sheet = "1",
-    )
-    table revisions = revision(
-        rows = [
-            { rev = A, description = "Initial release", date = "2026-11-06" },
-            { rev = B, description = "Hole to H7" },
-        ],
-        sheet = "1",
-    )
 }

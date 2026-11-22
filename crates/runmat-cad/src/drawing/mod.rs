@@ -663,7 +663,7 @@ pub enum TableKind {
     /// The drawing's general notes: a numbered list under a "NOTES:" heading, each note
     /// wrapping with a hanging indent in a column `width` wide (the title block's width when
     /// unset), above the title block (ISO 7200) unless placed by hand:
-    /// `table notes = notes(rows = ["Dimensions in millimeters.", …], sheet = "1")`.
+    /// `table notes = notes(rows = ["Dimensions in millimeters.", …])`, inside its `sheet` block.
     Notes {
         #[serde(default)]
         rows: Vec<String>,
@@ -702,6 +702,15 @@ pub struct DrawingDocument {
 }
 
 impl DrawingDocument {
+    /// How a sheet is called to people: its number, which is its position (the title block's
+    /// sheet number), or its name when the drawing has no such sheet.
+    pub fn sheet_label(&self, name: &str) -> String {
+        self.sheets
+            .iter()
+            .position(|sheet| sheet.name == name)
+            .map_or_else(|| name.to_string(), |index| (index + 1).to_string())
+    }
+
     pub fn view(&self, name: &str) -> Option<&View> {
         self.views.iter().find(|v| v.name == name)
     }

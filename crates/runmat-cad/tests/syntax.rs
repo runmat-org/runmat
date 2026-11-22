@@ -200,7 +200,7 @@ fn drawing() -> DrawingDocument {
     };
     let view = |name: &str, kind: ViewKind| View {
         name: name.into(),
-        sheet: "1".into(),
+        sheet: "s1".into(),
         model: model.clone(),
         kind,
         at: [100.0, 100.0],
@@ -243,7 +243,7 @@ fn drawing() -> DrawingDocument {
             ],
         }],
         sheets: vec![Sheet {
-            name: "1".into(),
+            name: "s1".into(),
             format: "a3".into(),
             scale: (1, 2),
             projection: Projection::ThirdAngle,
@@ -343,7 +343,7 @@ fn drawing() -> DrawingDocument {
         ],
         tables: vec![DrawingTable {
             name: "bom".into(),
-            sheet: "1".into(),
+            sheet: "s1".into(),
             kind: TableKind::Bom {
                 view: "front".into(),
                 include_fasteners: true,
@@ -599,10 +599,9 @@ fn drawings_round_trip_through_text() {
         text.starts_with("import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n"),
         "{text}"
     );
-    assert!(
-        text.contains("    sheet 1") || text.contains("    sheet "),
-        "{text}"
-    );
+    // The sheet is a block holding its views; they don't name it.
+    assert!(text.contains("    sheet s1 {\n"), "{text}");
+    assert!(!text.contains("sheet = "), "{text}");
 }
 
 #[test]
@@ -862,11 +861,11 @@ fn a_section_view_keeps_its_title_offset_and_sides_through_text() {
     let document: DrawingDocument = serde_json::from_value(serde_json::json!({
         "path": "plans.drawing",
         "formats": [{ "name": "d", "size": { "size": "ansi", "name": "D" }, "title_block": [], "units": "ft_in" }],
-        "sheets": [{ "name": "1", "format": "d", "scale": [1, 48], "projection": "third_angle" }],
+        "sheets": [{ "name": "s1", "format": "d", "scale": [1, 48], "projection": "third_angle" }],
         "views": [
-            { "name": "key", "sheet": "1", "model": { "file": "house.part" }, "at": [80.0, 400.0], "display": "visible_lines",
+            { "name": "key", "sheet": "s1", "model": { "file": "house.part" }, "at": [80.0, 400.0], "display": "visible_lines",
               "kind": { "view": "standard", "orientation": "front" }, "title": "KEY" },
-            { "name": "first", "sheet": "1", "model": { "file": "house.part" }, "at": [300.0, 300.0], "display": "visible_lines",
+            { "name": "first", "sheet": "s1", "model": { "file": "house.part" }, "at": [300.0, 300.0], "display": "visible_lines",
               "kind": { "view": "section", "from": "key", "plane": { "on": "datum", "datum": { "datum": "origin_plane", "plane": "xy" } }, "label": "A",
                         "offset": { "form": "quantity", "value": 4.0, "unit": "ft" }, "keep_other_side": true },
               "title": "FIRST FLOOR PLAN" }
@@ -895,8 +894,15 @@ fn assembly_view_annotations_name_their_occurrences_through_text() {
 
 drawing plans {
     format d = { size = { size = ansi, name = D }, title_block = [], units = ft_in }
-    sheet "1" = { format = d, scale = [1, 48], projection = third_angle }
-    view plan = standard(orientation = top, sheet = "1", model = house, at = [300, 300], display = visible_lines)
+
+    sheet s1 {
+        format = d
+        scale = [1, 48]
+        projection = third_angle
+
+        view plan = standard(orientation = top, model = house, at = [300, 300], display = visible_lines)
+    }
+
     annotation overall = dimension(style = linear, references = [feature.body.face.side(s.e0), feature.body.face.side(s.e2)], occurrences = [[{ name = framing }, { name = wall_1 }], [{ name = framing }, { name = wall_5 }]], view = plan)
     annotation slab = level(label = "T.O. SLAB", on = feature.body.face.end, occurrence = [{ name = slab }], view = plan, at = [40, 200])
     annotation floor2 = level(label = "2ND FLOOR", datum = second_floor, occurrence = [{ name = skeleton }], view = plan)

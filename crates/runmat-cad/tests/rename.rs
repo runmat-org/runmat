@@ -98,9 +98,16 @@ fn a_drawing_of_the_part_follows_a_feature_rename() {
 
 drawing plate {
     format a3 = { size = { size = iso, name = A3 }, title_block = [] }
-    sheet "1" = { format = a3, scale = [1, 1], projection = third_angle }
-    view front = standard(orientation = front, sheet = "1", model = plate, at = [100, 100], display = visible_lines)
-    view a_a = section(from = front, plane = feature.body.face.start, label = A, sheet = "1", model = plate, at = [200, 100], display = visible_lines)
+
+    sheet s1 {
+        format = a3
+        scale = [1, 1]
+        projection = third_angle
+
+        view front = standard(orientation = front, model = plate, at = [100, 100], display = visible_lines)
+        view a_a = section(from = front, plane = feature.body.face.start, label = A, model = plate, at = [200, 100], display = visible_lines)
+    }
+
     annotation t = dimension(style = linear, references = [feature.body.face.start, feature.body.face.end], view = front)
 }
 "#;

@@ -136,7 +136,7 @@ pub(super) fn labels(p: &[Prim]) -> Vec<(String, String, BoxR)> {
 #[test]
 fn the_hand_built_sheet_lays_out_with_no_label_over_another_or_over_a_view() {
     let out = compiled();
-    let layout = sheet(&out, "1");
+    let layout = sheet(&out, "s1");
     // With `RUNMAT_LAYOUT_OUT` set to a file, the sheet's layout is written there (for review).
     if let Ok(path) = std::env::var("RUNMAT_LAYOUT_OUT") {
         std::fs::write(path, layout.to_string()).unwrap();
@@ -175,7 +175,7 @@ fn the_hand_built_sheet_lays_out_with_no_label_over_another_or_over_a_view() {
 #[test]
 fn every_view_is_labelled_and_every_table_and_the_title_block_show() {
     let out = compiled();
-    let p = prims(&sheet(&out, "1"));
+    let p = prims(&sheet(&out, "s1"));
     let all = texts(&p);
     for want in [
         "SECTION A-A",
@@ -235,7 +235,7 @@ fn every_view_is_labelled_and_every_table_and_the_title_block_show() {
 #[test]
 fn a_repeated_dimension_is_drawn_once_and_reported() {
     let out = compiled();
-    let layout = sheet(&out, "1");
+    let layout = sheet(&out, "s1");
     let findings: Vec<&str> = layout["findings"]
         .as_array()
         .unwrap()
@@ -263,8 +263,8 @@ fn a_repeated_dimension_is_drawn_once_and_reported() {
 
 #[test]
 fn the_layout_is_the_same_every_time_and_draws_every_annotation_kind() {
-    let a = sheet(&compiled(), "1");
-    let b = sheet(&compiled(), "1");
+    let a = sheet(&compiled(), "s1");
+    let b = sheet(&compiled(), "s1");
     assert_eq!(a, b);
     let p = prims(&a);
     let doc = &compiled()["projection"]["data"]["document"];
@@ -296,7 +296,7 @@ fn a_moved_callout_and_a_placed_view_stay_where_they_were_put() {
         &files,
     ))
     .unwrap();
-    let p = prims(&sheet(&out, "1"));
+    let p = prims(&sheet(&out, "s1"));
     let elbow = p.iter().find_map(|q| match &q.shape {
         Shape::Polyline { points, .. } if q.id == "annotation:hole" && q.style == "dimink" => {
             Some([points[2], points[3]])
@@ -376,7 +376,7 @@ fn the_showcase_bracket_lays_out_on_a3_with_nothing_over_anything_else() {
         &files,
     ))
     .unwrap();
-    let layout = sheet(&out, "1");
+    let layout = sheet(&out, "s1");
     // With `RUNMAT_SHOWCASE_OUT` set to a file, the whole compile is written there (for review).
     if let Ok(path) = std::env::var("RUNMAT_SHOWCASE_OUT") {
         std::fs::write(path, out.to_string()).unwrap();
@@ -450,7 +450,7 @@ fn the_showcase_bracket_lays_out_on_a3_with_nothing_over_anything_else() {
 
 #[test]
 fn no_other_dimension_line_runs_through_an_ordinate_figure() {
-    let p = prims(&sheet(&compiled(), "1"));
+    let p = prims(&sheet(&compiled(), "s1"));
     let ords: Vec<String> = compiled()["projection"]["data"]["document"]["annotations"]
         .as_array()
         .unwrap()
@@ -492,7 +492,7 @@ fn no_other_dimension_line_runs_through_an_ordinate_figure() {
 
 #[test]
 fn a_sheet_too_full_for_its_views_suggests_a_larger_sheet_or_a_second_one() {
-    let layout = sheet(&compiled(), "1");
+    let layout = sheet(&compiled(), "s1");
     let full: Vec<&str> = layout["findings"]
         .as_array()
         .unwrap()
@@ -512,7 +512,7 @@ fn a_sheet_too_full_for_its_views_suggests_a_larger_sheet_or_a_second_one() {
 
 #[test]
 fn an_angular_dimension_draws_as_an_arc_between_its_faces_lines() {
-    let p = prims(&sheet(&compiled(), "1"));
+    let p = prims(&sheet(&compiled(), "s1"));
     let arc = p
         .iter()
         .filter(|q| q.id == "annotation:angle" && q.style == "dimink")
@@ -569,7 +569,7 @@ fn a_custom_sheet_lays_out_at_its_own_width_and_height() {
             &files,
         ))
         .unwrap();
-        let layout = sheet(&out, "1");
+        let layout = sheet(&out, "s1");
         let laid: Vec<f64> = layout["size"]
             .as_array()
             .unwrap()
@@ -607,7 +607,7 @@ const RING: &str = "part ring {\n    sketch s on origin.xy {\n        ol1 = line
 
 /// The ring drawing with its note's arguments after the text.
 pub(super) fn ring_drawing_with(note_args: &str) -> Value {
-    let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 2], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = ring, at = [200, 150], display = visible_lines)\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
+    let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = [1, 2]\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150], display = visible_lines)\n    }}\n\n    annotation corner = dimension(style = radius, references = [feature.body.face.side(s.ia2)], view = top)\n    annotation notes = note(text = \"NOTES\", {note_args})\n}}\n");
     compile_ring(&drawing)
 }
 
@@ -628,7 +628,7 @@ pub(super) fn compile_ring(drawing: &str) -> Value {
     let mut shown = out.clone();
     shown["projection"]["data"]["hlr"] = Value::Null;
     assert!(
-        sheet(&out, "1")["primitives"].is_array(),
+        sheet(&out, "s1")["primitives"].is_array(),
         "the ring drawing lays out: {}",
         &shown.to_string()[..shown.to_string().len().min(4000)]
     );
@@ -638,7 +638,7 @@ pub(super) fn compile_ring(drawing: &str) -> Value {
 #[test]
 fn a_leadered_note_placed_by_hand_keeps_its_leader() {
     let leaders = |args: &str| {
-        sheet(&ring_drawing_with(args), "1")["primitives"]
+        sheet(&ring_drawing_with(args), "s1")["primitives"]
             .as_array()
             .unwrap()
             .iter()
@@ -659,8 +659,8 @@ fn a_leadered_note_placed_by_hand_keeps_its_leader() {
 #[test]
 fn a_full_size_view_reads_full_size_in_inches_and_feet_and_inches() {
     let scale_lines = |units: &str| {
-        let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, units = {units}, title_block = [] }}\n    sheet \"1\" = {{ format = a3, scale = [1, 1], projection = third_angle }}\n    view top = standard(orientation = top, sheet = \"1\", model = ring, at = [200, 150], display = visible_lines, title = \"RING\")\n}}\n");
-        let layout = sheet(&compile_ring(&drawing), "1").to_string();
+        let drawing = format!("import {{ ring }} from \".\"\n\ndrawing ring {{\n    format a3 = {{ size = {{ size = iso, name = A3 }}, units = {units}, title_block = [] }}\n\n    sheet s1 {{\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view top = standard(orientation = top, model = ring, at = [200, 150], display = visible_lines, title = \"RING\")\n    }}\n}}\n");
+        let layout = sheet(&compile_ring(&drawing), "s1").to_string();
         (
             layout.contains("\"FULL SIZE\""),
             layout.contains("SCALE FULL SIZE"),

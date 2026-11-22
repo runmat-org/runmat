@@ -3,7 +3,7 @@
 use super::*;
 
 const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part");
-pub(crate) const DRAWING: &str = "import { bracket } from \"./bracket.part\"\n\ndrawing bracket {\n    format a3 = {\n        size = { size = iso, name = A3 }\n        title_block = [\n            { label = \"Part number\", source = { source = property, name = part_number } },\n        ]\n    }\n\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n\n    view front = standard(\n        orientation = front,\n        sheet = \"1\",\n        model = bracket,\n        at = [100, 100],\n        display = hidden_lines,\n    )\n    view top = projected(\n        from = front,\n        direction = up,\n        sheet = \"1\",\n        model = bracket,\n        at = [100, 200],\n        display = hidden_lines,\n    )\n}\n";
+pub(crate) const DRAWING: &str = "import { bracket } from \"./bracket.part\"\n\ndrawing bracket {\n    format a3 = {\n        size = { size = iso, name = A3 }\n        title_block = [\n            { label = \"Part number\", source = { source = property, name = part_number } },\n        ]\n    }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view front = standard(\n            orientation = front,\n            model = bracket,\n            at = [100, 100],\n            display = hidden_lines,\n        )\n        view top = projected(\n            from = front,\n            direction = up,\n            model = bracket,\n            at = [100, 200],\n            display = hidden_lines,\n        )\n    }\n}\n";
 
 /// Export compiled fixture data only when the caller selects a destination.
 /// Public tests use repository-owned designs and require no sibling checkout.
@@ -20,7 +20,7 @@ fn each_sheet_carries_its_standards_drafting_style() {
     let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
     let out: Value =
         serde_json::from_str(&compile_json("/p/bracket.drawing", DRAWING, &files)).unwrap();
-    let style = &out["projection"]["data"]["styles"]["1"];
+    let style = &out["projection"]["data"]["styles"]["s1"];
     assert_eq!(style["standard"], "iso", "{style}");
     assert!(style["text_height"].as_f64().unwrap() > 0.0, "{style}");
     assert!(
@@ -106,7 +106,7 @@ fn the_standard_drawing_measures_its_model_and_cuts_its_section() {
     // A planar reference carries its box; the hole (a cylinder) locates by its axis.
     let e = &data["extents"]["hole_x"];
     assert!(e[0].is_array() && e[1].is_null(), "{e}");
-    let rows = data["title_blocks"]["1"].to_string();
+    let rows = data["title_blocks"]["s1"].to_string();
     assert!(
         rows.contains("Aluminum") && rows.contains("BR-100") && rows.contains("2:1"),
         "{rows}"
@@ -217,7 +217,7 @@ fn auto_drawing_lays_out_views_a_section_and_hole_callouts() {
         "{}",
         again.source
     );
-    assert_eq!(again.source.matches("sheet \"1\" =").count(), 1);
+    assert_eq!(again.source.matches("sheet s1 {").count(), 1);
 }
 
 /// A parts list counts a part by its part number: four brackets set to two widths are one line,
@@ -231,7 +231,7 @@ fn a_parts_list_on_the_title_block_steps_left_of_the_right_centring_mark() {
         .map(|k| format!("    instance p{k} : pin = {{\n        configuration = {{ select = inputs, values = {{ radius = {k} mm }} }}\n        placement = offset(translation = [{} mm, 0 mm, 0 mm])\n    }}\n", 30 * k))
         .collect();
     let rig = format!("import {{ pin }} from \"./pin.part\"\n\nassembly rig {{\n{uses}}}\n");
-    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a4 = { size = { size = iso, name = A4 }, title_block = [] }\n    sheet \"1\" = { format = a4, scale = [1, 5], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = rig, at = [70, 120], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\")\n}\n";
+    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a4 = { size = { size = iso, name = A4 }, title_block = [] }\n\n    sheet s1 {\n        format = a4\n        scale = [1, 5]\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [70, 120], display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n}\n";
     let files: Files = [
         ("/p/pin.part".to_owned(), pin.to_owned()),
         ("/p/rig.assembly".to_owned(), rig),
@@ -239,7 +239,7 @@ fn a_parts_list_on_the_title_block_steps_left_of_the_right_centring_mark() {
     .into();
     let out: Value =
         serde_json::from_str(&compile_json("/p/rig.drawing", drawing, &files)).unwrap();
-    let layout = &out["projection"]["data"]["layouts"]["1"];
+    let layout = &out["projection"]["data"]["layouts"]["s1"];
     let lines = out["projection"]["data"]["bom_tables"]["parts"]["lines"]
         .as_array()
         .map_or(0, |l| l.len());
@@ -302,7 +302,7 @@ fn a_parts_list_on_the_title_block_steps_left_of_the_right_centring_mark() {
 #[test]
 fn a_parts_list_groups_one_part_number_and_fills_its_description() {
     let rig = "import { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n    instance c : bracket = {\n        configuration = { select = inputs, values = { width = 90 mm } }\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n    instance d : bracket = {\n        configuration = { select = inputs, values = { width = 70 mm } }\n        placement = offset(translation = [100 mm, 100 mm, 0 mm])\n    }\n}\n";
-    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 5], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = rig, at = [150, 150], display = visible_lines)\n    annotation b1 = balloon(occurrence = [{ name = c }], table = parts, view = iso)\n    table parts = bom(view = iso, sheet = \"1\")\n}\n";
+    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 5]\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [150, 150], display = visible_lines)\n\n        table parts = bom(view = iso)\n    }\n\n    annotation b1 = balloon(occurrence = [{ name = c }], table = parts, view = iso)\n}\n";
     let files: Files = [
         ("/p/bracket.part".to_owned(), BRACKET.to_owned()),
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
@@ -328,7 +328,7 @@ fn a_parts_list_groups_one_part_number_and_fills_its_description() {
         "{table}"
     );
     // The balloon on the widened bracket reads the line's number.
-    let layout = &out["projection"]["data"]["layouts"]["1"];
+    let layout = &out["projection"]["data"]["layouts"]["s1"];
     assert!(
         layout["findings"].as_array().is_some_and(|f| f.is_empty()),
         "{}",
@@ -344,8 +344,8 @@ fn a_section_cuts_through_an_origin_plane() {
     let files: Files = [("/p/bracket.part".to_owned(), BRACKET.to_owned())].into();
     let with = |plane: &str| {
         let text = DRAWING.replacen(
-            "\n}\n",
-            &format!("\n    view a_a = section(from = top, plane = {plane}, label = A, sheet = \"1\", model = {{ part = bracket }}, at = [250, 200], display = visible_lines)\n}}\n"),
+            "\n    }\n}\n",
+            &format!("\n        view a_a = section(from = top, plane = {plane}, label = A, model = {{ part = bracket }}, at = [250, 200], display = visible_lines)\n    }}\n}}\n"),
             1,
         );
         let out: Value =
@@ -414,7 +414,7 @@ fn a_section_cuts_through_an_origin_plane() {
 fn a_top_level_parts_list_numbers_balloons_on_sub_assemblies() {
     let pair = "import { bracket } from \"./bracket.part\"\n\nassembly pair {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
     let rig = "import { pair } from \"./pair.assembly\"\nimport { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance left : pair\n    instance right : pair = {\n        placement = offset(translation = [0 mm, 100 mm, 0 mm])\n    }\n    instance base : bracket = {\n        placement = offset(translation = [0 mm, 0 mm, -50 mm])\n    }\n}\n";
-    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 5], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = rig, at = [150, 150], display = visible_lines)\n    annotation b1 = balloon(occurrence = [{ name = left }], table = parts, view = iso)\n    annotation b2 = balloon(occurrence = [{ name = base }], table = parts, view = iso)\n    table parts = bom(view = iso, sheet = \"1\", spec = { structure = top_level })\n}\n";
+    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 5]\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [150, 150], display = visible_lines)\n\n        table parts = bom(view = iso, spec = { structure = top_level })\n    }\n\n    annotation b1 = balloon(occurrence = [{ name = left }], table = parts, view = iso)\n    annotation b2 = balloon(occurrence = [{ name = base }], table = parts, view = iso)\n}\n";
     let files: Files = [
         ("/p/bracket.part".to_owned(), BRACKET.to_owned()),
         ("/p/pair.assembly".to_owned(), pair.to_owned()),
@@ -434,7 +434,7 @@ fn a_top_level_parts_list_numbers_balloons_on_sub_assemblies() {
     assert!(errors.is_empty(), "{errors:?}");
     assert!(data["balloons"]["b1"].is_string(), "{}", data["balloons"]);
     // The balloon on the sub-assembly points at the parts under it.
-    let findings = &data["layouts"]["1"]["findings"];
+    let findings = &data["layouts"]["s1"]["findings"];
     assert!(
         findings.as_array().is_some_and(|f| f.is_empty()),
         "{findings}"
@@ -476,7 +476,7 @@ fn a_radius_dimension_carries_its_arc_radius() {
 #[test]
 fn a_parts_list_prints_files_relative_to_the_project() {
     let pair = "import { bracket } from \"../parts\"\n\nassembly pair {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 0 mm])\n    }\n}\n";
-    let drawing = "import { pair } from \"../assemblies\"\n\ndrawing pair {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 5], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = pair, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\", spec = { structure = parts_only, columns = [{ column = item() }, { column = definition() }, { column = quantity() }] })\n}\n";
+    let drawing = "import { pair } from \"../assemblies\"\n\ndrawing pair {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 5]\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = pair, at = [150, 150], display = visible_lines)\n\n        table parts = bom(view = iso, spec = { structure = parts_only, columns = [{ column = item() }, { column = definition() }, { column = quantity() }] })\n    }\n}\n";
     let files: Files = [
         ("/w/proj/runmat.toml".to_owned(), String::new()),
         ("/w/proj/parts/bracket.part".to_owned(), BRACKET.to_owned()),
@@ -506,7 +506,7 @@ fn a_part_with_two_outputs_is_two_parts_list_items() {
     let unit = "part unit {\n    sketch s on origin.xy {\n        c = circle(center = [0 mm, 0 mm], radius = 10 mm)\n    }\n    feature screen = extrude(profile = sketch.s, distance = 2 mm)\n    sketch t on origin.xy {\n        c = circle(center = [40 mm, 0 mm], radius = 10 mm)\n    }\n    feature case = extrude(profile = sketch.t, distance = 5 mm)\n    output screen = { body = feature.screen.body, part_number = \"U-1\", material = \"glass\" }\n    output case = { body = feature.case.body, part_number = \"U-2\", material = \"aluminum_6061\" }\n}\n";
     let rig =
         "import { unit } from \"./unit.part\"\n\nassembly rig {\n    instance unit : unit\n}\n";
-    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n    view iso = standard(orientation = isometric, sheet = \"1\", model = rig, at = [150, 150], display = visible_lines)\n    table parts = bom(view = iso, sheet = \"1\", spec = { structure = parts_only, columns = [{ column = item() }, { column = part_number() }, { column = description() }, { column = material() }, { column = quantity() }] })\n}\n";
+    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n\n        view iso = standard(orientation = isometric, model = rig, at = [150, 150], display = visible_lines)\n\n        table parts = bom(view = iso, spec = { structure = parts_only, columns = [{ column = item() }, { column = part_number() }, { column = description() }, { column = material() }, { column = quantity() }] })\n    }\n}\n";
     let files: Files = [
         ("/p/unit.part".to_owned(), unit.to_owned()),
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
@@ -528,7 +528,7 @@ fn a_view_can_leave_its_centerlines_out() {
     let centers = |text: &str| {
         let out: Value =
             serde_json::from_str(&compile_json("/p/bracket.drawing", text, &files)).unwrap();
-        out["projection"]["data"]["layouts"]["1"]["primitives"]
+        out["projection"]["data"]["layouts"]["s1"]["primitives"]
             .as_array()
             .unwrap()
             .iter()
@@ -540,8 +540,8 @@ fn a_view_can_leave_its_centerlines_out() {
         "the hole's center mark draws by default"
     );
     let off = DRAWING.replacen(
-        "at = [100, 200],\n        display = hidden_lines,\n",
-        "at = [100, 200],\n        display = hidden_lines,\n        centerlines = false,\n",
+        "at = [100, 200],\n            display = hidden_lines,\n",
+        "at = [100, 200],\n            display = hidden_lines,\n            centerlines = false,\n",
         1,
     );
     assert_ne!(off, DRAWING);
@@ -554,7 +554,7 @@ fn a_view_can_leave_its_centerlines_out() {
 #[test]
 fn assembly_view_annotations_measure_their_occurrences_where_they_are_placed() {
     let rig = "import { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance a : bracket\n    instance b : bracket = {\n        placement = offset(translation = [100 mm, 0 mm, 25 mm])\n    }\n}\n";
-    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 2], projection = third_angle }\n    view front = standard(orientation = front, sheet = \"1\", model = rig, at = [150, 150], display = visible_lines)\n    annotation overall = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], occurrences = [[{ name = a }], [{ name = b }]], view = front)\n    annotation top_b = level(label = \"TOP OF B\", on = feature.body.face.end, occurrence = [{ name = b }], view = front)\n    annotation swing = door_swing(door = [{ name = b }], hinge = start, swing = negative, view = front)\n    annotation bad = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l7)], occurrences = [[{ name = a }], [{ name = b }]], view = front)\n}\n";
+    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 2]\n        projection = third_angle\n\n        view front = standard(orientation = front, model = rig, at = [150, 150], display = visible_lines)\n    }\n\n    annotation overall = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l2)], occurrences = [[{ name = a }], [{ name = b }]], view = front)\n    annotation top_b = level(label = \"TOP OF B\", on = feature.body.face.end, occurrence = [{ name = b }], view = front)\n    annotation swing = door_swing(door = [{ name = b }], hinge = start, swing = negative, view = front)\n    annotation bad = dimension(style = linear, references = [feature.body.face.side(s1.l4), feature.body.face.side(s1.l7)], occurrences = [[{ name = a }], [{ name = b }]], view = front)\n}\n";
     let files: Files = [
         ("/p/bracket.part".to_owned(), BRACKET.to_owned()),
         ("/p/rig.assembly".to_owned(), rig.to_owned()),
@@ -576,7 +576,7 @@ fn assembly_view_annotations_measure_their_occurrences_where_they_are_placed() {
         swing["arc"].as_array().is_some_and(|a| a.len() == 17),
         "{swing}"
     );
-    let layout = &data["layouts"]["1"];
+    let layout = &data["layouts"]["s1"];
     let dims = layout["dimensions"].as_array().unwrap();
     assert!(
         dims.iter()
@@ -606,7 +606,7 @@ fn assembly_view_annotations_measure_their_occurrences_where_they_are_placed() {
 fn grids_and_level_marks_read_a_skeleton_s_published_datums() {
     let skeleton = "part skel {\n    feature g1 = plane.offset(base = origin.yz, distance = 0 mm)\n    feature g2 = plane.offset(base = origin.yz, distance = 120 mm)\n    feature g3 = plane.offset(base = origin.yz, distance = 200 mm)\n    feature floor = plane.offset(base = origin.xy, distance = 30 mm)\n    export grid_1 = datum(datum = { datum = feature, feature = g1 })\n    export grid_2 = datum(datum = { datum = feature, feature = g2 })\n    export grid_3 = datum(datum = { datum = feature, feature = g3 })\n    export floor = datum(datum = { datum = feature, feature = floor })\n}\n";
     let rig = "import { skel } from \"./skel.part\"\nimport { bracket } from \"./bracket.part\"\n\nassembly rig {\n    instance skeleton : skel\n    instance a : bracket\n}\n";
-    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 2], projection = third_angle }\n    view top = standard(orientation = top, sheet = \"1\", model = rig, at = [150, 150], display = visible_lines)\n    view front = standard(orientation = front, sheet = \"1\", model = rig, at = [150, 60], display = visible_lines)\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n    annotation floor = level(label = \"FLOOR\", datum = floor, occurrence = [{ name = skeleton }], view = front)\n    annotation nope = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_9], labels = [\"1\", \"9\"], view = top)\n    annotation grids_front = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = front)\n}\n";
+    let drawing = "import { rig } from \"./rig.assembly\"\n\ndrawing rig {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 2]\n        projection = third_angle\n\n        view top = standard(orientation = top, model = rig, at = [150, 150], display = visible_lines)\n        view front = standard(orientation = front, model = rig, at = [150, 60], display = visible_lines)\n    }\n\n    annotation grids = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = top)\n    annotation floor = level(label = \"FLOOR\", datum = floor, occurrence = [{ name = skeleton }], view = front)\n    annotation nope = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_9], labels = [\"1\", \"9\"], view = top)\n    annotation grids_front = grids(occurrence = [{ name = skeleton }], datums = [grid_1, grid_2, grid_3], labels = [\"1\", \"2\", \"3\"], view = front)\n}\n";
     let files: Files = [
         ("/p/bracket.part".to_owned(), BRACKET.to_owned()),
         ("/p/skel.part".to_owned(), skeleton.to_owned()),
@@ -622,7 +622,7 @@ fn grids_and_level_marks_read_a_skeleton_s_published_datums() {
     assert!(data["diagnostics"]
         .to_string()
         .contains("publishes no datum `grid_9`"));
-    let layout = &data["layouts"]["1"];
+    let layout = &data["layouts"]["s1"];
     let prims = layout["primitives"].as_array().unwrap();
     let bubbles = prims
         .iter()

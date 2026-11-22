@@ -8,7 +8,7 @@ const BRACKET: &str = include_str!("../../../tests/corpus/documents/bracket.part
 const PART: &str = "/p/bracket.part";
 const PATH: &str = "/p/bracket.drawing";
 
-const EMPTY: &str = "drawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n    sheet \"1\" = { format = a3, scale = [1, 1], projection = third_angle }\n}\n";
+const EMPTY: &str = "drawing bracket {\n    format a3 = { size = { size = iso, name = A3 }, title_block = [] }\n\n    sheet s1 {\n        format = a3\n        scale = [1, 1]\n        projection = third_angle\n    }\n}\n";
 
 struct Bench {
     files: Files,
@@ -616,7 +616,7 @@ fn standard_three_view_leaves_no_layout_findings() {
             "{model} {scale}: right's scale"
         );
         let out = b.compiled();
-        let sheet = &out["projection"]["data"]["layouts"]["1"];
+        let sheet = &out["projection"]["data"]["layouts"]["s1"];
         assert_eq!(
             sheet["findings"],
             json!([]),

@@ -110,7 +110,7 @@ A drawing file declares one drawing: `drawing <name> { … }`.
 | Statement | Declares | Reference |
 |---|---|---|
 | `format <name> = { size, title_block }` | a sheet format and its title block | [Formats and sheets](/docs/mcad/drawing/views-and-annotations#formats-and-sheets) |
-| `sheet "<name>" = { format, scale, projection }` | a sheet | [Formats and sheets](/docs/mcad/drawing/views-and-annotations#formats-and-sheets) |
+| `sheet <name> { format = …  scale = …  projection = …  view …  table … }` | a sheet with its views and tables | [Formats and sheets](/docs/mcad/drawing/views-and-annotations#formats-and-sheets) |
 | `view <name> = <kind>(…)` | a view of a part or an assembly | [Views](/docs/mcad/drawing/views-and-annotations#views) |
 | `annotation <name> = <kind>(…)` | a dimension, callout, GD&T frame, symbol, note or balloon | [Annotations](/docs/mcad/drawing/views-and-annotations#annotations) |
 | `table <name> = <kind>(…)` | a BOM, hole, revision, bend, weld or cut-list table | [Tables](/docs/mcad/drawing/views-and-annotations#tables) |

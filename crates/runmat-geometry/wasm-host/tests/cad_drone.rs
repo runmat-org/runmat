@@ -207,7 +207,7 @@ fn the_arm_drawing_dimensions_read_the_part() {
         assert_eq!(text[name], want, "{name}: {text}");
     }
     // The title block's revision is the revision table's newest row.
-    let block = &v["projection"]["data"]["title_blocks"]["1"];
+    let block = &v["projection"]["data"]["title_blocks"]["s1"];
     assert!(
         block
             .as_array()
@@ -254,7 +254,7 @@ fn the_arm_drawing_dimensions_read_the_part() {
     if let Ok(out) = std::env::var("RUNMAT_ARM_OUT") {
         std::fs::write(out, v["projection"].to_string()).unwrap();
     }
-    let findings = &v["projection"]["data"]["layouts"]["1"]["findings"];
+    let findings = &v["projection"]["data"]["layouts"]["s1"]["findings"];
     assert_eq!(findings.as_array().map(Vec::len), Some(0), "{findings}");
 }
 

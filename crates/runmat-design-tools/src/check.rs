@@ -423,10 +423,11 @@ fn check_drawing(path: &str, text: &str, files: &Files, out: &mut CheckOutput) {
     ) {
         Ok((found, _)) => {
             for f in found {
-                // The item's declaration: `view side =`, `annotation height =`, `sheet "1" =`.
+                // The item's declaration: `view side =`, `annotation height =`, `sheet s1 {`.
                 let declared = f.item.split_once(':').and_then(|(kind, name)| {
                     let quoted = format!("{kind} \"{name}\" =");
                     text.find(&format!("{kind} {name} ="))
+                        .or_else(|| text.find(&format!("{kind} {name} {{")))
                         .or_else(|| text.find(&quoted))
                 });
                 let range = declared.map(|start| {
