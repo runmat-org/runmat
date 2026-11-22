@@ -41,6 +41,7 @@ pub(super) fn style_name(kind: AppControlKind) -> Option<&'static str> {
         AppControlKind::PushButton => Some("pushbutton"),
         AppControlKind::StateButton { .. } => Some("togglebutton"),
         AppControlKind::CheckBox { .. } => Some("checkbox"),
+        AppControlKind::RadioButton { .. } => Some("radiobutton"),
         AppControlKind::Label => Some("text"),
         AppControlKind::TextEditField => Some("edit"),
         _ => None,
@@ -84,6 +85,7 @@ pub(super) fn display_string(
         AppControlKind::PushButton
             | AppControlKind::StateButton { .. }
             | AppControlKind::CheckBox { .. }
+            | AppControlKind::RadioButton { .. }
     ) && (matches!(value, Value::Cell(_))
         || matches!(value, Value::Object(object) if object.is_class(runmat_types::standard::CATEGORICAL)));
     if first_only {
@@ -115,6 +117,7 @@ pub(super) fn style(
                     "pushbutton" => AppControlKind::PushButton,
                     "togglebutton" => AppControlKind::StateButton { value: false },
                     "checkbox" => AppControlKind::CheckBox { value: false },
+                    "radiobutton" => AppControlKind::RadioButton { value: false },
                     "text" => AppControlKind::Label,
                     "edit" => AppControlKind::TextEditField,
                     _ => {

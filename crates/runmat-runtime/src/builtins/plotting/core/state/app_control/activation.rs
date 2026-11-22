@@ -449,6 +449,7 @@ fn select_activation(
 
 pub(super) enum Change {
     Push,
+    ClassicControl,
     ClassicEditCommand,
     ValueChanged { previous: Value, value: Value },
     ValueChanging(Value),
@@ -491,22 +492,27 @@ async fn invoke(
             &selection,
             NAME,
             |frame| {
+                let radio = matches!(frame.kind, AppControlKind::RadioButton { .. });
                 let value = frame
                     .kind
                     .value()
                     .ok_or_else(|| failure(NAME, "ValueChanged requires a toggle control"))?;
                 let next = !value;
                 frame.kind = frame.kind.with_value(next).expect("validated toggle");
-                Ok((value, next))
+                Ok((value, next, radio))
             },
             true,
         )?;
         if let Some((_, scene)) = update {
             notify_current(&scene);
         }
-        Change::ValueChanged {
-            previous: Value::Bool(values.0),
-            value: Value::Bool(values.1),
+        if values.2 {
+            Change::ClassicControl
+        } else {
+            Change::ValueChanged {
+                previous: Value::Bool(values.0),
+                value: Value::Bool(values.1),
+            }
         }
     } else {
         Change::Push
@@ -660,6 +666,10 @@ async fn present_selected_successor(
 
 fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResult<RootedValue> {
     let (class, event) = match &change {
+        Change::ClassicControl => {
+            return RootedValue::new(Value::Tensor(Tensor::zeros(vec![0, 0])))
+                .map_err(|source| source.into_runtime_error());
+        }
         Change::ClassicEditCommand => {
             return Err(failure(
                 name,
@@ -688,6 +698,7 @@ fn event_data(source: &Value, change: Change, name: &'static str) -> BuiltinResu
         Value::CharArray(runmat_value::CharArray::new_row(event)),
     );
     match change {
+        Change::ClassicControl => unreachable!("classic controls use empty event data"),
         Change::ClassicEditCommand => unreachable!("classic edit has no admitted event payload"),
         Change::Push => rooted_event(data),
         Change::ValueChanging(value) => {

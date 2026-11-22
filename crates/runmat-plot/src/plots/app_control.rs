@@ -81,6 +81,11 @@ pub enum AppControlKind {
     CheckBox {
         value: bool,
     },
+    // The classic radio presenter is selected-only until it is qualified.
+    #[serde(skip)]
+    RadioButton {
+        value: bool,
+    },
     // Live selected staging only. No replay or browser wire representation
     // exists until the native and browser editor presenters are enabled.
     #[serde(skip)]
@@ -280,7 +285,7 @@ impl AppControlFrame {
                 "State Button",
                 AppTextAlignment::Center,
             ),
-            AppControlKind::CheckBox { .. } => (
+            AppControlKind::CheckBox { .. } | AppControlKind::RadioButton { .. } => (
                 [100.0, 100.0, 84.0, 22.0],
                 "Check Box",
                 AppTextAlignment::Left,
@@ -482,7 +487,9 @@ impl AppControlKind {
 
     pub fn value(self) -> Option<bool> {
         match self {
-            Self::StateButton { value } | Self::CheckBox { value } => Some(value),
+            Self::StateButton { value } | Self::CheckBox { value } | Self::RadioButton { value } => {
+                Some(value)
+            }
             _ => None,
         }
     }
@@ -492,12 +499,17 @@ impl AppControlKind {
         match self {
             Self::StateButton { .. } => Some(Self::StateButton { value }),
             Self::CheckBox { .. } => Some(Self::CheckBox { value }),
+            Self::RadioButton { .. } => Some(Self::RadioButton { value }),
             _ => None,
         }
     }
 
     pub fn has_styled_text(self) -> bool {
-        self.is_button() || matches!(self, Self::Label | Self::CheckBox { .. })
+        self.is_button()
+            || matches!(
+                self,
+                Self::Label | Self::CheckBox { .. } | Self::RadioButton { .. }
+            )
     }
 
     /// These controls expose InnerPosition as an alias of Position.
@@ -548,6 +560,9 @@ impl AppControlKind {
                     None | Some(Self::Panel | Self::Tab | Self::GridLayout)
                 )
             }
+            // A standalone classic radio uses the common click authority.
+            // Do not admit a ButtonGroup until it owns exclusive selection.
+            Self::RadioButton { .. } => matches!(parent, None | Some(Self::Panel | Self::Tab)),
         }
     }
 

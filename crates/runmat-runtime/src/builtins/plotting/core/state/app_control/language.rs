@@ -955,7 +955,10 @@ fn edit<'a>(
             "fontcolor" if !frame.kind.accepts_children() => {
                 frame.font_color = Some(parse_color(value, name)?)
             }
-            "foregroundcolor" if frame.kind.has_panel_title() => {
+            "foregroundcolor"
+                if frame.kind.has_panel_title()
+                    || matches!(frame.kind, AppControlKind::RadioButton { .. }) =>
+            {
                 frame.font_color = Some(parse_color(value, name)?)
             }
             "backgroundcolor" if !frame.kind.has_tab_header() => {
@@ -1071,7 +1074,9 @@ fn edit<'a>(
                     selected_slot: frame.kind.selected_tab(),
                 };
             }
-            key if !classic_editor && callback_matches(key, frame.kind) => {
+            key if !classic_editor
+                && !matches!(frame.kind, AppControlKind::RadioButton { .. })
+                && callback_matches(key, frame.kind) => {
                 edited.callback = Some(value);
             }
             _ => return Err(failure(name, "unsupported control property")),

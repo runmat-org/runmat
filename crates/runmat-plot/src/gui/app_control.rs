@@ -977,7 +977,8 @@ fn paint_clipped(
         return None;
     }
     let label = matches!(frame.kind, AppControlKind::Label);
-    let check_box = matches!(frame.kind, AppControlKind::CheckBox { .. });
+    let radio = matches!(frame.kind, AppControlKind::RadioButton { .. });
+    let marked_choice = radio || matches!(frame.kind, AppControlKind::CheckBox { .. });
     let panel = frame.kind.has_panel_body();
     let pressed = matches!(frame.kind, AppControlKind::StateButton { value: true });
     let response = (frame.kind.is_pressable() && interactive && frame.enabled)
@@ -1023,7 +1024,7 @@ fn paint_clipped(
             frame.background_color.map_or(colors.panel, rgb),
         );
         painter.rect_stroke(rect, radius, outline, crate::overlay::OUTLINE_STROKE_KIND);
-    } else if check_box {
+    } else if marked_choice {
         if let Some(color) = frame.background_color {
             painter.rect_filled(rect, 0.0, rgb(color));
         }
@@ -1035,19 +1036,30 @@ fn paint_clipped(
             vec2(size, size),
         );
         let checked = frame.kind.value() == Some(true);
-        let radius = style.small_radius;
-        painter.rect_filled(
-            mark,
-            radius,
-            if checked { colors.fill } else { colors.field },
-        );
-        painter.rect_stroke(
-            mark,
-            radius,
-            egui::Stroke::new(1.0, colors.fill),
-            crate::overlay::OUTLINE_STROKE_KIND,
-        );
-        if checked {
+        if radio {
+            // The Desktop's radio item: a primary-bordered circle with a
+            // primary dot when selected.
+            let radius = size * 0.5;
+            painter.circle_filled(mark.center(), radius, colors.field);
+            painter.circle_stroke(mark.center(), radius - 0.5, egui::Stroke::new(1.0, colors.fill));
+            if checked {
+                painter.circle_filled(mark.center(), radius * 0.45, colors.fill);
+            }
+        } else {
+            let radius = style.small_radius;
+            painter.rect_filled(
+                mark,
+                radius,
+                if checked { colors.fill } else { colors.field },
+            );
+            painter.rect_stroke(
+                mark,
+                radius,
+                egui::Stroke::new(1.0, colors.fill),
+                crate::overlay::OUTLINE_STROKE_KIND,
+            );
+        }
+        if !radio && checked {
             let at = |x, y| mark.min + vec2(x * size, y * size);
             let stroke = egui::Stroke::new((size * 0.12).max(1.0), colors.button_text);
             painter.line_segment([at(0.20, 0.49), at(0.42, 0.73)], stroke);
@@ -1082,7 +1094,7 @@ fn paint_clipped(
     // A button's default text pairs with its default face; a button the
     // user recolored keeps the ordinary text color.
     let pressable_face =
-        !label && !check_box && !panel && !outline_face && frame.background_color.is_none();
+        !label && !marked_choice && !panel && !outline_face && frame.background_color.is_none();
     let color = if label {
         rgb(frame.label_font_color(|| colors.text_srgb))
     } else {
@@ -1157,7 +1169,10 @@ fn control_padding(frame: &AppControlFrame) -> f32 {
 }
 
 fn check_mark_extent(frame: &AppControlFrame) -> f32 {
-    if matches!(frame.kind, AppControlKind::CheckBox { .. }) {
+    if matches!(
+        frame.kind,
+        AppControlKind::CheckBox { .. } | AppControlKind::RadioButton { .. }
+    ) {
         (control_points(frame) + 2.0).clamp(6.0, 18.0)
     } else {
         0.0
@@ -1280,7 +1295,8 @@ fn measure_control(
         AppControlKind::Label
         | AppControlKind::PushButton
         | AppControlKind::StateButton { .. }
-        | AppControlKind::CheckBox { .. } => {
+        | AppControlKind::CheckBox { .. }
+        | AppControlKind::RadioButton { .. } => {
             let width = match query {
                 GridMeasure::NaturalWidth => None,
                 GridMeasure::HeightAtWidth(width) => Some(width as f32),
@@ -1542,6 +1558,7 @@ fn button_click_is_only_an_intent_on_an_interactive_control() {
         AppControlKind::PushButton,
         AppControlKind::StateButton { value: false },
         AppControlKind::CheckBox { value: false },
+        AppControlKind::RadioButton { value: false },
     ] {
         panel.kind = AppControlKind::Panel;
         let mut button = AppControlFrame::defaults(5, kind);

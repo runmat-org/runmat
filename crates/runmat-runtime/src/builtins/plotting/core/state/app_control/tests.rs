@@ -2341,6 +2341,76 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 futures::executor::block_on(try_delete(Some(&runtime), control.value())).unwrap()
             );
         }
+        let radio = make_classic(&[
+            ordinary.clone(),
+            Value::from("Callback"), Value::from("42"),
+            Value::from("String"), cells.clone(),
+            Value::from("Max"), Value::Num(7.0),
+            Value::from("Style"), Value::from("radiobutton"),
+            Value::from("Min"), Value::Num(-4.0),
+            Value::from("ForegroundColor"), Value::from("red"),
+        ]).unwrap();
+        let radio_property = |name| {
+            read(Some(&runtime), &selected(radio.value()), Some(name), "test").unwrap()
+        };
+        let radio_selection = selected(radio.value());
+        assert!(radio_selection.figure_receiver().shares_lease(&ordinary_receiver));
+        assert_eq!(
+            graphics_receiver::graphics_receiver_class(radio_selection.receiver()),
+            Some(runmat_types::standard::UI_CONTROL)
+        );
+        assert_eq!(radio_property("Style"), char_row("radiobutton"));
+        assert_eq!(radio_property("String"), cells);
+        assert_eq!(radio_property("Min"), Value::Num(-4.0));
+        assert_eq!(radio_property("Max"), Value::Num(7.0));
+        assert_eq!(radio_property("Value"), Value::Num(-4.0));
+        assert_eq!(radio_property("Callback"), Value::from("42"));
+        assert_eq!(radio_property("ForegroundColor"), color(Some([1.0, 0.0, 0.0]), "test").unwrap());
+        painted(radio.value(), "First\ncontinued");
+        let set_radio_value = |value| futures::executor::block_on(set(
+            Some(&runtime),
+            &selected(radio.value()),
+            FunctionArgumentView::from_slice(&[Value::from("Value"), Value::Num(value)]),
+            "test",
+        ));
+        let radio_revision = current_figure_revision(ordinary_handle);
+        assert!(set_radio_value(0.0).is_err());
+        assert_eq!(current_figure_revision(ordinary_handle), radio_revision);
+        let before_radio_input = executions.get();
+        set_radio_value(7.0).unwrap();
+        assert_eq!(radio_property("Value"), Value::Num(7.0));
+        assert_eq!(executions.get(), before_radio_input);
+        for (click, endpoint) in [(1, -4.0), (2, 7.0)] {
+            let current = selected(radio.value());
+            let GraphicsReceiverKind::AppControl { slot, .. } = current.receiver().kind() else {
+                panic!("expected a live classic radio control");
+            };
+            let exact_scene = {
+                let guard = registry();
+                current.validate(&guard).unwrap().scene_lease.clone()
+            };
+            let ticket = request_activation(current.figure_receiver(), &exact_scene, slot)
+                .unwrap().unwrap();
+            futures::executor::block_on(queue.process()).unwrap();
+            assert_eq!(futures::executor::block_on(ticket), Ok(GraphicsCallbackResult::Completed));
+            assert_eq!(radio_property("Value"), Value::Num(endpoint));
+            assert_eq!(executions.get(), before_radio_input + click);
+            assert!(request_activation(current.figure_receiver(), &exact_scene, slot).is_err());
+        }
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), radio.value())).unwrap());
+
+        // Refuse the grouped form until the parent owns the exclusive
+        // selection and callback. A standalone toggle is not a radio group.
+        let group = futures::executor::block_on(create_button_group(
+            &runtime, FunctionArgumentView::from_slice(std::slice::from_ref(&ordinary)),
+        )).unwrap();
+        let grouped_revision = current_figure_revision(ordinary_handle);
+        assert!(make_classic(&[
+            group.value().clone(), Value::from("Style"), Value::from("radiobutton"),
+        ]).is_err());
+        assert_eq!(current_figure_revision(ordinary_handle), grouped_revision);
+        assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+
         let before = current_figure_revision(ordinary_handle).unwrap();
         assert!(make_classic(&[Value::from("Style"), Value::from("slider")]).is_err());
         assert!(make_classic(&[

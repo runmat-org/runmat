@@ -374,6 +374,7 @@ fn modern_class(kind: AppControlKind) -> runmat_types::StaticClassIdentity {
         AppControlKind::PushButton => UI_PUSH_BUTTON,
         AppControlKind::StateButton { .. } => UI_STATE_BUTTON,
         AppControlKind::CheckBox { .. } => UI_CHECK_BOX,
+        AppControlKind::RadioButton { .. } => UI_CONTROL,
         AppControlKind::TextEditField => UI_EDIT_FIELD,
         AppControlKind::NumericEditField => UI_NUMERIC_EDIT_FIELD,
     }
@@ -396,7 +397,9 @@ fn action_role(kind: AppControlKind) -> Option<GraphicsCallbackKind> {
         AppControlKind::TextEditField | AppControlKind::NumericEditField => {
             Some(GraphicsCallbackKind::AppEditorInput)
         }
-        AppControlKind::StateButton { .. } | AppControlKind::CheckBox { .. } => {
+        AppControlKind::StateButton { .. }
+        | AppControlKind::CheckBox { .. }
+        | AppControlKind::RadioButton { .. } => {
             Some(GraphicsCallbackKind::AppButtonValueChanged)
         }
     }
@@ -1138,7 +1141,12 @@ pub(crate) fn read(
             return color(Some(rgb), builtin);
         }
         "fontcolor" if !frame.kind.accepts_children() => color(frame.font_color, builtin)?,
-        "foregroundcolor" if frame.kind.has_panel_title() => color(frame.font_color, builtin)?,
+        "foregroundcolor"
+            if frame.kind.has_panel_title()
+                || matches!(frame.kind, AppControlKind::RadioButton { .. }) =>
+        {
+            color(frame.font_color, builtin)?
+        }
         "backgroundcolor" if frame.grid_background_from_theme => {
             let rgb = frame.grid_background(|| {
                 current_plot_theme_config()
@@ -1218,7 +1226,8 @@ pub(crate) fn read(
             activation::read_action(runtime, action)?
         }
         "valuechangedfcn"
-            if frame.kind.value().is_some()
+            if (frame.kind.value().is_some()
+                && !matches!(frame.kind, AppControlKind::RadioButton { .. }))
                 || (frame.kind.is_edit_field() && class != runmat_types::standard::UI_CONTROL) =>
         {
             if matches!(frame.kind, AppControlKind::CheckBox { .. }) && action.is_none() {

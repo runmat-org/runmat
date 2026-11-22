@@ -194,6 +194,27 @@ transaction. See the
 [R2026a constructor](https://jp.mathworks.com/help/matlab/ref/uilabel.html)
 and [R2026a Label properties](https://jp.mathworks.com/help/matlab/ref/matlab.ui.control.label.html).
 
+### Classic radio controls
+
+The selected classic fixture can create a standalone
+`uicontrol(parent,"Style","radiobutton")` in an admitted Figure, Panel,
+or Tab. It retains the `UIControl` class, the authored type and shape of
+`String`, and numeric `Value` endpoints `Min` and `Max`. A cell or
+categorical label displays its first element. The shared control painter
+draws the radio mark and submits only clipped, enabled clicks. Runtime
+switches the numeric endpoint, runs the retained classic `Callback`
+with the control receiver (empty event data for function handles), and
+waits for the successor frame. Setting `Value` directly does not run
+the callback.
+
+Grouped radio controls still require the ButtonGroup's committed
+`SelectedObject`, one atomic update across sibling values and a retained
+`SelectionChangedFcn` path on the group. The selected constructor
+rejects a ButtonGroup parent until that behavior exists. Stock and
+Figure replay admission stay closed. See the
+[R2026a constructor](https://www.mathworks.com/help/releases/R2026a/matlab/ref/uicontrol.html)
+and [UIControl properties](https://www.mathworks.com/help/releases/R2026a/matlab/ref/matlab.ui.control.uicontrol-properties.html).
+
 `detachGraphicsSurface()` retires the exact service/queue. Publishing the detached
 service snapshot requires the unbounded host policy; retirement still happens
 if that later replacement is refused. Normal Core shutdown/drop, Wasm disposal
