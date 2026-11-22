@@ -1319,8 +1319,26 @@ fn zoned_clip_uses_exact_instants_and_keeps_input_geometry_and_metadata() {
                 Value::Tensor(Tensor::new(vec![0., 1.], vec![2, 1]).unwrap()),
             ],
         ))
-        .unwrap_err();
-        assert!(error.message().contains("zoned datetime"));
+        .expect_err("a datetime matrix cannot supply one row time per row");
+        assert!(
+            error.message().contains("RowTimes must be a 2-by-1 vector"),
+            "unexpected RowTimes diagnostic: {error:?}"
+        );
+
+        let zoned_axis = make_table(
+            "timetable",
+            vec![
+                input.value().clone(),
+                Value::Tensor(Tensor::new(vec![0., 1.], vec![2, 1]).unwrap()),
+            ],
+        );
+        let Value::Object(zoned_axis) = zoned_axis else {
+            panic!("expected a timetable with zoned row times");
+        };
+        assert_eq!(
+            timetable_row_times(&zoned_axis).unwrap().as_ref(),
+            Some(input.value())
+        );
     }
     drop(open);
     drop(output);
