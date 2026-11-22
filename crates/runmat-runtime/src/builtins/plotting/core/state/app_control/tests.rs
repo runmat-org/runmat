@@ -4689,6 +4689,10 @@ fn selected_app_clear_preserves_protected_subtree_until_reset() {
         for retired in [&first_receiver, &second_receiver, &title_receiver, &first_layout_receiver] {
             assert!(!graphics_receiver_valid(retired));
         }
+        let retired = crate::builtins::plotting::title::title_builtin(
+            args(&[first.value().clone(), Value::from("Must not retarget")]),
+        ).unwrap_err();
+        assert_eq!(retired.identifier(), Some("RunMat:graphics:ReceiverRetired"));
         assert!(registry().link_axes_groups.is_empty());
     });
 }
