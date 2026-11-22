@@ -82,7 +82,7 @@ pub(in super::super) async fn create_label(
     runtime
         .scope(async {
             let label = construct(runtime, args, AppControlKind::Label, "uilabel").await?;
-            lifecycle::created(runtime, label.value()).await?;
+            lifecycle::created(runtime, label.value(), "uilabel").await?;
             Ok(label)
         })
         .await
@@ -202,18 +202,27 @@ pub(super) async fn create_tab(
         .await
 }
 
-#[cfg(test)]
-pub(super) async fn create_grid_layout(
+#[cfg(any(
+    test,
+    all(
+        feature = "menu-qualification",
+        any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        )
+    )
+))]
+pub(in super::super) async fn create_grid_layout(
     runtime: &RuntimeContext,
     args: FunctionArgumentView<'_>,
 ) -> BuiltinResult<RootedValue> {
     runtime
-        .scope(construct(
-            runtime,
-            args,
-            AppControlKind::GridLayout,
-            "uigridlayout",
-        ))
+        .scope(async {
+            const NAME: &str = "uigridlayout";
+            let grid = construct(runtime, args, AppControlKind::GridLayout, NAME).await?;
+            lifecycle::created(runtime, grid.value(), NAME).await?;
+            Ok(grid)
+        })
         .await
 }
 
@@ -229,6 +238,8 @@ async fn construct(
         matches!(value, Value::HandleObject(_) | Value::Object(_))
             || (kind.supports_ordinary_figure()
                 && kind.accepts_parent(None)
+                && (kind != AppControlKind::GridLayout
+                    || !matches!(value, Value::Tensor(tensor) if tensor.len() != 1))
                 && is_ordinary_figure_number(value))
     }) {
         let (parent, properties) = args.split_first().expect("checked parent");
@@ -437,7 +448,7 @@ pub(crate) async fn set(
                 "classic control reparenting is not available",
             ));
         }
-        return reparent::styled_leaf(runtime, &work, selection, &args[1], name).await;
+        return reparent::selected(runtime, &work, selection, &args[1], name).await;
     }
     if args.len() == 2
         && text(&args[0], 32, name).is_ok_and(|key| key.eq_ignore_ascii_case("Layout"))
@@ -577,9 +588,9 @@ struct EditedControl<'a> {
     classic_range: Option<classic::ControlRange>,
     edit_field: Option<edit_field::EditFieldState>,
     #[cfg(any(test, feature = "menu-qualification"))]
-    label_create: Option<&'a Value>,
+    create_action: Option<(&'a Value, &'static str)>,
     #[cfg(any(test, feature = "menu-qualification"))]
-    label_delete: Option<&'a Value>,
+    delete_action: Option<(&'a Value, &'static str)>,
     #[cfg(any(
         test,
         all(
@@ -605,11 +616,11 @@ impl EditedControl<'_> {
         let lifecycle = {
             use callbacks::lifecycle::LifecycleAction;
             lifecycle::Properties {
-                create: self.label_create.map(|body| {
-                    LifecycleAction::prepare(runtime, body, "CreateFcn", "<label CreateFcn>")
+                create: self.create_action.map(|(body, label)| {
+                    LifecycleAction::prepare(runtime, body, "CreateFcn", label)
                 }).transpose()?,
-                delete: self.label_delete.map(|body| {
-                    LifecycleAction::prepare(runtime, body, "DeleteFcn", "<label DeleteFcn>")
+                delete: self.delete_action.map(|(body, label)| {
+                    LifecycleAction::prepare(runtime, body, "DeleteFcn", label)
                 }).transpose()?,
             }
         };
@@ -734,13 +745,27 @@ fn edit<'a>(
                 frame.tooltip = label_text::display(value, name)?;
                 edited.label_tooltip = Some(value);
             }
-            "userdata" if frame.kind.has_styled_text() => {
+            "userdata" if frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout => {
                 edited.label_user_data = Some(value);
             }
             #[cfg(any(test, feature = "menu-qualification"))]
-            "createfcn" if frame.kind == AppControlKind::Label => edited.label_create = Some(value),
+            "createfcn" if lifecycle::supports(frame.kind) => {
+                let label = if frame.kind == AppControlKind::GridLayout {
+                    "<grid CreateFcn>"
+                } else {
+                    "<label CreateFcn>"
+                };
+                edited.create_action = Some((value, label));
+            }
             #[cfg(any(test, feature = "menu-qualification"))]
-            "deletefcn" if frame.kind == AppControlKind::Label => edited.label_delete = Some(value),
+            "deletefcn" if lifecycle::supports(frame.kind) => {
+                let label = if frame.kind == AppControlKind::GridLayout {
+                    "<grid DeleteFcn>"
+                } else {
+                    "<label DeleteFcn>"
+                };
+                edited.delete_action = Some((value, label));
+            }
             #[cfg(any(
                 test,
                 all(

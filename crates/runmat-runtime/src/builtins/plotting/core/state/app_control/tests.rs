@@ -3369,16 +3369,32 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             "deleting a selected tab does not simulate user input"
         );
 
-        let grid = futures::executor::block_on(create_grid_layout(
-            &runtime,
-            FunctionArgumentView::from_slice(&[
-                Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
-                Value::from("Parent"),
-                parent.value().clone(),
-                Value::from("RowHeight"),
-                Value::Num(22.0),
-            ]),
-        ))
+        #[cfg(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32")))]
+        let make_grid = {
+            assert!(crate::builtin::runtime_builtin_bindings_by_name("uigridlayout").is_empty());
+            assert!(runtime.selected_graphics_language_binding("uigridlayout").is_none());
+            host.select_menu_owner(&runtime);
+            assert!(runtime.selected_graphics_language_binding("uigridlayout").is_some());
+            let before = host.presented_scene_count();
+            assert!(futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime, "uigridlayout", std::slice::from_ref(parent.value()), 2,
+            )).is_err());
+            assert_eq!(host.presented_scene_count(), before);
+            |args: &[Value]| futures::executor::block_on(
+                crate::call_builtin_async_with_outputs_in_context(&runtime, "uigridlayout", args, 1),
+            )
+        };
+        #[cfg(not(all(feature = "menu-qualification", feature = "gui", not(target_arch = "wasm32"))))]
+        let make_grid = |args: &[Value]| {
+            futures::executor::block_on(create_grid_layout(&runtime, FunctionArgumentView::from_slice(args)))
+        };
+        let grid = make_grid(&[
+            Value::Tensor(Tensor::new(vec![1.0, 2.0], vec![1, 2]).unwrap()),
+            Value::from("Parent"),
+            parent.value().clone(),
+            Value::from("RowHeight"),
+            Value::Num(22.0),
+        ])
         .unwrap();
         let next_label = || {
             futures::executor::block_on(create_label(
@@ -3483,11 +3499,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
             fitted.data(),
             &[Value::CharArray(runmat_value::CharArray::new_row("fit"))]
         );
-        let nested_grid = futures::executor::block_on(create_grid_layout(
-            &runtime,
-            FunctionArgumentView::from_slice(std::slice::from_ref(grid.value())),
-        ))
-        .unwrap();
+        let nested_grid = make_grid(std::slice::from_ref(grid.value())).unwrap();
         assert_eq!(cell(&nested_grid).row, [2, 2]);
         futures::executor::block_on(assign_grid_layout_axes(
             &runtime,
@@ -3614,6 +3626,62 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                     right.value().clone()
                 ])
             );
+
+            let group = futures::executor::block_on(create_button_group(
+                &runtime,
+                FunctionArgumentView::from_slice(std::slice::from_ref(parent.value())),
+            ))
+            .unwrap();
+            let before_lifecycle = executions.get();
+            let callback = || Value::CharArray(runmat_value::CharArray::new_row("42"));
+            let grouped = make_grid(&[
+                group.value().clone(),
+                Value::Tensor(Tensor::new(vec![1.0, 3.0], vec![1, 2]).unwrap()),
+                Value::from("UserData"),
+                Value::Num(53.0),
+                Value::from("CreateFcn"),
+                callback(),
+                Value::from("DeleteFcn"),
+                callback(),
+                Value::from("Scrollable"),
+                Value::from("off"),
+            ])
+            .unwrap();
+            assert_eq!(executions.get(), before_lifecycle + 1);
+            assert_eq!(member(grouped.value(), "BeingDeleted").unwrap().value(), &Value::Bool(false));
+            assert_eq!(member(grouped.value(), "Parent").unwrap().value(), group.value());
+            assert_eq!(member(grouped.value(), "UserData").unwrap().value(), &Value::Num(53.0));
+            assert_eq!(member(grouped.value(), "Scrollable").unwrap().value(), &Value::Bool(false));
+            assert!(futures::executor::block_on(store_member_traced_in_context(
+                &runtime, grouped.value().clone(), "Scrollable".into(), Value::Bool(true), None,
+            )).is_err());
+            let move_parent = |control: &Value, to: &Value| {
+                futures::executor::block_on(store_member_traced_in_context(
+                    &runtime,
+                    control.clone(),
+                    "Parent".into(),
+                    to.clone(),
+                    None,
+                ))
+            };
+            let nested = selected(nested_grid.value());
+            let nested_options = member(nested_grid.value(), "Layout").unwrap();
+            assert!(move_parent(grid.value(), nested_grid.value()).is_err());
+            assert!(move_parent(nested_grid.value(), nested_grid.value()).is_err());
+            host.refuse_scene_updates(true);
+            assert!(move_parent(nested_grid.value(), grouped.value()).is_err());
+            host.refuse_scene_updates(false);
+            assert!(nested.ensure_current().is_ok());
+            move_parent(nested_grid.value(), grouped.value()).unwrap();
+            assert_eq!(member(nested_grid.value(), "Parent").unwrap().value(), grouped.value());
+            assert!(selected(nested_grid.value()).receiver().shares_lease(nested.receiver()));
+            assert!(member(nested_options.value(), "Row").is_err());
+            assert_eq!(member(descendant.value(), "Parent").unwrap().value(), nested_grid.value());
+            assert_eq!(cell(&descendant), cells[4]);
+            move_parent(nested_grid.value(), grid.value()).unwrap();
+            assert!(futures::executor::block_on(try_delete(Some(&runtime), group.value())).unwrap());
+            assert_eq!(executions.get(), before_lifecycle + 2);
+            assert!(graphics_receiver_valid(selected(nested_grid.value()).receiver()));
             assert!(futures::executor::block_on(try_delete(Some(&runtime), descendant.value()))
                 .unwrap());
         }
@@ -3785,10 +3853,7 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
                 Value::from("RowSpacing"),
                 Value::Num(7.0),
             ];
-            futures::executor::block_on(create_grid_layout(
-                &runtime,
-                FunctionArgumentView::from_slice(&args),
-            ))
+            make_grid(&args)
         };
         assert!(create_fresh_grid([0.0, 3.0]).is_err());
         assert_eq!(host.fresh_admissions.get(), admissions);
@@ -3812,6 +3877,29 @@ fn selected_control_read_delete_and_slot_reuse_are_exact() {
         assert_eq!(spec.row_spacing, 7.0);
         assert!(frames[0].parent_slot.is_none());
         close_figure_receiver("test", fresh.figure_receiver()).unwrap();
+
+        let default_grid = make_grid(&[]).unwrap();
+        let default = selected(default_grid.value());
+        let default_figure = clone_figure(default.figure_handle()).unwrap();
+        let spec = default_figure.app_control_frames()[0].grid.as_ref().unwrap();
+        assert_eq!(spec.rows, vec![runmat_plot::plots::app_grid::GridTrack::Weighted(1.0); 2]);
+        assert_eq!(spec.rows, spec.columns);
+        assert_eq!(default_figure.kind(), FigureKind::Ui);
+        close_figure_receiver("test", default.figure_receiver()).unwrap();
+
+        let ordinary = Value::Num(
+            crate::builtins::plotting::figure::figure_builtin(
+                Some(runtime.clone()),
+                crate::call::BuiltinArguments::from_borrowed(&[], Some(&runtime)).unwrap(),
+            )
+            .unwrap(),
+        );
+        let ordinary_handle = current_figure_handle();
+        let ordinary_grid = make_grid(std::slice::from_ref(&ordinary)).unwrap();
+        let ordinary_grid = selected(ordinary_grid.value());
+        assert_eq!(ordinary_grid.figure_handle(), ordinary_handle);
+        assert_eq!(clone_figure(ordinary_handle).unwrap().kind(), FigureKind::Plot);
+        close_figure(Some(ordinary_handle)).unwrap();
 
         // With no available parent, present a complete ordinary Figure once.
         reset_plot_state();

@@ -454,6 +454,14 @@ pub(super) fn edit(
         "rowspacing" => grid.row_spacing = language::number(value, name)?,
         "columnspacing" => grid.column_spacing = language::number(value, name)?,
         "padding" => grid.padding = language::numeric_row(value, name)?,
+        "scrollable" => {
+            if language::on_off(value, name)? {
+                return Err(failure(
+                    name,
+                    "selected grid presenters do not support scrolling",
+                ));
+            }
+        }
         _ => return Ok(false),
     }
     Ok(true)
@@ -476,6 +484,7 @@ pub(super) fn read(
         "columnwidth" => track_value(&grid.columns, name),
         "rowspacing" => Ok(Value::Num(grid.row_spacing)),
         "columnspacing" => Ok(Value::Num(grid.column_spacing)),
+        "scrollable" => Ok(Value::Bool(false)),
         "padding" => Tensor::new(grid.padding.to_vec(), vec![1, 4])
             .map(Value::Tensor)
             .map_err(|_| failure(name, "grid padding could not be materialized")),

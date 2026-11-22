@@ -49,16 +49,23 @@ fn owned_control(
     Ok(())
 }
 
-pub(super) async fn created(runtime: &RuntimeContext, label: &Value) -> BuiltinResult<()> {
-    const NAME: &str = "uilabel";
-    let selection = super::super::super::properties::select_graphics_property(label, NAME)?
-        .ok_or_else(|| failure(NAME, "created Label has retired"))?;
+pub(super) fn supports(kind: AppControlKind) -> bool {
+    matches!(kind, AppControlKind::Label | AppControlKind::GridLayout)
+}
+
+pub(super) async fn created(
+    runtime: &RuntimeContext,
+    control: &Value,
+    name: &'static str,
+) -> BuiltinResult<()> {
+    let selection = super::super::super::properties::select_graphics_property(control, name)?
+        .ok_or_else(|| failure(name, "created control has retired"))?;
     let action = {
         let guard = registry();
         let state = selection
             .validate(&guard)
-            .map_err(|cause| map_figure_error(NAME, cause))?;
-        let slot = owned_slot(runtime, &selection, state, NAME)?;
+            .map_err(|cause| map_figure_error(name, cause))?;
+        let slot = owned_slot(runtime, &selection, state, name)?;
         state.app_controls[&slot]
             .properties
             .lifecycle
@@ -94,7 +101,7 @@ pub(super) fn read(
             .map_err(|cause| map_figure_error(name, cause))?;
         let slot = owned_slot(runtime, selection, state, name)?;
         let control = HierarchyControl::at(state, runtime.local_identity(), slot, name)?;
-        if control.frame.kind != AppControlKind::Label {
+        if !supports(control.frame.kind) {
             return Ok(None);
         }
         if being_deleted {

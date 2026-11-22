@@ -19,6 +19,11 @@ const PRESS_TARGET: &str = "uibutton";
     all(feature = "plot-web", target_arch = "wasm32")
 ))]
 const LABEL: &str = "uilabel";
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+const GRID: &str = "uigridlayout";
 
 #[derive(Clone, Copy)]
 enum Constructor {
@@ -29,6 +34,11 @@ enum Constructor {
         all(feature = "plot-web", target_arch = "wasm32")
     ))]
     Label,
+    #[cfg(any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    ))]
+    GridLayout,
 }
 
 fn admits(runtime: &RuntimeContext, name: &'static str) -> bool {
@@ -51,6 +61,11 @@ pub(crate) fn selected_qualification_binding(
             all(feature = "plot-web", target_arch = "wasm32")
         ))]
         LABEL => (LABEL, invoke_label),
+        #[cfg(any(
+            all(feature = "gui", not(target_arch = "wasm32")),
+            all(feature = "plot-web", target_arch = "wasm32")
+        ))]
+        GRID => (GRID, invoke_grid_layout),
         _ => return None,
     };
     admits(runtime, builtin).then(|| RuntimeBuiltinBinding::new(
@@ -82,6 +97,14 @@ fn invoke_label(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFutur
     invoke(invocation, LABEL, Constructor::Label)
 }
 
+#[cfg(any(
+    all(feature = "gui", not(target_arch = "wasm32")),
+    all(feature = "plot-web", target_arch = "wasm32")
+))]
+fn invoke_grid_layout(invocation: RuntimeBuiltinInvocation<'_>) -> RuntimeBuiltinFuture {
+    invoke(invocation, GRID, Constructor::GridLayout)
+}
+
 fn invoke(
     invocation: RuntimeBuiltinInvocation<'_>,
     name: &'static str,
@@ -105,6 +128,11 @@ fn invoke(
                 all(feature = "plot-web", target_arch = "wasm32")
             ))]
             Constructor::Label => super::app_control::create_label(runtime, args.view()).await?,
+            #[cfg(any(
+                all(feature = "gui", not(target_arch = "wasm32")),
+                all(feature = "plot-web", target_arch = "wasm32")
+            ))]
+            Constructor::GridLayout => super::app_control::create_grid_layout(runtime, args.view()).await?,
         };
         if requested_outputs == Some(0) {
             Ok(RootedValueSequence::empty())

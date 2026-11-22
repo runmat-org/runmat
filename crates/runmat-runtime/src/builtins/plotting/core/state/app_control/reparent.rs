@@ -1,8 +1,8 @@
-//! Move a live styled leaf inside its original selected app Figure.
+//! Move a live control within its original selected app Figure.
 
 use super::*;
 
-pub(super) async fn styled_leaf(
+pub(super) async fn selected(
     runtime: &RuntimeContext,
     work: &CoordinateWork<'_>,
     child: &GraphicsPropertySelection,
@@ -10,22 +10,20 @@ pub(super) async fn styled_leaf(
     name: &'static str,
 ) -> BuiltinResult<()> {
     let (source, slot) = selected_control_source(runtime, child, name)?;
-    let original = source
-        .app_control_frames()
+    let original = source.app_control_frames();
+    let root = original
         .iter()
-        .position(|frame| frame.slot == slot && frame.kind.has_styled_text())
+        .find(|frame| {
+            frame.slot == slot
+                && (frame.kind.has_styled_text() || frame.kind == AppControlKind::GridLayout)
+        })
         .ok_or_else(|| {
             failure(
                 name,
-                "Parent reassignment is only supported for a live Label or CheckBox",
+                "Parent reassignment requires a live Label, CheckBox or GridLayout",
             )
         })?;
-    let parent = select_control_parent(
-        runtime,
-        parent,
-        source.app_control_frames()[original].kind,
-        name,
-    )?;
+    let parent = select_control_parent(runtime, parent, root.kind, name)?;
     if !parent
         .selection()
         .figure_receiver()
@@ -36,7 +34,14 @@ pub(super) async fn styled_leaf(
             "Parent cannot move this control to another Figure",
         ));
     }
-    if source.app_control_frames()[original].parent_slot == parent.parent_slot() {
+    let destination = parent.parent_slot();
+    if destination.is_some_and(|destination| is_in_subtree(original, destination, slot)) {
+        return Err(failure(
+            name,
+            "Parent cannot be this control or its descendant",
+        ));
+    }
+    if root.parent_slot == destination {
         work.check()?;
         let guard = registry();
         parent.into_current(&guard, name)?;
@@ -46,15 +51,21 @@ pub(super) async fn styled_leaf(
         return Ok(());
     }
 
-    let mut frames = source.app_control_frames().to_vec();
-    let mut moved = frames.remove(original);
-    moved.parent_slot = parent.parent_slot();
+    let (mut subtree, mut frames): (Vec<_>, Vec<_>) = original
+        .iter()
+        .cloned()
+        .partition(|frame| is_in_subtree(original, frame.slot, slot));
+    // The existing snapshot is a validated parent-before-child hierarchy.
+    let moved = subtree.first_mut().expect("exact selected subtree root");
+    moved.parent_slot = destination;
     moved.grid_cell = None;
-    grid::attach(&mut frames, &mut moved, false, name)?;
+    grid::attach(&mut frames, moved, false, name)?;
     let has_grid = moved.grid_cell.is_some();
-    // The child is a leaf. Append it after its new parent while preserving
-    // the order of all other frames and the exact slot of the moved control.
-    frames.push(moved);
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let slots = subtree.iter().map(|frame| frame.slot).collect::<Vec<_>>();
+    // Keep each descendant's slot, parent and cell. Only the root receives
+    // a cell and layout-options lease issued by its new direct parent.
+    frames.extend(subtree);
     let (service, candidate) = admit(runtime, work, child, &source, frames, name)?;
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
@@ -71,7 +82,17 @@ pub(super) async fn styled_leaf(
         child,
         &source,
         candidate,
-        |guard, _, _| parent.into_current(guard, name).map(drop),
+        |guard, _state, _| {
+            parent.into_current(guard, name)?;
+            #[cfg(any(test, feature = "menu-qualification"))]
+            if slots
+                .iter()
+                .any(|&slot| !lifecycle::admits_live_control_mutation(_state, slot))
+            {
+                return Err(failure(name, "cannot move a subtree reserved for deletion"));
+            }
+            Ok(())
+        },
         name,
         |entry| std::mem::replace(&mut entry.layout, layout),
     )?;
