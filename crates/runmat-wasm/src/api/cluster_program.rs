@@ -3,6 +3,11 @@
 use runmat_config::runtime::ClusterRuntimePolicy;
 use runmat_execution::{Digest, OutputContract, ProgramRevision};
 use runmat_execution_artifact::{ExecutableForm, ExecutionBundleBuilder, ProgramBuildRecipe};
+use runmat_filesystem::{
+    pinned::{InputSnapshotReference, RunInputSelection},
+    CapturedReadScope,
+};
+use std::path::Path;
 use wasm_bindgen::prelude::*;
 
 pub(super) async fn project_policy(
@@ -22,8 +27,40 @@ pub async fn prepare_cluster_program(
     source_path: String,
     function: Option<String>,
 ) -> Result<JsValue, JsValue> {
+    prepare_path_cluster_program(source_path, function).await
+}
+
+/// Resolve the project and compile through the same retained immutable input
+/// authority. An absent snapshot or provider is an error, not a live read.
+#[wasm_bindgen(js_name = prepareCapturedClusterProgram)]
+pub async fn prepare_captured_cluster_program(
+    source_path: String,
+    function: Option<String>,
+    snapshot: JsValue,
+) -> Result<JsValue, JsValue> {
+    let snapshot: InputSnapshotReference =
+        serde_wasm_bindgen::from_value(snapshot).map_err(error)?;
+    let (scope, paths) = CapturedReadScope::capture_selected(
+        &[Path::new(&source_path), Path::new(".")],
+        Some(RunInputSelection::Snapshot(snapshot)),
+    )
+    .map_err(error)?;
+    let source_path = paths[0]
+        .to_str()
+        .ok_or_else(|| error("captured cluster source path is not UTF-8"))?
+        .to_owned();
+    scope
+        .run(prepare_path_cluster_program(source_path, function))
+        .await
+        .map_err(error)?
+}
+
+async fn prepare_path_cluster_program(
+    source_path: String,
+    function: Option<String>,
+) -> Result<JsValue, JsValue> {
     let project = runmat_package::discover_frozen_project_from_async(
-        std::path::Path::new(&source_path),
+        Path::new(&source_path),
         Default::default(),
     )
     .await

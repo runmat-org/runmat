@@ -31,14 +31,14 @@ export type {
   AppEditorContextClosure,
   AppEditorContextPopup,
 } from "./app-graphics-input.js";
-import { listNativeProjectEntrypoints, runNativeProjectEntrypoint, prepareNativeNamedClusterProgram } from "./project-entrypoints.js";
+import { listNativeProjectEntrypoints, runNativeProjectEntrypoint, prepareNativeNamedClusterProgram, prepareNativeCapturedClusterProgram } from "./project-entrypoints.js";
 import type {
-  NamedProjectEntrypoint, ProjectEntrypointContext, ProjectEntrypointDescription,
+  CapturedClusterProgramEntrypoint, NamedProjectEntrypoint, ProjectEntrypointContext, ProjectEntrypointDescription,
   RunProjectEntrypointOptions, ProjectEntrypointRunResult,
   ProjectEntrypointSessionExports, ProjectEntrypointModuleExports,
 } from "./project-entrypoints.js";
 export type {
-  NamedProjectEntrypoint, ProjectEntrypointContext, ProjectEntrypointDescription,
+  CapturedClusterProgramEntrypoint, NamedProjectEntrypoint, ProjectEntrypointContext, ProjectEntrypointDescription,
   ProjectEntrypointFailure, ProjectEntrypointSupport, RunProjectEntrypointOptions,
   ProjectEntrypointRunResult,
 } from "./project-entrypoints.js";
@@ -2208,15 +2208,17 @@ export async function checkSource(request: SourceCheckRequest, wasmModule?: Wasm
   return checkNativeSource(await loadNativeModule(wasmModule), request);
 }
 
-/** Freeze a project and compile under project-only cluster policy, never laptop user defaults. */
-export async function prepareClusterProgram(sourcePath: string | NamedProjectEntrypoint, functionName?: string, wasmModule?: WasmInitInput): Promise<PreparedClusterProgram> {
+/** Compile under project-only cluster policy using the selected inputs, when provided. */
+export async function prepareClusterProgram(selection: string | NamedProjectEntrypoint | CapturedClusterProgramEntrypoint, functionName?: string, wasmModule?: WasmInitInput): Promise<PreparedClusterProgram> {
   const native = await loadNativeModule(wasmModule);
-  if (typeof sourcePath !== "string") {
-    if (functionName !== undefined) throw new TypeError("A named entrypoint cannot override its declared function");
-    return prepareNativeNamedClusterProgram(native, sourcePath);
+  if (typeof selection !== "string") {
+    if (functionName !== undefined) throw new TypeError("Only a source path string takes a separate function name");
+    return "sourcePath" in selection
+      ? prepareNativeCapturedClusterProgram(native, selection)
+      : prepareNativeNamedClusterProgram(native, selection);
   }
   if (!native.prepareClusterProgram) throw new Error("The loaded RunMat module lacks project-only cluster program preparation; rebuild the browser runtime assets.");
-  return native.prepareClusterProgram(sourcePath, functionName);
+  return native.prepareClusterProgram(selection, functionName);
 }
 
 /** Bind project policy to a selected Graph without reinterpreting compiled language/foreign semantics. */

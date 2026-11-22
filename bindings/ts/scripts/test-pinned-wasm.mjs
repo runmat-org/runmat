@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import "fake-indexeddb/auto";
 import { readFile } from "node:fs/promises";
-import { initRunMat, createInMemoryFsProvider, createIndexedDbPackageCache, createBrowserProjectSession } from "../dist/index.js";
+import { posix } from "node:path";
+import { initRunMat, createInMemoryFsProvider, createIndexedDbPackageCache, createBrowserProjectSession, prepareClusterProgram } from "../dist/index.js";
 
 const filesystem = createInMemoryFsProvider();
 await filesystem.writeFile("/main.m", new TextEncoder().encode('error("live source was executed")'));
@@ -31,6 +32,35 @@ filesystem.removeOutput = async (path, expected) => {
 };
 const reads = [];
 const capturedPackageBytes = new Map();
+const clusterPath = "/cluster-app/src/main.m";
+const clusterManifest = "/cluster-app/runmat.toml";
+const clusterCapture = "captured-cluster-input";
+const missingClusterSource = "captured-cluster-input-without-main";
+const clusterInventory = new Map(["/", "/cluster-app", "/cluster-app/src"].map(path => [path, { path, content: { kind: "directory" } }]));
+const encoder = new TextEncoder();
+const clusterConfig = "[package]\nname='cluster-app'\nversion='1.0.0'\n[sources]\nroots=['src']\n";
+for (const [path, text] of [[clusterManifest, clusterConfig], [clusterPath, "captured_answer = 42;"]]) {
+  const versionId = `cluster-version-${clusterInventory.size}`;
+  const bytes = encoder.encode(text);
+  capturedPackageBytes.set(versionId, bytes);
+  clusterInventory.set(path, { path, content: { kind: "file", versionId, size: bytes.length } });
+}
+await filesystem.writeFile(clusterManifest, encoder.encode(clusterConfig));
+await filesystem.writeFile(clusterPath, encoder.encode("live_answer = 99;"));
+const clusterEntries = (snapshotId) => {
+  assert.ok([clusterCapture, missingClusterSource].includes(snapshotId));
+  return [...clusterInventory.values()].filter(entry => snapshotId !== missingClusterSource || entry.path !== clusterPath);
+};
+filesystem.lookupPinnedInput = async (snapshotId, path) => ({
+  snapshotId,
+  entry: clusterEntries(snapshotId).find(entry => entry.path === path) ?? null,
+});
+filesystem.readPinnedInputDirectoryPage = async (snapshotId, directory, after) => {
+  assert.equal(after, null);
+  const entries = clusterEntries(snapshotId).filter(entry => entry.path !== directory && posix.dirname(entry.path) === directory);
+  entries.sort((a, b) => a.path < b.path ? -1 : Number(a.path > b.path));
+  return { snapshotId, entries, next: null };
+};
 let unavailable = false;
 filesystem.readVersion = async (path, versionId, size, snapshotId) => {
   reads.push({ path, versionId, size, snapshotId });
@@ -59,6 +89,13 @@ const request = {
   inputManifest: { snapshotId: "capture", entries: [{ path: "/main.m", content: { kind: "file", versionId: "old", size: captured.length } }] },
 };
 try {
+  const cluster = await prepareClusterProgram({ sourcePath: clusterPath, inputManifest: { snapshotId: clusterCapture } });
+  assert.ok(cluster.bundleArchive.length > 0);
+  assert.ok(cluster.descriptor.length > 0);
+  for (const path of [clusterManifest, clusterPath]) {
+    assert.ok(reads.some(read => read.path === path && read.snapshotId === clusterCapture && read.versionId === clusterInventory.get(path).content.versionId));
+  }
+  await assert.rejects(() => prepareClusterProgram({ sourcePath: clusterPath, inputManifest: { snapshotId: missingClusterSource } }), "A live source cannot replace a missing snapshot entry");
   const result = await session.executeRequest(request);
   assert.equal(result.error, undefined);
   assert.deepEqual(result.workspace.values.find(value => value.name === "captured_value")?.preview?.values, [7]);
@@ -137,5 +174,5 @@ try {
   unavailable = true;
   const rejected = await session.executeRequest(request);
   assert.ok(rejected.error, "Unavailable captured inputs must reject execution");
-  console.log("PASS: compiled WASM pins inputs, flushes versioned output handles, preserves dataset objects after publication conflicts, resolves captured package sources, and rejects stale writes and unavailable versions");
+  console.log("PASS: compiled WASM prepares cluster programs from pinned inputs, flushes versioned output handles, preserves dataset objects after publication conflicts, resolves captured package sources, and rejects stale writes and unavailable versions");
 } finally { session.dispose(); }

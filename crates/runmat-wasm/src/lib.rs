@@ -8,7 +8,9 @@ mod runtime;
 mod wire;
 
 #[cfg(not(feature = "graphics-replay"))]
-pub use api::cluster_program::{prepare_cluster_graph, prepare_cluster_program};
+pub use api::cluster_program::{
+    prepare_captured_cluster_program, prepare_cluster_graph, prepare_cluster_program,
+};
 #[cfg(not(feature = "graphics-replay"))]
 pub use api::config::{migrate_legacy_runmat_config, patch_runmat_config, resolve_runmat_config};
 #[cfg(not(feature = "graphics-replay"))]
