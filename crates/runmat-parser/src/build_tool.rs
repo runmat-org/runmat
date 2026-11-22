@@ -24,6 +24,11 @@ pub enum BuildToolAction {
         task_names: Vec<String>,
         skip: Vec<String>,
     },
+    /// Run independent tasks after a task failure, retaining failed status.
+    RunContinuing {
+        task_names: Vec<String>,
+        skip: Vec<String>,
+    },
 }
 
 impl BuildToolAction {
@@ -32,6 +37,18 @@ impl BuildToolAction {
             Self::Run(task_names)
         } else {
             Self::RunWithSkip { task_names, skip }
+        }
+    }
+
+    pub fn run_with_failure_policy(
+        task_names: Vec<String>,
+        skip: Vec<String>,
+        continue_on_failure: bool,
+    ) -> Self {
+        if continue_on_failure {
+            Self::RunContinuing { task_names, skip }
+        } else {
+            Self::run(task_names, skip)
         }
     }
 
@@ -79,6 +96,7 @@ fn parse_words(
 ) -> Result<BuildToolCommand, BuildToolArgumentError> {
     let mut build_file = None;
     let mut listing = false;
+    let mut continue_on_failure = false;
     let mut requested = Vec::new();
     let mut skip = Vec::new();
     let mut args = args.into_iter();
@@ -113,11 +131,17 @@ fn parse_words(
                 skip.push(name);
             }
             "-skip" => return Err(argument_error(span, "-tasks cannot be combined with -skip")),
-            "-tasks" if !listing && requested.is_empty() && skip.is_empty() => listing = true,
+            "-continueOnFailure" if listing => {
+                return Err(argument_error(span, "-tasks cannot be combined with -continueOnFailure"));
+            }
+            "-continueOnFailure" => continue_on_failure = true,
+            "-tasks" if !listing && requested.is_empty() && skip.is_empty() && !continue_on_failure => {
+                listing = true;
+            }
             "-tasks" => {
                 return Err(argument_error(
                     span,
-                    "specify -tasks once and without named or skipped tasks",
+                    "specify -tasks once and without named tasks or run options",
                 ));
             }
             option if option.starts_with('-') => {
@@ -143,7 +167,7 @@ fn parse_words(
         action: if listing {
             BuildToolAction::List
         } else {
-            BuildToolAction::run(requested, skip)
+            BuildToolAction::run_with_failure_policy(requested, skip, continue_on_failure)
         },
     })
 }

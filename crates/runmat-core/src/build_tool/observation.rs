@@ -15,12 +15,21 @@ use std::{ops::AsyncFnMut, time::Duration};
 #[derive(Clone, Copy)]
 pub(crate) enum SerialBuildReporting {
     ReturnFirstFailure,
+    ContinueThenReturnFirstFailure,
     Observe { continue_on_failure: bool },
 }
 
 impl SerialBuildReporting {
     pub(crate) fn observes(self) -> bool {
         matches!(self, Self::Observe { .. })
+    }
+
+    pub(crate) fn for_command(continue_on_failure: bool) -> Self {
+        if continue_on_failure {
+            Self::ContinueThenReturnFirstFailure
+        } else {
+            Self::ReturnFirstFailure
+        }
     }
 }
 
@@ -78,6 +87,7 @@ impl super::SelectedBuildPlan {
         };
         let mut receipt = start.map(|start| (start, Vec::with_capacity(ordered.len())));
         let mut failed_dependencies = std::collections::HashSet::new();
+        let mut first_command_failure = None;
         let mut halted = false;
         for task in ordered {
             check()?;
@@ -103,19 +113,25 @@ impl super::SelectedBuildPlan {
                     _ => None,
                 };
                 let (result, duration) = invoke(task, group).await?;
-                let SerialBuildReporting::Observe {
-                    continue_on_failure,
-                } = reporting
-                else {
+                if matches!(reporting, SerialBuildReporting::ReturnFirstFailure) {
                     result?;
                     continue;
-                };
+                }
                 check()?;
                 match result {
                     Ok(()) => (BuildTaskRunOutcome::Completed, duration),
                     Err(error) => {
                         failed_dependencies.insert(task);
-                        halted = !continue_on_failure;
+                        if matches!(reporting, SerialBuildReporting::ContinueThenReturnFirstFailure) {
+                            // Retain the original language error, without
+                            // building a result row or re-running the task.
+                            first_command_failure.get_or_insert(error);
+                            continue;
+                        }
+                        halted = matches!(
+                            reporting,
+                            SerialBuildReporting::Observe { continue_on_failure: false }
+                        );
                         (BuildTaskRunOutcome::Failed(error), duration)
                     }
                 }
@@ -129,6 +145,9 @@ impl super::SelectedBuildPlan {
             }
         }
         check()?;
+        if let Some(error) = first_command_failure {
+            return Err(error);
+        }
         Ok(receipt.map(|(start, tasks)| {
             BuildPlanRunReceipt::observed(self.source_owner().clone(), start.elapsed(), tasks)
         }))

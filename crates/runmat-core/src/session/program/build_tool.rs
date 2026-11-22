@@ -766,6 +766,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
         runtime: RuntimeContext,
         requested: Vec<String>,
         skip: Vec<String>,
+        continue_on_failure: bool,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError> {
         self.check_selected(&runtime)?;
         if self.intent != RuntimeBuildToolIntent::Run {
@@ -777,6 +778,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
             poll_in_frame(&self.frame, &runtime, async {
                 let options = RuntimeBuildPlanRunOptions {
                     skip,
+                    continue_on_failure,
                     ..Default::default()
                 };
                 self.child
@@ -787,7 +789,7 @@ impl RuntimeAuthoredBuildPlan for AuthoredBuildTool {
                         &self.plan,
                         &requested,
                         &options,
-                        SerialBuildReporting::ReturnFirstFailure,
+                        SerialBuildReporting::for_command(options.continue_on_failure),
                     )
                     .await?;
                 self.check_selected(&runtime)

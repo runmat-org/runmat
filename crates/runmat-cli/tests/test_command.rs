@@ -62,6 +62,8 @@ plan = buildplan(localfunctions);
 plan.DefaultTasks = "make";
 plan("make").Dependencies = "prepare";
 plan("consume").Dependencies = ["prepare" "guard"];
+plan("blocked").Dependencies = "fail";
+plan("cascade").Dependencies = "blocked";
 plan("argOne").Dependencies = "argPrerequisite";
 plan("argTwo").Dependencies = "argPrerequisite";
 end
@@ -88,6 +90,15 @@ error('RunMat:BuildToolFixture:Failure','fixture task failure');
 end
 function guardTask(context)
 error('this fixture task should only be reached when not skipped');
+end
+function blockedTask(context)
+fid = fopen('blocked.txt','a');
+assert(fid >= 0);
+fprintf(fid,'%s ',context.Task.Name);
+fclose(fid);
+end
+function cascadeTask(context)
+blockedTask(context);
 end
 function consumeTask(context)
 assert(strcmp(context.Task.Name,'consume'));
@@ -172,6 +183,16 @@ end
         "all task names must be validated before execution"
     );
 
+    let blocked = project.join("blocked.txt");
+    let continue_listing = run(&["--tasks", "--continue-on-failure"]);
+    assert!(!continue_listing.status.success(), "{continue_listing:#?}");
+    let continued = run(&["cascade", "make", "--continue-on-failure"]);
+    assert_eq!(continued.status.code(), Some(1), "{continued:#?}");
+    assert!(String::from_utf8_lossy(&continued.stderr).contains("fixture task failure"));
+    assert!(!blocked.exists(), "failed dependencies must block both descendants");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
+
     let consumed = project.join("consumed.txt");
     let unknown_skip = run(&["--skip", "absent", "consume"]);
     assert_eq!(unknown_skip.status.code(), Some(1), "{unknown_skip:#?}");
@@ -235,6 +256,21 @@ end
     let language_failure = run_language("buildtool fail -buildFile '..'\n");
     assert!(!language_failure.status.success(), "{language_failure:#?}");
     assert!(String::from_utf8_lossy(&language_failure.stderr).contains("fixture task failure"));
+    let language_continue = run_language(
+        r#"
+caught = false;
+try
+    buildtool cascade guard -skip guard make -buildFile '..' -continueOnFailure
+catch e
+    caught = strcmp(e.identifier,'RunMat:BuildToolFixture:Failure');
+end
+assert(caught);
+"#,
+    );
+    assert!(language_continue.status.success(), "{language_continue:#?}");
+    assert!(!blocked.exists());
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "prepare make");
+    std::fs::remove_file(&marker).unwrap();
     let local_shadow = run_language(
         "buildtool 'local function'\nfunction buildtool(value)\nassert(strcmp(value, 'local function'));\nend\n",
     );

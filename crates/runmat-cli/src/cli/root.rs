@@ -648,6 +648,9 @@ pub enum Commands {
         /// Skip this task's actions without skipping its dependents; repeat as needed
         #[arg(long, value_name = "TASK", conflicts_with = "list")]
         skip: Vec<String>,
+        /// Continue independent tasks after a failure and still fail the build
+        #[arg(long, conflicts_with = "list")]
+        continue_on_failure: bool,
         /// Task names in request order; omit them to run Plan.DefaultTasks
         #[arg(value_name = "TASK")]
         task_names: Vec<String>,

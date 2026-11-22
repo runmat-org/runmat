@@ -71,10 +71,13 @@ impl SessionProgramService {
             let authored = compiled.author(runtime.clone(), intent)?.await?;
             match action {
                 BuildToolAction::Run(tasks) => {
-                    authored.run(runtime.clone(), tasks, Vec::new())?.await?
+                    authored.run(runtime.clone(), tasks, Vec::new(), false)?.await?
                 }
                 BuildToolAction::RunWithSkip { task_names, skip } => {
-                    authored.run(runtime.clone(), task_names, skip)?.await?
+                    authored.run(runtime.clone(), task_names, skip, false)?.await?
+                }
+                BuildToolAction::RunContinuing { task_names, skip } => {
+                    authored.run(runtime.clone(), task_names, skip, true)?.await?
                 }
                 BuildToolAction::List => {
                     for task in authored.tasks(&runtime)? {

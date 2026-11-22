@@ -68,6 +68,16 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
             },
         }),
     );
+    assert_eq!(
+        command("buildtool release -continueOnFailure smoke -skip compile"),
+        Ok(BuildToolCommand {
+            build_file: None,
+            action: BuildToolAction::RunContinuing {
+                task_names: vec!["release".into(), "smoke".into()],
+                skip: vec!["compile".into()],
+            },
+        }),
+    );
 
     for (source, expected_word) in [
         ("buildtool -tasks all", "all"),
@@ -85,6 +95,8 @@ fn buildtool_command_preserves_task_order_options_and_path_literals() {
         ("buildtool -skip -tasks", "-tasks"),
         ("buildtool -tasks -skip compile", "-skip"),
         ("buildtool -skip compile -tasks", "-tasks"),
+        ("buildtool -tasks -continueOnFailure", "-continueOnFailure"),
+        ("buildtool -continueOnFailure -tasks", "-tasks"),
     ] {
         let error = command(source).unwrap_err();
         assert_eq!(&source[error.span.start..error.span.end], expected_word);

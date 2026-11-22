@@ -1875,6 +1875,7 @@ pub trait RuntimeAuthoredBuildPlan {
         runtime: RuntimeContext,
         requested: Vec<String>,
         skip: Vec<String>,
+        continue_on_failure: bool,
     ) -> Result<RuntimeServiceFuture<Result<(), RuntimeError>>, RuntimeError>;
 }
 

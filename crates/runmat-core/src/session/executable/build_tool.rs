@@ -19,6 +19,7 @@ use runmat_value::Value;
 use crate::build_tool::{
     check_task_admission, probe_build_project, require_task_admission_workspace,
     AdmittedBuildTaskFunctions, BuildProjectAssociation, SelectedBuildFile, SelectedBuildPlan,
+    SerialBuildReporting,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::build_tool::{
@@ -243,7 +244,13 @@ impl RunMatSession {
             }
             BuildToolAction::RunWithSkip { task_names, skip } => {
                 let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
-                self.run_selected_build_plan_skipping(file, &plan, &requested, &skip, control)
+                self.run_selected_build_plan_command(file, &plan, &requested, &skip, false, control)
+                    .await?;
+                Ok(BuildToolOutcome::Ran)
+            }
+            BuildToolAction::RunContinuing { task_names, skip } => {
+                let requested = task_names.iter().map(String::as_str).collect::<Vec<_>>();
+                self.run_selected_build_plan_command(file, &plan, &requested, &skip, true, control)
                     .await?;
                 Ok(BuildToolOutcome::Ran)
             }
@@ -624,21 +631,30 @@ impl RunMatSession {
         requested: &[&str],
         control: &InvocationControl,
     ) -> Result<(), RunError> {
-        self.run_selected_build_plan_skipping(file, plan, requested, &[], control)
+        self.run_selected_build_plan_command(file, plan, requested, &[], false, control)
             .await
     }
 
-    async fn run_selected_build_plan_skipping(
+    async fn run_selected_build_plan_command(
         &mut self,
         file: &SelectedBuildFile,
         plan: &SelectedBuildPlan,
         requested: &[&str],
         skip: &[String],
+        continue_on_failure: bool,
         control: &InvocationControl,
     ) -> Result<(), RunError> {
-        self.drive_selected_build_plan(file, plan, requested, skip, None, control, false)
-            .await
-            .map(|_| ())
+        self.drive_selected_build_plan(
+            file,
+            plan,
+            requested,
+            skip,
+            None,
+            control,
+            SerialBuildReporting::for_command(continue_on_failure),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Observe one original serial execution for a future typed BuildResult.
@@ -653,9 +669,17 @@ impl RunMatSession {
         skip: &[String],
         control: &InvocationControl,
     ) -> Result<crate::build_tool::BuildPlanRunReceipt, RunError> {
-        self.drive_selected_build_plan(file, plan, requested, skip, None, control, true)
-            .await
-            .map(|receipt| receipt.expect("the admitted observer recorded this build"))
+        self.drive_selected_build_plan(
+            file,
+            plan,
+            requested,
+            skip,
+            None,
+            control,
+            SerialBuildReporting::Observe { continue_on_failure: false },
+        )
+        .await
+        .map(|receipt| receipt.expect("the admitted observer recorded this build"))
     }
 
     /// Observe the same selected graph with explicitly supplied task inputs.
@@ -675,7 +699,7 @@ impl RunMatSession {
             &[],
             Some(arguments),
             control,
-            true,
+            SerialBuildReporting::Observe { continue_on_failure: false },
         )
         .await
         .map(|receipt| receipt.expect("the admitted observer recorded this build"))
@@ -689,9 +713,8 @@ impl RunMatSession {
         skip: &[String],
         task_arguments: Option<&runmat_runtime::context::RuntimeBuildTaskArguments>,
         control: &InvocationControl,
-        observe: bool,
+        reporting: SerialBuildReporting,
     ) -> Result<Option<crate::build_tool::BuildPlanRunReceipt>, RunError> {
-        use crate::build_tool::SerialBuildReporting;
         ensure_invocation_allowed(control, &self.runtime_context)?;
         let external = control.cancellation();
         let admission = self.admit_execution(external.as_ref());
@@ -712,16 +735,13 @@ impl RunMatSession {
         let root = plan
             .root_folder()
             .ok_or_else(|| build_file_error("selected BuildFile has no captured directory"))?;
+        let observe = reporting.observes();
         runtime
             .scope(plan.drive_serial(
                 requested,
                 skip,
                 task_arguments,
-                if observe {
-                    SerialBuildReporting::Observe { continue_on_failure: false }
-                } else {
-                    SerialBuildReporting::ReturnFirstFailure
-                },
+                reporting,
                 || {
                     ensure_invocation_allowed(control, &runtime)?;
                     check_task_admission(&runtime)?;

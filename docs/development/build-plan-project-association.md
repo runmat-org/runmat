@@ -241,7 +241,14 @@ internal observation of the tasks that ran, explicit skips, and tasks
 left pending after a failure. It measures elapsed time and retains the
 original action error. Argument validation, graph admission, and
 cancellation still return errors without a receipt. The command stops
-at the first failure and returns that error.
+at the first task failure by default. Use
+[`buildtool -continueOnFailure`](https://www.mathworks.com/help/releases/R2026a/matlab/ref/buildtool.html)
+in a native script or `runmat buildtool --continue-on-failure` in the
+terminal to run the remaining independent tasks. Their effects remain
+visible. Tasks that depend on a failure, directly or indirectly, do not
+run. The command still reports the first task error; the terminal exits
+unsuccessfully. Argument errors, cancellation, and loss of the selected
+execution authority stop either form immediately.
 
 The graph receipt can now project a scalar `matlab.buildtool.BuildResult`
 in its issuing session. It exposes logical `Failed`, the measured scalar
@@ -294,8 +301,8 @@ examples cover that form; distribution across multiple actions is unverified.
 Compiled language calls still need to deliver these positions to the runner
 before those task argument forms are available in stock. Legacy calls keep the
 existing ambiguity check. The full setup/teardown report and incremental
-results remain unavailable. The separate BuildTool command retains its serial
-skip and fail-fast behavior. A Project opened for `Plan.run` must retire
+results remain unavailable. The separate BuildTool command supports serial
+skip and defaults to fail-fast. A Project opened for `Plan.run` must retire
 when that run ends; a Project retained by an approved load must remain
 open with the session. These language methods do not open a Project
 without a host grant and are unavailable on hosts that lack foreground
