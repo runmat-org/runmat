@@ -17,6 +17,11 @@ Figure and geometry owners as the other controls.
   `Parent` constructor property is an alternative to the positional
   parent. A regular Figure stays in plotting mode when its existing
   graphics owner admits the grid.
+- The opted-in Native and Browser language fixtures can create these
+  parents with `uipanel(f)` or `uipanel("Parent",f)`,
+  `uibuttongroup(f)`, and `uitab(uitabgroup(f))`. A TabGroup is not
+  itself a grid parent; use one of its Tabs. These fixture bindings do
+  not register the container constructors in stock.
 - `RowHeight` and `ColumnWidth` accept fixed sizes, weights such as
   `"2x"`, and `"fit"`. Set `Padding`, `RowSpacing` and
   `ColumnSpacing` to adjust the content area. Changing track count
@@ -87,11 +92,17 @@ data for grids containing axes or in a browser without screen coordinates.
 ## Keep the release boundary visible
 
 Before registering in stock, qualify the compiled script and actual
-presented geometry on the native and Browser hosts. Some of the supported parent types still
-need their own stock constructors. Other container classes do not yet
-provide these scroll operations. Cross-Figure transfer, complete Grid context-menu
-hit and callback qualification, and the documented callback queue policies. The
-ordinary finite managed-coordinate refusal still applies.
+presented geometry on the native and Browser hosts. The parent constructors
+above still need stock admission through their owning APIs. Other
+container classes do not yet provide these scroll operations. Cross-Figure
+transfer, Grid context-menu hit and callback behavior, and the documented
+callback queue policies still need qualification. The ordinary finite
+managed-coordinate refusal still applies.
+
+GridLayout itself does not provide `SizeChangedFcn` or
+`AutoResizeChildren`. Those are properties of other containers such as
+Panel. The grid's weighted tracks reflow from the parent viewport measured
+by the presenter.
 
 The shared Native and Browser painter can project a selected Grid scroll
 attempt without changing track sizes. It clamps pixel and edge requests to

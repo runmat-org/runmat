@@ -202,6 +202,28 @@ pub(super) async fn create_tab(
         .await
 }
 
+#[cfg(all(
+    feature = "menu-qualification",
+    any(
+        all(feature = "gui", not(target_arch = "wasm32")),
+        all(feature = "plot-web", target_arch = "wasm32")
+    )
+))]
+pub(in super::super) async fn create_grid_parent_container(
+    runtime: &RuntimeContext,
+    args: FunctionArgumentView<'_>,
+    name: &'static str,
+) -> BuiltinResult<RootedValue> {
+    let kind = match name {
+        "uipanel" => AppControlKind::Panel,
+        "uibuttongroup" => AppControlKind::ButtonGroup,
+        "uitabgroup" => tabs::default_group_kind(),
+        "uitab" => AppControlKind::Tab,
+        _ => return Err(failure(name, "not a selected app container constructor")),
+    };
+    runtime.scope(construct(runtime, args, kind, name)).await
+}
+
 #[cfg(any(
     test,
     all(
@@ -248,12 +270,6 @@ async fn construct(
     } else {
         None
     };
-    if kind == AppControlKind::Panel && parent.is_none() {
-        return Err(failure(
-            name,
-            "requires an explicit live app Figure or panel",
-        ));
-    }
     let mut modern_editor = None;
     if classic {
         kind = classic::style(args, name)?;
@@ -308,6 +324,9 @@ async fn construct(
         classic.then(classic::ControlRange::default),
         modern_editor,
     )?;
+    if matches!(kind, AppControlKind::Panel | AppControlKind::ButtonGroup) && parent.is_none() {
+        return Err(failure(name, "requires an explicit live parent"));
+    }
     require_editor_input(runtime, frame.editor_input, name)?;
     require_grid_scroll(runtime, &frame, name)?;
     let class = if classic {
@@ -407,13 +426,6 @@ async fn construct(
         }
         return fresh_passive::create(runtime, &work, prepared, name).await;
     }
-    if kind == AppControlKind::ButtonGroup {
-        return Err(failure(
-            name,
-            "ButtonGroup requires an explicit live parent",
-        ));
-    }
-
     fresh_passive::create(runtime, &work, prepared, name).await
 }
 
@@ -824,6 +836,7 @@ fn edit<'a>(
                     || matches!(
                         frame.kind,
                         AppControlKind::GridLayout
+                            | AppControlKind::Panel
                             | AppControlKind::ButtonGroup
                             | AppControlKind::Tab
                     ) =>
