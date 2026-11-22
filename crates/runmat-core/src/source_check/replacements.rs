@@ -174,20 +174,18 @@ async fn apply_on(
                 StreamedWorkspaceFileCapture::Missing | StreamedWorkspaceFileCapture::Conflict => {
                     return Err(stale());
                 }
-                StreamedWorkspaceFileCapture::Unavailable
-                    if provider.supports_local_async_workspace() =>
-                {
-                    apply_local_async(
+                StreamedWorkspaceFileCapture::Unavailable => {
+                    apply_local_transaction(
                         provider.as_ref(),
                         parent,
                         name,
                         request,
                         &check,
                         &mut check_recovery_lease,
+                        error,
                     )
                     .await?
                 }
-                StreamedWorkspaceFileCapture::Unavailable => return Err(io_failure(error)),
             }
         }
         Err(error) => return Err(io_failure(error)),
@@ -207,18 +205,29 @@ async fn apply_on(
     }
 }
 
-async fn apply_local_async(
+async fn apply_local_transaction(
     provider: &dyn FsProvider,
     parent: &Path,
     name: &Path,
     request: AnalyzerSourceEdits,
     check: impl Fn() -> io::Result<()>,
     mut check_recovery_lease: impl FnMut() -> io::Result<()>,
+    unsupported: io::Error,
 ) -> Result<WorkspacePublicationOutcome, RuntimeError> {
-    let inventory = provider
-        .capture_workspace(capture(parent.into()))
-        .await
-        .map_err(io_failure)?;
+    // A live in-process store can supply atomic revision-bound operations
+    // without exposing synchronous workspace access. Only an explicitly
+    // local async host may use the callback equivalents.
+    let local = provider.local_workspace_authority();
+    if local.is_none() && !provider.supports_local_async_workspace() {
+        return Err(io_failure(unsupported));
+    }
+    check().map_err(io_failure)?;
+    let capture_request = capture(parent.into());
+    let inventory = match local {
+        Some(local) => local.capture_local(capture_request),
+        None => provider.capture_workspace(capture_request).await,
+    }
+    .map_err(io_failure)?;
     if inventory.root != parent {
         return Err(invalid(
             "the provider returned a different source directory",
@@ -226,11 +235,18 @@ async fn apply_local_async(
     }
     let publication = prepare(inventory, parent.into(), name, request)?;
     check().map_err(io_failure)?;
-    match provider.publish_workspace(publication.clone()).await {
+    let published = match local {
+        Some(local) => local.publish_local(publication.clone()),
+        None => provider.publish_workspace(publication.clone()).await,
+    };
+    match published {
         Ok(outcome) => Ok(outcome),
         Err(error) => {
             if check_recovery_lease().is_ok() {
-                let result = provider.lookup_workspace_publication(&publication).await;
+                let result = match local {
+                    Some(local) => local.lookup_local(&publication),
+                    None => provider.lookup_workspace_publication(&publication).await,
+                };
                 if check_recovery_lease().is_ok() {
                     if let Ok(Some(outcome)) = result {
                         return Ok(outcome);

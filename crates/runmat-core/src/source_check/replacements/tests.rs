@@ -11,8 +11,19 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
     memory
         .write_project_path(&path, original.as_bytes())
         .unwrap();
+    let sibling = Path::new("/study/untouched.m");
+    memory.write_project_path(sibling, b"z = 3;\n").unwrap();
     let provider: Arc<dyn FsProvider> =
         Arc::new(SelectedFsProvider::new(Arc::new(memory.clone()), true, true).unwrap());
+    assert_eq!(
+        provider
+            .workspace_access(Path::new("/study"), true, MAX_BYTES)
+            .err()
+            .expect("ordinary memory does not expose private scratch access")
+            .kind(),
+        io::ErrorKind::Unsupported
+    );
+    assert!(provider.local_workspace_authority().is_some());
     let comma = original.find(',').unwrap();
     let end = original.find('\n').unwrap();
     let start_of_utf8 = original.find('é').unwrap();
@@ -31,10 +42,12 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
         let overlap = request(vec![comma..comma + 1, comma..comma]);
         let mid_character = request(vec![start_of_utf8 + 1..start_of_utf8 + 1]);
         for invalid in [overlap, mid_character] {
-            assert!(
-                apply_on(&provider, path.clone(), invalid, || Ok(()), || Ok(()))
-                    .await
-                    .is_err()
+            let error = apply_on(&provider, path.clone(), invalid, || Ok(()), || Ok(()))
+                .await
+                .unwrap_err();
+            assert_eq!(
+                error.identifier(),
+                Some("RunMat:CodeAnalyzer:InvalidReplacement")
             );
             assert_eq!(
                 memory.read_project_path(&path).unwrap(),
@@ -50,12 +63,12 @@ fn source_edits_check_original_bytes_and_commit_as_one_file() {
             "x = 'é'; y = 2;\n".as_bytes()
         );
         memory.write_project_path(&path, b"x = 'later';\n").unwrap();
-        assert!(
-            apply_on(&provider, path.clone(), edits(), || Ok(()), || Ok(()))
-                .await
-                .is_err()
-        );
+        let error = apply_on(&provider, path.clone(), edits(), || Ok(()), || Ok(()))
+            .await
+            .unwrap_err();
+        assert_eq!(error.identifier(), Some("RunMat:CodeAnalyzer:StaleSource"));
         assert_eq!(memory.read_project_path(&path).unwrap(), b"x = 'later';\n");
+        assert_eq!(memory.read_project_path(sibling).unwrap(), b"z = 3;\n");
     });
 }
 
