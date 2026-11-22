@@ -2105,7 +2105,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         3,
     ))
     .unwrap();
-    let [risk, net] = measure(
+    let [risk, net_returns] = measure(
         &runtime,
         &flat_risk,
         weights.as_ref().unwrap().value(),
@@ -2117,7 +2117,7 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
     check(buys, [2, 2], &[0.275, 0., 0., 0.0625]);
     check(sells, [2, 2], &[0., 0.275, 0.0625, 0.]);
     check(risk, [2, 1], &[0., 0.]);
-    check(net, [2, 1], &[0.19140625, 0.236328125]);
+    check(net_returns, [2, 1], &[0.19140625, 0.236328125]);
     let flat_targets = [
         flat_risk.value().clone(),
         tensor([2, 1], &[0., 0.1]),
