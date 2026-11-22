@@ -167,14 +167,23 @@ publish staged edits. Download into private staging with a
 and SHA-256 match the manifest. For uploads, provide bounded ranges from the
 selected file through `WorkspaceUploadSource`. Use `WorkspacePublicationTranscript`
 to seal the exact ordered edit pages for finish and receipt lookup. Signed
-storage requests carry no project credentials. This transport is independent
-of the ordinary `createRemoteFsProvider` and requires the streamed server routes.
+storage requests carry no project credentials. The server must enable its
+streamed workspace routes.
 
-To use this transport from Wasm, install `createWorkspaceTransferBindings(transport)`
-as `fsProvider.workspaceTransfer` on the same selected project provider. Transfer
-one acknowledged byte part at a time if the filesystem owner runs in another
-worker. Preserve the original provider generation and retire the operation when
-its `AbortSignal` fires. The Wasm part limit is independent of storage multipart size.
+For hosted Wasm sessions, pass `selectedWorkspace: { projectId, scratch }` to
+`createRemoteFsProvider` along with the matching project URL and bearer token.
+The host supplies the selected project's disposable scratch lease; the SDK
+does not allocate whole workspaces or choose a scratch directory. Retiring
+the lease cancels the original workspace transfer. The provider does not
+offer the retired inline capture and publication methods. Ordinary file I/O
+does not require this option. Checked source drafts still require their
+separately selected draft authority.
+
+Custom hosts can install `createWorkspaceTransferBindings(transport, scratch)`
+as `fsProvider.workspaceTransfer` on the provider for the same project.
+When bridging to another worker, transfer one acknowledged byte part at a
+time under the original operation's abort signal. The Wasm part limit is
+independent of storage multipart size.
 
 `createInMemoryFsProvider({ initialFiles })` seeds a ready-to-use tree, creating parent directories for nested seed paths. Later `writeFile` calls still require an existing parent directory; use `createDirAll` explicitly when needed.
 

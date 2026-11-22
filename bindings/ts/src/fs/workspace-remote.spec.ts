@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRemoteFsProvider, createRemoteWorkspaceTransport } from "./remote.js";
-import { encodeWorkspace, decodeWorkspace, encodeStreamedWorkspace, decodeStreamedWorkspace } from "./workspace-codec.js";
+import { decodeWorkspace, encodeStreamedWorkspace, decodeStreamedWorkspace } from "./workspace-codec.js";
 import { streamedWorkspaceSchemas, WorkspacePublicationTranscript, workspaceDigest } from "./workspace-streamed-contracts.js";
-import { createWorkspaceTransferBindings } from "./workspace-wasm.js";
 import { MAX_WORKSPACE_HOST_PART_BYTES } from "../generated/fea-workspace-contracts.js";
-import type { WorkspaceCaptureRequest } from "../generated/fea-workspace-contracts.js";
-const capture: WorkspaceCaptureRequest = { root: "/", excluded_subtrees: [], max_files: 100, max_bytes: 10000 };
+import type { RunMatWorkspaceScratchBacking } from "./provider-types.js";
 const revision = new Array(32).fill(1);
 afterEach(() => vi.unstubAllGlobals());
 describe("remote workspace transport", () => {
@@ -42,31 +40,27 @@ describe("remote workspace transport", () => {
     const provider = createRemoteFsProvider({ baseUrl: "https://api.example/v1/projects/project" });
     await expect(provider.readMany!(["/main.m"])).rejects.toThrow(/403/);
   });
-  it("uses the existing protected project transport and closed binary contract", async () => {
-    const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      expect(init?.method).toBe("POST");
-      expect(init?.headers).toEqual(expect.objectContaining({ Authorization: "Bearer token", "X-RunMat-Client": "remote-fs", "X-Project-Policy": "policy", "Content-Type": "application/cbor" }));
-      expect(decodeWorkspace(new Uint8Array(init?.body as ArrayBuffer))).toEqual(capture);
-      return new Response(new Uint8Array(encodeWorkspace({ root: "/", excluded_subtrees: [], revision,
-        files: [{ path: "main.fea", version: "v", bytes: new Uint8Array([128,255]), readonly: true }] })).buffer);
-    });
+  it("does not expose retired inline capabilities or infer a selected project", () => {
+    const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    const provider = createRemoteFsProvider({ baseUrl: "https://api.example/v1/projects/project", authToken: "token", headers: { "X-Project-Policy": "policy" } });
-    const snapshot = await provider.captureWorkspace!(capture);
-    expect(fetch.mock.calls[0]?.[0]).toBe("https://api.example/v1/projects/project/collaboration/workspace/capture");
-    expect(snapshot.files[0]?.bytes).toEqual(new Uint8Array([128,255]));
-    expect(snapshot.files[0]?.readonly).toBe(true);
-  });
-  it("propagates authorization failures and rejects unknown response variants", async () => {
-    const fetch = vi.fn().mockResolvedValueOnce(new Response("denied", { status: 403 }))
-      .mockResolvedValueOnce(new Response(new Uint8Array(encodeWorkspace({ type: "overwrite_without_check" })).buffer));
-    vi.stubGlobal("fetch", fetch);
-    const provider = createRemoteFsProvider({ baseUrl: "https://api.example/v1/projects/project" });
-    await expect(provider.captureWorkspace!(capture)).rejects.toThrow(/403/);
-    const id = [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] as const;
-    const digest = [...revision] as [number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number];
-    await expect(provider.publishWorkspace!({ id: [...id], root: "/", excluded_subtrees: [], expected_revision: digest, edits: [] })).rejects.toThrow();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    const projectId = `proj_${"a".repeat(32)}`;
+    const baseUrl = `https://api.example/v1/projects/${projectId}`;
+    const provider = createRemoteFsProvider({ baseUrl, authToken: "token" });
+    expect(provider.captureWorkspace).toBeUndefined();
+    expect(provider.publishWorkspace).toBeUndefined();
+    expect(provider.lookupWorkspacePublication).toBeUndefined();
+    expect(provider.workspaceTransfer).toBeUndefined();
+    const scratch = { retired: new AbortController().signal, open: vi.fn() };
+    expect(() => createRemoteFsProvider({ baseUrl, selectedWorkspace: { projectId, scratch } }))
+      .toThrow(/selected authenticated project/);
+    expect(() => createRemoteFsProvider({ baseUrl, authToken: "token",
+      selectedWorkspace: { projectId: `proj_${"b".repeat(32)}`, scratch } }))
+      .toThrow(/selected authenticated project/);
+    expect(() => createRemoteFsProvider({ baseUrl, authToken: "token", headers: { Cookie: "bypass" },
+      selectedWorkspace: { projectId, scratch } })).toThrow(/selected authenticated project/);
+    expect(() => createRemoteFsProvider({ baseUrl, authToken: "token",
+      selectedWorkspace: { projectId, scratch: undefined! } })).toThrow(/disposable scratch/);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -201,7 +195,8 @@ describe("streamed remote workspace transport", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(selected.retain(key)).rejects.toThrow(/scope is no longer selected/);
     nextScope = key.start.selection;
-    await expect(selected.confirm({ ...key, finish: { ...key.finish, id: Array(16).fill(4) } }))
+    const differentFinish = streamedWorkspaceSchemas.finish.parse({ ...key.finish, id: Array(16).fill(4) });
+    await expect(selected.confirm({ ...key, finish: differentFinish }))
       .rejects.toThrow(/differs from the original publication/);
     expect(fetch).not.toHaveBeenCalled();
 
@@ -237,6 +232,38 @@ describe("streamed remote workspace transport", () => {
     reply(response(null));
     await rejected;
     expect(fetch.mock.calls.map(([url]) => url.split("/workspace/").at(-1))).toEqual(["authority", "publication/seal/retain"]);
+  });
+
+  it("revokes pending control and scratch through the original selected provider", async () => {
+    const controller = new AbortController();
+    let release!: (value: RunMatWorkspaceScratchBacking) => void;
+    const open = vi.fn((_signal: AbortSignal) => new Promise<RunMatWorkspaceScratchBacking>(resolve => { release = resolve; }));
+    const bridge = createRemoteFsProvider({ ...sealOptions, selectedWorkspace: {
+      projectId: sealProject, scratch: { retired: controller.signal, open },
+    } }).workspaceTransfer!;
+    let reply!: (value: Response) => void;
+    let requested!: (signal: AbortSignal) => void;
+    const dispatched = new Promise<AbortSignal>(resolve => { requested = resolve; });
+    const fetch = vi.fn(async (_url: unknown, init: RequestInit) => {
+      requested(init.signal!);
+      return new Promise<Response>(resolve => { reply = resolve; });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const signal = new AbortController().signal;
+    const assertManifest = expect(bridge.manifest({ selection, cursor: null }, signal)).rejects.toThrow(/retired/);
+    const assertScratch = expect(bridge.transactionScratch!.open(signal)).rejects.toThrow(/retired/);
+    expect(open).toHaveBeenCalledWith(signal);
+    const sentSignal = await dispatched;
+    controller.abort(new Error("original workspace retired"));
+    expect(sentSignal.aborted).toBe(true);
+    reply(response({ type: "missing_root", revision }));
+    const close = vi.fn();
+    release({ maximumBytes: 1, size: () => 0, readAt: () => 0, writeAt: () => 0, flush() {}, close });
+    await assertManifest;
+    await assertScratch;
+    expect(close).toHaveBeenCalledOnce();
+    await expect(bridge.manifest({ selection, cursor: null }, signal)).rejects.toThrow(/retired/);
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("uses exact 64-bit CBOR integers and reads bounded typed manifest frames", async () => {
@@ -303,39 +330,95 @@ describe("streamed remote workspace transport", () => {
     expect(decodeStreamedWorkspace(new Uint8Array(fetch.mock.calls[5][1].body))).toEqual({ session_id: "session", chunk_count: 2 });
   });
 
-  it("moves one acknowledged Wasm part at a time without changing storage multipart geometry", async () => {
+  it("captures and publishes through the selected remote filesystem without an inline DTO", async () => {
     const maximum = MAX_WORKSPACE_HOST_PART_BYTES;
     const bytes = new Uint8Array(maximum + 1).fill(7);
     const content = { size: bytes.length, sha256: workspaceDigest(bytes) };
+    const manifestRevision = revision as typeof content.sha256;
+    const manifest = { revision: manifestRevision, entries: [{ path: "main.m", version: "pinned", content, readonly: false }], next: null };
+    const start = streamedWorkspaceSchemas.publicationStart.parse({
+      id: Array(16).fill(5), selection, expected_revision: manifestRevision,
+    });
+    const published = { type: "published", receipt: { id: start.id, revision: Array(32).fill(9) } };
     const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ type: "page", page: manifest }))
       .mockResolvedValueOnce(response({ download_url: "https://storage.example/download" }))
       .mockResolvedValueOnce(new Response(bytes.buffer))
       .mockResolvedValueOnce(response({ session_id: "session", chunk_size_bytes: bytes.length }))
       .mockResolvedValueOnce(response({ index: 0, upload_url: "https://storage.example/upload", headers: [] }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
-      .mockResolvedValueOnce(response({ stage_id: "session", content }));
+      .mockResolvedValueOnce(response({ stage_id: "session", content }))
+      .mockResolvedValueOnce(response({ next: 0 }))
+      .mockResolvedValueOnce(response({ next: 1 }))
+      .mockResolvedValueOnce(response(published))
+      .mockResolvedValueOnce(response(published));
     vi.stubGlobal("fetch", fetch);
-    const bridge = createWorkspaceTransferBindings(transport());
-    const download = await bridge.openDownload({ selection, revision: revision as typeof content.sha256,
-      path: "main.m", version: "pinned" }, content, new AbortController().signal);
+    const retired = new AbortController();
+    const backing = { maximumBytes: bytes.length, size: () => 0, readAt: vi.fn(), writeAt: vi.fn(), flush: vi.fn(), close: vi.fn() };
+    const open = vi.fn().mockResolvedValue(backing);
+    const options = { ...sealOptions, headers: { "X-Project-Policy": "original" }, selectedWorkspace: {
+      projectId: sealProject, scratch: { retired: retired.signal, open },
+    } };
+    const provider = createRemoteFsProvider(options);
+    options.baseUrl = `https://api.example/v1/projects/${otherSealProject}`;
+    options.authToken = "stale replacement";
+    options.headers["X-Project-Policy"] = "replacement";
+    const bridge = provider.workspaceTransfer!;
+    expect(bridge.transactionScratch?.retired).toBe(retired.signal);
+    const signal = new AbortController().signal;
+    expect(await bridge.transactionScratch!.open(signal)).toBe(backing);
+    expect(open).toHaveBeenCalledWith(signal);
+    await expect(bridge.manifest({ selection, cursor: null }, signal)).resolves.toEqual({ type: "page", page: manifest });
+    const read = { selection, revision: manifest.revision, path: "main.m", version: "pinned" };
+    const suppliedRead = structuredClone(read);
+    const pendingDownload = bridge.openDownload(suppliedRead, content, signal);
+    suppliedRead.version = "retargeted";
+    const download = await pendingDownload;
     const first = await download.next(maximum);
     expect(first).toEqual(bytes.slice(0, maximum));
     expect(await download.next(maximum)).toEqual(Uint8Array.of(7));
     expect(await download.next(maximum)).toBeNull();
 
-    const controller = new AbortController();
-    const upload = await bridge.openUpload(content, controller.signal);
+    const upload = await bridge.openUpload(content, signal);
     const demand = await upload.demand();
     expect(demand).toEqual({ offset: 0, length: maximum });
     await upload.write(demand.offset, bytes.slice(0, maximum));
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(4);
     const last = await upload.demand();
     expect(last).toEqual({ offset: maximum, length: 1 });
     await upload.write(last.offset, bytes.slice(maximum));
-    await expect(upload.finish()).resolves.toEqual({ stage_id: "session", content });
-    expect(fetch.mock.calls[4][1]).toMatchObject({ method: "PUT", credentials: "omit" });
-    expect(new Uint8Array(fetch.mock.calls[4][1].body)).toEqual(bytes);
-    expect(decodeStreamedWorkspace(new Uint8Array(fetch.mock.calls[5][1].body))).toEqual({ session_id: "session", chunk_count: 1 });
+    const staged = await upload.finish();
+    expect(staged).toEqual({ stage_id: "session", content });
+    const edits = streamedWorkspaceSchemas.append.parse({
+      id: start.id, start: 0, edits: [{ type: "write", path: "main.m", upload: staged }],
+    });
+    const transcript = new WorkspacePublicationTranscript(start);
+    transcript.append(edits);
+    const finish = transcript.finish();
+    await expect(bridge.startPublication(start, signal)).resolves.toEqual({ next: 0 });
+    await expect(bridge.appendPublication(edits, signal)).resolves.toEqual({ next: 1 });
+    await expect(bridge.finishPublication(finish, signal)).resolves.toEqual(published);
+    await expect(bridge.lookupPublication(finish, signal)).resolves.toEqual(published);
+    const controls = fetch.mock.calls.filter(([input]) => typeof input === "string");
+    expect(controls.map(([url]) => url.split("/workspace/").at(-1))).toEqual([
+      "manifest", "content/read", "content/start", "content/chunk", "content/complete",
+      "publication/start", "publication/append", "publication/finish", "publication/lookup",
+    ]);
+    for (const [url, init] of controls) {
+      expect(url).toContain(`/projects/${sealProject}/`);
+      expect(init).toMatchObject({
+        credentials: "omit", redirect: "error", headers: { Authorization: "Bearer project-secret", "X-Project-Policy": "original" },
+      });
+    }
+    const frames = controls.map(([, init]) => decodeStreamedWorkspace(new Uint8Array(init.body)));
+    expect(frames[1]).toEqual(read);
+    expect(frames[4]).toEqual({ session_id: "session", chunk_count: 1 });
+    expect(frames.slice(5)).toEqual([start, edits, finish, finish]);
+    expect(fetch.mock.calls[2][1]).toMatchObject({ method: "GET", credentials: "omit" });
+    expect(fetch.mock.calls[2][1].headers).toBeUndefined();
+    expect(fetch.mock.calls[5][1]).toMatchObject({ method: "PUT", credentials: "omit" });
+    expect([...fetch.mock.calls[5][1].headers.entries()]).toEqual([]);
+    expect(new Uint8Array(fetch.mock.calls[5][1].body)).toEqual(bytes);
   });
 
   it("seals the same ordered transcript as the Rust workspace contract", () => {

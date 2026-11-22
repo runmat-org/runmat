@@ -15,7 +15,7 @@ export {
 export { createDefaultFsProvider } from "./default.js";
 export {
   createRemoteFsProvider, createRemoteWorkspaceTransport,
-  type RemoteProviderOptions, type RemoteWorkspaceProviderOptions,
+  type RemoteFsProviderOptions, type RemoteProviderOptions, type RemoteWorkspaceProviderOptions,
 } from "./remote.js";
 export {
   WorkspaceUploadCompletionError,
