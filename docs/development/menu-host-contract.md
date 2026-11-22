@@ -140,6 +140,14 @@ that input owns focus. The presenter uses the acknowledged field's visible
 geometry for placement. A key supplies no pointer or primary display
 coordinates.
 
+On the selected host, use `set(ax, 'ContextMenu', cm)` and
+`get(ax, 'ContextMenu')` with an ordinary `axes` or `gca` result.
+`UIContextMenu` is the legacy property name. These calls resolve the
+published alias to the exact live Axes on its original Figure. They do not
+look up a replacement in the current Figure. The menu must belong to the
+same Figure; use `set(ax, 'ContextMenu', [])` to detach it. The same
+single-property route exposes `HitTest` and `PickableParts`.
+
 An unambiguous, direct Cartesian Axes with no visible series or world-text
 overlay uses the viewport that the shared renderer just painted. The Runtime
 resolves the exact live Axes in that scene. `PickableParts` defaults to `all`
@@ -332,11 +340,13 @@ For native acceptance, use the ordinary GUI CLI built with
    relative to the primary display. Verify the popup uses the callback's
    resulting menu rows. Detach the menu, then confirm the same hit does not
    dispatch again. Repeat with a handle-plus-extra-arguments callback cell.
-3. On an ordinary `figure`, attach a ContextMenu without a menu bar or any
-   controls. Right-click an eligible target and confirm its callable receives
-   the ordinary empty event. Close each window and confirm no retained queue
-   or context attachment survives. Run the stock CLI separately to verify
-   the qualification-only names are absent.
+3. On an ordinary `figure`, create `ax = axes;` and attach a ContextMenu
+   with `set(ax, 'ContextMenu', cm)`, without a menu bar or any controls.
+   Right-click the unambiguous Axes interior and confirm its callable
+   receives the ordinary empty event. Turn off `HitTest` and confirm the
+   Axes menu does not open. Close each window and confirm no retained
+   queue or context attachment survives. Run the stock CLI separately
+   to verify the qualification-only names are absent.
 
 Native and Browser `drawnow` use the existing callback driver and preserve
 the active frame while an admitted child runs. The original workspace is

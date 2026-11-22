@@ -1839,14 +1839,37 @@ mod tests {
                 ..event
             };
             let axes = axes_graphics_receiver(figure, 0).unwrap().unwrap();
+            let axes_alias = futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                &runtime, "gca", std::slice::from_ref(&numeric), 1,
+            )).unwrap();
+            let Value::Num(axis_number) = axes_alias.value() else {
+                panic!("ordinary gca must retain its published numeric alias");
+            };
+            assert!(axes_receiver_for_alias(*axis_number as u64).unwrap().shares_lease(&axes));
             let axes_value = graphics_receiver_object(axes.clone()).unwrap().unwrap();
-            let set_axis = |property: &'static str, value: Value| {
-                futures::executor::block_on(super::super::super::properties::set_receiver_properties_with_runtime(
-                    Some(&runtime), &axes_value,
-                    FunctionArgumentView::from_slice(&[Value::from(property), value]),
-                    "set",
+            let set_axis_as = |owner: &RuntimeContext, property: &'static str, value: Value| {
+                futures::executor::block_on(crate::call_builtin_sequence_async_with_outputs_in_context(
+                    owner, "set", &[axes_alias.value().clone(), Value::from(property), value], 0,
                 ))
             };
+            let set_axis = |property, value| set_axis_as(&runtime, property, value);
+            let get_axis = |owner: &RuntimeContext, value: &Value, property| {
+                futures::executor::block_on(crate::call_builtin_async_with_outputs_in_context(
+                    owner, "get", &[value.clone(), Value::from(property)], 1,
+                )).map(|result| result.value().clone())
+            };
+            let read_axes = |property| get_axis(&runtime, axes_alias.value(), property).unwrap();
+            assert!(matches!(read_axes("ContextMenu"), Value::ObjectArray(array) if array.is_empty()));
+            let scene_before_refusal = select(&axes_value).scene_lease().clone();
+            assert!(set_axis_as(&foreign, "ContextMenu", context.value().clone()).is_err());
+            assert!(get_axis(&foreign, axes_alias.value(), "ContextMenu").is_err());
+            assert!(set_axis("ContextMenu", app_open.value().clone()).is_err());
+            assert!(scene_before_refusal.shares_lease(select(&axes_value).scene_lease()));
+            set_axis("ContextMenu", context.value().clone()).unwrap();
+            assert_eq!(get_axis(&runtime, &axes_value, "ContextMenu").unwrap(), *context.value());
+            let empty = Tensor::new(Vec::new(), vec![0, 0]).unwrap();
+            set_axis("ContextMenu", Value::Tensor(empty)).unwrap();
+            assert!(matches!(read_axes("UIContextMenu"), Value::ObjectArray(array) if array.is_empty()));
             set_axis("UIContextMenu", context.value().clone()).unwrap();
             let classic_children = futures::executor::block_on(
                 crate::call_builtin_sequence_async_with_outputs_in_context(
@@ -1862,7 +1885,6 @@ mod tests {
                 .any(|child| select(child).receiver().shares_lease(&axes)));
             let recipient = || app_menu::axes_context_recipient(registry().figures.get(&figure).unwrap(), 0).unwrap();
             assert!(recipient().shares_lease(&axes), "the R2026a default captures the Axes itself");
-            let read_axes = |property| futures::executor::block_on(super::super::super::properties::get_receiver_properties(&axes_value, Some(property), "get")).unwrap().unwrap();
             assert_eq!(read_axes("PickableParts"), Value::CharArray(runmat_value::CharArray::new_row("all")));
             assert_eq!(read_axes("ContextMenu"), context.value().clone());
             assert_eq!(read_axes("UIContextMenu"), context.value().clone());
@@ -2049,6 +2071,8 @@ mod tests {
             let (ingress, payload) = project();
             let closing = ingress.request_menu_fixture(event, payload).unwrap();
             close_figure(Some(figure)).unwrap();
+            assert!(get_axis(&runtime, axes_alias.value(), "ContextMenu").is_err());
+            assert!(set_axis("ContextMenu", app_open.value().clone()).is_err());
             futures::executor::block_on(queue.process()).unwrap();
             assert_eq!(
                 futures::executor::block_on(closing),

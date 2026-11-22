@@ -34,17 +34,42 @@ fn is_context_menu_name(name: &str) -> bool {
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
-fn is_context_menu_property(value: &Value) -> bool {
+fn matches_context_property(value: &Value, predicate: fn(&str) -> bool) -> bool {
     match value {
-        Value::String(name) => name.as_str().is_some_and(is_context_menu_name),
-        Value::CharArray(name) if matches!(name.data().len(), 11 | 13) => name
+        Value::String(name) => name.as_str().is_some_and(predicate),
+        Value::CharArray(name) if matches!(name.data().len(), 7 | 11 | 13) => name
             .try_row_string()
             .ok()
             .flatten()
             .as_deref()
-            .is_some_and(is_context_menu_name),
+            .is_some_and(predicate),
         _ => false,
     }
+}
+
+#[cfg(any(test, feature = "menu-qualification"))]
+fn is_axes_context_name(name: &str) -> bool {
+    is_context_menu_name(name) || is_context_pickability(name)
+}
+
+/// Ordinary axes() and gca() return published numeric aliases. For this
+/// property family, resolve the issuer's live lease rather than decoding an
+/// alias as a Figure/Axes coordinate or consulting the current Figure.
+#[cfg(any(test, feature = "menu-qualification"))]
+fn select_context_axes_alias(
+    value: &Value,
+    builtin: &'static str,
+) -> BuiltinResult<Option<GraphicsPropertySelection>> {
+    let Some(alias) = super::super::op_common::handles::numeric_handle_scalar(value) else {
+        return Ok(None);
+    };
+    if !alias.is_finite() || alias <= 0.0 || alias >= u64::MAX as f64 || alias.fract() != 0.0 {
+        return Ok(None);
+    }
+    super::super::state::axes_receiver_for_alias(alias as u64)
+        .map(GraphicsPropertySelection::capture)
+        .transpose()
+        .map_err(|error| map_figure_error(builtin, error))
 }
 
 pub(super) fn property_unavailable(builtin: &'static str) -> crate::RuntimeError {
@@ -97,7 +122,14 @@ pub(crate) async fn get_receiver_properties(
     property: Option<&str>,
     builtin: &'static str,
 ) -> BuiltinResult<Option<Value>> {
-    let Some(selection) = select(value, builtin)? else {
+    let selection = select(value, builtin)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let selection = if selection.is_none() && property.is_some_and(is_axes_context_name) {
+        select_context_axes_alias(value, builtin)?
+    } else {
+        selection
+    };
+    let Some(selection) = selection else {
         return Ok(None);
     };
     #[cfg(any(test, feature = "menu-qualification"))]
@@ -250,7 +282,17 @@ pub(crate) async fn set_receiver_properties_with_runtime(
     args: crate::call::FunctionArgumentView<'_>,
     builtin: &'static str,
 ) -> BuiltinResult<Option<()>> {
-    let Some(selection) = select(value, builtin)? else {
+    let selection = select(value, builtin)?;
+    #[cfg(any(test, feature = "menu-qualification"))]
+    let selection = if selection.is_none()
+        && args.len() == 2
+        && matches_context_property(&args[0], is_axes_context_name)
+    {
+        select_context_axes_alias(value, builtin)?
+    } else {
+        selection
+    };
+    let Some(selection) = selection else {
         return Ok(None);
     };
     #[cfg(any(test, feature = "menu-qualification"))]
@@ -273,7 +315,7 @@ pub(crate) async fn set_receiver_properties_with_runtime(
     }
     #[cfg(any(test, feature = "menu-qualification"))]
     if args.len() == 2
-        && is_context_menu_property(&args[0])
+        && matches_context_property(&args[0], is_context_menu_name)
         && is_menu_attachment_target(value, &selection)
     {
         super::super::state::app_menu::set_attachment_property(runtime, &selection, &args[1])
@@ -374,5 +416,5 @@ async fn complete_selected_property(
 #[cfg(any(test, feature = "menu-qualification"))]
 fn is_axes_context_pickability(selection: &GraphicsPropertySelection, property: &str) -> bool {
     matches!(selection.receiver().kind(), GraphicsReceiverKind::Axes { .. })
-        && (property.eq_ignore_ascii_case("HitTest") || property.eq_ignore_ascii_case("PickableParts"))
+        && is_context_pickability(property)
 }
