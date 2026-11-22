@@ -323,6 +323,31 @@ pub(crate) fn real_unary_shader(op: UnaryOpCode, precision: NumericPrecision) ->
     } else if let Some(body) = logarithm_body {
         helpers = super::logarithms::helpers(precision);
         body.to_owned()
+    } else if matches!(
+        op,
+        UnaryOpCode::StudentTMean | UnaryOpCode::StudentTVariance
+    ) {
+        let nan = match precision {
+            NumericPrecision::F32 => "bitcast<f32>(0x7fc00000u)",
+            NumericPrecision::F64 => "runmat_f64_from_words(0u, 0x7ff80000u)",
+        };
+        if matches!(op, UnaryOpCode::StudentTMean) {
+            format!("if a > {ty}(1.0) {{ return {ty}(0.0); }} return {nan};")
+        } else {
+            let normal_limit = match precision {
+                // Above this value the correctly rounded Single variance is
+                // one. Subtracting 2 in f32 there can round the denominator
+                // first and push the quotient onto the wrong side of one.
+                NumericPrecision::F32 => "a > 33554432.0",
+                NumericPrecision::F64 => {
+                    "runmat_f64_high(a) == 0x7ff00000u && runmat_f64_low(a) == 0u"
+                }
+            };
+            format!(
+                "if {normal_limit} {{ return {ty}(1.0); }} \
+                 if a > {ty}(2.0) {{ return a / (a - {ty}(2.0)); }} return {nan};"
+            )
+        }
     } else if matches!(op, UnaryOpCode::Spacing) {
         match precision {
             NumericPrecision::F32 => r#"
@@ -390,6 +415,8 @@ pub(crate) fn real_unary_requires_ieee_words(op: UnaryOpCode) -> bool {
             | UnaryOpCode::Round
             | UnaryOpCode::Erfcinv
             | UnaryOpCode::Spacing
+            | UnaryOpCode::StudentTMean
+            | UnaryOpCode::StudentTVariance
     )
 }
 
@@ -397,7 +424,7 @@ pub(crate) fn real_unary_requires_ieee_words(op: UnaryOpCode) -> bool {
 mod real_unary_tests {
     use super::*;
 
-    const OPS: [UnaryOpCode; 40] = [
+    const OPS: [UnaryOpCode; 42] = [
         UnaryOpCode::Sin,
         UnaryOpCode::Cos,
         UnaryOpCode::Abs,
@@ -438,6 +465,8 @@ mod real_unary_tests {
         UnaryOpCode::Round,
         UnaryOpCode::Erfcinv,
         UnaryOpCode::Spacing,
+        UnaryOpCode::StudentTMean,
+        UnaryOpCode::StudentTVariance,
     ];
 
     #[test]

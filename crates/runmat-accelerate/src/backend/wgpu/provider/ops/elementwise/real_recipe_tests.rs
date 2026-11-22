@@ -170,6 +170,7 @@ fn scalar_recipe_requires_one_enabled_uniform_binding_before_effects() {
 
 async fn qualify(provider: &'static WgpuProvider, len: usize) {
     exponentials::qualify(provider, false).await;
+    qualify_student_t(provider, false).await;
     let values = vec![4.0_f32; len];
     let input = provider
         .upload_numeric_raw(&HostNumericTensorView {
@@ -242,6 +243,141 @@ async fn qualify(provider: &'static WgpuProvider, len: usize) {
         );
     }
     input.allocation_lease().validate_live().unwrap();
+}
+
+async fn qualify_student_t(provider: &'static WgpuProvider, double: bool) {
+    let values = [
+        f64::NEG_INFINITY,
+        f64::NAN,
+        0.0,
+        0.5,
+        1.0,
+        1.5,
+        2.0,
+        f64::from(f32::from_bits(2.0_f32.to_bits() + 1)),
+        4.5,
+        33_554_432.0,
+        33_554_436.0,
+        f64::INFINITY,
+    ];
+    let single = values.map(|value| value as f32);
+    let input = provider
+        .upload_numeric_raw(&HostNumericTensorView {
+            data: if double {
+                HostNumericDataView::F64(&values)
+            } else {
+                HostNumericDataView::F32(&single)
+            },
+            shape: &[2, 1, 6],
+            storage: GpuTensorStorage::Real,
+        })
+        .unwrap();
+    let plan = |input: &GpuTensorHandle, operation| {
+        ProviderRealElementwiseRecipe::plan(
+            provider,
+            ProviderRealElementwiseRequest {
+                operation,
+                source: source_representation(input).unwrap(),
+                source_buffer_bytes: input.physical().requested_bytes(),
+            },
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let mean = plan(&input, Operation::StudentTMean)
+        .execute(&input)
+        .await
+        .unwrap();
+    let variance = plan(&input, Operation::StudentTVariance)
+        .execute_protected(&input, &[&mean.output])
+        .await
+        .unwrap();
+    assert!(!mean.output.shares_allocation_with(&variance.output));
+    for (variance, output) in [(false, mean), (true, variance)] {
+        assert!(!output.output.shares_allocation_with(&input));
+        assert_eq!(output.output.shape(), input.shape());
+        assert_eq!(
+            output.output.physical().element_type(),
+            input.physical().element_type()
+        );
+        assert_eq!(output.observed.dispatches, 1);
+        let downloaded = provider.download_numeric(&output.output).await.unwrap();
+        let actual = match downloaded.data {
+            HostNumericDataOwned::F64(values) if double => values,
+            HostNumericDataOwned::F32(values) if !double => {
+                values.into_iter().map(f64::from).collect()
+            }
+            _ => panic!("resident Student-t class must match its input"),
+        };
+        assert_eq!(actual.len(), values.len());
+        for (index, actual) in actual.into_iter().enumerate() {
+            let nu = if double {
+                values[index]
+            } else {
+                f64::from(single[index])
+            };
+            if !variance {
+                if nu > 1.0 {
+                    assert_eq!(actual.to_bits(), 0.0_f64.to_bits());
+                } else {
+                    assert!(actual.is_nan());
+                }
+            } else if nu == f64::INFINITY || (!double && nu > 33_554_432.0) {
+                assert_eq!(actual, 1.0);
+            } else if nu > 2.0 {
+                let expected = nu / (nu - 2.0);
+                let tolerance = if double { 2e-12 } else { 3e-7 };
+                assert!((actual - expected).abs() <= tolerance * expected);
+            } else {
+                assert!(actual.is_nan());
+            }
+        }
+    }
+    // An empty N-D array still returns two shaped, distinct resident arrays.
+    // The provider owns each result without a numeric transfer or GPU launch.
+    let empty = provider
+        .upload_numeric_raw(&HostNumericTensorView {
+            data: if double {
+                HostNumericDataView::F64(&[])
+            } else {
+                HostNumericDataView::F32(&[])
+            },
+            shape: &[2, 0, 3],
+            storage: GpuTensorStorage::Real,
+        })
+        .unwrap();
+    let empty_mean = plan(&empty, Operation::StudentTMean)
+        .execute(&empty)
+        .await
+        .unwrap();
+    let empty_variance = plan(&empty, Operation::StudentTVariance)
+        .execute_protected(&empty, &[&empty_mean.output])
+        .await
+        .unwrap();
+    assert!(!empty_mean
+        .output
+        .shares_allocation_with(&empty_variance.output));
+    for result in [empty_mean, empty_variance] {
+        assert!(!result.output.shares_allocation_with(&empty));
+        assert_eq!(result.output.shape(), &[2, 0, 3]);
+        assert_eq!(
+            result.output.physical().element_type(),
+            empty.physical().element_type()
+        );
+        assert_eq!(result.output.physical().element_capacity(), 0);
+        assert_eq!(result.observed.dispatches, 0);
+        assert_eq!(result.observed.queue_submissions, 0);
+        assert_eq!(result.observed.uniform_allocations, 0);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+#[ignore = "requires controlled binary64 IEEE-word features and RUNMAT_WGPU_FORCE_PRECISION=f64"]
+async fn actual_double_student_t_keeps_native_moments_and_shape() {
+    let provider = owner().await;
+    provider.require_ieee_words(NumericPrecision::F64).unwrap();
+    qualify_student_t(provider, true).await;
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), tokio::test)]
@@ -323,6 +459,8 @@ async fn native_class_mul_max_share_ordinary_scalar_physical_execution() {
                 Operation::ScalarAdd { .. }
                 | Operation::Sqrt
                 | Operation::Spacing
+                | Operation::StudentTMean
+                | Operation::StudentTVariance
                 | Operation::Expm1
                 | Operation::UnaryMath(_)
                 | Operation::FloatingCast { .. }

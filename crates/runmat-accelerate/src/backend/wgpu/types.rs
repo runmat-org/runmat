@@ -64,6 +64,8 @@ pub enum UnaryOpCode {
     Round = 37,
     Erfcinv = 38,
     Spacing = 39,
+    StudentTMean = 40,
+    StudentTVariance = 41,
 }
 
 #[derive(Clone, Copy)]

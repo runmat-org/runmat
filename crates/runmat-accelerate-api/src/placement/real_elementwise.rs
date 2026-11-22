@@ -37,6 +37,10 @@ pub enum ProviderRealElementwiseOperation {
     Sqrt,
     /// IEEE spacing at each real element's magnitude.
     Spacing,
+    /// Student-t mean for each real degree of freedom.
+    StudentTMean,
+    /// Student-t variance for each real degree of freedom.
+    StudentTVariance,
     /// Native real exp(x)-1, without widening Single storage.
     Expm1,
     /// Ordinary real unary execution only. The recipe supplies physical work,
@@ -45,6 +49,23 @@ pub enum ProviderRealElementwiseOperation {
     FloatingCast {
         target: ProviderPrecision,
     },
+}
+
+impl ProviderRealElementwiseOperation {
+    /// Shapes with no lanes still need an exact fresh device result. Only
+    /// operations with an explicit allocation-only contract may plan them.
+    pub fn supports_empty_source(self, element: ProviderElementType) -> bool {
+        match self {
+            Self::ExactSingleBasePower { control } => {
+                element == ProviderElementType::F32
+                    && crate::ExactSingleBasePower::for_control(control).is_some()
+            }
+            Self::StudentTMean | Self::StudentTVariance => {
+                matches!(element, ProviderElementType::F32 | ProviderElementType::F64)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Same-class ordinary casts publish the authenticated source allocation.
@@ -176,6 +197,8 @@ impl ProviderRealElementwiseRecipe {
             ProviderRealElementwiseOperation::Sqrt => (1, None, None, None),
             ProviderRealElementwiseOperation::Spacing => (6, None, None, None),
             ProviderRealElementwiseOperation::Expm1 => (7, None, None, None),
+            ProviderRealElementwiseOperation::StudentTMean => (8, None, None, None),
+            ProviderRealElementwiseOperation::StudentTVariance => (9, None, None, None),
             ProviderRealElementwiseOperation::FloatingCast { target } => {
                 (2, None, None, Some(target))
             }
@@ -353,11 +376,7 @@ fn native_request(request: &ProviderRealElementwiseRequest) -> bool {
             ProviderElementType::F32 | ProviderElementType::F64
         )
         || source.checked_element_count().is_none_or(|count| {
-            count == 0
-                && !matches!(
-                    request.operation,
-                    ProviderRealElementwiseOperation::ExactSingleBasePower { .. }
-                )
+            count == 0 && !request.operation.supports_empty_source(source.element_type)
         })
         || source
             .checked_byte_len()
@@ -373,6 +392,8 @@ fn native_request(request: &ProviderRealElementwiseRequest) -> bool {
         ProviderRealElementwiseOperation::FloatingCast { .. } => true,
         ProviderRealElementwiseOperation::Sqrt
         | ProviderRealElementwiseOperation::Spacing
+        | ProviderRealElementwiseOperation::StudentTMean
+        | ProviderRealElementwiseOperation::StudentTVariance
         | ProviderRealElementwiseOperation::Expm1
         | ProviderRealElementwiseOperation::UnaryMath(_) => true,
         ProviderRealElementwiseOperation::ScalarMul { control }
@@ -418,6 +439,8 @@ fn output_projection(
         | ProviderRealElementwiseOperation::ScalarMax { .. }
         | ProviderRealElementwiseOperation::Sqrt
         | ProviderRealElementwiseOperation::Spacing
+        | ProviderRealElementwiseOperation::StudentTMean
+        | ProviderRealElementwiseOperation::StudentTVariance
         | ProviderRealElementwiseOperation::Expm1
         | ProviderRealElementwiseOperation::UnaryMath(_) => {
             output.layout = ProviderLayout::ColumnMajorContiguous;
@@ -433,12 +456,15 @@ fn valid_route(
 ) -> bool {
     match physical.output_route {
         ProviderRealElementwiseOutputRoute::FreshAllocation => {
-            physical.pipeline_key.is_some()
-                || (request.source.checked_element_count() == Some(0)
+            if request.source.checked_element_count() == Some(0) {
+                physical.pipeline_key.is_none()
                     && physical.uniform_allocations == 0
                     && physical.uniform_buffer_bytes == 0
                     && physical.dispatches == 0
-                    && physical.queue_submissions == 0)
+                    && physical.queue_submissions == 0
+            } else {
+                physical.pipeline_key.is_some()
+            }
         }
         ProviderRealElementwiseOutputRoute::SameClassFloatingCastAlias => {
             physical.output_buffer_bytes == request.source_buffer_bytes
