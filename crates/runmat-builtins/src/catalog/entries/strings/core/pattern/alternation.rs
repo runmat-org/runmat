@@ -67,6 +67,7 @@ pub const PATTERN_OR_CATALOG_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
         slug: Some("pattern-or"),
         summary: "Use `|` to match one of two patterns.",
         description: "Alternatives are tried from left to right. At least one operand must be a scalar pattern. A string scalar or character row vector in the other operand matches its literal text.",
+        keywords: &["pattern", "alternation", "literal match"],
         related: &["pattern", "matches", "clip"],
         sections: &[BuiltinDocumentationSection {
             heading: "Finite-memory selection",
