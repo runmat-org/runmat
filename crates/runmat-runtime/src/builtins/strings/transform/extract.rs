@@ -12,6 +12,7 @@ use runmat_value::{CellArray, CharArray, NumericScalar, StringArray, StringEleme
 
 const NAME: &str = "extract";
 mod literal;
+mod position_cells;
 
 #[runmat_macros::runtime_builtin(
     name = "extract",
@@ -133,45 +134,7 @@ async fn by_position(
         }
         _ => {}
     }
-    require_unbounded_workspace(
-        runtime,
-        NAME,
-        "cell result assembly requires an unbounded workspace",
-    )?;
-    let mut output = reserved(count)?;
-    let scalar_text = if char_vector {
-        text.at(0, runtime)?
-    } else {
-        None
-    };
-    for index in 0..count {
-        require_unbounded_workspace(
-            runtime,
-            NAME,
-            "host allocation policy changed during cell extraction",
-        )?;
-        let position = position_at(index)?;
-        let value = if char_vector {
-            None
-        } else {
-            text.at(index, runtime)?
-        };
-        let value = value
-            .as_ref()
-            .or(scalar_text.as_ref())
-            .ok_or_else(|| invalid("cell results must contain character vectors"))?;
-        let selected = select_character(value.as_str(), position)?;
-        output.push(Value::CharArray(CharArray::new_row(selected)));
-        checkpoint(&mut budget, runtime, position as u64).await?;
-    }
-    require_unbounded_workspace(
-        runtime,
-        NAME,
-        "host allocation policy changed during cell extraction",
-    )?;
-    CellArray::from_column_major(output, shape.to_vec())
-        .map(Value::Cell)
-        .map_err(|error| invalid(&error))
+    position_cells::extract(text, shape, count, char_vector, position_at, runtime).await
 }
 
 fn select_character(source: &str, position: usize) -> BuiltinResult<&str> {

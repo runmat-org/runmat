@@ -1246,7 +1246,7 @@ fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
     .unwrap();
     let cells = block(extract_builtin(
         Some(runtime.clone()),
-        Value::Cell(subjects),
+        Value::Cell(subjects.clone()),
         Value::from(symbol),
     ))
     .unwrap();
@@ -1276,6 +1276,79 @@ fn extract_literal_patterns_keep_exact_shared_text_shape_and_retirement() {
     drop(cells);
     assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
     drop(alias);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let positions = |values| {
+        Value::Tensor(Tensor::new_integer(IntegerStorage::U16(values), vec![2, 1]).unwrap())
+    };
+    let positioned = block(extract_builtin(
+        Some(runtime.clone()),
+        Value::Cell(subjects.clone()),
+        positions(vec![1, 2]),
+    ))
+    .unwrap();
+    let Value::Cell(array) = &positioned else {
+        panic!("numeric position returns a cell of character rows")
+    };
+    assert_eq!(array.shape(), [2, 1]);
+    assert!(
+        matches!(array.data(), [Value::CharArray(first), Value::CharArray(second)]
+        if first.data() == expected_units && second.data() == [Utf16CodeUnit::from_raw(b'y' as u16)])
+    );
+    let raw = OutputListStorage::requested_bytes(2).unwrap()
+        + ExactArrayStorage::<Utf16CodeUnit>::requested_bytes(2).unwrap()
+        + ExactArrayStorage::<Utf16CodeUnit>::requested_bytes(1).unwrap()
+        + 3 * SharedShape::requested_bytes_for_rank(2).unwrap();
+    let retained = HostAllocationPlan::retained_exact_output_bytes(raw as u64, 6).unwrap();
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+    let alias = positioned.clone();
+    drop(positioned);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, retained);
+    drop(alias);
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    // The first cell has already been assembled when the second fails.
+    assert!(block(extract_builtin(
+        Some(runtime.clone()),
+        Value::Cell(subjects),
+        positions(vec![1, 100]),
+    ))
+    .unwrap_err()
+    .to_string()
+    .contains("exceeds the text length"));
+    assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
+    let pages = vec![2, 2, 2];
+    let char_rows = |texts: &[&str]| {
+        texts
+            .iter()
+            .map(|text| Value::CharArray(CharArray::new_row(text)))
+            .collect::<Vec<_>>()
+    };
+    let subject = Value::Cell(
+        CellArray::from_column_major(
+            char_rows(&["a?", "?b", "c?", "?d", "?e", "f?", "?g", "h?"]),
+            pages.clone(),
+        )
+        .unwrap(),
+    );
+    let positions = Value::Tensor(
+        Tensor::new_integer(
+            IntegerStorage::U16(vec![1, 2, 1, 2, 2, 1, 2, 1]),
+            pages.clone(),
+        )
+        .unwrap(),
+    );
+    let ordinary = block(extract_builtin(None, subject.clone(), positions.clone())).unwrap();
+    let finite = block(extract_builtin(Some(runtime.clone()), subject, positions)).unwrap();
+    let expected = char_rows(&["a", "b", "c", "d", "e", "f", "g", "h"]);
+    for result in [&ordinary, &finite] {
+        let Value::Cell(array) = result else {
+            panic!("position output preserves cell pages")
+        };
+        assert_eq!(array.shape(), pages);
+        for (linear, expected) in expected.iter().enumerate() {
+            assert_eq!(array.get_column_major(linear), Some(expected));
+        }
+    }
+    drop(finite);
     assert_eq!(ledger.snapshot().live_reserved_bytes, 0);
     for (legacy_shape, expected_shape) in [(vec![], [0, 0]), (vec![0], [1, 0])] {
         let subject = Value::Cell(CellArray::new_with_shape(vec![], legacy_shape).unwrap());

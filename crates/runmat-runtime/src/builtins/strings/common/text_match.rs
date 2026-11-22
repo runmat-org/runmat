@@ -74,14 +74,6 @@ impl<'a> TextArray<'a> {
         })
     }
 
-    pub(crate) fn at(
-        &self,
-        index: usize,
-        runtime: Option<&RuntimeContext>,
-    ) -> BuiltinResult<Option<TextInput<'a>>> {
-        self.at_with_owner(index, runtime, None)
-    }
-
     pub(crate) fn at_selected(
         &self,
         index: usize,
