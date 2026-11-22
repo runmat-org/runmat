@@ -539,6 +539,7 @@ impl ContextPopupOpening {
                     input,
                     source: ContextPopupSource::Attached(anchor.attachment),
                     interaction: anchor.hit.interaction,
+                    programmatic_tree: None,
                     visibility: Default::default(),
                 },
                 mounting_frame,
@@ -603,7 +604,7 @@ pub struct ProgrammaticContextPopup {
 }
 
 enum ProgrammaticPopupAction {
-    Open(ContextMenuPosition, Vec<MenuBarItem>),
+    Open(ContextMenuPosition, Vec<MenuBarItem>, Arc<AtomicBool>),
     Withdraw(ContextPopupPresentation),
 }
 
@@ -634,6 +635,11 @@ impl ProgrammaticContextPopup {
     }
 
     pub fn is_current(&self) -> bool {
+        if let ProgrammaticPopupAction::Open(_, _, tree) = &self.action {
+            if !tree.load(Ordering::Acquire) {
+                return false;
+            }
+        }
         (self.still_owned)()
     }
 
@@ -643,6 +649,7 @@ impl ProgrammaticContextPopup {
         menu: GraphicsReceiverRef,
         position: ContextMenuPosition,
         rows: Vec<MenuBarItem>,
+        tree: Arc<AtomicBool>,
         still_owned: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Option<Self> {
         let number = scene.figure();
@@ -652,7 +659,7 @@ impl ProgrammaticContextPopup {
             figure,
             scene,
             menu,
-            action: ProgrammaticPopupAction::Open(position, rows),
+            action: ProgrammaticPopupAction::Open(position, rows, tree),
             still_owned: Box::new(still_owned),
         })
     }
@@ -701,8 +708,8 @@ impl ProgrammaticContextPopup {
             };
             (frame.input.clone(), frame.attempt.clone(), viewport)
         };
-        let (position, rows) = match self.action {
-            ProgrammaticPopupAction::Open(position, rows) => (position, rows),
+        let (position, rows, tree) = match self.action {
+            ProgrammaticPopupAction::Open(position, rows, tree) => (position, rows, tree),
             ProgrammaticPopupAction::Withdraw(posted) => {
                 return if renderer.did_present_popup(&posted) {
                     Withdraw(posted)
@@ -730,6 +737,7 @@ impl ProgrammaticContextPopup {
                 opening_frame: Arc::new(()),
                 source: ContextPopupSource::Programmatic { menu: self.menu },
                 interaction: None,
+                programmatic_tree: Some(tree),
                 visibility: Default::default(),
             },
             #[cfg(feature = "egui-overlay")]
@@ -748,7 +756,18 @@ pub(super) struct ContextPopupIdentity {
     pub(super) input: Arc<InputIdentity>,
     pub(super) source: ContextPopupSource,
     pub(super) interaction: Option<ContextInteractionCoordinates>,
+    // An unassigned popup can have an edited tree without a Figure scene
+    // successor. Carry the painted order's retirement into queued input.
+    pub(super) programmatic_tree: Option<Arc<AtomicBool>>,
     pub(super) visibility: Arc<PopupVisibility>,
+}
+
+impl ContextPopupIdentity {
+    pub(super) fn tree_is_current(&self) -> bool {
+        self.programmatic_tree
+            .as_ref()
+            .is_none_or(|tree| tree.load(Ordering::Acquire))
+    }
 }
 
 /// Identity of one popup and the acknowledgements from its actual frames.
@@ -888,6 +907,7 @@ impl ContextPopup {
                 opening_frame: click.frame.clone(),
                 source: ContextPopupSource::Attached(attachment),
                 interaction: click.hit.interaction,
+                programmatic_tree: None,
                 visibility: Default::default(),
             },
             #[cfg(feature = "egui-overlay")]
@@ -908,6 +928,7 @@ impl ContextPopup {
     pub fn is_current(&self) -> bool {
         self.surface.strong_count() > 0
             && self.identity.input.live.load(Ordering::Acquire)
+            && self.identity.tree_is_current()
             && (self.attachment_matches)()
     }
 

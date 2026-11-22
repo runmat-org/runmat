@@ -5,7 +5,7 @@ use super::*;
 pub(in super::super::super) struct ClearMenuPlan {
     removal: MenuSubtree,
     roots: Vec<GraphicsReceiverRef>,
-    generation: Option<Arc<()>>,
+    generation: Option<Arc<std::sync::atomic::AtomicBool>>,
     bar: Option<MenuBarFrame>,
 }
 

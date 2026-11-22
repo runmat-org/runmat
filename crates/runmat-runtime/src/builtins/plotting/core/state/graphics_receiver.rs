@@ -1225,7 +1225,16 @@ mod tests {
             assert!(invoke_open(&runtime, &scalar_open, 1).is_err());
             assert!(invoke_open(&foreign, &scalar_open, 0).is_err());
             assert_eq!(host.explicit_popup_attempts(), 2);
-            create(&runtime, Role::Item, &[app_context.value().clone(), Value::from("Text"), Value::from("Visible item")]).unwrap();
+            let explicit_item = create(
+                &runtime,
+                Role::Item,
+                &[app_context.value().clone(), Value::from("Text"), Value::from("Visible item")],
+            ).unwrap();
+            let later_item = create(
+                &runtime,
+                Role::Item,
+                &[app_context.value().clone(), Value::from("Text"), Value::from("Later item")],
+            ).unwrap();
             assert!(invoke_open(&runtime, &scalar_open, 0).is_err(),
                 "a fixture without a native or browser renderer cannot claim a popup paint");
             assert_eq!(host.explicit_popup_attempts(), 3);
@@ -1238,6 +1247,33 @@ mod tests {
                     ),
                 )
             };
+            let scene = select(app.value()).scene_lease().clone();
+            let old_popup = prepare_open(&runtime, app_context.value(), &coordinates).unwrap();
+            assert!(old_popup.is_current());
+            assert!(set_menu(explicit_item.value(), &[Value::from("Position"), Value::Num(3.)]).is_err());
+            assert!(old_popup.is_current(), "a rejected edit must retain the old order");
+            set_menu(explicit_item.value(), &[Value::from("Position"), Value::Num(1.)]).unwrap();
+            assert!(old_popup.is_current(), "setting the current rank does not retire the popup");
+            set_menu(explicit_item.value(), &[Value::from("Position"), Value::Num(2.)]).unwrap();
+            assert!(select(app.value()).scene_lease().shares_lease(&scene),
+                "reordering the unassigned popup does not manufacture a Figure update");
+            assert!(!old_popup.is_current());
+            assert_eq!(get(&select(explicit_item.value()), "Position").unwrap(), Value::Num(2.));
+            assert_eq!(get(&select(later_item.value()), "Position").unwrap(), Value::Num(1.));
+            assert_eq!(
+                get(&select(app_context.value()), "Children").unwrap(),
+                order(&[explicit_item.value(), later_item.value()]),
+            );
+            let ranked_popup = prepare_open(&runtime, app_context.value(), &coordinates).unwrap();
+            assert!(ranked_popup.is_current());
+            set_children(
+                &runtime,
+                app_context.value(),
+                order(&[later_item.value(), explicit_item.value()]),
+            ).unwrap();
+            assert!(!ranked_popup.is_current(), "Children reordering retires the same order authority");
+            assert_eq!(get(&select(explicit_item.value()), "Position").unwrap(), Value::Num(1.));
+            assert_eq!(get(&select(later_item.value()), "Position").unwrap(), Value::Num(2.));
             let start = snapshot();
             assert!(set_menu(bar_sibling.value(), &[
                 Value::from("Label"), Value::from("Unpublished"), Value::from("Type"), Value::from("wrong"),

@@ -4820,7 +4820,9 @@ mod positioned_axes_tests {
                 slot: 4, parent_slot: None, text: "Explicit action".into(), tooltip: String::new(),
                 foreground: None, accelerator: None, has_callback: false, visible: true,
                 enabled: true, checked: false, separator: false,
-            }], || true,
+            }],
+            Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            || true,
         ).unwrap();
         let ProgrammaticPopupResolution::Prepared(popup) = request().resolve(&surface) else {
             panic!("selected viewport should admit the explicit popup");

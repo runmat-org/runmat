@@ -113,7 +113,7 @@ pub(super) struct MenuTree {
     /// exact leases even when their relative storage positions change.
     entries: Vec<Entry>,
     #[cfg(any(test, feature = "menu-qualification"))]
-    edit_generation: Option<Arc<()>>,
+    edit_generation: Option<Arc<std::sync::atomic::AtomicBool>>,
     #[cfg(any(test, feature = "menu-qualification"))]
     closing: bool,
     #[cfg(any(
@@ -165,7 +165,11 @@ impl MenuTree {
 
     #[cfg(any(test, feature = "menu-qualification"))]
     pub(super) fn bump_edit_generation(&mut self) {
-        self.edit_generation = Some(Arc::new(()));
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        if let Some(previous) = self.edit_generation.replace(Arc::new(AtomicBool::new(true))) {
+            previous.store(false, Ordering::Release);
+        }
     }
 
     pub(super) fn entry(&self, receiver: &GraphicsReceiverRef) -> Option<&Entry> {
@@ -197,7 +201,7 @@ impl Entry {
 }
 
 #[cfg(any(test, feature = "menu-qualification"))]
-pub(super) struct MenuDiscoveryGeneration(Option<Arc<()>>);
+pub(super) struct MenuDiscoveryGeneration(Option<Arc<std::sync::atomic::AtomicBool>>);
 
 #[cfg(any(test, feature = "menu-qualification"))]
 impl MenuTree {

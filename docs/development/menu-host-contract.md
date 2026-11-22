@@ -213,6 +213,12 @@ window or canvas to satisfy this request. An explicit open does not request
 `ContextMenuOpeningFcn`; a later selection still goes through the original
 menu item's receipt.
 
+Each programmatic popup also retains the menu order it displayed. Editing the
+tree retires that order, even for an unassigned menu whose Figure needs no
+scene update. The input queue checks the retained order before it invokes a
+callback. A queued click on the old order cannot invoke an item in the new
+order; reopen the menu to act on the revised rows.
+
 The existing `open` dispatcher admits the two zero-output ContextMenu forms in
 the Runtime qualification fixture only. Production file and workspace `open`
 retain their existing output behavior. The qualification fixture verifies the

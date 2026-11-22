@@ -226,11 +226,11 @@ impl MenuTree {
         self.entries.iter().any(|entry| entry.slot == slot)
     }
 
-    pub(super) fn edit_generation(&self) -> Option<Arc<()>> {
+    pub(super) fn edit_generation(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
         self.edit_generation.clone()
     }
 
-    pub(super) fn unchanged_since(&self, captured: Option<&Arc<()>>) -> bool {
+    pub(super) fn unchanged_since(&self, captured: Option<&Arc<std::sync::atomic::AtomicBool>>) -> bool {
         match (self.edit_generation.as_ref(), captured) {
             (None, None) => true,
             (Some(current), Some(old)) => Arc::ptr_eq(current, old),
@@ -393,7 +393,7 @@ fn finish_bar(
 /// Unattached menu edits do not change the Figure's selected scene.
 pub(super) struct PreparedStructure {
     source: FigureOwner,
-    generation: Option<Arc<()>>,
+    generation: Option<Arc<std::sync::atomic::AtomicBool>>,
     update: MenuBarUpdate,
     changes_context: bool,
 }
@@ -461,7 +461,7 @@ pub(super) fn commit_presented_structure<T>(
 
 pub(super) struct AdmittedStructure {
     source: FigureOwner,
-    generation: Option<Arc<()>>,
+    generation: Option<Arc<std::sync::atomic::AtomicBool>>,
     presentation: Option<(
         std::rc::Rc<dyn crate::context::RuntimeGraphicsPresentationService>,
         Figure,
@@ -814,7 +814,7 @@ struct CapturedEdit {
     role: Role,
     fields: Fields,
     parent: GraphicsReceiverRef,
-    generation: Option<Arc<()>>,
+    generation: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 struct PreparedEdit {

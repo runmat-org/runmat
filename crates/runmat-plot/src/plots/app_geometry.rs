@@ -435,6 +435,7 @@ enum GestureOrigin {
     ContextPopup {
         source: ContextPopupSource,
         interaction: Option<ContextInteractionCoordinates>,
+        programmatic_tree: Option<Arc<AtomicBool>>,
         branch_opened: bool,
     },
     #[cfg(feature = "egui-overlay")]
@@ -629,6 +630,11 @@ impl AppSurfaceGesture {
     }
 
     pub fn is_live(&self) -> bool {
+        if let GestureOrigin::ContextPopup { programmatic_tree: Some(tree), .. } = &self.origin {
+            if !tree.load(Ordering::Acquire) {
+                return false;
+            }
+        }
         #[cfg(feature = "egui-overlay")]
         if let GestureOrigin::ContextOpening { live, editor, .. } = &self.origin {
             if !live.load(Ordering::Acquire) || editor.as_ref().is_some_and(|editor| !editor.is_admissible()) {
@@ -675,6 +681,7 @@ impl AppGeometrySurface {
         let guard = self.0 .0.lock().expect("app geometry surface poisoned");
         guard.as_ref().is_some_and(|frame| {
             receipt.0.visibility.is_visible()
+                && receipt.0.tree_is_current()
                 && Arc::ptr_eq(&frame.input, &receipt.0.input)
                 && frame.input.live.load(Ordering::Acquire)
                 && frame
@@ -1003,6 +1010,7 @@ impl AppGeometrySurface {
             if !Arc::ptr_eq(&popup.identity.opening_frame, &previous.identity.opening_frame)
                 || !Arc::ptr_eq(&previous.identity.input, &current.input)
                 || !Arc::ptr_eq(&popup.identity.input, &current.input)
+                || !popup.identity.tree_is_current()
             {
                 return None;
             }
@@ -1025,6 +1033,7 @@ impl AppGeometrySurface {
             Some((slot, GestureOrigin::ContextPopup {
                 source: popup.identity.source.clone(),
                 interaction: popup.identity.interaction,
+                programmatic_tree: popup.identity.programmatic_tree.clone(),
                 branch_opened,
             }))
         });
@@ -1689,6 +1698,7 @@ mod tests {
             GraphicsReceiverKind::Menu,
             1,
         );
+        let tree = Arc::new(AtomicBool::new(true));
         let explicit = |point| {
             ProgrammaticContextPopup::new(
                 figure.clone(),
@@ -1696,6 +1706,7 @@ mod tests {
                 context.clone(),
                 ContextMenuPosition::new(point).unwrap(),
                 popup.rows().to_vec(),
+                Arc::clone(&tree),
                 || true,
             )
             .unwrap()
@@ -1736,6 +1747,13 @@ mod tests {
         assert!(leaf.context_attachment().is_none());
         assert!(leaf.programmatic_context().unwrap().shares_lease(&context));
         assert!(leaf.context_interaction().is_none());
+        assert!(leaf.is_live());
+        // A model-only reorder can leave this exact Figure, surface and
+        // acknowledged frame intact. The already-issued click must retire.
+        tree.store(false, Ordering::Release);
+        assert!(leaf.input.live.load(Ordering::Acquire));
+        assert!(!leaf.is_live());
+        assert!(!surface.did_present_popup(&receipt));
         surface.invalidate();
         assert!(!surface.did_present_popup(&receipt));
         let mut closed = std::pin::pin!(receipt.observe_closed().unwrap());

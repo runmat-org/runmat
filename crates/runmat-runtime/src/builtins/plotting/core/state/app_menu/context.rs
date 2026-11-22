@@ -74,6 +74,7 @@ pub(in super::super) fn prepare_explicit_context_open(
         menu.clone(),
         position,
         rows,
+        generation.clone().ok_or_else(|| error("open", "menu order was never issued"))?,
         move || {
             !cancellation.is_cancelled()
                 && registry().figures.get(&number).is_some_and(|state| {

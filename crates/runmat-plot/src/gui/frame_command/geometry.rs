@@ -368,6 +368,7 @@ mod tests {
                 menu.clone(),
                 ContextMenuPosition::new([800., 23.]).unwrap(),
                 Vec::new(),
+                Arc::new(AtomicBool::new(true)),
                 || true,
             )
             .unwrap();
