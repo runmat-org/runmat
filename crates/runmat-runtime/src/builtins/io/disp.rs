@@ -139,6 +139,8 @@ async fn disp_builtin(
 }
 
 mod render;
+#[cfg(test)]
+pub(crate) use render::DETAILS_STAGED_BINDING;
 pub(crate) mod formatted_text;
 #[cfg(test)]
 use render::render_value;

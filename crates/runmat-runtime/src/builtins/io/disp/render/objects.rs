@@ -51,8 +51,14 @@ fn selected_object_property_section(
 struct Subject<'a> {
     selected: SelectedReceiverView,
     scalar: Option<&'a Value>,
+    handle_elements: Option<HandleElements<'a>>,
     deleted: bool,
     dynamic: Vec<DynamicPropertyDef>,
+}
+
+struct HandleElements<'a> {
+    values: &'a [Value],
+    deleted: HostControlVec<bool>,
 }
 
 struct PropertyRow<'a> {
@@ -68,37 +74,33 @@ async fn select_subject<'a>(
     allocation: &CapturedHostAllocation,
 ) -> Result<Subject<'a>, RuntimeError> {
     report::check_allocation(runtime, allocation)?;
-    let (selected, scalar, deleted) = match value {
-        Value::ObjectArray(array) if array.len() != 1 => (
-            checked_array_declaration(runtime, array, allocation).await?,
-            None,
-            false,
-        ),
+    let (selected, scalar, deleted, handle_elements) = match value {
+        Value::ObjectArray(array) if array.len() != 1 => {
+            let (selected, elements) =
+                checked_array_declaration(runtime, array, allocation).await?;
+            (selected, None, false, elements)
+        }
         Value::ObjectArray(array) => {
             let element = &array.data()[0];
             let (selected, deleted) = checked_scalar(element)?;
             if selected.declarations().class() != array.class_name() {
                 return Err(unavailable("scalar array has a different nominal class"));
             }
-            (selected, Some(element), deleted)
+            (selected, Some(element), deleted, None)
         }
         value => {
             let (selected, deleted) = checked_scalar(value)?;
-            (selected, Some(value), deleted)
+            (selected, Some(value), deleted, None)
         }
     };
-    if allocation.is_managed() && selected.declarations().is_handle_class() {
-        if deleted || !matches!(scalar, Some(Value::HandleObject(_))) {
-            return Err(unavailable(
-                "finite handle reports require a live scalar receiver",
-            ));
-        }
+    if allocation.is_managed() && selected.declarations().is_handle_class() && scalar.is_some() {
         // Finite rendering captures the complete immutable target generation
-        // before reading a field. Do not allocate or trust a separate dynamic
-        // definition snapshot from the live target.
+        // before reading a live field. A deleted scalar never reads fields.
+        // Neither form needs a separate dynamic definition snapshot.
         return Ok(Subject {
             selected,
             scalar,
+            handle_elements,
             deleted,
             dynamic: Vec::new(),
         });
@@ -126,13 +128,39 @@ async fn select_subject<'a>(
     Ok(Subject {
         selected,
         scalar,
+        handle_elements,
         deleted,
         dynamic,
     })
 }
 
 impl Subject<'_> {
+    fn check_handle_elements(&self) -> Result<(), RuntimeError> {
+        // The array and its roots are retained throughout the report. Its
+        // ordinary handle targets can nevertheless retire during a yield or
+        // host admission. Only class and liveness matter for a names-only
+        // report; never read an element's properties or dynamic definitions.
+        let Some(elements) = &self.handle_elements else {
+            return Ok(());
+        };
+        for (element, expected_deleted) in elements.values.iter().zip(elements.deleted.iter()) {
+            let (current, deleted) = checked_scalar(element)?;
+            if deleted != *expected_deleted {
+                return Err(unavailable(
+                    "an object array element changed liveness during report preparation",
+                ));
+            }
+            if !std::sync::Arc::ptr_eq(self.selected.declarations(), current.declarations()) {
+                return Err(unavailable(
+                    "an object array element changed its issuing class declaration",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn check(&self) -> Result<(), RuntimeError> {
+        self.check_handle_elements()?;
         if let Some(scalar) = self.scalar {
             let (current, deleted) = checked_scalar(scalar)?;
             if deleted != self.deleted {
@@ -301,11 +329,11 @@ impl Subject<'_> {
     }
 }
 
-async fn checked_array_declaration(
+async fn checked_array_declaration<'a>(
     runtime: &RuntimeContext,
-    array: &runmat_value::ObjectArray,
+    array: &'a runmat_value::ObjectArray,
     allocation: &CapturedHostAllocation,
-) -> Result<SelectedReceiverView, RuntimeError> {
+) -> Result<(SelectedReceiverView, Option<HandleElements<'a>>), RuntimeError> {
     const CHUNK: usize = 128;
     let mut selected: Option<SelectedReceiverView> = None;
     let mut accept = |current: SelectedReceiverView| {
@@ -324,6 +352,7 @@ async fn checked_array_declaration(
         Ok(())
     };
     let mut cooperation = runtime.cpu_cooperation();
+    let mut elements: Option<HandleElements<'a>> = None;
     if array.is_empty() {
         if array.has_unselected_provenance() {
             return Err(unavailable(
@@ -342,17 +371,35 @@ async fn checked_array_declaration(
                 // A nonscalar listing describes the class, not any element's
                 // dynamic properties or property values.
                 let (current, deleted) = checked_scalar(element)?;
-                if deleted {
-                    return Err(unavailable(
-                        "arrays containing deleted handles require their display owner",
-                    ));
-                }
+                let is_handle = current.declarations().is_handle_class();
                 accept(current)?;
+                if is_handle {
+                    if elements.is_none() {
+                        let owner = allocation.control_owner();
+                        let states = HostControlVec::with_capacity(array.len(), owner.as_ref())
+                            .map_err(|source| report::allocation_error(runtime, source))?;
+                        elements = Some(HandleElements {
+                            values: array.data(),
+                            deleted: states,
+                        });
+                    }
+                    elements
+                        .as_mut()
+                        .expect("handle observations allocated above")
+                        .deleted
+                        .try_push(deleted)
+                        .map_err(|_| {
+                            report::allocation_error(runtime, HostAllocationError::Overflow)
+                        })?;
+                }
             }
             array_checkpoint(runtime, allocation, &mut cooperation, chunk.len()).await?;
         }
     }
-    selected.ok_or_else(|| unavailable("object array has no issuing declaration receipt"))
+    Ok((
+        selected.ok_or_else(|| unavailable("object array has no issuing declaration receipt"))?,
+        elements,
+    ))
 }
 
 async fn array_checkpoint(
@@ -367,22 +414,48 @@ async fn array_checkpoint(
 }
 
 fn checked_scalar(receiver: &Value) -> Result<(SelectedReceiverView, bool), RuntimeError> {
-    let is_handle = matches!(receiver, Value::HandleObject(_));
-    let selected = with_scalar_instance(receiver, |object| {
-        let selected = crate::class_registry::checked_receiver_projection(object)?
-            .ok_or_else(|| unavailable("object has no issuing declaration receipt"))?;
-        if selected.declarations().is_handle_class() != is_handle {
+    if let Value::HandleObject(handle) = receiver {
+        if handle.class_name == runmat_types::standard::HTML_VIEWER {
+            return Err(unavailable("handle uses its own host presentation"));
+        }
+        let target = runmat_gc::gc_read_value(&handle.target)
+            .map_err(|_| unavailable("selected handle target is unavailable"))?;
+        let Value::Object(object) = &*target else {
             return Err(unavailable(
-                "receiver representation differs from its class kind",
+                "handle target is not its selected class object",
+            ));
+        };
+        if object.class_name() != handle.class_name.as_identity() {
+            return Err(unavailable(
+                "handle target is not its selected class object",
             ));
         }
-        Ok(selected)
-    })?;
-    // Liveness alone cannot distinguish deletion from an invalid receiver.
-    // Confirm the exact issued class before asking the ordinary handle owner.
-    let deleted =
-        matches!(receiver, Value::HandleObject(handle) if !crate::is_handle_valid(handle));
-    Ok((selected, deleted))
+        let selected = checked_class(object, true)?;
+        let live = crate::object_handle_flag_valid(object);
+        if live == target.is_retired() || (live && !handle.valid) {
+            return Err(unavailable(
+                "the selected handle target has inconsistent validity",
+            ));
+        }
+        return Ok((selected, !live));
+    }
+    with_scalar_instance(receiver, |object| {
+        Ok((checked_class(object, false)?, false))
+    })
+}
+
+fn checked_class(
+    object: &ObjectInstance,
+    is_handle: bool,
+) -> Result<SelectedReceiverView, RuntimeError> {
+    let selected = crate::class_registry::checked_receiver_projection(object)?
+        .ok_or_else(|| unavailable("object has no issuing declaration receipt"))?;
+    if selected.declarations().is_handle_class() != is_handle {
+        return Err(unavailable(
+            "receiver representation differs from its class kind",
+        ));
+    }
+    Ok(selected)
 }
 
 fn dynamic_is_visible(definition: &DynamicPropertyDef) -> bool {
@@ -431,6 +504,7 @@ fn with_scalar_instance<T>(
 
 mod report;
 mod invocation;
+pub(crate) use invocation::DETAILS_STAGED_BINDING;
 mod tests;
 
 fn unavailable(detail: &'static str) -> RuntimeError {

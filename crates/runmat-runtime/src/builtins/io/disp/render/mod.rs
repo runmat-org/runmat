@@ -409,6 +409,8 @@ use left_grid::LeftGrid;
 
 #[cfg(test)]
 mod objects;
+#[cfg(test)]
+pub(crate) use objects::DETAILS_STAGED_BINDING;
 
 mod utility;
 use utility::*;
