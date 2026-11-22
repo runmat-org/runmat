@@ -133,6 +133,12 @@ pub(crate) async fn get_receiver_properties(
                 let runtime = crate::context::legacy::active();
                 super::super::state::app_table::read_data(&selection, runtime.as_ref(), builtin)?
             }
+            Some(name) if ["Layout", "Parent", "Position"].iter().any(|property| name.eq_ignore_ascii_case(property)) => {
+                let runtime = crate::context::legacy::active();
+                super::super::state::app_table::read_grid_property(
+                    runtime.as_ref(), &selection, name, builtin,
+                )?
+            }
             _ => return Err(property_unavailable(builtin)),
         },
         GraphicsReceiverKind::AppControl { .. } => {
@@ -187,7 +193,15 @@ async fn set_selected_properties_with_runtime(
             super::super::state::app_menu::set(runtime, &selection, args, builtin).await?;
             Ok(PropertySetOutcome::Complete)
         }
-        GraphicsReceiverKind::UiTable { .. } => Err(property_unavailable(builtin)),
+        GraphicsReceiverKind::UiTable { .. } => {
+            if args.len() == 2 && crate::builtins::common::arg_tokens::scalar_keyword_eq(
+                &args[0], "Layout", builtin,
+            )? {
+                super::super::state::app_table::reaccept_layout(runtime, &selection, &args[1], builtin)?;
+                return Ok(PropertySetOutcome::Complete);
+            }
+            Err(property_unavailable(builtin))
+        }
         #[cfg(not(any(test, feature = "menu-qualification")))]
         GraphicsReceiverKind::Menu => Err(property_unavailable(builtin)),
         GraphicsReceiverKind::AppControl { .. } => {

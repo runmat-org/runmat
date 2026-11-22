@@ -102,7 +102,7 @@ pub use object::{
     DeferredTallStep, DeferredTallUnary, DynamicPropertyAdmissionError, DynamicPropertyDef,
     ExactObjectBuilder, ExactObjectQuote, GraphicsCallbackDisposition, GraphicsCallbackHostFailure,
     GraphicsCallbackIngressFailure, GraphicsCallbackKind, GraphicsCallbackResult,
-    GraphicsCallbackRolePayload, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer,
+    GraphicsCallbackRolePayload, GraphicsGridChild, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer,
     GraphicsReceiverKind,
     GraphicsReceiverOwner, GraphicsReceiverRef, GraphicsSceneLease, HandleRef, Listener,
     MemmapElementType, MemmapFieldState, MemmapFormatPresentationState, MemmapReceiverAuthority,

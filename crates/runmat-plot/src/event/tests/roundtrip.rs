@@ -326,7 +326,42 @@ fn app_table_scene_roundtrip_preserves_bounded_literal_display() {
     replayed.replace_ui_table_styles(7, vec![]).unwrap();
     assert_eq!(replayed.ui_tables(), &[preview.clone()]);
     reopened.replace_ui_table_styles(7, vec![]).unwrap();
-    assert_eq!(reopened.ui_tables(), &[preview]);
+    assert_eq!(reopened.ui_tables(), &[preview.clone()]);
+
+    use crate::plots::app_control::{AppControlFrame, AppControlKind};
+    use crate::plots::app_grid::GridCell;
+    use crate::plots::figure::UiTableGridPlacement;
+    use runmat_value::GraphicsGridChild;
+    let mut grid = AppControlFrame::defaults(0, AppControlKind::GridLayout);
+    grid.grid_child_order
+        .push(GraphicsGridChild::UiTable(preview.id()));
+    let mut table = preview;
+    table.place_in_grid(UiTableGridPlacement {
+        parent_slot: 0,
+        cell: GridCell {
+            row: [1, 2],
+            column: [2, 2],
+        },
+    });
+    let figure = Figure::new_with_kind(FigureKind::Ui);
+    let edit = figure
+        .prepare_grid_ui_table_insertion(table.clone(), vec![grid])
+        .unwrap();
+    let figure = figure.clone_with_ui_table_projection(edit);
+    let mut scene = FigureScene::capture(&figure);
+    assert_eq!(
+        scene.schema_version,
+        FigureScene::GRID_CHILD_STACKING_SCHEMA_VERSION
+    );
+    let wire = serde_json::to_vec(&scene).unwrap();
+    let restored = serde_json::from_slice::<FigureScene>(&wire)
+        .unwrap()
+        .into_figure()
+        .unwrap();
+    assert_eq!(restored.ui_tables(), &[table]);
+    assert_eq!(restored.app_control_frames(), figure.app_control_frames());
+    scene.schema_version = FigureScene::MIXED_APP_COMPONENT_SCHEMA_VERSION;
+    assert!(scene.into_figure().is_err());
 }
 
 #[test]

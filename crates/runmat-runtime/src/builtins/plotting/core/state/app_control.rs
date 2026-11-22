@@ -96,7 +96,7 @@ pub(crate) use activation::submit_presented_activation;
 #[path = "app_control/tabs.rs"]
 mod tabs;
 #[path = "app_control/grid.rs"]
-mod grid;
+pub(super) mod grid;
 #[path = "app_control/reparent.rs"]
 mod reparent;
 #[path = "app_control/discovery.rs"]
@@ -219,21 +219,21 @@ impl ControlProperties {
     }
 }
 
-struct LayoutEntry {
-    receiver: GraphicsReceiverRef,
-    value: callbacks::GraphicsValueToken,
+pub(super) struct LayoutEntry {
+    pub(super) receiver: GraphicsReceiverRef,
+    pub(super) value: callbacks::GraphicsValueToken,
 }
 
-fn new_layout_entry(
+pub(super) fn new_layout_entry(
     runtime: &RuntimeContext,
     figure: FigureHandle,
-    slot: u32,
+    child: runmat_value::GraphicsGridChild,
     name: &'static str,
 ) -> BuiltinResult<LayoutEntry> {
     let _entered = runtime.enter();
     let receiver = issue_graphics_receiver(GraphicsReceiverKind::GridLayoutOptions {
         figure: figure.as_u32(),
-        slot,
+        child,
     })
     .map_err(|source| map_figure_error(name, source.into()))?;
     let value = graphics_receiver::materialize_receiver_object(
@@ -249,9 +249,15 @@ fn new_layout_entry(
 /// parent together. A slot, class name or replayed frame grants no authority.
 pub(super) fn layout_cell_in_state(
     state: &FigureState,
-    slot: u32,
+    child: runmat_value::GraphicsGridChild,
     receiver: &GraphicsReceiverRef,
 ) -> Option<runmat_plot::plots::app_grid::GridCell> {
+    let slot = match child {
+        runmat_value::GraphicsGridChild::AppControl(slot) => slot,
+        runmat_value::GraphicsGridChild::UiTable(id) => {
+            return super::app_table::layout_cell_in_state(state, id, receiver);
+        }
+    };
     let entry = state.app_controls.get(&slot)?;
     if !entry
         .layout
@@ -538,7 +544,7 @@ fn prepare_control_entry(
     )
     .map_err(|source| map_figure_error(name, source.into()))?;
     let layout = has_grid_layout
-        .then(|| new_layout_entry(runtime, figure, slot, name))
+        .then(|| new_layout_entry(runtime, figure, runmat_value::GraphicsGridChild::AppControl(slot), name))
         .transpose()?;
     let _enter = runtime.enter();
     let value = graphics_receiver::materialize_receiver_object(class, receiver.clone())
@@ -625,7 +631,7 @@ async fn create_with_action(
         .ok_or_else(|| failure(name, "control limit reached"))?;
     frame.slot = slot;
     frame.parent_slot = parent.parent_slot();
-    grid::attach(&mut frames, &mut frame, position_supplied, name)?;
+    grid::attach(&source, &mut frames, &mut frame, position_supplied, name)?;
     if !frame.is_valid() {
         return Err(failure(
             name,
@@ -1191,7 +1197,7 @@ fn update_frame_with_properties<T>(
         // install retires the old root after releasing the registry.
         retirement.arm();
     }
-    grid::preserve_occupied_tracks(frames, &mut frame, original);
+    grid::preserve_occupied_tracks(&source, &mut frame, original);
     grid::validate_placement(frames, &frame, name)?;
     if !frame.is_valid() {
         return Err(failure(
@@ -1412,7 +1418,7 @@ pub(crate) async fn try_delete(
     if defer_paint {
         stage_successor_for_flush(runtime, &work, service.as_ref(), &selection, NAME)?;
     }
-    let (retired, scene) = {
+    let ((retired, retired_tables), scene) = {
         let mut guard = registry();
         let state = selection
             .validate(&guard)
@@ -1441,6 +1447,9 @@ pub(crate) async fn try_delete(
     #[cfg(any(test, feature = "menu-qualification"))]
     let _ = cleanup.receiver.take();
     release_entries(runtime, retired);
+    drop(retired_tables);
+    let mut table_retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
+    table_retirement.arm();
     let mut correction = RepaintOnDrop {
         runtime,
         parent: Some(scene.receiver.clone()),
@@ -1472,15 +1481,24 @@ fn remove_subtree(frames: &[AppControlFrame], root: u32) -> (Vec<AppControlFrame
     (kept, removed)
 }
 
-fn retire_subtree(state: &mut FigureState, slots: &[u32]) -> Vec<Entry> {
-    slots
+fn retire_subtree(
+    state: &mut FigureState,
+    slots: &[u32],
+) -> (Vec<Entry>, Vec<super::app_table::AppTableEntry>) {
+    let figure = &state.figure;
+    let tables = state.ui_table_receivers.extract_if(|id, _| {
+        figure.ui_tables().iter().any(|table| table.id() == *id
+            && table.grid_placement().is_some_and(|parent| slots.contains(&parent.parent_slot)))
+    }).map(|(_, entry)| entry).collect();
+    let controls = slots
         .iter()
         .filter_map(|slot| {
             let mut entry = state.app_controls.remove(slot)?;
             entry.retire_receiver();
             Some(entry)
         })
-        .collect()
+        .collect();
+    (controls, tables)
 }
 
 fn release_entries(runtime: &RuntimeContext, entries: Vec<Entry>) {
@@ -1513,7 +1531,9 @@ fn owned_slot(
 ) -> BuiltinResult<u32> {
     let slot = match selection.receiver().kind() {
         GraphicsReceiverKind::AppControl { slot, .. }
-        | GraphicsReceiverKind::GridLayoutOptions { slot, .. } => slot,
+        | GraphicsReceiverKind::GridLayoutOptions {
+            child: runmat_value::GraphicsGridChild::AppControl(slot), ..
+        } => slot,
         _ => return Err(failure(name, "requires an app control")),
     };
     if !state
@@ -1531,7 +1551,7 @@ fn admit(
     work: &CoordinateWork<'_>,
     selection: &GraphicsPropertySelection,
     source: &FigureOwner,
-    frames: Vec<AppControlFrame>,
+    mut frames: Vec<AppControlFrame>,
     name: &'static str,
 ) -> BuiltinResult<(std::rc::Rc<dyn RuntimeGraphicsPresentationService>, Figure)> {
     let service = runtime
@@ -1539,6 +1559,7 @@ fn admit(
         .require_graphics_presentation(name)
         .map_err(crate::context::RuntimeCapabilityError::into_runtime_error)?
         .clone();
+    source.reconcile_app_grid_order(&mut frames);
     let bytes = source
         .app_control_proposal_bytes(&frames, frames.capacity())
         .ok_or_else(|| failure(name, "control scene retention overflowed"))?;
@@ -1549,6 +1570,7 @@ fn admit(
     }
     work.check()?;
     let mut candidate = source.as_ref().clone();
+    candidate.prune_ui_table_grid_children(&frames);
     candidate
         .replace_app_control_frames(frames)
         .map_err(|detail| failure(name, detail))?;
@@ -1585,7 +1607,7 @@ pub(super) fn stage_successor_for_flush(
     work.check()
 }
 
-fn admitted_mutation(
+pub(super) fn admitted_mutation(
     runtime: &RuntimeContext,
     selection: &GraphicsPropertySelection,
     state: &FigureState,
@@ -1715,7 +1737,7 @@ impl Drop for UnreturnedControl<'_> {
             return;
         };
         let figure = FigureHandle::from(figure);
-        let entries = {
+        let (entries, tables) = {
             let mut guard = registry();
             let Some(state) = guard.figures.get(&figure) else {
                 return;
@@ -1727,16 +1749,22 @@ impl Drop for UnreturnedControl<'_> {
             {
                 return;
             }
-            let (frames, slots) = remove_subtree(state.figure.app_control_frames(), slot);
+            let (mut frames, slots) = remove_subtree(state.figure.app_control_frames(), slot);
             let state = get_state_mut(&mut guard, figure);
+            let entries = retire_subtree(state, &slots);
+            state.figure.prune_ui_table_grid_children(&frames);
+            state.figure.reconcile_app_grid_order(&mut frames);
             state
                 .figure
                 .replace_app_control_frames(frames)
                 .expect("a subset of the retained frames");
             state.revision = state.revision.wrapping_add(1);
-            retire_subtree(state, &slots)
+            entries
         };
         release_entries(self.runtime, entries);
+        drop(tables);
+        let mut table_retirement = callbacks::retire_revoked_values_on_exit(Some(self.runtime));
+        table_retirement.arm();
         drop(RepaintOnDrop {
             runtime: self.runtime,
             parent: Some(self.parent.clone()),

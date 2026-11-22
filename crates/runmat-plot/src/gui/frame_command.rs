@@ -386,6 +386,19 @@ impl FramePort {
         (!self.close_signal.load(Ordering::Acquire)).then_some(geometry)
     }
 
+    pub fn presented_table_position(
+        &self,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        id: u32,
+    ) -> Option<[f64; 4]> {
+        if self.close_signal.load(Ordering::Acquire) {
+            return None;
+        }
+        let position = self.app_geometry.read_table_position(receiver, scene, id)?;
+        (!self.close_signal.load(Ordering::Acquire)).then_some(position)
+    }
+
     pub fn context_popup_readback(
         &self,
         receiver: &GraphicsReceiverRef,

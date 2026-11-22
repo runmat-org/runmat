@@ -2,9 +2,10 @@
 
 use super::ui_table_icon_textures::TableIconTextures;
 use crate::plots::app_geometry::ContextTableLayout;
+use crate::plots::app_grid::GridMeasure;
 use crate::plots::figure::{
     UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
-    UiTableIconAlignment, UiTableTextAlignment,
+    UiTableIconAlignment, UiTablePresentation, UiTableTextAlignment,
 };
 use crate::plots::Figure;
 use egui::{pos2, vec2, Align2, FontId, Painter, Rect, Stroke};
@@ -25,8 +26,11 @@ pub(super) fn paint(
     if available.width() <= 0.0 || available.height() <= 0.0 {
         return;
     }
-    let visuals = ui.visuals();
-    for table in figure.ui_tables() {
+    for table in figure
+        .ui_tables()
+        .iter()
+        .filter(|table| table.grid_placement().is_none())
+    {
         let [left, bottom, width, height] = table.position().map(|value| value as f32);
         let full = Rect::from_min_size(
             pos2(
@@ -35,65 +39,160 @@ pub(super) fn paint(
             ),
             vec2(width, height),
         );
-        let full_points = super::hit_rect(full);
-        if !full_points.into_iter().all(f32::is_finite) {
-            continue;
+        paint_one(ui, table, full, available, textures, &mut record_hit_region);
+    }
+}
+
+pub(super) fn paint_one(
+    ui: &egui::Ui,
+    table: &UiTablePresentation,
+    full: Rect,
+    clip: Rect,
+    textures: &TableIconTextures,
+    record_hit_region: impl FnOnce(u32, Rect, Rect, ContextTableLayout),
+) {
+    let visuals = ui.visuals();
+    let full_points = super::hit_rect(full);
+    if !full_points.into_iter().all(f32::is_finite) {
+        return;
+    }
+    let bounds = full.intersect(clip).intersect(ui.clip_rect());
+    if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
+        return;
+    }
+    let columns = table.columns();
+    let layout = ContextTableLayout::direct_preview(full_points, table.rows().len(), columns.len());
+    record_hit_region(table.id(), bounds, clip, layout);
+    let painter = ui.painter().with_clip_rect(bounds);
+    painter.rect_filled(full, 3.0, visuals.extreme_bg_color);
+    let header = paint_rect(layout.header_rect());
+    painter.rect_filled(header, 3.0, visuals.faint_bg_color);
+    let shown = layout.shown_rows();
+    for (col, label) in columns.iter().enumerate() {
+        let rect = paint_rect(layout.cell_rect(0, col));
+        cell(&painter, rect, label, visuals.text_color());
+        for (row, values) in table.rows().iter().take(shown).enumerate() {
+            let rect = paint_rect(layout.cell_rect(row + 1, col));
+            let style = table.cell_style(row, col);
+            let raster = match &style.icon {
+                Some(UiTableIcon::Raster(image)) => textures.texture(ui.ctx(), image),
+                _ => None,
+            };
+            paint_styled_cell(
+                &painter,
+                rect,
+                &values[col],
+                table.cell_text_tail(row, col),
+                style,
+                visuals.text_color(),
+                raster,
+            );
         }
-        let bounds = full.intersect(available).intersect(ui.clip_rect());
-        if bounds.width() <= 0.0 || bounds.height() <= 0.0 {
-            continue;
-        }
-        let columns = table.columns();
-        let layout =
-            ContextTableLayout::direct_preview(full_points, table.rows().len(), columns.len());
-        record_hit_region(table.id(), bounds, available, layout);
-        let painter = ui.painter().with_clip_rect(bounds);
-        painter.rect_filled(full, 3.0, visuals.extreme_bg_color);
-        let header = paint_rect(layout.header_rect());
-        painter.rect_filled(header, 3.0, visuals.faint_bg_color);
-        let shown = layout.shown_rows();
-        for (col, label) in columns.iter().enumerate() {
-            let rect = paint_rect(layout.cell_rect(0, col));
-            cell(&painter, rect, label, visuals.text_color());
-            for (row, values) in table.rows().iter().take(shown).enumerate() {
-                let rect = paint_rect(layout.cell_rect(row + 1, col));
-                let style = table.cell_style(row, col);
-                let raster = match &style.icon {
-                    Some(UiTableIcon::Raster(image)) => textures.texture(ui.ctx(), image),
-                    _ => None,
-                };
-                paint_styled_cell(
-                    &painter,
-                    rect,
-                    &values[col],
-                    table.cell_text_tail(row, col),
-                    style,
-                    visuals.text_color(),
-                    raster,
+    }
+    let separator_y = layout.footer_top();
+    painter.line_segment(
+        [
+            pos2(full.left(), separator_y),
+            pos2(full.right(), separator_y),
+        ],
+        Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
+    );
+    let footer = Rect::from_min_max(pos2(full.left(), separator_y), full.max);
+    cell(
+        &painter,
+        footer,
+        &footer_text(table, shown),
+        visuals.text_color(),
+    );
+}
+
+/// Measure the same bounded cell presentation and table bands used in paint.
+pub(in crate::overlay) fn measure(
+    painter: &Painter,
+    table: &UiTablePresentation,
+    query: GridMeasure,
+) -> Option<f64> {
+    match query {
+        GridMeasure::HeightAtWidth(_) => Some(f64::from(ContextTableLayout::preview_height(
+            table.rows().len(),
+        ))),
+        GridMeasure::NaturalWidth => {
+            let color = egui::Color32::WHITE;
+            let width = |text: &str, style: UiTableCellStyle| {
+                let italic = style.font_angle == Some(UiTableFontAngle::Italic);
+                let bold = style.font_weight == Some(UiTableFontWeight::Bold);
+                let expansion = crate::overlay::text_fill_offsets(bold)
+                    .iter()
+                    .map(|offset| offset.x)
+                    .fold(0.0, f32::max);
+                let galley = layout_cell_text(
+                    painter,
+                    text.to_owned(),
+                    cell_font(painter, &style),
+                    color,
+                    italic,
                 );
+                let icon_extent = match (&style.icon, style.icon_alignment) {
+                    (None | Some(UiTableIcon::Hidden), _) => 0.0,
+                    (_, Some(UiTableIconAlignment::Center)) => CELL_ICON_SIZE,
+                    _ => CELL_ICON_SIZE + CELL_ICON_GAP,
+                };
+                text_bounds(&galley, italic).width()
+                    + expansion
+                    + icon_extent
+                    + CELL_HORIZONTAL_PAD * 2.0
+            };
+            let mut widest_cell: f32 = 0.0;
+            for (col, label) in table.columns().iter().enumerate() {
+                widest_cell = widest_cell.max(width(label, UiTableCellStyle::default()));
+                for (row, values) in table.rows().iter().enumerate() {
+                    widest_cell = widest_cell.max(width(&values[col], table.cell_style(row, col)));
+                }
             }
+            let footer = footer_text(table, table.rows().len());
+            Some(f64::from(
+                (widest_cell * table.columns().len() as f32)
+                    .max(width(&footer, UiTableCellStyle::default())),
+            ))
         }
-        let separator_y = layout.footer_top();
-        painter.line_segment(
-            [
-                pos2(full.left(), separator_y),
-                pos2(full.right(), separator_y),
-            ],
-            Stroke::new(1.0, visuals.widgets.noninteractive.bg_stroke.color),
-        );
-        let footer = Rect::from_min_max(pos2(full.left(), separator_y), full.max);
-        cell(
-            &painter,
-            footer,
-            &format!(
-                "Preview: up to {} of {} rows · {} of {} columns",
-                shown,
-                table.total_rows(),
-                columns.len(),
-                table.total_columns()
-            ),
-            visuals.text_color(),
-        );
+    }
+}
+
+fn footer_text(table: &UiTablePresentation, shown: usize) -> String {
+    format!(
+        "Preview: up to {} of {} rows · {} of {} columns",
+        shown,
+        table.total_rows(),
+        table.columns().len(),
+        table.total_columns()
+    )
+}
+
+fn cell_font(painter: &Painter, style: &UiTableCellStyle) -> FontId {
+    style.font_name.as_deref().map_or_else(
+        || FontId::proportional(12.0),
+        |name| {
+            FontId::new(
+                12.0,
+                crate::overlay::resolve_font_family(painter.ctx(), name),
+            )
+        },
+    )
+}
+
+fn layout_cell_text(
+    painter: &Painter,
+    text: String,
+    font: FontId,
+    color: egui::Color32,
+    italic: bool,
+) -> Arc<egui::Galley> {
+    if italic {
+        let mut job = egui::text::LayoutJob::simple(text, font, color, f32::INFINITY);
+        job.sections[0].format.italics = true;
+        painter.layout_job(job)
+    } else {
+        painter.layout_no_wrap(text, font, color)
     }
 }
 
@@ -154,15 +253,7 @@ fn paint_styled_cell(
         UiTableTextAlignment::Right => (body.right(), Align2::RIGHT_CENTER),
     };
     let position = pos2(x, rect.center().y);
-    let font = style.font_name.as_deref().map_or_else(
-        || FontId::proportional(12.0),
-        |name| {
-            FontId::new(
-                12.0,
-                crate::overlay::resolve_font_family(painter.ctx(), name),
-            )
-        },
-    );
+    let font = cell_font(&painter, &style);
     let color = style.foreground.map_or(default_text_color, rgb);
     let bold = style.font_weight == Some(UiTableFontWeight::Bold);
     let italic = style.font_angle == Some(UiTableFontAngle::Italic);
@@ -171,15 +262,7 @@ fn paint_styled_cell(
         return;
     }
     let offsets = crate::overlay::text_fill_offsets(bold);
-    let layout = |text: String| {
-        if italic {
-            let mut job = egui::text::LayoutJob::simple(text, font.clone(), color, f32::INFINITY);
-            job.sections[0].format.italics = true;
-            painter.layout_job(job)
-        } else {
-            painter.layout_no_wrap(text, font.clone(), color)
-        }
-    };
+    let layout = |text| layout_cell_text(&painter, text, font.clone(), color, italic);
     let expansion = offsets
         .iter()
         .copied()
@@ -674,4 +757,104 @@ fn overlay_emits_a_real_fill_for_an_attached_cell_style() {
         .textures_delta
         .free
         .contains(&last_id));
+
+    // The very same literal cell painter runs in a GridLayout. Fit uses
+    // real cell metrics, the explicit sibling track stays fixed, and
+    // narrowing the clip does not give the Table a different cell.
+    use crate::plots::app_control::{AppControlFrame, AppControlKind};
+    use crate::plots::app_grid::{GridCell, GridSpec, GridTrack};
+    use crate::plots::figure::UiTableGridPlacement;
+    use runmat_value::GraphicsGridChild;
+    let mut grid = AppControlFrame::defaults(0, AppControlKind::GridLayout);
+    grid.grid = Some(GridSpec {
+        rows: vec![GridTrack::Fit],
+        columns: vec![GridTrack::Fit, GridTrack::Fixed(45.0)],
+        padding: [0.0; 4],
+        row_spacing: 0.0,
+        column_spacing: 0.0,
+    });
+    let mut sibling = AppControlFrame::defaults(1, AppControlKind::Label);
+    sibling.parent_slot = Some(0);
+    sibling.grid_cell = Some(GridCell {
+        row: [1, 1],
+        column: [2, 2],
+    });
+    let mut table = UiTablePresentation::new(
+        0,
+        [1.0, 1.0, 1.0, 1.0],
+        1,
+        1,
+        vec!["Name".into()],
+        vec![vec!["Actual grid cell".into()]],
+    )
+    .unwrap();
+    table.place_in_grid(UiTableGridPlacement {
+        parent_slot: 0,
+        cell: GridCell {
+            row: [1, 1],
+            column: [1, 1],
+        },
+    });
+    let render_grid = |width: f32, order: [GraphicsGridChild; 2]| {
+        let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, 180.0));
+        let mut grid = grid.clone();
+        grid.grid_child_order = order.to_vec();
+        let mut measured = None;
+        let mut hit = None;
+        let output = context.run(
+            egui::RawInput {
+                screen_rect: Some(viewport),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let id = ui.id();
+                    let geometry = crate::overlay::app_control::paint_tree_with_editors(
+                        ui,
+                        viewport,
+                        id,
+                        &[grid.clone(), sibling.clone()],
+                        std::slice::from_ref(&table),
+                        true,
+                        |_| {},
+                        |_, _, _, _, _, _| {},
+                        |ui, table, bounds, clip, _, enabled, _| {
+                            assert!(enabled);
+                            paint_one(
+                                ui,
+                                table,
+                                bounds,
+                                clip,
+                                &TableIconTextures::default(),
+                                |id, clipped, _, layout| {
+                                    assert_eq!(id, 0);
+                                    assert_eq!(layout.shown_rows(), 1);
+                                    hit = Some(clipped);
+                                },
+                            );
+                        },
+                    );
+                    measured = Some((geometry.table_position(0).unwrap(), geometry.get(1)));
+                });
+            },
+        );
+        assert!(output.shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, egui::Shape::Text(text) if text.galley.job.text == "Actual grid cell")
+        }));
+        (measured.unwrap(), hit.unwrap())
+    };
+    let order = [
+        GraphicsGridChild::UiTable(0),
+        GraphicsGridChild::AppControl(1),
+    ];
+    let (normal, normal_hit) = render_grid(500.0, order);
+    assert_eq!(
+        normal.0[3],
+        f64::from(ContextTableLayout::preview_height(1))
+    );
+    assert_eq!(normal.1.unwrap().position[2], 45.0);
+    assert!(normal.0[2] > 100.0);
+    let (narrow, narrow_hit) = render_grid(135.0, [order[1], order[0]]);
+    assert_eq!(narrow.0, normal.0);
+    assert!(narrow_hit.width() < normal_hit.width());
 }

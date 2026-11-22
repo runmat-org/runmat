@@ -61,6 +61,28 @@ pub(super) struct Inner {
 pub struct NativeGraphicsAttachment(Rc<Inner>);
 
 impl NativeGraphicsAttachment {
+    fn read_presented_window<T>(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        read: impl FnOnce(&FramePort) -> Option<T>,
+    ) -> Result<Option<T>, RuntimeError> {
+        if runtime.is_cancelled()
+            || self.0.is_closed()
+            || self.0.opener.is_closed()
+            || !self.0.callbacks.upgrade()
+                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
+            || !state::figure_scene_is_current(receiver, scene)
+        {
+            return Ok(None);
+        }
+        let windows = self.0.windows.try_borrow()
+            .map_err(|_| error("native window owner is busy"))?;
+        Ok(windows.get(&scene.figure())
+            .filter(|window| window.receiver.shares_lease(receiver))
+            .and_then(|window| read(window.receipt.frame_port())))
+    }
     pub fn new(
         opener: WindowOpenPort,
         callbacks: WeakRuntimeGraphicsCallbackQueue,
@@ -807,32 +829,21 @@ impl RuntimeGraphicsPresentationService for NativeGraphicsAttachment {
         scene: &GraphicsSceneLease,
         slot: u32,
     ) -> Result<Option<AppControlGeometry>, RuntimeError> {
-        if runtime.is_cancelled()
-            || self.0.is_closed()
-            || self.0.opener.is_closed()
-            || !self
-                .0
-                .callbacks
-                .upgrade()
-                .is_some_and(|queue| queue.belongs_to(runtime.local_identity()))
-            || !state::figure_scene_is_current(receiver, scene)
-        {
-            return Ok(None);
-        }
-        let windows = self
-            .0
-            .windows
-            .try_borrow()
-            .map_err(|_| error("native window owner is busy"))?;
-        Ok(windows
-            .get(&scene.figure())
-            .filter(|window| window.receiver.shares_lease(receiver))
-            .and_then(|window| {
-                window
-                    .receipt
-                    .frame_port()
-                    .presented_app_geometry(receiver, scene, slot)
-            }))
+        self.read_presented_window(runtime, receiver, scene, |port| {
+            port.presented_app_geometry(receiver, scene, slot)
+        })
+    }
+
+    fn presented_table_position(
+        &self,
+        runtime: &super::RuntimeContext,
+        receiver: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        id: u32,
+    ) -> Result<Option<[f64; 4]>, RuntimeError> {
+        self.read_presented_window(runtime, receiver, scene, |port| {
+            port.presented_table_position(receiver, scene, id)
+        })
     }
 
     fn stage_scene(

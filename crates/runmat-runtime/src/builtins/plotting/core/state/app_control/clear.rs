@@ -79,6 +79,15 @@ fn replacement_figure(
     figure
         .replace_app_control_frames(frames)
         .map_err(|detail| failure(name, detail))?;
+    if mode == AppClearMode::Ordinary {
+        for table in source.ui_tables().iter().filter(|table| {
+            table.grid_placement().is_some_and(|placement| {
+                1_u64.checked_shl(placement.parent_slot).is_some_and(|bit| kept & bit != 0)
+            })
+        }) {
+            figure.insert_ui_table(table.clone()).map_err(|detail| failure(name, detail))?;
+        }
+    }
     Ok(figure)
 }
 
@@ -288,6 +297,12 @@ pub(crate) async fn clear_selected_figure(
             successor.app_controls.extend(
                 state.app_controls.extract_if(|slot, _| {
                     1_u64.checked_shl(*slot).is_some_and(|bit| kept & bit != 0)
+                }),
+            );
+            let figure = &successor.figure;
+            successor.ui_table_receivers.extend(
+                state.ui_table_receivers.extract_if(|id, _| {
+                    figure.ui_tables().iter().any(|table| table.id() == *id)
                 }),
             );
             #[cfg(all(

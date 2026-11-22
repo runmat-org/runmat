@@ -64,10 +64,13 @@ impl FigureScene {
     pub const UI_TABLE_FONT_NAME_SCHEMA_VERSION: u32 = 16;
     pub const UI_TABLE_ICON_SCHEMA_VERSION: u32 = 17;
     pub const UI_TABLE_RASTER_ICON_SCHEMA_VERSION: u32 = 18;
+    pub const GRID_CHILD_STACKING_SCHEMA_VERSION: u32 = 23;
 
     fn schema_for_tables(tables: &[crate::plots::figure::UiTablePresentation]) -> u32 {
         if tables.is_empty() {
             Self::SCHEMA_VERSION
+        } else if tables.iter().any(|table| table.grid_placement().is_some()) {
+            Self::GRID_CHILD_STACKING_SCHEMA_VERSION
         } else if tables
             .iter()
             .any(|table| table.raster_icons().next().is_some())
@@ -103,6 +106,11 @@ impl FigureScene {
         use crate::plots::app_control::{AppControlKind, AppFontWeight};
         if controls.is_empty() {
             Self::SCHEMA_VERSION
+        } else if controls
+            .iter()
+            .any(|frame| !frame.grid_child_order.is_empty())
+        {
+            Self::GRID_CHILD_STACKING_SCHEMA_VERSION
         } else if figure_kind == FigureKind::Plot
             || controls
                 .iter()
@@ -388,10 +396,13 @@ impl FigureScene {
             }
             plot.apply_to_figure(&mut figure)?;
         }
+        figure.replace_app_control_frames(self.app_controls)?;
         for table in self.ui_tables {
             figure.insert_ui_table(table)?;
         }
-        figure.replace_app_control_frames(self.app_controls)?;
+        if !figure.validates_app_grid_order() {
+            return Err("figure scene grid order references a child outside its parent".into());
+        }
 
         Ok(figure)
     }
@@ -444,6 +455,11 @@ impl FigureScene {
         }
         if !self.ui_tables.is_empty() && self.schema_version < Self::UI_TABLE_SCHEMA_VERSION {
             return Err("app tables require figure scene schema version 9".into());
+        }
+        if required == Self::GRID_CHILD_STACKING_SCHEMA_VERSION && self.schema_version < required {
+            return Err(format!(
+                "grid table placement or stacking requires figure scene schema version {required}"
+            ));
         }
         if required_by_tables == Self::UI_TABLE_RASTER_ICON_SCHEMA_VERSION
             && self.schema_version < required_by_tables

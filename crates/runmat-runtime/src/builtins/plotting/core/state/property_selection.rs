@@ -252,9 +252,9 @@ impl GraphicsPropertySelection {
                         .any(|frame| frame.slot == slot)
             }
             (
-                GraphicsReceiverKind::GridLayoutOptions { slot, .. },
+                GraphicsReceiverKind::GridLayoutOptions { child, .. },
                 PropertyBinding::GridLayoutOptions,
-            ) => super::app_control::layout_cell_in_state(state, slot, &self.receiver).is_some(),
+            ) => super::app_control::layout_cell_in_state(state, child, &self.receiver).is_some(),
             (GraphicsReceiverKind::Menu, PropertyBinding::Menu) => {
                 state.app_menus.entry(&self.receiver).is_some()
             }

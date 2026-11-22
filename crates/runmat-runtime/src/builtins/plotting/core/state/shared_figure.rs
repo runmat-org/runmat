@@ -39,6 +39,12 @@ impl From<Figure> for SharedFigure {
     }
 }
 
+impl From<FigureOwner> for SharedFigure {
+    fn from(figure: FigureOwner) -> Self {
+        Self(figure)
+    }
+}
+
 impl Deref for SharedFigure {
     type Target = Figure;
 

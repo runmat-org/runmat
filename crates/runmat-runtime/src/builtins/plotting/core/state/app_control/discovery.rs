@@ -158,7 +158,9 @@ fn direct_figure_children<'a>(
             .get(&frame.id())
             .filter(|entry| entry.receiver_value.is_visible_to(Some(runtime)))
             .ok_or_else(|| failure(name, "app table belongs to another or retired Runtime"))?;
-        tables.push(entry.receiver_value.clone());
+        if frame.grid_placement().is_none() {
+            tables.push(entry.receiver_value.clone());
+        }
     }
     Ok(Some(FigureChildren {
         controls: direct_children(
@@ -465,7 +467,14 @@ pub(super) fn read_children(
         if !parent.frame.kind.accepts_children() {
             return Err(failure(name, "control has no Children property"));
         }
-        direct_children(
+        if parent.frame.grid.is_some() {
+            grid::visible_grid_children(
+                state, slot, runtime, HandleDiscovery::selected(&guard, runtime), name,
+            )?.into_iter().rev()
+                .map(|child| DiscoveryHandle::Retained(child.value.clone()))
+                .collect()
+        } else {
+            direct_children(
             state,
             Some(&parent),
             owner,
@@ -474,7 +483,8 @@ pub(super) fn read_children(
         )?
         .into_iter()
         .map(|child| DiscoveryHandle::Retained(child.entry.receiver_value.clone()))
-        .collect()
+            .collect()
+        }
     };
     Ok(publish_handles(Some(runtime), work, selection, children, name)?.with_owned(|value| value))
 }
@@ -487,6 +497,11 @@ pub(crate) struct SubtreeTraversal {
 }
 
 type DiscoveryCandidate<'a> = (DiscoveryHandle<'a>, &'static str, Option<String>);
+
+enum AppFinding<'a> {
+    Control(HierarchyControl<'a>),
+    Table(callbacks::GraphicsValueToken),
+}
 
 #[cfg(any(test, feature = "menu-qualification"))]
 pub(crate) fn select_menu_figure_alias(
@@ -558,7 +573,7 @@ pub(crate) fn find_subtree(
     matches_properties: impl Fn(&str, Option<&str>) -> BuiltinResult<bool>,
     name: &'static str,
 ) -> BuiltinResult<Value> {
-    const LIMIT: usize = runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE;
+    const LIMIT: usize = runmat_plot::plots::app_control::MAX_APP_GRID_CHILDREN;
     let SubtreeTraversal {
         max_depth,
         controls_only,
@@ -614,7 +629,7 @@ pub(crate) fn find_subtree(
                     children.controls
                 };
                 for child in controls.into_iter().rev() {
-                    stack.push((child, 1));
+                    stack.push((AppFinding::Control(child), 1));
                 }
             }
             LIMIT
@@ -624,7 +639,7 @@ pub(crate) fn find_subtree(
             let slot = owned_slot(runtime, selection, state, name)?;
             let root = HierarchyControl::at(state, owner, slot, name)?;
             if visibility.includes(root.entry) {
-                stack.push((root, 0));
+                stack.push((AppFinding::Control(root), 0));
             }
             LIMIT
         };
@@ -636,21 +651,43 @@ pub(crate) fn find_subtree(
             candidates.extend(menu_candidates(&guard, state, runtime, work, selection, max_depth, name)?);
         }
         let control_base = candidates.len();
-        while let Some((control, depth)) = stack.pop() {
+        while let Some((child, depth)) = stack.pop() {
             if candidates.len() - control_base >= app_limit {
                 return Err(failure(name, "app subtree exceeds the live control limit"));
             }
+            let control = match child {
+                AppFinding::Control(control) => control,
+                AppFinding::Table(value) => {
+                    candidates.push((DiscoveryHandle::Retained(value), "uitable", None));
+                    continue;
+                }
+            };
             candidates.push((
                 DiscoveryHandle::Retained(control.entry.receiver_value.clone()),
                 graphics_type(control.entry.class),
                 Some(control.entry.properties.tag.clone().unwrap_or_default()),
             ));
             if control.frame.kind.accepts_children() && max_depth.is_none_or(|max| depth < max) {
-                for child in direct_children(state, Some(&control), owner, visibility, name)?
-                    .into_iter()
-                    .rev()
-                {
-                    stack.push((child, depth + 1));
+                if control.frame.grid.is_some() {
+                    for child in grid::visible_grid_children(
+                        state, control.frame.slot, runtime, visibility, name,
+                    )? {
+                        let child = match child.key {
+                            runmat_value::GraphicsGridChild::AppControl(slot) =>
+                                AppFinding::Control(HierarchyControl::at(state, owner, slot, name)?),
+                            runmat_value::GraphicsGridChild::UiTable(_) if !controls_only =>
+                                AppFinding::Table(child.value.clone()),
+                            runmat_value::GraphicsGridChild::UiTable(_) => continue,
+                        };
+                        stack.push((child, depth + 1));
+                    }
+                } else {
+                    for child in direct_children(state, Some(&control), owner, visibility, name)?
+                        .into_iter()
+                        .rev()
+                    {
+                        stack.push((AppFinding::Control(child), depth + 1));
+                    }
                 }
             }
         }

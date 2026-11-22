@@ -50,6 +50,7 @@ pub struct AppControlGeometry {
 #[derive(Debug, Default)]
 pub struct AppFrameGeometry {
     measured: Vec<(u32, AppControlGeometry)>,
+    table_positions: Vec<(u32, [f64; 4])>,
     input_regions: Vec<(u32, [f32; 4])>,
     editors: Vec<editor::EditorRegion>,
     painted_menu_bar: Option<MenuBarObservation>,
@@ -97,6 +98,22 @@ pub(crate) struct MenuBranches {
 }
 
 impl AppFrameGeometry {
+    #[cfg(feature = "egui-overlay")]
+    pub(crate) fn record_table_position(&mut self, id: u32, position: [f64; 4]) {
+        if self.table_positions.len() < super::figure::UiTablePresentation::MAX_COMPONENTS
+            && position.into_iter().all(f64::is_finite)
+            && position[2] > 0.0 && position[3] > 0.0
+        {
+            self.table_positions.push((id, position));
+        }
+    }
+
+    /// A measured Table position, separate from the app-control slot map.
+    pub fn table_position(&self, id: u32) -> Option<[f64; 4]> {
+        self.table_positions.iter()
+            .find(|(painted, _)| *painted == id).map(|(_, position)| *position)
+    }
+
     /// A presenter records the full Figure viewport in logical pixels,
     /// independently of the plotting area beneath toolbars or menu bars.
     #[doc(hidden)]
@@ -1106,6 +1123,20 @@ impl AppGeometrySurface {
             return None;
         }
         frame.presented.as_ref()?.get(slot)
+    }
+
+    pub fn read_table_position(
+        &self,
+        figure: &GraphicsReceiverRef,
+        scene: &GraphicsSceneLease,
+        id: u32,
+    ) -> Option<[f64; 4]> {
+        let guard = self.0 .0.lock().expect("app geometry surface poisoned");
+        let frame = guard.as_ref()?;
+        if !frame.figure.shares_lease(figure) || !frame.scene.shares_lease(scene) {
+            return None;
+        }
+        frame.presented.as_ref()?.table_position(id)
     }
 
     pub fn menu_bar_presentation(

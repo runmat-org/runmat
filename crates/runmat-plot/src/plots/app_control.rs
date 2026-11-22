@@ -4,11 +4,14 @@
 //! The Figure/Runtime owners validate control and canvas identity at input.
 
 use super::app_grid::{GridCell, GridSpec};
-use serde::{Deserialize, Serialize};
+use runmat_value::GraphicsGridChild;
+use serde::{Deserialize, Deserializer, Serialize};
 use std::borrow::Cow;
 
 pub const MAX_APP_CONTROL_TEXT_BYTES: usize = 4_096;
 pub const MAX_APP_CONTROLS_PER_FIGURE: usize = 64;
+pub const MAX_APP_GRID_CHILDREN: usize =
+    MAX_APP_CONTROLS_PER_FIGURE + super::figure::UiTablePresentation::MAX_COMPONENTS;
 pub const MAX_APP_LABEL_FONT_NAME_BYTES: usize = 1_024;
 
 /// Live editor behavior shared by the original value, acknowledged frame
@@ -207,6 +210,13 @@ pub struct AppControlFrame {
     /// Layout declaration only. The host resolves it against its real viewport.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid: Option<GridSpec>,
+    /// Back-to-front order for the Grid's actual existing mixed children.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "bounded_grid_order"
+    )]
+    pub grid_child_order: Vec<GraphicsGridChild>,
     /// Position within a grid parent, in one-based inclusive tracks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid_cell: Option<GridCell>,
@@ -228,6 +238,12 @@ pub struct AppControlFrame {
     pub wrap: bool,
     pub visible: bool,
     pub enabled: bool,
+}
+
+fn bounded_grid_order<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<GraphicsGridChild>, D::Error> {
+    super::figure::bounded_sequence::<_, _, MAX_APP_GRID_CHILDREN>(deserializer)
 }
 
 impl AppControlFrame {
@@ -268,6 +284,7 @@ impl AppControlFrame {
             slot,
             parent_slot: None,
             grid: (kind == AppControlKind::GridLayout).then(GridSpec::default),
+            grid_child_order: Vec::new(),
             grid_cell: None,
             kind,
             editor_input: AppEditorInputMode::default(),
@@ -293,6 +310,13 @@ impl AppControlFrame {
                 (None, _) => true,
             }
             && self.grid_cell.is_none_or(GridCell::is_valid)
+            && (self.grid_child_order.is_empty() || self.grid.is_some())
+            && self.grid_child_order.len() <= MAX_APP_GRID_CHILDREN
+            && self
+                .grid_child_order
+                .iter()
+                .enumerate()
+                .all(|(i, child)| !self.grid_child_order[..i].contains(child))
             && (self.kind.has_styled_text() || self.label_text_style.is_default())
             && self
                 .label_text_style
@@ -325,6 +349,9 @@ impl AppControlFrame {
         self.text
             .capacity()
             .checked_add(self.tooltip.capacity())?
+            .checked_add(crate::plots::clone_budget::vec::<GraphicsGridChild>(
+                self.grid_child_order.capacity(),
+            )?)?
             .checked_add(
                 self.label_text_style
                     .font_name
@@ -336,6 +363,58 @@ impl AppControlFrame {
                 None => 0,
             })
     }
+}
+
+/// Resolve the single mixed stacking order without making either child
+/// family borrow the other's identity or changing its placement.
+pub fn grid_children_in_paint_order(
+    frames: &[AppControlFrame],
+    tables: &[super::figure::UiTablePresentation],
+    parent: u32,
+) -> Vec<GraphicsGridChild> {
+    let Some(parent) = frames
+        .iter()
+        .find(|frame| frame.slot == parent && frame.grid.is_some())
+    else {
+        return Vec::new();
+    };
+    let belongs = |child: &GraphicsGridChild| match child {
+        GraphicsGridChild::AppControl(slot) => frames
+            .iter()
+            .any(|frame| frame.slot == *slot && frame.parent_slot == Some(parent.slot)),
+        GraphicsGridChild::UiTable(id) => tables.iter().any(|table| {
+            table.id() == *id
+                && table
+                    .grid_placement()
+                    .is_some_and(|placement| placement.parent_slot == parent.slot)
+        }),
+    };
+    let mut order = parent
+        .grid_child_order
+        .iter()
+        .filter(|child| belongs(child))
+        .copied()
+        .collect::<Vec<_>>();
+    for child in frames
+        .iter()
+        .filter(|frame| frame.parent_slot == Some(parent.slot))
+        .map(|frame| GraphicsGridChild::AppControl(frame.slot))
+        .chain(
+            tables
+                .iter()
+                .filter(|table| {
+                    table
+                        .grid_placement()
+                        .is_some_and(|placement| placement.parent_slot == parent.slot)
+                })
+                .map(|table| GraphicsGridChild::UiTable(table.id())),
+        )
+    {
+        if !order.contains(&child) {
+            order.push(child);
+        }
+    }
+    order
 }
 
 impl AppControlKind {

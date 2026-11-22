@@ -76,7 +76,7 @@ pub(super) async fn selected(
     let moved = subtree.first_mut().expect("exact selected subtree root");
     moved.parent_slot = destination;
     moved.grid_cell = None;
-    grid::attach(&mut frames, moved, false, name)?;
+    grid::attach(&source, &mut frames, moved, false, name)?;
     let has_grid = moved.grid_cell.is_some();
     // Keep each descendant's slot, parent and cell. Only the root receives
     // a cell and layout-options lease issued by its new direct parent.
@@ -85,7 +85,14 @@ pub(super) async fn selected(
     let mut retirement = callbacks::retire_revoked_values_on_exit(Some(runtime));
     retirement.arm();
     let layout = has_grid
-        .then(|| new_layout_entry(runtime, child.figure_handle(), slot, name))
+        .then(|| {
+            new_layout_entry(
+                runtime,
+                child.figure_handle(),
+                runmat_value::GraphicsGridChild::AppControl(slot),
+                name,
+            )
+        })
         .transpose()?;
     let defer = runtime.graphics_callback_mutation().is_some();
     if defer {

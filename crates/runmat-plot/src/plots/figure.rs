@@ -528,7 +528,7 @@ mod ui_table_raster;
 pub(crate) use ui_table::bounded_table_presentations;
 pub use ui_table::{
     UiTableCellStyle, UiTableFontAngle, UiTableFontWeight, UiTableHorizontalClipping, UiTableIcon,
-    UiTableIconAlignment, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer,
+    UiTableGridPlacement, UiTableIconAlignment, UiTablePresentation, UiTablePreviewText, UiTableStyleLayer,
     UiTableStyleTarget, UiTableTextAlignment,
 };
 pub(super) use ui_table_raster::bounded_sequence;
@@ -538,6 +538,7 @@ pub use ui_table_raster::UiTableRasterIcon;
 /// not clone the Figure's plot or axes state.
 pub struct PreparedUiTableProjection {
     tables: Vec<UiTablePresentation>,
+    controls: Option<Vec<super::app_control::AppControlFrame>>,
     retained_bytes: usize,
 }
 
@@ -754,6 +755,9 @@ impl Figure {
 
     pub fn insert_ui_table(&mut self, table: UiTablePresentation) -> Result<(), &'static str> {
         self.check_ui_table_insert(&table)?;
+        if !Self::validates_table_placements(&self.app_control_frames, std::slice::from_ref(&table)) {
+            return Err("table placement has no live grid covering its cell");
+        }
         self.ui_tables.push(table);
         Ok(())
     }
@@ -770,6 +774,17 @@ impl Figure {
         Ok(())
     }
 
+    fn validates_table_placements(
+        frames: &[super::app_control::AppControlFrame],
+        tables: &[UiTablePresentation],
+    ) -> bool {
+        tables.iter().all(|table| table.grid_placement().is_none_or(|placement| {
+            frames.iter().find(|frame| frame.slot == placement.parent_slot)
+                .and_then(|frame| frame.grid.as_ref())
+                .is_some_and(|grid| grid.contains(placement.cell))
+        }))
+    }
+
     pub fn prepare_ui_table_insertion(
         &self,
         table: UiTablePresentation,
@@ -777,7 +792,22 @@ impl Figure {
         self.check_ui_table_insert(&table)?;
         let mut tables = self.ui_tables.clone();
         tables.push(table);
-        self.prepare_ui_table_projection(tables)
+        self.prepare_ui_table_projection(tables, None)
+    }
+
+    /// Reserve the Table and its auto-grown GridLayout tracks in one scene.
+    pub fn prepare_grid_ui_table_insertion(
+        &self,
+        table: UiTablePresentation,
+        controls: Vec<super::app_control::AppControlFrame>,
+    ) -> Result<PreparedUiTableProjection, &'static str> {
+        self.check_ui_table_insert(&table)?;
+        if !super::app_control::valid_tree(&controls) {
+            return Err("invalid app grid while preparing table placement");
+        }
+        let mut tables = self.ui_tables.clone();
+        tables.push(table);
+        self.prepare_ui_table_projection(tables, Some(controls))
     }
 
     /// Budget the complete replacement using the same retained table list as
@@ -793,15 +823,38 @@ impl Figure {
             .find(|table| table.id() == id)
             .ok_or("no table projection with that id")?
             .replace_styles(styles)?;
-        self.prepare_ui_table_projection(tables)
+        self.prepare_ui_table_projection(tables, None)
+    }
+
+    pub fn prepare_ui_table_placement_replacement(
+        &self,
+        id: u32,
+        placement: UiTableGridPlacement,
+    ) -> Result<PreparedUiTableProjection, &'static str> {
+        let mut tables = self.ui_tables.clone();
+        tables.iter_mut().find(|table| table.id() == id)
+            .ok_or("no table projection with that id")?
+            .place_in_grid(placement);
+        self.prepare_ui_table_projection(tables, None)
     }
 
     fn prepare_ui_table_projection(
         &self,
         tables: Vec<UiTablePresentation>,
+        controls: Option<Vec<super::app_control::AppControlFrame>>,
     ) -> Result<PreparedUiTableProjection, &'static str> {
+        if !Self::validates_table_placements(
+            controls.as_deref().unwrap_or(&self.app_control_frames),
+            &tables,
+        ) {
+            return Err("table placement has no live grid covering its cell");
+        }
         let retained_bytes = (|| {
-            self.retained_snapshot_bytes()?
+            let scene_bytes = match &controls {
+                Some(frames) => self.app_control_proposal_bytes(frames, frames.capacity())?,
+                None => self.retained_snapshot_bytes()?,
+            };
+            scene_bytes
                 .checked_sub(retained_ui_table_bytes(
                     &self.ui_tables,
                     self.ui_tables.capacity(),
@@ -811,6 +864,7 @@ impl Figure {
         .ok_or("app table scene retention overflowed")?;
         Ok(PreparedUiTableProjection {
             tables,
+            controls,
             retained_bytes,
         })
     }
@@ -820,11 +874,20 @@ impl Figure {
     pub fn clone_with_ui_table_projection(&self, projection: PreparedUiTableProjection) -> Self {
         let mut candidate = self.clone();
         candidate.ui_tables = projection.tables;
+        if let Some(controls) = projection.controls {
+            candidate.app_control_frames = controls;
+        }
         candidate
     }
 
     pub fn remove_ui_table(&mut self, id: u32) -> bool {
         if let Some(index) = self.ui_tables.iter().position(|table| table.id() == id) {
+            if let Some(placement) = self.ui_tables[index].grid_placement() {
+                if let Some(parent) = self.app_control_frames.iter_mut()
+                    .find(|frame| frame.slot == placement.parent_slot) {
+                    parent.grid_child_order.retain(|key| *key != runmat_value::GraphicsGridChild::UiTable(id));
+                }
+            }
             self.ui_tables.remove(index);
             true
         } else {
@@ -902,11 +965,57 @@ impl Figure {
                     .iter()
                     .any(|frame| !frame.kind.supports_ordinary_figure()))
             || !super::app_control::valid_tree(&frames)
+            || !Self::validates_table_placements(&frames, &self.ui_tables)
         {
             return Err("invalid or oversized app control frame list");
         }
         self.app_control_frames = frames;
         Ok(())
+    }
+
+    /// Delete tables owned by containers absent from a prepared successor.
+    pub fn prune_ui_table_grid_children(
+        &mut self,
+        frames: &[super::app_control::AppControlFrame],
+    ) {
+        self.ui_tables.retain(|table| {
+            table.grid_placement().is_none_or(|placement| {
+                frames.iter().any(|frame| frame.slot == placement.parent_slot)
+            })
+        });
+    }
+
+    /// Drop ordering preferences for children that left this exact
+    /// container. This runs on a proposed scene, before a slot can be reused.
+    pub fn reconcile_app_grid_order(
+        &self,
+        frames: &mut [super::app_control::AppControlFrame],
+    ) {
+        let mut parents = [None; super::app_control::MAX_APP_CONTROLS_PER_FIGURE];
+        for frame in frames.iter() {
+            if let Some(parent) = parents.get_mut(frame.slot as usize) {
+                *parent = frame.parent_slot;
+            }
+        }
+        for frame in frames {
+            let parent = Some(frame.slot);
+            frame.grid_child_order.retain(|key| match *key {
+                runmat_value::GraphicsGridChild::AppControl(slot) =>
+                    parents.get(slot as usize).copied().flatten() == parent,
+                runmat_value::GraphicsGridChild::UiTable(id) => self.ui_tables.iter().any(|table| {
+                    table.id() == id && table.grid_placement()
+                        .is_some_and(|placement| Some(placement.parent_slot) == parent)
+                }),
+            });
+        }
+    }
+
+    pub(crate) fn validates_app_grid_order(&self) -> bool {
+        self.app_control_frames.iter().all(|frame| {
+            super::app_control::grid_children_in_paint_order(
+                &self.app_control_frames, &self.ui_tables, frame.slot,
+            ).starts_with(&frame.grid_child_order)
+        })
     }
 
     fn ensure_axes_metadata_capacity(&mut self, min_len: usize) {

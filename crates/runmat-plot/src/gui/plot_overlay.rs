@@ -18,7 +18,7 @@ use glam::{Vec3, Vec4};
 #[path = "ui_table_icon_textures.rs"]
 mod ui_table_icon_textures;
 #[path = "ui_table_overlay.rs"]
-mod ui_table_overlay;
+pub(super) mod ui_table_overlay;
 
 fn transparent_frame() -> egui::Frame {
     egui::Frame::NONE
@@ -1352,11 +1352,26 @@ impl PlotOverlay {
                         viewport,
                         layer,
                         figure.app_control_frames(),
+                        figure.ui_tables(),
                         canvas_epoch.is_some(),
                         |activation| {
                             app_activation.get_or_insert(activation.slot);
                         },
                         &mut editor,
+                        |ui, table, bounds, clip, parent, enabled, geometry| {
+                            ui_table_overlay::paint_one(
+                                ui, table, bounds, clip, &self.table_icon_textures,
+                                |id, rect, _, layout| {
+                                    if enabled {
+                                        geometry.secondary.push_ui_table(
+                                            hit_rect(rect), id, hit_rect(parent), layout,
+                                        );
+                                    } else {
+                                        geometry.secondary.push(hit_rect(rect), None);
+                                    }
+                                },
+                            );
+                        },
                     );
                 }
             });

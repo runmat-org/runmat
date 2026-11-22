@@ -47,8 +47,8 @@ pub use graphics_callback::{
     GraphicsCallbackResult, GraphicsCallbackRolePayload,
 };
 pub use graphics_receiver::{
-    GraphicsMenuReceiverOwner, GraphicsReceiverIssuer, GraphicsReceiverKind, GraphicsReceiverOwner,
-    GraphicsReceiverRef,
+    GraphicsGridChild, GraphicsMenuReceiverOwner, GraphicsReceiverIssuer, GraphicsReceiverKind,
+    GraphicsReceiverOwner, GraphicsReceiverRef,
 };
 pub use graphics_scene::GraphicsSceneLease;
 pub use handle::HandleRef;

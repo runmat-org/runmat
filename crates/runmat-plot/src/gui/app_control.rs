@@ -1,13 +1,14 @@
 //! RunMat-styled controls in the common native/browser overlay.
 
 use crate::plots::app_control::{
-    direct_tabs, AppControlFrame, AppControlKind, AppFontWeight, AppTextAlignment,
+    direct_tabs, grid_children_in_paint_order, AppControlFrame, AppControlKind, AppFontWeight, AppTextAlignment,
     AppVerticalAlignment, TabLocation, MAX_APP_CONTROLS_PER_FIGURE,
 };
 #[cfg(test)]
 use crate::plots::app_geometry::SecondaryTarget;
 use crate::plots::app_geometry::{AppControlGeometry, AppFrameGeometry};
 use crate::plots::app_grid::{GridCell, GridMeasure};
+use crate::plots::figure::UiTablePresentation;
 use egui::{
     pos2, vec2, Align, Align2, Color32, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Vec2,
 };
@@ -36,9 +37,11 @@ pub fn paint_tree(
         viewport,
         layer,
         frames,
+        &[],
         interactive,
         activation,
         |_, _, _, _, _, _| {},
+        |_, _, _, _, _, _, _| {},
     )
 }
 
@@ -47,26 +50,33 @@ pub(crate) fn paint_tree_with_editors(
     viewport: Rect,
     layer: Id,
     frames: &[AppControlFrame],
+    tables: &[UiTablePresentation],
     interactive: bool,
     mut activation: impl FnMut(AppControlActivation),
     mut editor: impl FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+    mut table_projection: impl FnMut(
+        &egui::Ui, &UiTablePresentation, Rect, Rect, Rect, bool, &mut AppFrameGeometry,
+    ),
 ) -> AppFrameGeometry {
-    struct Layout<'a, F, E> {
+    struct Layout<'a, F, E, T> {
         frames: &'a [AppControlFrame],
+        tables: &'a [UiTablePresentation],
         layer: Id,
         interactive: bool,
         activation: &'a mut F,
         editor: &'a mut E,
+        table_projection: &'a mut T,
         intrinsic: IntrinsicMeasurements<'a>,
         geometry: AppFrameGeometry,
         track_tooltip: bool,
         tooltip: Option<(Rect, &'a str)>,
     }
 
-    impl<'a, F, E> Layout<'a, F, E>
+    impl<'a, F, E, T> Layout<'a, F, E, T>
     where
         F: FnMut(AppControlActivation),
         E: FnMut(&mut egui::Ui, &AppControlFrame, Rect, Rect, Id, &mut AppFrameGeometry),
+        T: FnMut(&egui::Ui, &UiTablePresentation, Rect, Rect, Rect, bool, &mut AppFrameGeometry),
     {
         fn secondary_enabled(&self, frame: &AppControlFrame) -> bool {
             let mut owner = frame;
@@ -196,7 +206,7 @@ pub(crate) fn paint_tree_with_editors(
             }
             if let Some(grid) = &frame.grid {
                 let frames = self.frames;
-                let children = grid_children(frames, frame.slot);
+                let children = grid_children(frames, self.tables, frame.slot);
                 let Some(layout) = grid.resolve(
                     f64::from(bounds.width()),
                     f64::from(bounds.height()),
@@ -229,14 +239,36 @@ pub(crate) fn paint_tree_with_editors(
                 }
                 for (cell, child) in children {
                     if let Some(rect) = layout.rect(cell) {
-                        self.paint_child(
-                            ui,
-                            child,
-                            bounds,
-                            relative_rect(bounds, rect),
-                            clipped,
-                            depth + 1,
-                        );
+                        let child_bounds = relative_rect(bounds, rect);
+                        match child {
+                            GridChild::Control(control) => self.paint_child(
+                                ui, control, bounds, child_bounds, clipped, depth + 1,
+                            ),
+                            GridChild::Table(table) => {
+                                let visible = child_bounds.intersect(clipped).intersect(ui.clip_rect());
+                                if visible.width() <= 0.0 || visible.height() <= 0.0 {
+                                    continue;
+                                }
+                                self.geometry.record_table_position(
+                                    table.id(), parent_relative(bounds, child_bounds),
+                                );
+                                if self.interactive {
+                                    // The frontmost painted component owns
+                                    // the primary hit, even when this table
+                                    // preview has no cell-edit callback.
+                                    let _ = ui.interact(
+                                        visible,
+                                        self.layer.with(("grid-table", table.id())),
+                                        Sense::click(),
+                                    );
+                                }
+                                let enabled = self.secondary_enabled(frame);
+                                (self.table_projection)(
+                                    ui, table, child_bounds, clipped, bounds, enabled,
+                                    &mut self.geometry,
+                                );
+                            }
+                        }
                     }
                 }
                 return;
@@ -424,12 +456,15 @@ pub(crate) fn paint_tree_with_editors(
 
     let mut paint = Layout {
         frames,
+        tables,
         layer,
         interactive,
         activation: &mut activation,
         editor: &mut editor,
+        table_projection: &mut table_projection,
         intrinsic: IntrinsicMeasurements {
             frames,
+            tables,
             widths: [None; MAX_APP_CONTROLS_PER_FIGURE],
             heights: [None; MAX_APP_CONTROLS_PER_FIGURE],
         },
@@ -501,14 +536,28 @@ fn parent_relative(parent: Rect, rect: Rect) -> [f64; 4] {
     ]
 }
 
-fn grid_children(
-    frames: &[AppControlFrame],
+enum GridChild<'a> {
+    Control(&'a AppControlFrame),
+    Table(&'a UiTablePresentation),
+}
+
+fn grid_children<'a>(
+    frames: &'a [AppControlFrame],
+    tables: &'a [UiTablePresentation],
     parent: u32,
-) -> impl Iterator<Item = (GridCell, &AppControlFrame)> + Clone {
-    frames
-        .iter()
-        .filter(move |frame| frame.parent_slot == Some(parent))
-        .filter_map(|child| child.grid_cell.map(|cell| (cell, child)))
+) -> impl Iterator<Item = (GridCell, GridChild<'a>)> + Clone {
+    grid_children_in_paint_order(frames, tables, parent).into_iter().filter_map(move |key| {
+        match key {
+            runmat_value::GraphicsGridChild::AppControl(slot) => {
+                let frame = frames.iter().find(|frame| frame.slot == slot)?;
+                Some((frame.grid_cell?, GridChild::Control(frame)))
+            }
+            runmat_value::GraphicsGridChild::UiTable(id) => {
+                let table = tables.iter().find(|table| table.id() == id)?;
+                Some((table.grid_placement()?.cell, GridChild::Table(table)))
+            }
+        }
+    })
 }
 
 /// The active paint pass owns these metrics. Each width is independent of
@@ -516,6 +565,9 @@ fn grid_children(
 /// A new paint starts over for a changed viewport, font or frame.
 struct IntrinsicMeasurements<'a> {
     frames: &'a [AppControlFrame],
+    tables: &'a [UiTablePresentation],
+    // The existing table limit makes per-frame repeated nested-grid queries
+    // bounded without a second table fitting cache.
     widths: [Option<f64>; MAX_APP_CONTROLS_PER_FIGURE],
     heights: [Option<(f64, f64)>; MAX_APP_CONTROLS_PER_FIGURE],
 }
@@ -524,10 +576,16 @@ impl IntrinsicMeasurements<'_> {
     fn measure(
         &mut self,
         painter: &egui::Painter,
-        frame: &AppControlFrame,
+        child: &GridChild<'_>,
         query: GridMeasure,
         depth: usize,
     ) -> Option<f64> {
+        let frame = match child {
+            GridChild::Control(frame) => *frame,
+            GridChild::Table(table) => {
+                return super::plot_overlay::ui_table_overlay::measure(painter, table, query);
+            }
+        };
         let index = usize::try_from(frame.slot).ok()?;
         if depth >= MAX_APP_CONTROLS_PER_FIGURE || index >= MAX_APP_CONTROLS_PER_FIGURE {
             return None;
@@ -543,9 +601,9 @@ impl IntrinsicMeasurements<'_> {
         }
         let size = if let Some(grid) = &frame.grid {
             let frames = self.frames;
-            let children = grid_children(frames, frame.slot);
+            let children = grid_children(frames, self.tables, frame.slot);
             let descendant =
-                |child: &&AppControlFrame, query| self.measure(painter, child, query, depth + 1);
+                |child: &GridChild<'_>, query| self.measure(painter, child, query, depth + 1);
             match query {
                 GridMeasure::NaturalWidth => grid.preferred_width(children, descendant),
                 GridMeasure::HeightAtWidth(width) => {

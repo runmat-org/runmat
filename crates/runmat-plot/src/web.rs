@@ -809,6 +809,18 @@ impl WebRenderer {
         self.app_geometry.read(receiver, scene, slot)
     }
 
+    pub fn presented_table_position(
+        &self,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        id: u32,
+    ) -> Option<[f64; 4]> {
+        if !self.has_current_app_viewport() {
+            return None;
+        }
+        self.app_geometry.read_table_position(receiver, scene, id)
+    }
+
     pub fn context_popup_readback(
         &self,
         receiver: &runmat_value::GraphicsReceiverRef,

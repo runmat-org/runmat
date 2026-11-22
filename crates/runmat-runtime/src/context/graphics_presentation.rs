@@ -334,6 +334,19 @@ pub trait RuntimeGraphicsPresentationService {
         Ok(None)
     }
 
+    /// A grid table has its own presentation identity, distinct from an
+    /// app-control slot. Providers without a completed frame return none.
+    #[cfg(feature = "plot-core")]
+    fn presented_table_position(
+        &self,
+        _runtime: &super::RuntimeContext,
+        _figure: &runmat_value::GraphicsReceiverRef,
+        _scene: &runmat_value::GraphicsSceneLease,
+        _id: u32,
+    ) -> Result<Option<[f64; 4]>, RuntimeError> {
+        Ok(None)
+    }
+
     /// Multiline input needs a real selected widget. A single-line DOM
     /// bridge must not advertise it merely because Runtime can store it.
     #[cfg(feature = "plot-core")]

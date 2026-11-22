@@ -21,7 +21,7 @@ Figure and geometry owners as the other controls.
   `"2x"`, and `"fit"`. Set `Padding`, `RowSpacing` and
   `ColumnSpacing` to adjust the content area. Changing track count
   does not move children or remove their occupied tracks.
-- Use a nested grid's owned `Layout.Row` and `Layout.Column` to place
+- Use a child's owned `Layout.Row` and `Layout.Column` to place
   or span it. Setting `Children` to a permutation of the discoverable
   direct children changes stacking. The grid measures overlapping fit
   spans in geometric order independently of stacking.
@@ -41,13 +41,47 @@ requesting on fails because these presenters do not yet own grid offsets.
 ## Keep the release boundary visible
 
 Before registering in stock, qualify the compiled script and actual
-presented geometry on the native and Browser hosts. UIAxes and UITable
-need to participate in grid placement and intrinsic measurement through
-their existing host owners. Some of the supported parent types still
+presented geometry on the native and Browser hosts. UIAxes still needs
+to participate in grid placement through its GPU viewport owner. Some of the supported parent types still
 need their own stock constructors. This path also lacks scroll input and the
 `scroll` operation, cross-Figure transfer, complete Grid context-menu
 hit qualification, and the documented callback queue policies. The
 ordinary finite managed-coordinate refusal still applies.
+
+## Place a live table
+
+`uitable(g,"Data",data)` and `uitable("Parent",g,"Data",data)` attach the
+existing live table to a selected grid in a UI Figure. The table retains
+its original `Data` and handle. Read its exact `Parent` and edit
+`Layout.Row` and `Layout.Column` to place or span it. Grid owns
+`Position`; read it after the matching viewport measures the scene.
+
+The native and Browser overlays paint the existing bounded table preview in
+the grid cell. Fit tracks measure the preview's cells, header, and footer.
+The renderer clips the table to the available parent viewport and keeps
+table hits in the same stacking order as the grid's other children.
+Reassigning `g.Children` changes that order without changing any cell.
+Deleting the grid retires its tables and their layout-options handles.
+
+Figure replay uses schema 23 for scenes with grid-table placement or mixed
+stacking. Older scenes with direct Figure tables still restore under their
+original schemas. Replay restores paint state; only the live Runtime can
+issue table or layout-options handles.
+
+Qualify the Runtime constructor and exact handle behavior with
+`selected_table_publishes_exact_data_and_rolls_back_if_host_refuses`.
+Use the `overlay_emits_a_real_fill_for_an_attached_cell_style` Plot test
+for the actual shared painter, fit, and clip behavior, and
+`app_table_scene_roundtrip_preserves_bounded_literal_display` for the
+versioned replay. Native and Browser live presentations also need receipts
+from the selected product build before stock registration.
+
+UIAxes remains separate. Its GPU viewport must use the measured grid cell
+before rendering charts, ticks, and rulers, and the same geometry must
+reach axes hit testing and selected readback. Table placement does not
+change axes placement. Other Table behavior outside this grid path still
+uses the existing bounded live preview, including its current data and
+property support.
 
 Run `selected_control_read_delete_and_slot_reuse_are_exact` with the
 Native `gui,menu-qualification` features so it exercises the selected

@@ -2,10 +2,53 @@
 
 use super::*;
 use crate::call::FunctionArgumentView;
-use runmat_plot::plots::app_control::MAX_APP_CONTROLS_PER_FIGURE;
-#[cfg(test)]
-use runmat_plot::plots::app_grid::GridCell;
-use runmat_plot::plots::app_grid::{GridSpec, GridTrack, MAX_GRID_TRACKS};
+use runmat_plot::plots::app_grid::{GridCell, GridSpec, GridTrack, MAX_GRID_TRACKS};
+use runmat_value::GraphicsGridChild;
+
+pub(super) struct GridChild<'a> {
+    pub(super) key: GraphicsGridChild,
+    pub(super) receiver: &'a GraphicsReceiverRef,
+    pub(super) value: &'a callbacks::GraphicsValueToken,
+}
+
+pub(super) fn visible_grid_children<'a>(
+    state: &'a FigureState,
+    parent: u32,
+    runtime: &RuntimeContext,
+    visibility: discovery::HandleDiscovery,
+    name: &'static str,
+) -> BuiltinResult<Vec<GridChild<'a>>> {
+    let owner = runtime.local_identity();
+    let mut visible = Vec::new();
+    for key in runmat_plot::plots::app_control::grid_children_in_paint_order(
+        state.figure.app_control_frames(),
+        state.figure.ui_tables(),
+        parent,
+    ) {
+        match key {
+            GraphicsGridChild::AppControl(slot) => {
+                let child = HierarchyControl::at(state, owner, slot, name)?;
+                if visibility.includes(child.entry) {
+                    visible.push(GridChild {
+                        key,
+                        receiver: &child.entry.receiver,
+                        value: &child.entry.receiver_value,
+                    });
+                }
+            }
+            GraphicsGridChild::UiTable(id) => {
+                super::super::app_table::require_owner(state, id, runtime, name)?;
+                let child = &state.ui_table_receivers[&id];
+                visible.push(GridChild {
+                    key,
+                    receiver: &child.receiver,
+                    value: &child.receiver_value,
+                });
+            }
+        }
+    }
+    Ok(visible)
+}
 
 /// Set front-to-back stacking order using only the handles returned by the
 /// existing Children reader. Grid placement belongs to each unchanged frame.
@@ -19,7 +62,7 @@ pub(super) async fn reorder_children(
     let children = match value {
         Value::HandleObject(_) => std::slice::from_ref(value),
         Value::ObjectArray(array)
-            if array.len() <= MAX_APP_CONTROLS_PER_FIGURE
+            if array.len() <= runmat_plot::plots::app_control::MAX_APP_GRID_CHILDREN
                 && (!array.is_empty()
                     || array
                         .class_name()
@@ -48,7 +91,7 @@ pub(super) async fn reorder_children(
             .shares_lease(selection.figure_receiver())
             || !matches!(
                 child.receiver().kind(),
-                GraphicsReceiverKind::AppControl { .. }
+                GraphicsReceiverKind::AppControl { .. } | GraphicsReceiverKind::UiTable { .. }
             )
         {
             return Err(failure(name, "Children contains an unrelated app handle"));
@@ -56,47 +99,75 @@ pub(super) async fn reorder_children(
         // Scene painting and the topology below use back-to-front order.
         requested.push(child.receiver().clone());
     }
-    let (source, roots, order) = {
+    let (source, slot, before, after) = {
         let guard = registry();
         let state = selection
             .validate(&guard)
-            .map_err(|error| map_figure_error(name, error))?;
+            .map_err(|cause| map_figure_error(name, cause))?;
         let slot = owned_slot(runtime, selection, state, name)?;
-        let visible = visible_children(&guard, state, runtime, slot, name)?;
+        if HierarchyControl::at(state, runtime.local_identity(), slot, name)?
+            .frame
+            .grid
+            .is_none()
+        {
+            return Err(failure(name, "Children reassignment requires a GridLayout"));
+        }
+        let visible = visible_grid_children(
+            state,
+            slot,
+            runtime,
+            discovery::HandleDiscovery::selected(&guard, runtime),
+            name,
+        )?;
         if visible.len() != requested.len() {
             return Err(failure(
                 name,
                 "Children must permute exactly the visible children",
             ));
         }
-        let mut seen = [false; MAX_APP_CONTROLS_PER_FIGURE];
-        let mut order = Vec::with_capacity(visible.len());
-        for child in &requested {
-            let index = visible
+        let mut after = Vec::with_capacity(visible.len());
+        for request in &requested {
+            let child = visible
                 .iter()
-                .position(|entry| entry.entry.receiver.shares_lease(child))
+                .find(|child| child.receiver.shares_lease(request))
+                .filter(|child| !after.contains(&child.key))
                 .ok_or_else(|| {
-                    failure(name, "Children contains an unrelated or hidden app handle")
+                    failure(
+                        name,
+                        "Children repeats or contains an unrelated or hidden handle",
+                    )
                 })?;
-            if std::mem::replace(&mut seen[index], true) {
-                return Err(failure(
-                    name,
-                    "Children contains the same app handle more than once",
-                ));
-            }
-            order.push(index);
+            after.push(child.key);
         }
-        work.check()?;
-        if order.iter().copied().eq(0..order.len()) {
-            return Ok(());
-        }
-        let roots = visible
-            .iter()
-            .map(|entry| entry.frame.slot)
-            .collect::<Vec<_>>();
-        (state.figure.snapshot(), roots, order)
+        let before = visible.iter().map(|child| child.key).collect::<Vec<_>>();
+        (state.figure.snapshot(), slot, before, after)
     };
-    let frames = reorder_visible_subtrees(source.app_control_frames(), &roots, &order);
+    work.check()?;
+    if before == after {
+        selection
+            .ensure_current()
+            .map_err(|cause| map_figure_error(name, cause))?;
+        return Ok(());
+    }
+    let mut order = runmat_plot::plots::app_control::grid_children_in_paint_order(
+        source.app_control_frames(),
+        source.ui_tables(),
+        slot,
+    );
+    let mut replacements = after.iter().copied();
+    for key in order.iter_mut() {
+        if before.contains(key) {
+            *key = replacements
+                .next()
+                .expect("one replacement per visible key");
+        }
+    }
+    let mut frames = source.app_control_frames().to_vec();
+    frames
+        .iter_mut()
+        .find(|frame| frame.slot == slot)
+        .expect("selected grid")
+        .grid_child_order = order;
     let (service, candidate) = admit(runtime, work, selection, &source, frames, name)?;
     let defer = runtime.graphics_callback_mutation().is_some();
     if defer {
@@ -110,24 +181,30 @@ pub(super) async fn reorder_children(
         &source,
         candidate,
         |guard, state, slot| {
-            // HandleVisibility is nonvisual and can change during host
-            // preflight without replacing the Figure snapshot.
-            let visible = visible_children(guard, state, runtime, slot, name)?;
+            let visible = visible_grid_children(
+                state,
+                slot,
+                runtime,
+                discovery::HandleDiscovery::selected(guard, runtime),
+                name,
+            )?;
             if !visible
                 .iter()
-                .map(|entry| entry.frame.slot)
-                .eq(roots.iter().copied())
-                || order
-                    .iter()
-                    .zip(&requested)
-                    .any(|(&index, child)| !visible[index].entry.receiver.shares_lease(child))
+                .map(|child| child.key)
+                .eq(before.iter().copied())
+                || after.iter().zip(&requested).any(|(key, request)| {
+                    !visible
+                        .iter()
+                        .any(|child| child.key == *key && child.receiver.shares_lease(request))
+                })
             {
                 return Err(failure(name, "grid Children changed during reorder"));
             }
             #[cfg(any(test, feature = "menu-qualification"))]
-            if order.iter().enumerate().any(|(destination, &source)| {
-                source != destination
-                    && !lifecycle::admits_live_control_mutation(state, roots[source])
+            if before.iter().zip(&after).any(|(before, after)| {
+                before != after
+                    && matches!(after, GraphicsGridChild::AppControl(slot)
+                    if !lifecycle::admits_live_control_mutation(state, *slot))
             }) {
                 return Err(failure(
                     name,
@@ -142,68 +219,8 @@ pub(super) async fn reorder_children(
     complete_update(runtime, work, Some((service, scene)), defer).await
 }
 
-fn visible_children<'a>(
-    guard: &PlotRegistry,
-    state: &'a FigureState,
-    runtime: &RuntimeContext,
-    slot: u32,
-    name: &'static str,
-) -> BuiltinResult<Vec<HierarchyControl<'a>>> {
-    let owner = runtime.local_identity();
-    let parent = HierarchyControl::at(state, owner, slot, name)?;
-    if parent.frame.kind != AppControlKind::GridLayout {
-        return Err(failure(name, "Children reassignment requires a GridLayout"));
-    }
-    let mut visible = discovery::direct_children(
-        state,
-        Some(&parent),
-        owner,
-        discovery::HandleDiscovery::selected(guard, runtime),
-        name,
-    )?;
-    visible.reverse();
-    Ok(visible)
-}
-
-fn reorder_visible_subtrees(
-    frames: &[AppControlFrame],
-    roots: &[u32],
-    order: &[usize],
-) -> Vec<AppControlFrame> {
-    let mut group_of = [None; MAX_APP_CONTROLS_PER_FIGURE];
-    for (group, &slot) in roots.iter().enumerate() {
-        group_of[slot as usize] = Some(group);
-    }
-    let mut subtrees = vec![Vec::new(); roots.len()];
-    // Parent-before-child order lets a descendant inherit its group in one
-    // pass. Combining whole subtrees preserves that order even for a nested
-    // grid whose descendants were added after other siblings.
-    for frame in frames {
-        let slot = frame.slot as usize;
-        let group = group_of[slot].or_else(|| {
-            frame
-                .parent_slot
-                .and_then(|parent| group_of[parent as usize])
-        });
-        group_of[slot] = group;
-        if let Some(group) = group {
-            subtrees[group].push(frame);
-        }
-    }
-    let mut reordered = Vec::with_capacity(frames.len());
-    for frame in frames {
-        match group_of[frame.slot as usize] {
-            None => reordered.push(frame.clone()),
-            Some(group) if roots[group] == frame.slot => {
-                reordered.extend(subtrees[order[group]].iter().map(|frame| (**frame).clone()));
-            }
-            Some(_) => {}
-        }
-    }
-    reordered
-}
-
 pub(super) fn attach(
+    source: &Figure,
     frames: &mut [AppControlFrame],
     child: &mut AppControlFrame,
     position_supplied: bool,
@@ -229,6 +246,7 @@ pub(super) fn attach(
         .iter()
         .filter(|frame| frame.parent_slot == Some(slot))
         .filter_map(|frame| frame.grid_cell)
+        .chain(table_cells(source, slot))
         .collect::<Vec<_>>();
     let spec = frames[parent].grid.as_mut().expect("checked grid spec");
     child.grid_cell = match child.grid_cell {
@@ -242,19 +260,37 @@ pub(super) fn attach(
     Ok(())
 }
 
+fn table_cells(source: &Figure, parent: u32) -> impl Iterator<Item = GridCell> + '_ {
+    source.ui_tables().iter().filter_map(move |table| {
+        table
+            .grid_placement()
+            .filter(|placement| placement.parent_slot == parent)
+            .map(|placement| placement.cell)
+    })
+}
+
+pub(in super::super) fn occupied_cells(
+    source: &Figure,
+    parent: u32,
+) -> impl Iterator<Item = GridCell> + '_ {
+    source
+        .app_control_frames()
+        .iter()
+        .filter(move |frame| frame.parent_slot == Some(parent))
+        .filter_map(|frame| frame.grid_cell)
+        .chain(table_cells(source, parent))
+}
+
 /// A request cannot delete tracks still occupied by a child. Leave that
 /// axis intact instead of moving the children or silently dropping them.
 pub(super) fn preserve_occupied_tracks(
-    frames: &[AppControlFrame],
+    source: &Figure,
     edited: &mut AppControlFrame,
     old: &AppControlFrame,
 ) {
     let Some(old_spec) = &old.grid else { return };
-    let (last_row, last_column) = frames
-        .iter()
-        .filter(|frame| frame.parent_slot == Some(old.slot))
-        .filter_map(|frame| frame.grid_cell)
-        .fold((0, 0), |(row, column), cell| {
+    let (last_row, last_column) =
+        occupied_cells(source, old.slot).fold((0, 0), |(row, column), cell| {
             (
                 row.max(usize::from(cell.row[1])),
                 column.max(usize::from(cell.column[1])),
@@ -332,8 +368,19 @@ pub(crate) fn read_layout_member(
         let state = selection
             .validate(&guard)
             .map_err(|error| map_figure_error(name, error))?;
-        let slot = owned_slot(runtime, selection, state, name)?;
-        layout_cell_in_state(state, slot, selection.receiver())
+        let GraphicsReceiverKind::GridLayoutOptions { child, .. } = selection.receiver().kind()
+        else {
+            return Err(failure(name, "requires exact GridLayout options"));
+        };
+        match child {
+            GraphicsGridChild::AppControl(_) => {
+                owned_slot(runtime, selection, state, name)?;
+            }
+            GraphicsGridChild::UiTable(id) => {
+                super::super::app_table::require_owner(state, id, runtime, name)?;
+            }
+        }
+        layout_cell_in_state(state, child, selection.receiver())
             .ok_or_else(|| failure(name, "layout options retired"))?
     };
     let span = match property {
@@ -381,6 +428,16 @@ pub(crate) async fn set_layout_members(
             _ => return Err(failure(name, "select the layout Row or Column property")),
         }
     }
+    if let GraphicsReceiverKind::GridLayoutOptions {
+        child: GraphicsGridChild::UiTable(id),
+        ..
+    } = selection.receiver().kind()
+    {
+        return super::super::app_table::assign_grid_axes(
+            runtime, &work, selection, id, row, column, name,
+        )
+        .await;
+    }
     assign_axes(runtime, &work, selection, row, column, name).await
 }
 
@@ -410,7 +467,12 @@ pub(super) fn reaccept_layout(
         if !child
             .figure_receiver()
             .shares_lease(options.figure_receiver())
-            || layout_cell_in_state(state, slot, options.receiver()).is_none()
+            || layout_cell_in_state(
+                state,
+                GraphicsGridChild::AppControl(slot),
+                options.receiver(),
+            )
+            .is_none()
         {
             return Err(failure(
                 name,

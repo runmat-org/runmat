@@ -932,6 +932,18 @@ impl RuntimeGraphicsPresentationService for WebGraphicsAttachment {
             .presented_app_geometry(runtime, figure, scene, slot)
     }
 
+    fn presented_table_position(
+        &self,
+        runtime: &RuntimeContext,
+        figure: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        id: u32,
+    ) -> Result<Option<[f64; 4]>, RuntimeError> {
+        self.0.check(runtime)?;
+        self.0.live_figure(runtime, figure)?.port
+            .presented_table_position(runtime, figure, scene, id)
+    }
+
     #[cfg(any(test, feature = "menu-qualification"))]
     fn context_popup_readback(
         &self,

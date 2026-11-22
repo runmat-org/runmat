@@ -1045,6 +1045,12 @@ impl ContextTableLayout {
     const ROW_HEIGHT: f32 = 21.0;
 
     #[cfg(feature = "egui-overlay")]
+    pub(crate) fn preview_height(rows: usize) -> f32 {
+        // The same header and footer bands that direct_preview reserves.
+        Self::ROW_HEIGHT * (rows + 2) as f32
+    }
+
+    #[cfg(feature = "egui-overlay")]
     pub(crate) fn direct_preview(full: Rect, preview_rows: usize, columns: usize) -> Self {
         use crate::plots::figure::UiTablePresentation;
 

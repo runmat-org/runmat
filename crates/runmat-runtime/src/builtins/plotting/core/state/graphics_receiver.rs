@@ -475,10 +475,10 @@ pub(super) fn graphics_receiver_class_in_registry(
                         .any(|frame| frame.slot == slot))
                 .then_some(entry.class)
             }),
-        GraphicsReceiverKind::GridLayoutOptions { figure, slot } => registry
+        GraphicsReceiverKind::GridLayoutOptions { figure, child } => registry
             .figures
             .get(&FigureHandle::from(figure))
-            .and_then(|state| super::app_control::layout_cell_in_state(state, slot, receiver))
+            .and_then(|state| super::app_control::layout_cell_in_state(state, child, receiver))
             .map(|_| runmat_types::standard::UI_GRID_LAYOUT_OPTIONS),
         GraphicsReceiverKind::Menu => receiver.menu_figure()
             .and_then(|figure| registry.figures.get(&FigureHandle::from(figure)))

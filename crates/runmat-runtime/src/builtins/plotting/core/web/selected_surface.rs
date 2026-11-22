@@ -190,6 +190,17 @@ impl WebSurfacePresentationPort {
         super::wasm::presented_app_geometry(self, runtime, figure, scene, slot)
     }
 
+    #[cfg(all(target_arch = "wasm32", feature = "plot-web"))]
+    pub fn presented_table_position(
+        &self,
+        runtime: &RuntimeContext,
+        figure: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        id: u32,
+    ) -> Result<Option<[f64; 4]>, RuntimeError> {
+        super::wasm::presented_table_position(self, runtime, figure, scene, id)
+    }
+
     #[cfg(all(target_arch = "wasm32", feature = "plot-web", any(test, feature = "menu-qualification")))]
     pub fn context_popup_readback(
         &self,

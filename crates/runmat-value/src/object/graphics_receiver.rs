@@ -8,6 +8,13 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphicsGridChild {
+    AppControl(u32),
+    UiTable(u32),
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum GraphicsReceiverKind {
     Figure {
@@ -30,7 +37,7 @@ pub enum GraphicsReceiverKind {
     /// The layout property of an exact live app child, never a separate scene node.
     GridLayoutOptions {
         figure: u32,
-        slot: u32,
+        child: GraphicsGridChild,
     },
     /// The numeric child key is a diagnostic coordinate, not object authority.
     PlotChild {

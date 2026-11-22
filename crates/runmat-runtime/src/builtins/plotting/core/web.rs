@@ -373,13 +373,13 @@ pub(crate) mod wasm {
         })
     }
 
-    pub(super) fn presented_app_geometry(
+    fn read_presented_surface<T>(
         port: &super::selected_surface::WebSurfacePresentationPort,
         runtime: &crate::context::RuntimeContext,
         receiver: &runmat_value::GraphicsReceiverRef,
         scene: &runmat_value::GraphicsSceneLease,
-        slot: u32,
-    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::AppControlGeometry>> {
+        read: impl FnOnce(&SurfaceEntry) -> Option<T>,
+    ) -> BuiltinResult<Option<T>> {
         SURFACES.with(|surfaces| {
             let surfaces = surfaces
                 .try_borrow()
@@ -388,7 +388,31 @@ pub(crate) mod wasm {
                 .get(&port.surface_id())
                 .ok_or_else(|| web_error("selected plot surface was destroyed"))?;
             validate_selected_surface(entry, port, runtime, receiver, scene)?;
-            Ok(entry.renderer.presented_app_geometry(receiver, scene, slot))
+            Ok(read(entry))
+        })
+    }
+
+    pub(super) fn presented_app_geometry(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        slot: u32,
+    ) -> BuiltinResult<Option<runmat_plot::plots::app_geometry::AppControlGeometry>> {
+        read_presented_surface(port, runtime, receiver, scene, |entry| {
+            entry.renderer.presented_app_geometry(receiver, scene, slot)
+        })
+    }
+
+    pub(super) fn presented_table_position(
+        port: &super::selected_surface::WebSurfacePresentationPort,
+        runtime: &crate::context::RuntimeContext,
+        receiver: &runmat_value::GraphicsReceiverRef,
+        scene: &runmat_value::GraphicsSceneLease,
+        id: u32,
+    ) -> BuiltinResult<Option<[f64; 4]>> {
+        read_presented_surface(port, runtime, receiver, scene, |entry| {
+            entry.renderer.presented_table_position(receiver, scene, id)
         })
     }
 

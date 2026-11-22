@@ -29,6 +29,39 @@ impl SelectedAppFigure {
         Self::capture_for(selection, None, builtin)
     }
 
+    /// A table may attach to an exact retained GridLayout, never an inferred
+    /// figure or a coincident control slot from another Runtime.
+    pub(super) fn capture_table_grid(
+        selection: GraphicsPropertySelection,
+        runtime: &crate::context::RuntimeContext,
+        builtin: &'static str,
+    ) -> BuiltinResult<Self> {
+        let GraphicsReceiverKind::AppControl { slot, .. } = selection.receiver().kind() else {
+            return Err(invalid_parent(builtin));
+        };
+        let guard = registry();
+        let state = selection.validate(&guard)
+            .map_err(|source| super::map_figure_error(builtin, source))?;
+        #[cfg(any(test, feature = "menu-qualification"))]
+        require_open_parent(state, builtin)?;
+        if state.figure.kind() != FigureKind::Ui
+            || state.figure.geometry_source().is_some()
+            || !state.app_controls.get(&slot)
+                .is_some_and(|entry| entry.owner == runtime.local_identity()
+                    && entry.is_live_receiver(selection.receiver()))
+            || !state.figure.app_control_frames().iter()
+                .any(|frame| frame.slot == slot && frame.kind == AppControlKind::GridLayout)
+        {
+            return Err(invalid_parent(builtin));
+        }
+        Ok(Self {
+            selection,
+            figure: state.figure.snapshot(),
+            revision: state.revision,
+            parent_slot: Some(slot),
+        })
+    }
+
     /// The selected control must be the same live container in the original
     /// app Figure and owned by the requesting runtime.
     pub(super) fn capture_child_parent(

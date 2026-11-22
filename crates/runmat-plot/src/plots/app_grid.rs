@@ -1,7 +1,7 @@
 //! Bounded grid layout for the retained app Figure. Geometry uses logical
 //! pixels from the current container, with rows numbered from the top.
 
-use super::app_control::MAX_APP_CONTROLS_PER_FIGURE;
+use super::app_control::MAX_APP_GRID_CHILDREN;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_GRID_TRACKS: usize = 64;
@@ -185,7 +185,7 @@ impl GridSpec {
         let mut count = 0;
         for (cell, _) in children {
             count += 1;
-            if count > MAX_APP_CONTROLS_PER_FIGURE || !self.contains(cell) {
+            if count > MAX_APP_GRID_CHILDREN || !self.contains(cell) {
                 return false;
             }
         }
