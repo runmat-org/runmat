@@ -145,7 +145,13 @@ pub const TAIL_ENTRY: BuiltinCatalogEntry = BuiltinCatalogEntry {
     contract: BuiltinContractDeclaration {
         maturity: BuiltinContractMaturity::Incomplete,
         purity: BuiltinPurity::Impure,
-        effects: &[EffectKind::UserInterface, EffectKind::FilesystemRead, EffectKind::HostCallback, EffectKind::MaySuspend, EffectKind::MayThrow],
+        effects: &[
+            EffectKind::FilesystemRead,
+            EffectKind::UserInterface,
+            EffectKind::HostCallback,
+            EffectKind::MaySuspend,
+            EffectKind::MayThrow,
+        ],
         ..super::HEAD_ENTRY.contract
     },
     placement: BuiltinPlacementContract {

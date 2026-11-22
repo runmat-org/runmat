@@ -5,14 +5,22 @@ use crate::{
 use serde_json::{json, Map, Value};
 
 pub(super) fn validate_catalog_documentation(
-    entry: &'static BuiltinCatalogEntry,
+    entries: impl IntoIterator<Item = &'static BuiltinCatalogEntry>,
 ) -> Result<(), String> {
-    let name = entry.identity.name;
-    let errors = validate_builtin_catalog(&[entry]);
+    let errors = entries
+        .into_iter()
+        .filter_map(|entry| {
+            let errors = validate_builtin_catalog(&[entry]);
+            (!errors.is_empty()).then(|| {
+                format!(
+                    "{} has invalid canonical catalog data: {errors:#?}",
+                    entry.identity.name
+                )
+            })
+        })
+        .collect::<Vec<_>>();
     if !errors.is_empty() {
-        return Err(format!(
-            "{name} has invalid canonical catalog data: {errors:#?}"
-        ));
+        return Err(errors.join("\n"));
     }
     Ok(())
 }

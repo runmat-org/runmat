@@ -47,9 +47,9 @@ pub const PARQUET_DATASTORE_READ_ENTRY: BuiltinCatalogEntry = {
         },
         infer_read,
         &[
-            EffectKind::FilesystemRead,
             EffectKind::EnvironmentRead,
             EffectKind::EnvironmentWrite,
+            EffectKind::FilesystemRead,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
         ],
@@ -86,9 +86,9 @@ pub const PARQUET_DATASTORE_HASDATA_ENTRY: BuiltinCatalogEntry = method(
     },
     infer_hasdata,
     &[
-        EffectKind::FilesystemRead,
         EffectKind::EnvironmentRead,
         EffectKind::EnvironmentWrite,
+        EffectKind::FilesystemRead,
         EffectKind::MaySuspend,
         EffectKind::MayThrow,
     ],
@@ -113,9 +113,9 @@ pub const PARQUET_DATASTORE_PREVIEW_ENTRY: BuiltinCatalogEntry = {
         },
         infer_read,
         &[
-            EffectKind::FilesystemRead,
             EffectKind::EnvironmentRead,
             EffectKind::EnvironmentWrite,
+            EffectKind::FilesystemRead,
             EffectKind::MaySuspend,
             EffectKind::MayThrow,
         ],
@@ -124,21 +124,26 @@ pub const PARQUET_DATASTORE_PREVIEW_ENTRY: BuiltinCatalogEntry = {
     entry
 };
 
-pub const PARQUET_DATASTORE_RESET_ENTRY: BuiltinCatalogEntry = method(
-    "parquetDatastore.reset",
-    &BuiltinDescriptor {
-        signatures: &[BuiltinSignatureDescriptor {
-            label: "reset(ds)",
-            inputs: &[RECEIVER],
-            outputs: &[],
-        }],
-        output_mode: BuiltinOutputMode::Fixed,
-        completion_policy: BuiltinCompletionPolicy::MethodOnly,
-        errors: &[TOO_MANY_OUTPUTS],
-    },
-    infer_reset,
-    &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
-);
+pub const PARQUET_DATASTORE_RESET_ENTRY: BuiltinCatalogEntry = {
+    let mut entry = method(
+        "parquetDatastore.reset",
+        &BuiltinDescriptor {
+            signatures: &[BuiltinSignatureDescriptor {
+                label: "reset(ds)",
+                inputs: &[RECEIVER],
+                outputs: &[],
+            }],
+            output_mode: BuiltinOutputMode::Fixed,
+            completion_policy: BuiltinCompletionPolicy::MethodOnly,
+            errors: &[TOO_MANY_OUTPUTS],
+        },
+        infer_reset,
+        &[EffectKind::EnvironmentWrite, EffectKind::MayThrow],
+    );
+    // Reset updates the cursor in one poll; it does not read a Parquet batch.
+    entry.contract.async_behavior = BuiltinAsyncBehavior::NeverSuspends;
+    entry
+};
 
 const fn method(
     name: &'static str,

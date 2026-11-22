@@ -188,6 +188,11 @@ fn project_export(
             ),
         &complete_names,
     )?;
+    if purpose == ValidationPurpose::Qualified {
+        validate_catalog_documentation(catalog_entries.iter().copied().filter(|entry| {
+            entry.documentation.authority == BuiltinDocumentationAuthority::Catalog
+        }))?;
+    }
     let mut documents = BTreeMap::new();
     let mut slugs = BTreeMap::new();
     let mut missing_legacy = Vec::new();
@@ -209,9 +214,6 @@ fn project_export(
                         entry.identity.name
                     )
                     .into());
-                }
-                if purpose == ValidationPurpose::Qualified {
-                    validate_catalog_documentation(entry)?;
                 }
                 let document = catalog_document(entry);
                 record_document(&mut documents, &mut slugs, key, document)?;
