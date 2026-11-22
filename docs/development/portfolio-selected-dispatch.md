@@ -87,6 +87,17 @@ The solvers still require an unbounded workspace grant. The Runtime
 uses the original LP and QP certificates and checks direct risk results
 against the unmodified covariance and authored constraints. It does
 not fall back to iterative search when a direct solve can't be certified.
+Passing back the reported upper endpoint does not warn when it meets the
+exact cap. If a reported lower endpoint rounds down and the exact cap
+admits no portfolio, the direct method returns the certified minimum only
+after proving infeasibility and reports the clamp. The reference does not
+specify how MATLAB handles this rounding boundary.
+
+Direct risk currently requires the uncapped linear feasible set to be
+bounded. It does not yet solve an otherwise unbounded shortable set whose
+positive-definite covariance and requested risk cap give finite holdings.
+That case needs a bound proved from the original quadratic cap and must
+not assume a finite maximum-return endpoint for the uncapped set.
 
 The archived R2026a URLs were unavailable. These forms agree between the
 [R2025b Financial Toolbox guide](https://www.mathworks.com/help/pdf_doc/finance/fintbx.pdf)

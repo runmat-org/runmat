@@ -2358,6 +2358,52 @@ fn frontier_limits_solve_exact_budgets_cash_and_original_certificates() {
         );
     }
 
+    // Feed the two actual measured endpoint risks back into the direct
+    // call. The upper risk rounds up, so the exact inequality is strict
+    // even though the caller specified the reported endpoint itself.
+    let endpoint_model = set_moments(
+        &runtime,
+        &[
+            original.value().clone(),
+            tensor([2, 1], &[0.125, 0.25]),
+            tensor([2, 1], &[0., 2.]),
+        ],
+    )
+    .unwrap();
+    // With nonnegative unit-budget holdings and this diagonal covariance,
+    // all-in first and all-in second are the exact minimum and maximum.
+    let endpoint_weights = tensor([2, 2], &[1., 0., 0., 1.]);
+    let [reported, _] = measure(
+        &runtime,
+        &endpoint_model,
+        &endpoint_weights,
+        evaluation::Measure::Risk,
+        1,
+    )
+    .unwrap();
+    let reported = reported.as_ref().unwrap().value();
+    let Value::Tensor(reported_risks) = reported else {
+        panic!("expected reported endpoint risks");
+    };
+    let [reported_min, reported_max] = reported_risks.as_f64_slice().unwrap() else {
+        panic!("expected the two reported endpoint risks");
+    };
+    assert_eq!(*reported_min, 0.);
+    let reported_cap = exact(*reported_max);
+    assert!(&reported_cap * &reported_cap > exact(2.));
+    let reported_args = [endpoint_model.value().clone(), reported.clone()];
+    let [round_trip, _, _] = block_on(frontier::estimate_by_risk(
+        &runtime,
+        FunctionArgumentView::from_slice(&reported_args),
+        1,
+    ))
+    .unwrap();
+    check(round_trip, [2, 2], &[1., 0., 0., 1.]);
+    {
+        let _scope = runtime.enter();
+        assert!(crate::warning_store::take_all().is_empty());
+    }
+
     // The only feasible portfolio reports risk 1 in binary64, but its
     // original variance is strictly greater than 1. Returning the point
     // is allowed only as an explicitly diagnosed below-range clamp.

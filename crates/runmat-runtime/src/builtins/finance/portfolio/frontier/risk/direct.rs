@@ -100,7 +100,9 @@ pub(super) async fn sample(
                 .await?
             {
                 if !order.is_gt() && endpoint.measured.risk <= target {
-                    marked |= order.is_lt();
+                    // The exact variance proves the cap; only a target
+                    // strictly beyond the reported endpoint is a warning.
+                    marked |= target > endpoint.measured.risk;
                     append_weights(&mut output, &endpoint.measured.weights, work).await?;
                     continue;
                 }
