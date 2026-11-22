@@ -12,6 +12,14 @@ pub mod error;
 pub mod ipc;
 #[cfg(target_os = "macos")]
 pub mod launch_services;
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "desktop-portal", feature = "private-session-bus-fixture")
+))]
+mod local_bus_identity;
+#[cfg(all(target_os = "linux", feature = "private-session-bus-fixture"))]
+#[doc(hidden)]
+pub mod local_session_bus;
 pub mod private_bytes;
 pub mod shared_memory;
 #[cfg(windows)]

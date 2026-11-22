@@ -1,4 +1,5 @@
 //! Acknowledged XDG OpenURI submission over the selected local desktop bus.
+use crate::local_bus_identity::{owned_runtime_directory, owned_socket_identity, selected_guid};
 use crate::LaunchOutcome;
 use futures::StreamExt;
 use std::{
@@ -6,10 +7,7 @@ use std::{
     ffi::OsStr,
     fs,
     future::poll_fn,
-    os::{
-        fd::AsFd,
-        unix::fs::{FileTypeExt, MetadataExt},
-    },
+    os::fd::AsFd,
     path::{Path, PathBuf},
     task::Poll,
     time::Duration,
@@ -187,29 +185,8 @@ impl PortalTarget<'_> {
     }
 }
 
-fn owned_runtime_directory(path: &Path, uid: u32) -> Option<(u64, u64)> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    (metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o077 == 0)
-        .then(|| (metadata.dev(), metadata.ino()))
-}
-
-fn owned_socket_identity(path: &Path, uid: Option<u32>) -> Option<(u64, u64)> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    (metadata.file_type().is_socket() && uid.is_none_or(|uid| metadata.uid() == uid))
-        .then(|| (metadata.dev(), metadata.ino()))
-}
 fn uses_local_session_bus(advertised: Option<&OsStr>, expected: &str) -> bool {
-    advertised.is_none_or(|value| {
-        value.to_str().is_some_and(|value| {
-            value == expected
-                || value
-                    .strip_prefix(expected)
-                    .and_then(|suffix| suffix.strip_prefix(",guid="))
-                    .is_some_and(|guid| {
-                        guid.len() == 32 && guid.bytes().all(|byte| byte.is_ascii_hexdigit())
-                    })
-        })
-    })
+    selected_guid(advertised, expected).is_some()
 }
 
 fn owned_socket(path: &Path, uid: Option<u32>) -> bool {
