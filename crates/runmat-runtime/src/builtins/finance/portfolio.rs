@@ -530,7 +530,6 @@ fn asset_count(value: &Value) -> BuiltinResult<Option<usize>> {
     Ok(Some(n as usize))
 }
 
-#[cfg(test)]
 fn retained_tensor(value: &Value, shape: [usize; 2]) -> BuiltinResult<Option<&Tensor>> {
     if is_empty(value) {
         return Ok(None);
@@ -549,7 +548,6 @@ fn retained_tensor(value: &Value, shape: [usize; 2]) -> BuiltinResult<Option<&Te
     Ok(Some(tensor))
 }
 
-#[cfg(test)]
 fn doubles(tensor: &Tensor) -> &[f64] {
     tensor.as_f64_slice().expect("validated retained double")
 }

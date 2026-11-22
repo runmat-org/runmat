@@ -1,7 +1,7 @@
 //! Domain evidence supplements, never replaces, the canonical LP validators.
 pub(in crate::builtins::math::optim) use super::super::model::RowRole;
 use super::*;
-#[cfg(test)]
+#[cfg(any(test, feature = "portfolio-qualification"))]
 use crate::builtins::math::optim::common::point_projection::ProjectPoint;
 use crate::builtins::math::optim::common::point_projection::{KeepPoint, PointProjection};
 use num_rational::BigRational;
@@ -68,14 +68,14 @@ impl Default for SuppliedRows<KeepPoint> {
     }
 }
 impl SuppliedRows<KeepPoint> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(in crate::builtins::math::optim::linprog) fn exact_feasibility() -> Self {
         Self {
             exact_point: true,
             projection: KeepPoint,
         }
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "portfolio-qualification"))]
     pub(in crate::builtins::math::optim::linprog) fn projected<P>(
         projection: P,
     ) -> SuppliedRows<ProjectPoint<P>> {
